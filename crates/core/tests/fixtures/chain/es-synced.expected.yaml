@@ -1,0 +1,9 @@
+start: {kind: ExternalSecret, namespace: payments, name: db}
+outcome: no_anomaly
+tracks: []
+fixes: []
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.synced, role: start}
+  - {object: SecretStore payments/vault, reason: reason.store_ready, role: link}
+  - {object: Secret payments/db, reason: reason.healthy, role: link}
+label: {all_live: true}

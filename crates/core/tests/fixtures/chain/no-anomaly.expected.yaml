@@ -1,0 +1,11 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: no_anomaly
+tracks: []
+fixes: []
+nodes:
+  - {object: Pod payments/api-0, reason: reason.healthy, role: start, certainty: certain}
+  - {object: ExternalSecret payments/db, reason: reason.synced, role: link}
+  - {object: SecretStore payments/vault, reason: reason.store_ready, role: link}
+  - {object: Secret payments/db, reason: reason.healthy, role: link}
+groups: []
+label: {all_live: true}

@@ -1,0 +1,157 @@
+//! The hosts of Kubetaro: they run the kd-core engine on its own
+//! thread and hand the UI kd-api types only: the UI sees no Kubernetes type and no kd-core
+//! type.
+//!
+//! - [`LiveHost`] (v0.1) feeds the engine a real context: kubeconfig, exec plugin with
+//!   approval, SelfSubjectReview, store partition per identity, and the watches, on a
+//!   tokio runtime of its own (see [`live`]).
+//! - [`NoContextHost`] is the app before a pick: the context list and nothing else
+//!   (no thread, no request). The launch rule ([`launch`]) chooses between them.
+//!
+//! The `kd` binary (`src/bin/kd.rs`) is the read-only command line around the live
+//! host: `kd contexts`, `kd print-env`, `kd probe --context <ctx>`.
+//!
+//! # What a UI calls
+//!
+//! ```no_run
+//! use kd_api::{Command, Event, Kind, ObjectKey};
+//! use kd_shell::{Host, LiveConfig, generation_of, launch};
+//!
+//! # fn main() -> Result<(), kd_shell::HostError> {
+//! # let cli = kd_shell::cli::CliArgs::default();
+//! let Some((config, _settings_error, _migration)) = LiveConfig::from_process(&cli) else {
+//!     return Ok(());
+//! };
+//! // The launch rule: a context to open, or the picker (nothing runs until a pick).
+//! let (choice, _decision) = launch::plan(config);
+//! // Start the engine thread; the waker runs on that thread after each tick with news.
+//! let host = Host::start_with_waker(choice, || { /* request a redraw */ })?;
+//! let pods = host.pods();              // ViewCell<PodRow>: load() each frame, lock-free
+//! let events = host.events();          // bounded channel: drain() each frame
+//! let commands = host.commands();      // unbounded, never blocks
+//!
+//! // Each frame: read the view and slice the visible rows synchronously.
+//! let view = pods.load();
+//! let rows: Vec<_> = view.window(0, 40).collect();
+//!
+//! // "Why?" on a Pod: the answer arrives as Event::ChainUpdated.
+//! let start = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+//! commands.send(generation_of(&view), Command::RequestChain { start })?;
+//! for message in events.drain() {
+//!     if let Event::ChainUpdated { chain } = message.body { /* render */ let _ = chain; }
+//! }
+//! let status = host.status();          // phase, list progress, connection
+//! let _ = (rows, status, host.now(), host.contexts());
+//! host.shutdown()?;                    // also done on drop
+//! # Ok(()) }
+//! ```
+//!
+//! Threading rules and the waker are described in [`host`]; what a live host does at
+//! start is in [`live`].
+//!
+//! # Modules
+//!
+//! Public: [`host`] (the handles of a running host and its status), [`contexts`] (the
+//! context picker), [`environment`] (the environment label of a context: guess and
+//! overrides, labels only), [`launch`] (the launch rule, the no-context start and a
+//! pick), [`live`] (the live host), [`palette`] (the flat index of the command palette,
+//! which the private `palette_build` fills on the engine thread). The v0.1 shell:
+//! [`app_startup`] (what a UI `main` calls after `early_startup`: the lock, the panic
+//! hook and the relaunch after a core panic),
+//! [`cli`] (flags shared by the UI and `kd`, `--print-env`), [`login_env`] (where the
+//! environment of exec plugins comes from), [`lock`] (single instance), [`panic`](mod@panic)
+//! (panic reports and restarts), [`logging`] (redacted, rotated logs), [`settings`]
+//! (`settings.toml`, plugin approvals, app folders), [`migration`] (the app folders of
+//! the old name, moved at startup) and [`terminal`] (the system terminal of exec and its
+//! clipboard fallback, behind a launcher trait). Private and the
+//! only ones that use kd-core: `detail` (the YAML request and the log session of the
+//! detail view), `kinds` (the generic browser), `protected` (the confirmation, reveal
+//! and exec of the protected actions), `exec_run` (the exec script and its terminal),
+//! `live_runtime` (the threads of the live host), `status_parts` (status read from the
+//! engine state). Also private, without kd-core: `clock`. The test `tests/public_api.rs`
+//! checks that no public module names kd-core.
+//!
+//! With the `testkit` feature (UI tests only), `testkit` starts ready-made live hosts
+//! over an in-process fake cluster (`testkit::start_live_in_process`); its private
+//! half, `fake_cluster`, is a private module that uses kd-core. The data they serve
+//! comes from modules that exist for the tests only (`testkit` or `cfg(test)`): `stories`
+//! (the names of the stories of the generated dataset, public), `dataset` (its generator)
+//! and `rng`.
+
+// The settings of the cluster assistant: base URL, model, the API key store (no kd-core).
+pub mod assistant;
+pub mod contexts;
+// The environment label of a context (guess and overrides; labels only).
+pub mod environment;
+pub mod host;
+// The launch rule: which context opens at launch, the no-context start, a pick.
+pub mod launch;
+// The flat index of the command palette (plain data, built on the engine thread).
+pub mod palette;
+// The names of the stories of the dataset the testkit serves (tests only).
+#[cfg(any(test, feature = "testkit"))]
+pub mod stories;
+
+// v0.1 shell: command line, login-shell environment source,
+// single-instance lock, panic hook and restarts, logs, settings and folders (and their
+// move from the old name). `env` is
+// private: it uses kd-core (the `--print-env` format); `cli::print_env` is its public
+// entry.
+pub mod app_startup;
+pub mod cli;
+pub mod diagnostic;
+pub mod live;
+pub mod lock;
+pub mod logging;
+pub mod login_env;
+pub mod migration;
+pub mod panic;
+pub mod settings;
+pub mod terminal;
+
+// UI tests only (feature `testkit`): live hosts over an in-process fake cluster.
+// `testkit` is public and names kd-api and kd-shell types only; `fake_cluster` is the
+// private part that uses kd-core (`FakeApiServer`).
+#[cfg(feature = "testkit")]
+mod fake_cluster;
+#[cfg(feature = "testkit")]
+pub mod testkit;
+
+// The cluster assistant on the engine thread (names kd-core); `assistant` is its public
+// part (settings, key store).
+mod assistant_host;
+mod clock;
+// The generator of that dataset (tests only).
+#[cfg(any(test, feature = "testkit"))]
+mod dataset;
+mod detail;
+// The builder of the diagnostic report (names kd-core); `diagnostic` is its public face.
+mod diagnostic_report;
+mod env;
+mod exec_run;
+// The generic browser: the table and detail of any kind.
+mod kinds;
+mod live_runtime;
+// The builder of the palette index (reads kd-core state); `palette` is its public face.
+mod palette_build;
+// The port-forwards of a live host (uses kd-core `port_forward`).
+mod port_forward;
+mod protected;
+// The seeded random numbers of that generator (tests only).
+#[cfg(any(test, feature = "testkit"))]
+mod rng;
+mod status_parts;
+
+pub use assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore};
+pub use contexts::{AuthKind, ContextEntry};
+pub use diagnostic::ReportEnv;
+pub use environment::{Env, guess_env};
+pub use host::{
+    CommandSender, EventReceiver, HostError, HostPhase, HostStatus, KindCount, ListProgress,
+    MAX_RECENT_ERRORS, RecentError, ScopeState, Waker, generation_of,
+};
+pub use live::{
+    AddedKubeconfig, AddedState, ContextList, Host, HostChoice, LiveConfig, LiveHost, LiveTuning,
+    NoContextHost, PluginEnv, PluginEnvSummary, can_i_list_all_namespaces, describe_plugin_env,
+    read_contexts,
+};

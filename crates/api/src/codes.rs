@@ -1,0 +1,1146 @@
+//! The single registry of codes.
+//!
+//! Every banner, status bar entry, diagnostic report line, chain rule, chain reason,
+//! chain edge and proposed fix is identified by a [`Code`]. A code has a stable dotted
+//! string form (for example `"watch.metadata_unsupported"`), used in JSON, in catalog keys
+//! ([`crate::catalog`]) and in the diagnostic report.
+//!
+//! Adding a code: add the variant with its `#[serde(rename)]`, add the same string in
+//! [`Code::as_str`], add the variant to [`Code::ALL`], and add its catalog entries.
+//! The tests of this module check that the three stay in sync.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Parameters of a code: names to values, rendered by the catalog.
+///
+/// A `BTreeMap` keeps the JSON output deterministic. Parameter names come from [`param`].
+/// Values are names, numbers or timestamps written as strings; never a Secret value.
+pub type Params = BTreeMap<String, String>;
+
+/// Parameter names shared by codes and catalogs.
+pub mod param {
+    /// Kubernetes kind name.
+    pub const KIND: &str = "kind";
+    /// Namespace of an object.
+    pub const NAMESPACE: &str = "namespace";
+    /// Name of an object.
+    pub const NAME: &str = "name";
+    /// Name of a key inside a Secret or a ConfigMap.
+    pub const KEY: &str = "key";
+    /// Name of a container.
+    pub const CONTAINER: &str = "container";
+    /// Name of a store (SecretStore or ClusterSecretStore).
+    pub const STORE: &str = "store";
+    /// Kind of a store (SecretStore or ClusterSecretStore).
+    pub const STORE_KIND: &str = "store_kind";
+    /// API verb (list, watch, get).
+    pub const VERB: &str = "verb";
+    /// API resource (secrets, pods).
+    pub const RESOURCE: &str = "resource";
+    /// User name as seen by SelfSubjectReview.
+    pub const USER: &str = "user";
+    /// Service account, `namespace:name`.
+    pub const SERVICE_ACCOUNT: &str = "service_account";
+    /// Name of an exec plugin.
+    pub const PLUGIN: &str = "plugin";
+    /// Context name.
+    pub const CONTEXT: &str = "context";
+    /// A number of seconds.
+    pub const SECONDS: &str = "seconds";
+    /// A count.
+    pub const COUNT: &str = "count";
+    /// A total (for "n of total").
+    pub const TOTAL: &str = "total";
+    /// A timestamp, as [`crate::UnixMillis`] written in decimal.
+    pub const AT: &str = "at";
+    /// An API version (`v1`, `v1beta1`).
+    pub const VERSION: &str = "version";
+    /// Old schema version.
+    pub const FROM_VERSION: &str = "from_version";
+    /// New schema version.
+    pub const TO_VERSION: &str = "to_version";
+    /// A JSON path inside an object (decode errors).
+    pub const JSON_PATH: &str = "json_path";
+    /// A file path.
+    pub const PATH: &str = "path";
+    /// A process exit code.
+    pub const EXIT_CODE: &str = "exit_code";
+    /// The API server URL of a context (`https://host:port`), never with credentials.
+    pub const SERVER: &str = "server";
+    /// A command line to copy and run in a terminal (`aws sso login --profile dev`,
+    /// `kubectl auth can-i list secrets --namespace=payments`); never holds a secret.
+    pub const COMMAND: &str = "command";
+    /// The name to type in the confirmation dialog of a protected action.
+    pub const EXPECTED: &str = "expected";
+    /// The terminal an exec was launched in, or tried (`Terminal`, `gnome-terminal`).
+    pub const TERMINAL: &str = "terminal";
+    /// The shell of an exec (`sh`, `bash`).
+    pub const SHELL: &str = "shell";
+    /// An HTTP status, as text (`"500"`).
+    pub const STATUS: &str = "status";
+    /// The `message` of a Kubernetes `Status` answer, made display-safe and cut at 300
+    /// characters; never a body, never Secret data.
+    pub const MESSAGE: &str = "message";
+    /// A port number, as text (`"8080"`).
+    pub const PORT: &str = "port";
+    /// The signal that ended a process, as text (`"9"`).
+    pub const SIGNAL: &str = "signal";
+}
+
+/// The family of a code, given by the prefix of its string form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeFamily {
+    /// `auth.*`: credentials and exec plugins.
+    Auth,
+    /// `rbac.*`: permissions.
+    Rbac,
+    /// `watch.*`: data sources.
+    Watch,
+    /// `store.*`: local SQLite store.
+    Store,
+    /// `decode.*`: decoding of cluster objects.
+    Decode,
+    /// `exec.*`: exec into a container.
+    Exec,
+    /// `incomplete.*`: the chain could not conclude.
+    Incomplete,
+    /// `rule.*`: chain rules; each gives the sentence of a track and of its cause node.
+    Rule,
+    /// `reason.*`: the state of one chain node.
+    Reason,
+    /// `edge.*`: the label of one chain edge.
+    Edge,
+    /// `fix.*`: a fix proposed by the chain, rendered as copyable text.
+    Fix,
+    /// `detail.*`: the detail view and its YAML tab.
+    Detail,
+    /// `logs.*`: the logs of a Pod.
+    Logs,
+    /// `protected.*`: the confirmation and the gates of exec, reveal and delete.
+    Protected,
+    /// `reveal.*`: "Révéler la clé X" of a Secret.
+    Reveal,
+    /// `delete.*`: the answer to the delete of one object.
+    Delete,
+    /// `port_forward.*`: a port-forward that cannot start or that ended.
+    PortForward,
+    /// `assistant.*`: the cluster assistant (settings, its server, its tools).
+    Assistant,
+    /// `generic.*`: fallback codes.
+    Generic,
+}
+
+/// Every code the core can emit.
+///
+/// The serde form is the dotted string. An unknown string deserializes to
+/// [`Code::Unknown`], so that a consumer reading a newer output falls back to a generic
+/// message. The producer never emits `Unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Code {
+    // ---- auth.* ----
+    /// An exec plugin did not answer in time.
+    #[serde(rename = "auth.plugin_timeout")]
+    AuthPluginTimeout,
+    /// An exec plugin binary was not found on the resolved PATH.
+    #[serde(rename = "auth.plugin_not_found")]
+    AuthPluginNotFound,
+    /// An exec plugin failed (non-zero exit).
+    #[serde(rename = "auth.plugin_failed")]
+    AuthPluginFailed,
+    /// An exec plugin needs a TTY.
+    #[serde(rename = "auth.plugin_needs_tty")]
+    AuthPluginNeedsTty,
+    /// Credentials expired; the catalog gives the command to run again.
+    #[serde(rename = "auth.credentials_expired")]
+    AuthCredentialsExpired,
+    /// `auth-provider: oidc` is not supported.
+    #[serde(rename = "auth.oidc_unsupported")]
+    AuthOidcUnsupported,
+    /// The confirmed identity differs from the one of the cache.
+    #[serde(rename = "auth.identity_changed")]
+    AuthIdentityChanged,
+    /// No kubeconfig file exists at any path of the list (`KUBECONFIG`, `--kubeconfig`,
+    /// default path).
+    #[serde(rename = "auth.kubeconfig_not_found")]
+    AuthKubeconfigNotFound,
+    /// A kubeconfig file (or a file it names, such as a CA file) cannot be read or parsed.
+    /// The parameters give the path and a location, never the YAML text.
+    #[serde(rename = "auth.kubeconfig_invalid")]
+    AuthKubeconfigInvalid,
+    /// A kubeconfig file opened in the app reads well but holds no context. The
+    /// parameters give the path, never the YAML text.
+    #[serde(rename = "auth.kubeconfig_no_contexts")]
+    AuthKubeconfigNoContexts,
+    /// A kubeconfig file opened in the app holds only contexts the list already has (the
+    /// first file that defines a name wins): adding it would change nothing. The
+    /// parameters give the path, never the YAML text.
+    #[serde(rename = "auth.kubeconfig_no_new_contexts")]
+    AuthKubeconfigNoNewContexts,
+    /// "Open a kubeconfig file…" refused a new file: as many files as the app keeps are
+    /// already opened in it (remembered from one launch to the next); one must be
+    /// forgotten first. The parameters give the path, never the YAML text.
+    #[serde(rename = "auth.kubeconfig_too_many_files")]
+    AuthKubeconfigTooManyFiles,
+    /// The kubeconfig has no context, or no current context and none was chosen.
+    #[serde(rename = "auth.no_context")]
+    AuthNoContext,
+    /// The chosen context (or the cluster or user it names) is not in the kubeconfig.
+    #[serde(rename = "auth.context_not_found")]
+    AuthContextNotFound,
+    /// The kubeconfig user asks for an unsupported method (an `auth-provider` other than
+    /// oidc, basic auth).
+    #[serde(rename = "auth.provider_unsupported")]
+    AuthProviderUnsupported,
+    /// A token file, client certificate or client key cannot be read or parsed.
+    #[serde(rename = "auth.credentials_unreadable")]
+    AuthCredentialsUnreadable,
+    /// The API server answered 401 even with freshly obtained credentials.
+    #[serde(rename = "auth.unauthorized")]
+    AuthUnauthorized,
+    /// The user cancelled a running exec plugin ("Annuler").
+    #[serde(rename = "auth.plugin_cancelled")]
+    AuthPluginCancelled,
+    /// The exec plugin was never approved (or its command, arguments, environment or
+    /// kubeconfig path changed since): it does not run.
+    #[serde(rename = "auth.plugin_not_approved")]
+    AuthPluginNotApproved,
+    /// The exec plugin exited 0 but its output is not a valid `ExecCredential`.
+    #[serde(rename = "auth.plugin_invalid_output")]
+    AuthPluginInvalidOutput,
+    /// "Ajouter un dossier…" (a plugin not found) refused the folder picked: it is not
+    /// an absolute path of an existing folder that `preferences.toml` can keep (UTF-8,
+    /// no NUL byte, not too long). The parameters give the path.
+    #[serde(rename = "auth.plugin_folder_invalid")]
+    AuthPluginFolderInvalid,
+    /// "Ajouter un dossier…" refused a new folder: as many plugin folders as the app keeps
+    /// are already added (remembered from one launch to the next); one must be removed
+    /// from `preferences.toml` first. The parameters give the path.
+    #[serde(rename = "auth.plugin_too_many_folders")]
+    AuthPluginTooManyFolders,
+    /// The TLS handshake with the API server failed (untrusted certificate, name
+    /// mismatch, refused client certificate).
+    #[serde(rename = "auth.tls_failed")]
+    AuthTlsFailed,
+    /// The context uses `insecure-skip-tls-verify`: the permanent badge.
+    #[serde(rename = "auth.tls_verification_disabled")]
+    AuthTlsVerificationDisabled,
+
+    // ---- rbac.* ----
+    /// A list, watch or get was refused (403).
+    #[serde(rename = "rbac.forbidden")]
+    RbacForbidden,
+    /// SelfSubjectRulesReview answered `incomplete: true`.
+    #[serde(rename = "rbac.rules_incomplete")]
+    RbacRulesIncomplete,
+    /// The namespace cap is reached ("50 namespaces of 83 (cap)").
+    #[serde(rename = "rbac.namespace_cap")]
+    RbacNamespaceCap,
+
+    // ---- watch.* ----
+    /// The server did not answer in the metadata-only media type.
+    #[serde(rename = "watch.metadata_unsupported")]
+    WatchMetadataUnsupported,
+    /// The watch got `410 Gone` and is listing again.
+    #[serde(rename = "watch.relist")]
+    WatchRelist,
+    /// The API server throttles the app (429).
+    #[serde(rename = "watch.throttled")]
+    WatchThrottled,
+    /// A watch failed for another reason.
+    #[serde(rename = "watch.error")]
+    WatchError,
+    /// A wall-clock jump or a system wake-up was detected.
+    #[serde(rename = "watch.clock_jump")]
+    WatchClockJump,
+    /// ESO is not installed in the cluster.
+    #[serde(rename = "watch.eso_absent")]
+    WatchEsoAbsent,
+    /// ESO is served in an unsupported version.
+    #[serde(rename = "watch.eso_version_unsupported")]
+    WatchEsoVersionUnsupported,
+    /// The API server cannot be reached (name resolution, connection refused or reset,
+    /// timeout).
+    #[serde(rename = "watch.unreachable")]
+    WatchUnreachable,
+    /// The proxy (`proxy-url`, `HTTPS_PROXY`) refused or failed the connection.
+    #[serde(rename = "watch.proxy_failed")]
+    WatchProxyFailed,
+
+    // ---- store.* ----
+    /// The disk is full.
+    #[serde(rename = "store.disk_full")]
+    StoreDiskFull,
+    /// The store file or folder is not writable.
+    #[serde(rename = "store.permission_denied")]
+    StorePermissionDenied,
+    /// The single-instance lock is already taken.
+    #[serde(rename = "store.locked")]
+    StoreLocked,
+    /// The database was corrupt; it was renamed and rebuilt.
+    #[serde(rename = "store.corrupt_rebuilt")]
+    StoreCorruptRebuilt,
+    /// The database has a newer schema; the app runs in memory only.
+    #[serde(rename = "store.schema_newer")]
+    StoreSchemaNewer,
+    /// Another SQLite or I/O error.
+    #[serde(rename = "store.io")]
+    StoreIo,
+    /// A stored payload could not be read back.
+    #[serde(rename = "store.payload_invalid")]
+    StorePayloadInvalid,
+
+    // ---- decode.* ----
+    /// The input is not valid JSON.
+    #[serde(rename = "decode.invalid_json")]
+    DecodeInvalidJson,
+    /// A required field is missing.
+    #[serde(rename = "decode.missing_field")]
+    DecodeMissingField,
+    /// A field has an unexpected type or value.
+    #[serde(rename = "decode.invalid_value")]
+    DecodeInvalidValue,
+    /// The object `apiVersion` is not supported.
+    #[serde(rename = "decode.unsupported_version")]
+    DecodeUnsupportedVersion,
+    /// The object `kind` is not the expected one.
+    #[serde(rename = "decode.unexpected_kind")]
+    DecodeUnexpectedKind,
+    /// A timestamp is not valid RFC 3339.
+    #[serde(rename = "decode.invalid_timestamp")]
+    DecodeInvalidTimestamp,
+    /// A `metadata.uid` is not a valid UUID.
+    #[serde(rename = "decode.invalid_uid")]
+    DecodeInvalidUid,
+
+    // ---- exec.* ----
+    /// `kubectl` was not found on the resolved PATH.
+    #[serde(rename = "exec.kubectl_not_found")]
+    ExecKubectlNotFound,
+    /// An argument contains NUL or a newline.
+    #[serde(rename = "exec.invalid_argument")]
+    ExecInvalidArgument,
+    /// No terminal could be launched.
+    #[serde(rename = "exec.terminal_not_found")]
+    ExecTerminalNotFound,
+    /// The temporary exec script could not be written.
+    #[serde(rename = "exec.script_failed")]
+    ExecScriptFailed,
+    /// The terminal command started but failed (non-zero exit before the script ran).
+    #[serde(rename = "exec.launch_failed")]
+    ExecLaunchFailed,
+
+    // ---- incomplete.* ----
+    /// The chain crosses a kind with undecoded objects: it never says "no anomaly".
+    #[serde(rename = "incomplete.decode")]
+    IncompleteDecode,
+
+    // ---- rule.* (chain rules, by priority order: see RULE_PRIORITY) ----
+    /// Secret absent (asserted only with a live Secret watch of the namespace).
+    #[serde(rename = "rule.secret_missing")]
+    RuleSecretMissing,
+    /// Key absent, mapped by `spec.data[].secretKey`, and the ExternalSecret is failing.
+    #[serde(rename = "rule.key_missing_sync_failed")]
+    RuleKeyMissingSyncFailed,
+    /// Key absent and not mapped by the ExternalSecret (no `dataFrom`, no template).
+    #[serde(rename = "rule.key_unmapped")]
+    RuleKeyUnmapped,
+    /// Key absent in any other case (`dataFrom`, template): cause undetermined.
+    #[serde(rename = "rule.key_missing_undetermined")]
+    RuleKeyMissingUndetermined,
+    /// The Secret exists but ESO cannot sync it anymore; Pods run with old values (warning).
+    #[serde(rename = "rule.secret_stale")]
+    RuleSecretStale,
+    /// ConfigMap absent.
+    #[serde(rename = "rule.config_map_missing")]
+    RuleConfigMapMissing,
+    /// Key absent from a ConfigMap.
+    #[serde(rename = "rule.config_map_key_missing")]
+    RuleConfigMapKeyMissing,
+    /// An imagePullSecret is involved (warning, or error with access denied).
+    #[serde(rename = "rule.image_pull_secret")]
+    RuleImagePullSecret,
+    /// `creationPolicy: None`: the Secret is not managed by ESO.
+    #[serde(rename = "rule.secret_unmanaged")]
+    RuleSecretUnmanaged,
+    /// The ExternalSecret is failing (no Pod is the starting point).
+    #[serde(rename = "rule.external_secret_failing")]
+    RuleExternalSecretFailing,
+    /// The store of the ExternalSecret is not ready.
+    #[serde(rename = "rule.store_not_ready")]
+    RuleStoreNotReady,
+    /// A link of the chain is forbidden (403); probable lead.
+    #[serde(rename = "rule.link_forbidden")]
+    RuleLinkForbidden,
+    /// An entry of `spec.data[]` or `dataFrom[]` uses its own `sourceRef`: not tracked.
+    #[serde(rename = "rule.store_per_entry_untracked")]
+    RuleStorePerEntryUntracked,
+    /// The cause is not tracked; the node shows the kubelet message.
+    #[serde(rename = "rule.cause_untracked")]
+    RuleCauseUntracked,
+    /// No anomaly in the tracked objects.
+    #[serde(rename = "rule.no_anomaly")]
+    RuleNoAnomaly,
+
+    // ---- reason.* (state of one chain node) ----
+    /// The starting point of the chain.
+    #[serde(rename = "reason.starting_point")]
+    ReasonStartingPoint,
+    /// The Pod is not Ready.
+    #[serde(rename = "reason.pod_not_ready")]
+    ReasonPodNotReady,
+    /// The Pod or its containers are fine.
+    #[serde(rename = "reason.healthy")]
+    ReasonHealthy,
+    /// A container is in `CreateContainerConfigError`.
+    #[serde(rename = "reason.create_container_config_error")]
+    ReasonCreateContainerConfigError,
+    /// A container is in `ContainerCreating` with a `FailedMount` event.
+    #[serde(rename = "reason.failed_mount")]
+    ReasonFailedMount,
+    /// A container is in `ImagePullBackOff` or `ErrImagePull`.
+    #[serde(rename = "reason.image_pull_back_off")]
+    ReasonImagePullBackOff,
+    /// The object does not exist.
+    #[serde(rename = "reason.object_absent")]
+    ReasonObjectAbsent,
+    /// The object cannot be read (403).
+    #[serde(rename = "reason.object_forbidden")]
+    ReasonObjectForbidden,
+    /// The object could not be decoded ("undecoded (vX)").
+    #[serde(rename = "reason.object_undecoded")]
+    ReasonObjectUndecoded,
+    /// A key is absent from a Secret or a ConfigMap.
+    #[serde(rename = "reason.key_absent")]
+    ReasonKeyAbsent,
+    /// The ExternalSecret has `Ready=False`.
+    #[serde(rename = "reason.sync_failed")]
+    ReasonSyncFailed,
+    /// The ExternalSecret is synced.
+    #[serde(rename = "reason.synced")]
+    ReasonSynced,
+    /// The ExternalSecret has no known `Ready` status yet (sync state unknown).
+    #[serde(rename = "reason.sync_unknown")]
+    ReasonSyncUnknown,
+    /// The ExternalSecret is synced but late: its last success is older than twice its
+    /// refresh interval.
+    #[serde(rename = "reason.sync_late")]
+    ReasonSyncLate,
+    /// The store has `Ready=False`.
+    #[serde(rename = "reason.store_not_ready")]
+    ReasonStoreNotReady,
+    /// The store is ready.
+    #[serde(rename = "reason.store_ready")]
+    ReasonStoreReady,
+    /// The Secret is not managed by ESO (`creationPolicy: None`).
+    #[serde(rename = "reason.not_managed_by_eso")]
+    ReasonNotManagedByEso,
+
+    // ---- edge.* ----
+    /// "reads the key via secretKeyRef".
+    #[serde(rename = "edge.secret_key_ref")]
+    EdgeSecretKeyRef,
+    /// "reads the key via configMapKeyRef".
+    #[serde(rename = "edge.config_map_key_ref")]
+    EdgeConfigMapKeyRef,
+    /// "mounts as a volume" (secret, configMap or projected volume).
+    #[serde(rename = "edge.volume")]
+    EdgeVolume,
+    /// "imports via envFrom".
+    #[serde(rename = "edge.env_from")]
+    EdgeEnvFrom,
+    /// "pulls the image with" (imagePullSecrets).
+    #[serde(rename = "edge.image_pull")]
+    EdgeImagePull,
+    /// "writes" (ExternalSecret to Secret).
+    #[serde(rename = "edge.writes")]
+    EdgeWrites,
+    /// "reads from the store" (ExternalSecret to store).
+    #[serde(rename = "edge.reads_from_store")]
+    EdgeReadsFromStore,
+    /// "belongs to" (Pod to its direct owner, or Secret to its owner ExternalSecret).
+    #[serde(rename = "edge.owned_by")]
+    EdgeOwnedBy,
+
+    // ---- fix.* ----
+    /// Add key `key` to `spec.data` of ExternalSecret `namespace`/`name`.
+    #[serde(rename = "fix.add_key_to_spec_data")]
+    FixAddKeyToSpecData,
+    /// Create Secret `namespace`/`name`, or fix the reference.
+    #[serde(rename = "fix.create_secret")]
+    FixCreateSecret,
+    /// Create ConfigMap `namespace`/`name`, or fix the reference.
+    #[serde(rename = "fix.create_config_map")]
+    FixCreateConfigMap,
+    /// Add key `key` to ConfigMap `namespace`/`name`.
+    #[serde(rename = "fix.add_key_to_config_map")]
+    FixAddKeyToConfigMap,
+    /// Inspect the store `store` and its provider credentials.
+    #[serde(rename = "fix.inspect_store")]
+    FixInspectStore,
+    /// Inspect the remote key of the ExternalSecret in the provider.
+    #[serde(rename = "fix.inspect_remote_key")]
+    FixInspectRemoteKey,
+    /// `kubectl auth can-i <verb> <resource> -n <namespace> --context <context>`.
+    #[serde(rename = "fix.check_can_i")]
+    FixCheckCanI,
+    /// Mark the reference `optional: true` if the key is really optional.
+    #[serde(rename = "fix.mark_optional")]
+    FixMarkOptional,
+
+    // ---- detail.* ----
+    /// The object of a YAML or log request does not exist (404).
+    #[serde(rename = "detail.not_found")]
+    DetailNotFound,
+    /// The YAML and the logs need the cluster, and the host is not connected (or runs a
+    /// recording).
+    #[serde(rename = "detail.offline")]
+    DetailOffline,
+    /// The object is larger than the YAML tab reads.
+    #[serde(rename = "detail.too_large")]
+    DetailTooLarge,
+
+    // ---- logs.* ----
+    /// `--previous` was asked but the container has no previous instance ("aucun
+    /// conteneur précédent").
+    #[serde(rename = "logs.no_previous_container")]
+    LogsNoPreviousContainer,
+
+    // ---- protected.* ----
+    /// Exec, reveal and delete stay disabled while the identity is not confirmed.
+    #[serde(rename = "protected.identity_unconfirmed")]
+    ProtectedIdentityUnconfirmed,
+    /// The action needs a connection to the cluster, and the host is not connected.
+    #[serde(rename = "protected.offline")]
+    ProtectedOffline,
+    /// The name typed in the confirmation dialog is not the expected one.
+    #[serde(rename = "protected.name_mismatch")]
+    ProtectedNameMismatch,
+    /// The confirmation answers a request that is no longer pending (cancelled,
+    /// replaced, or of another context).
+    #[serde(rename = "protected.request_stale")]
+    ProtectedRequestStale,
+    /// The action does not apply to this object (a reveal outside the key list of the
+    /// open Secret detail, an exec on another kind, an invalid container name).
+    #[serde(rename = "protected.invalid_target")]
+    ProtectedInvalidTarget,
+
+    // ---- reveal.* ----
+    /// The Secret cannot be read (403); the parameters carry the `kubectl auth can-i get
+    /// secrets` command.
+    #[serde(rename = "reveal.forbidden")]
+    RevealForbidden,
+    /// The key is not in the Secret at the time of the read ("clé absente à la
+    /// lecture").
+    #[serde(rename = "reveal.key_absent")]
+    RevealKeyAbsent,
+    /// The Secret does not exist (404).
+    #[serde(rename = "reveal.secret_absent")]
+    RevealSecretAbsent,
+    /// The Secret is larger than the reveal reads.
+    #[serde(rename = "reveal.too_large")]
+    RevealTooLarge,
+    /// The answer is not a readable Secret (media type, kind or base64 value).
+    #[serde(rename = "reveal.invalid_answer")]
+    RevealInvalidAnswer,
+
+    // ---- delete.* ----
+    /// The delete was refused (403); the parameters carry the `kubectl auth can-i
+    /// delete` command and the user.
+    #[serde(rename = "delete.forbidden")]
+    DeleteForbidden,
+    /// The object is already gone (404): nothing was deleted.
+    #[serde(rename = "delete.not_found")]
+    DeleteNotFound,
+    /// The object changed since it was shown (409: its uid is no longer the one shown):
+    /// nothing was deleted.
+    #[serde(rename = "delete.conflict")]
+    DeleteConflict,
+    /// The API server refused the delete with another status.
+    #[serde(rename = "delete.failed")]
+    DeleteFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// object may have been deleted.
+    #[serde(rename = "delete.no_answer")]
+    DeleteNoAnswer,
+    /// The app does not hold the uid of the object yet: nothing was sent.
+    #[serde(rename = "delete.uid_unknown")]
+    DeleteUidUnknown,
+
+    // ---- port_forward.* ----
+    /// kubectl is not on the resolved PATH (the path source as `path`).
+    #[serde(rename = "port_forward.kubectl_not_found")]
+    PortForwardKubectlNotFound,
+    /// The most forwards run already (`count`).
+    #[serde(rename = "port_forward.limit")]
+    PortForwardLimit,
+    /// The Service declares no TCP port.
+    #[serde(rename = "port_forward.no_ports")]
+    PortForwardNoPorts,
+    /// The Service does not declare the remote port asked.
+    #[serde(rename = "port_forward.port_not_declared")]
+    PortForwardPortNotDeclared,
+    /// A port is out of range (local: 1024 to 65535; remote: 1 to 65535).
+    #[serde(rename = "port_forward.invalid_port")]
+    PortForwardInvalidPort,
+    /// The local port is taken (by another forward or another program).
+    #[serde(rename = "port_forward.local_port_busy")]
+    PortForwardLocalPortBusy,
+    /// kubectl exited (`exit_code` or `signal`).
+    #[serde(rename = "port_forward.exited")]
+    PortForwardExited,
+    /// kubectl lost the connection to the Pod.
+    #[serde(rename = "port_forward.lost_connection")]
+    PortForwardLostConnection,
+    /// kubectl did not listen in time (`seconds`).
+    #[serde(rename = "port_forward.start_timeout")]
+    PortForwardStartTimeout,
+    /// kubectl could not be started (`path`).
+    #[serde(rename = "port_forward.spawn_failed")]
+    PortForwardSpawnFailed,
+
+    // ---- assistant.* ----
+    /// The assistant is not set up (no base URL or no model).
+    #[serde(rename = "assistant.not_configured")]
+    AssistantNotConfigured,
+    /// No API key is saved for the assistant.
+    #[serde(rename = "assistant.no_key")]
+    AssistantNoKey,
+    /// The Keychain refused access to the API key (`status`).
+    #[serde(rename = "assistant.keychain_failed")]
+    AssistantKeychainFailed,
+    /// The base URL in the preferences fails the check.
+    #[serde(rename = "assistant.invalid_url")]
+    AssistantInvalidUrl,
+    /// The assistant server refused the API key (401).
+    #[serde(rename = "assistant.unauthorized")]
+    AssistantUnauthorized,
+    /// The assistant server refused access (403, `message`).
+    #[serde(rename = "assistant.forbidden")]
+    AssistantForbidden,
+    /// Nothing answers at the URL (404, `server`).
+    #[serde(rename = "assistant.not_found")]
+    AssistantNotFound,
+    /// The server or the model refused the tools (`message`).
+    #[serde(rename = "assistant.tools_refused")]
+    AssistantToolsRefused,
+    /// The assistant server rejected the request (`status`, `message`).
+    #[serde(rename = "assistant.rejected")]
+    AssistantRejected,
+    /// The assistant server is limiting requests (429).
+    #[serde(rename = "assistant.rate_limited")]
+    AssistantRateLimited,
+    /// The assistant server failed (`status`, `message`).
+    #[serde(rename = "assistant.server_error")]
+    AssistantServerError,
+    /// The assistant server did not answer in time (`seconds`).
+    #[serde(rename = "assistant.timeout")]
+    AssistantTimeout,
+    /// The assistant server cannot be reached (`server`).
+    #[serde(rename = "assistant.unreachable")]
+    AssistantUnreachable,
+    /// The TLS connection to the assistant server failed (`server`).
+    #[serde(rename = "assistant.tls_failed")]
+    AssistantTlsFailed,
+    /// The proxy refused the connection to the assistant server.
+    #[serde(rename = "assistant.proxy_failed")]
+    AssistantProxyFailed,
+    /// The assistant server sent an answer the app cannot read.
+    #[serde(rename = "assistant.bad_answer")]
+    AssistantBadAnswer,
+    /// A question is already running, or the context is still opening.
+    #[serde(rename = "assistant.not_ready")]
+    AssistantNotReady,
+    /// Not connected: only the data the app holds could be read.
+    #[serde(rename = "assistant.offline")]
+    AssistantOffline,
+    /// The object a tool asked for does not exist (`kind`, `name`).
+    #[serde(rename = "assistant.absent")]
+    AssistantAbsent,
+    /// The assistant asked for a read the app refused.
+    #[serde(rename = "assistant.invalid_call")]
+    AssistantInvalidCall,
+
+    // ---- generic.* ----
+    /// The settings file cannot be read or parsed; defaults are used.
+    #[serde(rename = "generic.settings_invalid")]
+    GenericSettingsInvalid,
+    /// The core panicked and was restarted; the path names `panic-<time>.txt`.
+    #[serde(rename = "generic.engine_restarted")]
+    GenericEngineRestarted,
+    /// The core panicked too often (3 restarts in 10 minutes): the app stays offline.
+    #[serde(rename = "generic.engine_offline")]
+    GenericEngineOffline,
+    /// The fallback for a code this build does not know (never emitted by the producer).
+    #[serde(other, rename = "generic.unknown")]
+    Unknown,
+}
+
+/// Chain rules ordered by priority, highest first.
+///
+/// The chain orders its tracks by severity first (errors before warnings), then by this
+/// list, then by path: the main track is the track of the first error rule of this list
+/// that fired, or of the first warning rule when no error rule fired. The other tracks go
+/// under "Other leads (n)".
+pub const RULE_PRIORITY: [Code; 15] = [
+    Code::RuleSecretMissing,
+    Code::RuleKeyMissingSyncFailed,
+    Code::RuleKeyUnmapped,
+    Code::RuleKeyMissingUndetermined,
+    Code::RuleSecretStale,
+    Code::RuleConfigMapMissing,
+    Code::RuleConfigMapKeyMissing,
+    Code::RuleImagePullSecret,
+    Code::RuleStoreNotReady,
+    Code::RuleExternalSecretFailing,
+    Code::RuleLinkForbidden,
+    Code::RuleSecretUnmanaged,
+    Code::RuleStorePerEntryUntracked,
+    Code::RuleCauseUntracked,
+    Code::RuleNoAnomaly,
+];
+
+impl Code {
+    /// Every code, in declaration order.
+    pub const ALL: [Code; 158] = [
+        Code::AuthPluginTimeout,
+        Code::AuthPluginNotFound,
+        Code::AuthPluginFailed,
+        Code::AuthPluginNeedsTty,
+        Code::AuthCredentialsExpired,
+        Code::AuthOidcUnsupported,
+        Code::AuthIdentityChanged,
+        Code::AuthKubeconfigNotFound,
+        Code::AuthKubeconfigInvalid,
+        Code::AuthKubeconfigNoContexts,
+        Code::AuthKubeconfigNoNewContexts,
+        Code::AuthKubeconfigTooManyFiles,
+        Code::AuthNoContext,
+        Code::AuthContextNotFound,
+        Code::AuthProviderUnsupported,
+        Code::AuthCredentialsUnreadable,
+        Code::AuthUnauthorized,
+        Code::AuthPluginCancelled,
+        Code::AuthPluginNotApproved,
+        Code::AuthPluginInvalidOutput,
+        Code::AuthPluginFolderInvalid,
+        Code::AuthPluginTooManyFolders,
+        Code::AuthTlsFailed,
+        Code::AuthTlsVerificationDisabled,
+        Code::RbacForbidden,
+        Code::RbacRulesIncomplete,
+        Code::RbacNamespaceCap,
+        Code::WatchMetadataUnsupported,
+        Code::WatchRelist,
+        Code::WatchThrottled,
+        Code::WatchError,
+        Code::WatchClockJump,
+        Code::WatchEsoAbsent,
+        Code::WatchEsoVersionUnsupported,
+        Code::WatchUnreachable,
+        Code::WatchProxyFailed,
+        Code::StoreDiskFull,
+        Code::StorePermissionDenied,
+        Code::StoreLocked,
+        Code::StoreCorruptRebuilt,
+        Code::StoreSchemaNewer,
+        Code::StoreIo,
+        Code::StorePayloadInvalid,
+        Code::DecodeInvalidJson,
+        Code::DecodeMissingField,
+        Code::DecodeInvalidValue,
+        Code::DecodeUnsupportedVersion,
+        Code::DecodeUnexpectedKind,
+        Code::DecodeInvalidTimestamp,
+        Code::DecodeInvalidUid,
+        Code::ExecKubectlNotFound,
+        Code::ExecInvalidArgument,
+        Code::ExecTerminalNotFound,
+        Code::ExecScriptFailed,
+        Code::ExecLaunchFailed,
+        Code::IncompleteDecode,
+        Code::RuleSecretMissing,
+        Code::RuleKeyMissingSyncFailed,
+        Code::RuleKeyUnmapped,
+        Code::RuleKeyMissingUndetermined,
+        Code::RuleSecretStale,
+        Code::RuleConfigMapMissing,
+        Code::RuleConfigMapKeyMissing,
+        Code::RuleImagePullSecret,
+        Code::RuleSecretUnmanaged,
+        Code::RuleExternalSecretFailing,
+        Code::RuleStoreNotReady,
+        Code::RuleLinkForbidden,
+        Code::RuleStorePerEntryUntracked,
+        Code::RuleCauseUntracked,
+        Code::RuleNoAnomaly,
+        Code::ReasonStartingPoint,
+        Code::ReasonPodNotReady,
+        Code::ReasonHealthy,
+        Code::ReasonCreateContainerConfigError,
+        Code::ReasonFailedMount,
+        Code::ReasonImagePullBackOff,
+        Code::ReasonObjectAbsent,
+        Code::ReasonObjectForbidden,
+        Code::ReasonObjectUndecoded,
+        Code::ReasonKeyAbsent,
+        Code::ReasonSyncFailed,
+        Code::ReasonSynced,
+        Code::ReasonSyncUnknown,
+        Code::ReasonSyncLate,
+        Code::ReasonStoreNotReady,
+        Code::ReasonStoreReady,
+        Code::ReasonNotManagedByEso,
+        Code::EdgeSecretKeyRef,
+        Code::EdgeConfigMapKeyRef,
+        Code::EdgeVolume,
+        Code::EdgeEnvFrom,
+        Code::EdgeImagePull,
+        Code::EdgeWrites,
+        Code::EdgeReadsFromStore,
+        Code::EdgeOwnedBy,
+        Code::FixAddKeyToSpecData,
+        Code::FixCreateSecret,
+        Code::FixCreateConfigMap,
+        Code::FixAddKeyToConfigMap,
+        Code::FixInspectStore,
+        Code::FixInspectRemoteKey,
+        Code::FixCheckCanI,
+        Code::FixMarkOptional,
+        Code::DetailNotFound,
+        Code::DetailOffline,
+        Code::DetailTooLarge,
+        Code::LogsNoPreviousContainer,
+        Code::ProtectedIdentityUnconfirmed,
+        Code::ProtectedOffline,
+        Code::ProtectedNameMismatch,
+        Code::ProtectedRequestStale,
+        Code::ProtectedInvalidTarget,
+        Code::RevealForbidden,
+        Code::RevealKeyAbsent,
+        Code::RevealSecretAbsent,
+        Code::RevealTooLarge,
+        Code::RevealInvalidAnswer,
+        Code::DeleteForbidden,
+        Code::DeleteNotFound,
+        Code::DeleteConflict,
+        Code::DeleteFailed,
+        Code::DeleteNoAnswer,
+        Code::DeleteUidUnknown,
+        Code::PortForwardKubectlNotFound,
+        Code::PortForwardLimit,
+        Code::PortForwardNoPorts,
+        Code::PortForwardPortNotDeclared,
+        Code::PortForwardInvalidPort,
+        Code::PortForwardLocalPortBusy,
+        Code::PortForwardExited,
+        Code::PortForwardLostConnection,
+        Code::PortForwardStartTimeout,
+        Code::PortForwardSpawnFailed,
+        Code::AssistantNotConfigured,
+        Code::AssistantNoKey,
+        Code::AssistantKeychainFailed,
+        Code::AssistantInvalidUrl,
+        Code::AssistantUnauthorized,
+        Code::AssistantForbidden,
+        Code::AssistantNotFound,
+        Code::AssistantToolsRefused,
+        Code::AssistantRejected,
+        Code::AssistantRateLimited,
+        Code::AssistantServerError,
+        Code::AssistantTimeout,
+        Code::AssistantUnreachable,
+        Code::AssistantTlsFailed,
+        Code::AssistantProxyFailed,
+        Code::AssistantBadAnswer,
+        Code::AssistantNotReady,
+        Code::AssistantOffline,
+        Code::AssistantAbsent,
+        Code::AssistantInvalidCall,
+        Code::GenericSettingsInvalid,
+        Code::GenericEngineRestarted,
+        Code::GenericEngineOffline,
+        Code::Unknown,
+    ];
+
+    /// The stable dotted string form of the code (same as its serde form).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Code::AuthPluginTimeout => "auth.plugin_timeout",
+            Code::AuthPluginNotFound => "auth.plugin_not_found",
+            Code::AuthPluginFailed => "auth.plugin_failed",
+            Code::AuthPluginNeedsTty => "auth.plugin_needs_tty",
+            Code::AuthCredentialsExpired => "auth.credentials_expired",
+            Code::AuthOidcUnsupported => "auth.oidc_unsupported",
+            Code::AuthIdentityChanged => "auth.identity_changed",
+            Code::AuthKubeconfigNotFound => "auth.kubeconfig_not_found",
+            Code::AuthKubeconfigInvalid => "auth.kubeconfig_invalid",
+            Code::AuthKubeconfigNoContexts => "auth.kubeconfig_no_contexts",
+            Code::AuthKubeconfigNoNewContexts => "auth.kubeconfig_no_new_contexts",
+            Code::AuthKubeconfigTooManyFiles => "auth.kubeconfig_too_many_files",
+            Code::AuthNoContext => "auth.no_context",
+            Code::AuthContextNotFound => "auth.context_not_found",
+            Code::AuthProviderUnsupported => "auth.provider_unsupported",
+            Code::AuthCredentialsUnreadable => "auth.credentials_unreadable",
+            Code::AuthUnauthorized => "auth.unauthorized",
+            Code::AuthPluginCancelled => "auth.plugin_cancelled",
+            Code::AuthPluginNotApproved => "auth.plugin_not_approved",
+            Code::AuthPluginInvalidOutput => "auth.plugin_invalid_output",
+            Code::AuthPluginFolderInvalid => "auth.plugin_folder_invalid",
+            Code::AuthPluginTooManyFolders => "auth.plugin_too_many_folders",
+            Code::AuthTlsFailed => "auth.tls_failed",
+            Code::AuthTlsVerificationDisabled => "auth.tls_verification_disabled",
+            Code::RbacForbidden => "rbac.forbidden",
+            Code::RbacRulesIncomplete => "rbac.rules_incomplete",
+            Code::RbacNamespaceCap => "rbac.namespace_cap",
+            Code::WatchMetadataUnsupported => "watch.metadata_unsupported",
+            Code::WatchRelist => "watch.relist",
+            Code::WatchThrottled => "watch.throttled",
+            Code::WatchError => "watch.error",
+            Code::WatchClockJump => "watch.clock_jump",
+            Code::WatchEsoAbsent => "watch.eso_absent",
+            Code::WatchEsoVersionUnsupported => "watch.eso_version_unsupported",
+            Code::WatchUnreachable => "watch.unreachable",
+            Code::WatchProxyFailed => "watch.proxy_failed",
+            Code::StoreDiskFull => "store.disk_full",
+            Code::StorePermissionDenied => "store.permission_denied",
+            Code::StoreLocked => "store.locked",
+            Code::StoreCorruptRebuilt => "store.corrupt_rebuilt",
+            Code::StoreSchemaNewer => "store.schema_newer",
+            Code::StoreIo => "store.io",
+            Code::StorePayloadInvalid => "store.payload_invalid",
+            Code::DecodeInvalidJson => "decode.invalid_json",
+            Code::DecodeMissingField => "decode.missing_field",
+            Code::DecodeInvalidValue => "decode.invalid_value",
+            Code::DecodeUnsupportedVersion => "decode.unsupported_version",
+            Code::DecodeUnexpectedKind => "decode.unexpected_kind",
+            Code::DecodeInvalidTimestamp => "decode.invalid_timestamp",
+            Code::DecodeInvalidUid => "decode.invalid_uid",
+            Code::ExecKubectlNotFound => "exec.kubectl_not_found",
+            Code::ExecInvalidArgument => "exec.invalid_argument",
+            Code::ExecTerminalNotFound => "exec.terminal_not_found",
+            Code::ExecScriptFailed => "exec.script_failed",
+            Code::ExecLaunchFailed => "exec.launch_failed",
+            Code::IncompleteDecode => "incomplete.decode",
+            Code::RuleSecretMissing => "rule.secret_missing",
+            Code::RuleKeyMissingSyncFailed => "rule.key_missing_sync_failed",
+            Code::RuleKeyUnmapped => "rule.key_unmapped",
+            Code::RuleKeyMissingUndetermined => "rule.key_missing_undetermined",
+            Code::RuleSecretStale => "rule.secret_stale",
+            Code::RuleConfigMapMissing => "rule.config_map_missing",
+            Code::RuleConfigMapKeyMissing => "rule.config_map_key_missing",
+            Code::RuleImagePullSecret => "rule.image_pull_secret",
+            Code::RuleSecretUnmanaged => "rule.secret_unmanaged",
+            Code::RuleExternalSecretFailing => "rule.external_secret_failing",
+            Code::RuleStoreNotReady => "rule.store_not_ready",
+            Code::RuleLinkForbidden => "rule.link_forbidden",
+            Code::RuleStorePerEntryUntracked => "rule.store_per_entry_untracked",
+            Code::RuleCauseUntracked => "rule.cause_untracked",
+            Code::RuleNoAnomaly => "rule.no_anomaly",
+            Code::ReasonStartingPoint => "reason.starting_point",
+            Code::ReasonPodNotReady => "reason.pod_not_ready",
+            Code::ReasonHealthy => "reason.healthy",
+            Code::ReasonCreateContainerConfigError => "reason.create_container_config_error",
+            Code::ReasonFailedMount => "reason.failed_mount",
+            Code::ReasonImagePullBackOff => "reason.image_pull_back_off",
+            Code::ReasonObjectAbsent => "reason.object_absent",
+            Code::ReasonObjectForbidden => "reason.object_forbidden",
+            Code::ReasonObjectUndecoded => "reason.object_undecoded",
+            Code::ReasonKeyAbsent => "reason.key_absent",
+            Code::ReasonSyncFailed => "reason.sync_failed",
+            Code::ReasonSynced => "reason.synced",
+            Code::ReasonSyncUnknown => "reason.sync_unknown",
+            Code::ReasonSyncLate => "reason.sync_late",
+            Code::ReasonStoreNotReady => "reason.store_not_ready",
+            Code::ReasonStoreReady => "reason.store_ready",
+            Code::ReasonNotManagedByEso => "reason.not_managed_by_eso",
+            Code::EdgeSecretKeyRef => "edge.secret_key_ref",
+            Code::EdgeConfigMapKeyRef => "edge.config_map_key_ref",
+            Code::EdgeVolume => "edge.volume",
+            Code::EdgeEnvFrom => "edge.env_from",
+            Code::EdgeImagePull => "edge.image_pull",
+            Code::EdgeWrites => "edge.writes",
+            Code::EdgeReadsFromStore => "edge.reads_from_store",
+            Code::EdgeOwnedBy => "edge.owned_by",
+            Code::FixAddKeyToSpecData => "fix.add_key_to_spec_data",
+            Code::FixCreateSecret => "fix.create_secret",
+            Code::FixCreateConfigMap => "fix.create_config_map",
+            Code::FixAddKeyToConfigMap => "fix.add_key_to_config_map",
+            Code::FixInspectStore => "fix.inspect_store",
+            Code::FixInspectRemoteKey => "fix.inspect_remote_key",
+            Code::FixCheckCanI => "fix.check_can_i",
+            Code::FixMarkOptional => "fix.mark_optional",
+            Code::DetailNotFound => "detail.not_found",
+            Code::DetailOffline => "detail.offline",
+            Code::DetailTooLarge => "detail.too_large",
+            Code::LogsNoPreviousContainer => "logs.no_previous_container",
+            Code::ProtectedIdentityUnconfirmed => "protected.identity_unconfirmed",
+            Code::ProtectedOffline => "protected.offline",
+            Code::ProtectedNameMismatch => "protected.name_mismatch",
+            Code::ProtectedRequestStale => "protected.request_stale",
+            Code::ProtectedInvalidTarget => "protected.invalid_target",
+            Code::RevealForbidden => "reveal.forbidden",
+            Code::RevealKeyAbsent => "reveal.key_absent",
+            Code::RevealSecretAbsent => "reveal.secret_absent",
+            Code::RevealTooLarge => "reveal.too_large",
+            Code::RevealInvalidAnswer => "reveal.invalid_answer",
+            Code::DeleteForbidden => "delete.forbidden",
+            Code::DeleteNotFound => "delete.not_found",
+            Code::DeleteConflict => "delete.conflict",
+            Code::DeleteFailed => "delete.failed",
+            Code::DeleteNoAnswer => "delete.no_answer",
+            Code::DeleteUidUnknown => "delete.uid_unknown",
+            Code::PortForwardKubectlNotFound => "port_forward.kubectl_not_found",
+            Code::PortForwardLimit => "port_forward.limit",
+            Code::PortForwardNoPorts => "port_forward.no_ports",
+            Code::PortForwardPortNotDeclared => "port_forward.port_not_declared",
+            Code::PortForwardInvalidPort => "port_forward.invalid_port",
+            Code::PortForwardLocalPortBusy => "port_forward.local_port_busy",
+            Code::PortForwardExited => "port_forward.exited",
+            Code::PortForwardLostConnection => "port_forward.lost_connection",
+            Code::PortForwardStartTimeout => "port_forward.start_timeout",
+            Code::PortForwardSpawnFailed => "port_forward.spawn_failed",
+            Code::AssistantNotConfigured => "assistant.not_configured",
+            Code::AssistantNoKey => "assistant.no_key",
+            Code::AssistantKeychainFailed => "assistant.keychain_failed",
+            Code::AssistantInvalidUrl => "assistant.invalid_url",
+            Code::AssistantUnauthorized => "assistant.unauthorized",
+            Code::AssistantForbidden => "assistant.forbidden",
+            Code::AssistantNotFound => "assistant.not_found",
+            Code::AssistantToolsRefused => "assistant.tools_refused",
+            Code::AssistantRejected => "assistant.rejected",
+            Code::AssistantRateLimited => "assistant.rate_limited",
+            Code::AssistantServerError => "assistant.server_error",
+            Code::AssistantTimeout => "assistant.timeout",
+            Code::AssistantUnreachable => "assistant.unreachable",
+            Code::AssistantTlsFailed => "assistant.tls_failed",
+            Code::AssistantProxyFailed => "assistant.proxy_failed",
+            Code::AssistantBadAnswer => "assistant.bad_answer",
+            Code::AssistantNotReady => "assistant.not_ready",
+            Code::AssistantOffline => "assistant.offline",
+            Code::AssistantAbsent => "assistant.absent",
+            Code::AssistantInvalidCall => "assistant.invalid_call",
+            Code::GenericSettingsInvalid => "generic.settings_invalid",
+            Code::GenericEngineRestarted => "generic.engine_restarted",
+            Code::GenericEngineOffline => "generic.engine_offline",
+            Code::Unknown => "generic.unknown",
+        }
+    }
+
+    /// Finds the code of a dotted string, or [`Code::Unknown`] when this build does not
+    /// know it.
+    pub fn from_wire(text: &str) -> Code {
+        Code::ALL
+            .iter()
+            .copied()
+            .find(|code| code.as_str() == text)
+            .unwrap_or(Code::Unknown)
+    }
+
+    /// The family of the code, from the prefix of its string form.
+    pub fn family(self) -> CodeFamily {
+        let text = self.as_str();
+        let prefix = text.split('.').next().unwrap_or_default();
+        match prefix {
+            "auth" => CodeFamily::Auth,
+            "rbac" => CodeFamily::Rbac,
+            "watch" => CodeFamily::Watch,
+            "store" => CodeFamily::Store,
+            "decode" => CodeFamily::Decode,
+            "exec" => CodeFamily::Exec,
+            "incomplete" => CodeFamily::Incomplete,
+            "rule" => CodeFamily::Rule,
+            "reason" => CodeFamily::Reason,
+            "edge" => CodeFamily::Edge,
+            "fix" => CodeFamily::Fix,
+            "detail" => CodeFamily::Detail,
+            "logs" => CodeFamily::Logs,
+            "protected" => CodeFamily::Protected,
+            "reveal" => CodeFamily::Reveal,
+            "delete" => CodeFamily::Delete,
+            "port_forward" => CodeFamily::PortForward,
+            "assistant" => CodeFamily::Assistant,
+            _ => CodeFamily::Generic,
+        }
+    }
+
+    /// Position of a rule in [`RULE_PRIORITY`] (0 is the highest priority), or `None`
+    /// when the code is not a rule.
+    pub fn rule_priority(self) -> Option<usize> {
+        RULE_PRIORITY.iter().position(|rule| *rule == self)
+    }
+}
+
+impl std::fmt::Display for Code {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn serde_form_matches_as_str_for_every_code() {
+        for code in Code::ALL {
+            let json = serde_json::to_string(&code).unwrap();
+            assert_eq!(json, format!("\"{}\"", code.as_str()), "code {code:?}");
+            let back: Code = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, code);
+        }
+    }
+
+    #[test]
+    fn string_forms_are_unique() {
+        let mut seen = HashSet::new();
+        for code in Code::ALL {
+            assert!(seen.insert(code.as_str()), "duplicate {}", code.as_str());
+        }
+    }
+
+    #[test]
+    fn unknown_string_falls_back_to_unknown() {
+        let code: Code = serde_json::from_str("\"rule.from_the_future\"").unwrap();
+        assert_eq!(code, Code::Unknown);
+        assert_eq!(Code::from_wire("rule.from_the_future"), Code::Unknown);
+        assert_eq!(Code::from_wire("watch.relist"), Code::WatchRelist);
+    }
+
+    #[test]
+    fn rule_priority_lists_rules_only_once() {
+        let mut seen = HashSet::new();
+        for rule in RULE_PRIORITY {
+            assert_eq!(rule.family(), CodeFamily::Rule);
+            assert!(seen.insert(rule));
+        }
+        let rule_count = Code::ALL
+            .iter()
+            .filter(|code| code.family() == CodeFamily::Rule)
+            .count();
+        assert_eq!(rule_count, RULE_PRIORITY.len());
+    }
+
+    #[test]
+    fn families_follow_prefixes() {
+        assert_eq!(Code::WatchMetadataUnsupported.family(), CodeFamily::Watch);
+        assert_eq!(Code::IncompleteDecode.family(), CodeFamily::Incomplete);
+        assert_eq!(Code::EdgeWrites.family(), CodeFamily::Edge);
+        assert_eq!(Code::Unknown.family(), CodeFamily::Generic);
+        assert_eq!(Code::DetailOffline.family(), CodeFamily::Detail);
+        assert_eq!(Code::LogsNoPreviousContainer.family(), CodeFamily::Logs);
+        assert_eq!(Code::ProtectedNameMismatch.family(), CodeFamily::Protected);
+        assert_eq!(Code::RevealKeyAbsent.family(), CodeFamily::Reveal);
+        assert_eq!(Code::DeleteConflict.family(), CodeFamily::Delete);
+        assert_eq!(
+            Code::PortForwardLostConnection.family(),
+            CodeFamily::PortForward
+        );
+        assert_eq!(Code::ExecLaunchFailed.family(), CodeFamily::Exec);
+        assert_eq!(Code::AssistantNoKey.family(), CodeFamily::Assistant);
+    }
+}

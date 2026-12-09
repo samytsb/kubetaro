@@ -1,0 +1,13 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: no_anomaly
+tracks: []
+fixes: []
+nodes:
+  - {object: Secret payments/db, reason: reason.healthy, role: link}
+  - {object: Secret payments/extra, reason: reason.object_absent, role: link, freshness: absent}
+  - {object: Pod payments/api-0, reason: reason.healthy, role: start}
+edges:
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/db key=password container=api optional
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/db key=user container=api
+  - Pod payments/api-0 -edge.volume-> Secret payments/extra optional
+label: {all_live: true}

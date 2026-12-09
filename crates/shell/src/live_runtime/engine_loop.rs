@@ -1,0 +1,1105 @@
+//! The `kd-engine` thread of the live host: applies watch deltas, ticks the engine,
+//! keeps the host status and forwards the connection changes to the UI.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, select};
+use kd_api::connection::{AccessLimit, AccessLimitReason, ConnectionEvent, ConnectionState};
+use kd_api::protected::ProtectedAction;
+use kd_api::view::TableId;
+use kd_api::{
+    Code, Command, CommandMessage, ConnectionStatus, Envelope, Event, EventMessage, Generation,
+    Kind, ObjectKey, Params, Scope, UnixMillis,
+};
+use kd_core::engine::{Engine, EngineChannels, EngineConfig};
+use kd_core::kubeconfig::ConfirmationName;
+use kd_core::model::{Delta, DeltaOp};
+use kd_core::table::CommandOutcome;
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::eviction::PartitionClaim;
+use super::store_check::StoreCheck;
+use super::{ConnectionUpdate, EngineInput, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews};
+use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
+use crate::clock::system_now;
+use crate::detail::{DetailAction, DetailHost, DetailInput, detail_host_handles};
+use crate::host::{
+    HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
+};
+use crate::port_forward::{PortForwardHost, is_port_forward_command, is_port_forward_stop_command};
+use crate::protected::{
+    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, RevealResult,
+    is_protected_command, is_protected_stop_command,
+};
+use crate::settings::Settings;
+use crate::status_parts::{cached_count, object_counts, scope_states};
+
+/// Deltas applied between two ticks at most, so that a burst never starves the UI of
+/// published views.
+const MAX_DELTAS_PER_STEP: usize = 5_000;
+
+/// How often the namespaces of interest are computed again.
+const INTEREST_INTERVAL_MS: i64 = 500;
+
+/// How often the wall clock is compared with the monotonic clock (a 5 s tick).
+const WAKE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+
+/// A jump of the wall clock against the monotonic clock larger than this (two ticks)
+/// is a wake-up or a clock change.
+const WAKE_JUMP_MS: i64 = 10_000;
+
+/// What the engine thread is built from.
+pub(crate) struct LoopParts {
+    pub(crate) engine: Engine,
+    pub(crate) channels: EngineChannels,
+    pub(crate) control: Receiver<HostCommand>,
+    pub(crate) inputs: Receiver<EngineInput>,
+    /// The bounded channel of the log stream news.
+    pub(crate) stream_news: tokio::sync::mpsc::Receiver<StreamNews>,
+    pub(crate) io: UnboundedSender<IoCommand>,
+    pub(crate) status: Arc<Mutex<HostStatus>>,
+    pub(crate) waker: Option<Waker>,
+    pub(crate) tick_ms: u64,
+    pub(crate) event_capacity: usize,
+    pub(crate) context: Option<String>,
+    /// The name to type to confirm a protected action, when the context is known.
+    pub(crate) confirmation: Option<ConfirmationName>,
+    /// The kubeconfig files of the app (the command to copy when kubectl is missing).
+    pub(crate) kubeconfig_files: Vec<PathBuf>,
+    /// The settings (the exec shell).
+    pub(crate) settings: Settings,
+    /// The claim on the partition folder of the engine's store, so the eviction leaves
+    /// it alone.
+    pub(crate) claim: Option<PartitionClaim>,
+    /// The cell of the command palette index the UI holds.
+    pub(crate) palette: crate::palette::PaletteCell,
+    /// The jobs of the assistant, read by its service task on the I/O side.
+    pub(crate) assistant_jobs: UnboundedSender<AssistantJob>,
+    /// The preferences (the settings of the assistant are read at each question).
+    pub(crate) preferences: Option<crate::settings::PreferencesWriter>,
+}
+
+/// One initial list followed by the status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListTrack {
+    scope: Scope,
+    /// Objects of the scope in the cache when the list started ("~50 000").
+    expected: usize,
+    done: bool,
+}
+
+/// The engine thread.
+pub(crate) struct EngineLoop {
+    engine: Engine,
+    channels: EngineChannels,
+    /// The UI side of the event channel, only to know whether events wait.
+    events: Receiver<EventMessage>,
+    control: Receiver<HostCommand>,
+    inputs: Receiver<EngineInput>,
+    stream_news: tokio::sync::mpsc::Receiver<StreamNews>,
+    io: UnboundedSender<IoCommand>,
+    status: Arc<Mutex<HostStatus>>,
+    waker: Option<Waker>,
+    tick: Duration,
+    event_capacity: usize,
+    connection: ConnectionStatus,
+    lists: Vec<ListTrack>,
+    errors: VecDeque<RecentError>,
+    /// The table commands that must survive an engine rebuild (filter, sort,
+    /// selection per table) and the requested chain.
+    sticky: BTreeMap<(u8, u8), Command>,
+    chain: Option<ObjectKey>,
+    /// The overview subscription, replayed on the next engine.
+    overview: Option<kd_api::OverviewRange>,
+    /// The issue subscription, replayed on the next engine (which also keeps the issues
+    /// resolved today).
+    issues: bool,
+    /// Namespaces of the selected Pod and of the chain start.
+    selected_namespaces: BTreeSet<String>,
+    interest: BTreeSet<String>,
+    last_interest_at: Option<UnixMillis>,
+    wake: WakeDetector,
+    last_status: Option<HostStatus>,
+    status_gen: u64,
+    last_view_gen: u64,
+    /// The context generation of the current engine.
+    context_gen: u64,
+    /// The YAML request and the log session of the detail view.
+    detail: DetailHost,
+    /// The generic browser.
+    kinds: crate::kinds::KindHost,
+    /// The confirmation, reveal, exec and delete of the protected actions.
+    protected: ProtectedHost,
+    /// The port-forwards of this host.
+    forwards: PortForwardHost,
+    /// The cluster assistant of this host.
+    assistant: AssistantHost,
+    confirmation: Option<ConfirmationName>,
+    /// The claim on the partition folder of the engine's store.
+    claim: Option<PartitionClaim>,
+    /// The `quick_check` of the engine's store.
+    store_check: StoreCheck,
+    kubeconfig_files: Vec<PathBuf>,
+    settings: Settings,
+    /// The index of the command palette, built while the UI wants it.
+    palette: crate::palette_build::PalettePublisher,
+    /// Whether kubectl is on the resolved PATH (`None` before the environment is read).
+    kubectl_found: Option<bool>,
+    /// How the resolved PATH was read.
+    path_source: Option<String>,
+}
+
+impl EngineLoop {
+    /// The loop, before its thread starts.
+    pub(crate) fn new(parts: LoopParts) -> Self {
+        let connection = ConnectionStatus {
+            context: parts.context,
+            state: ConnectionState::Starting,
+            ..ConnectionStatus::default()
+        };
+        let context_gen = parts.engine.context_gen();
+        EngineLoop {
+            engine: parts.engine,
+            events: parts.channels.ui_handles().events,
+            kinds: crate::kinds::KindHost::new(
+                &parts.channels,
+                kd_api::resources::KindList {
+                    kinds: kd_core::kinds::builtin_kinds(),
+                    ..kd_api::resources::KindList::default()
+                },
+                false,
+            ),
+            channels: parts.channels,
+            control: parts.control,
+            inputs: parts.inputs,
+            stream_news: parts.stream_news,
+            io: parts.io,
+            status: parts.status,
+            waker: parts.waker,
+            tick: Duration::from_millis(parts.tick_ms.max(1)),
+            event_capacity: parts.event_capacity,
+            connection,
+            lists: Vec::new(),
+            errors: VecDeque::new(),
+            sticky: BTreeMap::new(),
+            chain: None,
+            overview: None,
+            issues: false,
+            selected_namespaces: BTreeSet::new(),
+            interest: BTreeSet::new(),
+            last_interest_at: None,
+            wake: WakeDetector::new(system_now(), Instant::now()),
+            last_status: None,
+            status_gen: 0,
+            last_view_gen: 0,
+            context_gen,
+            detail: DetailHost::new(),
+            protected: ProtectedHost::new(),
+            forwards: PortForwardHost::new(),
+            assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
+            confirmation: parts.confirmation,
+            claim: parts.claim,
+            store_check: StoreCheck::new(system_now()),
+            kubeconfig_files: parts.kubeconfig_files,
+            settings: parts.settings,
+            palette: crate::palette_build::PalettePublisher::new(parts.palette),
+            kubectl_found: None,
+            path_source: None,
+        }
+    }
+
+    /// Runs until [`HostCommand::Shutdown`] or until the UI side is gone.
+    pub(crate) fn run(mut self) {
+        let mut deadline = Instant::now();
+        loop {
+            let has_news = self.step(system_now());
+            if has_news && let Some(waker) = &self.waker {
+                waker();
+            }
+            deadline += self.tick;
+            let now = Instant::now();
+            if deadline < now {
+                deadline = now;
+            }
+            if !self.wait_until(deadline) {
+                self.engine.publish(system_now());
+                self.connection.state = ConnectionState::Offline;
+                self.write_status(system_now(), HostPhase::Stopped);
+                let _ = self.io.send(IoCommand::Shutdown);
+                if let Some(waker) = &self.waker {
+                    waker();
+                }
+                return;
+            }
+        }
+    }
+
+    /// Handles commands and inputs until `deadline`; returns `false` on shutdown.
+    fn wait_until(&mut self, deadline: Instant) -> bool {
+        loop {
+            let timeout = deadline.saturating_duration_since(Instant::now());
+            select! {
+                recv(self.control) -> command => match command {
+                    Ok(HostCommand::Shutdown) | Err(_) => return false,
+                    Ok(command) => self.handle(command),
+                },
+                recv(self.inputs) -> input => match input {
+                    Ok(input) => self.apply_input(input, system_now()),
+                    // The I/O side stopped: keep serving the cache.
+                    Err(_) => {
+                        std::thread::sleep(timeout);
+                        return true;
+                    }
+                },
+                default(timeout) => return true,
+            }
+            if Instant::now() >= deadline {
+                return true;
+            }
+        }
+    }
+
+    /// One tick: waiting inputs, the engine tick, the namespaces of interest, the wake
+    /// check and the status. Returns whether the UI has something new.
+    fn step(&mut self, now: UnixMillis) -> bool {
+        for _ in 0..MAX_DELTAS_PER_STEP {
+            match self.inputs.try_recv() {
+                Ok(input) => self.apply_input(input, now),
+                Err(_) => break,
+            }
+        }
+        if self.wake.check(now, Instant::now()) {
+            tracing::info!("wall clock jump or wake-up: every watch restarts");
+            self.engine.note_wake(now);
+            self.record_error(now, Code::WatchClockJump, None, None);
+            self.send_event(Event::Notice {
+                code: Code::WatchClockJump,
+                params: Params::new(),
+            });
+            let _ = self.io.send(IoCommand::RestartWatches);
+        }
+        self.apply_stream_news();
+        self.engine.tick(now);
+        self.store_check.tick(&mut self.engine, now);
+        let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
+        let kinds_sent = self.kinds.tick(now, &self.engine, &self.channels);
+        self.dispatch_kinds();
+        let expired = self.protected.tick(now);
+        self.dispatch_protected(expired);
+        let protected_sent = self
+            .protected
+            .flush(self.engine.generation(), &self.channels);
+        let forwards_sent = self
+            .forwards
+            .flush(self.engine.generation(), &self.channels);
+        let assistant_sent = self
+            .assistant
+            .flush(self.engine.generation(), &self.channels);
+        self.update_interest(now);
+        let palette_built = self.palette.tick(now, &self.engine, &self.kinds);
+        let status_changed = self.write_status(now, self.phase());
+        let view_gen = self.engine.view_gen();
+        let view_changed = view_gen != self.last_view_gen;
+        self.last_view_gen = view_gen;
+        view_changed
+            || status_changed
+            || detail_sent
+            || protected_sent
+            || forwards_sent
+            || assistant_sent
+            || kinds_sent
+            || palette_built
+            || !self.events.is_empty()
+    }
+
+    /// Handles a UI command.
+    fn handle(&mut self, command: HostCommand) {
+        let HostCommand::Ui(message) = command else {
+            // `Shutdown` never reaches here: `wait_until` stops on it.
+            return;
+        };
+        if let Command::Connection { request } = &message.body {
+            let _ = self.io.send(IoCommand::Connection(request.clone()));
+            return;
+        }
+        if is_assistant_command(&message.body) {
+            // Only a question is tied to its context (never to a view).
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            let held = Held {
+                engine: &self.engine,
+                kinds: &self.kinds,
+                context: self.connection.context.as_deref(),
+                connected: self.connection.state == ConnectionState::Connected,
+                now: system_now(),
+            };
+            self.assistant.handle(&message.body, stale, &held);
+            return;
+        }
+        if self.kinds.intercept(&message, system_now()) {
+            self.dispatch_kinds();
+            return;
+        }
+        self.remember(&message);
+        let for_engine = self
+            .kinds
+            .engine_command(&message, &self.engine, system_now());
+        let outcome = self.engine.handle_command(&for_engine);
+        if is_protected_command(&message.body) {
+            if outcome != CommandOutcome::Stale || is_protected_stop_command(&message.body) {
+                // A delete request resolves its target first: its kind, the uid its
+                // dialog shows, what deleting it does.
+                let delete = match &message.body {
+                    Command::RequestProtectedAction {
+                        action: ProtectedAction::Delete { object },
+                    } => Some(super::delete_target::resolve(
+                        &self.engine,
+                        &self.kinds,
+                        object,
+                    )),
+                    _ => None,
+                };
+                let gate = Gate {
+                    connected: self.connection.state == ConnectionState::Connected,
+                    identity: &self.connection.identity,
+                    confirmation: self.confirmation.as_ref(),
+                    open_detail: self.detail.open_key(),
+                    exec: ExecGate {
+                        kubectl_found: self.kubectl_found,
+                        path_source: self.path_source.as_deref(),
+                        kubeconfig: &self.kubeconfig_files,
+                        settings: Some(&self.settings),
+                    },
+                    delete: delete.as_ref(),
+                };
+                let tasks = self.protected.handle(&message.body, &gate);
+                self.dispatch_protected(tasks);
+            }
+            return;
+        }
+        if is_port_forward_command(&message.body) {
+            if outcome != CommandOutcome::Stale || is_port_forward_stop_command(&message.body) {
+                let gate = Gate {
+                    connected: self.connection.state == ConnectionState::Connected,
+                    identity: &self.connection.identity,
+                    confirmation: self.confirmation.as_ref(),
+                    open_detail: self.detail.open_key(),
+                    exec: ExecGate {
+                        kubectl_found: self.kubectl_found,
+                        path_source: self.path_source.as_deref(),
+                        kubeconfig: &self.kubeconfig_files,
+                        settings: Some(&self.settings),
+                    },
+                    delete: None,
+                };
+                for task in self.forwards.handle(&message.body, &gate, &self.kinds) {
+                    let _ = self.io.send(IoCommand::PortForward(task));
+                }
+            }
+            return;
+        }
+        if detail_host_handles(&message.body, outcome) {
+            for action in self.detail.handle(&message.body) {
+                // The YAML of an object of the generic browser goes to its own I/O
+                // (offline: answered like any detail action).
+                if let Some(kind_action) = self.kinds.yaml_action(&action, &self.engine)
+                    && self.connection.state == ConnectionState::Connected
+                {
+                    let _ = self.io.send(IoCommand::Kinds(kind_action));
+                    continue;
+                }
+                self.dispatch_detail(action);
+            }
+            self.dispatch_kinds();
+            if matches!(
+                message.body,
+                Command::OpenDetail { .. } | Command::CloseDetail
+            ) {
+                let tasks = self.protected.navigated(self.detail.open_key());
+                self.dispatch_protected(tasks);
+            }
+        }
+    }
+
+    /// Sends confirmed protected actions to the I/O side; a reveal without a connection
+    /// fails at once with `protected.offline`.
+    fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
+        for task in tasks {
+            if let ProtectedTask::Reveal { id, .. } = &task
+                && self.connection.state != ConnectionState::Connected
+            {
+                let params = self
+                    .connection
+                    .context
+                    .iter()
+                    .map(|context| (kd_api::codes::param::CONTEXT.to_string(), context.clone()))
+                    .collect();
+                let result = RevealResult::Failed {
+                    code: Code::ProtectedOffline,
+                    params,
+                };
+                self.protected
+                    .apply(ProtectedInput::Reveal { id: *id, result }, system_now());
+                continue;
+            }
+            let _ = self.io.send(IoCommand::Protected(task));
+        }
+    }
+
+    /// Sends the actions of the generic browser to the I/O side (outside a session the
+    /// I/O side drops them; the tables start again when the connection comes back).
+    fn dispatch_kinds(&mut self) {
+        for action in self.kinds.take_actions() {
+            let _ = self.io.send(IoCommand::Kinds(action));
+        }
+    }
+
+    /// Sends a detail action to the I/O side; without a connection, answers at once
+    /// with `detail.offline` (the YAML and the logs need the cluster).
+    fn dispatch_detail(&mut self, action: DetailAction) {
+        if self.connection.state == ConnectionState::Connected {
+            let _ = self.io.send(IoCommand::Detail(action));
+            return;
+        }
+        let offline = || (Code::DetailOffline, Params::new());
+        let input = match action {
+            DetailAction::FetchYaml { request, key } => {
+                let (code, params) = offline();
+                DetailInput::Yaml {
+                    request,
+                    key,
+                    outcome: crate::detail::YamlOutcome::Failed { code, params },
+                }
+            }
+            DetailAction::OpenStream(request) => {
+                let (code, params) = offline();
+                DetailInput::Stream {
+                    stream: request.stream,
+                    update: crate::detail::StreamUpdate::Failed { code, params },
+                }
+            }
+            cancel @ (DetailAction::CancelYaml | DetailAction::CancelStream) => {
+                // The I/O side may still run the request of a session that just ended.
+                let _ = self.io.send(IoCommand::Detail(cancel));
+                return;
+            }
+        };
+        self.detail.apply(input);
+    }
+
+    /// Keeps what must survive a rebuild, and the namespaces of interest.
+    fn remember(&mut self, message: &CommandMessage) {
+        match &message.body {
+            Command::SetFilter { table, .. } => {
+                self.sticky
+                    .insert((table_index(*table), 0), message.body.clone());
+            }
+            Command::SetSort { table, .. } => {
+                self.sticky
+                    .insert((table_index(*table), 1), message.body.clone());
+            }
+            Command::SetView { table, .. } => {
+                self.sticky
+                    .insert((table_index(*table), 2), message.body.clone());
+            }
+            Command::Select { table, key } => {
+                // After the view (2): a replayed selection must be shown to apply.
+                self.sticky
+                    .insert((table_index(*table), 3), message.body.clone());
+                if *table == TableId::Pods {
+                    self.selected_namespaces.clear();
+                    if let Some(namespace) = key.as_ref().and_then(|key| key.namespace.clone()) {
+                        self.selected_namespaces.insert(namespace);
+                    }
+                    self.last_interest_at = None;
+                }
+            }
+            Command::RequestChain { start } => {
+                self.chain = Some(start.clone());
+                if let Some(namespace) = &start.namespace {
+                    self.selected_namespaces.insert(namespace.clone());
+                }
+                self.last_interest_at = None;
+            }
+            Command::SubscribeOverview { range } => self.overview = Some(*range),
+            Command::UnsubscribeOverview => self.overview = None,
+            Command::SubscribeIssues => self.issues = true,
+            Command::UnsubscribeIssues => self.issues = false,
+            _ => {}
+        }
+    }
+
+    /// Applies one input of the I/O side.
+    fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
+        match input {
+            EngineInput::Delta(delta) => self.apply_delta(&delta, now),
+            EngineInput::Unwatched(scope) => {
+                // Its list may never complete: the status no longer waits for it.
+                self.lists.retain(|track| track.scope != scope);
+                self.engine.unwatch(&scope, now);
+            }
+            EngineInput::Connection(update) => self.apply_connection(update),
+            EngineInput::Rebuild { store } => self.rebuild(store, now),
+            EngineInput::Notice { code, params } => {
+                self.send_event(Event::Notice { code, params });
+            }
+            EngineInput::Kinds(input) => self.kinds.apply(input),
+            EngineInput::Detail(input) => {
+                // The news of a stream queued before this input comes first (a cut
+                // after its last lines).
+                self.apply_stream_news();
+                self.detail.apply(input);
+            }
+            EngineInput::ExecReady {
+                kubectl_found,
+                path_source,
+            } => {
+                self.kubectl_found = Some(kubectl_found);
+                self.path_source = path_source;
+            }
+            EngineInput::Protected(input) => self.protected.apply(input, now),
+            EngineInput::PortForward(input) => self.forwards.apply(input),
+            EngineInput::Assistant(input) => {
+                let held = Held {
+                    engine: &self.engine,
+                    kinds: &self.kinds,
+                    context: self.connection.context.as_deref(),
+                    connected: self.connection.state == ConnectionState::Connected,
+                    now,
+                };
+                self.assistant.apply(input, &held);
+            }
+            EngineInput::Overview(outcome) => self.engine.apply_overview_reading(&outcome),
+        }
+    }
+
+    /// Applies the log stream news waiting in its bounded channel; at most a few
+    /// channels' worth per call, so that a fast stream never holds the thread (lines
+    /// beyond the host ring are dropped there, oldest first).
+    fn apply_stream_news(&mut self) {
+        for _ in 0..STREAM_NEWS_IN_FLIGHT * 4 {
+            let Ok((stream, update)) = self.stream_news.try_recv() else {
+                return;
+            };
+            self.detail.apply(DetailInput::Stream { stream, update });
+        }
+    }
+
+    /// Applies one watch delta and follows its list.
+    fn apply_delta(&mut self, delta: &Delta, now: UnixMillis) {
+        let scope = delta.scope();
+        match delta.op {
+            DeltaOp::InitStarted => {
+                let expected =
+                    cached_count(self.engine.state(), scope.kind, scope.namespace.as_deref());
+                match self.lists.iter_mut().find(|track| track.scope == scope) {
+                    Some(track) => {
+                        track.done = false;
+                        track.expected = expected;
+                    }
+                    None => self.lists.push(ListTrack {
+                        scope: scope.clone(),
+                        expected,
+                        done: false,
+                    }),
+                }
+            }
+            DeltaOp::InitDone => {
+                if let Some(track) = self.lists.iter_mut().find(|track| track.scope == scope) {
+                    track.done = true;
+                }
+            }
+            DeltaOp::WatchError => {
+                let code = delta.error.unwrap_or(Code::WatchError);
+                self.record_error(now, code, Some(scope.kind), scope.namespace.clone());
+            }
+            _ => {}
+        }
+        self.engine.apply_delta(delta, now);
+    }
+
+    /// Updates the connection status and tells the UI.
+    fn apply_connection(&mut self, update: ConnectionUpdate) {
+        let event = match update {
+            ConnectionUpdate::Context(context) => {
+                self.connection.context = Some(context);
+                None
+            }
+            ConnectionUpdate::State(state) => {
+                if state == self.connection.state {
+                    return;
+                }
+                if let ConnectionState::Failed { failure } = &state {
+                    self.record_error(system_now(), failure.code, None, None);
+                }
+                if !matches!(state, ConnectionState::AwaitingApproval { .. }) {
+                    self.connection.approval = None;
+                }
+                self.connection.state = state.clone();
+                self.kinds
+                    .set_connected(state == ConnectionState::Connected);
+                self.dispatch_kinds();
+                Some(ConnectionEvent::StateChanged { state })
+            }
+            ConnectionUpdate::Approval(request) => {
+                self.connection.approval = request.clone();
+                request.map(|request| ConnectionEvent::ApprovalRequested { request })
+            }
+            ConnectionUpdate::Identity(identity) => {
+                self.connection.identity = identity.clone();
+                Some(ConnectionEvent::IdentityChecked { identity })
+            }
+            ConnectionUpdate::Limit(limit) => {
+                let same = |known: &AccessLimit| {
+                    known.kind == limit.kind && same_reason(&known.reason, &limit.reason)
+                };
+                if self.connection.limits.contains(&limit) {
+                    return;
+                }
+                self.connection.limits.retain(|known| !same(known));
+                self.connection.limits.push(limit.clone());
+                Some(ConnectionEvent::AccessLimited { limit })
+            }
+            ConnectionUpdate::ServerVersion(version) => {
+                self.connection.server_version = Some(version);
+                None
+            }
+            ConnectionUpdate::EsoApi(state) => {
+                self.connection.eso_api = Some(state);
+                None
+            }
+            ConnectionUpdate::EsoRelease(release) => {
+                self.connection.eso_release = Some(release);
+                None
+            }
+            ConnectionUpdate::TlsVerificationDisabled(disabled) => {
+                self.connection.tls_verification_disabled = disabled;
+                None
+            }
+            ConnectionUpdate::LoginInTerminal(outcome) => {
+                Some(ConnectionEvent::LoginInTerminal { outcome })
+            }
+        };
+        if let Some(change) = event {
+            self.send_event(Event::Connection { change });
+        }
+    }
+
+    /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
+    /// sorts, selections, the requested chain, the overview subscription and the open
+    /// detail (its YAML request and log session go on: they are not engine state).
+    fn rebuild(&mut self, store: Option<PathBuf>, now: UnixMillis) {
+        // The previous engine writes its last batch first: the new engine then
+        // publishes last, so the views never go back to the previous partition.
+        self.engine.publish(now);
+        // Taken before the store opens: the eviction may be working on this partition.
+        let claim = super::eviction::claim(store.as_deref());
+        let config = EngineConfig {
+            store_path: store,
+            event_capacity: self.event_capacity.max(1),
+        };
+        let next_gen = self.context_gen + 1;
+        let mut engine = match Engine::with_channels(config, &self.channels, next_gen, now) {
+            Ok(engine) => engine,
+            Err(error) => {
+                tracing::warn!(error = %error, "the engine could not move to its partition");
+                return;
+            }
+        };
+        if let Err(error) = engine.load_snapshot(now) {
+            tracing::warn!(error = %error, "the partition snapshot could not be read");
+        }
+        // The issues resolved today belong to the context, not to the partition.
+        engine.restore_issue_memory(self.engine.issue_memory());
+        self.engine = engine;
+        self.claim = claim;
+        self.store_check.rearm(now);
+        self.context_gen = next_gen;
+        self.lists.clear();
+        let generation = Generation {
+            context_gen: next_gen,
+            view_gen: 0,
+        };
+        let replayed: Vec<Command> = self
+            .sticky
+            .values()
+            .cloned()
+            .chain(
+                self.chain
+                    .clone()
+                    .map(|start| Command::RequestChain { start }),
+            )
+            .chain(
+                self.detail
+                    .open_key()
+                    .cloned()
+                    .map(|key| Command::OpenDetail { key }),
+            )
+            .chain(
+                self.overview
+                    .map(|range| Command::SubscribeOverview { range }),
+            )
+            .chain(self.issues.then_some(Command::SubscribeIssues))
+            .collect();
+        for body in replayed {
+            self.engine
+                .handle_command(&CommandMessage { generation, body });
+        }
+    }
+
+    /// Sends the namespaces of interest to the I/O side when they changed.
+    fn update_interest(&mut self, now: UnixMillis) {
+        let due = self
+            .last_interest_at
+            .is_none_or(|last| now - last >= INTEREST_INTERVAL_MS);
+        if !due {
+            return;
+        }
+        self.last_interest_at = Some(now);
+        let mut interest: BTreeSet<String> = self
+            .engine
+            .state()
+            .external_secrets
+            .keys()
+            .filter_map(|key| key.namespace.clone())
+            .collect();
+        interest.extend(self.selected_namespaces.iter().cloned());
+        if interest != self.interest {
+            self.interest = interest.clone();
+            let _ = self.io.send(IoCommand::Interest(interest));
+        }
+    }
+
+    /// Sends an event tagged with the current generation; dropped when the channel is
+    /// full (the status keeps the connection state).
+    fn send_event(&mut self, body: Event) {
+        let message = Envelope {
+            generation: self.engine.generation(),
+            body,
+        };
+        if !self.channels.try_send_event(message) {
+            tracing::debug!("event channel full: a connection event is only in the status");
+        }
+    }
+
+    /// Records an error for the diagnostic list.
+    fn record_error(
+        &mut self,
+        at: UnixMillis,
+        code: Code,
+        kind: Option<Kind>,
+        namespace: Option<String>,
+    ) {
+        self.errors.push_back(RecentError {
+            at,
+            code,
+            kind,
+            namespace,
+        });
+        while self.errors.len() > MAX_RECENT_ERRORS {
+            self.errors.pop_front();
+        }
+    }
+
+    /// Loading while the connection is being made or a list runs; live otherwise (an
+    /// offline or failed host shows its cache and loads nothing).
+    fn phase(&self) -> HostPhase {
+        match &self.connection.state {
+            ConnectionState::Offline | ConnectionState::Failed { .. } => HostPhase::Live,
+            ConnectionState::Connected
+                if !self.lists.is_empty() && self.lists.iter().all(|track| track.done) =>
+            {
+                HostPhase::Live
+            }
+            _ => HostPhase::Loading,
+        }
+    }
+
+    /// The progress of each list.
+    fn list_progress(&self) -> Vec<ListProgress> {
+        self.lists
+            .iter()
+            .map(|track| {
+                let received = if track.done {
+                    cached_count(
+                        self.engine.state(),
+                        track.scope.kind,
+                        track.scope.namespace.as_deref(),
+                    )
+                } else {
+                    self.engine.list_progress(&track.scope).unwrap_or(0)
+                };
+                ListProgress {
+                    kind: track.scope.kind,
+                    namespace: track.scope.namespace.clone(),
+                    received,
+                    expected: if track.done {
+                        received
+                    } else {
+                        track.expected.max(received)
+                    },
+                    done: track.done,
+                }
+            })
+            .collect()
+    }
+
+    /// Writes the status; returns whether anything but `now` changed.
+    fn write_status(&mut self, now: UnixMillis, phase: HostPhase) -> bool {
+        let state = self.engine.state();
+        let mut status = HostStatus {
+            status_gen: 0,
+            now: 0,
+            phase,
+            lists: self.list_progress(),
+            channel_overflows: self.engine.channel_overflows(),
+            connection: self.connection.clone(),
+            objects: object_counts(state),
+            scopes: scope_states(state),
+            errors: self.errors.iter().cloned().collect(),
+            forwards: self.forwards.forwards().to_vec(),
+        };
+        let changed = self.last_status.as_ref() != Some(&status);
+        if changed {
+            self.status_gen += 1;
+            self.last_status = Some(status.clone());
+        }
+        status.status_gen = self.status_gen;
+        status.now = now;
+        match self.status.lock() {
+            Ok(mut shared) => *shared = status,
+            Err(poisoned) => *poisoned.into_inner() = status,
+        }
+        changed
+    }
+}
+
+/// A stable index of a table, for the sticky commands.
+fn table_index(table: TableId) -> u8 {
+    match table {
+        TableId::Pods => 0,
+        TableId::ExternalSecrets => 1,
+        TableId::Resources => 2,
+    }
+}
+
+/// Whether two limit reasons are of the same sort (the newer one replaces the older).
+/// A kind is either read in fewer namespaces or not at all: `Rights` and `Unreadable`
+/// replace each other (a kind refused in every fallback namespace becomes unreadable);
+/// the namespace cap is a sort of its own.
+fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
+    let is_rights = |reason: &AccessLimitReason| {
+        matches!(
+            reason,
+            AccessLimitReason::Rights { .. } | AccessLimitReason::Unreadable { .. }
+        )
+    };
+    match (is_rights(left), is_rights(right)) {
+        (true, true) => true,
+        (false, false) => std::mem::discriminant(left) == std::mem::discriminant(right),
+        _ => false,
+    }
+}
+
+/// Detects a wall-clock jump against the monotonic clock: the system slept,
+/// or its clock was changed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WakeDetector {
+    wall: UnixMillis,
+    monotonic: Instant,
+}
+
+impl WakeDetector {
+    /// A detector that starts now.
+    pub(crate) fn new(wall: UnixMillis, monotonic: Instant) -> Self {
+        WakeDetector { wall, monotonic }
+    }
+
+    /// Checks at most every [`WAKE_CHECK_INTERVAL`]; returns whether the wall clock
+    /// moved more than [`WAKE_JUMP_MS`] away from the monotonic clock since the last
+    /// check.
+    pub(crate) fn check(&mut self, wall: UnixMillis, monotonic: Instant) -> bool {
+        let elapsed = monotonic.saturating_duration_since(self.monotonic);
+        if elapsed < WAKE_CHECK_INTERVAL {
+            return false;
+        }
+        let monotonic_ms = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
+        let wall_ms = wall - self.wall;
+        self.wall = wall;
+        self.monotonic = monotonic;
+        (wall_ms - monotonic_ms).abs() > WAKE_JUMP_MS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crossbeam_channel::unbounded;
+    use kd_api::detail::LogTarget;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    /// An engine loop that is connected, without its threads: its I/O commands are
+    /// read from the returned receiver.
+    fn connected_loop() -> (EngineLoop, mpsc::UnboundedReceiver<IoCommand>) {
+        let now = system_now();
+        let channels = EngineChannels::new(64);
+        let config = EngineConfig {
+            store_path: None,
+            event_capacity: 64,
+        };
+        let engine = Engine::with_channels(config, &channels, 1, now).expect("engine");
+        let (_control_sender, control) = unbounded();
+        let (_input_sender, inputs) = unbounded();
+        let (io, io_commands) = mpsc::unbounded_channel();
+        let (_news_sender, stream_news) = mpsc::channel(STREAM_NEWS_IN_FLIGHT);
+        let mut engine_loop = EngineLoop::new(LoopParts {
+            engine,
+            channels,
+            control,
+            inputs,
+            stream_news,
+            io,
+            status: Arc::new(Mutex::new(HostStatus::default())),
+            waker: None,
+            tick_ms: 10,
+            event_capacity: 64,
+            context: Some("dev".to_string()),
+            confirmation: None,
+            kubeconfig_files: Vec::new(),
+            settings: Settings::default(),
+            claim: None,
+            palette: crate::palette::PaletteCell::new(),
+            assistant_jobs: mpsc::unbounded_channel().0,
+            preferences: None,
+        });
+        engine_loop.apply_input(
+            EngineInput::Connection(ConnectionUpdate::State(ConnectionState::Connected)),
+            now,
+        );
+        (engine_loop, io_commands)
+    }
+
+    fn ui(engine_loop: &mut EngineLoop, generation: Generation, body: Command) {
+        engine_loop.handle(HostCommand::Ui(CommandMessage { generation, body }));
+    }
+
+    fn detail_actions(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> Vec<DetailAction> {
+        let mut actions = Vec::new();
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::Detail(action) = command {
+                actions.push(action);
+            }
+        }
+        actions
+    }
+
+    #[test]
+    fn stop_commands_sent_before_a_rebuild_still_stop_the_detail() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let before = engine_loop.engine.generation();
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+        ui(
+            &mut engine_loop,
+            before,
+            Command::OpenDetail { key: pod.clone() },
+        );
+        ui(
+            &mut engine_loop,
+            before,
+            Command::StartLogs {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                previous: false,
+                follow: true,
+            },
+        );
+        ui(
+            &mut engine_loop,
+            before,
+            Command::RequestYaml { key: pod.clone() },
+        );
+        let started = detail_actions(&mut io);
+        assert!(
+            started
+                .iter()
+                .any(|action| matches!(action, DetailAction::OpenStream(_))),
+            "{started:?}"
+        );
+
+        // The identity sub-partition is decided: the engine is rebuilt and the open
+        // detail goes on.
+        engine_loop.apply_input(EngineInput::Rebuild { store: None }, system_now());
+        assert_ne!(
+            engine_loop.engine.generation().context_gen,
+            before.context_gen
+        );
+        assert_eq!(engine_loop.engine.detail_key(), Some(&pod));
+
+        // A command of the previous generation that starts something is stale.
+        ui(&mut engine_loop, before, Command::ResumeLogs);
+        ui(
+            &mut engine_loop,
+            before,
+            Command::RequestYaml { key: pod.clone() },
+        );
+        assert!(detail_actions(&mut io).is_empty());
+
+        // `PauseLogs` and `CloseDetail` of the previous generation still stop.
+        ui(&mut engine_loop, before, Command::PauseLogs);
+        assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+        ui(&mut engine_loop, before, Command::CloseDetail);
+        assert_eq!(detail_actions(&mut io), [DetailAction::CancelYaml]);
+        assert_eq!(engine_loop.detail.open_key(), None);
+        assert_eq!(engine_loop.engine.detail_key(), None);
+
+        // The UI asks again with the new generation: everything starts again.
+        let after = engine_loop.engine.generation();
+        ui(
+            &mut engine_loop,
+            after,
+            Command::OpenDetail { key: pod.clone() },
+        );
+        ui(
+            &mut engine_loop,
+            after,
+            Command::StartLogs {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                previous: false,
+                follow: true,
+            },
+        );
+        let again = detail_actions(&mut io);
+        let target = LogTarget {
+            pod: pod.clone(),
+            container: "app".to_string(),
+            previous: false,
+        };
+        assert!(
+            again.iter().any(
+                |action| matches!(action, DetailAction::OpenStream(request) if request.target == target)
+            ),
+            "{again:?}"
+        );
+        assert_eq!(engine_loop.engine.detail_key(), Some(&pod));
+        ui(&mut engine_loop, before, Command::StopLogs);
+        assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+    }
+
+    #[test]
+    fn a_wall_clock_jump_is_a_wake_up() {
+        let start = Instant::now();
+        let mut detector = WakeDetector::new(1_000_000, start);
+        // Too early to check.
+        assert!(!detector.check(1_000_000 + 60_000, start + Duration::from_secs(1)));
+        // Both clocks moved 5 s: nothing.
+        assert!(!detector.check(1_005_000, start + Duration::from_secs(5)));
+        // 5 s of monotonic time, 8 h of wall time: the machine slept.
+        assert!(detector.check(1_005_000 + 8 * 3_600_000, start + Duration::from_secs(10)));
+        // The clock was set back.
+        assert!(detector.check(1_000_000, start + Duration::from_secs(15)));
+    }
+}

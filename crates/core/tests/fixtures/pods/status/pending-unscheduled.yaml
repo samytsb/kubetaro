@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pending-unscheduled
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000003
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  containers:
+    - name: web
+      image: "nginx:1.27"
+      resources: {requests: {cpu: "64"}}
+status:
+  phase: Pending
+  qosClass: Burstable
+  conditions:
+    - type: PodScheduled
+      status: "False"
+      reason: Unschedulable
+      message: "0/3 nodes are available: 3 Insufficient cpu."
+      lastTransitionTime: "2026-11-14T08:00:00Z"

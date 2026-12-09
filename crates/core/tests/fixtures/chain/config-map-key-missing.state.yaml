@@ -1,0 +1,28 @@
+# A key absent from a ConfigMap (same rules as Secrets, without the ESO branch).
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: config_map, name: app-config, key: FEATURE_FLAGS}
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: "couldn't find key FEATURE_FLAGS in ConfigMap payments/app-config"
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+config_maps:
+  - meta: {name: app-config, namespace: payments}
+    keys: {known: [LOG_LEVEL]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

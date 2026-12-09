@@ -1,0 +1,1047 @@
+//! Commands from the UI to the core, and events from the core to the UI.
+//!
+//! Every message travels in an [`Envelope`] that carries its [`Generation`]. A receiver
+//! ignores a message whose `context_gen` is not the current one, and a view event whose
+//! `view_gen` is older than the last one it applied: a stale message is never applied.
+
+use serde::{Deserialize, Serialize};
+
+use crate::assistant::{
+    AssistantTurn, Proposal, TestResult, ToolCallId, ToolRead, ToolState, TurnEnd,
+};
+use crate::chain::ChainDocument;
+use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
+use crate::codes::{Code, Params};
+use crate::connection::{ConnectionCommand, ConnectionEvent};
+use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
+use crate::issues::IssueList;
+use crate::key::{Kind, ObjectKey};
+use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
+use crate::port_forward::ForwardRequest;
+use crate::protected::{ConfirmationRequest, HideReason, ProtectedAction, RevealedValue};
+use crate::resources::ResourceId;
+use crate::time::UnixMillis;
+use crate::view::{ListView, SortSpec, TableId};
+
+/// The generations a message refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Generation {
+    /// Increases each time the active context changes (or its state is rebuilt).
+    pub context_gen: u64,
+    /// For a command: the `view_gen` of the view the UI was showing when it sent it.
+    /// For an event: the `view_gen` of the view it refers to (0 when it refers to none).
+    pub view_gen: u64,
+}
+
+/// A message and the generation it refers to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Envelope<T> {
+    /// Generations of the message.
+    pub generation: Generation,
+    /// The message itself.
+    pub body: T,
+}
+
+/// A command sent by the UI.
+pub type CommandMessage = Envelope<Command>;
+
+/// An event sent by the core.
+pub type EventMessage = Envelope<Event>;
+
+/// Commands from the UI. Filter, sort, freeze and reorder are computed by the core.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    /// Sets the filter of a table (case-insensitive substring on name, namespace and
+    /// status). A filter change reorders the table.
+    SetFilter {
+        /// The table.
+        table: TableId,
+        /// The filter text; empty clears the filter.
+        text: String,
+    },
+    /// Limits a table to one namespace, or shows every namespace again (`None`). It
+    /// applies with the filter text and reorders the table like a filter change.
+    SetNamespace {
+        /// The table.
+        table: TableId,
+        /// The namespace, `None` for every namespace.
+        namespace: Option<String>,
+    },
+    /// Limits a table to one of its saved views ([`crate::view::ListView`]), or shows
+    /// every row again with `All`. It applies with the namespace and the filter text and
+    /// reorders the table like a filter change; the core counts the rows of every view
+    /// at each publish ([`crate::TableSnapshot::view_counts`]).
+    SetView {
+        /// The table.
+        table: TableId,
+        /// The view.
+        view: ListView,
+    },
+    /// Sorts a table by a column.
+    SetSort {
+        /// The table.
+        table: TableId,
+        /// Column and direction.
+        sort: SortSpec,
+    },
+    /// Selects a row, or clears the selection. A selection freezes the order.
+    Select {
+        /// The table.
+        table: TableId,
+        /// The selected object, `None` to clear.
+        key: Option<ObjectKey>,
+    },
+    /// Tells the core whether the table is scrolled away from its top. A scrolled table
+    /// freezes the order.
+    ScrollStateChanged {
+        /// The table.
+        table: TableId,
+        /// `true` when scrolled away from the top.
+        scrolled: bool,
+    },
+    /// Applies the pending updates of a frozen table ("R to reorder").
+    Reorder {
+        /// The table.
+        table: TableId,
+    },
+    /// Asks for the "Why?" chain of an object; the core answers with
+    /// [`Event::ChainUpdated`] and keeps it up to date while it stays requested.
+    RequestChain {
+        /// The starting object (Pod or ExternalSecret).
+        start: ObjectKey,
+    },
+    /// Opens the detail of an object: the core answers with
+    /// [`Event::DetailUpdated`] from its own state and keeps it up to date until
+    /// [`Command::CloseDetail`] or another `OpenDetail`. Opening another object stops
+    /// the YAML request and the log session of the previous one.
+    OpenDetail {
+        /// The object.
+        key: ObjectKey,
+    },
+    /// Closes the detail ("Échap"): stops its updates, its YAML request and its log
+    /// session; a YAML text not yet delivered is dropped.
+    CloseDetail,
+    /// Asks for the read-only YAML of an object: the host answers
+    /// [`Event::YamlReady`] or [`Event::YamlFailed`]. A Secret is read in metadata
+    /// form only.
+    RequestYaml {
+        /// The object.
+        key: ObjectKey,
+    },
+    /// Opens a log session on one container (`l`): the last
+    /// [`crate::detail::LOG_TAIL_LINES`] lines, then new ones with `follow`. A session
+    /// already open is stopped first.
+    StartLogs {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The previous instance of the container (`--previous`).
+        previous: bool,
+        /// Keep the stream open for new lines.
+        follow: bool,
+    },
+    /// Pauses the log session: the stream is closed, the lines received stay.
+    PauseLogs,
+    /// Resumes a paused or cut log session from the time of its last line
+    /// (`sinceTime`, with `timestamps=true` to drop the lines already received).
+    ResumeLogs,
+    /// Ends the log session.
+    StopLogs,
+    /// An answer to the connection of the live host: approve or reject an exec plugin,
+    /// cancel a running plugin, retry after a failure. A host with no context refuses
+    /// it, as every command.
+    Connection {
+        /// The answer.
+        request: ConnectionCommand,
+    },
+    /// Asks for a protected action: the host answers
+    /// [`Event::ConfirmationRequired`] or [`Event::ActionUnavailable`]. See
+    /// [`crate::protected`].
+    RequestProtectedAction {
+        /// The action.
+        action: ProtectedAction,
+    },
+    /// The text typed in the confirmation dialog: the host checks it (an exact match of
+    /// the expected name) and runs the action, or answers
+    /// [`Event::ConfirmationRejected`].
+    ConfirmProtectedAction {
+        /// [`ConfirmationRequest::request`].
+        request: u64,
+        /// The text typed.
+        typed: String,
+    },
+    /// Closes the confirmation dialog without running the action.
+    CancelProtectedAction,
+    /// Masks the revealed value ("Masquer", or the window lost its focus): the host
+    /// answers [`Event::RevealHidden`].
+    HideRevealed,
+    /// Opens the generic table of a kind (see [`crate::resources`]): the
+    /// host lists it in `Table` format and watches it while it is open. Another kind
+    /// replaces it.
+    OpenKind {
+        /// The kind.
+        kind: ResourceId,
+    },
+    /// Leaves the generic table: its watch stops a little later
+    /// ([`crate::resources::KIND_LINGER_MS`]).
+    CloseKind,
+    /// Picks the namespace of the generic table (`None`: "Tous les namespaces").
+    SetKindNamespace {
+        /// The namespace.
+        namespace: Option<String>,
+    },
+    /// Lists the generic table again ("Rafraîchir" of a snapshot).
+    Refresh,
+    /// Subscribes to the cluster overview with the history of `range` (or changes the
+    /// range): the host answers [`Event::OverviewUpdated`] and
+    /// [`Event::OverviewSeriesUpdated`] at its next tick, then keeps both up to date
+    /// (see [`crate::overview`]).
+    SubscribeOverview {
+        /// The history the charts show.
+        range: OverviewRange,
+    },
+    /// Stops the overview events (the history is still sampled). Never stale.
+    UnsubscribeOverview,
+    /// Subscribes to the issue list (the Issues screen): the host answers
+    /// [`Event::IssuesUpdated`] at its next tick, then sends it again when it changed, at
+    /// most every [`crate::issues::ISSUES_INTERVAL_MS`] (see [`crate::issues`]). It
+    /// sends nothing to the cluster: the list comes from what the host already holds.
+    SubscribeIssues,
+    /// Stops the issue events (the list is still computed, so that "Resolved today"
+    /// holds what cleared meanwhile). Never stale.
+    UnsubscribeIssues,
+    /// Asks for a port-forward of `object` (see [`crate::port_forward`]): the host
+    /// answers [`Event::PortForwardConfirmation`] or [`Event::PortForwardUnavailable`].
+    /// The ports are only what the dialog proposes first. Dropped when stale.
+    RequestPortForward {
+        /// A Pod, Service, Deployment or StatefulSet.
+        object: ObjectKey,
+        /// The remote port to propose.
+        remote_port: Option<u16>,
+        /// The local port to propose.
+        local_port: Option<u16>,
+    },
+    /// "Démarrer" of the port-forward dialog: the host checks the ports again and
+    /// starts the forward ([`Event::PortForwardStarted`]) or answers
+    /// [`Event::PortForwardRejected`]. Dropped when stale.
+    ConfirmPortForward {
+        /// [`ForwardRequest::request`].
+        request: u64,
+        /// The port of the object.
+        remote_port: u16,
+        /// The port on `127.0.0.1`.
+        local_port: u16,
+    },
+    /// Closes the port-forward dialog without starting anything. Never stale.
+    CancelPortForward,
+    /// Stops a running forward (its whole process group is killed). Never stale.
+    StopPortForward {
+        /// [`crate::port_forward::PortForward::id`].
+        id: u64,
+    },
+    /// Removes an ended forward from the list. Never stale.
+    RemovePortForward {
+        /// [`crate::port_forward::PortForward::id`].
+        id: u64,
+    },
+    /// Asks the cluster assistant one question (see [`crate::assistant`]). Dropped only on
+    /// a `context_gen` mismatch (never on `view_gen`); a refused question is answered with
+    /// [`Event::AssistantTurnEnded`] (`failed`), so the UI never waits forever.
+    AssistantAsk {
+        /// The number of the question, strictly increasing for the life of the window.
+        turn: AssistantTurn,
+        /// The question (the UI caps it at [`crate::assistant::MAX_QUESTION_CHARS`]).
+        text: String,
+        /// The open detail, else the selected row of the peek, else `None`.
+        focus: Option<ObjectKey>,
+        /// The code of the UI locale (`en`, `fr`, `es`, `de`, `pt`): the answer language.
+        language: String,
+    },
+    /// Stops the running question `turn` (nothing happens when it already ended). Never
+    /// stale.
+    AssistantStop {
+        /// The question to stop.
+        turn: AssistantTurn,
+    },
+    /// "New conversation": stops a running question and forgets the conversation. Never
+    /// stale.
+    AssistantClear,
+    /// "Save and test": one tiny request to the assistant server, answered with
+    /// [`Event::AssistantTested`]. Never stale.
+    AssistantTest,
+}
+
+/// Events from the core.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// A new view of a table is published in its [`crate::ViewCell`]; the envelope
+    /// carries its `view_gen`.
+    ViewPublished {
+        /// The table.
+        table: TableId,
+    },
+    /// The channel overflowed: deltas of this scope were merged, the UI must read the
+    /// published view again. `namespace: None` means the whole kind.
+    Resync {
+        /// Kind of the merged deltas.
+        kind: Kind,
+        /// Namespace of the merged deltas, or `None` for all.
+        namespace: Option<String>,
+    },
+    /// The chain of the requested object changed.
+    ChainUpdated {
+        /// The new chain.
+        chain: Box<ChainDocument>,
+    },
+    /// The KPIs and segments of the ESO view changed.
+    EsoSummaryUpdated {
+        /// KPIs.
+        kpis: EsoKpis,
+        /// Segments of the state bar.
+        segments: EsoSegments,
+    },
+    /// A notice for the banner or the status bar: a code and its parameters.
+    Notice {
+        /// The code.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The detail of the open object changed (or was computed for the first time).
+    DetailUpdated {
+        /// The new view.
+        detail: Box<DetailView>,
+    },
+    /// The YAML asked for with [`Command::RequestYaml`].
+    YamlReady {
+        /// The object.
+        key: ObjectKey,
+        /// The text (never stored; keep it only while the YAML tab is open).
+        text: YamlText,
+        /// The object was read in metadata form only (a Secret): the text holds no data.
+        metadata_only: bool,
+    },
+    /// The YAML could not be read: `rbac.forbidden` (with the verb `get` and the
+    /// resource), `detail.not_found`, `watch.metadata_unsupported` (a Secret answered
+    /// in full form: refused, never shown), `detail.too_large`, `detail.offline`, or a
+    /// transport code.
+    YamlFailed {
+        /// The object.
+        key: ObjectKey,
+        /// What failed.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// New lines of a log session, oldest first.
+    LogLines {
+        /// The session (one per [`Command::StartLogs`]); drop the lines of another one.
+        session: u64,
+        /// The container read.
+        target: LogTarget,
+        /// The lines.
+        lines: Vec<LogLine>,
+        /// Lines dropped just before these ones because the host buffer was full
+        /// ([`crate::detail::LOG_RING_MAX_LINES`] lines or
+        /// [`crate::detail::LOG_RING_MAX_BYTES`] bytes not yet read by the UI).
+        dropped: u64,
+    },
+    /// The state of a log session changed.
+    LogState {
+        /// The session.
+        session: u64,
+        /// The container read.
+        target: LogTarget,
+        /// The new state.
+        state: LogState,
+    },
+    /// The connection of the live host changed (state, plugin approval, identity,
+    /// limited access); see [`crate::connection`]. A host with no context never sends
+    /// it.
+    Connection {
+        /// What changed.
+        change: ConnectionEvent,
+    },
+    /// A protected action waits for its confirmation: show the dialog.
+    ConfirmationRequired {
+        /// What the dialog shows.
+        request: Box<ConfirmationRequest>,
+    },
+    /// The name typed is not the expected one (`protected.name_mismatch`), or the
+    /// request is no longer pending (`protected.request_stale`, the dialog closes).
+    ConfirmationRejected {
+        /// [`ConfirmationRequest::request`].
+        request: u64,
+        /// Why.
+        code: Code,
+        /// Its parameters (`expected`).
+        params: Params,
+    },
+    /// A protected action cannot run now: the UI shows it disabled with this reason.
+    ActionUnavailable {
+        /// The action asked for.
+        action: ProtectedAction,
+        /// Why (`protected.identity_unconfirmed`, `protected.offline`,
+        /// `protected.invalid_target`, `exec.kubectl_not_found`).
+        code: Code,
+        /// Its parameters (`command`: the command to copy when kubectl is missing).
+        params: Params,
+    },
+    /// The value of a key, for the reveal view only (never stored, logged or put in a
+    /// tooltip); mask it at `expires_at` at the latest.
+    KeyRevealed {
+        /// The Secret.
+        secret: ObjectKey,
+        /// The key.
+        key: String,
+        /// The value.
+        value: RevealedValue,
+        /// When the value must be masked again (now + 30 s).
+        expires_at: UnixMillis,
+    },
+    /// The key could not be revealed.
+    RevealFailed {
+        /// The Secret.
+        secret: ObjectKey,
+        /// The key.
+        key: String,
+        /// `reveal.forbidden` (with `command`), `reveal.key_absent`,
+        /// `reveal.secret_absent`, `reveal.too_large`, `reveal.invalid_answer`,
+        /// `protected.offline` or a transport code.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The revealed value must be masked now (drop it).
+    RevealHidden {
+        /// The Secret.
+        secret: ObjectKey,
+        /// The key.
+        key: String,
+        /// Why.
+        reason: HideReason,
+    },
+    /// The exec script runs in a terminal.
+    ExecLaunched {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The terminal used (`Terminal`, `gnome-terminal`, the settings template).
+        terminal: String,
+    },
+    /// No terminal could be opened: the command is on the clipboard (`copied`), or the
+    /// UI must offer to copy it (`copied` false).
+    ExecCopied {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The command line, quoted for a POSIX shell (no secret: paths and names).
+        command: String,
+        /// The host put it on the clipboard.
+        copied: bool,
+        /// Why (`exec.terminal_not_found`, `exec.launch_failed`).
+        code: Code,
+    },
+    /// The exec cannot be built: `exec.kubectl_not_found` (with `command`),
+    /// `exec.invalid_argument` (a NUL or a newline in a value).
+    ExecUnavailable {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The exec failed: `exec.script_failed` (the script could not be written).
+    ExecFailed {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The API server accepted the `DELETE` of the object confirmed in the dialog
+    /// (2xx): the object goes away through the watch (it may show `Terminating` while
+    /// its finalizers run).
+    DeleteRequested {
+        /// The object.
+        object: ObjectKey,
+        /// Its real kind name (`Deployment`), for the notice.
+        kind_name: String,
+    },
+    /// The delete of the object confirmed in the dialog failed: `delete.forbidden`
+    /// (with `command` and `user`), `delete.not_found`, `delete.conflict`,
+    /// `delete.failed` (with `status`), `delete.no_answer` (it may have been applied),
+    /// `protected.offline` (nothing was sent), the re-login code of a 401, or a
+    /// transport code. `message` is the server's `Status.message`, display-safe.
+    DeleteFailed {
+        /// The object.
+        object: ObjectKey,
+        /// Its real kind name.
+        kind_name: String,
+        /// What failed.
+        code: Code,
+        /// Its parameters (never a body or Secret data).
+        params: Params,
+    },
+    /// The discovered kinds changed: read the host's
+    /// [`crate::resources::KindListCell`] again.
+    KindsUpdated,
+    /// The columns, mode or status of the generic table changed: read its
+    /// [`crate::resources::KindViewCell`] again (row changes come as
+    /// [`Event::ViewPublished`] with [`TableId::Resources`]).
+    KindTableUpdated {
+        /// The open kind.
+        kind: ResourceId,
+    },
+    /// The overview summary of a subscription ([`Command::SubscribeOverview`]): sent
+    /// at once, then when it changed, at most every
+    /// [`crate::overview::OVERVIEW_SUMMARY_INTERVAL_MS`].
+    OverviewUpdated {
+        /// What the cluster looks like now.
+        summary: Box<OverviewSummary>,
+    },
+    /// The history of the subscribed range: sent at once, when the range changes and
+    /// each time a minute closes.
+    OverviewSeriesUpdated {
+        /// The buckets of the range.
+        series: Box<OverviewSeries>,
+    },
+    /// The 24 h history of the ExternalSecrets (the "24 h" column of the ESO table):
+    /// sent once the state is loaded, then at most once per minute when it changed.
+    EsoHistoryUpdated {
+        /// Every ExternalSecret of the state.
+        history: Box<EsoHistory>,
+    },
+    /// The issue list of a subscription ([`Command::SubscribeIssues`]): sent at the next
+    /// tick, then when it changed, at most every [`crate::issues::ISSUES_INTERVAL_MS`].
+    IssuesUpdated {
+        /// The list.
+        issues: Box<IssueList>,
+    },
+    /// The port-forward dialog to show for a [`Command::RequestPortForward`].
+    PortForwardConfirmation {
+        /// What it shows.
+        request: Box<ForwardRequest>,
+    },
+    /// "Démarrer" was refused: `protected.stale` (the dialog closes) or a
+    /// `port_forward.*` code shown in the dialog, which stays open.
+    PortForwardRejected {
+        /// [`ForwardRequest::request`].
+        request: u64,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// A forward of `object` cannot be asked now: a `protected.*` gate, kubectl
+    /// missing, the limit, or the read of the object failed.
+    PortForwardUnavailable {
+        /// The object.
+        object: ObjectKey,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The forward confirmed in the dialog started: it is the row `id` of the host
+    /// status (`starting`).
+    PortForwardStarted {
+        /// [`ForwardRequest::request`].
+        request: u64,
+        /// [`crate::port_forward::PortForward::id`].
+        id: u64,
+    },
+    /// The question `turn` was accepted and sent.
+    AssistantStarted {
+        /// The question.
+        turn: AssistantTurn,
+        /// Values redacted from the question before it was sent.
+        hidden: u32,
+    },
+    /// Text of the answer to append (deltas joined).
+    AssistantText {
+        /// The question.
+        turn: AssistantTurn,
+        /// The request of the turn the text belongs to (0 first).
+        round: u8,
+        /// The text to append.
+        text: String,
+    },
+    /// A read of the assistant: sent `running`, then once more `done` or `failed` (the UI
+    /// replaces the line by `(turn, call)`).
+    AssistantTool {
+        /// The question.
+        turn: AssistantTurn,
+        /// The call, numbered from 0 in the turn.
+        call: ToolCallId,
+        /// What it reads.
+        read: ToolRead,
+        /// Its state.
+        state: ToolState,
+    },
+    /// A card the assistant proposes (nothing was done).
+    AssistantProposal {
+        /// The question.
+        turn: AssistantTurn,
+        /// The call that proposed it.
+        call: ToolCallId,
+        /// The card.
+        proposal: Proposal,
+    },
+    /// The question `turn` ended: always the last event of a turn.
+    AssistantTurnEnded {
+        /// The question.
+        turn: AssistantTurn,
+        /// How.
+        end: TurnEnd,
+    },
+    /// The answer to [`Command::AssistantTest`].
+    AssistantTested {
+        /// The result.
+        result: TestResult,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_json_is_tagged() {
+        let message = CommandMessage {
+            generation: Generation {
+                context_gen: 1,
+                view_gen: 4,
+            },
+            body: Command::Reorder {
+                table: TableId::Pods,
+            },
+        };
+        let json = serde_json::to_string(&message).unwrap();
+        assert_eq!(
+            json,
+            r#"{"generation":{"context_gen":1,"view_gen":4},"body":{"command":"reorder","table":"pods"}}"#
+        );
+        let back: CommandMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, message);
+    }
+
+    #[test]
+    fn connection_messages_round_trip() {
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::Connection {
+                request: ConnectionCommand::Retry,
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap();
+        assert_eq!(
+            json,
+            r#"{"generation":{"context_gen":0,"view_gen":0},"body":{"command":"connection","request":{"action":"retry"}}}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).unwrap(),
+            command
+        );
+        let event = EventMessage {
+            generation: Generation::default(),
+            body: Event::Connection {
+                change: ConnectionEvent::IdentityChecked {
+                    identity: crate::connection::IdentityStatus::Unavailable,
+                },
+            },
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<EventMessage>(&json).unwrap(), event);
+    }
+
+    #[test]
+    fn overview_messages_round_trip() {
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::SubscribeOverview {
+                range: OverviewRange::Week,
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(
+            json.contains(r#"{"command":"subscribe_overview","range":"week"}"#),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let series = OverviewSeries {
+            range: OverviewRange::Hour,
+            bucket_ms: OverviewRange::Hour.bucket_ms(),
+            at: 120_000,
+            buckets: vec![crate::overview::OverviewBucket {
+                start: 60_000,
+                covered: 60_000,
+                restarts: 4,
+                ..Default::default()
+            }],
+            collecting_since: Some(60_000),
+        };
+        let event = EventMessage {
+            generation: Generation::default(),
+            body: Event::OverviewSeriesUpdated {
+                series: Box::new(series),
+            },
+        };
+        let json = serde_json::to_string(&event).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(event)
+        );
+    }
+
+    #[test]
+    fn issue_messages_round_trip() {
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::SubscribeIssues,
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(json.contains(r#"{"command":"subscribe_issues"}"#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let event = EventMessage {
+            generation: Generation::default(),
+            body: Event::IssuesUpdated {
+                issues: Box::new(IssueList::empty(5)),
+            },
+        };
+        let json = serde_json::to_string(&event).unwrap_or_default();
+        assert!(json.contains(r#""event":"issues_updated""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(event)
+        );
+    }
+
+    #[test]
+    fn notice_round_trips() {
+        let mut params = Params::new();
+        params.insert("namespace".to_string(), "payments".to_string());
+        let message = EventMessage {
+            generation: Generation::default(),
+            body: Event::Notice {
+                code: Code::WatchMetadataUnsupported,
+                params,
+            },
+        };
+        let json = serde_json::to_string(&message).unwrap();
+        let back: EventMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, message);
+    }
+
+    #[test]
+    fn protected_messages_round_trip_without_the_value() {
+        use crate::protected::{ExecShellChoice, RevealedEncoding};
+        let action = ProtectedAction::Exec {
+            pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+            container: "app".to_string(),
+            shell: ExecShellChoice::Bash,
+            language: "fr".to_string(),
+        };
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::RequestProtectedAction { action },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(
+            json.contains(r#""command":"request_protected_action""#),
+            "{json}"
+        );
+        assert!(json.contains(r#""language":"fr""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        // A request written without a language reads as one without (English).
+        let older = r#"{"action":"exec","pod":{"kind":"Pod","namespace":"payments","name":"api-0"},"container":"app","shell":"sh"}"#;
+        let read: Option<ProtectedAction> = serde_json::from_str(older).ok();
+        assert!(
+            matches!(&read, Some(ProtectedAction::Exec { language, .. }) if language.is_empty()),
+            "{read:?}"
+        );
+        let revealed = Event::KeyRevealed {
+            secret: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
+            key: "password".to_string(),
+            value: RevealedValue::new(
+                RevealedEncoding::Text,
+                secrecy::SecretString::from("kd-witness-message"),
+            ),
+            expires_at: 30_000,
+        };
+        let json = serde_json::to_string(&revealed).unwrap_or_default();
+        assert!(!json.contains("kd-witness-message"), "{json}");
+        assert!(!format!("{revealed:?}").contains("kd-witness-message"));
+    }
+
+    #[test]
+    fn port_forward_messages_round_trip() {
+        let service = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("", "services")),
+            "payments",
+            "api",
+        );
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::RequestPortForward {
+                object: service.clone(),
+                remote_port: Some(80),
+                local_port: None,
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(
+            json.contains(r#""command":"request_port_forward""#),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let confirmation = EventMessage {
+            generation: Generation::default(),
+            body: Event::PortForwardConfirmation {
+                request: Box::new(crate::port_forward::ForwardRequest {
+                    request: 3,
+                    context: "prod".to_string(),
+                    identity: "jane".to_string(),
+                    object: service,
+                    kind: crate::port_forward::ForwardKind::Service,
+                    ports: vec![crate::port_forward::DeclaredPort {
+                        port: 80,
+                        name: Some("http".to_string()),
+                        local: 8080,
+                    }],
+                    remote_port: Some(80),
+                    local_port: None,
+                    free_local: 8080,
+                }),
+            },
+        };
+        let json = serde_json::to_string(&confirmation).unwrap_or_default();
+        assert!(
+            json.contains(r#""event":"port_forward_confirmation""#),
+            "{json}"
+        );
+        assert!(json.contains(r#""kind":"service""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(confirmation)
+        );
+    }
+
+    #[test]
+    fn assistant_ask_round_trips() {
+        let command = CommandMessage {
+            generation: Generation {
+                context_gen: 2,
+                view_gen: 0,
+            },
+            body: Command::AssistantAsk {
+                turn: AssistantTurn(7),
+                text: "Pourquoi ce Pod redémarre ?".to_string(),
+                focus: Some(ObjectKey::namespaced(Kind::Pod, "payments", "api")),
+                language: "fr".to_string(),
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(json.contains(r#""command":"assistant_ask""#), "{json}");
+        assert!(json.contains(r#""turn":7"#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+    }
+
+    #[test]
+    fn assistant_tool_round_trips() {
+        let mut params = Params::new();
+        params.insert(crate::codes::param::KIND.to_string(), "Pod".to_string());
+        for state in [
+            ToolState::Running,
+            ToolState::Done {
+                chars: 1_200,
+                hidden: 2,
+            },
+            ToolState::Failed {
+                code: Code::AssistantAbsent,
+                params,
+            },
+        ] {
+            let event = EventMessage {
+                generation: Generation::default(),
+                body: Event::AssistantTool {
+                    turn: AssistantTurn(3),
+                    call: ToolCallId(1),
+                    read: ToolRead::Logs {
+                        namespace: "payments".to_string(),
+                        pod: "api".to_string(),
+                        container: "app".to_string(),
+                        lines: 100,
+                        previous: false,
+                    },
+                    state,
+                },
+            };
+            let json = serde_json::to_string(&event).unwrap_or_default();
+            assert!(json.contains(r#""event":"assistant_tool""#), "{json}");
+            assert!(json.contains(r#""tool":"logs""#), "{json}");
+            assert_eq!(
+                serde_json::from_str::<EventMessage>(&json).ok(),
+                Some(event)
+            );
+        }
+    }
+
+    #[test]
+    fn delete_messages_round_trip() {
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::RequestProtectedAction {
+                action: ProtectedAction::Delete {
+                    object: pod.clone(),
+                },
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(json.contains(r#""action":"delete""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let requested = EventMessage {
+            generation: Generation::default(),
+            body: Event::DeleteRequested {
+                object: pod.clone(),
+                kind_name: "Pod".to_string(),
+            },
+        };
+        let json = serde_json::to_string(&requested).unwrap_or_default();
+        assert!(json.contains(r#""event":"delete_requested""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(requested)
+        );
+        let failed = EventMessage {
+            generation: Generation::default(),
+            body: Event::DeleteFailed {
+                object: pod.clone(),
+                kind_name: "Pod".to_string(),
+                code: Code::DeleteConflict,
+                params: Params::from([(
+                    crate::codes::param::MESSAGE.to_string(),
+                    "Precondition failed: UID in precondition".to_string(),
+                )]),
+            },
+        };
+        let json = serde_json::to_string(&failed).unwrap_or_default();
+        assert!(json.contains(r#""event":"delete_failed""#), "{json}");
+        assert!(json.contains(r#""code":"delete.conflict""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(failed)
+        );
+        // The dialog of a delete carries its facts; a reveal or an exec has none, and
+        // its JSON form has no `delete` field.
+        use crate::protected::{DeleteConsequence, DeleteFacts};
+        let request = ConfirmationRequest {
+            request: 4,
+            context: "kind-lab".to_string(),
+            short_name: "lab".to_string(),
+            expected: "api-0".to_string(),
+            ambiguous: false,
+            namespace: Some("payments".to_string()),
+            object: pod.clone(),
+            action: ProtectedAction::Delete {
+                object: pod.clone(),
+            },
+            identity: "admin".to_string(),
+            delete: Some(DeleteFacts {
+                kind_name: "Pod".to_string(),
+                uid: "0b7c1d4e-0000-4000-8000-000000000001".to_string(),
+                consequences: vec![DeleteConsequence::Recreated {
+                    owner_kind: "ReplicaSet".to_string(),
+                    owner_name: "api-7d9f8b6c5".to_string(),
+                }],
+            }),
+        };
+        let json = serde_json::to_string(&request).unwrap_or_default();
+        assert!(json.contains(r#""consequence":"recreated""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<ConfirmationRequest>(&json).ok(),
+            Some(request.clone())
+        );
+        let reveal = ConfirmationRequest {
+            action: ProtectedAction::RevealKey {
+                secret: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
+                key: "password".to_string(),
+            },
+            delete: None,
+            ..request
+        };
+        let json = serde_json::to_string(&reveal).unwrap_or_default();
+        assert!(!json.contains("\"delete\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<ConfirmationRequest>(&json).ok(),
+            Some(reveal)
+        );
+    }
+
+    #[test]
+    fn detail_messages_round_trip() {
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::StartLogs {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                previous: true,
+                follow: true,
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert!(json.contains(r#""command":"start_logs""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let event = EventMessage {
+            generation: Generation::default(),
+            body: Event::LogState {
+                session: 3,
+                target: LogTarget {
+                    pod,
+                    container: "app".to_string(),
+                    previous: false,
+                },
+                state: LogState::Streaming,
+            },
+        };
+        let json = serde_json::to_string(&event).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(event)
+        );
+    }
+}

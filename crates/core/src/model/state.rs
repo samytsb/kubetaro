@@ -1,0 +1,216 @@
+//! The in-memory state of one context: compact objects per kind, plus freshness and
+//! undecoded records per (kind, namespace).
+
+use std::collections::BTreeMap;
+
+use kd_api::{Freshness, Kind, ObjectKey, Scope};
+
+use super::eso::{ExternalSecret, SecretStore};
+use super::event::{EVENTS_PER_OBJECT, EventCompact};
+use super::meta::Meta;
+use super::pod::Pod;
+use super::secret::{ConfigMapMeta, SecretMeta};
+use super::undecoded::Undecoded;
+
+/// Every object the core knows about in the active context.
+///
+/// Maps are keyed by [`ObjectKey`] and sorted, which keeps iteration (and every output
+/// built from it) deterministic. `secret_stores` holds both SecretStores and
+/// ClusterSecretStores; the key kind tells them apart.
+///
+/// `State` has no serde form (JSON maps need string keys): the store persists objects one
+/// by one, and fixtures use `StateFixture` (tests and the `testkit` feature).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct State {
+    /// Pods.
+    pub pods: BTreeMap<ObjectKey, Pod>,
+    /// ExternalSecrets.
+    pub external_secrets: BTreeMap<ObjectKey, ExternalSecret>,
+    /// SecretStores and ClusterSecretStores.
+    pub secret_stores: BTreeMap<ObjectKey, SecretStore>,
+    /// Secrets, metadata only.
+    pub secrets: BTreeMap<ObjectKey, SecretMeta>,
+    /// ConfigMaps, metadata only.
+    pub config_maps: BTreeMap<ObjectKey, ConfigMapMeta>,
+    /// Events. The engine changes them only through `decode_meta::RecentEvents`, which
+    /// deduplicates them and applies the per-object and global caps; after loading a
+    /// snapshot or a fixture, `RecentEvents::rebuild` indexes them.
+    pub events: BTreeMap<ObjectKey, EventCompact>,
+    /// Freshness per source scope.
+    pub freshness: BTreeMap<Scope, Freshness>,
+    /// Undecoded objects per source scope.
+    pub undecoded: BTreeMap<Scope, Vec<Undecoded>>,
+}
+
+impl State {
+    /// An empty state.
+    pub fn new() -> Self {
+        State::default()
+    }
+
+    /// Inserts or replaces a Pod; returns its key.
+    pub fn upsert_pod(&mut self, pod: Pod) -> ObjectKey {
+        let key = pod.meta.key(Kind::Pod);
+        self.pods.insert(key.clone(), pod);
+        key
+    }
+
+    /// Inserts or replaces an ExternalSecret; returns its key.
+    pub fn upsert_external_secret(&mut self, external_secret: ExternalSecret) -> ObjectKey {
+        let key = external_secret.meta.key(Kind::ExternalSecret);
+        self.external_secrets.insert(key.clone(), external_secret);
+        key
+    }
+
+    /// Inserts or replaces a SecretStore or ClusterSecretStore; returns its key.
+    pub fn upsert_secret_store(&mut self, store: SecretStore) -> ObjectKey {
+        let key = store.meta.key(store.kind());
+        self.secret_stores.insert(key.clone(), store);
+        key
+    }
+
+    /// Inserts or replaces a Secret; returns its key.
+    pub fn upsert_secret(&mut self, secret: SecretMeta) -> ObjectKey {
+        let key = secret.meta.key(Kind::Secret);
+        self.secrets.insert(key.clone(), secret);
+        key
+    }
+
+    /// Inserts or replaces a ConfigMap; returns its key.
+    pub fn upsert_config_map(&mut self, config_map: ConfigMapMeta) -> ObjectKey {
+        let key = config_map.meta.key(Kind::ConfigMap);
+        self.config_maps.insert(key.clone(), config_map);
+        key
+    }
+
+    /// Inserts or replaces an Event; returns its key.
+    pub fn upsert_event(&mut self, event: EventCompact) -> ObjectKey {
+        let key = event.meta.key(Kind::Event);
+        self.events.insert(key.clone(), event);
+        key
+    }
+
+    /// Removes an object of any kind; returns whether it existed.
+    pub fn remove(&mut self, key: &ObjectKey) -> bool {
+        match key.kind {
+            Kind::Pod => self.pods.remove(key).is_some(),
+            Kind::ExternalSecret => self.external_secrets.remove(key).is_some(),
+            Kind::SecretStore | Kind::ClusterSecretStore => {
+                self.secret_stores.remove(key).is_some()
+            }
+            Kind::Secret => self.secrets.remove(key).is_some(),
+            Kind::ConfigMap => self.config_maps.remove(key).is_some(),
+            Kind::Event => self.events.remove(key).is_some(),
+            Kind::Owner | Kind::Resource(_) => false,
+        }
+    }
+
+    /// The metadata of an object of any engine kind (its uid, its ownerReferences);
+    /// `None` when it is not held, and for owners and generic kinds.
+    pub fn meta(&self, key: &ObjectKey) -> Option<&Meta> {
+        match key.kind {
+            Kind::Pod => self.pods.get(key).map(|pod| &pod.meta),
+            Kind::ExternalSecret => self.external_secrets.get(key).map(|object| &object.meta),
+            Kind::SecretStore | Kind::ClusterSecretStore => {
+                self.secret_stores.get(key).map(|store| &store.meta)
+            }
+            Kind::Secret => self.secrets.get(key).map(|secret| &secret.meta),
+            Kind::ConfigMap => self.config_maps.get(key).map(|config_map| &config_map.meta),
+            Kind::Event => self.events.get(key).map(|event| &event.meta),
+            Kind::Owner | Kind::Resource(_) => None,
+        }
+    }
+
+    /// Whether an object exists, for any kind.
+    pub fn contains(&self, key: &ObjectKey) -> bool {
+        match key.kind {
+            Kind::Pod => self.pods.contains_key(key),
+            Kind::ExternalSecret => self.external_secrets.contains_key(key),
+            Kind::SecretStore | Kind::ClusterSecretStore => self.secret_stores.contains_key(key),
+            Kind::Secret => self.secrets.contains_key(key),
+            Kind::ConfigMap => self.config_maps.contains_key(key),
+            Kind::Event => self.events.contains_key(key),
+            Kind::Owner | Kind::Resource(_) => false,
+        }
+    }
+
+    /// Sets the freshness of a scope.
+    pub fn set_freshness(&mut self, scope: Scope, freshness: Freshness) {
+        self.freshness.insert(scope, freshness);
+    }
+
+    /// Removes the freshness of every scope of `kind`, cluster-wide and per namespace;
+    /// returns the removed scopes.
+    ///
+    /// A cluster-wide watch that completes its list calls it before it sets `(kind,
+    /// None)` live: [`State::freshness_for`] reads a namespace scope before the
+    /// cluster-wide one, so a namespace left "cache" by a snapshot would otherwise never
+    /// become live.
+    pub fn remove_freshness_of_kind(&mut self, kind: Kind) -> Vec<Scope> {
+        let removed: Vec<Scope> = self
+            .freshness
+            .keys()
+            .filter(|scope| scope.kind == kind)
+            .cloned()
+            .collect();
+        for scope in &removed {
+            self.freshness.remove(scope);
+        }
+        removed
+    }
+
+    /// The freshness of `kind` in `namespace`: the per-namespace source if there is one,
+    /// else the cluster-wide source, else [`Freshness::Untracked`].
+    pub fn freshness_for(&self, kind: Kind, namespace: Option<&str>) -> Freshness {
+        let namespaced = Scope {
+            kind,
+            namespace: namespace.map(str::to_string),
+        };
+        let cluster_wide = Scope {
+            kind,
+            namespace: None,
+        };
+        self.freshness
+            .get(&namespaced)
+            .or_else(|| self.freshness.get(&cluster_wide))
+            .cloned()
+            .unwrap_or(Freshness::Untracked)
+    }
+
+    /// Records an undecoded object in its scope.
+    pub fn record_undecoded(&mut self, undecoded: Undecoded) {
+        self.undecoded
+            .entry(undecoded.scope())
+            .or_default()
+            .push(undecoded);
+    }
+
+    /// Forgets the undecoded objects of a scope (before a relist).
+    pub fn clear_undecoded(&mut self, scope: &Scope) {
+        self.undecoded.remove(scope);
+    }
+
+    /// Number of undecoded objects of `kind` in `namespace` (`None`: every namespace).
+    pub fn undecoded_count(&self, kind: Kind, namespace: Option<&str>) -> u32 {
+        let count = self
+            .undecoded
+            .iter()
+            .filter(|(scope, _)| scope.kind == kind)
+            .filter(|(scope, _)| namespace.is_none() || scope.namespace.as_deref() == namespace)
+            .map(|(_, records)| records.len())
+            .sum::<usize>();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// The latest Events about an object, newest first, at most [`EVENTS_PER_OBJECT`].
+    pub fn events_for(&self, key: &ObjectKey) -> Vec<&EventCompact> {
+        let mut events: Vec<&EventCompact> = self
+            .events
+            .values()
+            .filter(|event| event.involved_key().as_ref() == Some(key))
+            .collect();
+        events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+        events.truncate(EVENTS_PER_OBJECT);
+        events
+    }
+}

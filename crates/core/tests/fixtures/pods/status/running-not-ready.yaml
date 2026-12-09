@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: running-not-ready
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000002
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-0
+  containers:
+    - {name: web, image: "nginx:1.27"}
+    - {name: worker, image: "shop/worker:3.1"}
+status:
+  phase: Running
+  conditions:
+    - {type: Initialized, status: "True"}
+    - type: Ready
+      status: "False"
+      reason: ContainersNotReady
+      message: "containers with unready status: [worker]"
+    - type: ContainersReady
+      status: "False"
+      reason: ContainersNotReady
+      message: "containers with unready status: [worker]"
+    - {type: PodScheduled, status: "True"}
+  containerStatuses:
+    - {name: web, ready: true, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:05Z"}}}
+    - {name: worker, ready: false, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:05Z"}}}

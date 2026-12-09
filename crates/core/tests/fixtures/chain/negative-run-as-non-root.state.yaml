@@ -1,0 +1,44 @@
+# Negative case: the kubelet refuses to start the container (runAsNonRoot). The Pod also
+# reads key `password`, which managedFields does not list in Secret `app`: without a
+# kubelet message or an Event that names the Secret, the chain never blames it.
+now: 1763107200000
+pods:
+  - meta: {name: app-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: app
+        env_key_refs:
+          - {kind: secret, name: app, key: password}
+    container_statuses:
+      - name: app
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: 'container has runAsNonRoot and image will run as root (pod: "app-0_payments(6c1f2a4e)", container: app)'
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+external_secrets:
+  - meta: {name: app, namespace: payments}
+    store_ref: {kind: SecretStore, name: vault}
+    data:
+      - {secret_key: user, remote_key: app/user}
+    status:
+      conditions:
+        - {condition_type: Ready, status: "True", reason: SecretSynced, last_transition_at: 1763100000000}
+      refresh_time: 1763106600000
+secret_stores:
+  - meta: {name: vault, namespace: payments}
+    provider: vault
+    conditions:
+      - {condition_type: Ready, status: "True", reason: Valid, last_transition_at: 1763000000000}
+secrets:
+  - meta: {name: app, namespace: payments}
+    keys: {known: [user]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

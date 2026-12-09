@@ -1,0 +1,2203 @@
+{
+  "access.ask_admin": "bei einem Admin anfragen",
+  "access.choose_namespaces": "Auswählen…",
+  "access.limited_by_rights": "Auf {count} Namespaces beschränkt (Berechtigungen)",
+  "access.limited_by_rights.one": "Auf {count} Namespace beschränkt (Berechtigungen)",
+  "access.limited_by_rights.other": "Auf {count} Namespaces beschränkt (Berechtigungen)",
+  "access.namespace_cap": "{count} von {total} Namespaces (Obergrenze)",
+  "access.namespace_cap.one": "{count} von {total} Namespaces (Obergrenze)",
+  "access.namespace_cap.other": "{count} von {total} Namespaces (Obergrenze)",
+  "access.unreadable": "nicht lesbar: fehlende Berechtigungen",
+  "action.add_folder": "Ordner hinzufügen…",
+  "action.cancel": "Abbrechen",
+  "action.choose_file": "Datei auswählen…",
+  "action.close": "Schließen",
+  "action.copy": "Kopieren",
+  "action.copy_chain": "Kette kopieren",
+  "action.copy_command": "Befehl kopieren",
+  "action.copy_json": "Als JSON kopieren",
+  "action.delete_cache": "Cache löschen",
+  "action.open": "Öffnen",
+  "action.open_kind": "{kind} öffnen",
+  "action.open_kind_elided": "{kind} öffnen",
+  "action.reorder": "Neu sortieren",
+  "action.retry": "Erneut versuchen",
+  "action.run_in_terminal": "Im Terminal ausführen",
+  "approval.approve": "Genehmigen und verbinden",
+  "approval.body": "{plugin} wird ausgeführt, um sich mit {context} zu verbinden",
+  "approval.kubeconfig": "Definiert in: {path}",
+  "approval.note": "Die Genehmigung wird erneut angefragt, wenn sich der Befehl, seine Argumente, seine Umgebung oder die kubeconfig ändern.",
+  "approval.program": "Programm: {program}",
+  "approval.reject": "Nicht ausführen",
+  "approval.title": "Authentifizierungs-Plugin ausführen?",
+  "assistant.card.delete_note": "Es wurde nichts getan. Löschen… öffnet den geschützten Dialog, in dem Sie zur Bestätigung den Namen eingeben.",
+  "assistant.card.delete_title": "Vorgeschlagen: {kind} {name} löschen",
+  "assistant.card.forward_note": "Es wurde nichts gestartet. Portweiterleitung… öffnet den üblichen Dialog, in dem Sie die Ports prüfen und auf Starten drücken.",
+  "assistant.card.forward_title": "Vorgeschlagen: Portweiterleitung zu {kind} {name}, Port {port}",
+  "assistant.card.reason": "Begründung des Assistenten: {reason}",
+  "assistant.cleared_on_switch": "Unterhaltung gelöscht: Der Kontext ist jetzt {context}.",
+  "assistant.composer_hint": "Eingabe zum Senden · Umschalt+Eingabe für eine neue Zeile",
+  "assistant.data_notice": "Gesendet an {url}: Ihre Fragen und was der Assistent liest, nie die Werte von Secrets.",
+  "assistant.empty_title": "Fragen zu {context}",
+  "assistant.end.cut": "Die Antwort wurde abgeschnitten.",
+  "assistant.end.stopped": "Angehalten.",
+  "assistant.end.too_many_steps": "Nach {count} Leseschritten angehalten: Stellen Sie eine engere Frage.",
+  "assistant.hidden.one": "{count} Wert verborgen",
+  "assistant.hidden.other": "{count} Werte verborgen",
+  "assistant.hidden_before_send.one": "{count} Wert vor dem Senden verborgen",
+  "assistant.hidden_before_send.other": "{count} Werte vor dem Senden verborgen",
+  "assistant.new_conversation": "Neue Unterhaltung",
+  "assistant.no_context": "Öffnen Sie einen Kontext, um Fragen zu stellen.",
+  "assistant.off_body": "Er sendet Ihre Fragen und was er in diesem Kontext liest an einen OpenAI-kompatiblen Server Ihrer Wahl. Die Werte von Secrets verlassen die App nie.",
+  "assistant.off_title": "Der Assistent ist aus",
+  "assistant.palette_hint": "Fragen zu diesem Kontext",
+  "assistant.placeholder": "Stellen Sie eine Frage…",
+  "assistant.read_only_note": "Der Assistent liest und schlägt nur vor. Jede Aktion läuft über die Bestätigung der App.",
+  "assistant.send": "Senden",
+  "assistant.set_up": "Einrichten…",
+  "assistant.settings.forget": "Vergessen",
+  "assistant.settings.intro": "Der Assistent nutzt einen OpenAI-kompatiblen Server (zum Beispiel einen LiteLLM-Proxy).",
+  "assistant.settings.key": "API-Schlüssel",
+  "assistant.settings.key_invalid": "Der Schlüssel muss eine Zeile aus sichtbaren Zeichen ohne Leerzeichen sein.",
+  "assistant.settings.key_needed": "Geben Sie den API-Schlüssel ein.",
+  "assistant.settings.key_saved": "Im Schlüsselbund gespeichert",
+  "assistant.settings.key_where": "Nur im macOS-Schlüsselbund gespeichert, nie in einer Datei oder einem Log.",
+  "assistant.settings.keychain_failed": "Der Schlüsselbund hat das Speichern des Schlüssels abgelehnt.",
+  "assistant.settings.model": "Modell",
+  "assistant.settings.model_hint": "Der Modellname, den der Server erwartet, zum Beispiel deepseek-chat",
+  "assistant.settings.model_invalid": "Geben Sie den Modellnamen ein (1 bis 200 Zeichen).",
+  "assistant.settings.replace": "Ersetzen",
+  "assistant.settings.save": "Speichern",
+  "assistant.settings.save_test": "Speichern und testen",
+  "assistant.settings.sent_body": "Ihre Fragen und was der Assistent im geöffneten Kontext liest: Listen, Objekte als YAML, Ereignisse, Logzeilen, die „Warum?“-Kette und die Probleme. Nie die Werte von Secrets: Text, der wie ein Token oder ein Passwort aussieht, wird durch [REDACTED] ersetzt. Vor Ihrer ersten Frage werden keine Cluster-Daten gesendet; „Speichern und testen“ sendet eine kurze Anfrage ohne Cluster-Daten.",
+  "assistant.settings.sent_title": "Was gesendet wird",
+  "assistant.settings.test_needs_context": "Öffnen Sie einen Kontext, um zu testen.",
+  "assistant.settings.test_ok": "Der Server hat geantwortet und akzeptiert Tools.",
+  "assistant.settings.testing": "Wird getestet…",
+  "assistant.settings.title": "Assistent-Einstellungen",
+  "assistant.settings.url": "Basis-URL",
+  "assistant.settings.url_hint": "https://…/v1 · http nur für 127.0.0.1 oder localhost",
+  "assistant.settings.url_invalid": "Verwenden Sie https, oder http für 127.0.0.1 oder localhost, ohne Benutzer, Abfrage oder Fragment.",
+  "assistant.settings_action": "Assistent-Einstellungen…",
+  "assistant.stop": "Anhalten",
+  "assistant.stopping": "Wird angehalten…",
+  "assistant.suggest_events": "Was sagen die letzten Warn-Ereignisse?",
+  "assistant.suggest_failing": "Warum schlagen Pods fehl?",
+  "assistant.suggest_focus": "Warum schlägt {name} fehl?",
+  "assistant.suggest_issues": "Fasse die offenen Probleme zusammen",
+  "assistant.title": "Assistent",
+  "assistant.tool.every_namespace": "allen Namespaces",
+  "assistant.tool.issues": "Gelesen: offene Probleme",
+  "assistant.tool.list": "Gelesen: {kind}-Liste in {scope}",
+  "assistant.tool.logs": "Gelesen: letzte {count} Logzeilen von {name} ({container})",
+  "assistant.tool.logs_previous": "Gelesen: letzte {count} Logzeilen des vorherigen Laufs von {name} ({container})",
+  "assistant.tool.object": "Gelesen: {kind} {name}",
+  "assistant.tool.object_events": "Gelesen: Ereignisse von {kind} {name}",
+  "assistant.tool.scope_events": "Gelesen: Warn-Ereignisse in {scope}",
+  "assistant.tool.why": "Gelesen: „Warum?“-Kette von {kind} {name}",
+  "assistant.working": "In Arbeit…",
+  "auth_kind.anonymous": "anonym",
+  "auth_kind.client_certificate": "Client-Zertifikat",
+  "auth_kind.exec": "exec · {plugin}",
+  "auth_kind.oidc": "oidc · nicht unterstützt",
+  "auth_kind.token": "Token",
+  "auth_kind.unsupported": "{name} · nicht unterstützt",
+  "chain.based_on": "laut Stand von {time}",
+  "chain.computing": "Kette wird berechnet…",
+  "chain.conclusion_updated": "Ergebnis aktualisiert um {time}",
+  "chain.container": "Container {container}",
+  "chain.copy_context": "Kontext: {context}",
+  "chain.empty": "Wählen Sie ein Objekt aus, um zu sehen, warum es fehlschlägt",
+  "chain.failing_since": "Fehlerhaft seit {time}",
+  "chain.fixes": "Lösungsvorschläge",
+  "chain.group_hidden.one": "{count} ausgeblendet",
+  "chain.group_hidden.other": "{count} ausgeblendet",
+  "chain.kind_plural.owner": "Besitzer",
+  "chain.kind_plural.resource": "Objekte",
+  "chain.last_success": "Letzter Erfolg um {time}",
+  "chain.live_at": "live · {time}",
+  "chain.optional": "optional",
+  "chain.other_leads": "Weitere Spuren ({count})",
+  "chain.panel_title": "Warum?",
+  "chain.probable_lead": "wahrscheinliche Spur",
+  "chain.root_cause": "Grundursache",
+  "chain.start_deleted": "{name} gelöscht um {time}",
+  "chain.start_not_found": "Objekt im aktuellen Stand nicht gefunden",
+  "chain.starting_point": "Ausgangspunkt",
+  "chain.state_at": "{state} · {time}",
+  "chain.title_external_secret": "Warum schlägt {name} fehl?",
+  "chain.title_pod": "Warum ist {name} nicht Ready?",
+  "chain.title_pod_ready_warning": "Dieser Pod ist Ready, mit einer Warnung",
+  "chart.legend.failure_window": "Fehlerfenster",
+  "chart.legend.successes": "Erfolgreich",
+  "code.assistant.absent.message": [
+    "{kind} {name} existiert in diesem Kontext nicht",
+    "Dieses Objekt existiert in diesem Kontext nicht"
+  ],
+  "code.assistant.bad_answer.action": [
+    "Prüfen Sie, ob die URL auf eine OpenAI-kompatible API zeigt"
+  ],
+  "code.assistant.bad_answer.message": [
+    "Der Server des Assistenten hat eine Antwort gesendet, die die App nicht lesen kann"
+  ],
+  "code.assistant.forbidden.action": [
+    "Prüfen Sie, ob dieser Schlüssel dieses Modell nutzen darf"
+  ],
+  "code.assistant.forbidden.message": [
+    "Der Server des Assistenten hat den Zugriff verweigert (403): {message}",
+    "Der Server des Assistenten hat den Zugriff verweigert (403)"
+  ],
+  "code.assistant.invalid_call.message": [
+    "Der Assistent hat einen Lesezugriff angefordert, den die App abgelehnt hat"
+  ],
+  "code.assistant.invalid_url.action": [
+    "Korrigieren Sie sie in Assistent-Einstellungen…"
+  ],
+  "code.assistant.invalid_url.message": [
+    "Die URL des Assistenten in den Einstellungen ist ungültig"
+  ],
+  "code.assistant.keychain_failed.action": [
+    "Erlauben Sie den Zugriff, wenn macOS fragt, oder speichern Sie den Schlüssel in Assistent-Einstellungen… erneut"
+  ],
+  "code.assistant.keychain_failed.message": [
+    "Der Schlüsselbund hat den Zugriff auf den API-Schlüssel verweigert (Status {status})",
+    "Der Schlüsselbund hat den Zugriff auf den API-Schlüssel verweigert"
+  ],
+  "code.assistant.no_key.action": [
+    "Geben Sie den API-Schlüssel in Assistent-Einstellungen… ein"
+  ],
+  "code.assistant.no_key.message": [
+    "Für den Assistenten ist kein API-Schlüssel gespeichert"
+  ],
+  "code.assistant.not_configured.action": [
+    "Öffnen Sie Assistent-Einstellungen… und geben Sie URL, Modell und API-Schlüssel ein"
+  ],
+  "code.assistant.not_configured.message": [
+    "Der Assistent ist nicht eingerichtet"
+  ],
+  "code.assistant.not_found.action": [
+    "Prüfen Sie die Basis-URL: Sie endet meist auf /v1"
+  ],
+  "code.assistant.not_found.message": [
+    "Unter {server} antwortet nichts (404)",
+    "Unter dieser URL antwortet nichts (404)"
+  ],
+  "code.assistant.not_ready.message": [
+    "Der Assistent kann jetzt nicht starten: Eine Frage läuft bereits, oder der Kontext wird noch geöffnet"
+  ],
+  "code.assistant.offline.message": [
+    "Nicht verbunden: Nur die Daten, die die App hält, konnten gelesen werden"
+  ],
+  "code.assistant.proxy_failed.message": [
+    "Der Proxy hat die Verbindung zum Server des Assistenten abgelehnt"
+  ],
+  "code.assistant.rate_limited.action": [
+    "Warten Sie einen Moment und versuchen Sie es dann erneut"
+  ],
+  "code.assistant.rate_limited.message": [
+    "Der Server des Assistenten begrenzt die Anfragen (429)"
+  ],
+  "code.assistant.rejected.message": [
+    "Der Server des Assistenten hat die Anfrage abgelehnt ({status}): {message}",
+    "Der Server des Assistenten hat die Anfrage abgelehnt ({status})",
+    "Der Server des Assistenten hat die Anfrage abgelehnt"
+  ],
+  "code.assistant.server_error.message": [
+    "Der Server des Assistenten ist fehlgeschlagen ({status}): {message}",
+    "Der Server des Assistenten ist fehlgeschlagen: {message}",
+    "Der Server des Assistenten ist fehlgeschlagen ({status})",
+    "Der Server des Assistenten ist fehlgeschlagen"
+  ],
+  "code.assistant.timeout.action": [
+    "Versuchen Sie es erneut oder stellen Sie eine kürzere Frage"
+  ],
+  "code.assistant.timeout.message": [
+    "Der Server des Assistenten hat nicht innerhalb von {seconds} s geantwortet",
+    "Der Server des Assistenten hat nicht rechtzeitig geantwortet"
+  ],
+  "code.assistant.tls_failed.action": [
+    "Dieser Mac muss dem Zertifikat des Servers vertrauen (System-Schlüsselbund)"
+  ],
+  "code.assistant.tls_failed.message": [
+    "Die TLS-Verbindung zu {server} ist fehlgeschlagen",
+    "Die TLS-Verbindung zum Server des Assistenten ist fehlgeschlagen"
+  ],
+  "code.assistant.tools_refused.action": [
+    "Wählen Sie ein Modell, das Tool-Aufrufe unterstützt (Function Calling)"
+  ],
+  "code.assistant.tools_refused.message": [
+    "Der Server oder das Modell hat die Tools abgelehnt: {message}",
+    "Der Server oder das Modell hat die Tools abgelehnt"
+  ],
+  "code.assistant.unauthorized.action": [
+    "Prüfen Sie den Schlüssel und ersetzen Sie ihn in Assistent-Einstellungen…"
+  ],
+  "code.assistant.unauthorized.message": [
+    "Der Server des Assistenten hat den API-Schlüssel abgelehnt (401)"
+  ],
+  "code.assistant.unreachable.action": [
+    "Prüfen Sie die URL, Ihr Netzwerk und Ihre Proxy-Einstellungen"
+  ],
+  "code.assistant.unreachable.message": [
+    "Der Server des Assistenten {server} ist nicht erreichbar",
+    "Der Server des Assistenten ist nicht erreichbar"
+  ],
+  "code.auth.context_not_found.action": [
+    "Anderen Kontext auswählen"
+  ],
+  "code.auth.context_not_found.message": [
+    "Der Kontext {context} fehlt in der kubeconfig",
+    "Dieser Kontext fehlt in der kubeconfig"
+  ],
+  "code.auth.credentials_expired.action": [
+    "{command} in einem Terminal erneut ausführen, dann erneut versuchen",
+    "Anmeldebefehl erneut ausführen, dann erneut versuchen"
+  ],
+  "code.auth.credentials_expired.message": [
+    "Die Anmeldedaten für {context} sind abgelaufen ({plugin})",
+    "Die Anmeldedaten für {context} sind abgelaufen",
+    "Die Anmeldedaten sind abgelaufen ({plugin})",
+    "Die Anmeldedaten sind abgelaufen"
+  ],
+  "code.auth.credentials_unreadable.action": [
+    "Datei und Berechtigungen prüfen, dann erneut versuchen"
+  ],
+  "code.auth.credentials_unreadable.message": [
+    "Die Anmeldedaten in {path} sind nicht lesbar",
+    "Die Anmeldedaten der kubeconfig sind nicht lesbar"
+  ],
+  "code.auth.identity_changed.action": [
+    "Der Cache wird für {user} neu aufgebaut",
+    "Der Cache wird neu aufgebaut"
+  ],
+  "code.auth.identity_changed.message": [
+    "Dieser Cache gehört einer anderen Identität: ausgeblendet"
+  ],
+  "code.auth.kubeconfig_invalid.action": [
+    "Datei korrigieren oder andere Datei auswählen…"
+  ],
+  "code.auth.kubeconfig_invalid.message": [
+    "Die kubeconfig {path} ist nicht lesbar (bei {json_path})",
+    "Die kubeconfig {path} ist nicht lesbar",
+    "Die kubeconfig ist nicht lesbar"
+  ],
+  "code.auth.kubeconfig_no_contexts.action": [
+    "Andere Datei auswählen…"
+  ],
+  "code.auth.kubeconfig_no_contexts.message": [
+    "Die kubeconfig {path} enthält keinen Kontext",
+    "Diese kubeconfig enthält keinen Kontext"
+  ],
+  "code.auth.kubeconfig_no_new_contexts.action": [
+    "Andere Datei auswählen…"
+  ],
+  "code.auth.kubeconfig_no_new_contexts.message": [
+    "Alle Kontexte der kubeconfig {path} sind bereits aufgeführt",
+    "Alle Kontexte dieser kubeconfig sind bereits aufgeführt"
+  ],
+  "code.auth.kubeconfig_not_found.action": [
+    "Datei auswählen…"
+  ],
+  "code.auth.kubeconfig_not_found.message": [
+    "Keine kubeconfig gefunden · gelesener Pfad: {path}",
+    "Keine kubeconfig gefunden"
+  ],
+  "code.auth.kubeconfig_too_many_files.action": [
+    "Zuerst eine Datei vergessen"
+  ],
+  "code.auth.kubeconfig_too_many_files.message": [
+    "Kubeconfig {path} nicht hinzugefügt: zu viele in der App geöffnete Dateien, vergessen Sie zuerst eine",
+    "Zu viele in der App geöffnete Kubeconfig-Dateien: vergessen Sie zuerst eine"
+  ],
+  "code.auth.no_context.action": [
+    "Kontext oder andere Datei auswählen…"
+  ],
+  "code.auth.no_context.message": [
+    "Die kubeconfig {path} definiert keinen aktuellen Kontext",
+    "Die kubeconfig definiert keinen aktuellen Kontext"
+  ],
+  "code.auth.oidc_unsupported.action": [
+    "kubelogin als exec-Plugin verwenden"
+  ],
+  "code.auth.oidc_unsupported.message": [
+    "auth-provider: oidc wird nicht unterstützt"
+  ],
+  "code.auth.plugin_cancelled.action": [
+    "Erneut versuchen"
+  ],
+  "code.auth.plugin_cancelled.message": [
+    "Anmeldung abgebrochen ({plugin})",
+    "Anmeldung abgebrochen"
+  ],
+  "code.auth.plugin_failed.action": [
+    "Plugin-Konfiguration prüfen, dann erneut versuchen"
+  ],
+  "code.auth.plugin_failed.message": [
+    "Plugin {plugin} ist fehlgeschlagen (Exit-Code {exit_code})",
+    "Plugin {plugin} ist fehlgeschlagen",
+    "Das Authentifizierungs-Plugin ist fehlgeschlagen"
+  ],
+  "code.auth.plugin_folder_invalid.action": [
+    "Anderen Ordner auswählen"
+  ],
+  "code.auth.plugin_folder_invalid.message": [
+    "Ordner {path} nicht hinzugefügt: kein vorhandener Ordner, oder der Pfad enthält „:“ oder einen Zeilenumbruch",
+    "Ordner nicht hinzugefügt: kein vorhandener Ordner, oder der Pfad enthält „:“ oder einen Zeilenumbruch"
+  ],
+  "code.auth.plugin_invalid_output.action": [
+    "Plugin-Version prüfen, dann erneut versuchen"
+  ],
+  "code.auth.plugin_invalid_output.message": [
+    "Plugin {plugin} hat eine nicht lesbare Antwort geliefert",
+    "Das Authentifizierungs-Plugin hat eine nicht lesbare Antwort geliefert"
+  ],
+  "code.auth.plugin_needs_tty.action": [
+    "{command} in einem Terminal ausführen",
+    "Befehl in einem Terminal ausführen"
+  ],
+  "code.auth.plugin_needs_tty.message": [
+    "Plugin {plugin} benötigt ein Terminal",
+    "Das Authentifizierungs-Plugin benötigt ein Terminal"
+  ],
+  "code.auth.plugin_not_approved.action": [
+    "Befehl prüfen, dann genehmigen"
+  ],
+  "code.auth.plugin_not_approved.message": [
+    "Plugin {plugin} wurde noch nicht genehmigt",
+    "Dieses Authentifizierungs-Plugin wurde noch nicht genehmigt"
+  ],
+  "code.auth.plugin_not_found.action": [
+    "Ordner zum PATH hinzufügen, dann erneut versuchen"
+  ],
+  "code.auth.plugin_not_found.message": [
+    "{plugin} nicht gefunden · PATH gelesen über {path}",
+    "{plugin} nicht gefunden",
+    "Authentifizierungs-Plugin nicht gefunden"
+  ],
+  "code.auth.plugin_timeout.action": [
+    "Erneut versuchen oder {command} in einem Terminal ausführen",
+    "Erneut versuchen oder Befehl in einem Terminal ausführen"
+  ],
+  "code.auth.plugin_timeout.message": [
+    "Plugin {plugin} hat nicht innerhalb von {seconds} s geantwortet",
+    "Plugin {plugin} hat nicht rechtzeitig geantwortet",
+    "Das Authentifizierungs-Plugin hat nicht rechtzeitig geantwortet"
+  ],
+  "code.auth.plugin_too_many_folders.action": [
+    "Zuerst einen aus preferences.toml entfernen"
+  ],
+  "code.auth.plugin_too_many_folders.message": [
+    "Ordner {path} nicht hinzugefügt: zu viele in der App hinzugefügte Plugin-Ordner",
+    "Zu viele in der App hinzugefügte Plugin-Ordner"
+  ],
+  "code.auth.provider_unsupported.action": [
+    "exec-Plugin oder Token verwenden"
+  ],
+  "code.auth.provider_unsupported.message": [
+    "Die Authentifizierungsmethode {name} wird nicht unterstützt ({context})",
+    "Die Authentifizierungsmethode {name} wird nicht unterstützt",
+    "Diese Authentifizierungsmethode wird nicht unterstützt"
+  ],
+  "code.auth.tls_failed.action": [
+    "CA und Servernamen in der kubeconfig prüfen"
+  ],
+  "code.auth.tls_failed.message": [
+    "TLS-Verbindung mit {server} nicht möglich",
+    "TLS-Verbindung mit dem Server nicht möglich"
+  ],
+  "code.auth.tls_verification_disabled.label": [
+    "TLS nicht geprüft"
+  ],
+  "code.auth.tls_verification_disabled.message": [
+    "Serverzertifikat auf {context} nicht geprüft (insecure-skip-tls-verify)",
+    "Serverzertifikat nicht geprüft (insecure-skip-tls-verify)"
+  ],
+  "code.auth.unauthorized.action": [
+    "Neu anmelden, dann erneut versuchen"
+  ],
+  "code.auth.unauthorized.message": [
+    "Der Server lehnt die Anmeldedaten von {user} auf {context} ab (401)",
+    "Der Server lehnt die Anmeldedaten auf {context} ab (401)",
+    "Der Server lehnt die Anmeldedaten ab (401)"
+  ],
+  "code.decode.invalid_json.message": [
+    "Ungültiges JSON bei {json_path}",
+    "Ungültiges JSON"
+  ],
+  "code.decode.invalid_timestamp.message": [
+    "Ungültiger Zeitstempel bei {json_path}",
+    "Ungültiger Zeitstempel"
+  ],
+  "code.decode.invalid_uid.message": [
+    "Ungültige UID bei {json_path}",
+    "Ungültige UID"
+  ],
+  "code.decode.invalid_value.message": [
+    "Unerwarteter Wert bei {json_path}",
+    "Unerwarteter Wert"
+  ],
+  "code.decode.missing_field.message": [
+    "Pflichtfeld fehlt: {json_path}",
+    "Pflichtfeld fehlt"
+  ],
+  "code.decode.unexpected_kind.message": [
+    "Unerwarteter Objekttyp ({kind})",
+    "Unerwarteter Objekttyp"
+  ],
+  "code.decode.unsupported_version.message": [
+    "API-Version nicht unterstützt ({version})",
+    "API-Version nicht unterstützt"
+  ],
+  "code.delete.conflict.action": [
+    "Öffnen Sie es erneut, um das aktuelle Objekt zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.delete.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert (409): nichts wurde gelöscht",
+    "{kind} {name} hat sich seit der Anzeige geändert (409): nichts wurde gelöscht",
+    "Das Objekt hat sich seit der Anzeige geändert (409): nichts wurde gelöscht"
+  ],
+  "code.delete.failed.message": [
+    "Löschen von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Löschen von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Löschen fehlgeschlagen (HTTP {status})",
+    "Löschen fehlgeschlagen"
+  ],
+  "code.delete.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i delete prüfen"
+  ],
+  "code.delete.forbidden.message": [
+    "Löschen verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Löschen verweigert (403): {kind} {name} für {user}",
+    "Löschen verweigert (403): {kind} {namespace}/{name}",
+    "Löschen verweigert (403): {kind} {name}",
+    "Löschen verweigert (403)"
+  ],
+  "code.delete.no_answer.action": [
+    "Prüfen Sie die Liste, bevor Sie es noch einmal versuchen"
+  ],
+  "code.delete.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: das Objekt wurde möglicherweise gelöscht",
+    "Keine Antwort des Clusters für {kind} {name}: das Objekt wurde möglicherweise gelöscht",
+    "Keine Antwort des Clusters: das Objekt wurde möglicherweise gelöscht"
+  ],
+  "code.delete.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde gelöscht",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde gelöscht",
+    "Das Objekt existiert nicht mehr (404): nichts wurde gelöscht"
+  ],
+  "code.delete.uid_unknown.action": [
+    "Öffnen Sie seine Detailansicht und versuchen Sie es erneut"
+  ],
+  "code.delete.uid_unknown.message": [
+    "Die App kennt die UID von {kind} {namespace}/{name} noch nicht: nichts wurde gesendet",
+    "Die App kennt die UID von {kind} {name} noch nicht: nichts wurde gesendet",
+    "Die App kennt die UID dieses Objekts noch nicht: nichts wurde gesendet"
+  ],
+  "code.detail.not_found.message": [
+    "{kind} {namespace}/{name} nicht gefunden (404)",
+    "{kind} {name} nicht gefunden (404)",
+    "Objekt nicht gefunden (404)"
+  ],
+  "code.detail.offline.message": [
+    "Offline: YAML und Logs erfordern eine Verbindung zum Cluster"
+  ],
+  "code.detail.too_large.message": [
+    "Objekt zu groß für den YAML-Tab"
+  ],
+  "code.edge.config_map_key_ref.label": [
+    "liest den Schlüssel über configMapKeyRef"
+  ],
+  "code.edge.config_map_key_ref.message": [
+    "liest den Schlüssel {key} über configMapKeyRef",
+    "liest den Schlüssel über configMapKeyRef"
+  ],
+  "code.edge.env_from.label": [
+    "importiert über envFrom"
+  ],
+  "code.edge.env_from.message": [
+    "importiert über envFrom"
+  ],
+  "code.edge.image_pull.label": [
+    "nutzt für den Image-Pull"
+  ],
+  "code.edge.image_pull.message": [
+    "nutzt für den Image-Pull"
+  ],
+  "code.edge.owned_by.label": [
+    "gehört zu"
+  ],
+  "code.edge.owned_by.message": [
+    "gehört zu"
+  ],
+  "code.edge.reads_from_store.label": [
+    "liest aus dem Store"
+  ],
+  "code.edge.reads_from_store.message": [
+    "liest aus dem Store"
+  ],
+  "code.edge.secret_key_ref.label": [
+    "liest den Schlüssel über secretKeyRef"
+  ],
+  "code.edge.secret_key_ref.message": [
+    "liest den Schlüssel {key} über secretKeyRef",
+    "liest den Schlüssel über secretKeyRef"
+  ],
+  "code.edge.volume.label": [
+    "bindet als Volume ein"
+  ],
+  "code.edge.volume.message": [
+    "bindet als Volume ein"
+  ],
+  "code.edge.writes.label": [
+    "schreibt"
+  ],
+  "code.edge.writes.message": [
+    "schreibt"
+  ],
+  "code.exec.invalid_argument.message": [
+    "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen"
+  ],
+  "code.exec.kubectl_not_found.action": [
+    "Befehl kopieren und in einem Terminal ausführen, in dem kubectl installiert ist"
+  ],
+  "code.exec.kubectl_not_found.message": [
+    "kubectl nicht im PATH gefunden (PATH gelesen über {path})",
+    "kubectl nicht im aufgelösten PATH gefunden"
+  ],
+  "code.exec.launch_failed.action": [
+    "Befehl in ein Terminal einfügen"
+  ],
+  "code.exec.launch_failed.message": [
+    "Terminal {terminal} konnte nicht geöffnet werden (Exit-Code {exit_code})",
+    "Terminal {terminal} konnte nicht geöffnet werden",
+    "Das Terminal konnte nicht geöffnet werden"
+  ],
+  "code.exec.script_failed.action": [
+    "Temporären Ordner prüfen, dann erneut versuchen"
+  ],
+  "code.exec.script_failed.message": [
+    "Das exec-Skript konnte nicht in {path} geschrieben werden",
+    "Das exec-Skript konnte nicht geschrieben werden"
+  ],
+  "code.exec.terminal_not_found.action": [
+    "Befehl in ein Terminal einfügen"
+  ],
+  "code.exec.terminal_not_found.message": [
+    "Kein Terminal gefunden: Befehl kopiert"
+  ],
+  "code.fix.add_key_to_config_map.message": [
+    "Schlüssel {key} zur ConfigMap {namespace}/{name} hinzufügen",
+    "Schlüssel {key} zur ConfigMap {name} hinzufügen"
+  ],
+  "code.fix.add_key_to_spec_data.message": [
+    "Schlüssel {key} zu spec.data des ExternalSecrets {namespace}/{name} hinzufügen"
+  ],
+  "code.fix.check_can_i.message": [
+    "{command}",
+    "kubectl auth can-i {verb} {resource} -n {namespace} --context {context}",
+    "kubectl auth can-i {verb} {resource} -n {namespace}",
+    "kubectl auth can-i {verb} {resource} --context {context}",
+    "kubectl auth can-i {verb} {resource}"
+  ],
+  "code.fix.create_config_map.message": [
+    "ConfigMap {namespace}/{name} erstellen oder die Referenz korrigieren",
+    "ConfigMap {name} erstellen oder die Referenz korrigieren"
+  ],
+  "code.fix.create_secret.message": [
+    "Secret {namespace}/{name} erstellen oder die Referenz korrigieren",
+    "Secret {name} erstellen oder die Referenz korrigieren"
+  ],
+  "code.fix.inspect_remote_key.message": [
+    "Beim Provider den Remote-Schlüssel von {key} für das ExternalSecret {namespace}/{name} prüfen",
+    "Beim Provider die Remote-Schlüssel des ExternalSecrets {namespace}/{name} prüfen",
+    "Beim Provider die Remote-Schlüssel des ExternalSecrets {name} prüfen"
+  ],
+  "code.fix.inspect_store.message": [
+    "{store_kind} {namespace}/{store} und die Anmeldedaten seines Providers prüfen",
+    "{store_kind} {store} und die Anmeldedaten seines Providers prüfen"
+  ],
+  "code.fix.mark_optional.message": [
+    "Referenz auf den Schlüssel {key} im Container {container} als optional: true markieren, wenn sie wirklich optional ist",
+    "Referenz auf den Schlüssel {key} als optional: true markieren, wenn sie wirklich optional ist"
+  ],
+  "code.generic.engine_offline.action": [
+    "App neu starten"
+  ],
+  "code.generic.engine_offline.message": [
+    "Die Engine wurde in 10 min {count}-mal neu gestartet: Die App bleibt offline",
+    "Die Engine wurde zu oft neu gestartet: Die App bleibt offline"
+  ],
+  "code.generic.engine_restarted.action": [
+    "Bericht an die Problemmeldung anhängen"
+  ],
+  "code.generic.engine_restarted.message": [
+    "Die Engine wurde neu gestartet · Bericht: {path}",
+    "Die Engine wurde neu gestartet"
+  ],
+  "code.generic.settings_invalid.action": [
+    "Einstellungsdatei korrigieren"
+  ],
+  "code.generic.settings_invalid.message": [
+    "Einstellungen in {path} nicht lesbar: Standardwerte werden verwendet",
+    "Einstellungen nicht lesbar: Standardwerte werden verwendet"
+  ],
+  "code.generic.unknown.message": [
+    "Diese App-Version kennt die Meldung nicht"
+  ],
+  "code.incomplete.decode.message": [
+    "Kette unvollständig: {count} {kind}-Objekte nicht dekodiert",
+    "Kette unvollständig: Einige Objekte konnten nicht dekodiert werden"
+  ],
+  "code.incomplete.decode.one.message": [
+    "Kette unvollständig: {count} {kind}-Objekt nicht dekodiert",
+    "Kette unvollständig: Einige Objekte konnten nicht dekodiert werden"
+  ],
+  "code.logs.no_previous_container.message": [
+    "Kein vorheriger Lauf des Containers {container}",
+    "Kein vorheriger Lauf"
+  ],
+  "code.port_forward.exited.message": [
+    "kubectl wurde mit Exit-Code {exit_code} beendet",
+    "kubectl wurde durch Signal {signal} beendet",
+    "kubectl wurde beendet"
+  ],
+  "code.port_forward.invalid_port.message": [
+    "Port {port} liegt außerhalb des Bereichs: entfernt 1 bis 65535, lokal 1024 bis 65535",
+    "Port außerhalb des Bereichs: entfernt 1 bis 65535, lokal 1024 bis 65535"
+  ],
+  "code.port_forward.kubectl_not_found.action": [
+    "Installieren Sie kubectl oder fügen Sie seinen Ordner in den Einstellungen zum zusätzlichen PATH hinzu"
+  ],
+  "code.port_forward.kubectl_not_found.message": [
+    "kubectl nicht im über {path} gelesenen PATH gefunden",
+    "kubectl nicht im aufgelösten PATH gefunden"
+  ],
+  "code.port_forward.limit.message": [
+    "Es laufen bereits {count} Portweiterleitungen: Beenden Sie zuerst eine",
+    "Zu viele Portweiterleitungen laufen: Beenden Sie zuerst eine"
+  ],
+  "code.port_forward.local_port_busy.message": [
+    "Port {port} wird auf 127.0.0.1 bereits verwendet: Wählen Sie einen anderen",
+    "Der lokale Port wird auf 127.0.0.1 bereits verwendet: Wählen Sie einen anderen"
+  ],
+  "code.port_forward.lost_connection.message": [
+    "kubectl hat die Verbindung zum Ziel verloren: Starten Sie erneut, sobald das Ziel wieder da ist"
+  ],
+  "code.port_forward.no_ports.message": [
+    "{kind} {name} deklariert keinen TCP-Port",
+    "Dieses Objekt deklariert keinen TCP-Port"
+  ],
+  "code.port_forward.port_not_declared.message": [
+    "Port {port} ist kein Port von {kind} {name}",
+    "Dieser Port ist kein Port des Service"
+  ],
+  "code.port_forward.spawn_failed.message": [
+    "kubectl konnte nicht gestartet werden: {path}",
+    "kubectl konnte nicht gestartet werden"
+  ],
+  "code.port_forward.start_timeout.message": [
+    "kubectl hat die Weiterleitung nicht innerhalb von {seconds} s gestartet",
+    "kubectl hat die Weiterleitung nicht rechtzeitig gestartet"
+  ],
+  "code.protected.identity_unconfirmed.message": [
+    "Deaktiviert, solange die Identität {user} nicht bestätigt ist",
+    "Deaktiviert, solange die Identität nicht bestätigt ist"
+  ],
+  "code.protected.invalid_target.message": [
+    "Aktion für {kind} {name} nicht möglich",
+    "Aktion für dieses Objekt nicht möglich"
+  ],
+  "code.protected.name_mismatch.message": [
+    "Der eingegebene Name stimmt nicht überein: Geben Sie {expected} ein",
+    "Der eingegebene Name stimmt nicht überein"
+  ],
+  "code.protected.offline.message": [
+    "Offline: Diese Aktion erfordert eine Verbindung zu {context}",
+    "Offline: Diese Aktion erfordert eine Verbindung zum Cluster"
+  ],
+  "code.protected.request_stale.message": [
+    "Diese Anfrage ist nicht mehr offen: Starten Sie die Aktion erneut"
+  ],
+  "code.rbac.forbidden.action": [
+    "Berechtigungen mit kubectl auth can-i prüfen"
+  ],
+  "code.rbac.forbidden.cluster_scope.action": [
+    "Berechtigungen mit kubectl auth can-i prüfen"
+  ],
+  "code.rbac.forbidden.cluster_scope.message": [
+    "Zugriff verweigert (403): {verb} {resource} auf Clusterebene für {user}",
+    "Zugriff verweigert (403): {verb} {resource} auf Clusterebene",
+    "Lesen verweigert (403): {kind} (Cluster-Ressource)"
+  ],
+  "code.rbac.forbidden.message": [
+    "Zugriff verweigert (403): {verb} {resource} in {namespace} für {user}",
+    "Zugriff verweigert (403): {verb} {resource} in {namespace}",
+    "Zugriff verweigert (403): {verb} {resource} im gesamten Cluster für {user}",
+    "Zugriff verweigert (403): {verb} {resource} im gesamten Cluster",
+    "Lesen verweigert (403): {kind} in {namespace}",
+    "Lesen verweigert (403): {kind}"
+  ],
+  "code.rbac.namespace_cap.action": [
+    "Überwachte Namespaces auswählen"
+  ],
+  "code.rbac.namespace_cap.message": [
+    "{count} von {total} Namespaces (Obergrenze)",
+    "Namespace-Obergrenze erreicht"
+  ],
+  "code.rbac.namespace_cap.one.action": [
+    "Überwachte Namespaces auswählen"
+  ],
+  "code.rbac.namespace_cap.one.message": [
+    "{count} von {total} Namespaces (Obergrenze)",
+    "Namespace-Obergrenze erreicht"
+  ],
+  "code.rbac.rules_incomplete.message": [
+    "Berechtigungen nur teilweise bekannt: Der Server hat nicht alles aufgelistet"
+  ],
+  "code.reason.create_container_config_error.label": [
+    "CreateContainerConfigError"
+  ],
+  "code.reason.create_container_config_error.message": [
+    "Container {container} in CreateContainerConfigError",
+    "Container in CreateContainerConfigError"
+  ],
+  "code.reason.failed_mount.label": [
+    "FailedMount"
+  ],
+  "code.reason.failed_mount.message": [
+    "Container {container} in ContainerCreating (FailedMount)",
+    "Container in ContainerCreating (FailedMount)"
+  ],
+  "code.reason.healthy.label": [
+    "gesund"
+  ],
+  "code.reason.healthy.message": [
+    "Keine Probleme"
+  ],
+  "code.reason.image_pull_back_off.label": [
+    "ImagePullBackOff"
+  ],
+  "code.reason.image_pull_back_off.message": [
+    "Container {container} in ImagePullBackOff",
+    "Container in ImagePullBackOff"
+  ],
+  "code.reason.key_absent.label": [
+    "Schlüssel fehlt"
+  ],
+  "code.reason.key_absent.message": [
+    "Der Schlüssel {key} fehlt",
+    "Ein Schlüssel fehlt"
+  ],
+  "code.reason.not_managed_by_eso.label": [
+    "nicht von ESO verwaltet"
+  ],
+  "code.reason.not_managed_by_eso.message": [
+    "Nicht von ESO verwaltet"
+  ],
+  "code.reason.object_absent.label": [
+    "fehlt"
+  ],
+  "code.reason.object_absent.message": [
+    "Das Objekt existiert nicht"
+  ],
+  "code.reason.object_forbidden.label": [
+    "nicht lesbar (403)"
+  ],
+  "code.reason.object_forbidden.message": [
+    "Das Objekt kann nicht gelesen werden (403)"
+  ],
+  "code.reason.object_undecoded.label": [
+    "nicht dekodiert ({version})",
+    "nicht dekodiert"
+  ],
+  "code.reason.object_undecoded.message": [
+    "Das Objekt konnte nicht dekodiert werden ({version})",
+    "Das Objekt konnte nicht dekodiert werden"
+  ],
+  "code.reason.pod_not_ready.label": [
+    "nicht Ready"
+  ],
+  "code.reason.pod_not_ready.message": [
+    "Der Pod ist nicht Ready"
+  ],
+  "code.reason.starting_point.label": [
+    "Ausgangspunkt"
+  ],
+  "code.reason.starting_point.message": [
+    "Ausgangspunkt"
+  ],
+  "code.reason.store_not_ready.label": [
+    "Store mit Fehler"
+  ],
+  "code.reason.store_not_ready.message": [
+    "Der Store meldet einen Fehler"
+  ],
+  "code.reason.store_ready.label": [
+    "Store bereit"
+  ],
+  "code.reason.store_ready.message": [
+    "Der Store ist bereit"
+  ],
+  "code.reason.sync_failed.label": [
+    "Sync fehlgeschlagen"
+  ],
+  "code.reason.sync_failed.message": [
+    "Der Sync ist fehlgeschlagen"
+  ],
+  "code.reason.sync_late.label": [
+    "Sync verspätet"
+  ],
+  "code.reason.sync_late.message": [
+    "Synchronisiert, aber der letzte Erfolg liegt mehr als zwei Intervalle zurück"
+  ],
+  "code.reason.sync_unknown.label": [
+    "Status unbekannt"
+  ],
+  "code.reason.sync_unknown.message": [
+    "Sync-Status noch unbekannt"
+  ],
+  "code.reason.synced.label": [
+    "synchronisiert"
+  ],
+  "code.reason.synced.message": [
+    "Synchronisiert"
+  ],
+  "code.reveal.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i get secrets prüfen"
+  ],
+  "code.reveal.forbidden.message": [
+    "Lesen des Secrets {namespace}/{name} für {user} verweigert (403)",
+    "Lesen des Secrets {namespace}/{name} verweigert (403)",
+    "Lesen des Secrets verweigert (403)"
+  ],
+  "code.reveal.invalid_answer.message": [
+    "Nicht lesbare Antwort für das Secret {namespace}/{name}",
+    "Nicht lesbare Antwort für dieses Secret"
+  ],
+  "code.reveal.key_absent.message": [
+    "Schlüssel {key} fehlte beim Lesen im Secret {namespace}/{name}",
+    "Schlüssel {key} fehlte beim Lesen",
+    "Schlüssel fehlte beim Lesen"
+  ],
+  "code.reveal.secret_absent.message": [
+    "Secret {namespace}/{name} nicht gefunden (404)",
+    "Secret nicht gefunden (404)"
+  ],
+  "code.reveal.too_large.message": [
+    "Secret {namespace}/{name} ist zu groß zum Lesen",
+    "Secret ist zu groß zum Lesen"
+  ],
+  "code.rule.cause_untracked.label": [
+    "Ursache nicht überwacht"
+  ],
+  "code.rule.cause_untracked.message": [
+    "Ursache im Container {container} nicht überwacht: siehe kubelet-Meldung",
+    "Ursache nicht überwacht: siehe kubelet-Meldung"
+  ],
+  "code.rule.config_map_key_missing.label": [
+    "Schlüssel fehlt in der ConfigMap"
+  ],
+  "code.rule.config_map_key_missing.message": [
+    "Der Schlüssel {key} fehlt in der ConfigMap",
+    "Ein Schlüssel fehlt in der ConfigMap"
+  ],
+  "code.rule.config_map_missing.label": [
+    "ConfigMap fehlt"
+  ],
+  "code.rule.config_map_missing.message": [
+    "Die ConfigMap fehlt"
+  ],
+  "code.rule.external_secret_failing.label": [
+    "Sync fehlgeschlagen"
+  ],
+  "code.rule.external_secret_failing.message": [
+    "Sync nicht möglich: Das ExternalSecret ist fehlerhaft"
+  ],
+  "code.rule.image_pull_secret.label": [
+    "Registry-Secret als Ursache"
+  ],
+  "code.rule.image_pull_secret.message": [
+    "Das Secret für den Registry-Zugriff (imagePullSecrets) ist die Ursache"
+  ],
+  "code.rule.key_missing_sync_failed.label": [
+    "Schlüssel fehlt, Sync fehlgeschlagen"
+  ],
+  "code.rule.key_missing_sync_failed.message": [
+    "Der Schlüssel {key} fehlt: Der Sync des ExternalSecrets, das ihn schreibt, ist fehlgeschlagen",
+    "Ein Schlüssel fehlt: Der Sync des ExternalSecrets, das ihn schreibt, ist fehlgeschlagen"
+  ],
+  "code.rule.key_missing_undetermined.label": [
+    "Schlüssel fehlt, Ursache unklar"
+  ],
+  "code.rule.key_missing_undetermined.message": [
+    "Der Schlüssel {key} fehlt; die Ursache lässt sich nicht bestimmen (dataFrom oder Template)",
+    "Ein Schlüssel fehlt; die Ursache lässt sich nicht bestimmen (dataFrom oder Template)"
+  ],
+  "code.rule.key_unmapped.label": [
+    "Schlüssel nicht vom ExternalSecret gemappt"
+  ],
+  "code.rule.key_unmapped.message": [
+    "Der Schlüssel {key} fehlt: Das ExternalSecret mappt ihn nicht",
+    "Ein Schlüssel fehlt: Das ExternalSecret mappt ihn nicht"
+  ],
+  "code.rule.link_forbidden.label": [
+    "nicht lesbar (403)"
+  ],
+  "code.rule.link_forbidden.message": [
+    "Lesen verweigert (403): {verb} {resource}, wahrscheinliche Spur",
+    "Lesen verweigert (403), wahrscheinliche Spur"
+  ],
+  "code.rule.no_anomaly.label": [
+    "keine Auffälligkeit"
+  ],
+  "code.rule.no_anomaly.message": [
+    "Keine Auffälligkeiten in den überwachten Objekten"
+  ],
+  "code.rule.secret_missing.label": [
+    "Secret fehlt"
+  ],
+  "code.rule.secret_missing.message": [
+    "Das Secret fehlt: Der Container {container} kann nicht starten",
+    "Das Secret fehlt"
+  ],
+  "code.rule.secret_stale.label": [
+    "Secret veraltet"
+  ],
+  "code.rule.secret_stale.message": [
+    "Secret veraltet: ESO synchronisiert es nicht mehr, die Pods behalten die alten Werte"
+  ],
+  "code.rule.secret_unmanaged.label": [
+    "nicht von ESO verwaltet"
+  ],
+  "code.rule.secret_unmanaged.message": [
+    "Dieses Secret wird nicht von ESO verwaltet (creationPolicy: None)"
+  ],
+  "code.rule.store_not_ready.label": [
+    "Store mit Fehler"
+  ],
+  "code.rule.store_not_ready.message": [
+    "Der Store meldet einen Fehler: ESO kann den Provider nicht mehr lesen"
+  ],
+  "code.rule.store_per_entry_untracked.label": [
+    "sourceRef nicht überwacht"
+  ],
+  "code.rule.store_per_entry_untracked.message": [
+    "Ein Eintrag nutzt einen eigenen sourceRef: Er wird nicht überwacht"
+  ],
+  "code.store.corrupt_rebuilt.message": [
+    "Datenbank beschädigt, um {at} neu aufgebaut; Kopie in {path} aufbewahrt",
+    "Datenbank beschädigt, neu aufgebaut; Kopie in {path} aufbewahrt",
+    "Datenbank beschädigt, neu aufgebaut"
+  ],
+  "code.store.disk_full.action": [
+    "Speicherplatz freigeben; die App läuft im Arbeitsspeicher weiter"
+  ],
+  "code.store.disk_full.message": [
+    "Festplatte voll: Der Cache {path} wird nicht mehr geschrieben",
+    "Festplatte voll: Der lokale Cache wird nicht mehr geschrieben"
+  ],
+  "code.store.io.action": [
+    "Festplatte und Ordnerberechtigungen prüfen"
+  ],
+  "code.store.io.message": [
+    "Zugriffsfehler beim Cache {path}: In-Memory-Modus",
+    "Fehler beim Schreiben des lokalen Caches um {at}: In-Memory-Modus",
+    "Zugriffsfehler beim lokalen Cache: In-Memory-Modus"
+  ],
+  "code.store.locked.action": [
+    "Andere Instanz schließen"
+  ],
+  "code.store.locked.message": [
+    "Eine andere Instanz verwendet bereits den Cache {path}",
+    "Eine andere Instanz verwendet bereits den lokalen Cache"
+  ],
+  "code.store.payload_invalid.message": [
+    "Ein Cache-Eintrag ist nicht lesbar: Er wurde ignoriert"
+  ],
+  "code.store.permission_denied.action": [
+    "Ordnerberechtigungen korrigieren; die App läuft im Arbeitsspeicher weiter"
+  ],
+  "code.store.permission_denied.message": [
+    "Der Cache {path} ist nicht beschreibbar",
+    "Der lokale Cache ist nicht beschreibbar"
+  ],
+  "code.store.schema_newer.action": [
+    "App aktualisieren"
+  ],
+  "code.store.schema_newer.message": [
+    "Der Cache stammt von einer neueren Version (Schema {from_version}, diese Version liest {to_version}): In-Memory-Modus",
+    "Der Cache stammt von einer neueren Version: In-Memory-Modus"
+  ],
+  "code.watch.clock_jump.message": [
+    "Zeitsprung oder Aufwachen aus dem Ruhezustand erkannt: Daten möglicherweise veraltet"
+  ],
+  "code.watch.error.action": [
+    "Wird automatisch erneut versucht"
+  ],
+  "code.watch.error.message": [
+    "Überwachung der {kind}-Objekte in {namespace} fehlgeschlagen",
+    "Überwachung der {kind}-Objekte fehlgeschlagen"
+  ],
+  "code.watch.eso_absent.action": [
+    "Installationsanleitung von ESO ansehen"
+  ],
+  "code.watch.eso_absent.message": [
+    "ESO ist auf {context} nicht installiert",
+    "ESO ist auf diesem Cluster nicht installiert"
+  ],
+  "code.watch.eso_version_unsupported.action": [
+    "Unterstützte Version: external-secrets.io/v1"
+  ],
+  "code.watch.eso_version_unsupported.message": [
+    "ESO-Version nicht unterstützt ({version})",
+    "ESO-Version nicht unterstützt"
+  ],
+  "code.watch.metadata_unsupported.action": [
+    "Referenzen auf diese Objekte werden nicht mehr geprüft"
+  ],
+  "code.watch.metadata_unsupported.message": [
+    "Der Server liefert für {kind}-Objekte in {namespace} keine reinen Metadaten: Überwachung gestoppt",
+    "Der Server liefert für {kind}-Objekte keine reinen Metadaten: Überwachung gestoppt"
+  ],
+  "code.watch.proxy_failed.action": [
+    "proxy-url, HTTPS_PROXY und NO_PROXY prüfen"
+  ],
+  "code.watch.proxy_failed.message": [
+    "Der Proxy hat die Verbindung zu {server} abgelehnt",
+    "Der Proxy hat die Verbindung abgelehnt"
+  ],
+  "code.watch.relist.message": [
+    "Resynchronisierung der {kind}-Objekte in {namespace} (410 Gone)",
+    "Resynchronisierung der {kind}-Objekte (410 Gone)"
+  ],
+  "code.watch.throttled.action": [
+    "Die Überwachung wird automatisch fortgesetzt"
+  ],
+  "code.watch.throttled.message": [
+    "Von der API gedrosselt (429)"
+  ],
+  "code.watch.unreachable.action": [
+    "Wird automatisch erneut versucht; der Cache bleibt sichtbar"
+  ],
+  "code.watch.unreachable.message": [
+    "Server {server} nicht erreichbar",
+    "Server für {kind}-Objekte nicht erreichbar",
+    "Server nicht erreichbar"
+  ],
+  "column.age": "Alter",
+  "column.cell": "Spalte",
+  "column.last_success": "Letzter Erfolg",
+  "column.name": "Name",
+  "column.namespace": "Namespace",
+  "column.node": "Node",
+  "column.ready": "Ready",
+  "column.restarts": "Neustarts",
+  "column.severity": "Schweregrad",
+  "column.state": "Status",
+  "column.status": "Status",
+  "column.store": "Store",
+  "condition.false": "nein",
+  "condition.true": "ja",
+  "condition.unknown": "unbekannt",
+  "confirm.action": "Aktion",
+  "confirm.ambiguous": "Ein anderer Kontext hat denselben Kurznamen ({short_name}): Geben Sie den vollständigen Namen ein",
+  "confirm.context": "Kontext",
+  "confirm.delete_object": "{kind} {name} löschen",
+  "confirm.delete_submit": "Löschen",
+  "confirm.field": "Clustername",
+  "confirm.field_object": "Objektname",
+  "confirm.full_name": "Vollständiger Name: {context}",
+  "confirm.identity": "Identität",
+  "confirm.namespace": "Namespace",
+  "confirm.object": "Objekt",
+  "confirm.paste_refused": "Einfügen ist deaktiviert: Geben Sie den Namen ein",
+  "confirm.prompt": "Geben Sie zur Bestätigung {expected} ein",
+  "confirm.submit": "Bestätigen",
+  "confirm.title": "Geschützte Aktion auf {context}",
+  "confirm.uid": "UID",
+  "connection.awaiting_approval": "Plugin {plugin} wartet auf Ihre Genehmigung ({context})",
+  "connection.connected": "Verbunden mit {context}",
+  "connection.connecting": "Verbinde mit {context}…",
+  "connection.connecting_plugin": "Verbinde mit {context}… ({plugin})",
+  "connection.device_code": "Code: {code}",
+  "connection.failed": "Offline · Verbindung mit {context} fehlgeschlagen",
+  "connection.install_hint": "Installation: {hint}",
+  "connection.interactive": "Verbinde mit {context}: Plugin {plugin} wartet auf eine Aktion im Browser",
+  "connection.interactive_code": "Verbinde mit {context}: Öffnen Sie {url} und geben Sie den Code {code} ein",
+  "connection.interactive_url": "Verbinde mit {context}: Schließen Sie die Anmeldung im Browser ab ({url})",
+  "connection.offline": "Offline · lokaler Cache",
+  "connection.open_url": "{url} öffnen",
+  "connection.plugin_output": "Plugin-Ausgabe",
+  "connection.plugin_rejected": "Plugin {plugin} nicht ausgeführt: Die App bleibt offline",
+  "connection.starting": "Lese kubeconfig von {context}…",
+  "container.role.ephemeral": "ephemer",
+  "container.role.init": "init",
+  "container.role.regular": "Container",
+  "container.role.sidecar": "Sidecar",
+  "container.state.running": "läuft",
+  "container.state.terminated": "beendet",
+  "container.state.unknown": "unbekannt",
+  "container.state.waiting": "wartet",
+  "context.current": "current-context",
+  "context.file_already_read": "Schon beim Start gelesen",
+  "context.file_contexts.one": "{count} Kontext",
+  "context.file_contexts.other": "{count} Kontexte",
+  "context.file_count.one": "{count} Kubeconfig-Datei",
+  "context.file_count.other": "{count} Kubeconfig-Dateien",
+  "context.file_forget": "Vergessen",
+  "context.file_forget_label": "{path} vergessen (die Datei bleibt auf der Festplatte)",
+  "context.file_in_use": "{name} ist aus dieser Datei geöffnet. Öffnen Sie einen anderen Kontext, um die Datei zu vergessen.",
+  "context.file_missing": "Datei nicht gefunden",
+  "context.file_no_new": "Kein neuer Kontext",
+  "context.file_not_read": "Nicht gelesen",
+  "context.file_unreadable": "Nicht lesbar",
+  "context.files_heading": "In der App geöffnete Kubeconfig-Dateien",
+  "context.from_file.one": "{count} Kontext aus {path}.",
+  "context.from_file.other": "{count} Kontexte aus {path}.",
+  "context.from_files.one": "{count} Kontext aus {files}.",
+  "context.from_files.other": "{count} Kontexte aus {files}.",
+  "context.group_others": "Weitere",
+  "context.group_recent": "Zuletzt",
+  "context.heading": "Cluster öffnen",
+  "context.look_alike": "verwechselbar",
+  "context.look_alike_tip": "Ein anderer Kontext hat einen gleich aussehenden Namen. Unsichtbare Zeichen werden mit ihrem Code angezeigt.",
+  "context.more": "Umgebung von {name} festlegen",
+  "context.never_opened": "nie",
+  "context.no_kubeconfig": "Keine Kubeconfig unter {path}.",
+  "context.no_match": "Kein Kontext für „{text}“ gefunden",
+  "context.none": "Kein lesbarer Kontext in {path}",
+  "context.note": "Umgebungen werden aus dem Namen erraten ({examples}…) und lassen sich von Hand festlegen. Sie sind nur Beschriftungen: Jeder Kontext wird wie Produktion behandelt, daher verlangt jede geschützte Aktion (Löschen, Shell, Schlüssel aufdecken) einen eingetippten Namen.",
+  "context.nothing_contacted": "Bis zu Ihrer Auswahl wird nichts kontaktiert.",
+  "context.open_chip": "offen",
+  "context.open_file": "Kubeconfig-Datei öffnen…",
+  "context.open_now": "{name} ist geöffnet.",
+  "context.opened_days_ago.one": "vor {count} Tag",
+  "context.opened_days_ago.other": "vor {count} Tagen",
+  "context.opened_today": "heute",
+  "context.opened_yesterday": "gestern",
+  "context.search_placeholder": "Kontexte filtern",
+  "context.set_env_hint": "Umgebung festlegen",
+  "context.switch_body": "{from} verlassen und {to} öffnen? Der offene Dialog und die offene Kette werden geschlossen.",
+  "context.switch_cancel": "Abbrechen",
+  "context.switch_confirm": "Öffnen",
+  "context.switch_title": "Kontext wechseln?",
+  "context.title": "Kontexte",
+  "delete.action": "Löschen…",
+  "delete.consequence.definition": "Alle {kind}-Objekte im Cluster werden mit dieser Definition gelöscht",
+  "delete.consequence.dependents": "Seine abhängigen Objekte werden ebenfalls gelöscht, im Hintergrund",
+  "delete.consequence.dependents_count.one": "Seine abhängigen Objekte werden ebenfalls gelöscht, im Hintergrund ({count} der App bekannt)",
+  "delete.consequence.dependents_count.other": "Seine abhängigen Objekte werden ebenfalls gelöscht, im Hintergrund ({count} der App bekannt)",
+  "delete.consequence.final": "Ein Löschen lässt sich nicht rückgängig machen",
+  "delete.consequence.namespace": "Alles im Namespace {name} wird mit ihm gelöscht: Pods, Secrets, ConfigMaps und alle anderen Objekte",
+  "delete.consequence.recreated": "Verwaltet von {owner_kind} {owner_name}: an seiner Stelle wird wahrscheinlich ein neues Objekt erstellt",
+  "delete.requested": "Löschen angefordert: {kind} {name}",
+  "delete.server_message": "Antwort des Clusters: {message}",
+  "delete.waiting": "{name} wird gelöscht…",
+  "detail.all_events": "Alle {count}",
+  "detail.annotations": "Annotationen",
+  "detail.back": "Zurück (⌘[)",
+  "detail.chain_this": "dieser {kind}",
+  "detail.chain_this_elided": "dieser {kind}",
+  "detail.conditions": "Bedingungen",
+  "detail.containers": "Container",
+  "detail.crumb.namespace": "{list} in {namespace} anzeigen",
+  "detail.data_from": "mit dataFrom",
+  "detail.data_keys": "Geschriebene Schlüssel",
+  "detail.deleted": "{name} gelöscht um {time}",
+  "detail.deleting": "Löschung angefordert um {time}",
+  "detail.event_count.one": "{count}-mal",
+  "detail.event_count.other": "{count}-mal",
+  "detail.keys": "Schlüssel",
+  "detail.keys_none": "keine Schlüssel",
+  "detail.keys_unknown": "Schlüssel unbekannt",
+  "detail.labels": "Labels",
+  "detail.last_sync": "Letzter erfolgreicher Sync",
+  "detail.last_terminated": "Zuletzt beendet: {reason} (Code {exit_code}) um {time}",
+  "detail.last_terminated_undated": "Zuletzt beendet: {reason} (Code {exit_code})",
+  "detail.latest_events": "Neueste Ereignisse",
+  "detail.menu.copy_name": "Namen kopieren",
+  "detail.meta.created": "Erstellt vor {age}",
+  "detail.meta.in": "{kind} in {namespace}",
+  "detail.meta.keys.one": "{count} Schlüssel",
+  "detail.meta.keys.other": "{count} Schlüssel",
+  "detail.no_conditions": "Keine Bedingungen",
+  "detail.no_events": "Keine Ereignisse",
+  "detail.no_main_store": "ein Store pro Eintrag",
+  "detail.no_periodic_refresh": "kein periodischer Sync",
+  "detail.node": "Node",
+  "detail.not_found_state": "Objekt im aktuellen Stand nicht gefunden",
+  "detail.not_scheduled": "nicht eingeplant",
+  "detail.phase": "Phase",
+  "detail.provider": "Provider",
+  "detail.refresh_every": "alle {duration}",
+  "detail.refresh_interval": "Sync-Intervall",
+  "detail.related": "Verknüpft",
+  "detail.related_more.one": "{count} weiterer",
+  "detail.related_more.other": "{count} weitere",
+  "detail.related_none": "Keine verknüpften Objekte bekannt",
+  "detail.restarts.one": "{count} Neustart",
+  "detail.restarts.other": "{count} Neustarts",
+  "detail.see_chain": "Kette ansehen",
+  "detail.store": "Store",
+  "detail.sync": "Synchronisierung",
+  "detail.tab.events": "Ereignisse",
+  "detail.tab.logs": "Logs",
+  "detail.tab.overview": "Übersicht",
+  "detail.tab.why": "Warum",
+  "detail.tab.yaml": "YAML",
+  "detail.target_secret": "Ziel-Secret",
+  "detail.template": "mit Template (Inhalt nicht gelesen)",
+  "detail.title": "Details",
+  "detail.why_failing": "Fehlerhaft",
+  "diagnostic.close": "Schließen",
+  "diagnostic.copy": "Bericht kopieren",
+  "diagnostic.note": "Zum Anhängen an eine Problemmeldung. Der Bericht enthält keine Secret-Werte, keine Tokens, keine Namen von Namespaces, Objekten oder Benutzern und keine Serveradressen: Kontext und unbekannte Plugins erscheinen darin als Pseudonyme. Prüfen Sie ihn, bevor Sie ihn teilen.",
+  "diagnostic.title": "Diagnosebericht",
+  "empty.filter_no_result": "Keine Ergebnisse für „{text}“ · Esc zum Löschen",
+  "empty.limited_view.one": "Auf {count} Namespace beschränkt (Berechtigungen)",
+  "empty.limited_view.other": "Auf {count} Namespaces beschränkt (Berechtigungen)",
+  "empty.no_external_secrets": "Keine ExternalSecrets in den überwachten Namespaces",
+  "empty.no_pods": "Keine Pods in den überwachten Namespaces",
+  "env.dev": "DEV",
+  "env.guess": "Aus dem Namen erraten ({env})",
+  "env.guess_none": "Aus dem Namen erraten (keine)",
+  "env.local": "LOCAL",
+  "env.menu": "Umgebung von {name}",
+  "env.none": "Keine Umgebung",
+  "env.prod": "PROD",
+  "env.staging": "STAGING",
+  "eso_state.failing": "Fehlerhaft",
+  "eso_state.late": "Verspätet",
+  "eso_state.synced": "Synchronisiert",
+  "eso_state.unknown": "Unbekannt",
+  "event_type.normal": "Normal",
+  "event_type.warning": "Warnung",
+  "exec.action": "Shell",
+  "exec.copied": "Befehl kopiert: Fügen Sie ihn in ein Terminal ein",
+  "exec.copy_manual": "Kopieren Sie den Befehl und führen Sie ihn in einem Terminal aus",
+  "exec.launched": "Shell in {terminal} geöffnet",
+  "exec.script.header": "Shell in {namespace}/{pod} ({container}) · Kontext {context}",
+  "exec.script.no_shell": "Keine Shell in diesem Container? Versuchen Sie {command}",
+  "exec.script.press_enter": "Zum Schließen Enter drücken",
+  "exec.shell.bash": "bash",
+  "exec.shell.kubectl_debug": "kubectl debug",
+  "exec.shell.settings": "aus den Einstellungen",
+  "exec.shell.sh": "sh",
+  "format.percent": "{value} %",
+  "freshness.absent": "fehlt (404)",
+  "freshness.absent_cached": "fehlt (404) · Cache {time}",
+  "freshness.absent_unconfirmed": "fehlt?",
+  "freshness.absent_verified": "fehlt (404)",
+  "freshness.cache": "Cache {time}",
+  "freshness.forbidden": "nicht lesbar (403)",
+  "freshness.live": "live",
+  "freshness.possibly_stale": "möglicherweise veraltet ({time})",
+  "freshness.untracked": "nicht überwacht",
+  "header.resync": "Resync {received}/{expected}",
+  "header.state_of": "Stand: {datetime}",
+  "hint.forget": "vergessen",
+  "hint.navigate": "navigieren",
+  "hint.open": "öffnen",
+  "hint.why": "warum?",
+  "history.before": "Vor Beginn der Aufzeichnung",
+  "history.closed": "App geschlossen",
+  "history.column": "24 h",
+  "history.covered": "App {duration} von 60 min geöffnet",
+  "history.failing": "{duration} lang fehlerhaft",
+  "history.no_sync": "Kein Sync",
+  "history.summary": "Letzte 24 h: {syncs}",
+  "history.summary_failing": "Letzte 24 h: {syncs}, {duration} lang fehlerhaft",
+  "history.syncs.one": "{count} erfolgreicher Sync",
+  "history.syncs.other": "{count} erfolgreiche Syncs",
+  "host_error.engine_failed": "Die Engine konnte nicht starten",
+  "host_error.engine_panicked": "Die Engine wurde durch einen internen Fehler beendet",
+  "host_error.spawn_failed": "Die Engine konnte nicht starten",
+  "host_error.stopped": "Die Engine ist gestoppt",
+  "identity.confirmed": "{user}",
+  "identity.different": "Dieser Cache gehörte einer anderen Identität: ausgeblendet · Daten von {user}",
+  "identity.unavailable": "Identität nicht bestätigt (SelfSubjectReview nicht verfügbar)",
+  "identity.unconfirmed": "Identität nicht bestätigt",
+  "issues.affected.one": "{count} betroffen",
+  "issues.affected.other": "{count} betroffen",
+  "issues.all_events": "Alle Ereignisse",
+  "issues.cleared_at": "gelöst um {time}",
+  "issues.full_why": "Vollständiges Warum anzeigen",
+  "issues.healthy": "Alles andere ist in Ordnung",
+  "issues.lasted": "dauerte {duration}",
+  "issues.loading": "Cluster wird gelesen…",
+  "issues.more.one": "und {count} weiteres",
+  "issues.more.other": "und {count} weitere",
+  "issues.nothing_open": "Gerade braucht nichts Ihre Aufmerksamkeit",
+  "issues.nothing_resolved": "Heute nichts gelöst",
+  "issues.nothing_watching": "Nichts zu beobachten",
+  "issues.pane": "Problem",
+  "issues.part.cannot_start.one": "{count} {kinds} kann nicht starten",
+  "issues.part.cannot_start.other": "{count} {kinds} können nicht starten",
+  "issues.part.crash_loop.one": "{count} {kinds} in Neustartschleife",
+  "issues.part.crash_loop.other": "{count} {kinds} in Neustartschleife",
+  "issues.part.evicted.one": "{count} {kinds} verdrängt",
+  "issues.part.evicted.other": "{count} {kinds} verdrängt",
+  "issues.part.failing.one": "{count} {kinds} fehlerhaft",
+  "issues.part.failing.other": "{count} {kinds} fehlerhaft",
+  "issues.part.image_pull.one": "{count} {kinds} ohne Image",
+  "issues.part.image_pull.other": "{count} {kinds} ohne Image",
+  "issues.part.not_syncing.one": "{count} {kinds} nicht synchronisiert",
+  "issues.part.not_syncing.other": "{count} {kinds} nicht synchronisiert",
+  "issues.part.unscheduled.one": "{count} {kinds} nicht eingeplant",
+  "issues.part.unscheduled.other": "{count} {kinds} nicht eingeplant",
+  "issues.permission": "Berechtigung prüfen",
+  "issues.provider.akeyless": "Akeyless",
+  "issues.provider.aws": "AWS",
+  "issues.provider.azurekv": "Azure Key Vault",
+  "issues.provider.doppler": "Doppler",
+  "issues.provider.gcpsm": "Google Secret Manager",
+  "issues.provider.gitlab": "GitLab",
+  "issues.provider.kubernetes": "Kubernetes",
+  "issues.provider.onepassword": "1Password",
+  "issues.provider.vault": "Vault",
+  "issues.resolved": "Gelöst",
+  "issues.seen_since": "gesehen seit {time}",
+  "issues.shortcut.fold": "Gruppe ein- oder ausklappen",
+  "issues.shortcut.not_on_issues": "nicht unter Probleme",
+  "issues.shortcut.tabs": "Offen, Beobachtet, Heute gelöst",
+  "issues.source.applications": "Argo-CD-Applications",
+  "issues.source.certificates": "cert-manager-Certificates",
+  "issues.source.claims": "PersistentVolumeClaims",
+  "issues.source.deployments": "Deployments",
+  "issues.source.external_secrets": "ExternalSecrets",
+  "issues.source.nodes": "Nodes",
+  "issues.source.pods": "Pods",
+  "issues.source.secret_stores": "SecretStores",
+  "issues.stat.no_pods": "Noch keine Pod-Liste gelesen",
+  "issues.stat.pods": "Laufende Pods",
+  "issues.stat.secrets": "Synchronisierte Secrets",
+  "issues.stat.was": "vorher {count}",
+  "issues.tab.open": "Offen",
+  "issues.tab.resolved": "Heute gelöst",
+  "issues.tab.watching": "Beobachtet",
+  "issues.tabs": "Problemansichten",
+  "issues.title": "Probleme",
+  "issues.title.app_degraded": "{name} ist Degraded",
+  "issues.title.app_missing": "{name} ist Missing",
+  "issues.title.app_out_of_sync": "{name} ist OutOfSync",
+  "issues.title.app_progressing": "{name} ist Progressing",
+  "issues.title.app_suspended": "{name} ist Suspended",
+  "issues.title.cannot_renew": "{name} kann nicht erneuert werden",
+  "issues.title.cannot_start": "{name} kann nicht starten: {reason}",
+  "issues.title.claim_pending": "{name} wartet auf ein Volume",
+  "issues.title.container_failed": "{name} schlägt immer wieder fehl: {reason}",
+  "issues.title.crash_loop": "{name} startet in einer Schleife neu",
+  "issues.title.evicted": "{name} wurde verdrängt",
+  "issues.title.expired": "{name} ist abgelaufen",
+  "issues.title.expires": "{name} läuft in {duration} ab",
+  "issues.title.image_pull": "{name} kann sein Image nicht laden",
+  "issues.title.node": "Node {name} ist {state}",
+  "issues.title.store_denied": "{provider} verweigert den {kind} {name}",
+  "issues.title.store_not_ready": "Der {kind} {name} ist nicht bereit",
+  "issues.title.sync_failing": "{name} kann nicht synchronisieren",
+  "issues.title.sync_late": "{name} synchronisiert verspätet",
+  "issues.title.unavailable.one": "{name} hat {count} nicht verfügbares Replikat",
+  "issues.title.unavailable.other": "{name} hat {count} nicht verfügbare Replikate",
+  "issues.title.unknown": "{kind} {name} hat ein Problem",
+  "issues.title.unschedulable": "{name} kann nicht eingeplant werden",
+  "issues.unreadable": "{source} nicht lesbar: Zugriff verweigert",
+  "issues.watching": "Beobachtet",
+  "key.escape": "Esc",
+  "kinds.access.api_groups": "API-Gruppen",
+  "kinds.access.no_rules": "Keine Regeln",
+  "kinds.access.no_subjects": "Keine Subjekte",
+  "kinds.access.resources": "Ressourcen",
+  "kinds.access.rules": "Regeln",
+  "kinds.access.subject_kind": "Typ",
+  "kinds.access.subject_name": "Name",
+  "kinds.access.subject_namespace": "Namespace",
+  "kinds.access.subjects": "Subjekte",
+  "kinds.access.verbs": "Verben",
+  "kinds.all_columns": "Alle Spalten",
+  "kinds.all_namespaces": "Alle Namespaces",
+  "kinds.argo.title": "Argo CD",
+  "kinds.argo.why_fine": "Synchron und gesund: nichts zu melden.",
+  "kinds.argo.why_loading": "Application wird gelesen…",
+  "kinds.argo.why_more.one": "+{count} weitere abweichende Ressource",
+  "kinds.argo.why_more.other": "+{count} weitere abweichende Ressourcen",
+  "kinds.argo.why_source": "Herkunft",
+  "kinds.category.access": "Zugriff",
+  "kinds.category.cluster": "Cluster",
+  "kinds.category.config": "Konfiguration",
+  "kinds.category.custom": "Benutzerdefinierte Ressourcen",
+  "kinds.category.network": "Netzwerk",
+  "kinds.category.storage": "Speicher",
+  "kinds.category.workloads": "Workloads",
+  "kinds.cert.chain_ago": "vor {duration}",
+  "kinds.cert.chain_edge_challenges": "Validierungs-Challenge",
+  "kinds.cert.chain_edge_order": "ACME-Order",
+  "kinds.cert.chain_forbidden_command": "kubectl auth can-i {verb} {resource} -n {namespace}",
+  "kinds.cert.chain_loading": "CertificateRequests, Orders und Challenges werden gelesen…",
+  "kinds.cert.chain_more_challenges.one": "+{count} Challenge nicht angezeigt",
+  "kinds.cert.chain_more_challenges.other": "+{count} Challenges nicht angezeigt",
+  "kinds.cert.chain_no_order": "Keine ACME-Order für diese Anfrage: Der Aussteller nutzt kein ACME, oder die Order ist noch nicht erstellt.",
+  "kinds.cert.chain_none": "Keine CertificateRequest für dieses Zertifikat.",
+  "kinds.cert.chain_older.one": "{count} ältere Anfrage",
+  "kinds.cert.chain_older.other": "{count} ältere Anfragen",
+  "kinds.cert.chain_unavailable": "Der Cluster stellt {resource} nicht bereit.",
+  "kinds.cert.expired_since": "Seit {duration} abgelaufen",
+  "kinds.cert.expires_in": "Läuft in {duration} ab",
+  "kinds.cert.expiry_none": "Nicht ausgestellt",
+  "kinds.cert.ready_false": "Nicht bereit",
+  "kinds.cert.ready_true": "Bereit",
+  "kinds.cert.ready_unknown": "Bereit · unbekannt",
+  "kinds.cert.renewal_late": "Erneuerung seit {duration} überfällig",
+  "kinds.cert.title": "cert-manager",
+  "kinds.cert.why_certificate": "Zertifikat",
+  "kinds.cert.why_failed.one": "{count} fehlgeschlagene Ausstellung in Folge",
+  "kinds.cert.why_failed.other": "{count} fehlgeschlagene Ausstellungen in Folge",
+  "kinds.cert.why_fine": "Bereit und weit vom Ablauf entfernt: nichts zu melden.",
+  "kinds.cert.why_loading": "Zertifikat wird gelesen…",
+  "kinds.cluster.crd_not_served": "Dieser Typ erscheint noch nicht in der Discovery des Clusters.",
+  "kinds.cluster.crd_open_table": "{kind}-Tabelle öffnen",
+  "kinds.cluster.event_object_unknown": "Der Typ des betroffenen Objekts wird von diesem Cluster nicht bereitgestellt.",
+  "kinds.cluster.event_open_object": "Betroffenes Objekt öffnen",
+  "kinds.cluster.namespace_loaded": "Geladene Objekte in diesem Namespace",
+  "kinds.cluster.namespace_loaded_note": "Nur geladene Typen werden gezählt: Pods, External Secrets und kürzlich geöffnete Tabellen.",
+  "kinds.cluster.namespace_nothing_loaded": "Keine geladenen Objekte in diesem Namespace.",
+  "kinds.cluster.node_cordoned": "Node gesperrt (cordon): Neue Pods werden hier nicht eingeplant.",
+  "kinds.cluster.node_no_pods": "Keine geladenen Pods auf diesem Node.",
+  "kinds.cluster.node_pods": "Pods auf diesem Node",
+  "kinds.cluster.node_pods_attention": "Zuerst zu prüfende Pods",
+  "kinds.cluster.node_pods_failing.one": "{count} fehlerhaft",
+  "kinds.cluster.node_pods_failing.other": "{count} fehlerhaft",
+  "kinds.cluster.node_pods_healthy.one": "{count} gesund",
+  "kinds.cluster.node_pods_healthy.other": "{count} gesund",
+  "kinds.cluster.node_pods_progressing.one": "{count} im Übergang",
+  "kinds.cluster.node_pods_progressing.other": "{count} im Übergang",
+  "kinds.cluster.node_pods_unknown.one": "{count} ohne Status",
+  "kinds.cluster.node_pods_unknown.other": "{count} ohne Status",
+  "kinds.cluster.node_pods_warning.one": "{count} zu beobachten",
+  "kinds.cluster.node_pods_warning.other": "{count} zu beobachten",
+  "kinds.cluster.node_pressure": "Node unter Druck: {conditions}",
+  "kinds.column_namespace": "Namespace",
+  "kinds.config.hpa_replicas": "{current} aktuell, {desired} gewünscht (zwischen {min} und {max})",
+  "kinds.config.hpa_replicas_title": "Replicas",
+  "kinds.config.pdb_blocking": "Keine Unterbrechung erlaubt: Ein Node-Drain wartet, bis wieder Pods gesund sind.",
+  "kinds.config.quota_title": "Quota-Verbrauch",
+  "kinds.config.secret_key_count": "Anzahl Schlüssel",
+  "kinds.config.secret_type": "Secret-Typ",
+  "kinds.discovering": "Typen werden ermittelt…",
+  "kinds.empty": "Keine Objekte",
+  "kinds.failed": "Lesen nicht möglich ({code}), neuer Versuch…",
+  "kinds.fallback": "Der Server liefert für diesen Typ keine Spalten (406): nur Name, Namespace und Alter.",
+  "kinds.field.access_modes": "Zugriffsmodi",
+  "kinds.field.active": "Aktive Pods",
+  "kinds.field.active_jobs": "Aktive Jobs",
+  "kinds.field.address_type": "Adresstyp",
+  "kinds.field.allow_volume_expansion": "Volume-Erweiterung erlaubt",
+  "kinds.field.argo_auto_sync": "Automatischer Sync",
+  "kinds.field.argo_condition": "Bedingung",
+  "kinds.field.argo_destination": "Ziel",
+  "kinds.field.argo_health": "Zustand",
+  "kinds.field.argo_health_message": "Zustandsmeldung",
+  "kinds.field.argo_more_resources": "Weitere abweichende Ressourcen",
+  "kinds.field.argo_operation": "Letzte Operation",
+  "kinds.field.argo_operation_finished": "Operation beendet",
+  "kinds.field.argo_operation_message": "Operationsmeldung",
+  "kinds.field.argo_project": "Projekt",
+  "kinds.field.argo_resource": "Abweichende Ressource",
+  "kinds.field.argo_revision": "Revision",
+  "kinds.field.argo_source": "Quelle",
+  "kinds.field.argo_sync": "Sync",
+  "kinds.field.available": "Verfügbare Pods",
+  "kinds.field.backoff_limit": "Versuchslimit",
+  "kinds.field.bound_claim": "PersistentVolumeClaim",
+  "kinds.field.bound_volume": "Volume",
+  "kinds.field.cert_common_name": "Common Name",
+  "kinds.field.cert_dns_names": "DNS-Namen",
+  "kinds.field.cert_failed_attempts": "Fehlgeschlagene Ausstellungen",
+  "kinds.field.cert_issuer": "Aussteller",
+  "kinds.field.cert_issuer_server": "Server",
+  "kinds.field.cert_issuer_type": "Typ",
+  "kinds.field.cert_issuing": "Ausstellung läuft",
+  "kinds.field.cert_last_failure": "Letzter Fehler",
+  "kinds.field.cert_not_after": "Läuft ab am",
+  "kinds.field.cert_not_before": "Gültig ab",
+  "kinds.field.cert_ready": "Bereit",
+  "kinds.field.cert_ready_message": "Meldung",
+  "kinds.field.cert_renewal": "Erneuerung",
+  "kinds.field.cert_revision": "Revision",
+  "kinds.field.cert_secret": "Secret",
+  "kinds.field.cfg_immutable": "Unveränderlich",
+  "kinds.field.claim_templates": "Volume-Vorlagen",
+  "kinds.field.cluster_ip": "Cluster-IP",
+  "kinds.field.cm_binary_keys": "Binäre Schlüssel",
+  "kinds.field.cm_key_count": "Anzahl Schlüssel",
+  "kinds.field.cm_keys": "Schlüssel",
+  "kinds.field.completed_at": "Beendet am",
+  "kinds.field.completions": "Abschlüsse",
+  "kinds.field.concurrency": "Gleichzeitige Ausführungen",
+  "kinds.field.crd_group": "API-Gruppe",
+  "kinds.field.crd_kind": "Kind",
+  "kinds.field.crd_plural": "Plural",
+  "kinds.field.crd_scope": "Geltungsbereich",
+  "kinds.field.crd_short_names": "Kurznamen",
+  "kinds.field.crd_storage": "Speicherversion",
+  "kinds.field.crd_versions": "Bereitgestellte Versionen",
+  "kinds.field.current": "Aktuelle Pods",
+  "kinds.field.current_revision": "Aktuelle Revision",
+  "kinds.field.data_source": "Datenquelle",
+  "kinds.field.default_class": "Standardklasse",
+  "kinds.field.desired": "Gewünschte Pods",
+  "kinds.field.duration": "Dauer",
+  "kinds.field.endpoint_port": "Port",
+  "kinds.field.endpoint_service": "Service",
+  "kinds.field.endpoints_not_ready": "Nicht bereite Endpoints",
+  "kinds.field.endpoints_ready": "Bereite Endpoints",
+  "kinds.field.event_count": "Vorkommen",
+  "kinds.field.event_field_path": "Objektteil",
+  "kinds.field.event_first_seen": "Zuerst gesehen",
+  "kinds.field.event_last_seen": "Zuletzt gesehen",
+  "kinds.field.event_message": "Meldung",
+  "kinds.field.event_object": "Objekt",
+  "kinds.field.event_reason": "Grund",
+  "kinds.field.event_source": "Quelle",
+  "kinds.field.event_type": "Ereignistyp",
+  "kinds.field.external_ips": "Externe IPs",
+  "kinds.field.external_name": "Externer Name",
+  "kinds.field.failed": "Fehlgeschlagene Pods",
+  "kinds.field.history": "Aufbewahrter Verlauf (erfolgreich / fehlgeschlagen)",
+  "kinds.field.hpa_current_replicas": "Aktuelle Replicas",
+  "kinds.field.hpa_desired_replicas": "Gewünschte Replicas",
+  "kinds.field.hpa_last_scale": "Letzte Skalierung",
+  "kinds.field.hpa_max_replicas": "Max. Replicas",
+  "kinds.field.hpa_metric": "Metrik (aktuell/Ziel)",
+  "kinds.field.hpa_min_replicas": "Min. Replicas",
+  "kinds.field.hpa_target": "Ziel",
+  "kinds.field.images": "Images",
+  "kinds.field.ingress_address": "Adresse",
+  "kinds.field.ingress_class": "Klasse",
+  "kinds.field.ingress_controller": "Controller",
+  "kinds.field.ingress_default_backend": "Standard-Backend",
+  "kinds.field.ingress_parameters": "Parameter",
+  "kinds.field.ingress_rule": "Regel",
+  "kinds.field.ingress_tls": "TLS",
+  "kinds.field.last_schedule": "Letzte Planung",
+  "kinds.field.last_success": "Letzter Erfolg",
+  "kinds.field.limit_default": "Standardlimit",
+  "kinds.field.limit_default_request": "Standard-Request",
+  "kinds.field.limit_max": "Maximum",
+  "kinds.field.limit_min": "Minimum",
+  "kinds.field.limit_ratio": "Max. Verhältnis Limit/Request",
+  "kinds.field.load_balancer": "Load Balancer",
+  "kinds.field.max_surge": "Max. Surge",
+  "kinds.field.max_unavailable": "Max. nicht verfügbar",
+  "kinds.field.misscheduled": "Falsch platzierte Pods",
+  "kinds.field.namespace_phase": "Phase",
+  "kinds.field.node_cordoned": "Einplanung",
+  "kinds.field.node_cpu": "CPU (zuweisbar / Kapazität)",
+  "kinds.field.node_external_ip": "Externe IP",
+  "kinds.field.node_internal_ip": "Interne IP",
+  "kinds.field.node_kernel": "Kernel",
+  "kinds.field.node_kubelet": "kubelet-Version",
+  "kinds.field.node_memory": "Arbeitsspeicher (zuweisbar / Kapazität)",
+  "kinds.field.node_os": "Betriebssystem",
+  "kinds.field.node_pods": "Pods (zuweisbar / Kapazität)",
+  "kinds.field.node_pressure": "Druck",
+  "kinds.field.node_roles": "Rollen",
+  "kinds.field.node_runtime": "Container-Runtime",
+  "kinds.field.node_selector": "Node-Selektor",
+  "kinds.field.node_status": "Status",
+  "kinds.field.node_taints": "Taints",
+  "kinds.field.parallelism": "Parallelität",
+  "kinds.field.paused": "Pausiert",
+  "kinds.field.pc_description": "Beschreibung",
+  "kinds.field.pc_global_default": "Cluster-Standard",
+  "kinds.field.pc_preemption": "Preemption",
+  "kinds.field.pc_value": "Wert",
+  "kinds.field.pdb_allowed_disruptions": "Erlaubte Unterbrechungen",
+  "kinds.field.pdb_expected_pods": "Erwartete Pods",
+  "kinds.field.pdb_healthy": "Gesunde Pods (aktuell/gewünscht)",
+  "kinds.field.pdb_max_unavailable": "Max. nicht verfügbar",
+  "kinds.field.pdb_min_available": "Min. verfügbar",
+  "kinds.field.pdb_selector": "Selektor",
+  "kinds.field.pdb_unhealthy_eviction": "Eviction ungesunder Pods",
+  "kinds.field.pod_management": "Pod-Verwaltung",
+  "kinds.field.policy_egress_rules": "Ausgehende Regeln",
+  "kinds.field.policy_ingress_rules": "Eingehende Regeln",
+  "kinds.field.policy_pod_selector": "Pod-Selektor",
+  "kinds.field.policy_types": "Regeltypen",
+  "kinds.field.provisioner": "Provisioner",
+  "kinds.field.quota_scope_selector": "Bereichsselektor",
+  "kinds.field.quota_scopes": "Bereiche",
+  "kinds.field.quota_usage": "Genutzt/Limit",
+  "kinds.field.rbac_aggregates_to": "Aggregiert in",
+  "kinds.field.rbac_aggregation": "Aggregiert ClusterRoles mit Labels",
+  "kinds.field.rbac_role_ref": "Rolle",
+  "kinds.field.rbac_rule": "Regel",
+  "kinds.field.rbac_rule_count": "Anzahl Regeln",
+  "kinds.field.rbac_subject": "Subjekt",
+  "kinds.field.rbac_subject_count": "Anzahl Subjekte",
+  "kinds.field.ready": "Bereite Pods",
+  "kinds.field.reclaim_policy": "Reclaim-Richtlinie",
+  "kinds.field.sa_automount_token": "Token automatisch einbinden",
+  "kinds.field.sa_image_pull_secrets": "Image-Secrets (imagePullSecrets)",
+  "kinds.field.sa_token_secrets": "Token-Secrets",
+  "kinds.field.schedule": "Zeitplan",
+  "kinds.field.selector": "Selektor",
+  "kinds.field.service_name": "Steuernder Service",
+  "kinds.field.service_port": "Port",
+  "kinds.field.service_selector": "Selektor",
+  "kinds.field.service_type": "Service-Typ",
+  "kinds.field.session_affinity": "Session-Affinität",
+  "kinds.field.started_at": "Gestartet am",
+  "kinds.field.storage_capacity": "Kapazität",
+  "kinds.field.storage_class": "Speicherklasse",
+  "kinds.field.storage_requested": "Angeforderte Größe",
+  "kinds.field.strategy": "Strategie",
+  "kinds.field.succeeded": "Erfolgreiche Pods",
+  "kinds.field.suspend": "Ausgesetzt",
+  "kinds.field.time_zone": "Zeitzone",
+  "kinds.field.traffic_policy": "Richtlinie für externen Traffic",
+  "kinds.field.update_revision": "Ziel-Revision",
+  "kinds.field.updated": "Aktualisierte Pods",
+  "kinds.field.volume_binding_mode": "Bindungsmodus",
+  "kinds.field.volume_mode": "Volume-Modus",
+  "kinds.field.volume_phase": "Status",
+  "kinds.field.volume_reason": "Grund",
+  "kinds.field.volume_source": "Volume-Quelle",
+  "kinds.forbidden": "Eingeschränkte Ansicht: {verb} auf {resource} verweigert",
+  "kinds.forbidden_command": "kubectl auth can-i {verb} {resource}",
+  "kinds.label..configmaps": "ConfigMaps",
+  "kinds.label..events": "Ereignisse",
+  "kinds.label..limitranges": "LimitRanges",
+  "kinds.label..namespaces": "Namespaces",
+  "kinds.label..nodes": "Nodes",
+  "kinds.label..persistentvolumeclaims": "PersistentVolumeClaims",
+  "kinds.label..persistentvolumes": "PersistentVolumes",
+  "kinds.label..pods": "Pods",
+  "kinds.label..resourcequotas": "ResourceQuotas",
+  "kinds.label..secrets": "Secrets",
+  "kinds.label..serviceaccounts": "ServiceAccounts",
+  "kinds.label..services": "Services",
+  "kinds.label.acme.cert-manager.io.challenges": "Challenges",
+  "kinds.label.acme.cert-manager.io.orders": "Orders",
+  "kinds.label.apiextensions.k8s.io.customresourcedefinitions": "CRDs",
+  "kinds.label.apps.daemonsets": "DaemonSets",
+  "kinds.label.apps.deployments": "Deployments",
+  "kinds.label.apps.replicasets": "ReplicaSets",
+  "kinds.label.apps.statefulsets": "StatefulSets",
+  "kinds.label.argoproj.io.applications": "Applications",
+  "kinds.label.argoproj.io.applicationsets": "ApplicationSets",
+  "kinds.label.argoproj.io.appprojects": "AppProjects",
+  "kinds.label.autoscaling.horizontalpodautoscalers": "HPAs",
+  "kinds.label.batch.cronjobs": "CronJobs",
+  "kinds.label.batch.jobs": "Jobs",
+  "kinds.label.cert-manager.io.certificaterequests": "CertificateRequests",
+  "kinds.label.cert-manager.io.certificates": "Certificates",
+  "kinds.label.cert-manager.io.clusterissuers": "ClusterIssuers",
+  "kinds.label.cert-manager.io.issuers": "Issuers",
+  "kinds.label.discovery.k8s.io.endpointslices": "EndpointSlices",
+  "kinds.label.networking.k8s.io.ingressclasses": "IngressClasses",
+  "kinds.label.networking.k8s.io.ingresses": "Ingresses",
+  "kinds.label.networking.k8s.io.networkpolicies": "NetworkPolicies",
+  "kinds.label.policy.poddisruptionbudgets": "PodDisruptionBudgets",
+  "kinds.label.rbac.authorization.k8s.io.clusterrolebindings": "ClusterRoleBindings",
+  "kinds.label.rbac.authorization.k8s.io.clusterroles": "ClusterRoles",
+  "kinds.label.rbac.authorization.k8s.io.rolebindings": "RoleBindings",
+  "kinds.label.rbac.authorization.k8s.io.roles": "Roles",
+  "kinds.label.scheduling.k8s.io.priorityclasses": "PriorityClasses",
+  "kinds.label.storage.k8s.io.storageclasses": "StorageClasses",
+  "kinds.loading": "Wird geladen… {count} Zeilen",
+  "kinds.main_columns": "Hauptspalten",
+  "kinds.network.endpoints": "Endpoints: {ready} von {total} bereit",
+  "kinds.network.endpoints_more": "Mindestens {count} Pods ausgewählt (Liste gekürzt).",
+  "kinds.network.endpoints_none": "Kein Pod passt zum Selektor: Der Service hat keinen Endpoint.",
+  "kinds.network.policy_all_pods": "Diese Regel gilt für alle Pods im Namespace.",
+  "kinds.network.policy_deny_egress": "Keine ausgehenden Regeln: Der gesamte ausgehende Traffic wird abgelehnt.",
+  "kinds.network.policy_deny_ingress": "Keine eingehenden Regeln: Der gesamte eingehende Traffic wird abgelehnt.",
+  "kinds.network.policy_selected": "Ausgewählte Pods: {count}",
+  "kinds.network.policy_selected_more": "Ausgewählte Pods: mindestens {count}",
+  "kinds.network.tls_note": "TLS-Secrets werden nur mit Namen genannt: Ihr Inhalt wird nie gelesen.",
+  "kinds.offline": "Offline: Diese Tabelle wird vom Cluster gelesen",
+  "kinds.refresh": "Aktualisieren",
+  "kinds.relation.active_job": "Aktiver Job",
+  "kinds.relation.bound_claim": "Gebundener Claim",
+  "kinds.relation.bound_volume": "Gebundenes Volume",
+  "kinds.relation.child": "Kindobjekt",
+  "kinds.relation.claim_template": "Volume aus Vorlage",
+  "kinds.relation.class_claim": "Claim dieser Klasse",
+  "kinds.relation.class_volume": "Volume dieser Klasse",
+  "kinds.relation.config_used_by": "Verwendet von",
+  "kinds.relation.config_written_by": "Geschrieben von",
+  "kinds.relation.crd_object": "Objekt dieses Typs",
+  "kinds.relation.endpoint_not_ready": "Endpoint nicht bereit",
+  "kinds.relation.endpoint_ready": "Endpoint bereit",
+  "kinds.relation.endpoint_slice": "EndpointSlice des Services",
+  "kinds.relation.event_object": "Betroffenes Objekt",
+  "kinds.relation.governing_service": "Steuernder Service",
+  "kinds.relation.hpa_scales": "Skaliert",
+  "kinds.relation.ingress_backend": "Backend-Service",
+  "kinds.relation.ingress_class": "Ingress-Klasse",
+  "kinds.relation.managed_pod": "Verwalteter Pod",
+  "kinds.relation.mounted_by": "Eingebunden von",
+  "kinds.relation.namespace_count": "Geladene Objekte",
+  "kinds.relation.node_pod_failing": "Fehlerhafter Pod",
+  "kinds.relation.node_pod_healthy": "Gesunder Pod",
+  "kinds.relation.node_pod_progressing": "Pod im Übergang",
+  "kinds.relation.node_pod_unknown": "Pod ohne Status",
+  "kinds.relation.node_pod_warning": "Zu beobachtender Pod",
+  "kinds.relation.owner": "Besitzer",
+  "kinds.relation.pdb_protects": "Schützt",
+  "kinds.relation.policy_pod": "Ausgewählter Pod",
+  "kinds.relation.rbac_aggregated_into": "Aggregiert in",
+  "kinds.relation.rbac_aggregates": "Aggregiert",
+  "kinds.relation.rbac_bound_by": "Gebunden durch",
+  "kinds.relation.rbac_granted_pod": "Pod mit diesen Berechtigungen",
+  "kinds.relation.rbac_role_ref": "Zugewiesene Rolle",
+  "kinds.relation.rbac_subject": "Subjekt",
+  "kinds.relation.related": "Verknüpft",
+  "kinds.relation.runs_on": "Läuft auf",
+  "kinds.relation.sa_pod": "Nutzender Pod",
+  "kinds.relation.sa_pull_secret": "Image-Secret",
+  "kinds.relation.sa_token_secret": "Token-Secret",
+  "kinds.relation.selected_pod_not_ready": "Ausgewählter Pod, nicht bereit",
+  "kinds.relation.selected_pod_ready": "Ausgewählter Pod, bereit",
+  "kinds.relation.service_account": "Dienstkonto",
+  "kinds.relation.slice_service": "Service",
+  "kinds.relation.storage_class": "Speicherklasse",
+  "kinds.relation.tls_secret": "TLS-Secret (nur Name)",
+  "kinds.relation.uses": "Verwendet",
+  "kinds.relations.empty": "Keine bekannten Beziehungen",
+  "kinds.snapshot": "Snapshot mit {count} Zeilen von {time}: Über {limit} Zeilen wird die Tabelle nicht live aktualisiert.",
+  "kinds.snapshot_truncated": "Die Liste endet nach {count} Zeilen.",
+  "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim in den geladenen Tabellen",
+  "kinds.storage.class_claims.other": "{count} PersistentVolumeClaims in den geladenen Tabellen",
+  "kinds.storage.class_count_hint": "Öffnen Sie die Tabellen PersistentVolumes und PersistentVolumeClaims, um zu zählen, was diese Klasse nutzt.",
+  "kinds.storage.class_volumes.one": "{count} PersistentVolume in den geladenen Tabellen",
+  "kinds.storage.class_volumes.other": "{count} PersistentVolumes in den geladenen Tabellen",
+  "kinds.storage.default_class_note": "Standardklasse: Ein Claim ohne Klassenangabe erhält diese Klasse.",
+  "kinds.storage.mounted_by.one": "Eingebunden von {count} Pod",
+  "kinds.storage.mounted_by.other": "Eingebunden von {count} Pods",
+  "kinds.storage.not_mounted": "Derzeit bindet kein Pod dieses Volume ein.",
+  "kinds.storage.phase.available": "Verfügbar: Das Volume ist an keinen Claim gebunden und kann reserviert werden.",
+  "kinds.storage.phase.failed": "Fehlgeschlagen: Die automatische Rückgewinnung des Volumes ist fehlgeschlagen. Siehe Grund und Ereignisse.",
+  "kinds.storage.phase.lost": "Verloren: Das gebundene Volume existiert nicht mehr. Die Daten sind über diesen Claim nicht mehr erreichbar.",
+  "kinds.storage.phase.pending": "Ausstehend: Noch ist kein Volume gebunden. Im Modus WaitForFirstConsumer wird das Volume erstellt, sobald ein Pod den Claim nutzt.",
+  "kinds.storage.phase.released": "Freigegeben: Der Claim wurde gelöscht. Mit der Richtlinie Retain bleiben die Daten erhalten, und das Volume muss vor der Wiederverwendung manuell bereinigt werden.",
+  "kinds.storage.usage_title": "Nutzung",
+  "kinds.summary.api_version": "API-Version",
+  "kinds.summary.conditions": "Bedingungen",
+  "kinds.summary.loading": "Objekt wird gelesen…",
+  "kinds.summary.metadata_only": "Nur Metadaten: Die Werte eines Secrets werden nie gelesen.",
+  "kinds.workloads.cron.active": "Zeitplan aktiv",
+  "kinds.workloads.cron.suspended": "Zeitplan ausgesetzt",
+  "kinds.workloads.job.complete": "Abgeschlossen",
+  "kinds.workloads.job.failed": "Fehlgeschlagen",
+  "kinds.workloads.job.running": "Läuft",
+  "kinds.workloads.job.suspended": "Ausgesetzt",
+  "kinds.workloads.pods_ready": "{ready} von {desired} Pods bereit",
+  "kinds.workloads.rollout.complete": "Rollout abgeschlossen",
+  "kinds.workloads.rollout.paused": "Rollout pausiert",
+  "kinds.workloads.rollout.progressing": "Rollout läuft",
+  "kinds.workloads.rollout.stalled": "Rollout blockiert: Zeitlimit überschritten",
+  "kinds.workloads.rollout.unavailable": "Nicht genug verfügbare Pods",
+  "kinds.workloads.state": "Status",
+  "kinds.workloads.state.unknown": "Status unbekannt",
+  "kinds.workloads.update.done": "Alle Pods sind aktuell",
+  "kinds.workloads.update.running": "Aktualisierung läuft",
+  "list.token.any": "alle",
+  "list.token.choose_namespace": "Namespace wählen (⌘⇧N)",
+  "list.token.namespace": "Namespace",
+  "list.token.remove": "Filter {filter} entfernen",
+  "list.token.status": "Status",
+  "list.view.all": "Alle",
+  "list.view.degraded": "Beeinträchtigt",
+  "list.view.empty": "Nichts in „{view}“",
+  "list.view.expiring": "Laufen bald ab",
+  "list.view.failing": "Fehlerhaft",
+  "list.view.late": "Verspätet",
+  "list.view.not_ready": "Nicht bereit",
+  "list.view.out_of_sync": "Nicht synchron",
+  "list.view.pending": "Ausstehend",
+  "list.view.progressing": "Im Übergang",
+  "list.view.restarting": "Neu gestartet",
+  "list.view.title": "Ansicht „{view}“ ({key})",
+  "list.view.unavailable": "Nicht verfügbar",
+  "list.view.warning": "Zu beobachten",
+  "list.views": "Gespeicherte Ansichten",
+  "loading.progress": "{received} / ~{expected}",
+  "loading.progress_unknown_total": "{received} empfangen",
+  "login.opened": "In {terminal} geöffnet",
+  "login.script.header": "Erneut anmelden: {command}",
+  "login.script.retry": "Nach der Anmeldung in der App auf „Erneut versuchen“ klicken",
+  "logs.container": "Container",
+  "logs.current": "Aktuell",
+  "logs.download": "Zeilen herunterladen (.log)",
+  "logs.download_failed": "Zeilen konnten nicht gespeichert werden: {reason}",
+  "logs.download_unavailable": "Kein Downloads-Ordner zum Speichern",
+  "logs.downloaded": "Gespeichert in {path}",
+  "logs.dropped.one": "{count} ältere Zeile entfernt (Puffer voll)",
+  "logs.dropped.other": "{count} ältere Zeilen entfernt (Puffer voll)",
+  "logs.empty": "Noch keine Zeilen",
+  "logs.follow": "Folgen",
+  "logs.level.all": "Alle",
+  "logs.level.error": "Fehler",
+  "logs.level.info": "Info",
+  "logs.level.warn": "Warnung",
+  "logs.level_lines.one": "{count} Zeile",
+  "logs.level_lines.other": "{count} Zeilen",
+  "logs.levels": "Stufen",
+  "logs.match_position": "{position} / {count}",
+  "logs.new_lines.one": "{count} neue Zeile · fortsetzen",
+  "logs.new_lines.other": "{count} neue Zeilen · fortsetzen",
+  "logs.no_previous": "Kein vorheriger Lauf: {container} wurde nicht neu gestartet",
+  "logs.pause": "Pause",
+  "logs.paused": "Pausiert",
+  "logs.previous": "Vorher",
+  "logs.resume": "Fortsetzen",
+  "logs.run": "Lauf",
+  "logs.search": "Suchen",
+  "logs.search_matches.one": "{count} Treffer",
+  "logs.search_matches.other": "{count} Treffer",
+  "logs.search_next": "Nächster Treffer",
+  "logs.search_no_match": "Keine Treffer für „{text}“ · Esc zum Löschen",
+  "logs.search_previous": "Vorheriger Treffer",
+  "logs.show_in_finder": "Im Finder zeigen",
+  "logs.state.connecting": "Verbinde mit Stream…",
+  "logs.state.cut": "Stream unterbrochen",
+  "logs.state.cut_at": "Stream unterbrochen um {time}",
+  "logs.state.ended": "Stream beendet",
+  "logs.state.failed": "Logs nicht verfügbar",
+  "logs.state.paused": "Pausiert",
+  "logs.state.paused_at": "Pausiert · letzte Zeile um {time}",
+  "logs.state.streaming": "Live",
+  "logs.state.waiting": "Container {container} ist noch nicht gestartet",
+  "logs.state.waiting_reason": "Container {container} ist noch nicht gestartet ({reason})",
+  "logs.timestamps": "Zeitstempel",
+  "logs.truncated": "Zeile gekürzt",
+  "logs.wrap": "Umbruch",
+  "mainbar.protected": "Geschützt",
+  "nav.external_secrets": "External Secrets",
+  "nav.pods": "Pods",
+  "overview.ago_days": "vor {count} T",
+  "overview.ago_hours": "vor {count} h",
+  "overview.ago_minutes": "vor {count} min",
+  "overview.ago_now": "gerade eben",
+  "overview.all_ready": "alle bereit",
+  "overview.all_synced": "alle synchronisiert",
+  "overview.cluster.caption": "von {total} bereit",
+  "overview.cluster.subtitle": "Nodes nach Status",
+  "overview.cluster.tip": "Nodes",
+  "overview.day_ago": "vor 24 h: {count}",
+  "overview.day_at": "{date}, {time}",
+  "overview.deployments.count.one": "{count} Deployment",
+  "overview.deployments.count.other": "{count} Deployments",
+  "overview.deployments.degraded.one": "{count} beeinträchtigt",
+  "overview.deployments.degraded.other": "{count} beeinträchtigt",
+  "overview.deployments.foot": "{deployments}, {degraded}",
+  "overview.deployments.none": "Alle Replicas verfügbar",
+  "overview.deployments.of_all": "von allen",
+  "overview.deployments.replicas_unavailable": "nicht verfügbare Replicas",
+  "overview.deployments.share": "{share} %",
+  "overview.deployments.subtitle": "Nicht verfügbare Replicas nach Namespace",
+  "overview.deployments.title": "Deployments",
+  "overview.duration_hours": "{hours} h",
+  "overview.duration_hours_minutes": "{hours} h {minutes} min",
+  "overview.duration_minutes": "{count} min",
+  "overview.eso.all_synced": "Alle ExternalSecrets sind synchronisiert",
+  "overview.eso.failing": "{name} fehlerhaft",
+  "overview.eso.failing_since": "{name} fehlerhaft seit {time}",
+  "overview.eso.more.one": "+{count} weiteres",
+  "overview.eso.more.other": "+{count} weitere",
+  "overview.eso.untracked": "Keine überwachten ExternalSecrets auf diesem Cluster",
+  "overview.events.count": "×{count}",
+  "overview.events.empty": "Keine aktuellen Warnungen",
+  "overview.events.subtitle.one": "{count} Warnung, {window}",
+  "overview.events.subtitle.other": "{count} Warnungen, {window}",
+  "overview.events.title": "Aktuelle Ereignisse",
+  "overview.events.window_days": "letzte {count} Tage",
+  "overview.events.window_hours": "letzte {count} Stunden",
+  "overview.events.window_minutes": "letzte {count} Minuten",
+  "overview.health.one": "Clusterzustand: {count} Problem",
+  "overview.health.other": "Clusterzustand: {count} Probleme",
+  "overview.health_critical.one": "{count} kritisch",
+  "overview.health_critical.other": "{count} kritisch",
+  "overview.health_detail": "{critical}, {watch}",
+  "overview.health_ok": "Clusterzustand: keine Probleme",
+  "overview.health_waiting": "Clusterzustand: wird gelesen…",
+  "overview.health_watch.one": "{count} zu beobachten",
+  "overview.health_watch.other": "{count} zu beobachten",
+  "overview.history_filling.one": "Verlauf wird aufgebaut: {duration} aufgezeichnet",
+  "overview.history_filling.other": "Verlauf wird aufgebaut: {duration} aufgezeichnet",
+  "overview.history_starting": "Verlauf startet: erste Minute läuft",
+  "overview.kpi.eso_failing": "Fehlerhafte ExternalSecrets",
+  "overview.kpi.failing_pods": "Fehlerhafte Pods",
+  "overview.kpi.nodes": "Bereite Nodes",
+  "overview.kpi.restarts": "Neustarts pro Stunde",
+  "overview.lower_bound": "{count}+",
+  "overview.name_since": "{name} seit {time}",
+  "overview.nav": "Übersicht",
+  "overview.network.endpoints": "Endpoints",
+  "overview.network.endpoints_ready": "Bereite Endpoints",
+  "overview.network.ingresses": "Ingresses",
+  "overview.network.services": "Services",
+  "overview.network.with_address": "mit bereiter Adresse",
+  "overview.network.without_address": "ohne bereite Adresse",
+  "overview.no_data": "Keine Daten (App geschlossen)",
+  "overview.node.not_ready": "NotReady",
+  "overview.node.ready": "Ready",
+  "overview.node.scheduling_disabled": "SchedulingDisabled",
+  "overview.of_total": "/ {total}",
+  "overview.out_of": "von {total}",
+  "overview.period": "{start} – {end}",
+  "overview.range.day": "24 h",
+  "overview.range.hour": "1 h",
+  "overview.range.week": "7 T",
+  "overview.range_hint": "Zeitraum: Tasten 1, 2 und 3",
+  "overview.range_label": "Zeitraum",
+  "overview.read_at": "erfasst um {time}",
+  "overview.reading_pending": "Wird gelesen…",
+  "overview.restarts_partial": "in den letzten {minutes} min",
+  "overview.see_all": "Alle anzeigen",
+  "overview.status.crash_loop": "CrashLoopBackOff",
+  "overview.status.failed": "Andere Fehler",
+  "overview.status.image_pull": "ImagePullBackOff",
+  "overview.status.pending": "Pending",
+  "overview.status.running": "Running",
+  "overview.storage.bound": "Bound",
+  "overview.storage.count.one": "{count} PersistentVolumeClaim",
+  "overview.storage.count.other": "{count} PersistentVolumeClaims",
+  "overview.storage.none": "Keine PersistentVolumeClaims",
+  "overview.storage.other": "Lost",
+  "overview.storage.pending": "Pending",
+  "overview.storage.per_square.one": "{count} Claim pro Feld",
+  "overview.storage.per_square.other": "{count} Claims pro Feld",
+  "overview.syncs.legend_failed": "Fehlgeschlagen",
+  "overview.syncs.subtitle_hour": "Syncs pro Stunde, {range}",
+  "overview.syncs.subtitle_minute": "Syncs pro Minute, {range}",
+  "overview.syncs.subtitle_six_hours": "Syncs pro 6 h, {range}",
+  "overview.syncs.tip_failed": "fehlgeschlagen",
+  "overview.syncs.tip_succeeded": "erfolgreich",
+  "overview.title": "Übersicht",
+  "overview.today_at": "Heute, {time}",
+  "overview.unavailable.one": "{count} nicht verfügbar",
+  "overview.unavailable.other": "{count} nicht verfügbar",
+  "overview.workloads.running_share": "{share} % der {pods}",
+  "overview.workloads.subtitle": "Nicht-Running-Pods nach Status, {range}",
+  "overview.yesterday_at": "Gestern, {time}",
+  "palette.action.copy_chain": "Kette als Markdown kopieren",
+  "palette.action.open": "Öffnen",
+  "palette.action.reveal": "Einen Schlüssel aufdecken…",
+  "palette.action.why": "Warum schlägt es fehl?",
+  "palette.all_shortcuts": "Alle Tastenkürzel",
+  "palette.contexts.one": "{count} in der kubeconfig",
+  "palette.contexts.other": "{count} in der kubeconfig",
+  "palette.failing.one": "{count} fehlerhaft",
+  "palette.failing.other": "{count} fehlerhaft",
+  "palette.group.actions": "Aktionen",
+  "palette.group.actions_on": "Aktionen für {name}",
+  "palette.group.go_to": "Gehe zu",
+  "palette.group.namespaces": "Namespace von {list}",
+  "palette.group.resources": "Ressourcen",
+  "palette.hint.actions": "Aktionen",
+  "palette.hint.open_in_peek": "in der Vorschau öffnen",
+  "palette.indexing": "Lese, was die App im Speicher hat…",
+  "palette.language": "Sprache…",
+  "palette.namespace_placeholder": "Namespaces filtern…",
+  "palette.no_namespace": "Diese Ansicht hat keinen Namespace-Filter",
+  "palette.no_result": "Nichts passt zu „{query}“",
+  "palette.placeholder": "Objekte, Ansichten und Aktionen suchen…",
+  "palette.protected": "geschützt · Clusternamen eintippen",
+  "palette.protected_delete": "geschützt · Objektnamen eintippen",
+  "palette.switch_context": "Kontext wechseln…",
+  "palette.switch_namespace": "Namespace wechseln…",
+  "peek.back": "Zurück zur Vorschau",
+  "peek.blocked_by": "Blockiert durch {cause}",
+  "peek.close": "Vorschau schließen",
+  "peek.field.created": "Erstellt",
+  "peek.field.failing_since": "Fehlerhaft seit",
+  "peek.field.last_sync": "Letzter Sync",
+  "peek.field.node": "Node",
+  "peek.field.owner": "Besitzer",
+  "peek.field.phase": "Phase",
+  "peek.field.ready": "Bereit",
+  "peek.field.store": "Store",
+  "peek.label": "Vorschau",
+  "peek.link_title": "{object} öffnen",
+  "peek.loading": "Objekt wird gelesen…",
+  "peek.more": "Weitere Aktionen",
+  "peek.properties": "Eigenschaften",
+  "peek.see_why": "Warum ansehen",
+  "peek.time_ago": "{time} · vor {age}",
+  "port_forward.action": "Portweiterleitung…",
+  "port_forward.calm": "Im Cluster ändert sich nichts. kubectl port-forward lauscht nur auf 127.0.0.1, und Sie können es jederzeit in der Seitenleiste beenden.",
+  "port_forward.copy_url": "URL kopieren",
+  "port_forward.declared": "Deklariert:",
+  "port_forward.local_hint": "Auf 127.0.0.1, von 1024 bis 65535",
+  "port_forward.local_port": "Lokaler Port",
+  "port_forward.no_declared": "Kein Port deklariert: Geben Sie den Port des Containers ein.",
+  "port_forward.object_line": "Einen Port dieses Computers an {kind} {name} weiterleiten.",
+  "port_forward.open": "Im Browser öffnen",
+  "port_forward.output": "Ausgabe von kubectl",
+  "port_forward.palette_hint": "lokaler Port auf 127.0.0.1",
+  "port_forward.reach": "Dieser Computer erreicht {kind} {name} von {context} unter {url}.",
+  "port_forward.remote_port": "Entfernter Port",
+  "port_forward.remove": "Entfernen",
+  "port_forward.restart": "Erneut starten…",
+  "port_forward.row_label": "{state}: {url} zu {kind} {name}, Port {port}",
+  "port_forward.section": "Portweiterleitungen",
+  "port_forward.start": "Starten",
+  "port_forward.stop": "Beenden",
+  "port_forward.stopped_on_switch.one": "{count} Portweiterleitung von {context} beendet",
+  "port_forward.stopped_on_switch.other": "{count} Portweiterleitungen von {context} beendet",
+  "port_forward.target": "{kind} {name} · Port {port}",
+  "port_forward.title": "Portweiterleitung auf {context}",
+  "protected.action.delete": "Löschen",
+  "protected.action.exec": "Shell {shell} im Container {container} öffnen",
+  "protected.action.reveal": "Schlüssel {key} anzeigen",
+  "relogin.command": "Erneut ausführen: {command}",
+  "reveal.action": "Anzeigen…",
+  "reveal.base64_note": "base64: Der Wert ist kein UTF-8-Text",
+  "reveal.copied": "Kopiert · Zwischenablage wird in 30 s geleert",
+  "reveal.copied_no_clear": "Kopiert · Denken Sie daran, die Zwischenablage zu leeren",
+  "reveal.countdown.one": "Ausgeblendet in {count} s",
+  "reveal.countdown.other": "Ausgeblendet in {count} s",
+  "reveal.encoding.base64": "base64",
+  "reveal.encoding.text": "Text",
+  "reveal.hidden.asked": "Wert ausgeblendet",
+  "reveal.hidden.expired": "Wert ausgeblendet: 30 s abgelaufen",
+  "reveal.hidden.navigation": "Wert ausgeblendet: Ansicht gewechselt",
+  "reveal.hide": "Ausblenden",
+  "reveal.loading": "Schlüssel {key} wird gelesen…",
+  "shortcuts.anywhere": "Überall",
+  "shortcuts.back": "Zurück",
+  "shortcuts.close": "schließen",
+  "shortcuts.close_peek": "Vorschau schließen",
+  "shortcuts.copy_chain": "Kette kopieren",
+  "shortcuts.errors_only": "Nur Fehler",
+  "shortcuts.filter": "Filtern",
+  "shortcuts.follow": "Dem Ende folgen",
+  "shortcuts.go_to": "Gehe zu {screen}",
+  "shortcuts.in_chain": "wenn angezeigt",
+  "shortcuts.lists": "Listen",
+  "shortcuts.move": "Bewegen",
+  "shortcuts.note": "Geschützte Aktionen verlangen immer einen eingetippten Namen, auch über die Tastatur: den Objektnamen zum Löschen, den Clusternamen für eine Shell oder zum Aufdecken eines Schlüssels.",
+  "shortcuts.object": "Objekt",
+  "shortcuts.open": "Ganze Seite öffnen",
+  "shortcuts.or": "oder",
+  "shortcuts.protected": "geschützt",
+  "shortcuts.regions": "Nächster / vorheriger Bereich",
+  "shortcuts.resort": "Eingefrorene Liste neu sortieren",
+  "shortcuts.saved_views": "Gespeicherte Ansichten",
+  "shortcuts.search": "Suchen oder starten",
+  "shortcuts.search_logs": "Suchen, nächster, vorheriger",
+  "shortcuts.sheet": "Diese Übersicht",
+  "shortcuts.show_chain": "Kette anzeigen",
+  "shortcuts.switch_context": "Kontext wechseln",
+  "shortcuts.switch_namespace": "Namespace wechseln",
+  "shortcuts.tabs": "Vorheriger / nächster Tab",
+  "shortcuts.then": "dann",
+  "shortcuts.title": "Tastenkürzel",
+  "shortcuts.why": "Warum",
+  "shortcuts.why_where": "Bei Pods, External Secrets, Argo CD und cert-manager",
+  "sidebar.addons": "Add-ons",
+  "sidebar.connected": "Verbunden",
+  "sidebar.diagnostic": "Diagnosebericht…",
+  "sidebar.failing": "Fehlerhaft: {count}",
+  "sidebar.language": "Sprache",
+  "sidebar.more": "Mehr",
+  "sidebar.no_context": "Kein Kontext",
+  "sidebar.not_connected": "Nicht verbunden",
+  "sidebar.pinned": "Angeheftet",
+  "sidebar.resources": "Ressourcen",
+  "sidebar.search": "Suchen oder starten…",
+  "status.live": "live",
+  "status.protected": "Ansehen ändert nichts · Löschen, Shell öffnen und Schlüssel aufdecken verlangen einen eingetippten Namen",
+  "status.stale_watches": "veraltete Watches ({count})",
+  "status.undecoded.one": "{count} nicht dekodiert",
+  "status.undecoded.other": "{count} nicht dekodiert",
+  "status.watched.one": "{count} Objekt überwacht",
+  "status.watched.other": "{count} Objekte überwacht",
+  "table.cell_empty": "—",
+  "table.cell_in": "in {duration}",
+  "table.empty_namespace": "Nichts im Namespace {namespace}",
+  "table.external_secret_count.one": "{count} ExternalSecret",
+  "table.external_secret_count.other": "{count} ExternalSecrets",
+  "table.filter_placeholder": "Nach Name, Namespace, Status filtern…",
+  "table.loading": "Lade {kind} · {progress}",
+  "table.never": "nie",
+  "table.pending_updates.one": "{count} Aktualisierung · R zum Neusortieren",
+  "table.pending_updates.other": "{count} Aktualisierungen · R zum Neusortieren",
+  "table.pod_count.one": "{count} Pod",
+  "table.pod_count.other": "{count} Pods",
+  "table.row_deleted": "gelöscht",
+  "table.sort_by": "Sortiert nach {column} {arrow}",
+  "table.sort_default": "Sortiert nach Schweregrad, Namespace, Name",
+  "table.sort_default_short": "Nach Schweregrad",
+  "toast.copied": "In die Zwischenablage kopiert",
+  "why.affected": "Betroffen",
+  "why.argo.also_reports": "Argo CD meldet außerdem {condition}",
+  "why.argo.app.one": "{count} verwaltete Ressource ist nicht synchron oder nicht gesund",
+  "why.argo.app.other": "{count} verwaltete Ressourcen sind nicht synchron oder nicht gesund",
+  "why.argo.app_fine": "Alle verwalteten Ressourcen sind synchron und gesund",
+  "why.argo.app_unknown": "Argo CD kennt ihren Sync- und Gesundheitsstatus nicht",
+  "why.argo.comparison_error": "Argo CD kann die App nicht mit ihrer Quelle vergleichen",
+  "why.argo.condition": "Bedingung",
+  "why.argo.condition_plain": "Eine Bedingung der Application",
+  "why.argo.edge_applies": "wendet an",
+  "why.argo.edge_last_sync": "letzter Sync",
+  "why.argo.edge_manages": "verwaltet",
+  "why.argo.edge_reports": "meldet",
+  "why.argo.fine_heading": "{name} ist synchron und gesund",
+  "why.argo.headline_app": "{name} ist {state}",
+  "why.argo.headline_condition": "Argo CD meldet {condition} für {name}",
+  "why.argo.headline_resource": "{kind} {name} ist {state}",
+  "why.argo.headline_running": "{name} wird synchronisiert",
+  "why.argo.headline_sync": "Der letzte Sync von {name} ist fehlgeschlagen",
+  "why.argo.res_degraded": "Nicht gesund",
+  "why.argo.res_missing": "Nicht im Cluster",
+  "why.argo.res_out_of_sync": "Weicht von Git ab",
+  "why.argo.res_progressing": "Läuft noch",
+  "why.argo.res_suspended": "Angehalten",
+  "why.argo.sync": "Sync",
+  "why.argo.sync_condition": "Argo CD meldet {condition}",
+  "why.argo.sync_error": "Argo CD kann die App nicht synchronisieren",
+  "why.argo.sync_failed": "Der letzte Sync ist fehlgeschlagen",
+  "why.argo.sync_failed_at": "Der letzte Sync ist fehlgeschlagen · {time}",
+  "why.argo.sync_running": "Ein Sync läuft",
+  "why.attention": "Braucht Aufmerksamkeit",
+  "why.cert.approved": "Genehmigt",
+  "why.cert.challenge": "Weist die Kontrolle über {domain} nach",
+  "why.cert.denied": "Abgelehnt",
+  "why.cert.edge_requests": "fordert an",
+  "why.cert.fine_heading": "{name} ist bereit und weit vom Ablauf entfernt",
+  "why.cert.headline_challenge": "Die ACME-Challenge für {domain} schlägt fehl",
+  "why.cert.headline_expired": "{name} ist vor {duration} abgelaufen",
+  "why.cert.headline_expires": "{name} läuft in {duration} ab",
+  "why.cert.headline_issuing": "{name} kann nicht ausgestellt werden",
+  "why.cert.headline_not_ready": "{name} ist nicht bereit",
+  "why.cert.headline_order": "Die ACME-Order von {name} schlägt fehl",
+  "why.cert.headline_ready": "{name} ist bereit",
+  "why.cert.headline_renewal_late": "Die Erneuerung von {name} ist seit {duration} überfällig",
+  "why.cert.headline_request": "Die CertificateRequest {name} wurde abgelehnt",
+  "why.cert.headline_request_not_ready": "Die CertificateRequest {name} ist nicht bereit",
+  "why.cert.issuance": "Laufende Ausstellung",
+  "why.cert.last": "zuletzt {time}",
+  "why.cert.order": "Die ACME-Order dieser Anfrage",
+  "why.cert.unapproved": "Noch nicht genehmigt",
+  "why.critical": "Kritisch",
+  "why.label_value": "{label}: {value}",
+  "why.objects.one": "{count} Objekt",
+  "why.objects.other": "{count} Objekte",
+  "why.open_shell": "Shell öffnen",
+  "why.probable_cause": "Wahrscheinliche Ursache",
+  "why.read_failed": "Nicht lesbar",
+  "why.read_forbidden": "Verboten",
+  "why.read_loading": "Wird gelesen…",
+  "why.read_unavailable": "Nicht angeboten",
+  "why.since": "seit {time}",
+  "why.start": "Start",
+  "why.start_more": "Start · +{count} {kinds}",
+  "yaml.loading": "YAML wird geladen…",
+  "yaml.metadata_only": "Nur Metadaten: Die Werte des Secrets werden nie gelesen",
+  "yaml.read_only": "Nur lesen"
+}

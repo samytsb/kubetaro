@@ -1,0 +1,23 @@
+# A native sidecar (init container with restartPolicy Always) counts in READY.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar-running
+  namespace: payments
+  uid: 00000000-0000-4000-8000-000000000041
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  initContainers:
+    - {name: istio-proxy, image: "istio/proxyv2:1.24", restartPolicy: Always}
+  containers:
+    - {name: api, image: "payments/api:1.4"}
+status:
+  phase: Running
+  conditions:
+    - {type: Initialized, status: "True"}
+    - {type: Ready, status: "True"}
+  initContainerStatuses:
+    - {name: istio-proxy, ready: true, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:10Z"}}}
+  containerStatuses:
+    - {name: api, ready: true, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:20Z"}}}

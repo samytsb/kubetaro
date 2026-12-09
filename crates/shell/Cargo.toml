@@ -1,0 +1,77 @@
+[package]
+name = "kd-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The host around the kd-core engine: the live host (kubeconfig, auth, watches) and the kd command line; exposes kd-api types only"
+
+[lints]
+workspace = true
+
+[dependencies]
+kd-api = { path = "../api" }
+# Private: the engine, its decoders and the live modules (kubeconfig, auth, transport,
+# watch, identity). No kd-core type is part of the public API of this crate (test
+# `public_api`).
+kd-core = { path = "../core" }
+crossbeam-channel = "0.5.17"
+serde_json = "1.0.154"
+
+# ---- v0.1 shell: CLI, lock, panic hook, logs, settings ----
+# Logs: `tracing` with a fixed filter (`--log-level`, no raw `RUST_LOG`), HTTP crates
+# capped at `warn`, rotated files.
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
+file-rotate = "0.8.0"
+# Settings: a hand-editable TOML file.
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.1"
+# Timestamps of `panic-<time>.txt` and log retention.
+jiff = "0.2.44"
+
+# ---- v0.1 live host: a tokio runtime on its own thread, I/O only ----
+# Same versions as kd-core. `rt` only: the runtime is a current-thread runtime on the
+# `kd-io` thread.
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "macros"] }
+futures-util = "0.3.34"
+# The ESO discovery request of the live host.
+http = "1.5.0"
+# The lines the exec script prints in the terminal are user-facing text: they come from
+# the catalog, like every word a UI shows.
+kd-catalog = { path = "../catalog" }
+# The PowerShell fallback of exec on Windows gets its command as `-EncodedCommand`
+# (base64 of UTF-16LE): no quoting of the command line can be broken out of. Also serves
+# base64 Secret values in the reveal tests. Same version as kd-core.
+base64 = "0.23.1"
+# The API key of the cluster assistant is held in a `SecretString` (`assistant::ApiKey`).
+# Same version as kd-core.
+secrecy = "0.10.3"
+
+# ---- testkit (UI tests): `kd_shell::testkit::start_live_in_process` ----
+# The scenarios serve an in-process fake cluster (`FakeApiServer` of kd-core) from a
+# temporary folder. Never enabled by a release build: only the dev-dependencies of the
+# UI turn it on.
+tempfile = { version = "3.27.0", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The API key of the assistant, in the login Keychain. Already in the tree through
+# rustls-native-certs (same version in both lock files).
+security-framework = { version = "3.7.0", default-features = false }
+
+[features]
+# Ready-made live hosts over an in-process fake cluster for UI tests (no network).
+testkit = ["kd-core/testkit", "dep:tempfile"]
+
+[[bin]]
+# `kd contexts`, `kd print-env`, `kd probe --context <ctx>`: the read-only command line
+# around the live host (no UI).
+name = "kd"
+path = "src/bin/kd.rs"
+
+[dev-dependencies]
+# The end-to-end tests of the live host serve a fake cluster with `FakeApiServer`.
+kd-core = { path = "../core", features = ["testkit"] }
+tempfile = "3.27.0"

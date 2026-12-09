@@ -1,0 +1,16 @@
+# Sort cases on eso.state.yaml. Last success shows an age: ascending means the most
+# recent first, and "never" is older than any success.
+cases:
+  - sort: {column: store, direction: ascending}
+    expected: [billing/stripe, ops/late-but-no-cadence, ops/nightly, ops/broken-token, payments/api-keys,
+               payments/cache-token, payments/custom-interval, payments/db, billing/invoices, billing/new-one]
+  - sort: {column: state, direction: ascending}
+    expected: [billing/invoices, ops/late-but-no-cadence, payments/api-keys, payments/cache-token,
+               billing/new-one, billing/stripe, ops/nightly, payments/custom-interval, ops/broken-token,
+               payments/db]
+  - sort: {column: last_success, direction: ascending}
+    expected: [payments/cache-token, payments/api-keys, payments/custom-interval, payments/db, billing/stripe,
+               ops/late-but-no-cadence, billing/invoices, ops/nightly, billing/new-one, ops/broken-token]
+  - sort: {column: last_success, direction: descending}
+    expected: [billing/new-one, ops/broken-token, ops/nightly, billing/invoices, ops/late-but-no-cadence,
+               billing/stripe, payments/db, payments/custom-interval, payments/api-keys, payments/cache-token]

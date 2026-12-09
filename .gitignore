@@ -1,0 +1,10 @@
+# Build output of every workspace (root, crates/ui-dioxus).
+target/
+.DS_Store
+# Local files of the kind integration cluster (kubeconfigs, tokens): never committed.
+/private/
+# Local editor and tool state (.gstack holds a local daemon token).
+/.idea/
+/.gstack/
+.vscode/
+*.swp

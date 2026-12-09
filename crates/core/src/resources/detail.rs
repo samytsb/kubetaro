@@ -1,0 +1,373 @@
+//! The detail of an object of the generic browser: built on the
+//! engine thread of the host from the sanitized object of one GET, its Events, and
+//! what is loaded (engine state, Pod index, rows of the generic tables).
+//!
+//! - "Résumé": metadata (labels, allowlisted annotations, owner), `status.conditions`
+//!   when the object has some, and the fields of the hook of its group (a Secret:
+//!   metadata only, nothing else is read);
+//! - "Événements": the Events listed with `involvedObject.uid`;
+//! - "Relations": the owner chain (owners, then their owners among the loaded rows),
+//!   the children (loaded rows and Pods whose owner has this uid), then the relations
+//!   of the hook;
+//! - "YAML": the existing YAML request.
+
+use kd_api::detail::{
+    ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
+    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView,
+};
+use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
+use kd_api::rows::Severity;
+use kd_api::text::display_safe;
+use kd_api::{Freshness, Kind, ObjectKey, UnixMillis};
+use serde_json::Value;
+
+use crate::kinds::{RelationContext, enricher_for};
+use crate::model::meta::is_allowed_annotation;
+use crate::model::time::parse_rfc3339_millis;
+use crate::model::uid::Uid;
+
+/// Most owners followed up the chain.
+const MAX_OWNER_DEPTH: usize = 6;
+
+/// Most children listed.
+const MAX_CHILDREN: usize = 50;
+
+/// What the host knows about the object of a generic detail.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectState<'a> {
+    /// Not read yet: the view shows the row of the table, if any.
+    Loading,
+    /// The sanitized object.
+    Found(&'a Value),
+    /// The GET answered 404.
+    Absent,
+}
+
+/// The detail view of an object of the generic browser.
+pub fn resource_detail_view(
+    kind: &ResourceKind,
+    key: &ObjectKey,
+    object: ObjectState<'_>,
+    events: Vec<DetailEvent>,
+    context: &RelationContext<'_>,
+    now: UnixMillis,
+) -> DetailView {
+    let row = context.rows.iter().find(|row| row.key == *key);
+    let metadata_only = kind.is_secret() || key.kind == Kind::Secret;
+    let (presence, metadata, summary) = match object {
+        ObjectState::Absent => (
+            DetailPresence::NotFound,
+            MetadataView::default(),
+            DetailSummary::Empty,
+        ),
+        ObjectState::Loading => {
+            let metadata = MetadataView {
+                created_at: row.and_then(|row| row.created_at).unwrap_or_default(),
+                labels: row.map(|row| row.labels.clone()).unwrap_or_default(),
+                owner: row.and_then(|row| {
+                    let owner = row
+                        .owners
+                        .iter()
+                        .find(|owner| owner.controller)
+                        .or_else(|| row.owners.first())?;
+                    Some(OwnerView {
+                        kind: owner.kind.clone(),
+                        name: owner.name.clone(),
+                    })
+                }),
+                ..MetadataView::default()
+            };
+            let summary = ResourceSummary {
+                kind_name: kind.name.clone(),
+                api_version: kind.api_version(),
+                severity: row.map_or(Severity::Unknown, |row| row.severity),
+                conditions: Vec::new(),
+                fields: Vec::new(),
+                relations: Vec::new(),
+                metadata_only,
+                issuance: None,
+            };
+            (
+                DetailPresence::Present,
+                metadata,
+                DetailSummary::Resource(summary),
+            )
+        }
+        ObjectState::Found(object) => {
+            let enricher = enricher_for(kind);
+            let (fields, conditions, extra) = if metadata_only {
+                // A Secret: no field and no condition. Its relations (the Pods that use
+                // it, the ExternalSecret that writes it) come from the engine state and
+                // from this metadata-only object, which holds no value.
+                (
+                    Vec::new(),
+                    Vec::new(),
+                    enricher.relations(kind, object, context),
+                )
+            } else {
+                (
+                    enricher.summary_fields(kind, object),
+                    conditions_of(object),
+                    enricher.relations(kind, object, context),
+                )
+            };
+            let mut relations = owner_chain(object, key, context);
+            relations.extend(children_of(object, context));
+            relations.extend(extra);
+            let summary = ResourceSummary {
+                kind_name: kind.name.clone(),
+                api_version: kind.api_version(),
+                severity: row.map_or(Severity::Unknown, |row| row.severity),
+                conditions,
+                fields,
+                relations,
+                metadata_only,
+                issuance: None,
+            };
+            (
+                DetailPresence::Present,
+                metadata_of(object),
+                DetailSummary::Resource(summary),
+            )
+        }
+    };
+    let mut tabs = vec![DetailTab::Overview, DetailTab::Events];
+    if key.kind != Kind::Event {
+        tabs.push(DetailTab::Why);
+    }
+    tabs.push(DetailTab::Yaml);
+    DetailView {
+        key: key.clone(),
+        presence,
+        header: DetailHeader {
+            kind: key.kind,
+            namespace: key.namespace.clone(),
+            name: key.name.clone(),
+            status: DetailStatus::None,
+            freshness: Freshness::Live,
+        },
+        metadata,
+        summary,
+        events,
+        tabs,
+        computed_at: now,
+    }
+}
+
+fn safe(text: &str) -> String {
+    display_safe(text).into_owned()
+}
+
+fn time_at(object: &Value, pointer: &str) -> Option<UnixMillis> {
+    object
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .and_then(|text| parse_rfc3339_millis(text).ok())
+}
+
+/// Labels, allowlisted annotations, times and the direct owner.
+fn metadata_of(object: &Value) -> MetadataView {
+    let pairs = |pointer: &str, allowed: fn(&str) -> bool| -> Vec<(String, String)> {
+        let mut pairs: Vec<(String, String)> = object
+            .pointer(pointer)
+            .and_then(Value::as_object)
+            .map(|map| {
+                map.iter()
+                    .filter(|(key, _)| allowed(key))
+                    .filter_map(|(key, value)| Some((safe(key), safe(value.as_str()?))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        pairs.sort();
+        pairs
+    };
+    let owners = owner_refs(object);
+    let owner = owners
+        .iter()
+        .find(|owner| owner.controller)
+        .or_else(|| owners.first())
+        .map(|owner| OwnerView {
+            kind: owner.kind.clone(),
+            name: owner.name.clone(),
+        });
+    MetadataView {
+        created_at: time_at(object, "/metadata/creationTimestamp").unwrap_or_default(),
+        deleting_at: time_at(object, "/metadata/deletionTimestamp"),
+        labels: pairs("/metadata/labels", |_| true),
+        annotations: pairs("/metadata/annotations", is_allowed_annotation),
+        owner,
+    }
+}
+
+/// `status.conditions`: messages only for conditions that are not `True`.
+fn conditions_of(object: &Value) -> Vec<ConditionView> {
+    let Some(conditions) = object
+        .pointer("/status/conditions")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    conditions
+        .iter()
+        .filter_map(|condition| {
+            let condition_type = condition.get("type")?.as_str()?;
+            let status = match condition.get("status").and_then(Value::as_str) {
+                Some("True") => ConditionState::True,
+                Some("False") => ConditionState::False,
+                _ => ConditionState::Unknown,
+            };
+            let text = |name: &str| {
+                condition
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty())
+                    .map(safe)
+            };
+            Some(ConditionView {
+                condition_type: safe(condition_type),
+                message: if status == ConditionState::True {
+                    None
+                } else {
+                    text("message")
+                },
+                status,
+                reason: text("reason"),
+                last_transition_at: time_at(condition, "/lastTransitionTime"),
+            })
+        })
+        .collect()
+}
+
+/// One `ownerReferences` entry read from JSON.
+struct JsonOwner {
+    kind: String,
+    name: String,
+    uid: String,
+    controller: bool,
+}
+
+fn owner_refs(object: &Value) -> Vec<JsonOwner> {
+    object
+        .pointer("/metadata/ownerReferences")
+        .and_then(Value::as_array)
+        .map(|owners| {
+            owners
+                .iter()
+                .filter_map(|owner| {
+                    Some(JsonOwner {
+                        kind: safe(owner.get("kind")?.as_str()?),
+                        name: safe(owner.get("name")?.as_str()?),
+                        uid: owner
+                            .get("uid")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        controller: owner
+                            .get("controller")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The owners of the object, then the owners of the first owner found among the
+/// loaded rows, and so on.
+fn owner_chain(
+    object: &Value,
+    key: &ObjectKey,
+    context: &RelationContext<'_>,
+) -> Vec<RelatedObject> {
+    let namespace = key.namespace.as_deref();
+    let mut relations = Vec::new();
+    let mut next: Vec<(String, String, String)> = owner_refs(object)
+        .into_iter()
+        .map(|owner| (owner.kind, owner.name, owner.uid))
+        .collect();
+    for _ in 0..MAX_OWNER_DEPTH {
+        let Some((kind_name, name, uid)) = next.first().cloned() else {
+            break;
+        };
+        for (kind_name, name, _) in &next {
+            relations.push(RelatedObject {
+                relation: RelationKind::Owner,
+                label: None,
+                kind_name: kind_name.clone(),
+                namespace: namespace.map(str::to_string),
+                name: name.clone(),
+                key: context.key_of(kind_name, namespace, name),
+            });
+        }
+        let parent = context
+            .rows
+            .iter()
+            .find(|row| row.uid.as_deref() == Some(uid.as_str()) && !uid.is_empty())
+            .or_else(|| {
+                let parent_key = context.key_of(&kind_name, namespace, &name)?;
+                context.rows.iter().find(|row| row.key == parent_key)
+            });
+        next = parent
+            .map(|row| {
+                row.owners
+                    .iter()
+                    .map(|owner| (owner.kind.clone(), owner.name.clone(), owner.uid.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    relations
+}
+
+/// The loaded rows and Pods owned by the object (by its uid).
+fn children_of(object: &Value, context: &RelationContext<'_>) -> Vec<RelatedObject> {
+    let Some(uid) = object
+        .pointer("/metadata/uid")
+        .and_then(Value::as_str)
+        .filter(|uid| !uid.is_empty())
+    else {
+        return Vec::new();
+    };
+    let mut children: Vec<RelatedObject> = context
+        .rows
+        .iter()
+        .filter(|row| row.owners.iter().any(|owner| owner.uid == uid))
+        .map(|row| RelatedObject {
+            relation: RelationKind::Child,
+            label: None,
+            kind_name: context.kinds.by_kind(row.key.kind).map_or_else(
+                || row.key.kind.as_str().to_string(),
+                |kind| kind.name.clone(),
+            ),
+            namespace: row.key.namespace.clone(),
+            name: row.key.name.clone(),
+            key: Some(row.key.clone()),
+        })
+        .collect();
+    let parsed_uid = Uid::parse(uid).ok();
+    children.extend(
+        context
+            .state
+            .pods
+            .iter()
+            .filter(|(_, pod)| {
+                parsed_uid.is_some()
+                    && pod
+                        .meta
+                        .owner_references
+                        .iter()
+                        .any(|owner| Some(owner.uid) == parsed_uid)
+            })
+            .map(|(key, _)| RelatedObject {
+                relation: RelationKind::Child,
+                label: None,
+                kind_name: "Pod".to_string(),
+                namespace: key.namespace.clone(),
+                name: key.name.clone(),
+                key: Some(key.clone()),
+            }),
+    );
+    children.truncate(MAX_CHILDREN);
+    children
+}

@@ -1,0 +1,30 @@
+# Namespaces of the kd-it fixtures.
+# - kd-it-app: the ESO chain scenarios (S1, S2, S3), image pull failures, the witness
+#   Secret and ConfigMap, the restricted ServiceAccount;
+# - kd-it-other: Pods outside the namespace of the restricted ServiceAccount;
+# - kd-it-gone: quiet ConfigMaps for the deterministic 410 (watch cache off for
+#   ConfigMaps, see tests/kind/cluster.yaml);
+# - kd-it-golden: the golden Status Pods (bound to the kd-it-ghost Node, no kubelet).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-app
+  labels: {kd-it/fixture: "true"}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-other
+  labels: {kd-it/fixture: "true"}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-gone
+  labels: {kd-it/fixture: "true"}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-golden
+  labels: {kd-it/fixture: "true"}

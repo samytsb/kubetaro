@@ -1,0 +1,184 @@
+# What the app reads, sends and runs
+
+This page lists every request the app sends and every program it runs. The short
+version is in the [README](../README.md#network). Tests over in-process fake API servers
+check these requests (for example, no request to `/api/v1/secrets` unless you open the
+generic Secrets page). They have not been checked against a real API server yet.
+
+## Who is contacted
+
+- **Only the Kubernetes API servers of your kubeconfig, your exec authentication
+  plugins and, if you set it up, the assistant server.** The plugins are the ones your
+  kubeconfig configures (for example `aws`, `gke-gcloud-auth-plugin`, `kubelogin`). They
+  run as local processes, and whatever they contact to get you a token is their own
+  traffic. Proxies are taken from your resolved environment: `HTTPS_PROXY`, `NO_PROXY`
+  and the kubeconfig `proxy-url` are honoured.
+- **The optional assistant contacts the one server you set up.** It is off until you
+  enter a base URL, a model and an API key (⌘J, then "Set up…"). Then each question
+  sends the following to `<base URL>/chat/completions`:
+  - the question and the conversation of this context;
+  - what the assistant read: lists the app holds, objects as YAML without Secret data
+    or literal env values, events, log lines, the "Why?" chain and the issues.
+
+  "Save and test" in its settings sends one short request without cluster data. Secret
+  values are never sent. Text that looks like a token, a password or an API key (`sk-…`)
+  is replaced with `[REDACTED]`; this is a heuristic. The key stays in the macOS
+  Keychain. To the cluster the assistant sends only GETs, and it never writes: a delete
+  or a port-forward it proposes goes through the usual dialog.
+- **Nothing else.** No telemetry, no account, no crash upload. Logs and the diagnostic
+  report stay on your machine; you preview and copy the report yourself, and the app
+  never sends it. Signed automatic updates are planned and will be opt-in. Without
+  opting in, the app makes no other outbound call.
+
+## Your kubeconfig and Secrets
+
+- **Your kubeconfig never leaves the machine,** and the app never writes it. It reads
+  `--kubeconfig <file>` (repeatable), else `KUBECONFIG`, else `~/.kube/config`, merged
+  as kubectl does. A context with `insecure-skip-tls-verify` shows a "TLS not verified"
+  badge.
+- **Secret values are not read by default.** Secrets are only ever requested in
+  metadata form:
+  - The watches and the GET of a Secret you open use the metadata media types: the list
+    form for a LIST, the object form for a WATCH or a GET.
+  - The generic Secrets page asks for a `Table` with `includeObject=Metadata`. On a 406,
+    or on an answer that is not a `Table`, it falls back to the metadata list form.
+  - Any other answer ends the read, which is never retried as a full read.
+- **The one exception is "Reveal key X".** After you confirm it by typing the cluster's
+  short name, it reads that one Secret once and keeps only key X, in memory, masked
+  after 30 s.
+- **Where Secrets are watched.** Only in these namespaces:
+  - the namespaces that contain ExternalSecrets;
+  - the namespace of the selected Pod, or of the last "Why?" chain you asked for;
+  - the namespace set on the kubeconfig context.
+
+  All of these stay within the namespace cap (`namespace_cap` in `settings.toml`, 50 by
+  default). The app never watches Secrets cluster-wide on its own initiative; its Secret
+  counts come from those watches. ConfigMaps are watched, metadata only, in the same
+  namespaces. The app sends no GET of a single Secret or ConfigMap unless you open it.
+  The one cluster-wide read of Secrets is yours: opening the generic Secrets page lists
+  and watches their metadata in every namespace, in `Table` form, until you pick a
+  namespace.
+- **These reads are visible to your cluster's administrators.** `list`, `watch` and `get`
+  requests on Secrets appear in the API server audit logs, like those of any other
+  client, even though only metadata is requested. The requests the app sends itself (to
+  the API servers and the assistant server) carry the user agent `kubetaro/<version>`.
+
+## What the app sends on its own
+
+The app sends these requests for as long as a context is connected, on any screen:
+
+- **Core watches.** LIST and WATCH of:
+  - Pods, ExternalSecrets and SecretStores (cluster-wide, or per namespace when that is
+    refused);
+  - ClusterSecretStores;
+  - two filtered Event watches, `involvedObject.kind=ExternalSecret` then
+    `type=Warning`.
+- **Secret and ConfigMap metadata.** LIST and WATCH of their **metadata**, never their
+  values, in the namespaces listed above.
+- **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every
+  15 s. The first pass over the twelve kinds goes one second apart, right after
+  connecting.
+  - **What is read for each kind:**
+    - Nodes, Services and Endpoints: `Table` pages of cells only
+      (`limit=500&includeObject=None`).
+    - Deployments and PersistentVolumeClaims: `Table` pages with row metadata
+      (`limit=500&includeObject=Metadata`).
+    - At most 10 pages for each of those kinds.
+    - Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles and
+      ClusterRoleBindings: counted with a metadata list (`limit=1`, read from
+      `remainingItemCount`). They are read in pages of 500 only when the server does not
+      give that count.
+  - **How often:** Nodes and PersistentVolumeClaims every minute, Deployments every 2
+    minutes, each other kind about every 6 minutes. That becomes 9 minutes when at least
+    one of the two extra readings below is served.
+  - **Two extra readings for the Issues screen,** when the cluster serves them: every 2
+    minutes when only one is served, each every 4 minutes when both are:
+    - Argo CD Applications (`includeObject=Metadata`);
+    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`
+      and `renewalTime` are kept).
+  - **When the server says no:**
+    - A refused kind (403) is asked again only after skipping ten of its turns.
+    - A count the server cannot answer in metadata form is not asked again until the
+      next connection.
+    - A server that pushes back (429, 5xx, no answer) gets its `Retry-After` and a pause
+      that doubles, up to 5 minutes.
+  - **Secrets are never among these readings.** The app's Secret count is the count of
+    the namespace watches.
+- **Discovery and identity.** GETs for discovery and the server version, and one `POST`
+  of a `SelfSubjectReview` per connection attempt to learn who you are. The API server
+  stores nothing for it.
+- **The ESO version, for the diagnostic report.** One metadata LIST per connection of
+  the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
+  cluster-wide, or in the `external-secrets` namespace when that is refused, with
+  `limit=20` and labels only. It is skipped when discovery found no ESO API.
+
+## What you start yourself
+
+- **A page of the generic browser.** It lists that kind in `Table` form across every
+  namespace until you pick one: pages of 500, then a WATCH below 5 000 rows. It keeps
+  running 30 s after you leave the page. That includes the generic **Secrets** page,
+  which lists and watches Secret **metadata** cluster-wide, never their values.
+- **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
+  Events. The Logs tab streams the logs of a Pod.
+- **"Reveal key X".** After the typed confirmation, it sends one `GET` of that one
+  Secret in full. This is the only full Secret read, and only key X is kept.
+- **Exec.** `s` on a Pod opens `kubectl exec` in your system terminal. That request is
+  kubectl's, not the app's.
+- **Delete.** After a confirmed delete, the app sends one `DELETE` of that object, with
+  `propagationPolicy: Background` and its `uid` as precondition. It is the only write
+  the app ever sends: never on a collection, and never a PUT or a PATCH. The answer to
+  the `DELETE` of a Secret holds its data; the app drops it unread.
+- **Port-forward.** "Port-forward…" (`⇧F` on a Pod, Service, Deployment or
+  StatefulSet) sends one GET of that object for its dialog.
+  - After "Start", the app runs `kubectl port-forward --address=127.0.0.1` as a child
+    process. Its traffic is kubectl's, as for exec.
+  - It stops on "Stop", on a context switch, at quit and on a relaunch.
+- **The assistant.** A question to the assistant (⌘J, once you set it up) may send GETs
+  of the objects, events and Pod logs it reads. Each is read once, with no watch and no
+  follow. It never writes:
+  - a delete or a port-forward it proposes is a card that opens the usual dialog;
+  - the conversation stays in memory, and is cleared on a context switch and at quit.
+
+## What the app runs on your machine
+
+- **System helpers:**
+  - the clipboard tool: `pbcopy`, `wl-copy`/`xclip`/`xsel` or `clip.exe`;
+  - `open -R`, to show a log file in Finder;
+  - your terminal emulator, opened through `open -a` on macOS, for exec and login;
+  - the app itself, restarted after a crash of its core.
+- **Your login shell** (`$SHELL -il`, 3 s at most), to read the environment exec
+  plugins get, as a terminal would see it. Only variable names and the PATH are ever
+  shown. An app started from the Finder or the Dock, without `--kubeconfig` and
+  without `KUBECONFIG`, also reads `KUBECONFIG` from it once at start, so the
+  kubeconfig files set in your shell rc are merged as in a terminal.
+- **Exec plugins, only once you approve them.** The first time a context needs one
+  (`aws`, `gcloud`, `kubelogin`, ...), the app shows the plugin, the program path and
+  the kubeconfig file that defines it, and waits.
+  - Declining it (Escape) keeps the app offline on its local cache.
+  - Approving it is a click only; Enter does nothing.
+  - The approval is kept in `exec-approvals.toml`. It is asked again when the program,
+    its arguments or its environment change.
+- **kubectl,** for exec and port-forward, after their dialogs.
+- **The login command of a failed connection,** in your system terminal, on a click on
+  "Run in terminal" only.
+  - The command is one of `aws sso login [--profile <name>]`, `gcloud auth login` or
+    `az login`. The host rebuilds it; it is never text from the UI.
+  - Its script, deleted after use, sets only the PATH of plugins: no token, no plugin
+    argument and no other environment value.
+  - The app never retries by itself: you click "Retry".
+- **Plugin folders.** When a plugin is not found, "Add folder…" adds a folder
+  you pick to the folders searched for exec plugins and kubectl.
+  - It is searched after your login-shell PATH and the `extra_path` of
+    `settings.toml`, so it never shadows a program found earlier.
+  - It is kept in `plugin_folders` of `preferences.toml`, at most 20. To remove one,
+    edit that file while the app is closed.
+  - A plugin found in that folder is a new program path: it still needs your approval
+    before it runs.
+
+Child processes (exec plugins, port-forwards) get an argument list, never a shell line,
+and an explicit environment. A port-forward runs in its own process group, so it is
+stopped as a whole.
+
+Tokens, client keys, plugin arguments, environment values and stderr never reach the
+logs, the local store or debug output. The store keeps one partition per cluster
+identity; a cache that belonged to another identity is hidden.

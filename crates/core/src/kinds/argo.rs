@@ -1,0 +1,402 @@
+//! Argo CD (group `argoproj.io`): the hooks of its kinds in the generic browser, read
+//! by the Argo CD view of the UI too.
+//!
+//! - Applications: the severity of a row comes from the `Sync Status` and `Health
+//!   Status` columns the Argo CD CRD prints; the "Résumé" (and the "Pourquoi ?" panel
+//!   of the Argo CD view) reads the full object: project, destination, source,
+//!   revision, sync and health with their messages, the last operation, the
+//!   conditions, and the managed resources that are not synced or not healthy.
+//! - ApplicationSets and AppProjects: listed with the defaults.
+//!
+//! Argo CD is not a group of Kubernetes itself: its kinds go to "Ressources
+//! personnalisées" like any CRD, with these hooks ([`super::enricher_for`]). It is not
+//! one of the six groups of [`super::groups`], so a cluster without Argo CD never
+//! lists it.
+
+use kd_api::resources::{KindCategory, ResourceKind, SummaryField};
+use kd_api::rows::Severity;
+use kd_api::view::{ListView, ViewMarks};
+use serde_json::Value;
+
+use super::{KindEnricher, KindRef, RowCells, field, text_at, value_at};
+
+pub use kd_api::resources::argo::{APPLICATIONS, GROUP as ARGO_GROUP, columns, fields};
+
+/// The kinds of Argo CD, in sidebar order.
+pub const KINDS: &[KindRef] = &[
+    KindRef::namespaced(ARGO_GROUP, "v1alpha1", "applications", "Application"),
+    KindRef::namespaced(ARGO_GROUP, "v1alpha1", "applicationsets", "ApplicationSet"),
+    KindRef::namespaced(ARGO_GROUP, "v1alpha1", "appprojects", "AppProject"),
+];
+
+/// The columns of Applications shown by default.
+const APPLICATION_COLUMNS: &[&str] = &[
+    "Name",
+    columns::PROJECT,
+    columns::SYNC,
+    columns::HEALTH,
+    columns::REVISION,
+    "Age",
+];
+
+/// Most resources listed in the summary of an Application.
+pub const MAX_RESOURCES: usize = 20;
+
+/// The hooks of the Argo CD kinds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ArgoKinds;
+
+impl KindEnricher for ArgoKinds {
+    fn views(&self, kind: &ResourceKind) -> &'static [ListView] {
+        if kind.plural == APPLICATIONS {
+            &[
+                ListView::Degraded,
+                ListView::OutOfSync,
+                ListView::Progressing,
+            ]
+        } else {
+            &[]
+        }
+    }
+
+    fn view_marks(&self, kind: &ResourceKind, row: RowCells<'_>, severity: Severity) -> ViewMarks {
+        if kind.plural != APPLICATIONS {
+            return super::severity_marks(severity);
+        }
+        let health = row.text(columns::HEALTH);
+        ViewMarks::NONE
+            .with_if(
+                ListView::Degraded,
+                matches!(health, Some("Degraded" | "Missing")),
+            )
+            .with_if(
+                ListView::OutOfSync,
+                row.text(columns::SYNC) == Some("OutOfSync"),
+            )
+            .with_if(ListView::Progressing, health == Some("Progressing"))
+    }
+
+    fn category(&self) -> KindCategory {
+        KindCategory::Custom
+    }
+
+    fn kinds(&self) -> &'static [KindRef] {
+        KINDS
+    }
+
+    fn severity(&self, kind: &ResourceKind, row: RowCells<'_>) -> Severity {
+        if kind.plural != APPLICATIONS {
+            return Severity::Unknown;
+        }
+        application_severity(row.text(columns::SYNC), row.text(columns::HEALTH))
+    }
+
+    fn summary_fields(&self, kind: &ResourceKind, object: &Value) -> Vec<SummaryField> {
+        if kind.plural == APPLICATIONS {
+            application_fields(object)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn preferred_columns(&self, kind: &ResourceKind) -> Option<&'static [&'static str]> {
+        (kind.plural == APPLICATIONS).then_some(APPLICATION_COLUMNS)
+    }
+}
+
+/// The severity of an Application from its sync and health statuses: a degraded or
+/// missing health fails, out of sync or suspended needs attention, progressing is in
+/// progress, synced and healthy is fine.
+pub fn application_severity(sync: Option<&str>, health: Option<&str>) -> Severity {
+    match (sync, health) {
+        (_, Some("Degraded" | "Missing")) => Severity::Failing,
+        (Some("OutOfSync"), _) | (_, Some("Suspended")) => Severity::Warning,
+        (_, Some("Progressing")) => Severity::Progressing,
+        (Some("Synced"), Some("Healthy")) => Severity::Healthy,
+        _ => Severity::Unknown,
+    }
+}
+
+/// The summary lines of an Application, from its full object (sanitized).
+fn application_fields(object: &Value) -> Vec<SummaryField> {
+    let mut lines = Vec::new();
+    let mut push = |label: &str, value: Option<String>| {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            lines.push(field(label, value));
+        }
+    };
+    push(
+        fields::PROJECT,
+        text_at(object, &["spec", "project"]).map(str::to_string),
+    );
+    push(fields::DESTINATION, destination(object));
+    push(fields::SOURCE, source(object));
+    push(
+        fields::SYNC,
+        text_at(object, &["status", "sync", "status"]).map(str::to_string),
+    );
+    push(fields::REVISION, revision(object));
+    push(
+        fields::HEALTH,
+        text_at(object, &["status", "health", "status"]).map(str::to_string),
+    );
+    push(
+        fields::HEALTH_MESSAGE,
+        text_at(object, &["status", "health", "message"]).map(str::to_string),
+    );
+    push(fields::AUTO_SYNC, auto_sync(object));
+    push(
+        fields::OPERATION,
+        text_at(object, &["status", "operationState", "phase"]).map(str::to_string),
+    );
+    push(
+        fields::OPERATION_MESSAGE,
+        text_at(object, &["status", "operationState", "message"]).map(str::to_string),
+    );
+    push(
+        fields::OPERATION_FINISHED,
+        text_at(object, &["status", "operationState", "finishedAt"]).map(str::to_string),
+    );
+    for condition in array_at(object, &["status", "conditions"]) {
+        let kind = text_at(condition, &["type"]).unwrap_or("Condition");
+        let message = text_at(condition, &["message"]).unwrap_or_default();
+        push(fields::CONDITION, Some(format!("{kind} : {message}")));
+    }
+    let drifted: Vec<String> = array_at(object, &["status", "resources"])
+        .filter_map(drifted_resource)
+        .collect();
+    let more = drifted.len().saturating_sub(MAX_RESOURCES);
+    for resource in drifted.into_iter().take(MAX_RESOURCES) {
+        push(fields::RESOURCE, Some(resource));
+    }
+    if more > 0 {
+        push(fields::MORE_RESOURCES, Some(more.to_string()));
+    }
+    lines
+}
+
+/// The items of the array at a JSON path (none when it is not an array).
+fn array_at<'a>(object: &'a Value, path: &[&str]) -> impl Iterator<Item = &'a Value> {
+    value_at(object, path)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+/// `in-cluster / payments`: the cluster (its name, else its server) and the namespace.
+fn destination(object: &Value) -> Option<String> {
+    let cluster = text_at(object, &["spec", "destination", "name"])
+        .or_else(|| text_at(object, &["spec", "destination", "server"]));
+    let namespace = text_at(object, &["spec", "destination", "namespace"]);
+    match (cluster, namespace) {
+        (Some(cluster), Some(namespace)) => Some(format!("{cluster} / {namespace}")),
+        (Some(only), None) | (None, Some(only)) => Some(only.to_string()),
+        (None, None) => None,
+    }
+}
+
+/// `https://git.example.com/apps.git · charts/api @ main`: the repository, the path or
+/// chart and the target revision of the source (the first one of a multi-source
+/// application, with how many others).
+fn source(object: &Value) -> Option<String> {
+    let (source, others) = match value_at(object, &["spec", "source"]) {
+        Some(source) => (source, 0),
+        None => {
+            let mut sources = array_at(object, &["spec", "sources"]);
+            let first = sources.next()?;
+            (first, sources.count())
+        }
+    };
+    let repository = text_at(source, &["repoURL"])?;
+    let mut text = repository.to_string();
+    if let Some(path) = text_at(source, &["path"]).or_else(|| text_at(source, &["chart"])) {
+        text.push_str(&format!(" · {path}"));
+    }
+    if let Some(target) = text_at(source, &["targetRevision"]) {
+        text.push_str(&format!(" @ {target}"));
+    }
+    if others > 0 {
+        text.push_str(&format!(" (+{others})"));
+    }
+    Some(text)
+}
+
+/// The revision synced: a commit is cut to 7 characters, the revisions of a
+/// multi-source application are joined.
+fn revision(object: &Value) -> Option<String> {
+    let short = |revision: &str| {
+        let commit = revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if commit {
+            revision[..7].to_string()
+        } else {
+            revision.to_string()
+        }
+    };
+    if let Some(revision) = text_at(object, &["status", "sync", "revision"]) {
+        return Some(short(revision));
+    }
+    let revisions: Vec<String> = array_at(object, &["status", "sync", "revisions"])
+        .filter_map(Value::as_str)
+        .map(short)
+        .collect();
+    (!revisions.is_empty()).then(|| revisions.join(", "))
+}
+
+/// `prune, selfHeal` when the sync is automated, `manual` otherwise.
+fn auto_sync(object: &Value) -> Option<String> {
+    let Some(automated) = value_at(object, &["spec", "syncPolicy", "automated"]) else {
+        return Some("manual".to_string());
+    };
+    let options: Vec<&str> = ["prune", "selfHeal"]
+        .into_iter()
+        .filter(|option| automated.get(option).and_then(Value::as_bool) == Some(true))
+        .collect();
+    Some(if options.is_empty() {
+        "automated".to_string()
+    } else {
+        format!("automated ({})", options.join(", "))
+    })
+}
+
+/// `Deployment payments/api · OutOfSync · Degraded : message` for a managed resource
+/// that is not synced or not healthy; `None` for one that is fine.
+fn drifted_resource(resource: &Value) -> Option<String> {
+    let sync = text_at(resource, &["status"]);
+    let health = text_at(resource, &["health", "status"]);
+    let synced = sync.is_none_or(|sync| sync == "Synced");
+    let healthy = health.is_none_or(|health| health == "Healthy");
+    if synced && healthy {
+        return None;
+    }
+    let kind = text_at(resource, &["kind"]).unwrap_or("?");
+    let name = text_at(resource, &["name"]).unwrap_or("?");
+    let mut text = match text_at(resource, &["namespace"]).filter(|ns| !ns.is_empty()) {
+        Some(namespace) => format!("{kind} {namespace}/{name}"),
+        None => format!("{kind} {name}"),
+    };
+    for status in [sync.filter(|_| !synced), health.filter(|_| !healthy)]
+        .into_iter()
+        .flatten()
+    {
+        text.push_str(&format!(" · {status}"));
+    }
+    if let Some(message) = text_at(resource, &["health", "message"]) {
+        text.push_str(&format!(" : {message}"));
+    }
+    Some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn health_and_sync_give_the_severity() {
+        let severity = |sync, health| application_severity(Some(sync), Some(health));
+        assert_eq!(severity("Synced", "Healthy"), Severity::Healthy);
+        assert_eq!(severity("Synced", "Degraded"), Severity::Failing);
+        assert_eq!(severity("OutOfSync", "Missing"), Severity::Failing);
+        assert_eq!(severity("OutOfSync", "Healthy"), Severity::Warning);
+        assert_eq!(severity("Synced", "Suspended"), Severity::Warning);
+        assert_eq!(severity("Synced", "Progressing"), Severity::Progressing);
+        assert_eq!(severity("Unknown", "Unknown"), Severity::Unknown);
+        assert_eq!(application_severity(None, None), Severity::Unknown);
+    }
+
+    #[test]
+    fn the_summary_says_what_drifts_and_why() {
+        let object = json!({
+            "spec": {
+                "project": "payments",
+                "destination": {"server": "https://kubernetes.default.svc", "namespace": "payments"},
+                "source": {"repoURL": "https://git.example.com/apps.git", "path": "payments/api",
+                    "targetRevision": "main"},
+                "syncPolicy": {"automated": {"prune": true, "selfHeal": true}},
+            },
+            "status": {
+                "sync": {"status": "OutOfSync", "revision": "4f1c2a4e9b7d4e3fa1c28d9e0f1a2b3c4d5e6f70"},
+                "health": {"status": "Degraded"},
+                "operationState": {"phase": "Failed", "message": "one or more objects failed to apply",
+                    "finishedAt": "2026-11-17T12:30:00Z"},
+                "conditions": [{"type": "SyncError", "message": "Failed sync attempt"}],
+                "resources": [
+                    {"kind": "Deployment", "namespace": "payments", "name": "api", "status": "Synced",
+                        "health": {"status": "Degraded", "message": "Deployment exceeded its progress deadline"}},
+                    {"kind": "ConfigMap", "namespace": "payments", "name": "api-config", "status": "OutOfSync"},
+                    {"kind": "Service", "namespace": "payments", "name": "api", "status": "Synced",
+                        "health": {"status": "Healthy"}},
+                ],
+            },
+        });
+        let lines: Vec<(String, String)> = application_fields(&object)
+            .into_iter()
+            .map(|line| (line.label, line.value))
+            .collect();
+        let value = |label: &str| {
+            lines
+                .iter()
+                .filter(|(key, _)| key == label)
+                .map(|(_, value)| value.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(value(fields::PROJECT), ["payments"]);
+        assert_eq!(
+            value(fields::DESTINATION),
+            ["https://kubernetes.default.svc / payments"]
+        );
+        assert_eq!(
+            value(fields::SOURCE),
+            ["https://git.example.com/apps.git · payments/api @ main"]
+        );
+        assert_eq!(value(fields::REVISION), ["4f1c2a4"]);
+        assert_eq!(value(fields::AUTO_SYNC), ["automated (prune, selfHeal)"]);
+        assert_eq!(value(fields::OPERATION), ["Failed"]);
+        assert_eq!(
+            value(fields::CONDITION),
+            ["SyncError : Failed sync attempt"]
+        );
+        assert_eq!(
+            value(fields::RESOURCE),
+            [
+                "Deployment payments/api · Degraded : Deployment exceeded its progress deadline",
+                "ConfigMap payments/api-config · OutOfSync",
+            ]
+        );
+        assert!(value(fields::MORE_RESOURCES).is_empty());
+    }
+
+    #[test]
+    fn long_lists_are_cut_and_text_is_made_safe() {
+        let resources: Vec<Value> = (0..25)
+            .map(|index| json!({"kind": "ConfigMap", "name": format!("c{index}"), "status": "OutOfSync"}))
+            .collect();
+        let object = json!({
+            "spec": {"project": "evil\u{202E}name"},
+            "status": {"resources": resources},
+        });
+        let lines = application_fields(&object);
+        let resources = lines
+            .iter()
+            .filter(|line| line.label == fields::RESOURCE)
+            .count();
+        assert_eq!(resources, MAX_RESOURCES);
+        let more = lines
+            .iter()
+            .find(|line| line.label == fields::MORE_RESOURCES)
+            .map(|line| line.value.as_str());
+        assert_eq!(more, Some("5"));
+        let project = lines
+            .iter()
+            .find(|line| line.label == fields::PROJECT)
+            .unwrap();
+        assert!(!project.value.contains('\u{202E}'), "{}", project.value);
+        // A manual application says so.
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.label == fields::AUTO_SYNC && line.value == "manual")
+        );
+    }
+}

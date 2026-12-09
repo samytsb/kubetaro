@@ -1,0 +1,32 @@
+# tests/kind/cluster.yaml: kind config of the kd-it integration cluster.
+#
+# One node (control plane and worker), the API server bound to 127.0.0.1 only.
+#
+# The API server flags make a watch "410 Gone" deterministic:
+# - `watch-cache-sizes: configmaps#0` turns the watch cache off for ConfigMaps only, so
+#   a ConfigMap watch is served by etcd directly. Without the watch cache there is no
+#   bookmark, so a quiet ConfigMap watch keeps the resourceVersion of its list;
+# - `etcd-compaction-interval: 10s` makes the API server compact etcd every 10 s
+#   (default 5 min). The cluster writes a few revisions per second (leases), so the
+#   revision of that list is compacted 10 to 20 s later, and the next resume of the
+#   watch gets "410 Gone (too old resource version)".
+# Every other kind keeps its watch cache (streaming lists, bookmarks).
+#
+# kubeadm v1beta4 (kind for Kubernetes 1.31+) takes extraArgs as a list.
+# `tests/kind/it.sh status` reads the static pod flags back.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: kd-it
+networking:
+  apiServerAddress: "127.0.0.1"
+nodes:
+  - role: control-plane
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        - name: watch-cache-sizes
+          value: "configmaps#0"
+        - name: etcd-compaction-interval
+          value: "10s"

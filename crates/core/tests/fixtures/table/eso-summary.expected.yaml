@@ -1,0 +1,14 @@
+# KPIs and segments of eso.state.yaml at its `now` (serde form of kd_api::charts).
+kpis:
+  failing: 2
+  # ops/broken-token fails since 2 h, payments/db since 10 min.
+  failing_since: 1763100000000
+  synced: 4
+  total: 10
+  oldest_success:
+    key: {kind: ExternalSecret, namespace: ops, name: nightly}
+    at: 1762848000000
+  stores_in_error: 3
+  # Five stores: three SecretStores and two ClusterSecretStores.
+  stores_total: 5
+segments: {failing: 2, late: 3, synced: 4, unknown: 1}

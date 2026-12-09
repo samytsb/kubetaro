@@ -1,0 +1,37 @@
+Kubetaro
+Copyright the Kubetaro authors. Licensed under the Apache License, Version 2.0.
+
+This product includes code adapted from third-party projects:
+
+kube-runtime 5.1.0 (https://github.com/kube-rs/kube), Apache License 2.0,
+Copyright the kube-rs contributors.
+  - crates/core/src/watch/watcher.rs: the watch loop is adapted from
+    kube-runtime-5.1.0 src/watcher.rs (the `State` machine, `step_trampolined`,
+    `step` and `watcher_inner`: initial list and streaming list states, 410 relist,
+    backoff on errors).
+    Changes: runs over kd-core's ApiTransport instead of kube::Api, keeps objects as
+    raw JSON, adds Heartbeat and coded Error events, an absolute client deadline per
+    request, metadata-only checks, and its own backoff (crates/core/src/watch/backoff.rs,
+    written for Kubetaro) instead of backon.
+    The file keeps the Apache-2.0 header of the original and names its origin and
+    changes.
+  - The rest of crates/core/src/watch/ is original code; some files mention
+    kube-runtime only to explain a difference.
+
+This product includes icons from Lucide (https://github.com/lucide-icons/lucide), ISC
+License, Copyright (c) Lucide Icons and Contributors; the Lucide icons derived from
+Feather (https://github.com/feathericons/feather) are under the MIT License, Copyright
+(c) 2013-present Cole Bemis. Their path data is used, some of it simplified, in the
+24 px icons of crates/ui-dioxus/src/ui/icons.rs and in
+docs/design/triage/shared/icons.js. Licence: crates/ui-dioxus/src/ui/LICENSE-Lucide.txt.
+
+This repository also ships third-party files, unmodified:
+
+Fonts in crates/tokens/assets/fonts/, SIL Open Font License 1.1 (provenance in the
+README.md of that folder; each licence text sits next to its fonts):
+  - Inter Tight (InterTight-Variable.ttf), Copyright 2022 The Inter Project Authors
+    (https://github.com/rsms/inter-tight). Licence: OFL-InterTight.txt.
+  - JetBrains Mono (JetBrainsMono-Variable.ttf), Copyright 2020 The JetBrains Mono
+    Project Authors (https://github.com/JetBrains/JetBrainsMono).
+    Licence: OFL-JetBrainsMono.txt.
+

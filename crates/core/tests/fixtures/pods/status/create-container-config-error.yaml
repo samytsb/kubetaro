@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: create-container-config-error
+  namespace: payments
+  uid: 00000000-0000-4000-8000-000000000007
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  containers:
+    - name: api
+      image: "payments/api:1.4"
+      env:
+        - name: DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: db, key: password}}
+status:
+  phase: Pending
+  conditions:
+    - {type: Initialized, status: "True"}
+    - {type: Ready, status: "False", reason: ContainersNotReady, message: "containers with unready status: [api]"}
+    - {type: PodScheduled, status: "True"}
+  containerStatuses:
+    - name: api
+      ready: false
+      started: false
+      restartCount: 0
+      state:
+        waiting:
+          reason: CreateContainerConfigError
+          message: "couldn't find key password in Secret payments/db"

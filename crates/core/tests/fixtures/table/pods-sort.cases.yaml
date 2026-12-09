@@ -1,0 +1,41 @@
+# Sort cases on pods.state.yaml: the column in its direction, then namespace
+# and name, always ascending. Ages: ascending means the youngest first.
+cases:
+  - sort: {column: severity, direction: descending}
+    expected: [default/web-7f9, payments/api-0, lab/legacy-0, payments/api-1, staging/gateway-0,
+               batch/report-29, kube-system/coredns-abc, payments/worker-1, staging/api-0]
+  - sort: {column: severity, direction: ascending}
+    expected: [batch/report-29, kube-system/coredns-abc, payments/worker-1, staging/api-0,
+               staging/gateway-0, lab/legacy-0, payments/api-1, default/web-7f9, payments/api-0]
+  - sort: {column: name, direction: ascending}
+    expected: [payments/api-0, staging/api-0, payments/api-1, kube-system/coredns-abc, staging/gateway-0,
+               lab/legacy-0, batch/report-29, default/web-7f9, payments/worker-1]
+  # The tie on api-0 is still broken by namespace ascending.
+  - sort: {column: name, direction: descending}
+    expected: [payments/worker-1, default/web-7f9, batch/report-29, lab/legacy-0, staging/gateway-0,
+               kube-system/coredns-abc, payments/api-1, payments/api-0, staging/api-0]
+  - sort: {column: namespace, direction: ascending}
+    expected: [batch/report-29, default/web-7f9, kube-system/coredns-abc, lab/legacy-0, payments/api-0,
+               payments/api-1, payments/worker-1, staging/api-0, staging/gateway-0]
+  - sort: {column: restarts, direction: descending}
+    expected: [default/web-7f9, payments/api-1, lab/legacy-0, payments/worker-1, batch/report-29,
+               kube-system/coredns-abc, payments/api-0, staging/api-0, staging/gateway-0]
+  # No node first.
+  - sort: {column: node, direction: ascending}
+    expected: [staging/gateway-0, kube-system/coredns-abc, lab/legacy-0, payments/api-0, payments/api-1,
+               batch/report-29, default/web-7f9, payments/worker-1, staging/api-0]
+  # Ready ratio: 0/1 rows, then 1/1 and 2/2 (same ratio).
+  - sort: {column: ready, direction: ascending}
+    expected: [batch/report-29, default/web-7f9, lab/legacy-0, payments/api-0, payments/api-1,
+               staging/gateway-0, kube-system/coredns-abc, payments/worker-1, staging/api-0]
+  - sort: {column: age, direction: ascending}
+    expected: [payments/api-0, payments/api-1, payments/worker-1, default/web-7f9, batch/report-29,
+               staging/gateway-0, lab/legacy-0, staging/api-0, kube-system/coredns-abc]
+  # Byte order of the Status text.
+  - sort: {column: status, direction: ascending}
+    expected: [batch/report-29, default/web-7f9, payments/api-0, staging/gateway-0, kube-system/coredns-abc,
+               payments/api-1, payments/worker-1, staging/api-0, lab/legacy-0]
+  # A column the Pods table does not show: namespace and name only.
+  - sort: {column: store, direction: descending}
+    expected: [batch/report-29, default/web-7f9, kube-system/coredns-abc, lab/legacy-0, payments/api-0,
+               payments/api-1, payments/worker-1, staging/api-0, staging/gateway-0]

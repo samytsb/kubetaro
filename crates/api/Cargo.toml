@@ -1,0 +1,24 @@
+[package]
+name = "kd-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Data, commands, events, codes and catalog keys shared by the core and the UI (no Kubernetes types)"
+
+[lints]
+workspace = true
+
+# Never add kube or k8s-openapi here: the UI crates depend on this package only.
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+# Persistent vector behind the published table view.
+rpds = { version = "1.2.1", features = ["serde"] }
+# Lock-free swap of the published view.
+arc-swap = "1.9.5"
+# A revealed Secret value is held in a zeroizing `SecretString`.
+secrecy = "0.10.3"
+
+[dev-dependencies]
+serde_json = "1.0.154"

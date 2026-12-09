@@ -1,0 +1,13 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.image_pull_secret
+    severity: error
+    certainty: certain
+    path: [Secret payments/regcred, Pod payments/api-0]
+fixes: []
+nodes:
+  - {object: Secret payments/regcred, reason: reason.healthy, rule: rule.image_pull_secret, role: cause}
+  - {object: Pod payments/api-0, reason: reason.image_pull_back_off, role: start, params: {container: api}}
+edges:
+  - Pod payments/api-0 -edge.image_pull-> Secret payments/regcred

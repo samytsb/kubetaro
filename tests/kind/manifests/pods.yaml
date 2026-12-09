@@ -1,0 +1,136 @@
+# Pods that the real kubelet reports, with its real messages:
+# - api-s1, api-s2, api-s3: CreateContainerConfigError from a missing key (S1, S2) or a
+#   missing Secret (S3). The image is the pause image already in the node
+#   (__KD_IT_LOCAL_IMAGE__, imagePullPolicy Never): the kubelet reaches the container
+#   config step without pulling anything;
+# - image-pull: an image whose registry cannot resolve (`.invalid`, RFC 2606), so it
+#   sits in ErrImagePull and ImagePullBackOff without any download;
+# - running (kd-it-app and kd-it-other): the pause image, Running;
+# - never-pull: an absent image with imagePullPolicy Never (ErrImageNeverPull).
+# The label kd-it/expect holds the STATUS column kubectl should print.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-s1
+  namespace: kd-it-app
+  labels: {kd-it/expect: CreateContainerConfigError, app: api-s1}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: api
+      image: __KD_IT_LOCAL_IMAGE__
+      imagePullPolicy: Never
+      env:
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef: {name: db, key: user}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: db, key: password}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-s2
+  namespace: kd-it-app
+  labels: {kd-it/expect: CreateContainerConfigError, app: api-s2}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: api
+      image: __KD_IT_LOCAL_IMAGE__
+      imagePullPolicy: Never
+      env:
+        - name: API_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: api-keys, key: password}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-s3
+  namespace: kd-it-app
+  labels: {kd-it/expect: CreateContainerConfigError, app: api-s3}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: api
+      image: __KD_IT_LOCAL_IMAGE__
+      imagePullPolicy: Never
+      env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: missing-db, key: password}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: image-pull
+  namespace: kd-it-app
+  labels: {kd-it/expect: ImagePull, app: image-pull}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: app
+      image: kd-it.invalid/kd-it/missing:1.0
+      imagePullPolicy: IfNotPresent
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: never-pull
+  namespace: kd-it-app
+  labels: {kd-it/expect: ErrImageNeverPull, app: never-pull}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: app
+      image: kd-it.invalid/kd-it/absent:1.0
+      imagePullPolicy: Never
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: running
+  namespace: kd-it-app
+  labels: {kd-it/expect: Running, app: running}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: app
+      image: __KD_IT_LOCAL_IMAGE__
+      imagePullPolicy: Never
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: running
+  namespace: kd-it-other
+  labels: {kd-it/expect: Running, app: running}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: app
+      image: __KD_IT_LOCAL_IMAGE__
+      imagePullPolicy: Never
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: image-pull
+  namespace: kd-it-other
+  labels: {kd-it/expect: ImagePull, app: image-pull}
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: app
+      image: kd-it.invalid/kd-it/missing:1.0
+      imagePullPolicy: IfNotPresent

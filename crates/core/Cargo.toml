@@ -1,0 +1,93 @@
+[package]
+name = "kd-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The engine: decoders, store, relation graph, chain rules and tables (no UI dependency)"
+
+[lints]
+workspace = true
+
+[dependencies]
+kd-api = { path = "../api" }
+# `rc` lets interned `Arc<str>` symbols use serde.
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+serde_path_to_error = "0.1.20"
+thiserror = "2.0.21"
+rusqlite = { version = "0.42.0", features = ["bundled"] }
+rpds = { version = "1.2.1", features = ["serde"] }
+crossbeam-channel = "0.5.17"
+jiff = "0.2.44"
+
+# ---- v0.1 live path ----
+# Why hyper and not `kube::Client`: see README, "Live path".
+#
+# Always compiled: what the `live` contract module uses.
+# Async runtime: I/O only.
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "macros", "process", "io-util"] }
+futures-util = "0.3.34"
+http = "1.5.0"
+bytes = "1.12.1"
+# Tokens, keys, plugin arguments and environment are held in `SecretString`.
+secrecy = "0.10.3"
+# The body and the decoded value of a revealed Secret key are wiped when dropped.
+# Same version as the one secrecy uses.
+zeroize = "1.9.1"
+# PEM parsing of CA bundles and client certificates.
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
+
+# The live modules (kubeconfig, auth, transport, watch, identity) are always compiled
+# since the v0.1 wiring: their dependencies are no longer optional.
+tokio-util = { version = "0.7.20" }
+tracing = { version = "0.1.44" }
+# Requests are built with `kube::core::Request`. kube-core needs
+# k8s-openapi with one version feature; its types are never used by kd-core
+# (hand-written minimal types instead).
+kube-core = { version = "5.1.0" }
+k8s-openapi = { version = "0.29.0", default-features = false, features = ["std", "latest"] }
+# HTTP client: hyper 1 with the hyper-util pooled client, HTTP/2 when negotiated,
+# and the hyper-util CONNECT tunnel for `proxy-url` and `HTTPS_PROXY`.
+http-body-util = { version = "0.1.5" }
+hyper = { version = "1.12.0", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1.21", features = ["client", "client-legacy", "client-proxy", "http1", "http2", "tokio"] }
+# Our own auth layer: a tower `Layer` around the hyper client.
+tower = { version = "0.5.3", features = ["util"] }
+# TLS: rustls with the ring provider (no C toolchain); system roots read with
+# rustls-native-certs when the kubeconfig gives no CA.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = { version = "0.8.5" }
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "http2", "ring", "tls12"] }
+# Partition key, pseudonyms and exec approvals: HMAC-SHA-256.
+hmac = { version = "0.13.0" }
+sha2 = { version = "0.11.1" }
+# Installation key and backoff jitter.
+getrandom = { version = "0.4.3" }
+base64 = { version = "0.23.1" }
+# Client certificate subject and issuer for the partition key, never the key.
+x509-cert = { version = "0.2.5" }
+# Kubeconfig parsing (read only, never written). serde_yaml is archived;
+# serde-saphyr is maintained and deserialize-focused.
+serde-saphyr = { version = "2.1.1" }
+
+# Killing the whole process group of an exec plugin without `unsafe`.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["process"] }
+
+[features]
+# Exposes `live::fake::FakeApiServer`, `model::StateFixture` and `store::replay` (the
+# reader and the recorder of recorded deltas) outside kd-core's own unit tests
+# (integration tests of kd-core and of kd-shell turn it on through a dev-dependency).
+testkit = []
+
+[dev-dependencies]
+# Integration tests (`tests/*.rs`) see the testkit.
+kd-core = { path = ".", features = ["testkit"] }
+# The witness leak test also checks the chain as "Copier la chaîne" copies it (Markdown
+# and JSON). Tests only: the engine itself never renders text.
+kd-catalog = { path = "../catalog" }
+proptest = "1.12.0"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "macros", "test-util"] }

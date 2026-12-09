@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Config
+preferences:
+  colors: true
+extensions:
+  - name: some-tool
+    extension: {anything: [1, 2, 3]}
+some-future-field: {nested: true}
+current-context: tolerant
+clusters:
+  - name: tolerant
+    cluster:
+      server: https://k8s.test:6443
+      disable-compression: true
+      future-cluster-field: 42
+      extensions:
+        - name: client.authentication.k8s.io/exec
+          extension: {audience: test}
+contexts:
+  - name: tolerant
+    context:
+      cluster: tolerant
+      user: tolerant
+      future-context-field: x
+users:
+  - name: tolerant
+    user:
+      token: kd-witness-token
+      future-user-field: [a, b]

@@ -1,0 +1,23 @@
+# Filter cases on eso.state.yaml: name, namespace and State. The State is
+# matched through its catalog-free name (failing, late, synced, unknown); the store is
+# not part of the filter.
+cases:
+  - filter: ""
+    expected: [ops/broken-token, payments/db, billing/stripe, ops/nightly, payments/custom-interval,
+               billing/new-one, billing/invoices, ops/late-but-no-cadence, payments/api-keys,
+               payments/cache-token]
+  - filter: FAIL
+    expected: [ops/broken-token, payments/db]
+  # State late, and a synced ExternalSecret whose name contains "late".
+  - filter: late
+    expected: [billing/stripe, ops/nightly, payments/custom-interval, ops/late-but-no-cadence]
+  - filter: Synced
+    expected: [billing/invoices, ops/late-but-no-cadence, payments/api-keys, payments/cache-token]
+  - filter: unknown
+    expected: [billing/new-one]
+  - filter: BILL
+    expected: [billing/stripe, billing/new-one, billing/invoices]
+  - filter: token
+    expected: [ops/broken-token, payments/cache-token]
+  - filter: vault
+    expected: []

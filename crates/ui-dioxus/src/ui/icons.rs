@@ -1,0 +1,586 @@
+//! The line icons of the app (the tables, the sidebar, the main bar), as inline SVG
+//! elements. They use `currentColor`, so CSS gives them their color: no icon carries
+//! a color of its own.
+
+use dioxus::prelude::*;
+
+/// A 16 x 16 icon box of `size` pixels with the given paths.
+fn icon(size: u32, body: Element) -> Element {
+    rsx! {
+        svg {
+            class: "icon",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 16 16",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.5",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            "aria-hidden": "true",
+            {body}
+        }
+    }
+}
+
+/// An ExternalSecret (a key).
+pub fn key(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "5.5", cy: "10.5", r: "3" }
+            path { d: "M7.7 8.3 13 3m-2 2 1.6 1.6M9.6 6.4l1.2 1.2" }
+        },
+    )
+}
+
+/// A padlock (the protected mark, the protected actions).
+pub fn lock(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "3.5", y: "7", width: "9", height: "6.5", rx: "1.5" }
+            path { d: "M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" }
+        },
+    )
+}
+
+/// A trash can: the lid line, its handle, the can with two inner lines ("Supprimer…").
+pub fn trash(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M2.5 4.5h11" }
+            path { d: "M6.2 4.5V3.2a.9.9 0 0 1 .9-.9h1.8a.9.9 0 0 1 .9.9v1.3" }
+            path { d: "M4 4.5l.7 8.3a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.3" }
+            path { d: "M6.8 7v4.4" }
+            path { d: "M9.2 7v4.4" }
+        },
+    )
+}
+
+/// A chevron pointing down.
+pub fn chevron(size: u32) -> Element {
+    rsx! {
+        span { class: "chev", {icon(size, rsx! { path { d: "m5 6.5 3 3 3-3" } })} }
+    }
+}
+
+/// A magnifier.
+pub fn search(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "7", cy: "7", r: "4.5" }
+            path { d: "m10.5 10.5 3 3" }
+        },
+    )
+}
+
+/// A globe (the language of the UI).
+pub fn globe(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "5.75" }
+            path { d: "M2.25 8h11.5M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25" }
+        },
+    )
+}
+
+/// A check mark.
+pub fn check(size: u32) -> Element {
+    icon(size, rsx! { path { d: "m3.5 8.5 3 3 6-7" } })
+}
+
+/// Two arrows in a circle (sync, resync).
+pub fn sync(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M3 8a5 5 0 0 1 8.6-3.5L13 6M13 8a5 5 0 0 1-8.6 3.5L3 10" }
+            path { d: "M13 3v3h-3M3 13v-3h3" }
+        },
+    )
+}
+
+/// Three lines of decreasing length (sort).
+pub fn sort(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M4 5h8M5.5 8h5M7 11h2" } })
+}
+
+/// An arrow pointing up (an edge read from the lower object to the upper one).
+pub fn arrow_up(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M8 13V3m-4 4 4-4 4 4" } })
+}
+
+/// An arrow pointing down (an edge from the upper object to the lower one).
+pub fn arrow_down(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M8 3v10m-4-4 4 4 4-4" } })
+}
+
+/// A cross (the close button of the chain drawer).
+pub fn close(size: u32) -> Element {
+    icon(size, rsx! { path { d: "m4.5 4.5 7 7m0-7-7 7" } })
+}
+
+/// A chevron pointing right (folded), turned down by CSS when open.
+pub fn chevron_right(size: u32) -> Element {
+    rsx! {
+        span { class: "chev-r", {icon(size, rsx! { path { d: "m6.5 5 3 3-3 3" } })} }
+    }
+}
+
+/// An arrow entering a bracket ("Redirection de port…").
+pub fn forward(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M9.5 2.5h2.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H9.5" }
+            path { d: "M2.5 8h7.5m-2.5-2.5L10 8l-2.5 2.5" }
+        },
+    )
+}
+
+/// A rounded square (stop a port-forward).
+pub fn stop(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "4", y: "4", width: "8", height: "8", rx: "1.5" }
+        },
+    )
+}
+
+/// An arrow leaving a box ("Ouvrir dans le navigateur").
+pub fn external(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M12.5 9v3a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V5A1.5 1.5 0 0 1 4 3.5h3" }
+            path { d: "M9.5 2.5h4v4M13.5 2.5 7.5 8.5" }
+        },
+    )
+}
+
+/// Two sheets ("Copier la chaîne").
+pub fn copy(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.5" }
+            path { d: "M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" }
+        },
+    )
+}
+
+/// A terminal (exec, "Terminal s").
+pub fn terminal(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "1.5", y: "2.5", width: "13", height: "11", rx: "2" }
+            path { d: "m4.5 6 2 2-2 2M8.5 10.5h3" }
+        },
+    )
+}
+
+/// Tiles of a dashboard (the overview).
+pub fn overview(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "2", y: "2", width: "5", height: "6", rx: "1.4" }
+            rect { x: "9", y: "2", width: "5", height: "3.5", rx: "1.4" }
+            rect { x: "9", y: "7.5", width: "5", height: "6.5", rx: "1.4" }
+            rect { x: "2", y: "10", width: "5", height: "4", rx: "1.4" }
+        },
+    )
+}
+
+/// A cube (workloads).
+pub fn workloads(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M8 1.8 13.6 5v6L8 14.2 2.4 11V5Z" }
+            path { d: "M2.6 5.1 8 8.2l5.4-3.1M8 8.2v5.8" }
+        },
+    )
+}
+
+/// A globe (network).
+pub fn network(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "6.2" }
+            path { d: "M1.9 8h12.2M8 1.8c1.9 2 2.8 4 2.8 6.2S9.9 12.2 8 14.2C6.1 12.2 5.2 10.2 5.2 8S6.1 3.8 8 1.8Z" }
+        },
+    )
+}
+
+/// Two sliders (configuration).
+pub fn config(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M3 4.5h6.2M12.2 4.5H13M3 11.5h1.4M7.4 11.5H13" }
+            circle { cx: "10.7", cy: "4.5", r: "1.5" }
+            circle { cx: "5.9", cy: "11.5", r: "1.5" }
+        },
+    )
+}
+
+/// A cylinder (storage).
+pub fn storage(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            ellipse { cx: "8", cy: "3.8", rx: "5.2", ry: "2" }
+            path { d: "M2.8 3.8v8.4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V3.8M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2" }
+        },
+    )
+}
+
+/// Two stacked servers (cluster).
+pub fn cluster(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            rect { x: "2.2", y: "2.4", width: "11.6", height: "4.4", rx: "1.3" }
+            rect { x: "2.2", y: "9.2", width: "11.6", height: "4.4", rx: "1.3" }
+            path { d: "M4.8 4.6h.01M4.8 11.4h.01", stroke_width: "2" }
+        },
+    )
+}
+
+/// A shield with a check (access).
+pub fn access(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M8 1.8 13 3.8v3.9c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.8Z" }
+            path { d: "m5.8 8 1.6 1.6 2.9-3" }
+        },
+    )
+}
+
+/// Three stacked layers (custom resources).
+pub fn layers(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M8 2.2 14 5.2 8 8.2 2 5.2Z" }
+            path { d: "M2 8.1 8 11.1l6-3M2 11 8 14l6-3" }
+        },
+    )
+}
+
+/// Argo CD: a branch merging back (GitOps), for its sidebar entry.
+pub fn argo(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "4.5", cy: "3.5", r: "1.6" }
+            circle { cx: "4.5", cy: "12.5", r: "1.6" }
+            circle { cx: "11.5", cy: "6", r: "1.6" }
+            path { d: "M4.5 5.1v5.8" }
+            path { d: "M11.5 7.6c0 2.6-2.2 3.4-5.4 4.2" }
+        },
+    )
+}
+
+/// cert-manager: a certificate with its seal, for its sidebar entry.
+pub fn certificate(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M9 12.5H3.5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V7" }
+            path { d: "M5 5.5h6M5 8h3" }
+            circle { cx: "11.5", cy: "10", r: "2" }
+            path { d: "m10.4 11.7-.6 2.8 1.7-.9 1.7.9-.6-2.8" }
+        },
+    )
+}
+
+/// Two chevrons, up and down: the context switcher opens a list.
+pub fn chevrons_up_down(size: u32) -> Element {
+    rsx! {
+        span { class: "chev", {icon(size, rsx! { path { d: "m5.5 10 2.5 2.5 2.5-2.5M5.5 6 8 3.5 10.5 6" } })} }
+    }
+}
+
+/// Three dots: a menu of more actions ("⋯").
+pub fn more(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "3.5", cy: "8", r: "0.6" }
+            circle { cx: "8", cy: "8", r: "0.6" }
+            circle { cx: "12.5", cy: "8", r: "0.6" }
+        },
+    )
+}
+
+/// A 24 x 24 icon box (the line icons of the palette and the sheet, drawn as in the
+/// Triage mockup), stroked as thick as the 16 x 16 ones at the same size. Most of these
+/// shapes are Lucide icons (ISC License; some derived from Feather, MIT License): see
+/// `LICENSE-Lucide.txt` next to this file and NOTICE.
+fn icon24(size: u32, body: Element) -> Element {
+    rsx! {
+        svg {
+            class: "icon",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2.25",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            "aria-hidden": "true",
+            {body}
+        }
+    }
+}
+
+/// A box: a Pod.
+pub fn pod(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" }
+            path { d: "m3.3 7 8.7 5 8.7-5" }
+            path { d: "M12 22V12" }
+        },
+    )
+}
+
+/// Two arrows in a circle: an ExternalSecret (it syncs).
+pub fn sync_object(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M3 12a9 9 0 0 1 15.7-6L21 8" }
+            path { d: "M21 3v5h-5" }
+            path { d: "M21 12a9 9 0 0 1-15.7 6L3 16" }
+            path { d: "M8 16H3v5" }
+        },
+    )
+}
+
+/// A database: a SecretStore.
+pub fn database(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            ellipse { cx: "12", cy: "5", rx: "9", ry: "3" }
+            path { d: "M3 5v14a9 3 0 0 0 18 0V5" }
+            path { d: "M3 12a9 3 0 0 0 18 0" }
+        },
+    )
+}
+
+/// A hexagon: a context.
+pub fn hex(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" }
+        },
+    )
+}
+
+/// A keyboard: the shortcuts sheet.
+pub fn keyboard(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            rect { width: "20", height: "14", x: "2", y: "5", rx: "2" }
+            path { d: "M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 12.5h.01M11 12.5h.01M15 12.5h.01M7.5 16h9" }
+        },
+    )
+}
+
+/// An eye: reveal a key.
+pub fn eye(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" }
+            circle { cx: "12", cy: "12", r: "3" }
+        },
+    )
+}
+
+/// A pulse line: "Pourquoi ça échoue ?".
+pub fn activity(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M22 12h-4l-3 8.5L9 3.5 6 12H2" }
+        },
+    )
+}
+
+/// Lines of text: the logs.
+pub fn file_text(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
+            path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
+            path { d: "M10 9H8M16 13H8M16 17H8" }
+        },
+    )
+}
+
+/// A clipboard: the diagnostic report.
+pub fn clipboard(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            rect { width: "8", height: "4", x: "8", y: "2", rx: "1" }
+            path { d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" }
+        },
+    )
+}
+
+/// A folder: a namespace.
+pub fn folder(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
+        },
+    )
+}
+
+/// A circle with an exclamation mark: the cause banner of the peek.
+pub fn alert_circle(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            circle { cx: "12", cy: "12", r: "9" }
+            path { d: "M12 8v4.5M12 16h.01" }
+        },
+    )
+}
+
+/// An arrow pointing left: back to the content of the peek.
+pub fn arrow_left(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M12.5 8h-9m4-4-4 4 4 4" } })
+}
+
+/// Two bars: the "Paused" state of the log stream.
+pub fn pause(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M6 4v8M10 4v8" } })
+}
+
+/// An arrow into a tray: download the log lines.
+pub fn download(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M8 2.5v7.5m-3-3 3 3 3-3M3 12.5h10" }
+        },
+    )
+}
+
+/// A clock: the time of each log line ("Timestamps" of the logs).
+pub fn clock(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "5.75" }
+            path { d: "M8 4.9V8l2.1 1.3" }
+        },
+    )
+}
+
+/// Lines of text whose second line wraps back under the first ("Wrap" of the logs).
+pub fn wrap_text(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M2.5 4h11M2.5 8h9a2 2 0 0 1 0 4H8m1.5-1.5L8 12l1.5 1.5M2.5 12h3" }
+        },
+    )
+}
+
+/// A warning triangle: a Warning Event.
+pub fn alert_triangle(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M7.1 2.6 1.9 11.7a1 1 0 0 0 .9 1.5h10.4a1 1 0 0 0 .9-1.5L8.9 2.6a1 1 0 0 0-1.8 0Z" }
+            path { d: "M8 6.2v3M8 11.2h.01" }
+        },
+    )
+}
+
+/// A circle with a check mark: a Normal Event.
+pub fn check_circle(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "6" }
+            path { d: "m5.6 8.1 1.7 1.7 3.2-3.4" }
+        },
+    )
+}
+
+/// An inbox tray (the Issues screen).
+pub fn inbox(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M2.5 9.5h3l1 2h3l1-2h3" }
+            path { d: "M3.6 4.1 2.5 9.5v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3l-1.1-5.4a1 1 0 0 0-1-.8H4.6a1 1 0 0 0-1 .8Z" }
+        },
+    )
+}
+
+/// A speech bubble (the assistant panel).
+pub fn chat(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5.5a1.5 1.5 0 0 1-1.5 1.5H8l-3 2.5v-2.5H3.5A1.5 1.5 0 0 1 2 10V4.5A1.5 1.5 0 0 1 3.5 3Z" }
+        },
+    )
+}
+
+/// A speech bubble with a plus ("Nouvelle conversation").
+pub fn new(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5.5a1.5 1.5 0 0 1-1.5 1.5H8l-3 2.5v-2.5H3.5A1.5 1.5 0 0 1 2 10V4.5A1.5 1.5 0 0 1 3.5 3Z" }
+            path { d: "M8 5.2v3.6M6.2 7h3.6" }
+        },
+    )
+}
+
+/// An arrow pointing up ("Envoyer" of the assistant).
+pub fn send(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M8 13V3.5M4 7.5l4-4 4 4" } })
+}
+
+/// A gear (the settings of the assistant).
+pub fn gear(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "2" }
+            path { d: "M8 1.8v1.7M8 12.5v1.7M14.2 8h-1.7M3.5 8H1.8M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2M12.4 12.4l-1.2-1.2M4.8 4.8 3.6 3.6" }
+            circle { cx: "8", cy: "8", r: "4.4" }
+        },
+    )
+}
+
+/// An arrow leaving a corner (the notice of where the assistant sends its data).
+pub fn arrow_out(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M5.5 10.5 11 5M6.5 4.5H11.5V9.5" } })
+}

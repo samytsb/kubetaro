@@ -1,0 +1,18 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.config_map_missing
+    severity: error
+    certainty: certain
+    path: [ConfigMap payments/app-config, Pod payments/api-0]
+fixes:
+  - {track: 0, code: fix.create_config_map, params: {namespace: payments, name: app-config}}
+nodes:
+  - {object: ExternalSecret payments/app, reason: reason.synced, role: link}
+  - {object: Secret payments/app, reason: reason.healthy, role: link}
+  - {object: ConfigMap payments/app-config, reason: reason.object_absent, rule: rule.config_map_missing, role: cause, freshness: absent}
+edges:
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/app key=user container=api
+  - Pod payments/api-0 -edge.config_map_key_ref-> ConfigMap payments/app-config key=LOG_LEVEL container=api
+  - ExternalSecret payments/app -edge.reads_from_store-> SecretStore payments/vault
+  - ExternalSecret payments/app -edge.writes-> Secret payments/app

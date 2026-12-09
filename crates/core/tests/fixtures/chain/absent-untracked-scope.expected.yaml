@@ -1,0 +1,12 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.secret_missing
+    severity: error
+    certainty: probable
+    path: [Secret payments/db, Pod payments/api-0]
+fixes:
+  - {track: 0, code: fix.create_secret, params: {namespace: payments, name: db}}
+nodes:
+  - {object: Secret payments/db, reason: reason.object_absent, rule: rule.secret_missing, role: cause, certainty: probable, freshness: absent_unconfirmed}
+label: {all_live: false}

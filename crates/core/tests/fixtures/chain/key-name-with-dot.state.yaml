@@ -1,0 +1,37 @@
+# The evidence rule and key names with a dot: the volume reads items `config` and
+# `config.json` from Secret `app` (keys unknown). The FailedMount Event names
+# `config.json` only: `config` is a part of that key name, not a key the message names.
+now: 1763107200000
+pods:
+  - meta: {name: worker-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: worker
+    volumes:
+      - {volume: settings, kind: secret, name: app, items: [config, config.json]}
+    container_statuses:
+      - name: worker
+        state:
+          waiting: {reason: ContainerCreating}
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+events:
+  - meta: {name: worker-0.17f3d, namespace: payments, created_at: 1763107000000}
+    involved: {kind: Pod, namespace: payments, name: worker-0}
+    event_type: Warning
+    reason: FailedMount
+    message: 'MountVolume.SetUp failed for volume "settings" : references non-existent secret key: config.json'
+    count: 2
+    first_at: 1763107000000
+    last_at: 1763107100000
+secrets:
+  - meta: {name: app, namespace: payments}
+    keys: unknown
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

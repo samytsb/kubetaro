@@ -1,0 +1,15 @@
+{
+  "kind": "SelfSubjectReview",
+  "apiVersion": "authentication.k8s.io/v1",
+  "metadata": {"creationTimestamp": null},
+  "status": {
+    "userInfo": {
+      "username": "alice@example.test",
+      "groups": ["system:authenticated"],
+      "extra": {
+        "iam.gke.io/user-assertion": ["kd-witness-gke-assertion"],
+        "user-assertion.cloud.google.com": ["kd-witness-gke-cloud-assertion"]
+      }
+    }
+  }
+}

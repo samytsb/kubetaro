@@ -1,0 +1,94 @@
+# Sibling Pods are grouped by their direct owner ("3 Pods · 2 Running, 1
+# CreateContainerConfigError"). The new replica reads a key that the ExternalSecret does
+# not map; the older replicas run. A Pod of another ReplicaSet is not a sibling.
+now: 1763107200000
+pods:
+  - meta:
+      name: api-0
+      namespace: payments
+      created_at: 1763100000000
+      owner_references:
+        - {kind: ReplicaSet, name: api-6d5f, controller: true}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: password}
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: "couldn't find key password in Secret payments/db"
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+  - meta:
+      name: api-1
+      namespace: payments
+      created_at: 1763000000000
+      owner_references:
+        - {kind: ReplicaSet, name: api-6d5f, controller: true}
+    phase: Running
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: user}
+    container_statuses:
+      - {name: api, ready: true, started: true, state: running}
+    conditions:
+      - {condition_type: Ready, status: "True", last_transition_at: 1763000100000}
+  - meta:
+      name: api-2
+      namespace: payments
+      created_at: 1763000000000
+      owner_references:
+        - {kind: ReplicaSet, name: api-6d5f, controller: true}
+    phase: Running
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: user}
+    container_statuses:
+      - {name: api, ready: true, started: true, state: running}
+    conditions:
+      - {condition_type: Ready, status: "True", last_transition_at: 1763000100000}
+  - meta:
+      name: worker-0
+      namespace: payments
+      created_at: 1763000000000
+      owner_references:
+        - {kind: ReplicaSet, name: worker-77, controller: true}
+    phase: Running
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: user}
+    container_statuses:
+      - {name: api, ready: true, started: true, state: running}
+    conditions:
+      - {condition_type: Ready, status: "True", last_transition_at: 1763000100000}
+external_secrets:
+  - meta: {name: db, namespace: payments}
+    store_ref: {kind: SecretStore, name: vault}
+    data:
+      - {secret_key: user, remote_key: db/user}
+    status:
+      conditions:
+        - {condition_type: Ready, status: "True", reason: SecretSynced, last_transition_at: 1763100000000}
+      refresh_time: 1763106600000
+secret_stores:
+  - meta: {name: vault, namespace: payments}
+    provider: vault
+    conditions:
+      - {condition_type: Ready, status: "True", reason: Valid, last_transition_at: 1763000000000}
+secrets:
+  - meta: {name: db, namespace: payments}
+    keys: {known: [user]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

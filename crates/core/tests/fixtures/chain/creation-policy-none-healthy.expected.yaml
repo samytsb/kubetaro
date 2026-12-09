@@ -1,0 +1,8 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: no_anomaly
+tracks: []
+fixes: []
+nodes:
+  - {object: Secret payments/db, reason: reason.not_managed_by_eso, role: link}
+edges:
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/db key=user container=api

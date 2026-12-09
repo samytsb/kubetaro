@@ -1,0 +1,13 @@
+start: {kind: Pod, namespace: payments, name: worker-0}
+outcome: anomaly
+tracks:
+  - rule: rule.key_unmapped
+    severity: error
+    certainty: certain
+    path: [ExternalSecret payments/db, Secret payments/db, Pod payments/worker-0]
+fixes:
+  - {track: 0, code: fix.add_key_to_spec_data, params: {namespace: payments, name: db, key: password}}
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.synced, role: cause}
+  - {object: Secret payments/db, reason: reason.key_absent, rule: rule.key_unmapped, role: link, params: {key: password}}
+  - {object: Pod payments/worker-0, reason: reason.failed_mount, role: start}

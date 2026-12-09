@@ -1,0 +1,36 @@
+# Filter cases on pods.state.yaml: case-insensitive
+# substring on name, namespace and Status. `expected` lists namespace/name in display
+# order (default sort).
+cases:
+  - filter: ""
+    expected: [default/web-7f9, payments/api-0, lab/legacy-0, payments/api-1, staging/gateway-0,
+               batch/report-29, kube-system/coredns-abc, payments/worker-1, staging/api-0]
+  # Name, upper case.
+  - filter: API
+    expected: [payments/api-0, payments/api-1, staging/api-0]
+  # Namespace only: no Pod name contains "pay".
+  - filter: Pay
+    expected: [payments/api-0, payments/api-1, payments/worker-1]
+  - filter: kube-
+    expected: [kube-system/coredns-abc]
+  - filter: stag
+    expected: [staging/gateway-0, staging/api-0]
+  # Status.
+  - filter: crash
+    expected: [default/web-7f9]
+  - filter: RUNNING
+    expected: [payments/api-1, kube-system/coredns-abc, payments/worker-1, staging/api-0]
+  # Name, a part shared by several Pods.
+  - filter: "-0"
+    expected: [payments/api-0, lab/legacy-0, staging/gateway-0, staging/api-0]
+  # Unicode: lower case, upper case, no accent folding, no match.
+  - filter: échec
+    expected: [lab/legacy-0]
+  - filter: ÉCHECDÉ
+    expected: [lab/legacy-0]
+  - filter: echec
+    expected: []
+  - filter: ü
+    expected: []
+  - filter: no-such-pod
+    expected: []

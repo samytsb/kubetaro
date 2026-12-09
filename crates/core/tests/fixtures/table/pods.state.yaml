@@ -1,0 +1,68 @@
+# Nine Pods covering every severity, two namespaces that share a Pod name (api-0), a
+# Pod without node, and a non-ASCII waiting reason (synthetic, for the Unicode filter).
+# Default order (severity desc, namespace, name):
+#   Failing     default/web-7f9 (CrashLoopBackOff), payments/api-0 (CreateContainerConfigError)
+#   Warning     lab/legacy-0 (ÉchecDémarrage), payments/api-1 (Running, not ready)
+#   Progressing staging/gateway-0 (Pending)
+#   Healthy     batch/report-29 (Completed), kube-system/coredns-abc, payments/worker-1, staging/api-0
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100009000}
+    node_name: kwok-node-0
+    phase: Pending
+    containers: [{name: api}]
+    container_statuses:
+      - name: api
+        state: {waiting: {reason: CreateContainerConfigError}}
+  - meta: {name: api-1, namespace: payments, created_at: 1763100008000}
+    node_name: kwok-node-0
+    phase: Running
+    containers: [{name: api}]
+    container_statuses:
+      - {name: api, ready: false, restart_count: 5, state: running}
+  - meta: {name: worker-1, namespace: payments, created_at: 1763100007000}
+    node_name: kwok-node-1
+    phase: Running
+    containers: [{name: worker}]
+    container_statuses:
+      - {name: worker, ready: true, restart_count: 1, state: running}
+  - meta: {name: web-7f9, namespace: default, created_at: 1763100006000}
+    node_name: kwok-node-1
+    phase: Running
+    containers: [{name: web}]
+    container_statuses:
+      - name: web
+        restart_count: 12
+        state: {waiting: {reason: CrashLoopBackOff}}
+        last_terminated: {reason: Error, exit_code: 1, finished_at: 1763107100000}
+  - meta: {name: coredns-abc, namespace: kube-system, created_at: 1763100000000}
+    node_name: kwok-node-0
+    phase: Running
+    containers: [{name: coredns}, {name: metrics}]
+    container_statuses:
+      - {name: coredns, ready: true, state: running}
+      - {name: metrics, ready: true, state: running}
+  - meta: {name: report-29, namespace: batch, created_at: 1763100005000}
+    node_name: kwok-node-1
+    phase: Succeeded
+    containers: [{name: report}]
+    container_statuses:
+      - name: report
+        state: {terminated: {reason: Completed, exit_code: 0}}
+  - meta: {name: gateway-0, namespace: staging, created_at: 1763100004000}
+    phase: Pending
+    containers: [{name: gateway}]
+  - meta: {name: legacy-0, namespace: lab, created_at: 1763100003000}
+    node_name: kwok-node-0
+    phase: Running
+    containers: [{name: legacy}]
+    container_statuses:
+      - name: legacy
+        restart_count: 2
+        state: {waiting: {reason: ÉchecDémarrage}}
+  - meta: {name: api-0, namespace: staging, created_at: 1763100002000}
+    node_name: kwok-node-1
+    phase: Running
+    containers: [{name: api}]
+    container_statuses:
+      - {name: api, ready: true, state: running}

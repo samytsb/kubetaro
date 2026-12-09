@@ -1,0 +1,17 @@
+[package]
+name = "kd-tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Design tokens (Triage palette, type scale, layout, motion, fonts) and their CSS form"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Scratch font folders, removed even when a test fails.
+tempfile = "3.27.0"

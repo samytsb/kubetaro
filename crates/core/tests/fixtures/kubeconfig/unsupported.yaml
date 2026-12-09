@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Config
+clusters:
+  - name: c
+    cluster:
+      server: https://k8s.test:6443
+contexts:
+  - name: oidc
+    context: {cluster: c, user: oidc}
+  - name: gcp
+    context: {cluster: c, user: gcp}
+  - name: basic
+    context: {cluster: c, user: basic}
+  - name: impersonate
+    context: {cluster: c, user: impersonate}
+users:
+  - name: oidc
+    user:
+      auth-provider:
+        name: oidc
+        config:
+          client-id: kubernetes
+          client-secret: kd-witness-client-secret
+          id-token: kd-witness-id-token
+          refresh-token: kd-witness-refresh-token
+          idp-issuer-url: https://issuer.test
+  - name: gcp
+    user:
+      auth-provider:
+        name: gcp
+        config:
+          access-token: kd-witness-access-token
+  - name: basic
+    user:
+      username: admin
+      password: kd-witness-password
+  - name: impersonate
+    user:
+      token: kd-witness-token
+      as: system:admin
+      as-groups: [system:masters]

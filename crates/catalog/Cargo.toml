@@ -1,0 +1,19 @@
+[package]
+name = "kd-catalog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "String catalog: renders kd-api codes, params, times and ages as text, from one JSON locale file per language (en, fr, es, de, pt)"
+
+[lints]
+workspace = true
+
+[dependencies]
+kd-api = { path = "../api" }
+# Local time zone and 24 h times. Same version as kd-core.
+jiff = "0.2.44"
+# The JSON of "Copier la chaîne": the chain document, cleaned for display.
+# Same version as kd-api and kd-core.
+serde_json = "1.0.154"

@@ -1,0 +1,247 @@
+//! "Jamais journalisé" (a release-blocking test): logging runs at `trace`, witnesses of every
+//! item of the canonical sensitive list are logged the ways the app could log them (through
+//! the types that hold them, as raw text with a token shape, through the HTTP crates), then
+//! every log file is scanned for each witness, plain and base64.
+//!
+//! This binary holds one test only: it installs the process-wide subscriber with
+//! `logging::init`, like `main`.
+
+use std::path::{Path, PathBuf};
+
+use kd_core::live::{
+    AuthProgress, AuthSpec, BearerSource, ClientCertificateSource, ClientIdentity, Credentials,
+    ExecEnvVar, ExecInteractiveMode, ExecSpec, PemSource, ProxyUrl, RawObject, parse_env_dump,
+    write_env_dump,
+};
+use kd_shell::logging::{self, LogConfig, LogLevel};
+
+const SECRET_VALUE: &str = "witness-secret-value-4c1d";
+const BEARER_TOKEN: &str = "witness-bearer-token-9a7e";
+const CLIENT_KEY: &str = "d2l0bmVzcy1jbGllbnQta2V5LWZmMDE";
+const CLIENT_CERT: &str = "d2l0bmVzcy1jbGllbnQtY2VydC0zMjE";
+const BASIC_PASSWORD: &str = "witness-basic-password-77b2";
+const EXEC_ARG: &str = "witness-exec-arg-31f0";
+const EXEC_ENV: &str = "witness-exec-env-5b2c";
+const PLUGIN_STDERR: &str = "witness-plugin-stderr-e8d4";
+const DUMP_VALUE: &str = "witness-login-env-dump-0a9b";
+const LAST_APPLIED: &str = "witness-last-applied-6f3e";
+const JWT: &str = "eyJhbGciOiJSUzI1NiJ9.eyJ3aXRuZXNzIjoiand0In0.d2l0bmVzcy1zaWduYXR1cmU";
+const AWS_KEY_ID: &str = "AKIAWITNESS7EXAMPLE0";
+const GOOGLE_TOKEN: &str = "ya29.witness-google-token-12ab";
+const EKS_TOKEN: &str = "k8s-aws-v1.d2l0bmVzcy1la3MtdG9rZW4";
+const HTTP_BODY: &str = "witness-http-body-d00d";
+const OPENSHIFT_TOKEN: &str = "sha256~witness-openshift-token-7c1a";
+
+/// Allowed in the logs: names (context, namespace, object, user).
+const CONTEXT_NAME: &str = "prod-eu-witness-context";
+const MARKER_LINE: &str = "trace-level-marker-line";
+const CAPPED_WARNING: &str = "capped-target-warning-kept";
+
+/// A fresh folder for `name` under the cargo test temp folder.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("kd-shell-never-logged")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// Standard base64 (the scan also looks for the encoded forms).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let value = chunk.iter().enumerate().fold(0u32, |value, (index, byte)| {
+            value | (u32::from(*byte) << (16 - 8 * index))
+        });
+        for index in 0..4 {
+            if index <= chunk.len() {
+                out.push(char::from(
+                    ALPHABET[((value >> (18 - 6 * index)) & 63) as usize],
+                ));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn pem(label: &str, body: &str) -> String {
+    format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n")
+}
+
+/// Logs every witness, at every level, the ways the app could.
+fn log_everything() {
+    // Through the types that hold secrets (their Debug hides the values).
+    let credentials = Credentials {
+        bearer: Some(BEARER_TOKEN.to_string().into()),
+        client_identity: Some(ClientIdentity {
+            certificate_pem: pem("CERTIFICATE", CLIENT_CERT).into(),
+            key_pem: pem("PRIVATE KEY", CLIENT_KEY).into(),
+        }),
+        expires_at: None,
+        serial: 1,
+    };
+    tracing::trace!(?credentials, "credentials obtained");
+    let auth = AuthSpec {
+        bearer: Some(BearerSource::Inline(BEARER_TOKEN.to_string().into())),
+        client_certificate: Some(ClientCertificateSource {
+            certificate: PemSource::Inline(pem("CERTIFICATE", CLIENT_CERT).into()),
+            key: PemSource::Inline(pem("PRIVATE KEY", CLIENT_KEY).into()),
+        }),
+        exec: Some(ExecSpec {
+            api_version: "client.authentication.k8s.io/v1".to_string(),
+            command: "/usr/local/bin/aws".to_string(),
+            args: vec![EXEC_ARG.to_string().into()],
+            env: vec![ExecEnvVar {
+                name: "AWS_PROFILE".to_string(),
+                value: EXEC_ENV.to_string().into(),
+            }],
+            interactive_mode: ExecInteractiveMode::IfAvailable,
+            provide_cluster_info: false,
+            install_hint: None,
+        }),
+        unsupported: None,
+    };
+    tracing::debug!(?auth, context = CONTEXT_NAME, "auth resolved");
+    let progress = AuthProgress::Connecting {
+        plugin: Some("aws".to_string()),
+        started_at: 0,
+        stderr_tail: vec![format!("error: {PLUGIN_STDERR}")],
+    };
+    tracing::trace!(?progress, "plugin progress");
+    // The failed state carries the stderr of the run that failed.
+    let failed = AuthProgress::Failed {
+        code: kd_api::Code::AuthCredentialsExpired,
+        params: kd_core::live::params_of([("plugin", Some("aws".to_string()))]),
+        stderr_tail: vec![format!("error: {PLUGIN_STDERR}")],
+    };
+    tracing::trace!(?failed, "plugin failed");
+    tracing::warn!(progress = ?failed, "connection failed");
+    let mut dump = b"rc noise\n".to_vec();
+    write_env_dump(
+        &mut dump,
+        "0123456789abcdef0123456789abcdef",
+        [("AWS_SECRET_ACCESS_KEY".to_string(), DUMP_VALUE.to_string())],
+    )
+    .expect("dump");
+    let env = parse_env_dump(&dump, "0123456789abcdef0123456789abcdef").expect("parse");
+    tracing::trace!(?env, "login environment read");
+    let object = RawObject::from_json(format!(
+        r#"{{"metadata":{{"annotations":{{"kubectl.kubernetes.io/last-applied-configuration":"{LAST_APPLIED}"}}}},"data":{{"password":"{}"}}}}"#,
+        base64(SECRET_VALUE.as_bytes())
+    ))
+    .expect("raw object");
+    tracing::trace!(?object, "object received");
+    let proxy = ProxyUrl::new(format!("http://user:{BASIC_PASSWORD}@proxy.test:3128"));
+    tracing::debug!(?proxy, "proxy selected");
+
+    // As raw text with a token shape: the redaction layer.
+    tracing::trace!("request header authorization: Bearer {BEARER_TOKEN}");
+    tracing::debug!(header = %format!("Bearer {JWT}"), "sent");
+    tracing::info!("token from file {JWT}");
+    tracing::warn!("aws key id {AWS_KEY_ID} rejected");
+    tracing::error!("gcloud token {GOOGLE_TOKEN} expired");
+    tracing::trace!(token = EKS_TOKEN, "eks token");
+    tracing::trace!(
+        "proxy auth Basic {}",
+        base64(format!("user:{BASIC_PASSWORD}").as_bytes())
+    );
+    tracing::trace!("client key {}", pem("RSA PRIVATE KEY", CLIENT_KEY));
+    tracing::trace!("client certificate {}", pem("CERTIFICATE", CLIENT_CERT));
+    // Encoded forms: kubeconfig `*-data` fields, Secret data, URL parameters.
+    tracing::trace!(
+        "client-key-data: {}",
+        base64(pem("PRIVATE KEY", CLIENT_KEY).as_bytes())
+    );
+    tracing::trace!(
+        "client-certificate-data: {}",
+        base64(pem("CERTIFICATE", CLIENT_CERT).as_bytes())
+    );
+    tracing::trace!("secret data token: {}", base64(JWT.as_bytes()));
+    tracing::debug!("oidc callback /callback?q=a%3D{JWT}&state=s");
+    tracing::info!("openshift login with {OPENSHIFT_TOKEN}");
+
+    // The HTTP crates: capped at warn, whatever the level.
+    tracing::trace!(target: "hyper::proto::h1::io", "read body {HTTP_BODY} {SECRET_VALUE}");
+    tracing::debug!(target: "hyper_util::client::legacy", "headers Bearer-less {HTTP_BODY}");
+    tracing::info!(target: "kube_client::client", "response {HTTP_BODY}");
+    tracing::debug!(target: "h2::codec::framed_read", "frame {HTTP_BODY}");
+    tracing::trace!(target: "tower_http::trace", "body {HTTP_BODY}");
+    tracing::info!(target: "rustls::client", "key log {CLIENT_KEY}");
+    tracing::debug!(target: "reqwest::connect", "proxy {BASIC_PASSWORD}");
+    let span = tracing::trace_span!(target: "hyper::client", "request", body = HTTP_BODY);
+    span.in_scope(|| tracing::info!("inside an HTTP span"));
+    tracing::warn!(target: "hyper::client", "{CAPPED_WARNING} {CONTEXT_NAME}");
+
+    // Names stay, at trace.
+    tracing::trace!(
+        context = CONTEXT_NAME,
+        namespace = "payments",
+        "{MARKER_LINE}"
+    );
+}
+
+#[test]
+fn no_item_of_the_canonical_list_reaches_the_log_files() {
+    let dir = scratch("logs");
+    let config = LogConfig {
+        dir: dir.clone(),
+        level: LogLevel::Trace,
+    };
+    let guard = logging::init(&config).expect("logging");
+    assert!(logging::init(&config).is_err(), "init twice");
+    log_everything();
+    drop(guard);
+
+    let mut text = String::new();
+    for entry in std::fs::read_dir(&dir).expect("log folder") {
+        let path = entry.expect("entry").path();
+        text.push_str(&String::from_utf8_lossy(
+            &std::fs::read(&path).expect("log file"),
+        ));
+    }
+    // The scan is not vacuous: trace lines, names and capped warnings are there.
+    assert!(text.contains(MARKER_LINE), "{text}");
+    assert!(text.contains(CONTEXT_NAME), "{text}");
+    assert!(text.contains(CAPPED_WARNING), "{text}");
+    assert!(text.contains("inside an HTTP span"), "{text}");
+    assert!(text.contains("[redacted]"), "{text}");
+
+    let witnesses = [
+        SECRET_VALUE,
+        BEARER_TOKEN,
+        CLIENT_KEY,
+        CLIENT_CERT,
+        BASIC_PASSWORD,
+        EXEC_ARG,
+        EXEC_ENV,
+        PLUGIN_STDERR,
+        DUMP_VALUE,
+        LAST_APPLIED,
+        JWT,
+        AWS_KEY_ID,
+        GOOGLE_TOKEN,
+        EKS_TOKEN,
+        HTTP_BODY,
+        OPENSHIFT_TOKEN,
+    ];
+    for witness in witnesses {
+        assert!(!text.contains(witness), "{witness} logged:\n{text}");
+        let encoded = base64(witness.as_bytes());
+        assert!(
+            !text.contains(&encoded),
+            "{witness} logged in base64:\n{text}"
+        );
+    }
+    let basic = base64(format!("user:{BASIC_PASSWORD}").as_bytes());
+    assert!(!text.contains(&basic), "basic credentials logged:\n{text}");
+    for (label, body) in [("PRIVATE KEY", CLIENT_KEY), ("CERTIFICATE", CLIENT_CERT)] {
+        let encoded = base64(pem(label, body).as_bytes());
+        assert!(!text.contains(&encoded), "{label} data logged:\n{text}");
+        assert!(!text.contains("LS0tLS1CRUdJTi"), "PEM data logged:\n{text}");
+    }
+    assert!(!text.contains("ZXlK"), "base64 JWT logged:\n{text}");
+    assert!(!text.contains("PRIVATE KEY-----"), "PEM logged:\n{text}");
+}

@@ -1,0 +1,27 @@
+# imagePullSecret rule: the registry denies the pull, so the pull Secret is an error.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+    image_pull_secrets: [regcred]
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: ImagePullBackOff
+            message: 'Back-off pulling image "registry.example.com/payments/api:1.4.2": failed to authorize: unexpected status: 401 Unauthorized'
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+secrets:
+  - meta: {name: regcred, namespace: payments}
+    keys: {known: [.dockerconfigjson]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

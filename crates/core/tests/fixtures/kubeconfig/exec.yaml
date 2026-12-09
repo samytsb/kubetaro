@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Config
+current-context: relative-plugin
+clusters:
+  - name: exec-cluster
+    cluster:
+      server: https://k8s.test:6443
+contexts:
+  - name: relative-plugin
+    context: {cluster: exec-cluster, user: relative-plugin}
+  - name: bare-plugin
+    context: {cluster: exec-cluster, user: bare-plugin}
+  - name: always-tty
+    context: {cluster: exec-cluster, user: always-tty}
+users:
+  - name: relative-plugin
+    user:
+      # The plugin token wins over this one, which is dropped.
+      token: kd-witness-token-under-exec
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        command: ./bin/fake-plugin
+        args: ["--secret", "kd-witness-arg"]
+        env:
+          - name: FAKE_SECRET
+            value: kd-witness-env
+        interactiveMode: Never
+        provideClusterInfo: true
+        installHint: Install the fake plugin.
+  - name: bare-plugin
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1beta1
+        command: aws
+        args: [eks, get-token, --cluster-name, payments]
+        env: null
+  - name: always-tty
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        command: /opt/fake/bin/login-plugin
+        interactiveMode: Always

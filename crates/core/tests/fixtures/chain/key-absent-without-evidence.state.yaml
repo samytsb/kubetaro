@@ -1,0 +1,31 @@
+# managedFields says key `password` is absent, but no kubelet message and no Event names
+# it yet: the key absence is not asserted, the cause is not tracked.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763107150000}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: password}
+    container_statuses:
+      - name: api
+        state:
+          waiting: {reason: ContainerCreating}
+    conditions:
+      - condition_type: Ready
+        status: "False"
+        reason: ContainersNotReady
+        message: "containers with unready status: [api]"
+        last_transition_at: 1763107150000
+secrets:
+  - meta: {name: db, namespace: payments}
+    keys: {known: [user]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

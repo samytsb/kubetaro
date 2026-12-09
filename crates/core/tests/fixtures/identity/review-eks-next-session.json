@@ -1,0 +1,19 @@
+{
+  "kind": "SelfSubjectReview",
+  "apiVersion": "authentication.k8s.io/v1",
+  "metadata": {"creationTimestamp": null},
+  "status": {
+    "userInfo": {
+      "username": "arn:aws:sts::111122223333:assumed-role/platform-admin/alice-1731659999",
+      "uid": "aws-iam-authenticator:111122223333:AROAEXAMPLEID",
+      "groups": ["platform-admins", "system:authenticated", "platform-admins"],
+      "extra": {
+        "accessKeyId": ["ASIAKDWITNESSOTHERKEY"],
+        "arn": ["arn:aws:sts::111122223333:assumed-role/platform-admin/alice-1731659999"],
+        "canonicalArn": ["arn:aws:iam::111122223333:role/platform-admin"],
+        "principalId": ["AROAEXAMPLEID"],
+        "sessionName": ["kd-witness-session-2"]
+      }
+    }
+  }
+}

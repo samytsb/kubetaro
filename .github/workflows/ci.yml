@@ -1,0 +1,84 @@
+# CI of the two Cargo workspaces: the root one (kd-api, kd-core, kd-tokens, kd-catalog,
+# kd-shell, xtask) and crates/ui-dioxus (the app, its own workspace and Cargo.lock), and a
+# secret scan of the history.
+#
+# macOS only: the Linux build of the app (WebKitGTK 4.1, GTK3, libxdo) is not verified
+# yet, so there is no Linux job.
+# No job reaches a cluster: the kind integration tests (kind_*) are opt-in with
+# KD_IT_KIND=1, which is never set here, so they skip and pass.
+# The actions are pinned by tag; pin them by commit SHA before the first release.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Root workspace
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Clippy (kd-shell testkit)
+        run: cargo clippy -p kd-shell --features testkit --all-targets --locked -- -D warnings
+      - name: Tests (kd-shell testkit)
+        run: cargo test -p kd-shell --features testkit --locked --test testkit
+
+  app:
+    name: App (crates/ui-dioxus)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/ui-dioxus
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --release --locked
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: a secret removed in a later commit is still published.
+          fetch-depth: 0
+          # The token stays out of /repo, which the gitleaks container mounts.
+          persist-credentials: false
+      - name: gitleaks (default rules, .gitleaks.toml allowlist)
+        run: >
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2
+          git /repo --config /repo/.gitleaks.toml --redact --verbose

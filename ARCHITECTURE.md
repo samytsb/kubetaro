@@ -1,0 +1,303 @@
+# Architecture
+
+Kubetaro is a desktop Kubernetes client built around one question: "why is this Pod or
+ExternalSecret failing?". This file is the short map of the code; the behaviour rules of
+the UI are in [`docs/behaviour.md`](docs/behaviour.md).
+
+## Crates
+
+| Package | Path | Role |
+|---|---|---|
+| `kd-api` | `crates/api` | The contract between the core and the UI: keys, freshness, rows, published views (`ViewCell`), the chain JSON (`ChainDocument`, schema version 1), commands and events (the assistant's: `AssistantAsk`, `AssistantStop`, `AssistantClear`, `AssistantTest`, and the `Assistant*` events of a turn, with the types of `kd_api::assistant`), codes (`Code`) and catalog keys. No Kubernetes dependency. |
+| `kd-core` | `crates/core` | The engine: decoders, state, local store, "Why?" chain, tables. No UI dependency. Details in [`crates/core/README.md`](crates/core/README.md). |
+| `kd-tokens` | `crates/tokens` | Design tokens, the single source of the UI's look (the Triage palette, see [`DESIGN.md`](DESIGN.md)): palettes, type scale, 4 px layout and breakpoints, the movements and reduce motion, the font plan (the system fonts SF Pro Text and SF Mono, with Inter Tight and JetBrains Mono bundled as the fallback off macOS), chart colors, and the same tokens as CSS variables. No dependency. |
+| `kd-catalog` | `crates/catalog` | Every word the UI shows, from one JSON locale file per language (`locales/{en,fr,es,de,pt}.json`, English the default and the fallback); the rules that are not words (plurals, number and date formats, French typography) stay in Rust (`Locale`). Renders kd-api codes, params, catalog keys, times and ages. Depends on `kd-api` only. |
+| `kd-shell` | `crates/shell` | The hosts around the engine, with the same UI-facing handles: the live host (v0.1: kubeconfig, exec plugins with approval, identity, store partitions, watches, the protected actions) and the no-context host of the first launch (the context list only: no thread, no request), chosen by the launch rule. With the `testkit` feature (tests only), ready-made live hosts over an in-process fake cluster. Also the CLI flags, lock, panic hook, logs, settings, the move of the app folders from the old name `k8s-desktop` at startup (`migration`), the public `assistant` module (the assistant's settings and checks, `ApiKey`, the `ApiKeyStore` trait with `MemoryKeyStore` and the macOS Keychain store, which copies a key saved under the old name (`MovedKeyStore`), given to the host through `LiveConfig::key_store`), the diagnostic report (names pseudonymized with the installation key), and the `kd` binary (`kd contexts`, `kd print-env`, `kd probe`). Exposes kd-api types only (checked by `tests/public_api.rs`). It is the only crate the UI uses to reach kd-core. |
+| `kd-ui-dioxus` | `crates/ui-dioxus` | The desktop app in a Dioxus 0.7 desktop webview (binary `kd-dioxus`). Its own Cargo workspace. |
+| `xtask` | `xtask` | Repository automation, not part of the app: `cargo xtask bundle [--install]` builds the local macOS app. |
+
+The UI depends on `kd-api`, `kd-shell`, `kd-tokens` and `kd-catalog` only, never on
+`kd-core`: the UI sees no Kubernetes type. The core never produces
+user-facing text: it emits codes and parameters, and the UI renders text from the
+catalog. Text that comes from the cluster goes through one sanitizer,
+`kd_api::text::display_safe`, in the core and in the UI.
+
+```
+             kd-api  (contract: keys, rows, views, chain JSON, codes, display_safe)
+            /   |   \
+     kd-core    |    kd-catalog     kd-tokens (no dependency)
+          \     |    /   |              |
+           kd-shell      |              |
+               \         |              |
+                +--------+--------------+
+                         |
+                 crates/ui-dioxus  (own workspace, binary kd-dioxus)
+```
+
+kd-shell uses kd-catalog for the lines the exec and login scripts print in the terminal,
+in the language of the UI that asked: `ProtectedAction::Exec` and
+`ConnectionCommand::RunLoginInTerminal` carry it as a language code (`"en"`, `"fr"`,
+...), since kd-api does not know kd-catalog. kd-shell also reads and
+writes what is picked in the app (`preferences.toml`, next to `settings.toml`, which the
+app never writes): the language, the context opened last, the environments set by hand,
+the kubeconfig files opened in the app (`kubeconfig_files`, read after the other
+kubeconfig files at each launch, never as a source of the `current-context`; kd-core
+reads them as `KubeconfigSources::added`, each on its own) and the plugin folders added
+from the banner of a plugin not found (`plugin_folders`: a live host appends them to its
+copy of `extra_path` at start, and `ConnectionCommand::AddPluginFolder` adds one while
+it runs; searched after the login-shell PATH and `extra_path`, so they never shadow a
+program found earlier).
+
+The language of the UI lives in its state (`UiState::language`): each render builds its
+catalog with `Catalog::with_locale`, so a new language shows everywhere at once. It starts
+from `--lang`, else the saved preference, else English.
+
+### The UI workspace
+
+`crates/ui-dioxus` is excluded from the root workspace: Dioxus
+pulls a large, unrelated dependency tree, and its `Cargo.lock` must not constrain the
+core. It builds from its own directory (`cargo build`, default `target/`) and depends on
+the four shared crates by path; `cargo build` and `cargo test` at the root never build
+it. The app slices the immutable view the core publishes; order, filter, freeze
+and selection belong to the core. The behaviour rules of the UI are in
+[`docs/behaviour.md`](docs/behaviour.md); the details of
+the app (threading, rendering, charts, findings) are in
+[`crates/ui-dioxus/README.md`](crates/ui-dioxus/README.md).
+
+## kd-core module map
+
+```
+model/        compact types, Interner/Sym, RawMessage, WireMeta (the single metadata
+              sanitizer), Pod Status, ESO sync state, State, StateFixture, Delta
+decode_pod/   Pod JSON  -> model::Pod
+decode_eso/   ExternalSecret, SecretStore, ClusterSecretStore JSON -> model::eso
+decode_meta/  Secret and ConfigMap PartialObjectMetadata -> SecretMeta / ConfigMapMeta,
+              Events -> EventCompact (deduplicated, capped)
+store/        SQLite snapshot (WAL), change journal purged after 7 days or above
+              500 MB (schema 3 indexes its ExternalSecret entries), quick_check,
+              delta reader and recorder (tests only), overview history (one sample
+              per minute for 25 h, per hour for 7 days + 6 h, size cap) and the last
+              periodic readings
+overview/     the 24 h history of each ExternalSecret (from the change journal);
+              the dashboard: Pods by status and restart deltas, ESO syncs, Warning
+              occurrences sampled per minute (engine side), the periodic LISTs of the
+              other kinds (live host, through the LIST scheduler), summary and series
+issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
+              owner and reason and reads the ESO objects and the periodic readings;
+              phase 2 merges the issues whose chains (computed from the state only, at
+              most 64 per recompute, up to 2 048 cached) end on the same certain
+              cause; the tracker throttles it (5 s) and keeps "Resolved today" in
+              memory (an issue gone for a minute)
+chain/        relation graph and "Why?" rules: State + start -> ChainDocument
+detail/       the detail view of one object from the State (header, summary, Events,
+              containers with the default log container)
+yaml/         the read-only YAML text of one object (annotations outside the allowlist,
+              managedFields, Secret data and store provider values skipped while the
+              JSON is read, display_safe), never stored
+table/        rows, filter, sort, freeze, immutable views, ESO KPIs and segments
+engine/       wiring, clock, freshness, channels, store batches
+live/         v0.1 contract: ClusterTarget, AuthSpec, ContextSpec, CredentialSource,
+              ApiTransport, WatchEvent -> Delta, ResourceSpec, --print-env format,
+              FakeApiServer (feature testkit, for tests only)
+kubeconfig/   merge like kubectl, resolve a context
+auth/         token, token file, client certificate, exec plugins, login-shell env
+transport/    hyper + rustls ApiTransport, auth layer, proxies
+watch/        watcher adapted from kube-runtime, lists, metadata GETs
+identity/     SelfSubjectReview, rules review, partition key, RBAC fallback plan
+pod_logs/     log request (tailLines, sinceTime, timestamps), line reader with a length
+              cap, escape stripping, resume filter without duplicates
+discovery/    API discovery (aggregated, then legacy) of the kinds a cluster serves, and
+              the sidebar section of each kind
+kinds/        the per-kind hooks of the generic browser, one file per sidebar group,
+              plus Argo CD and cert-manager
+resources/    the generic browser: `Table` lists, watches and details of any kind, the
+              406 fallback, the sanitizer of a full object
+reveal/       "Reveal key X": one full GET of one Secret after confirmation, only
+              data[X] deserialized (other values skipped by IgnoredAny), zeroizing
+              buffers, UTF-8 text or labelled base64, held in a SecretString
+delete/       the delete of one object after its typed name: one DELETE on its own
+              path with propagationPolicy Background and the uid as precondition,
+              30 s, no retry; answers mapped to delete.* codes, only kind and
+              message read (a Secret's answer is dropped unread)
+exec_script/  the exec script: sh quoting of any byte (NUL and newline refused),
+              --context= and --namespace=, KUBECONFIG, resolved PATH, identity
+              variables, pre-AppRun environment, the "no shell?" hint (its texts
+              come from the caller, in the language of the UI)
+port_forward/ `kubectl port-forward --address=127.0.0.1` as a managed child: the
+              argument list, the declared TCP ports of an object, the run in its own
+              process group (Active after the "Forwarding from" line; an exit, a lost
+              connection or 30 s without it is a failure), the registry `kill_all`
+              empties at quit
+assistant/    the cluster assistant, read and propose only: `redact` (the one
+              redaction, `Sealed` contents only it builds), the SSE decoder and
+              stream assembler, the chat body and its history (trimmed to 160 KiB),
+              the 8 tool schemas and their argument checks, the system prompt, the
+              OpenAI-compatible client over the shared transport (`Authorization:
+              Bearer`, a 401 is final) and `Caps`; no tool writes, switches context
+              or reads Secret data
+```
+
+Most modules depend only on `model` and `kd-api`, and `engine` wires them together. The
+exceptions are `overview`, which uses `store` and `table` and, for its periodic LISTs,
+`live`, `watch`, `resources` and `decode_meta`; `resources`, which uses `kinds`,
+`table`, `live`, `watch` and `decode_meta`; and `discovery`, which uses `kinds` and
+`live`. The live modules depend only on `live`, `model`, `decode_meta` and `kd-api`
+(see `crates/core/README.md`, "Live path"); the live host of kd-shell wires them to
+the engine.
+
+## Data flow in the engine
+
+The inputs drawn here are those of the kd-core tests (recorded deltas, raw fixture
+objects); the live host feeds the same `Engine::apply_delta` from its watches
+([Live path](#live-path-v01) below). The tests of kd-shell and of the app run the live
+host itself, over an in-process fake cluster that serves the testkit dataset.
+
+```
+recorded deltas (JSON Lines)          raw Kubernetes objects (tests/fixtures/e2e)
+  store::read_deltas                    e2e_support: one initial list per watch
+            \                                   /
+             v                                 v
+        Engine::apply_delta(delta, now)   (single thread, caller's clock)
+             |
+             |  decode_* : raw JSON -> compact model type; every field that could hold a
+             |  secret is skipped without allocation; failures -> Undecoded (code + path)
+             v
+        State  (objects by ObjectKey, freshness per (kind, namespace), undecoded counts)
+             |                     |                         |
+             v                     v                         v
+        table::Table          chain::compute_chain     store::SnapshotBatch
+        (filter, sort,        (on RequestChain,        (every 100 ms; snapshot +
+         freeze)               at most every 250 ms,    change journal; reloaded
+             |                 only if a dependency     as "cache" at startup)
+             v                 changed)
+        ViewCell (arc-swap)        |
+        published every 50 ms      v
+             |                Event::ChainUpdated, EsoSummaryUpdated, Notice, Resync
+             |                on a bounded channel (overflow -> Resync, never stale data
+             |                shown as live)
+             v                     v
+                     UI (kd-dioxus)
+             reads views, receives events, sends Commands
+             (SetFilter, SetSort, Select, Reorder, RequestChain, ...)
+```
+
+Every message carries a `Generation {context_gen, view_gen}`; stale messages are dropped.
+
+## Live path (v0.1)
+
+`kd_shell::LiveHost` gives the UI the same handles as the no-context host of the
+first launch (two `ViewCell`s, the event receiver, the command sender, the host status,
+the context list); what it adds is `HostStatus::connection` and `Event::Connection`
+events, and the UI answers with `Command::Connection` (approve or reject an exec
+plugin, cancel, retry).
+
+```
+ LiveHost::start (UI thread, no network)
+   kubeconfig files -> contexts of the picker, the ContextSpec of the context
+   install key + saved env fingerprint -> startup partition -> Engine on its snapshot
+   (the first frame shows the cache)
+        |
+        +-- kd-io thread: tokio current-thread runtime, I/O only ------------------+
+        |   1. plugin environment: login shell `$SHELL -i -l -c '<app> --print-env'`   |
+        |      (3 s), partition key computed again (a change: "different identity")  |
+        |   2. exec approval: an unapproved plugin waits for the UI (fingerprint)      |
+        |   3. credentials: auth::credential_source; stderr, URL and device code are |
+        |      shown live with "Cancel"; failures carry the re-login command and       |
+        |      the stderr of the run that failed (in the failed state itself)          |
+        |   4. transport (hyper + rustls, auth layer) and SelfSubjectReview: the store |
+        |      moves to the sub-partition of the confirmed identity                    |
+        |   5. ESO discovery, then the watches (watch::watch, at most 6 LISTs at once, |
+        |      the Pods first); a refused cluster-wide watch falls back to             |
+        |      per-namespace watches within the namespace cap                          |
+        |   each WatchEvent -> Delta {local seq, reception time}                       |
+        +------------------------------|--------------------------------------------+
+                                       v  (one FIFO channel: deltas, connection changes,
+                                       |   engine rebuilds, notices)
+        kd-engine thread: Engine::apply_delta, Engine::tick every 16 ms, host status,
+        connection events to the UI, namespaces of interest back to kd-io (Secrets and
+        ConfigMaps are watched only in the namespaces of the ExternalSecrets, of the
+        selected Pod or chain start, and of the kubeconfig context),
+        5 s wall-clock jump check (wake-up: every scope "possibly stale", watches
+        restarted)
+```
+
+| Kind | Watch |
+|---|---|
+| Pods, ExternalSecrets, SecretStores | cluster-wide; per namespace when refused (403) |
+| ClusterSecretStores | cluster-wide |
+| Events | `involvedObject.kind=ExternalSecret`, then `type=Warning` once the first listed |
+| Secrets, ConfigMaps (metadata only) | per namespace of interest, never cluster-wide |
+
+The overview readings are not watches: one light LIST every 15 s through the same LIST
+scheduler (`kd_core::overview::probe`): `Table` pages for Nodes, Deployments,
+PersistentVolumeClaims, Services and Endpoints; a metadata list with `limit=1` and
+`remainingItemCount` for Ingresses, ConfigMaps, ServiceAccounts and the RBAC kinds;
+`Table` pages for Argo CD Applications and cert-manager Certificates when discovery
+finds their CRD (Certificates with the full objects, of which only the metadata and
+`status.notAfter` / `status.renewalTime` are read, as in the generic table). Besides
+their counts they keep bounded lists of the objects concerned (pending claims,
+`NotReady` nodes, Deployments with unavailable replicas, Applications and Certificates
+that need attention), from which the engine builds the issue list.
+Secrets are never listed cluster-wide: their count is the one of the per-namespace
+metadata watches above (`kd_core::overview::secrets_overview`).
+
+Store layout: `<cache>/partitions/<partition key>/<sub>.sqlite` (one file per confirmed
+identity, `unconfirmed` while SelfSubjectReview is not served), the `latest` marker of
+each partition, and `<data>/contexts/<context tag>.env` (the environment fingerprint
+saved for the next start). Context names never appear in file names.
+
+Port-forwards: in kd-shell, `port_forward.rs` (private) holds the engine side, the
+checks of a request and of its Start (identity, connection, kubectl, the limit of 20,
+the ports), the dialog, the rows of `HostStatus::forwards`; `live_runtime/forward_io.rs`
+holds the kd-io side: the one GET of the object for the dialog, then one tokio task per
+forward running `kd_core::port_forward::run_forward` with the resolved environment, as
+an exec finds kubectl. Stop cancels a task (its process group is killed); the host
+stopping (a context switch) cancels them all; quit and the relaunch after a panic call
+`kd_shell::live::stop_all_port_forwards`. One log line per start, stop and failure,
+never the argument list, the environment or the stderr.
+
+Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
+settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a
+`SecretString`) and its store (`ApiKeyStore`: the macOS Keychain from `main.rs` only,
+`MemoryKeyStore` everywhere else, given through `LiveConfig::key_store`; the Keychain
+item is `kubetaro`, and `MovedKeyStore` copies a key found only in the old item);
+`assistant_host.rs` (private) holds the engine side: the gates of a question (set up,
+URL, key saved, one at a time, not stale), the reads answered from what the engine holds
+(rows, issues, the "Why?" chain, held events, proposals), and the outbox of events;
+`live_runtime/assistant_io.rs` holds the kd-io side: one service task, one task per
+question running the loop (`kd_core::assistant`, at most 9 requests, 6 calls a round,
+the caps of `Caps`: 16 KiB of arguments a call, 64 KiB of answer a round, 1 MiB a
+request; a 5-minute deadline), the key read on a blocking thread, and the
+cluster reads (`fetch_object`, `fetch_events`, `open_logs` without follow: GETs only,
+30 s each, over the session transport). The one outbound host it adds is the assistant
+server the user set up (`<base URL>/chat/completions`, through the same proxy rules); a
+proposal is only an event to the UI, whose card sends the usual
+`RequestProtectedAction` or `RequestPortForward`. One log line per question and per
+test (the turn, the end, the status, the duration, the counts), never the question, the
+answer, the tool results or the key.
+
+The end-to-end tests (`crates/shell/src/live_runtime/tests.rs`) run the live host over
+`FakeApiServer` with the real auth layer (`transport::AuthorizedTransport`), a fake
+exec plugin written into a temp folder and the fixture kubeconfig of
+`crates/shell/tests/fixtures/live/`: S1 gives the rows and chains the test writes out
+(with their French text) while every Secret request stays per namespace and every
+Secret LIST asks for metadata only, the multi-track and S4 chains read as planned, a
+410 relists, a half-open watch makes its scope "possibly stale", and the store follows
+the confirmed identity.
+
+## Security rules
+
+No Secret value, no `last-applied-configuration`, no provider configuration value, no
+template body and no env literal value is ever stored in a core type, a store payload, a
+log, a `Debug` output or the chain JSON. Wire structs declare only kept fields; the core
+never asks for full Secrets (a full object on a metadata watch stops that watch). The
+release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
+values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
+
+The only outbound hosts are the API servers of the kubeconfig, the exec plugins (their
+own traffic) and, once the user sets it up, the assistant server. Everything the
+assistant sends goes through `kd_core::assistant::redact` first (a request body takes
+only `Sealed` contents), and the Secrets it reads are metadata only. Its API key lives in
+the macOS Keychain, behind the `ApiKeyStore` trait (only `main.rs` builds the Keychain
+store; tests use `MemoryKeyStore`), and never reaches a file, a log, a command, an event
+or a `Debug` output.

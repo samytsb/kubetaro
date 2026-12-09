@@ -1,0 +1,886 @@
+//! The overview history in the store: a version 1 file is migrated without losing its
+//! snapshot, and the per-minute samples of the engine survive a restart (user decision
+//! "compteurs dans le cache local"). The counters count nothing twice across relists,
+//! nothing of a gap, and a clock that jumps and comes back loses no row.
+
+mod common;
+mod engine_support;
+
+use kd_api::overview::OverviewRange;
+use kd_api::{Command, CommandMessage, Event, Freshness, Kind, Scope, UnixMillis};
+use kd_core::engine::{Engine, EngineConfig, UiHandles};
+use kd_core::model::{Delta, DeltaOp, Pod, Sym};
+use kd_core::overview::{build_summary, secrets_overview};
+use kd_core::store::{OverviewHistory, SCHEMA_VERSION, Sample, SnapshotChange, SnapshotStore};
+use serde_json::{Value, json};
+
+use engine_support::{memory_engine, session_start, time_at, uid};
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+fn user_version(store: &SnapshotStore) -> u32 {
+    store
+        .connection()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("user_version")
+}
+
+#[test]
+fn a_version_1_file_is_migrated_and_keeps_its_snapshot() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let at = session_start();
+    {
+        let mut store = SnapshotStore::open(&path).expect("store");
+        let mut pod = Pod::default();
+        pod.meta.name = Sym::new("api-0");
+        pod.meta.namespace = Some(Sym::new("payments"));
+        store
+            .apply(&[SnapshotChange::Upsert(pod.into())], at)
+            .expect("snapshot written");
+        // What a version 1 build left: the same tables without the overview ones and
+        // without the index of version 3.
+        store
+            .connection()
+            .execute_batch(
+                "DROP TABLE overview_sample; DROP TABLE overview_state;
+                 DROP INDEX journal_external_secrets; PRAGMA user_version = 1;",
+            )
+            .expect("downgraded to version 1");
+    }
+    let mut store = SnapshotStore::open(&path).expect("a version 1 file opens");
+    assert_eq!(user_version(&store), SCHEMA_VERSION);
+    assert_eq!(SCHEMA_VERSION, 3);
+    let index: i64 = store
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index'
+             AND name = 'journal_external_secrets'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("index lookup");
+    assert_eq!(index, 1, "the index of version 3 is added");
+    assert_eq!(
+        store.object_count().expect("count"),
+        1,
+        "the snapshot is kept"
+    );
+    assert!(store.read_overview().expect("overview").history.is_empty());
+
+    let mut history = OverviewHistory::new();
+    let sample = Sample {
+        restarts: 7,
+        ..Sample::default()
+    };
+    let change = history.record_minute(at, sample, at + MINUTE);
+    store
+        .write_overview(Some(&change), None)
+        .expect("overview written");
+    drop(store);
+    let store = SnapshotStore::open(&path).expect("reopened");
+    assert_eq!(store.read_overview().expect("overview").history, history);
+    assert_eq!(store.load_state().expect("state").state.pods.len(), 1);
+}
+
+fn delta(seq: u64, at: UnixMillis, op: DeltaOp, object: Option<Value>) -> Delta {
+    Delta {
+        seq,
+        at_ms: at,
+        kind: Kind::Pod,
+        namespace: None,
+        op,
+        object: object.map(|value| serde_json::value::to_raw_value(&value).expect("JSON")),
+        error: None,
+    }
+}
+
+/// A running Pod whose container restarted `restarts` times.
+fn pod(name: &str, number: u64, restarts: u32) -> Value {
+    json!({
+        "apiVersion": "v1", "kind": "Pod",
+        "metadata": {"name": name, "namespace": "payments", "uid": uid(number),
+            "creationTimestamp": time_at(-3_600)},
+        "spec": {"nodeName": "kwok-node-0", "containers": [{"name": "app", "image": "app:1"}]},
+        "status": {"phase": "Running", "containerStatuses": [{"name": "app", "ready": true,
+            "restartCount": restarts, "state": {"running": {"startedAt": time_at(-60)}}}]},
+    })
+}
+
+fn engine_on(path: &std::path::Path, now: UnixMillis) -> (Engine, UiHandles) {
+    let config = EngineConfig {
+        store_path: Some(path.to_path_buf()),
+        event_capacity: kd_core::engine::DEFAULT_EVENT_CAPACITY,
+    };
+    let (mut engine, handles) = Engine::new(config, now).expect("engine");
+    engine.load_snapshot(now).expect("snapshot");
+    (engine, handles)
+}
+
+fn subscribe(engine: &mut Engine, range: OverviewRange) {
+    let message = CommandMessage {
+        generation: engine.generation(),
+        body: Command::SubscribeOverview { range },
+    };
+    engine.handle_command(&message);
+}
+
+/// The last series event of the channel.
+fn last_series(handles: &UiHandles) -> Option<kd_api::OverviewSeries> {
+    handles
+        .events
+        .try_iter()
+        .filter_map(|message| match message.body {
+            Event::OverviewSeriesUpdated { series } => Some(*series),
+            _ => None,
+        })
+        .last()
+}
+
+#[test]
+fn restarts_are_sampled_per_minute_and_survive_a_restart() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    // A whole minute, so that buckets are easy to name.
+    let start = session_start();
+    let (mut engine, handles) = engine_on(&path, start);
+    let list = [
+        delta(1, start, DeltaOp::InitStarted, None),
+        delta(2, start, DeltaOp::InitApplied, Some(pod("api-0", 1, 4))),
+        delta(3, start, DeltaOp::InitApplied, Some(pod("api-1", 2, 0))),
+        delta(4, start, DeltaOp::InitDone, None),
+    ];
+    for item in &list {
+        engine.apply_delta(item, start);
+    }
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(start + 1_000);
+    let first = last_series(&handles).expect("a series at once");
+    assert_eq!(first.buckets.len(), 60);
+    // The first observation sets the baseline: the 4 restarts of api-0 are not counted.
+    assert_eq!(first.buckets.last().map(|bucket| bucket.restarts), Some(0));
+
+    // api-0 restarts three times during the first minute, api-1 once in the second.
+    engine.apply_delta(
+        &delta(
+            5,
+            start + 30_000,
+            DeltaOp::Applied,
+            Some(pod("api-0", 1, 7)),
+        ),
+        start + 30_000,
+    );
+    engine.tick(start + MINUTE + 1_000);
+    engine.apply_delta(
+        &delta(
+            6,
+            start + 70_000,
+            DeltaOp::Applied,
+            Some(pod("api-1", 2, 1)),
+        ),
+        start + 70_000,
+    );
+    engine.tick(start + 2 * MINUTE + 1_000);
+    let series = last_series(&handles).expect("a series per closed minute");
+    let restarts: Vec<u32> = series.buckets[57..]
+        .iter()
+        .map(|bucket| bucket.restarts)
+        .collect();
+    assert_eq!(restarts, vec![3, 1, 0]);
+    assert_eq!(
+        engine.overview_sampler().pods().counts().running,
+        2,
+        "Pods by status"
+    );
+    engine.publish(start + 2 * MINUTE + 2_000);
+    drop(engine);
+
+    // The app reopens five minutes later: the history is still there, with a gap.
+    let reopened_at = start + 7 * MINUTE + 5_000;
+    let (mut engine, handles) = engine_on(&path, reopened_at);
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(reopened_at);
+    let series = last_series(&handles).expect("a series");
+    let by_start = |at: UnixMillis| {
+        series
+            .buckets
+            .iter()
+            .find(|bucket| bucket.start == at)
+            .copied()
+            .expect("bucket")
+    };
+    assert_eq!(by_start(start).restarts, 3);
+    assert_eq!(by_start(start + MINUTE).restarts, 1);
+    assert_eq!(by_start(start).covered, MINUTE);
+    assert_eq!(
+        by_start(start + 4 * MINUTE).covered,
+        0,
+        "the app was closed"
+    );
+    assert_eq!(series.collecting_since, Some(start));
+    let day = {
+        subscribe(&mut engine, OverviewRange::Day);
+        engine.tick(reopened_at + 1_000);
+        last_series(&handles).expect("a day series")
+    };
+    assert_eq!(day.buckets.len(), 24);
+    assert_eq!(day.buckets.last().map(|bucket| bucket.restarts), Some(4));
+}
+
+/// A delta of the Event watches (both deliver into the cluster-wide Event scope).
+fn event_delta(seq: u64, at: UnixMillis, op: DeltaOp, object: Option<Value>) -> Delta {
+    Delta {
+        kind: Kind::Event,
+        ..delta(seq, at, op, object)
+    }
+}
+
+/// A Warning Event about the `kind` named `api-0`, `count` times, first and last
+/// `seconds` after the session start.
+fn warning(name: &str, number: u64, kind: &str, count: u32, seconds: i64) -> Value {
+    json!({
+        "apiVersion": "v1", "kind": "Event",
+        "metadata": {"name": name, "namespace": "payments", "uid": uid(number),
+            "creationTimestamp": time_at(seconds)},
+        "involvedObject": {"kind": kind, "namespace": "payments", "name": "api-0"},
+        "type": "Warning", "reason": "BackOff", "message": "Back-off restarting",
+        "count": count, "firstTimestamp": time_at(seconds), "lastTimestamp": time_at(seconds),
+    })
+}
+
+/// The Pod list of the session: api-0 with `restarts`, at `at`.
+fn list_pods(engine: &mut Engine, at: UnixMillis, restarts: u32) {
+    for item in [
+        delta(1, at, DeltaOp::InitStarted, None),
+        delta(2, at, DeltaOp::InitApplied, Some(pod("api-0", 1, restarts))),
+        delta(3, at, DeltaOp::InitDone, None),
+    ] {
+        engine.apply_delta(&item, at);
+    }
+}
+
+/// A proof of life of the Pod watch (a bookmark), then a tick, at `at`.
+fn tick_live(engine: &mut Engine, at: UnixMillis) {
+    engine.apply_delta(&delta(4, at, DeltaOp::Heartbeat, None), at);
+    engine.tick(at);
+}
+
+/// The starts of the recorded minutes.
+fn recorded(engine: &Engine) -> Vec<UnixMillis> {
+    let history = engine.overview_sampler().history();
+    history.minutes.keys().copied().collect()
+}
+
+#[test]
+fn a_relist_of_the_eso_events_then_of_the_warnings_counts_nothing_again() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let failing = warning("db.1", 10, "ExternalSecret", 1, -600);
+    let backoff = warning("api-0.1", 11, "Pod", 5, 5);
+    let eso_list = |at: UnixMillis| {
+        [
+            event_delta(1, at, DeltaOp::InitStarted, None),
+            event_delta(2, at, DeltaOp::InitApplied, Some(failing.clone())),
+            event_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    // The ESO Event watch lists, then the Warning watch adds a Pod Event created after
+    // the start: its five occurrences count.
+    for item in eso_list(start + 1_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    let added = event_delta(4, start + 6_000, DeltaOp::Applied, Some(backoff.clone()));
+    engine.apply_delta(&added, added.at_ms);
+    engine.tick(start + MINUTE + 1_000);
+    // A wake-up or a 410: the ESO watch lists again (without the Pod Event, which it
+    // removes from the state), then the Warning watch lists again.
+    for item in eso_list(start + MINUTE + 10_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    let again = event_delta(5, start + MINUTE + 12_000, DeltaOp::Applied, Some(backoff));
+    engine.apply_delta(&again, again.at_ms);
+    engine.tick(start + 2 * MINUTE + 1_000);
+    let minutes = &engine.overview_sampler().history().minutes;
+    assert_eq!(minutes[&start].warnings, 5);
+    assert_eq!(
+        minutes[&(start + MINUTE)].warnings,
+        0,
+        "the relists count no occurrence again"
+    );
+    assert_eq!(engine.state().events.len(), 2);
+}
+
+#[test]
+fn the_restarts_of_a_day_ago_cover_the_same_sixty_minutes_as_the_last_hour() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    list_pods(&mut engine, start, 0);
+    // One restart per minute for 26 hours, ticks off the minute boundary like the
+    // wall clock of the host.
+    let mut now = start;
+    for minute in 1..=26 * 60 {
+        now = start + minute * MINUTE + 30_000;
+        engine.tick(now);
+        let restarts = u32::try_from(minute).expect("small");
+        let restarted = delta(
+            10 + u64::from(restarts),
+            now,
+            DeltaOp::Applied,
+            Some(pod("api-0", 1, restarts)),
+        );
+        engine.apply_delta(&restarted, now);
+    }
+    let summary = build_summary(engine.state(), engine.overview_sampler(), now + 10_000);
+    assert_eq!(summary.pods.restarts_last_hour, 60);
+    assert_eq!(
+        summary.pods.restarts_day_ago,
+        Some(60),
+        "the same rate a day ago reads the same"
+    );
+}
+
+#[test]
+fn restarts_of_a_sleep_never_land_in_the_minute_of_the_wake_up() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    list_pods(&mut engine, start, 4);
+    engine.tick(start + 1_000);
+    engine.tick(start + MINUTE + 1_000);
+    // Eight hours of sleep: the engine ticks once before the host notices the
+    // wake-up, then the Pod watch resumes.
+    let wake = start + 8 * HOUR + 2_000;
+    engine.tick(wake);
+    engine.note_wake(wake + 3_000);
+    let resumed = delta(5, wake + 4_000, DeltaOp::Heartbeat, None);
+    engine.apply_delta(&resumed, resumed.at_ms);
+    engine.tick(wake + 5_000);
+    // The watch catches up in the next minute: 40 restarts happened during the sleep,
+    // then one more.
+    let next = start + 8 * HOUR + MINUTE;
+    engine.tick(next + 1_000);
+    for (seq, at, restarts) in [(6, next + 10_000, 44), (7, next + 20_000, 45)] {
+        let item = delta(seq, at, DeltaOp::Applied, Some(pod("api-0", 1, restarts)));
+        engine.apply_delta(&item, at);
+    }
+    engine.tick(next + MINUTE + 1_000);
+    // The minute open during the sleep (its Pod watch went silent) and the minute of
+    // the wake-up are not recorded.
+    assert_eq!(recorded(&engine), vec![start, next]);
+    assert_eq!(
+        engine.overview_sampler().history().minutes[&next].restarts,
+        1
+    );
+}
+
+#[test]
+fn minutes_without_a_live_pod_watch_are_not_covered() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    list_pods(&mut engine, start, 4);
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(start + 1_000);
+    engine.tick(start + MINUTE + 1_000);
+    // The VPN drops: the Pod watch fails and retries for three minutes.
+    let failed = delta(5, start + MINUTE + 10_000, DeltaOp::WatchError, None);
+    engine.apply_delta(&failed, failed.at_ms);
+    for minute in 2..=4 {
+        engine.tick(start + minute * MINUTE + 1_000);
+    }
+    // It resumes, then catches up six restarts in the next minute.
+    let resumed = delta(6, start + 4 * MINUTE + 10_000, DeltaOp::Heartbeat, None);
+    engine.apply_delta(&resumed, resumed.at_ms);
+    engine.tick(start + 5 * MINUTE + 1_000);
+    let caught_up = delta(
+        7,
+        start + 5 * MINUTE + 10_000,
+        DeltaOp::Applied,
+        Some(pod("api-0", 1, 10)),
+    );
+    engine.apply_delta(&caught_up, caught_up.at_ms);
+    engine.tick(start + 6 * MINUTE + 1_000);
+    assert_eq!(recorded(&engine), vec![start, start + 5 * MINUTE]);
+    assert_eq!(
+        engine.overview_sampler().history().minutes[&(start + 5 * MINUTE)].restarts,
+        0
+    );
+    let series = last_series(&handles).expect("a series per closed minute");
+    let covered = |at: UnixMillis| {
+        series
+            .buckets
+            .iter()
+            .find(|bucket| bucket.start == at)
+            .map(|bucket| bucket.covered)
+            .expect("bucket")
+    };
+    assert_eq!(covered(start), MINUTE);
+    for minute in 1..=4 {
+        assert_eq!(
+            covered(start + minute * MINUTE),
+            0,
+            "minute {minute} is hatched"
+        );
+    }
+    assert_eq!(covered(start + 5 * MINUTE), MINUTE);
+}
+
+#[test]
+fn a_clock_jump_and_back_within_the_grace_period_loses_no_row() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine_on(&path, start);
+    list_pods(&mut engine, start, 0);
+    let mut now = start;
+    for minute in 1..=30 {
+        now = start + minute * MINUTE + 1_000;
+        tick_live(&mut engine, now);
+    }
+    let stored = |engine: &Engine| {
+        engine
+            .store()
+            .expect("store")
+            .read_overview()
+            .expect("overview")
+            .history
+    };
+    let before = stored(&engine);
+    assert_eq!(before.minutes.len(), 30);
+    // The date is set eight days ahead: the engine ticks before the host notices it,
+    // the Pod watch goes on, and three minutes pass.
+    let ahead = now + 8 * DAY;
+    engine.tick(ahead);
+    engine.note_wake(ahead + 3_000);
+    let proof = delta(5, ahead + 4_000, DeltaOp::Heartbeat, None);
+    engine.apply_delta(&proof, proof.at_ms);
+    for step in 1..=3 {
+        tick_live(&mut engine, ahead + step * MINUTE);
+    }
+    assert!(
+        recorded(&engine).iter().any(|minute| *minute > ahead),
+        "minutes are recorded meanwhile"
+    );
+    // The date is set back, the grace period ends, and minutes go on.
+    let back = start + 32 * MINUTE + 1_000;
+    engine.tick(back);
+    engine.note_wake(back + 3_000);
+    let proof = delta(6, back + 4_000, DeltaOp::Heartbeat, None);
+    engine.apply_delta(&proof, proof.at_ms);
+    for minute in 33..=50 {
+        now = start + minute * MINUTE + 1_000;
+        tick_live(&mut engine, now);
+    }
+    let after = stored(&engine);
+    for minute in before.minutes.keys() {
+        assert!(
+            after.minutes.contains_key(minute),
+            "minute {minute} is kept"
+        );
+    }
+    for hour in before.hours.keys() {
+        assert!(after.hours.contains_key(hour), "hour {hour} is kept");
+    }
+    let latest = start + 50 * MINUTE;
+    assert!(
+        after.minutes.keys().all(|minute| *minute <= latest),
+        "no future minute"
+    );
+    assert!(
+        after.hours.keys().all(|hour| *hour <= latest),
+        "no future hour"
+    );
+    assert_eq!(&after, engine.overview_sampler().history());
+}
+
+#[test]
+fn a_clock_set_back_for_longer_than_the_grace_period_deletes_no_stored_row() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine_on(&path, start);
+    list_pods(&mut engine, start, 0);
+    let mut now = start;
+    for minute in 1..=40 {
+        now = start + minute * MINUTE + 1_000;
+        tick_live(&mut engine, now);
+    }
+    let stored = |engine: &Engine| {
+        engine
+            .store()
+            .expect("store")
+            .read_overview()
+            .expect("overview")
+            .history
+    };
+    let before = stored(&engine);
+    assert_eq!(before.minutes.len(), 40);
+    // The date is set back a day (a test, a VM restored with an old clock) for a
+    // quarter of an hour.
+    let back = now - DAY;
+    engine.tick(back);
+    engine.note_wake(back + 3_000);
+    let proof = delta(5, back + 4_000, DeltaOp::Heartbeat, None);
+    engine.apply_delta(&proof, proof.at_ms);
+    for minute in 1..=15 {
+        tick_live(&mut engine, back + minute * MINUTE);
+    }
+    let after = stored(&engine);
+    for minute in before.minutes.keys() {
+        assert!(
+            after.minutes.contains_key(minute),
+            "minute {minute} is kept"
+        );
+    }
+    for hour in before.hours.keys() {
+        assert!(after.hours.contains_key(hour), "hour {hour} is kept");
+    }
+    assert_eq!(&after, engine.overview_sampler().history());
+}
+
+/// A delta of the per-namespace watch of `kind` in `namespace`.
+fn scoped(
+    kind: Kind,
+    namespace: &str,
+    seq: u64,
+    at: UnixMillis,
+    op: DeltaOp,
+    object: Option<Value>,
+) -> Delta {
+    Delta {
+        kind,
+        namespace: Some(namespace.to_string()),
+        ..delta(seq, at, op, object)
+    }
+}
+
+/// A running Pod of `namespace` whose container restarted `restarts` times.
+fn pod_in(namespace: &str, name: &str, number: u64, restarts: u32) -> Value {
+    let mut pod = pod(name, number, restarts);
+    pod["metadata"]["namespace"] = json!(namespace);
+    pod
+}
+
+/// The list of the per-namespace watch of `kind` in `namespace`, at `at`.
+fn list_in(engine: &mut Engine, kind: Kind, namespace: &str, at: UnixMillis, objects: &[Value]) {
+    engine.apply_delta(
+        &scoped(kind, namespace, 1, at, DeltaOp::InitStarted, None),
+        at,
+    );
+    for object in objects {
+        let item = scoped(
+            kind,
+            namespace,
+            2,
+            at,
+            DeltaOp::InitApplied,
+            Some(object.clone()),
+        );
+        engine.apply_delta(&item, at);
+    }
+    engine.apply_delta(&scoped(kind, namespace, 3, at, DeltaOp::InitDone, None), at);
+}
+
+fn scope(kind: Kind, namespace: &str) -> Scope {
+    Scope {
+        kind,
+        namespace: Some(namespace.to_string()),
+    }
+}
+
+#[test]
+fn a_namespace_dropped_from_the_plan_never_holds_back_the_minutes() {
+    // Pods refused cluster-wide: one watch per namespace. `web` leaves the plan (the
+    // selected Pod changed): the host stops its watch, which proves no life any more.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "payments",
+        start,
+        &[pod_in("payments", "api-0", 1, 0)],
+    );
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "web",
+        start,
+        &[pod_in("web", "front-0", 2, 0)],
+    );
+    let proof =
+        |seq, namespace: &str, at| scoped(Kind::Pod, namespace, seq, at, DeltaOp::Heartbeat, None);
+    for minute in 1..=5 {
+        let at = start + minute * MINUTE + 1_000;
+        engine.apply_delta(&proof(10, "payments", at), at);
+        engine.apply_delta(&proof(11, "web", at), at);
+        engine.tick(at);
+    }
+    let dropped_at = start + 5 * MINUTE + 2_000;
+    engine.unwatch(&scope(Kind::Pod, "web"), dropped_at);
+    assert!(
+        !engine
+            .state()
+            .freshness
+            .contains_key(&scope(Kind::Pod, "web"))
+    );
+    assert!(
+        engine
+            .state()
+            .pods
+            .keys()
+            .all(|key| key.namespace.as_deref() == Some("payments")),
+        "nothing of the dropped namespace is shown as current"
+    );
+    let mut now = dropped_at;
+    for minute in 6..=20 {
+        now = start + minute * MINUTE + 1_000;
+        engine.apply_delta(&proof(12, "payments", now), now);
+        engine.tick(now);
+    }
+    let restarted = scoped(
+        Kind::Pod,
+        "payments",
+        13,
+        now + 1_000,
+        DeltaOp::Applied,
+        Some(pod_in("payments", "api-0", 1, 1)),
+    );
+    engine.apply_delta(&restarted, restarted.at_ms);
+    engine.tick(now + MINUTE);
+    let minutes = recorded(&engine);
+    assert_eq!(minutes.len(), 21, "{minutes:?}");
+    assert_eq!(
+        engine.overview_sampler().history().minutes[&(start + 20 * MINUTE)].restarts,
+        1
+    );
+}
+
+#[test]
+fn a_namespace_only_in_the_snapshot_never_holds_back_the_minutes() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine_on(&path, start);
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "payments",
+        start,
+        &[pod_in("payments", "api-0", 1, 0)],
+    );
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "web",
+        start,
+        &[pod_in("web", "front-0", 2, 0)],
+    );
+    engine.publish(start + 1_000);
+    drop(engine);
+    // The next session watches `payments` only (`web` has no ExternalSecret any more):
+    // `web` stays read from the snapshot.
+    let reopened = start + HOUR;
+    let (mut engine, _handles) = engine_on(&path, reopened);
+    assert!(matches!(
+        engine.state().freshness.get(&scope(Kind::Pod, "web")),
+        Some(Freshness::Cache { .. })
+    ));
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "payments",
+        reopened,
+        &[pod_in("payments", "api-0", 1, 0)],
+    );
+    for minute in 1..=30 {
+        let at = reopened + minute * MINUTE + 1_000;
+        let proof = scoped(Kind::Pod, "payments", 10, at, DeltaOp::Heartbeat, None);
+        engine.apply_delta(&proof, at);
+        engine.tick(at);
+    }
+    let session: Vec<UnixMillis> = recorded(&engine)
+        .into_iter()
+        .filter(|minute| *minute >= reopened)
+        .collect();
+    assert_eq!(session.len(), 30, "{session:?}");
+}
+
+/// The metadata of a Secret of `namespace`.
+fn secret_in(namespace: &str, name: &str, number: u64) -> Value {
+    json!({
+        "apiVersion": "meta.k8s.io/v1",
+        "kind": "PartialObjectMetadata",
+        "metadata": {"name": name, "namespace": namespace, "uid": uid(number)},
+    })
+}
+
+#[test]
+fn the_secrets_of_a_namespace_no_longer_watched_are_not_counted() {
+    // The selected Pod moves from `payments` to `web`: the host stops the Secret watch
+    // of `payments` and starts the one of `web`.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let payments = [
+        secret_in("payments", "db", 1),
+        secret_in("payments", "tls", 2),
+    ];
+    list_in(&mut engine, Kind::Secret, "payments", start, &payments);
+    assert_eq!(secrets_overview(engine.state()).total, 2);
+    list_in(
+        &mut engine,
+        Kind::Secret,
+        "web",
+        start + 1_000,
+        &[secret_in("web", "front", 3)],
+    );
+    engine.unwatch(&scope(Kind::Secret, "payments"), start + 2_000);
+    let secrets = secrets_overview(engine.state());
+    assert_eq!(secrets.total, 1, "{secrets:?}");
+    assert_eq!(secrets.freshness, Freshness::Live);
+    assert!(
+        engine
+            .state()
+            .secrets
+            .keys()
+            .all(|key| key.namespace.as_deref() == Some("web"))
+    );
+    // Three minutes later, nothing of `payments` is "possibly stale".
+    engine.tick(start + 10 * MINUTE);
+    assert!(
+        !engine
+            .state()
+            .freshness
+            .contains_key(&scope(Kind::Secret, "payments"))
+    );
+}
+
+#[test]
+fn the_external_secrets_of_a_dropped_namespace_stay_to_bring_it_back() {
+    // A namespace pushed out of the fallback plan by the cap: its ExternalSecrets are
+    // what puts it back in the namespaces of interest, so they stay.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let external_secret = json!({
+        "apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+        "metadata": {"name": "db", "namespace": "web", "uid": uid(1)},
+        "spec": {"secretStoreRef": {"kind": "SecretStore", "name": "source"},
+            "target": {"name": "db"}},
+    });
+    list_in(
+        &mut engine,
+        Kind::ExternalSecret,
+        "web",
+        start,
+        &[external_secret],
+    );
+    engine.unwatch(&scope(Kind::ExternalSecret, "web"), start + 1_000);
+    assert_eq!(engine.state().external_secrets.len(), 1);
+    assert!(
+        engine
+            .state()
+            .freshness
+            .contains_key(&scope(Kind::ExternalSecret, "web"))
+    );
+}
+
+/// A delta of the cluster-wide ExternalSecret watch.
+fn es_delta(seq: u64, at: UnixMillis, op: DeltaOp, object: Option<Value>) -> Delta {
+    Delta {
+        kind: Kind::ExternalSecret,
+        ..delta(seq, at, op, object)
+    }
+}
+
+/// `payments/db`: its last sync at `refreshed` (seconds from the session start) and its
+/// `Ready` condition since `since`.
+fn database_secret(refreshed: i64, ready: &str, since: i64) -> Value {
+    json!({
+        "apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+        "metadata": {"name": "db", "namespace": "payments", "uid": uid(40),
+            "creationTimestamp": time_at(-86_400)},
+        "spec": {"secretStoreRef": {"name": "vault", "kind": "SecretStore"},
+            "target": {"name": "db"}, "refreshInterval": "1h"},
+        "status": {"refreshTime": time_at(refreshed), "conditions": [{"type": "Ready",
+            "status": ready, "reason": "SecretSynced", "lastTransitionTime": time_at(since)}]},
+    })
+}
+
+/// The last ESO history event of the channel.
+fn last_eso_history(handles: &UiHandles) -> Option<kd_api::charts::EsoHistory> {
+    handles
+        .events
+        .try_iter()
+        .filter_map(|message| match message.body {
+            Event::EsoHistoryUpdated { history } => Some(*history),
+            _ => None,
+        })
+        .last()
+}
+
+#[test]
+fn the_external_secret_history_comes_from_the_journal_after_a_restart() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, handles) = engine_on(&path, start);
+    let list = [
+        es_delta(1, start, DeltaOp::InitStarted, None),
+        // Failing for 30 minutes, last synced two hours ago.
+        es_delta(
+            2,
+            start,
+            DeltaOp::InitApplied,
+            Some(database_secret(-7_200, "False", -1_800)),
+        ),
+        es_delta(3, start, DeltaOp::InitDone, None),
+    ];
+    for item in &list {
+        engine.apply_delta(item, start);
+    }
+    engine.tick(start + 1_000);
+    let history = last_eso_history(&handles).expect("a history at the first tick");
+    let failing: i64 = history.rows[0]
+        .hours
+        .iter()
+        .map(|hour| hour.failing_ms)
+        .sum();
+    assert_eq!(failing, 30 * MINUTE + 1_000);
+
+    // Synced again ten minutes later.
+    let synced_at = start + 10 * MINUTE;
+    engine.apply_delta(
+        &es_delta(
+            4,
+            synced_at,
+            DeltaOp::Applied,
+            Some(database_secret(600, "True", 600)),
+        ),
+        synced_at,
+    );
+    engine.publish(synced_at + 1_000);
+    drop(engine);
+
+    // Reopened two hours later: the failure and both syncs are still there.
+    let reopened_at = start + 2 * HOUR;
+    let (mut engine, handles) = engine_on(&path, reopened_at);
+    assert_eq!(engine.eso_history_index().len(), 1);
+    engine.tick(reopened_at);
+    let history = last_eso_history(&handles).expect("a history");
+    assert_eq!(history.rows.len(), 1);
+    let hours = &history.rows[0].hours;
+    let failing: i64 = hours.iter().map(|hour| hour.failing_ms).sum();
+    let succeeded: u32 = hours.iter().map(|hour| hour.succeeded).sum();
+    assert_eq!(
+        failing,
+        40 * MINUTE,
+        "from 30 minutes before the start to the sync"
+    );
+    assert_eq!(succeeded, 2);
+    assert_eq!(history.covered_ms.len(), 24);
+    assert_eq!(history.at, reopened_at);
+
+    // Nothing changed: the next minute sends the same history again only if it moved.
+    engine.tick(reopened_at + 2_000);
+    assert!(last_eso_history(&handles).is_none());
+}

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: unknown-phase
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000021
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-3
+  containers:
+    - {name: web, image: "nginx:1.27"}
+status:
+  phase: Unknown

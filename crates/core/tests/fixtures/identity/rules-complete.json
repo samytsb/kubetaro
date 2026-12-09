@@ -1,0 +1,18 @@
+{
+  "kind": "SelfSubjectRulesReview",
+  "apiVersion": "authorization.k8s.io/v1",
+  "metadata": {"creationTimestamp": null},
+  "spec": {"namespace": "payments"},
+  "status": {
+    "resourceRules": [
+      {"verbs": ["create"], "apiGroups": ["authorization.k8s.io"], "resources": ["selfsubjectaccessreviews", "selfsubjectrulesreviews"]},
+      {"verbs": ["get", "list", "watch"], "apiGroups": [""], "resources": ["pods", "pods/log", "configmaps", "events"]},
+      {"verbs": ["get"], "apiGroups": [""], "resources": ["secrets"], "resourceNames": ["payments-db"]},
+      {"verbs": ["*"], "apiGroups": ["external-secrets.io"], "resources": ["*"]}
+    ],
+    "nonResourceRules": [
+      {"verbs": ["get"], "nonResourceURLs": ["/version", "/healthz"]}
+    ],
+    "incomplete": false
+  }
+}

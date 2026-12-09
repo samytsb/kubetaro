@@ -1,0 +1,213 @@
+/* ======================================================================
+   Lists (Triage, frame A2): the saved-view tabs of the main bar, the filter row
+   (tokens, the "/" field, the sort label), the table edge to edge (34 px rows under a
+   32 px header) and the peek pane on its right (440 px, docked from 1 280 px, a
+   drawer below). Colors and shared sizes are kd-tokens variables.
+   ====================================================================== */
+
+/* ---------- Saved views in the main bar ---------- */
+/* The tabs keep their width (never a tab cut through its count): the informational
+   items of the right group give up theirs instead (app.css). */
+.vtabs { flex: none; display: flex; gap: 2px; margin-left: var(--space-2); }
+.vtab {
+  flex: none; height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px;
+  border: var(--border) solid transparent; border-radius: var(--radius-md); background: transparent;
+  font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); cursor: pointer; white-space: nowrap;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.vtab:hover { background: var(--hover-wash); color: var(--text); }
+.vtab.on { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); border-color: var(--line); }
+.vtab .c { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* ---------- A list page: no padding, the table runs edge to edge ---------- */
+.center.list { padding: 0; }
+.center.list > .fresh { margin: var(--space-3) var(--content-pad) 0; }
+.center.list > .access, .center.list > .kind-banner { margin-left: var(--content-pad); margin-right: var(--content-pad); }
+
+/* ---------- Filter row (44 px) ---------- */
+.fbar {
+  flex: none; height: var(--fbar-h); display: flex; align-items: center; gap: var(--space-2); min-width: 0;
+  padding: 0 var(--content-pad); border-bottom: var(--border) solid var(--line); white-space: nowrap;
+}
+.tok {
+  position: relative; flex: none; display: inline-flex; align-items: stretch; height: 24px; max-width: 260px;
+  border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden;
+  font-size: var(--fs-sm); color: var(--text); cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+.tok:hover { background: var(--hover-wash); }
+.tok > span { display: flex; align-items: center; padding: 0 7px; min-width: 0; }
+.tok > span + span, .tok > .x { border-left: var(--border) solid var(--line); }
+.tok .k { color: var(--text-3); }
+.tok .v { overflow: hidden; text-overflow: ellipsis; }
+.tok .x { padding: 0 5px; color: var(--text-3); }
+.tok .x .chev { display: flex; }
+/* The namespace choice: the native select over the token, transparent. */
+.tok .tok-select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+  border: 0; margin: 0; padding: 0; font-size: var(--fs-sm); appearance: none;
+}
+.tok:has(.tok-select:focus-visible) { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.tok .x.clear {
+  position: relative; z-index: 1; display: flex; align-items: center; border: 0; border-left: var(--border) solid var(--line);
+  background: transparent; color: var(--text-3); cursor: pointer;
+  transition: color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.tok .x.clear:hover { color: var(--text); background: var(--hover-wash); }
+.tok.ns.set .v, .tok.status .v { color: var(--text); }
+/* The filter field: as wide as its placeholder (a hidden sizer in the same cell of a
+   grid), the "/" keycap right after the text; in a narrow row it gives up width and
+   its text ends with an ellipsis. */
+.finput {
+  flex: 0 1 auto; min-width: 96px; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h);
+  margin-left: var(--space-1); padding: 0 6px; border-radius: var(--radius-md); color: var(--text-3); cursor: text;
+  transition: box-shadow var(--dur-hover) var(--ease-out);
+}
+.finput .icon { flex: none; }
+.finput .fsize { flex: 0 1 auto; min-width: 0; height: 100%; display: inline-grid; align-items: center; }
+.finput .fsize > * { grid-area: 1 / 1; }
+.finput .sizer {
+  min-width: 0; visibility: hidden; overflow: hidden; white-space: pre; padding-right: 2px;
+  font-family: var(--ui); font-size: var(--fs-md);
+}
+.finput input {
+  width: 100%; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; text-overflow: ellipsis;
+  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text; cursor: text;
+}
+.finput input::placeholder { font-family: var(--ui); font-size: var(--fs-md); color: var(--text-3); text-overflow: ellipsis; }
+.finput input:focus-visible { outline: none; box-shadow: none; }
+.finput.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.finput .kbd { flex: none; }
+/* "All columns c" of a generic kind: a quiet ringed button, as the tokens. */
+.cols-toggle {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 var(--space-2);
+  border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.cols-toggle:hover { background: var(--hover-wash); color: var(--text); }
+.fbar-right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
+.fbar-right .frozen { flex: none; }
+.sortlbl {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent;
+  font-size: var(--fs-md); color: var(--text-3); cursor: pointer; transition: color var(--dur-hover) var(--ease-out);
+}
+.sortlbl:hover { color: var(--text-2); }
+
+/* ---------- The table of a list: edge to edge, no frame ---------- */
+.center.list .table { border-radius: 0; box-shadow: none; }
+.center.list .th { padding: 0 10px; }
+.center.list .cell { padding: 0 10px; }
+.center.list .row > .cell:first-child, .center.list .thead > .th:first-child { padding-left: 18px; }
+.center.list .row > .cell:last-child, .center.list .thead > .th:last-child { padding-right: var(--content-pad); }
+.center.list .row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* ---------- Columns of the main panel with the peek docked ---------- */
+.cols.with-peek { grid-template-columns: minmax(0, 1fr) var(--peek-w); }
+
+/* ---------- Peek pane ---------- */
+.peek {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--app); border-left: var(--border) solid var(--line);
+}
+.peek:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
+.peek.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
+.peek.drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: var(--peek-w); background: var(--raised);
+  box-shadow: var(--popover-shadow); animation: drawer-in var(--dur-panel) var(--ease-out);
+}
+.pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 18px 20px var(--space-4); }
+.peek .eyebrow { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
+.peek .eyebrow .icon { flex: none; color: var(--text-3); }
+.peek .eyebrow .ew { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek .eyebrow .esc { margin-left: auto; border: 0; cursor: pointer; }
+.peek .eyebrow .esc:hover { color: var(--text); }
+.peek .pname {
+  margin: 6px 0 var(--space-1); font-family: var(--mono); font-size: var(--fs-lg); font-weight: var(--fw-medium);
+  letter-spacing: 0; line-height: 1.35; color: var(--text); overflow-wrap: anywhere;
+}
+.pbadges { display: flex; flex-wrap: wrap; gap: 6px; }
+.pbadge {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-md);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.pbadge i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.pbadge.bad { color: var(--critical-text); background: var(--critical-wash); }
+.pbadge.bad i { background: var(--critical); }
+.pbadge.warn { color: var(--warning-text); background: var(--warning-wash); }
+.pbadge.warn i { background: var(--warning); }
+.pbadge.ok i { background: var(--good); }
+.pbadge.prog i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-2); }
+
+/* The cause banner: a chain the app already holds, with a cause. */
+.pbanner {
+  margin: 14px 0 18px; padding: 10px 12px; border-radius: var(--radius-lg);
+  border: var(--border) solid color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash);
+}
+.pbanner .h { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: var(--fw-medium); color: color-mix(in srgb, var(--critical-text) 55%, var(--text)); overflow-wrap: anywhere; }
+.pbanner .h .icon { flex: none; margin-top: 1px; color: var(--critical); }
+.pbanner .h code { font-family: var(--mono); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.pbanner p { margin: var(--space-1) 0 var(--space-2) 24px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.pbanner .go { margin-left: 24px; display: flex; gap: 14px; font-size: 12.5px; }
+.pbanner .lnk {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent;
+  color: var(--link); font-size: inherit; cursor: pointer;
+}
+.pbanner .lnk:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Sections: a title and its rule. */
+.psec { display: flex; align-items: center; gap: var(--space-2); margin: 18px 0 10px; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
+.pbanner + .psec { margin-top: 0; }
+.psec i { flex: 1; height: 1px; background: var(--line); }
+.pmuted { margin: 0; font-size: var(--fs-sm); color: var(--text-3); }
+.pctrs { display: flex; flex-direction: column; gap: var(--space-2); }
+.pctr { padding: 10px 12px; border-radius: var(--radius-lg); border: var(--border) solid var(--line); }
+.pctr .top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.pctr .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
+.pctr .rs { margin-left: auto; flex: none; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.pctr .msg { margin-top: var(--space-2); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.plink {
+  color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  text-underline-offset: 2px; cursor: pointer;
+}
+.plink:hover { text-decoration-color: var(--link); }
+/* One grid for every line, so the values align: the labels take at least 96 px and
+   grow to their longest one, up to 160 px (a longer label ends with an ellipsis, whole
+   in its tooltip). */
+.pkv {
+  margin: 0; display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+  column-gap: var(--space-2); row-gap: 6px; align-items: baseline; font-size: 12.5px;
+}
+.pkv-row { display: contents; }
+.pkv-row dt { min-width: 0; max-width: 160px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkv-row dd { margin: 0; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkv-row dd.mono { font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; }
+
+/* The actions row. */
+.pactions {
+  position: relative; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  padding: var(--space-3) 20px; border-top: var(--border) solid var(--line);
+}
+.pactions .protected-reason { flex-basis: 100%; order: 10; font-size: var(--fs-xs); color: var(--text-3); }
+.pmore { margin-left: auto; position: relative; }
+.pmenu {
+  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; min-width: 200px; padding: var(--space-1);
+  border-radius: var(--radius-lg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
+}
+.pmenu-item {
+  width: 100%; height: 30px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: var(--fs-md); cursor: pointer;
+}
+.pmenu-item:hover { background: var(--hover-wash); }
+.pmenu-item .icon { color: var(--text-3); }
+.pmenu-item .kbd { margin-left: auto; }
+
+/* The chain view of the peek: the back button, then the shared "Why?". */
+.ptop { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) 20px 0; }
+.ptop .back { color: var(--text-2); }
+.pchain { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pchain > .chain.inpeek { flex: 1; min-height: 0; background: transparent; }
+.pchain > .chain.inpeek .why-scroll { padding: 14px 20px var(--space-6); }
+.pchain > .chain.inpeek > .chain-state { padding-left: 20px; padding-right: 20px; }

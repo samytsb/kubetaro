@@ -1,0 +1,14 @@
+# A second YAML document: kubectl reads only the first one.
+apiVersion: v1
+kind: Config
+current-context: trailing-document
+clusters:
+  - name: trailing-cluster
+    cluster: {server: https://k8s.test:6443}
+contexts:
+  - name: trailing-document
+    context: {cluster: trailing-cluster, user: trailing-user}
+users:
+  - name: trailing-user
+    user: {token: kd-witness-trailing-token}
+---

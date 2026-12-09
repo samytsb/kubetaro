@@ -1,0 +1,15 @@
+# A Node object without a kubelet: the golden Status Pods are bound to it, so no
+# kubelet and no scheduler touches their status (tests/kind/it.sh writes it). The node
+# lifecycle controller marks it NotReady and taints it; the golden Pods tolerate every
+# taint, so they are never evicted.
+apiVersion: v1
+kind: Node
+metadata:
+  name: kd-it-ghost
+  labels:
+    kd-it/ghost: "true"
+    kubernetes.io/hostname: kd-it-ghost
+spec:
+  taints:
+    - key: kd-it/ghost
+      effect: NoSchedule

@@ -1,0 +1,177 @@
+/* ======================================================================
+   "Vue d'ensemble" dashboard, appended to app.css (src/page.rs). Same rules: tokens
+   only, one-off alphas as color-mix() of a token, no inline style, flat (Triage): the
+   cards and tiles sit on the main panel with a hairline. The title and the range switch
+   are in the main bar. At 1440 x 900 the page fits the panel (health 20, tiles 104,
+   two rows of 264 px cards); in a smaller window it scrolls. Hover and the keyboard
+   cursor (`.on`) give a card the hover wash and a stronger hairline.
+   ====================================================================== */
+.center.ov {
+  display: block; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding-top: var(--content-pad); scroll-behavior: smooth;
+}
+.center.ov:focus-visible { outline: none; }
+
+/* The freshness of the summary when it is not live, at the end of the health line */
+.ov-live { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.ov-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+.ov-live.stale { color: var(--warning-text); }
+.ov-live.stale::before { background: var(--warning); }
+.ov-live.cache { color: var(--text-2); }
+.ov-live.cache::before { background: var(--text-3); }
+
+/* The range switch "1 h · 24 h · 7 j", tabs of the main bar */
+.ov-seg { flex: none; display: flex; gap: 2px; }
+.ov-seg button {
+  height: 26px; min-width: 0; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: transparent;
+  font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); white-space: nowrap; cursor: pointer;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.ov-seg button:hover { color: var(--text); background: var(--hover-wash); }
+.ov-seg button.on { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Health line */
+.ov-health {
+  height: 20px; display: flex; align-items: center; gap: 10px;
+  font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); white-space: nowrap;
+}
+.ov-health .hs { font-size: var(--fs-md); font-weight: var(--fw-regular); color: var(--text-2); }
+
+/* KPI tiles (the hairline of .kpi), clickable to their list */
+.ov-tiles { margin-top: 12px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.kpi.ov-tile {
+  height: 104px; padding: 14px 16px;
+  transition: background-color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out);
+}
+.kpi.ov-tile .label { display: flex; align-items: center; gap: 7px; }
+.kpi.ov-tile .label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kpi.ov-tile .value { margin-top: 8px; }
+.kpi.ov-tile .value .of { margin-left: 4px; font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--text-3); }
+.kpi.ov-tile .detail { margin-top: 4px; }
+.kpi.ov-tile.spark .detail { max-width: calc(100% - 120px); }
+.kpi.ov-tile.pick { cursor: pointer; }
+.kpi.ov-tile.pick:hover, .kpi.ov-tile.on { background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line-3); }
+.kpi.ov-tile.cur, .card.ov-card.cur { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+/* Status marks: a red disc with "!", an amber triangle */
+.sev { flex: none; display: block; }
+.sev .fg { fill: none; stroke: var(--app); stroke-width: 1.7; stroke-linecap: round; }
+.sev .dot { fill: var(--app); }
+.sev.crit .bg { fill: var(--critical); }
+.sev.watch .bg { fill: var(--warning); }
+
+/* Card grid: 12 columns; two rows as in the mockup, three in a narrow window */
+.ov-grid { margin-top: 18px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.ov-grid.wide { grid-template-rows: 264px 264px; }
+.ov-grid.compact { grid-auto-rows: 264px; }
+.ov-grid.wide .ov-wl { grid-column: span 6; }
+.ov-grid.wide .ov-cl, .ov-grid.wide .ov-dp, .ov-grid.wide .ov-stack { grid-column: span 3; }
+.ov-grid.wide .ov-es { grid-column: span 4; }
+.ov-grid.wide .ov-events { grid-column: span 5; }
+.ov-grid.compact .ov-wl, .ov-grid.compact .ov-es, .ov-grid.compact .ov-events { grid-column: span 7; }
+.ov-grid.compact .ov-cl, .ov-grid.compact .ov-dp, .ov-grid.compact .ov-stack { grid-column: span 5; }
+.ov-stack { min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+
+.card.chart.ov-card { min-height: 0; padding: 18px; }
+.card.chart.ov-mini { padding: 16px; }
+.card.ov-card.pick { cursor: pointer; }
+/* The keyboard cursor gives a card the hover look. */
+.card.chart.ov-card.on { background: var(--hover-wash); border-color: var(--line-3); z-index: 4; }
+.ov-aside-note { flex: none; font-size: var(--fs-xs); line-height: 18px; color: var(--text-3); white-space: nowrap; }
+.ov-link {
+  padding: 0; border: 0; background: none; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--link);
+  white-space: nowrap; cursor: pointer; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.ov-link:hover, .card.ov-card.pick:hover .ov-see-all { text-decoration-line: underline; }
+.ov-plot { position: relative; }
+/* "L'historique se remplit : 3 min enregistrées" over a chart */
+.ov-note {
+  position: absolute; left: 44px; top: 6px; margin: 0; padding: 3px 10px; border-radius: var(--radius-pill); pointer-events: none;
+  font-size: var(--fs-sm); line-height: 16px; color: var(--text-2); white-space: nowrap;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+/* As wide as its card at most (the ring body centres it): a long command ends with
+   an ellipsis instead of running over the next cards. */
+.ov-state {
+  height: 150px; max-width: 100%; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2);
+  text-align: center; font-size: var(--fs-sm); color: var(--text-3);
+}
+.ov-state p { margin: 0; max-width: 100%; color: var(--text-2); }
+.ov-state code {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border-radius: var(--radius-sm);
+  font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); background: var(--hover-wash);
+}
+.ov-state-line, .ov-empty { margin: 10px 0 0; font-size: var(--fs-sm); line-height: 16px; color: var(--text-3); }
+.ov-empty { margin-top: var(--space-4); text-align: center; }
+
+/* Workloads */
+.ov-run { flex: none; text-align: right; color: var(--text); white-space: nowrap; }
+.ov-run b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ov-run > span { font-size: var(--fs-sm); color: var(--text-2); }
+.ov-run .kc-sub { margin-top: 1px; }
+.ov-legend { height: 16px; margin-bottom: 6px; }
+
+/* Cluster: the ring and its two-line legend */
+.ov-cl-body { height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.ov-rl { display: flex; gap: 18px; }
+.ov-rl > div { display: grid; grid-template-columns: 10px auto; column-gap: 6px; align-items: center; }
+.ov-rl b { font-size: var(--fs-md); font-weight: var(--fw-medium); line-height: 18px; font-variant-numeric: tabular-nums; }
+.ov-rl span { grid-column: 1 / 3; font-size: var(--fs-xs); line-height: 15px; color: var(--text-3); white-space: nowrap; }
+
+/* Deployments */
+.ov-dp-body { margin-top: 4px; }
+.ov-foot {
+  position: absolute; left: 18px; right: 18px; bottom: 16px; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3);
+  font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.ov-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* External Secrets: the failing one and "Pourquoi ?" */
+.ov-es-foot {
+  position: absolute; left: 18px; right: 18px; bottom: 16px; height: 28px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; border-radius: var(--radius-md); font-size: var(--fs-sm); color: var(--text); white-space: nowrap;
+  background: var(--critical-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent);
+}
+.ov-es-foot .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-es-foot .mono { font-family: var(--mono); font-size: var(--fs-sm); }
+.ov-es-foot .more { flex: none; font-size: var(--fs-sm); color: var(--text-2); }
+.ov-es-foot .why { flex: none; margin-left: auto; transition: color var(--dur-hover) var(--ease-out); }
+.ov-es-foot.ok { color: var(--text-2); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.ov-es-foot.ok .icon { color: var(--good); }
+.ov-es-foot.muted { color: var(--text-3); background: var(--hover-wash); box-shadow: none; }
+
+/* Réseau and Stockage */
+.ov-mini-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+.ov-mini-h .kc-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-figs { display: flex; gap: 28px; margin-top: 10px; }
+.ov-fig b { display: block; font-size: var(--fs-xl); line-height: 24px; font-weight: var(--fw-medium); letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.ov-fig span { font-size: var(--fs-sm); color: var(--text-3); }
+.ov-meter { margin-top: 10px; }
+.ov-meter.on .kc-tip-at { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.ov-squares { margin-top: 12px; }
+.ov-st-legend { margin-top: 10px; }
+
+/* Événements récents: the card is `.ov-events`, its rows `.ov-ev` */
+.ov-evs { list-style: none; margin: 4px 0 0; padding: 0; }
+.ov-ev {
+  display: flex; gap: 10px; margin: 0 -8px; padding: 10px 8px; border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 var(--line);
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+.ov-ev:first-child { padding-top: 6px; box-shadow: none; }
+.ov-ev.pick { cursor: pointer; }
+.ov-ev.pick:hover, .ov-ev.on { background: var(--hover-wash); }
+.ov-ev .sev { margin-top: 2px; }
+.ov-ev .eb { flex: 1; min-width: 0; }
+.ov-ev .e1, .ov-ev .e2 { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; min-width: 0; }
+.ov-ev .e2 { margin-top: 3px; justify-content: space-between; gap: 12px; }
+.ov-ev .er { flex: none; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); }
+.ov-ev .eo { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text-2); }
+.ov-ev .ex {
+  flex: none; margin-left: auto; padding: 0 6px; border-radius: var(--radius-sm); line-height: 18px; font-size: var(--fs-sm); color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 6%, transparent); font-variant-numeric: tabular-nums;
+}
+.ov-ev .e3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); color: var(--text-3); }
+.ov-ev .et { flex: none; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
+

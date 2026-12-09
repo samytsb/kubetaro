@@ -1,0 +1,14 @@
+start: {kind: ExternalSecret, namespace: payments, name: db}
+outcome: anomaly
+tracks:
+  - rule: rule.external_secret_failing
+    severity: warning
+    certainty: probable
+    path: [ExternalSecret payments/db]
+fixes:
+  - {track: 0, code: fix.inspect_store, params: {namespace: payments, store: vault, store_kind: SecretStore}}
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.sync_unknown, rule: rule.external_secret_failing, role: start, certainty: probable}
+  - {object: SecretStore payments/vault, reason: reason.store_ready, role: link}
+  - {object: Secret payments/db, reason: reason.object_absent, role: link, freshness: absent}
+label: {all_live: true}

@@ -1,0 +1,16 @@
+start: {kind: ExternalSecret, namespace: payments, name: db}
+outcome: anomaly
+tracks:
+  - rule: rule.external_secret_failing
+    severity: error
+    certainty: certain
+    path: [ExternalSecret payments/db]
+  - rule: rule.store_per_entry_untracked
+    severity: warning
+    certainty: certain
+    path: [ExternalSecret payments/db]
+fixes:
+  - {track: 0, code: fix.inspect_remote_key, params: {namespace: payments, name: db}}
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.sync_failed, rule: rule.external_secret_failing, role: start}
+  - {object: SecretStore payments/vault, reason: reason.store_ready, role: link}

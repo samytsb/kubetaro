@@ -1,0 +1,23 @@
+# "absent ?" on a cached list: the Secret is missing from the cached list of the
+# namespace and its watch is not live yet. The verdict stays probable.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+        env_from:
+          - {kind: secret, name: db}
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: 'secret "db" not found'
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: cache, at: 1763107140000}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}

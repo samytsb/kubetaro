@@ -1,0 +1,238 @@
+//! The HTML page of the webview, its content security policy, the stylesheet and the
+//! `kd://` asset protocol.
+//!
+//! # Content security policy
+//!
+//! The page is served by Dioxus on its own `dioxus://` scheme. Every resource of this
+//! crate (the stylesheet and the bundled fonts) is served on a second custom scheme,
+//! `kd://`, by [`AssetServer`]; nothing is inline except what Dioxus itself injects.
+//!
+//! The policy is as strict as Dioxus 0.7 desktop allows (README, "Desktop transport"):
+//! - `default-src 'self'`: nothing from the network;
+//! - `style-src kd:` and `font-src kd:`: no inline style element or style attribute
+//!   (Dioxus sets style properties through the CSSOM, which CSP does not restrict);
+//! - `script-src 'self' 'unsafe-inline' 'unsafe-eval'`: Dioxus injects its interpreter
+//!   as an inline module script that carries the per-launch socket key, so it cannot be
+//!   hashed; and it runs every element query (focus, scroll, size) through the
+//!   `AsyncFunction` constructor, which CSP treats as eval. Without `'unsafe-eval'`,
+//!   WebKit refuses the query ("Refused to evaluate a string as JavaScript") and the
+//!   keyboard cannot move the focus or scroll a row into view (checked by hand in a
+//!   running app);
+//! - `connect-src 'self' ws://127.0.0.1:*`: Dioxus sends DOM edits over a local
+//!   WebSocket and events over synchronous requests to `dioxus://index.html/__events`.
+//!   A stricter `connect-src 'none'` would stop the UI from rendering at all;
+//! - no objects, frames, workers, base URI or form target.
+
+use std::path::PathBuf;
+
+use kd_catalog::Locale;
+use kd_tokens::{FontFile, FontPlan, Theme};
+
+/// The scheme of the asset protocol of this crate.
+pub const ASSET_SCHEME: &str = "kd";
+
+/// The origin the page loads its assets from.
+pub const ASSET_ORIGIN: &str = "kd://app";
+
+/// Path of the stylesheet on the asset protocol.
+pub const STYLESHEET_PATH: &str = "/app.css";
+
+/// Prefix of the font paths on the asset protocol.
+pub const FONTS_PREFIX: &str = "/fonts/";
+
+/// The id of the element Dioxus renders into.
+pub const ROOT_ID: &str = "main";
+
+/// The content security policy of the page (see the module documentation).
+pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
+script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
+style-src kd:; \
+font-src kd:; \
+img-src 'self' data:; \
+connect-src 'self' ws://127.0.0.1:*; \
+object-src 'none'; \
+frame-src 'none'; \
+worker-src 'none'; \
+base-uri 'none'; \
+form-action 'none'";
+
+/// The hand-written stylesheet of the app (layout and components). Colors, sizes and
+/// durations are `var(--...)` from [`kd_tokens::css_root`].
+/// The dashboard has its own file (`assets/overview.css`), appended, then the lists
+/// (`assets/lists.css`: the saved-view tabs, the filter row, the table and the peek),
+/// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
+/// then the assistant panel and its settings dialog (`assets/assistant.css`).
+pub const APP_CSS: &str = concat!(
+    include_str!("../assets/app.css"),
+    include_str!("../assets/overview.css"),
+    include_str!("../assets/lists.css"),
+    include_str!("../assets/issues.css"),
+    include_str!("../assets/assistant.css")
+);
+
+/// The index page given to Dioxus, in the language the window opens in (the root
+/// element of the app carries the language of each render). Dioxus inserts its
+/// interpreter before `</body>`.
+pub fn index_html(language: Locale) -> String {
+    let lang = language.code();
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
+<meta http-equiv=\"Content-Security-Policy\" content=\"{CONTENT_SECURITY_POLICY}\">\n\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n\
+<title>kd-dioxus</title>\n\
+<link rel=\"stylesheet\" href=\"{ASSET_ORIGIN}{STYLESHEET_PATH}\">\n\
+</head>\n<body>\n<div id=\"{ROOT_ID}\"></div>\n</body>\n</html>\n"
+    )
+}
+
+/// The full stylesheet: the `@font-face` rules of the bundled fonts, the tokens of the
+/// theme as CSS custom properties (with the reduce-motion rule), then [`APP_CSS`].
+pub fn stylesheet(theme: Theme, fonts: &FontPlan) -> String {
+    let mut css = fonts.css_font_faces(font_url);
+    css.push_str(&kd_tokens::css_root_with_fonts(theme, fonts));
+    css.push_str(APP_CSS);
+    css
+}
+
+/// The `kd://` URL of a bundled font file.
+fn font_url(file: &FontFile) -> String {
+    format!("{ASSET_ORIGIN}{FONTS_PREFIX}{}", file.spec.file_name)
+}
+
+/// One answer of the asset protocol.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asset {
+    /// HTTP status.
+    pub status: u16,
+    /// `Content-Type` header.
+    pub content_type: &'static str,
+    /// The body.
+    pub body: Vec<u8>,
+}
+
+impl Asset {
+    fn not_found() -> Asset {
+        Asset {
+            status: 404,
+            content_type: "text/plain",
+            body: Vec::new(),
+        }
+    }
+}
+
+/// Serves the stylesheet and the bundled fonts on `kd://app/`.
+///
+/// Only the files of the font plan can be read, by exact file name: a request can never
+/// reach another file of the disk.
+#[derive(Debug, Clone)]
+pub struct AssetServer {
+    stylesheet: String,
+    fonts: Vec<(&'static str, PathBuf)>,
+}
+
+impl AssetServer {
+    /// A server for the stylesheet of `theme` and the fonts of `fonts`.
+    pub fn new(theme: Theme, fonts: &FontPlan) -> AssetServer {
+        AssetServer {
+            stylesheet: stylesheet(theme, fonts),
+            fonts: fonts
+                .files
+                .iter()
+                .map(|file| (file.spec.file_name, file.path.clone()))
+                .collect(),
+        }
+    }
+
+    /// The stylesheet this server answers with.
+    pub fn stylesheet(&self) -> &str {
+        &self.stylesheet
+    }
+
+    /// The answer to a request for `path` (the path part of the URL).
+    pub fn respond(&self, path: &str) -> Asset {
+        if path == STYLESHEET_PATH {
+            return Asset {
+                status: 200,
+                content_type: "text/css; charset=utf-8",
+                body: self.stylesheet.as_bytes().to_vec(),
+            };
+        }
+        let Some(file_name) = path.strip_prefix(FONTS_PREFIX) else {
+            return Asset::not_found();
+        };
+        let Some((_, font_path)) = self.fonts.iter().find(|(name, _)| *name == file_name) else {
+            return Asset::not_found();
+        };
+        match std::fs::read(font_path) {
+            Ok(body) => Asset {
+                status: 200,
+                content_type: "font/ttf",
+                body,
+            },
+            Err(_) => Asset::not_found(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_policy_never_allows_inline_styles_or_remote_hosts() {
+        assert!(CONTENT_SECURITY_POLICY.starts_with("default-src 'self';"));
+        assert!(CONTENT_SECURITY_POLICY.contains("style-src kd:;"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("http:"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("https:"));
+        let directive = |name: &str| {
+            CONTENT_SECURITY_POLICY
+                .split(';')
+                .map(str::trim)
+                .find(|directive| directive.starts_with(name))
+                .unwrap_or_default()
+                .to_string()
+        };
+        // Only scripts get the relaxations Dioxus needs; styles and fonts come from kd://.
+        assert_eq!(directive("style-src"), "style-src kd:");
+        assert_eq!(directive("font-src"), "font-src kd:");
+        assert_eq!(
+            directive("connect-src"),
+            "connect-src 'self' ws://127.0.0.1:*"
+        );
+        assert_eq!(directive("object-src"), "object-src 'none'");
+        assert_eq!(
+            CONTENT_SECURITY_POLICY.matches("unsafe").count(),
+            2,
+            "only script-src may be relaxed"
+        );
+    }
+
+    #[test]
+    fn the_index_has_the_policy_the_stylesheet_and_the_root() {
+        let index = index_html(Locale::En);
+        assert!(index.contains("<html lang=\"en\">"));
+        assert!(index_html(Locale::De).contains("<html lang=\"de\">"));
+        assert!(index.contains("http-equiv=\"Content-Security-Policy\""));
+        assert!(index.contains("href=\"kd://app/app.css\""));
+        assert!(index.contains("<div id=\"main\"></div>"));
+        assert!(index.contains("</body>"));
+        assert!(!index.contains("<style"));
+        assert!(!index.contains("<script"));
+    }
+
+    #[test]
+    fn only_the_stylesheet_and_planned_fonts_are_served() {
+        let plan = kd_tokens::font_plan();
+        let server = AssetServer::new(Theme::Dark, &plan);
+        let css = server.respond("/app.css");
+        assert_eq!(css.status, 200);
+        assert!(String::from_utf8_lossy(&css.body).contains("--row-h: 34px;"));
+        assert_eq!(server.respond("/fonts/../../Cargo.toml").status, 404);
+        assert_eq!(server.respond("/etc/passwd").status, 404);
+        for file in &plan.files {
+            let font = server.respond(&format!("/fonts/{}", file.spec.file_name));
+            assert_eq!(font.status, 200);
+            assert!(!font.body.is_empty());
+        }
+    }
+}

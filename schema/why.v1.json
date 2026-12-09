@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kubetaro.invalid/schema/why.v1.json",
+  "title": "Why chain document, schema version 1",
+  "description": "The JSON form of kd_api::chain::ChainDocument. Codes and parameters only, never a sentence and never a Secret value. Producers emit no field outside this schema; consumers ignore unknown fields and map unknown codes to generic.unknown. Codes are checked by their pattern here and by the kd-api registry in tests.",
+  "$ref": "#/$defs/ChainDocument",
+  "$defs": {
+    "ChainDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "start",
+        "computed_at",
+        "outcome",
+        "nodes",
+        "edges",
+        "tracks",
+        "groups",
+        "fixes",
+        "label"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "start": { "$ref": "#/$defs/ObjectKey" },
+        "computed_at": { "$ref": "#/$defs/UnixMillis" },
+        "outcome": { "$ref": "#/$defs/ChainOutcome" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/ChainNode" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/ChainEdge" } },
+        "tracks": { "type": "array", "items": { "$ref": "#/$defs/ChainTrack" } },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/SiblingGroup" } },
+        "fixes": { "type": "array", "items": { "$ref": "#/$defs/Fix" } },
+        "label": { "$ref": "#/$defs/GlobalLabel" }
+      }
+    },
+    "UnixMillis": {
+      "description": "Milliseconds since the Unix epoch, UTC.",
+      "type": "integer"
+    },
+    "OptionalUnixMillis": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/UnixMillis" }]
+    },
+    "Id": {
+      "description": "Index of a node, track or group inside the document.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "Code": {
+      "description": "A dotted code of the kd-api registry (rule.*, reason.*, edge.*, fix.*).",
+      "type": "string",
+      "pattern": "^[a-z]+\\.[a-z_]+$"
+    },
+    "OptionalString": {
+      "oneOf": [{ "type": "null" }, { "type": "string" }]
+    },
+    "Kind": {
+      "enum": [
+        "Pod",
+        "ExternalSecret",
+        "SecretStore",
+        "ClusterSecretStore",
+        "Secret",
+        "ConfigMap",
+        "Event",
+        "Owner"
+      ]
+    },
+    "ObjectKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "namespace", "name"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/Kind" },
+        "namespace": { "$ref": "#/$defs/OptionalString" },
+        "name": { "type": "string" }
+      }
+    },
+    "Params": {
+      "description": "Parameter names (kd_api::codes::param) to values. Never a Secret value.",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "ChainOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": { "result": { "const": "anomaly" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": { "result": { "const": "no_anomaly" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": { "result": { "const": "incomplete_decode" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": { "result": { "const": "start_not_found" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "at"],
+          "properties": {
+            "result": { "const": "start_deleted" },
+            "at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        }
+      ]
+    },
+    "NodeRole": { "enum": ["cause", "link", "start"] },
+    "Certainty": { "enum": ["certain", "probable"] },
+    "TrackSeverity": { "enum": ["error", "warning"] },
+    "AbsenceProof": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "verified_at"],
+          "properties": {
+            "source": { "const": "get" },
+            "verified_at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "at"],
+          "properties": {
+            "source": { "const": "live_list" },
+            "at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "list_at"],
+          "properties": {
+            "source": { "const": "cached_list" },
+            "list_at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        }
+      ]
+    },
+    "Freshness": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": { "state": { "const": "live" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "at"],
+          "properties": {
+            "state": { "const": "cache" },
+            "at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "last_proof"],
+          "properties": {
+            "state": { "const": "possibly_stale" },
+            "last_proof": { "$ref": "#/$defs/UnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "at"],
+          "properties": {
+            "state": { "const": "forbidden" },
+            "at": { "$ref": "#/$defs/UnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "proof"],
+          "properties": {
+            "state": { "const": "absent" },
+            "proof": { "$ref": "#/$defs/AbsenceProof" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "list_at"],
+          "properties": {
+            "state": { "const": "absent_unconfirmed" },
+            "list_at": { "$ref": "#/$defs/OptionalUnixMillis" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": { "state": { "const": "untracked" } }
+        }
+      ]
+    },
+    "ChainNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "object",
+        "owner_kind",
+        "role",
+        "certainty",
+        "reason",
+        "rule",
+        "params",
+        "raw_message",
+        "message_at",
+        "freshness",
+        "undecoded_version",
+        "group"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "object": { "$ref": "#/$defs/ObjectKey" },
+        "owner_kind": { "$ref": "#/$defs/OptionalString" },
+        "role": { "$ref": "#/$defs/NodeRole" },
+        "certainty": { "$ref": "#/$defs/Certainty" },
+        "reason": { "$ref": "#/$defs/Code" },
+        "rule": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Code" }] },
+        "params": { "$ref": "#/$defs/Params" },
+        "raw_message": {
+          "description": "Raw cluster message (kubelet, condition, Event), sanitized by the core.",
+          "$ref": "#/$defs/OptionalString"
+        },
+        "message_at": { "$ref": "#/$defs/OptionalUnixMillis" },
+        "condition_reason": {
+          "description": "Raw reason behind the node state, as the cluster spells it: Ready condition reason (SecretSyncedError), kubelet waiting reason (CreateContainerConfigError) or Event reason (FailedMount). Optional: added after the first release of version 1 and left out when unknown.",
+          "$ref": "#/$defs/OptionalString"
+        },
+        "freshness": { "$ref": "#/$defs/Freshness" },
+        "undecoded_version": { "$ref": "#/$defs/OptionalString" },
+        "group": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Id" }] }
+      }
+    },
+    "ChainEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "code", "key", "container", "optional"],
+      "properties": {
+        "from": { "$ref": "#/$defs/Id" },
+        "to": { "$ref": "#/$defs/Id" },
+        "code": { "$ref": "#/$defs/Code" },
+        "key": { "$ref": "#/$defs/OptionalString" },
+        "container": { "$ref": "#/$defs/OptionalString" },
+        "optional": { "type": "boolean" }
+      }
+    },
+    "ChainTrack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rule", "severity", "certainty", "nodes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "rule": { "$ref": "#/$defs/Code" },
+        "severity": { "$ref": "#/$defs/TrackSeverity" },
+        "certainty": { "$ref": "#/$defs/Certainty" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/Id" } }
+      }
+    },
+    "StatusCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "count"],
+      "properties": {
+        "status": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SiblingGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "members", "counts"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/Id" } },
+        "counts": { "type": "array", "items": { "$ref": "#/$defs/StatusCount" } }
+      }
+    },
+    "Fix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["track", "code", "params"],
+      "properties": {
+        "track": { "$ref": "#/$defs/Id" },
+        "code": { "$ref": "#/$defs/Code" },
+        "params": { "$ref": "#/$defs/Params" }
+      }
+    },
+    "GlobalLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all_live", "based_on", "conclusion_updated_at"],
+      "properties": {
+        "all_live": { "type": "boolean" },
+        "based_on": { "$ref": "#/$defs/OptionalUnixMillis" },
+        "conclusion_updated_at": { "$ref": "#/$defs/OptionalUnixMillis" }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.key_unmapped
+    severity: error
+    certainty: certain
+    path: [ExternalSecret payments/db, Secret payments/db, Pod payments/api-0]
+fixes:
+  - {track: 0, code: fix.add_key_to_spec_data, params: {namespace: payments, name: db, key: password}}
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.synced, role: cause, certainty: certain}
+  - {object: Secret payments/db, reason: reason.key_absent, rule: rule.key_unmapped, role: link, params: {key: password, container: api}}
+  - {object: Pod payments/api-0, reason: reason.create_container_config_error, role: start, raw_message: "couldn't find key password in Secret payments/db"}
+edges:
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/db key=password container=api
+  - ExternalSecret payments/db -edge.reads_from_store-> SecretStore payments/vault
+  - ExternalSecret payments/db -edge.writes-> Secret payments/db

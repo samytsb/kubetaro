@@ -1,0 +1,112 @@
+# Scenario S2 as raw Kubernetes objects (API server form): the ExternalSecret is synced
+# but maps only `user` (no dataFrom, no template), so the Secret lacks `password` and the
+# Pod waits in CreateContainerConfigError. Same cluster as the model-level fixture
+# chain/key-unmapped-env.state.yaml (same names, times and messages).
+now: "2025-11-14T08:00:00Z"
+start: {kind: Pod, namespace: payments, name: api-0}
+watches:
+  - kind: Pod
+    items:
+      - apiVersion: v1
+        kind: Pod
+        metadata:
+          name: api-0
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000001
+          creationTimestamp: "2025-11-14T06:00:00Z"
+        spec:
+          containers:
+            - name: api
+              image: registry.example/api:1.4.2
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: db, key: password}
+        status:
+          phase: Pending
+          conditions:
+            - type: Ready
+              status: "False"
+              reason: ContainersNotReady
+          containerStatuses:
+            - name: api
+              image: registry.example/api:1.4.2
+              ready: false
+              restartCount: 0
+              state:
+                waiting:
+                  reason: CreateContainerConfigError
+                  message: "couldn't find key password in Secret payments/db"
+  - kind: ExternalSecret
+    items:
+      - apiVersion: external-secrets.io/v1
+        kind: ExternalSecret
+        metadata:
+          name: db
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000002
+        spec:
+          secretStoreRef: {kind: SecretStore, name: vault}
+          target: {name: db}
+          data:
+            - secretKey: user
+              remoteRef: {key: db/user}
+        status:
+          refreshTime: "2025-11-14T07:50:00Z"
+          conditions:
+            - type: Ready
+              status: "True"
+              reason: SecretSynced
+              message: secret synced
+              lastTransitionTime: "2025-11-14T06:00:00Z"
+  - kind: SecretStore
+    items:
+      - apiVersion: external-secrets.io/v1
+        kind: SecretStore
+        metadata:
+          name: vault
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000003
+        spec:
+          provider:
+            vault:
+              server: https://vault.example:8200
+              path: secret
+              version: v2
+              auth:
+                kubernetes: {mountPath: kubernetes, role: payments}
+        status:
+          conditions:
+            - type: Ready
+              status: "True"
+              reason: Valid
+              message: store validated
+              lastTransitionTime: "2025-11-13T02:13:20Z"
+  - kind: ClusterSecretStore
+  - kind: Secret
+    namespace: payments
+    items:
+      - apiVersion: meta.k8s.io/v1
+        kind: PartialObjectMetadata
+        metadata:
+          name: db
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000004
+          ownerReferences:
+            - apiVersion: external-secrets.io/v1
+              kind: ExternalSecret
+              name: db
+              uid: 00000000-0000-4000-8000-000000000002
+              controller: true
+          managedFields:
+            - manager: external-secrets
+              operation: Update
+              apiVersion: v1
+              fieldsType: FieldsV1
+              fieldsV1:
+                f:data:
+                  .: {}
+                  f:user: {}
+  - kind: ConfigMap
+    namespace: payments
+  - kind: Event

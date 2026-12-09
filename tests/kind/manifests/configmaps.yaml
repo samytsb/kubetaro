@@ -1,0 +1,28 @@
+# ConfigMaps: one with a witness value in kd-it-app (ConfigMaps are read as metadata
+# only), and quiet ones in kd-it-gone for the deterministic 410.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+  namespace: kd-it-app
+  labels: {kd-it/fixture: "true"}
+data:
+  app.yaml: "token: kd-it-witness-cm-3e8a"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quiet-a
+  namespace: kd-it-gone
+  labels: {kd-it/fixture: "true"}
+data:
+  value: a
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quiet-b
+  namespace: kd-it-gone
+  labels: {kd-it/fixture: "true"}
+data:
+  value: b

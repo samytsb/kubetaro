@@ -1,0 +1,17 @@
+start: {kind: ExternalSecret, namespace: payments, name: db}
+outcome: anomaly
+tracks:
+  - rule: rule.secret_missing
+    severity: warning
+    certainty: certain
+    path: [Secret payments/db, ExternalSecret payments/db]
+fixes:
+  - {track: 0, code: fix.create_secret, params: {namespace: payments, name: db}}
+nodes:
+  - {object: ExternalSecret payments/db, reason: reason.synced, role: start}
+  - {object: SecretStore payments/vault, reason: reason.store_ready, role: link}
+  - {object: Secret payments/db, reason: reason.object_absent, rule: rule.secret_missing, role: cause, certainty: certain, freshness: absent}
+edges:
+  - ExternalSecret payments/db -edge.reads_from_store-> SecretStore payments/vault
+  - ExternalSecret payments/db -edge.writes-> Secret payments/db
+label: {all_live: true}

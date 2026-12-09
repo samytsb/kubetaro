@@ -1,0 +1,24 @@
+# A started sidecar is skipped (and counted in READY); the next init container runs.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar-then-init-running
+  namespace: payments
+  uid: 00000000-0000-4000-8000-000000000043
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  initContainers:
+    - {name: istio-proxy, image: "istio/proxyv2:1.24", restartPolicy: Always}
+    - {name: migrate, image: "payments/migrate:1.4"}
+  containers:
+    - {name: api, image: "payments/api:1.4"}
+status:
+  phase: Pending
+  conditions:
+    - {type: Initialized, status: "False", reason: ContainersNotInitialized}
+  initContainerStatuses:
+    - {name: istio-proxy, ready: true, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:10Z"}}}
+    - {name: migrate, ready: false, started: true, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:20Z"}}}
+  containerStatuses:
+    - {name: api, ready: false, restartCount: 0, state: {waiting: {reason: PodInitializing}}}

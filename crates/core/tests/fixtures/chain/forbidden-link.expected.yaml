@@ -1,0 +1,32 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.link_forbidden
+    severity: error
+    certainty: probable
+    path: [ClusterSecretStore shared, ExternalSecret payments/db, Secret payments/db, Pod payments/api-0]
+fixes:
+  - {track: 0, code: fix.check_can_i, params: {verb: get, resource: secrets, namespace: payments}}
+  - {track: 0, code: fix.check_can_i, params: {verb: get, resource: clustersecretstores}}
+nodes:
+  - object: ClusterSecretStore shared
+    reason: reason.object_forbidden
+    rule: rule.link_forbidden
+    role: cause
+    certainty: probable
+    freshness: forbidden
+    params: {verb: get, resource: clustersecretstores}
+  - {object: ExternalSecret payments/db, reason: reason.sync_failed, role: link, certainty: certain}
+  - object: Secret payments/db
+    reason: reason.object_forbidden
+    rule: rule.link_forbidden
+    role: link
+    certainty: probable
+    freshness: forbidden
+    params: {verb: get, resource: secrets}
+  - {object: Pod payments/api-0, reason: reason.create_container_config_error, role: start}
+edges:
+  - Pod payments/api-0 -edge.secret_key_ref-> Secret payments/db key=password container=api
+  - ExternalSecret payments/db -edge.reads_from_store-> ClusterSecretStore shared
+  - ExternalSecret payments/db -edge.writes-> Secret payments/db
+label: {all_live: false}

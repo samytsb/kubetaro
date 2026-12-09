@@ -1,0 +1,255 @@
+# Leak fixture of the whole core. Every value that must
+# never be kept holds the witness `kd-witness` (base64 `a2Qtd2l0bmVzcw==`): Secret `data`
+# and `stringData`, ConfigMap `data`, `last-applied-configuration` (escaped JSON, as
+# kubectl writes it), other annotations outside the allowlist, provider configuration
+# values (`spec.provider.fake.data[].value`), template bodies, env literal values,
+# commands and arguments, skipped status messages, Event `source` and `related`.
+# Kept raw cluster messages (condition, waiting, Event messages) hold the witness only
+# in a form that `RawMessage::sanitized` redacts (after `Bearer`).
+# The `billing` watches receive full Secrets and ConfigMaps instead of the
+# metadata-only form: the engine must stop them without keeping anything.
+now: "2026-11-14T08:00:00Z"
+start: {kind: Pod, namespace: payments, name: api-0}
+watches:
+  - kind: Pod
+    items:
+      - apiVersion: v1
+        kind: Pod
+        metadata:
+          name: api-0
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000001
+          creationTimestamp: "2026-11-14T07:00:00Z"
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"v1","kind":"Pod","spec":{"containers":[{"env":[{"name":"PLAIN","value":"kd-witness é \"quoted\""}]}]}}'
+            example.com/token: kd-witness
+        spec:
+          nodeName: kwok-node-0
+          initContainers:
+            - name: init
+              image: registry.example/init:1
+              env:
+                - {name: INIT_TOKEN, value: kd-witness}
+          containers:
+            - name: api
+              image: registry.example/api:1
+              command: [/bin/api, --token=kd-witness]
+              args: [--password, kd-witness]
+              env:
+                - {name: PLAIN, value: kd-witness}
+                - {name: ENCODED, value: a2Qtd2l0bmVzcw==}
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: db, key: password}
+                - name: POD_NAME
+                  valueFrom:
+                    fieldRef: {fieldPath: metadata.name}
+              envFrom:
+                - prefix: kd-witness_
+                  configMapRef: {name: settings}
+          volumes:
+            - name: scratch
+              hostPath: {path: /var/kd-witness}
+            - name: config
+              configMap:
+                name: settings
+                items:
+                  - {key: app.yaml, path: kd-witness.yaml}
+        status:
+          phase: Pending
+          message: kd-witness
+          conditions:
+            - type: Ready
+              status: "False"
+              reason: ContainersNotReady
+              message: "containers with unready status: [api] Bearer kd-witness"
+          initContainerStatuses:
+            - name: init
+              ready: true
+              restartCount: 0
+              state:
+                terminated: {reason: Completed, exitCode: 0, message: kd-witness}
+          containerStatuses:
+            - name: api
+              ready: false
+              restartCount: 0
+              state:
+                waiting:
+                  reason: CreateContainerConfigError
+                  message: "couldn't find key password in Secret payments/db"
+              lastState:
+                terminated: {reason: Error, exitCode: 1, message: kd-witness, finishedAt: "2026-11-14T07:30:00Z"}
+  - kind: ExternalSecret
+    items:
+      - apiVersion: external-secrets.io/v1
+        kind: ExternalSecret
+        metadata:
+          name: db
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000002
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"spec":{"target":{"template":{"data":{"password":"{{ .password }}kd-witness"}}}}}'
+        spec:
+          refreshInterval: 1h
+          secretStoreRef: {kind: SecretStore, name: fake}
+          target:
+            name: db
+            template:
+              engineVersion: v2
+              metadata:
+                annotations: {example.com/token: kd-witness}
+              data:
+                password: "{{ .password }}kd-witness"
+                encoded: a2Qtd2l0bmVzcw==
+              templateFrom:
+                - literal: "token: kd-witness"
+          data:
+            - secretKey: user
+              remoteRef: {key: db-user}
+        status:
+          refreshTime: "2026-11-14T07:50:00Z"
+          conditions:
+            - type: Ready
+              status: "False"
+              reason: SecretSyncedError
+              message: "could not get secret data from provider: Bearer kd-witness"
+              lastTransitionTime: "2026-11-14T07:55:00Z"
+  - kind: SecretStore
+    items:
+      - apiVersion: external-secrets.io/v1
+        kind: SecretStore
+        metadata:
+          name: fake
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000003
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"spec":{"provider":{"fake":{"data":[{"key":"db-user","value":"kd-witness"}]}}}}'
+        spec:
+          provider:
+            fake:
+              data:
+                - {key: db-user, value: kd-witness}
+                - key: db-map
+                  valueMap: {password: a2Qtd2l0bmVzcw==}
+        status:
+          conditions:
+            - type: Ready
+              status: "False"
+              reason: ValidationFailed
+              message: "denied for Bearer a2Qtd2l0bmVzcw=="
+              lastTransitionTime: "2026-11-14T07:54:00Z"
+  - kind: ClusterSecretStore
+    items:
+      - apiVersion: external-secrets.io/v1
+        kind: ClusterSecretStore
+        metadata:
+          name: shared
+          uid: 00000000-0000-4000-8000-000000000004
+        spec:
+          provider:
+            fake:
+              data:
+                - {key: shared, value: kd-witness, version: v1}
+        status:
+          conditions:
+            - type: Ready
+              status: "True"
+              reason: Valid
+              message: kd-witness
+              lastTransitionTime: "2026-11-14T06:00:00Z"
+  - kind: Secret
+    namespace: payments
+    items:
+      - apiVersion: meta.k8s.io/v1
+        kind: PartialObjectMetadata
+        metadata:
+          name: db
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000005
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"v1","kind":"Secret","data":{"password":"a2Qtd2l0bmVzcw=="},"stringData":{"token":"kd-witness"}}'
+            reconcile.external-secrets.io/data-hash: kd-witness
+          ownerReferences:
+            - apiVersion: external-secrets.io/v1
+              kind: ExternalSecret
+              name: db
+              uid: 00000000-0000-4000-8000-000000000002
+              controller: true
+          managedFields:
+            - manager: external-secrets
+              operation: Update
+              apiVersion: v1
+              fieldsType: FieldsV1
+              fieldsV1:
+                f:data:
+                  .: {}
+                  f:user: {}
+                f:metadata:
+                  f:annotations:
+                    f:kubectl.kubernetes.io/last-applied-configuration: {}
+  - kind: Secret
+    namespace: billing
+    items:
+      - apiVersion: v1
+        kind: Secret
+        metadata:
+          name: billing-db
+          namespace: billing
+          uid: 00000000-0000-4000-8000-000000000006
+        type: Opaque
+        data:
+          password: a2Qtd2l0bmVzcw==
+        stringData:
+          token: kd-witness
+  - kind: ConfigMap
+    namespace: payments
+    items:
+      - apiVersion: meta.k8s.io/v1
+        kind: PartialObjectMetadata
+        metadata:
+          name: settings
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000007
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"data":{"app.yaml":"token: kd-witness"}}'
+          managedFields:
+            - manager: kubectl
+              operation: Apply
+              apiVersion: v1
+              fieldsType: FieldsV1
+              fieldsV1:
+                f:data:
+                  f:app.yaml: {}
+  - kind: ConfigMap
+    namespace: billing
+    items:
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: billing-settings
+          namespace: billing
+          uid: 00000000-0000-4000-8000-000000000008
+        data:
+          app.yaml: "token: kd-witness"
+        binaryData:
+          blob: a2Qtd2l0bmVzcw==
+  - kind: Event
+    items:
+      - apiVersion: v1
+        kind: Event
+        metadata:
+          name: api-0.1
+          namespace: payments
+          uid: 00000000-0000-4000-8000-000000000009
+          annotations:
+            kubectl.kubernetes.io/last-applied-configuration: '{"message":"kd-witness"}'
+        involvedObject: {kind: Pod, namespace: payments, name: api-0, uid: 00000000-0000-4000-8000-000000000001}
+        related: {kind: Secret, namespace: payments, name: kd-witness}
+        source: {component: kubelet, host: kd-witness}
+        reportingComponent: kd-witness
+        type: Warning
+        reason: Failed
+        message: "Error: couldn't find key password in Secret payments/db, Bearer kd-witness"
+        count: 3
+        firstTimestamp: "2026-11-14T07:50:00Z"
+        lastTimestamp: "2026-11-14T07:59:00Z"

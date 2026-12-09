@@ -1,0 +1,591 @@
+//! The foot of the sidebar (Triage): the connection and the identity, the language
+//! button and the "⋯" menu; above them, the last notice of the host, when there is one.
+//!
+//! - Connection (rule L3): "Connected" with a green dot, the identity on the line under
+//!   it (the confirmed user in mono, an AWS ARN cut to its resource, or "identité non
+//!   confirmée"); while the host starts, connects or waits for a login, its state
+//!   sentence with a sync icon and "Annuler" on the line under it; after a failure,
+//!   offline or stopped, its sentence with a red or grey dot. A line too long for the
+//!   foot ends with an ellipsis; the whole of it is in the tooltip. The context itself
+//!   is the switcher's, at the top of the sidebar.
+//! - The language button: a globe (the code of the language is its accessible name);
+//!   its listbox of the five languages opens upward ([`crate::language`]). It is
+//!   locked while a protected action is under way, and stays usable over the dialogs.
+//! - "⋯": a small menu with "Réglages de l'assistant…" (its settings dialog,
+//!   [`super::assistant_settings`]) and "Rapport de diagnostic…", which opens the
+//!   preview of the report ([`super::diagnostic`]); ↑ and ↓ move between them.
+//!
+//! Before the first pick (no context open, frame A7): "Non connecté" with a grey dot,
+//! the `?` keycap (the shortcuts sheet) and the language button; no "⋯".
+
+use dioxus::prelude::*;
+use kd_api::ConnectionCommand;
+use kd_catalog::keys;
+
+use super::{View, icons};
+use crate::keys::{KeyInput, KeyName};
+use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, toggle_menu};
+use crate::live::Indicator;
+
+/// The foot.
+pub fn render(view: &View) -> Element {
+    let inert = super::behind_inert(view);
+    let notice = view
+        .data
+        .notices
+        .last()
+        .map(|(code, params)| view.catalog().message(*code, params, view.frame.now));
+    rsx! {
+        div { class: "foot",
+            if let Some(notice) = notice {
+                p { class: "notice", "inert": inert, title: "{notice}", "{notice}" }
+            }
+            div { class: "foot-row",
+                {connection(view, inert)}
+                if view.frame.no_context() {
+                    {sheet_button(view, inert)}
+                    {language_button(view)}
+                } else {
+                    {language_button(view)}
+                    {more_button(view, inert)}
+                }
+            }
+        }
+    }
+}
+
+/// What the connection part shows: its mark, its text, the identity and "Annuler".
+struct ConnectionLine {
+    /// The text after the mark.
+    text: String,
+    /// The class of the dot; `None` draws the sync icon.
+    dot: Option<&'static str>,
+    /// The identity once connected, and whether it is a user name (mono).
+    identity: Option<(String, bool)>,
+    /// "Annuler", when the connection can be cancelled.
+    cancel: Option<String>,
+}
+
+/// The connection (rule L3).
+fn connection_line(view: &View) -> ConnectionLine {
+    let catalog = view.catalog();
+    if view.frame.no_context() {
+        return ConnectionLine {
+            text: catalog.text(keys::SIDEBAR_NOT_CONNECTED),
+            dot: Some("dot offline"),
+            identity: None,
+            cancel: None,
+        };
+    }
+    let line = crate::live::status_line(catalog, &view.frame);
+    let connected = line.indicator == Indicator::Connected;
+    let text = if connected {
+        catalog.text(keys::SIDEBAR_CONNECTED)
+    } else {
+        line.text
+    };
+    let dot = (line.indicator != Indicator::Progress).then(|| line.indicator.class());
+    ConnectionLine {
+        text,
+        dot,
+        identity: line.identity.map(|identity| (identity.text, identity.user)),
+        cancel: line.cancel,
+    }
+}
+
+/// "● Connected" with the identity under it ("alice"), or the state of the connection
+/// with "Annuler" under it: each line gets the whole width of the foot.
+fn connection(view: &View, inert: Option<&'static str>) -> Element {
+    let line = connection_line(view);
+    let title = match &line.identity {
+        Some((identity, _)) => format!("{} · {identity}", line.text),
+        None => line.text.clone(),
+    };
+    // The line under the state: the user name (mono) or the identity sentence.
+    let identity = line.identity.as_ref().map(|(text, user)| {
+        let shown = if *user { short_identity(text) } else { text };
+        (shown.to_string(), *user)
+    });
+    let cancel_view = view.clone();
+    rsx! {
+        div { class: "conn", "inert": inert, title: "{title}",
+            match line.dot {
+                Some(dot) => rsx! {
+                    i { class: dot }
+                },
+                None => icons::sync(13),
+            }
+            span { class: "conn-lines",
+                span { class: "state", "{line.text}" }
+                if let Some((identity, user)) = identity {
+                    span { class: if user { "identity mono" } else { "identity" }, "{identity}" }
+                }
+                if let Some(cancel) = line.cancel {
+                    span { class: "conn-act",
+                        button {
+                            class: "link-btn",
+                            r#type: "button",
+                            onclick: move |_| {
+                                // A stopped host shows in the foot.
+                                let _ = cancel_view.app.source.answer(ConnectionCommand::Cancel);
+                            },
+                            "{cancel}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The `?` keycap before the first pick: it opens the shortcuts sheet, as `?` does.
+fn sheet_button(view: &View, inert: Option<&'static str>) -> Element {
+    let label = view.catalog().text(keys::SHORTCUTS_TITLE);
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "kbd sheet-key",
+            r#type: "button",
+            "inert": inert,
+            title: "{label}",
+            "aria-label": "{label}",
+            onclick: move |_| click_view.update(crate::shortcuts::open_sheet),
+            "?"
+        }
+    }
+}
+
+/// The user name as the foot shows it: an AWS ARN (the usual user of an EKS context,
+/// `arn:aws:iam::123456789012:role/platform-oncall`) cut to its resource
+/// (`role/platform-oncall`), which tells the identities apart; any other name as it is.
+/// The tooltip keeps the whole name.
+fn short_identity(user: &str) -> &str {
+    if !user.starts_with("arn:") {
+        return user;
+    }
+    match user.rsplit_once(':') {
+        Some((_, resource)) if !resource.is_empty() => resource,
+        _ => user,
+    }
+}
+
+/// The id of the language listbox (the `aria-controls` of its button); its rows are
+/// `<id>-<code>`.
+const LANGUAGE_MENU_ID: &str = "kd-language-menu";
+
+/// The language button: a globe; the code of the language shown ("EN") is in its
+/// accessible name. It opens the language menu above it.
+fn language_button(view: &View) -> Element {
+    let label = view.catalog().text(keys::SIDEBAR_LANGUAGE);
+    let code = button_code(view.ui.language);
+    let open = view.ui.language_menu.open;
+    // While a protected action is under way (container chooser, confirmation dialog)
+    // the language cannot change: the exec script takes the language of its request.
+    let locked = protected_in_progress(view);
+    let click_view = view.clone();
+    let key_view = view.clone();
+    let mut handle = view.handles.language_button;
+    rsx! {
+        span { class: if open { "lang menu-open" } else { "lang" },
+            button {
+                class: if open { "lang-btn open" } else { "lang-btn" },
+                r#type: "button",
+                disabled: locked,
+                title: "{label} · {code}",
+                "aria-label": "{label}",
+                "aria-haspopup": "listbox",
+                "aria-expanded": if open { "true" } else { "false" },
+                // The listbox exists only while it is open.
+                "aria-controls": open.then_some(LANGUAGE_MENU_ID),
+                onmounted: move |event| handle.set(Some(event.data())),
+                onclick: move |_| click_view.update(toggle_menu),
+                onkeydown: move |event: KeyboardEvent| {
+                    let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+                    if !key_view.ui.language_menu.open && opens_menu(&input) {
+                        // The button opens its menu itself: the window keys do not see
+                        // the key (Enter would open the selected row).
+                        event.prevent_default();
+                        event.stop_propagation();
+                        key_view.update(toggle_menu);
+                    }
+                },
+                {icons::globe(15)}
+            }
+            if open {
+                {language_menu(view, &label)}
+            }
+        }
+    }
+}
+
+/// A protected action is under way: an exec waits for its container chooser, the
+/// chooser is open, or the host asks for the typed confirmation.
+fn protected_in_progress(view: &View) -> bool {
+    view.ui.protected.exec_pending.is_some()
+        || view.ui.protected.chooser.is_some()
+        || view.host_data.read().protected.confirmation.is_some()
+}
+
+/// The open language menu: a click catcher over the whole window (a click outside
+/// closes the menu), and the listbox of the languages, each under its own name, the
+/// current one checked and the keyboard row highlighted. The listbox keeps the focus;
+/// the keyboard row is its active descendant.
+fn language_menu(view: &View, label: &str) -> Element {
+    let cursor = view.ui.language_menu.cursor.min(LANGUAGES.len() - 1);
+    let active = format!("{LANGUAGE_MENU_ID}-{}", LANGUAGES[cursor].code());
+    let current = view.ui.language;
+    let outside_view = view.clone();
+    rsx! {
+        div {
+            class: "menu-catcher",
+            "aria-hidden": "true",
+            onclick: move |_| outside_view.update(close_menu),
+        }
+        ul {
+            id: LANGUAGE_MENU_ID,
+            class: "chooser lang-menu",
+            role: "listbox",
+            tabindex: "-1",
+            "aria-label": "{label}",
+            "aria-activedescendant": "{active}",
+            onmounted: move |event| {
+                let element = event.data();
+                spawn(async move {
+                    let _ = element.set_focus(true).await;
+                });
+            },
+            for (index , locale) in LANGUAGES.into_iter().enumerate() {
+                li {
+                    key: "{locale.code()}",
+                    id: "{LANGUAGE_MENU_ID}-{locale.code()}",
+                    class: language_row_class(index == cursor, locale == current),
+                    role: "option",
+                    lang: "{locale.code()}",
+                    "aria-selected": if locale == current { "true" } else { "false" },
+                    onmouseenter: {
+                        let view = view.clone();
+                        move |_| {
+                            view.update(move |ui| {
+                                ui.language_menu.cursor = index;
+                                Vec::new()
+                            })
+                        }
+                    },
+                    onclick: {
+                        let view = view.clone();
+                        move |_| view.update(move |ui| choose(ui, locale))
+                    },
+                    span { class: "check",
+                        if locale == current {
+                            {icons::check(14)}
+                        }
+                    }
+                    span { class: "name", "{locale.native_name()}" }
+                }
+            }
+        }
+    }
+}
+
+/// The class of a row of the language menu: the keyboard row is highlighted, the
+/// current language is in medium weight.
+fn language_row_class(keyboard: bool, current: bool) -> &'static str {
+    match (keyboard, current) {
+        (true, true) => "option sel current",
+        (true, false) => "option sel",
+        (false, true) => "option current",
+        (false, false) => "option",
+    }
+}
+
+/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…".
+fn more_button(view: &View, inert: Option<&'static str>) -> Element {
+    let catalog = view.catalog();
+    let label = catalog.text(keys::SIDEBAR_MORE);
+    let diagnostic = catalog.text(keys::SIDEBAR_DIAGNOSTIC);
+    let settings = catalog.text(keys::ASSISTANT_SETTINGS_ACTION);
+    let open = view.ui.more_menu;
+    let toggle_view = view.clone();
+    let key_view = view.clone();
+    let outside_view = view.clone();
+    let open_view = view.clone();
+    let settings_view = view.clone();
+    let mut handle = view.handles.more_button;
+    let mut items = view.handles.more_items;
+    let mut index = view.handles.more_index;
+    rsx! {
+        span { class: if open { "more menu-open" } else { "more" }, "inert": inert,
+            button {
+                class: if open { "icon-btn more-btn open" } else { "icon-btn more-btn" },
+                r#type: "button",
+                title: "{label}",
+                "aria-label": "{label}",
+                "aria-haspopup": "menu",
+                "aria-expanded": if open { "true" } else { "false" },
+                onmounted: move |event| handle.set(Some(event.data())),
+                onclick: move |_| toggle_view.update(toggle_more_menu),
+                onkeydown: move |event: KeyboardEvent| {
+                    let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+                    if !key_view.ui.more_menu && opens_menu(&input) {
+                        // The button opens its menu itself (its item takes the focus):
+                        // the window keys do not see the key (Enter would open the
+                        // selected row).
+                        event.prevent_default();
+                        event.stop_propagation();
+                        key_view.update(toggle_more_menu);
+                    }
+                },
+                {icons::more(16)}
+            }
+            if open {
+                div {
+                    class: "menu-catcher",
+                    "aria-hidden": "true",
+                    onclick: move |_| outside_view.update(close_more_menu),
+                }
+                ul { class: "chooser more-menu", role: "menu", "aria-label": "{label}",
+                    li { role: "none",
+                        button {
+                            class: "option assistant-settings-open",
+                            r#type: "button",
+                            role: "menuitem",
+                            onmounted: move |event| {
+                                let element = event.data();
+                                items.write().insert(0, element.clone());
+                                index.set(0);
+                                spawn(async move {
+                                    let _ = element.set_focus(true).await;
+                                });
+                            },
+                            onfocus: move |_| index.set(0),
+                            onclick: move |_| {
+                                // The dialog gives the focus to its first empty field.
+                                settings_view
+                                    .update(|ui| {
+                                        ui.more_menu = false;
+                                        vec![crate::keys::Effect::OpenAssistantSettings]
+                                    });
+                            },
+                            "{settings}"
+                        }
+                    }
+                    li { role: "none",
+                        button {
+                            class: "option diagnostic-open",
+                            r#type: "button",
+                            role: "menuitem",
+                            onmounted: move |event| {
+                                items.write().insert(1, event.data());
+                            },
+                            onfocus: move |_| index.set(1),
+                            onclick: move |_| {
+                                open_view
+                                    .update(|ui| {
+                                        ui.more_menu = false;
+                                        Vec::new()
+                                    });
+                                super::diagnostic::open(&open_view);
+                            },
+                            "{diagnostic}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Opens the "⋯" menu (the language menu closes), or closes it.
+fn toggle_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
+    ui.more_menu = !ui.more_menu;
+    if ui.more_menu {
+        ui.language_menu.open = false;
+    }
+    Vec::new()
+}
+
+/// Closes the "⋯" menu; the focus goes back to its button.
+fn close_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
+    ui.more_menu = false;
+    vec![crate::keys::Effect::Focus(
+        crate::keys::FocusTarget::MoreButton,
+    )]
+}
+
+/// The number of items of the "⋯" menu.
+const MORE_ITEMS: usize = 2;
+
+/// The keys while the "⋯" menu is open; returns whether it was open. Escape or Tab
+/// closes it; ↑ and ↓ move between its items; an item takes Enter and Space itself.
+pub fn more_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
+    if !view.state.peek().more_menu {
+        return false;
+    }
+    if input.key == KeyName::Escape || input.key == KeyName::Tab {
+        event.prevent_default();
+        view.update(close_more_menu);
+    }
+    let step = match input.key {
+        KeyName::ArrowDown => Some(1),
+        KeyName::ArrowUp => Some(MORE_ITEMS - 1),
+        _ => None,
+    };
+    if let Some(step) = step {
+        event.prevent_default();
+        let mut index = view.handles.more_index;
+        let next = (*index.peek() + step) % MORE_ITEMS;
+        index.set(next);
+        if let Some(item) = view.handles.more_items.read().get(&next).cloned() {
+            spawn(async move {
+                let _ = item.set_focus(true).await;
+            });
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::dioxus_core::ScopeId;
+    use dioxus::prelude::*;
+    use kd_catalog::{Catalog, Locale};
+
+    use crate::fixture;
+    use crate::language::{choose, open_menu};
+    use crate::source::Source;
+    use crate::state::{Screen, UiState};
+    use crate::ui::{App, AppContext};
+
+    /// An AWS ARN shows as its resource, the tail that tells two roles apart; other
+    /// names as they are.
+    #[test]
+    fn an_arn_identity_shows_its_resource() {
+        use super::short_identity;
+        assert_eq!(
+            short_identity("arn:aws:iam::123456789012:role/platform-oncall"),
+            "role/platform-oncall"
+        );
+        assert_eq!(
+            short_identity("arn:aws:sts::123456789012:assumed-role/oncall/alice"),
+            "assumed-role/oncall/alice"
+        );
+        assert_eq!(short_identity("kind-admin"), "kind-admin");
+        assert_eq!(
+            short_identity("system:serviceaccount:ci:deployer"),
+            "system:serviceaccount:ci:deployer"
+        );
+        assert_eq!(short_identity("arn:"), "arn:");
+    }
+
+    /// Text as dioxus-ssr writes it in the page.
+    fn esc(text: &str) -> String {
+        text.replace('&', "&#38;")
+            .replace('<', "&#60;")
+            .replace('>', "&#62;")
+            .replace('\'', "&#39;")
+            .replace('"', "&#34;")
+    }
+
+    /// The overview entry of the sidebar in `locale`.
+    fn overview_entry(locale: Locale) -> String {
+        esc(&Catalog::english_utc()
+            .with_locale(locale)
+            .text(kd_catalog::overview::keys::NAV))
+    }
+
+    /// Changes the UI state of the app with `change`, then renders the window again in
+    /// place (a diff, as in the webview).
+    fn change(dom: &mut VirtualDom, change: impl FnOnce(&mut UiState) -> Vec<crate::keys::Effect>) {
+        let mut state: Signal<UiState> = dom.in_scope(ScopeId::APP, consume_context);
+        dom.in_runtime(|| {
+            state.with_mut(|ui| {
+                let _ = change(ui);
+            })
+        });
+        dom.mark_dirty(ScopeId::APP);
+        let _ = dom.render_immediate_to_vec();
+    }
+
+    /// A language picked in the sidebar foot re-renders the whole window in place:
+    /// every text changes at once, with the code in the tooltip of the button and the
+    /// `lang` of the root, and every keyed list (the sidebar, the dashboard, the menu
+    /// itself) diffs without a hitch. The language button stays reachable, and locked
+    /// while an exec is under way.
+    #[test]
+    fn a_new_language_renders_the_whole_window_again_in_place() {
+        let context = AppContext {
+            source: Source::fixture(fixture::screen_two()),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial: UiState {
+                screen: Screen::Overview,
+                sidebar_cursor: Screen::Overview.into(),
+                ..UiState::default()
+            },
+            downloads: None,
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(context);
+        let _ = dom.rebuild_to_vec();
+        let french = dioxus_ssr::render(&dom);
+        assert!(french.contains("class=\"app\" lang=\"fr\""), "{french}");
+        assert!(french.contains(&overview_entry(Locale::Fr)));
+        assert!(french.contains("title=\"Langue · FR\""));
+        assert!(french.contains("aria-label=\"Langue\""));
+        assert!(!french.contains("lang-menu"), "the menu is closed");
+
+        // The menu opens: the five languages under their own names, French checked.
+        change(&mut dom, open_menu);
+        let open = dioxus_ssr::render(&dom);
+        assert!(open.contains("class=\"lang menu-open\""));
+        assert!(open.contains("aria-controls=\"kd-language-menu\""));
+        assert!(!french.contains("aria-controls"));
+        for locale in Locale::ALL {
+            assert!(open.contains(&esc(locale.native_name())), "{locale}");
+        }
+        assert!(open.contains("aria-activedescendant=\"kd-language-menu-fr\""));
+        assert!(open.contains("class=\"option sel current\""));
+
+        // English is picked: the whole window speaks English.
+        change(&mut dom, |ui| choose(ui, Locale::En));
+        let english = dioxus_ssr::render(&dom);
+        assert!(english.contains("class=\"app\" lang=\"en\""));
+        assert!(english.contains("title=\"Language · EN\""));
+        assert!(english.contains("aria-label=\"Language\""));
+        assert!(english.contains(&overview_entry(Locale::En)));
+        assert!(!english.contains("menu-open"));
+
+        // And every other language, back to French.
+        for locale in [Locale::Es, Locale::De, Locale::Pt, Locale::Fr] {
+            change(&mut dom, open_menu);
+            change(&mut dom, |ui| choose(ui, locale));
+            let html = dioxus_ssr::render(&dom);
+            assert!(
+                html.contains(&format!("class=\"app\" lang=\"{locale}\"")),
+                "{locale}"
+            );
+            assert!(html.contains(&overview_entry(locale)), "{locale}");
+        }
+        assert_eq!(dioxus_ssr::render(&dom), french);
+
+        // An exec under way locks the language: its script takes the language of the
+        // request.
+        let button = |html: &str| {
+            let start = html.find("class=\"lang-btn").unwrap_or_default();
+            let end = html[start..]
+                .find('>')
+                .map_or(html.len(), |end| start + end);
+            html[start..end].to_string()
+        };
+        assert!(!button(&french).contains("disabled"), "{}", button(&french));
+        change(&mut dom, |ui| {
+            ui.protected.exec_pending = Some(kd_api::ObjectKey::namespaced(
+                kd_api::Kind::Pod,
+                "payments",
+                "api-0",
+            ));
+            Vec::new()
+        });
+        let locked = dioxus_ssr::render(&dom);
+        assert!(button(&locked).contains("disabled"), "{}", button(&locked));
+    }
+}

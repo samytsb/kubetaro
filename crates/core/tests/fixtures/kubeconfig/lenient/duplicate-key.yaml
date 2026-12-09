@@ -1,0 +1,18 @@
+# A key written twice in one mapping: kubectl keeps the last value.
+apiVersion: v1
+kind: Config
+current-context: dup
+current-context: duplicate-key
+clusters:
+  - name: dup-cluster
+    cluster:
+      server: https://wrong.k8s.test:6443
+      server: https://k8s.test:6443
+contexts:
+  - name: duplicate-key
+    context: {cluster: dup-cluster, user: dup-user}
+users:
+  - name: dup-user
+    user:
+      token: kd-witness-first-token
+      token: kd-witness-last-token

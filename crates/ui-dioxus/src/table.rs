@@ -1,0 +1,1166 @@
+//! Table helpers that do not need a webview: the window of rows to render (the UI
+//! virtualizes the published view itself), the column widths (sized by what the columns
+//! hold, [`fit_columns`]), scroll targets, sort toggling, status colors and stale scopes.
+
+use kd_api::rows::Severity;
+use kd_api::view::{SectionFreshness, SortColumn, SortDirection, SortSpec, TableId};
+use kd_api::{Freshness, Kind};
+use kd_shell::HostStatus;
+use kd_tokens::layout;
+
+use crate::text::{Weight, ui_text_width};
+
+/// Height of one row, in pixels (34 px).
+pub const ROW_HEIGHT: f64 = layout::TABLE_ROW_HEIGHT as f64;
+
+/// Rows rendered above and below the visible ones, so that a fast scroll never shows an
+/// empty band before the next render.
+pub const OVERSCAN_ROWS: usize = 8;
+
+/// Font size of the mono cells (name, ready, node), in pixels.
+pub const MONO_CELL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_SM as f64;
+
+/// The rows to render for one scroll position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowWindow {
+    /// First rendered row.
+    pub start: usize,
+    /// Number of rendered rows.
+    pub len: usize,
+    /// First row actually visible.
+    pub visible_start: usize,
+    /// Number of rows actually visible.
+    pub visible_len: usize,
+    /// Number of rows of the view.
+    pub row_count: usize,
+}
+
+impl RowWindow {
+    /// Height of the spacer above the rendered rows, in pixels.
+    pub fn top_spacer(&self) -> f64 {
+        rows_height(self.start)
+    }
+
+    /// Height of the spacer below the rendered rows, in pixels.
+    pub fn bottom_spacer(&self) -> f64 {
+        rows_height(self.row_count.saturating_sub(self.start + self.len))
+    }
+}
+
+/// The height of `count` rows, in pixels.
+pub fn rows_height(count: usize) -> f64 {
+    // Row counts stay far below 2^52: the conversion is exact.
+    count as f64 * ROW_HEIGHT
+}
+
+/// The rows to render when the table is scrolled to `scroll_top` and shows
+/// `viewport_height` pixels of rows.
+pub fn row_window(row_count: usize, scroll_top: f64, viewport_height: f64) -> RowWindow {
+    let first = whole_rows(scroll_top).min(row_count);
+    let visible = whole_rows(viewport_height.max(0.0) + ROW_HEIGHT - 1.0).max(1);
+    let visible_len = visible.min(row_count - first);
+    let start = first.saturating_sub(OVERSCAN_ROWS);
+    let end = (first + visible + OVERSCAN_ROWS).min(row_count);
+    RowWindow {
+        start,
+        len: end - start,
+        visible_start: first,
+        visible_len,
+        row_count,
+    }
+}
+
+/// How many whole rows fit in `pixels` (0 for a negative or invalid value).
+fn whole_rows(pixels: f64) -> usize {
+    let rows = (pixels / ROW_HEIGHT).floor();
+    if rows.is_finite() && rows > 0.0 {
+        // Finite, positive and floored: the cast keeps the value.
+        rows as usize
+    } else {
+        0
+    }
+}
+
+/// The scroll offset that brings row `index` into view, `None` when it is visible.
+pub fn reveal_scroll_top(index: usize, scroll_top: f64, viewport_height: f64) -> Option<f64> {
+    let top = rows_height(index);
+    let bottom = top + ROW_HEIGHT;
+    if top < scroll_top {
+        Some(top)
+    } else if bottom > scroll_top + viewport_height {
+        Some((bottom - viewport_height).max(0.0))
+    } else {
+        None
+    }
+}
+
+/// The number of whole rows a page key moves.
+pub fn page_rows(viewport_height: f64) -> usize {
+    whole_rows(viewport_height).max(1)
+}
+
+/// The sort after a click on the header of `clicked`: the same column flips its
+/// direction, another column starts in its natural direction. The default sort
+/// (severity) is shown on the Status column, so a click there sorts by status.
+pub fn next_sort(current: SortSpec, clicked: SortColumn) -> SortSpec {
+    if current.column == clicked {
+        return SortSpec {
+            column: clicked,
+            direction: flip(current.direction),
+        };
+    }
+    SortSpec {
+        column: clicked,
+        direction: natural_direction(clicked),
+    }
+}
+
+/// The first direction of a column: largest first for severity and restarts, smallest
+/// first otherwise.
+pub fn natural_direction(column: SortColumn) -> SortDirection {
+    match column {
+        SortColumn::Severity | SortColumn::Restarts => SortDirection::Descending,
+        _ => SortDirection::Ascending,
+    }
+}
+
+fn flip(direction: SortDirection) -> SortDirection {
+    match direction {
+        SortDirection::Ascending => SortDirection::Descending,
+        SortDirection::Descending => SortDirection::Ascending,
+    }
+}
+
+/// The arrow shown in the header of `column` for the sort `sort`, if it is the sorted
+/// column. The severity sort shows on the Status (or State) column.
+pub fn sort_arrow(sort: SortSpec, column: SortColumn) -> Option<&'static str> {
+    let shown_on = match sort.column {
+        SortColumn::Severity => matches!(column, SortColumn::Status | SortColumn::State),
+        other => other == column,
+    };
+    if !shown_on {
+        return None;
+    }
+    Some(match sort.direction {
+        SortDirection::Ascending => "↑",
+        SortDirection::Descending => "↓",
+    })
+}
+
+/// The color family of a status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    /// Green dot: Running and ready.
+    Good,
+    /// Amber: Pending, ContainerCreating, not ready.
+    Warning,
+    /// Red: CrashLoopBackOff, CreateContainerConfigError, OOMKilled, errors.
+    Critical,
+    /// Neutral ring: Init:x/y, Terminating.
+    Progress,
+    /// Grey: Completed, unknown.
+    Done,
+}
+
+impl StatusTone {
+    /// The CSS class of the tone.
+    pub fn css_class(self) -> &'static str {
+        match self {
+            StatusTone::Good => "st ok",
+            StatusTone::Warning => "st warn",
+            StatusTone::Critical => "st crit",
+            StatusTone::Progress => "st prog",
+            StatusTone::Done => "st done",
+        }
+    }
+}
+
+/// The tone of a Pod status (the kubectl string) with its severity.
+pub fn pod_status_tone(status: &str, severity: Severity) -> StatusTone {
+    if severity == Severity::Failing {
+        return StatusTone::Critical;
+    }
+    if status == "Completed" || status == "Succeeded" {
+        return StatusTone::Done;
+    }
+    if status.starts_with("Init:") || status == "Terminating" || status == "PodInitializing" {
+        return StatusTone::Progress;
+    }
+    match severity {
+        Severity::Failing => StatusTone::Critical,
+        Severity::Warning => StatusTone::Warning,
+        Severity::Progressing => StatusTone::Warning,
+        Severity::Unknown => StatusTone::Done,
+        Severity::Healthy => StatusTone::Good,
+    }
+}
+
+/// The scopes of a table whose data is possibly stale: only their rows are desaturated.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StaleScopes {
+    whole_kind: bool,
+    namespaces: Vec<String>,
+}
+
+impl StaleScopes {
+    /// The possibly stale scopes among `sections`.
+    pub fn from_sections(sections: &[SectionFreshness]) -> StaleScopes {
+        let mut scopes = StaleScopes::default();
+        for section in sections {
+            if !matches!(section.freshness, Freshness::PossiblyStale { .. }) {
+                continue;
+            }
+            match &section.namespace {
+                Some(namespace) => scopes.namespaces.push(namespace.clone()),
+                None => scopes.whole_kind = true,
+            }
+        }
+        scopes
+    }
+
+    /// Whether a row of `namespace` is possibly stale.
+    pub fn contains(&self, namespace: Option<&str>) -> bool {
+        self.whole_kind
+            || namespace.is_some_and(|namespace| self.namespaces.iter().any(|n| n == namespace))
+    }
+}
+
+/// The progress of the initial lists of one kind, summed over its watches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListTotals {
+    /// Objects received so far.
+    pub received: usize,
+    /// Objects expected.
+    pub expected: usize,
+    /// Every list of the kind is done.
+    pub done: bool,
+}
+
+impl ListTotals {
+    /// The share received, from 0 to 1, for the 2 px progress bar.
+    pub fn fraction(&self) -> f64 {
+        if self.expected == 0 {
+            return if self.done { 1.0 } else { 0.0 };
+        }
+        // Object counts stay far below 2^52: the conversions are exact.
+        (self.received as f64 / self.expected as f64).clamp(0.0, 1.0)
+    }
+}
+
+/// The progress of the lists of `kind`, `None` when the host lists none.
+pub fn list_totals(status: &HostStatus, kind: Kind) -> Option<ListTotals> {
+    let mut totals: Option<ListTotals> = None;
+    for list in status.lists.iter().filter(|list| list.kind == kind) {
+        let sum = totals.get_or_insert(ListTotals {
+            received: 0,
+            expected: 0,
+            done: true,
+        });
+        sum.received += list.received;
+        sum.expected += list.expected;
+        sum.done &= list.done;
+    }
+    totals
+}
+
+/// How many mono characters of a name fit in a name column `column_width` px wide (its
+/// padding included). One character is kept in reserve, so that sub-pixel rounding
+/// never lets the browser add its own end ellipsis after the middle one.
+pub fn name_chars_in(column_width: f64) -> usize {
+    let padding = NAME_PADDING_LEFT + f64::from(layout::TABLE_CELL_PADDING_X);
+    crate::text::mono_chars_in(column_width - padding, MONO_CELL_FONT_SIZE)
+        .saturating_sub(1)
+        .max(8)
+}
+
+/// The left padding of the first cell of a row (Triage: 18 px; the selection bar is
+/// inset in it).
+pub const NAME_PADDING_LEFT: f64 = 18.0;
+
+/// The side padding of the other cells of a list (`.center.list .cell`, lists.css).
+pub const CELL_PADDING: f64 = 10.0;
+
+/// The right padding of the last cell of a row (`--content-pad`).
+pub const LAST_PADDING_RIGHT: f64 = layout::CONTENT_PADDING as f64;
+
+/// Font size of the plain cells (the UI font), in pixels.
+pub const CELL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_MD as f64;
+
+/// Font size of the headers (medium) and of the statuses, in pixels.
+pub const SMALL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_SM as f64;
+
+/// The room of the dot before a status (7 px and its 7 px gap, `.st` in app.css).
+pub const STATUS_DOT_WIDTH: f64 = 14.0;
+
+/// The widest a column other than the name asks for its values ([`Want::grow`]): one
+/// long value does not eat the table (240 px with its padding).
+pub const VALUE_CAP: f64 = 220.0;
+
+/// One column of a list, for [`fit_columns`]: how narrow it may get when its values are
+/// longer (its padding included) and its share of the room left (0: none).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Track {
+    /// The narrowest width its values may be cut to, in pixels (never past its header).
+    pub min: f64,
+    /// Its share of the room left over the wanted widths, as a CSS `fr` (0: none).
+    pub fr: f64,
+}
+
+/// The narrowest width of a column whose values are never cut (statuses, times,
+/// numbers): it keeps its wanted width, or goes away.
+pub const NEVER_CUT: f64 = f64::INFINITY;
+
+impl Track {
+    /// A column that keeps its wanted width when there is room to spare.
+    pub const fn fixed(min: f64) -> Track {
+        Track { min, fr: 0.0 }
+    }
+
+    /// A column that also takes `fr` of the room to spare.
+    pub const fn flexible(min: f64, fr: f64) -> Track {
+        Track { min, fr }
+    }
+}
+
+/// How a narrower table gives room, one step at a time: a column goes away, or its
+/// header gives up its text for its short form (a symbol, the label in its tooltip).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Give {
+    /// The column at this index goes away.
+    Drop(usize),
+    /// The header of the column at this index takes its short form.
+    Short(usize),
+}
+
+/// What one column of a list wants, padding excluded, for [`fit_columns`]: the widest
+/// of its header and of its values drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Want {
+    /// Its header: the text and the sort arrow ([`header_width`]).
+    pub header: f64,
+    /// Its header in its short form ([`Give::Short`]); the header when it has none.
+    pub short_header: f64,
+    /// Its widest value drawn: capped at [`VALUE_CAP`], the name at
+    /// [`NAME_TARGET_CHARS`] ([`name_want`]).
+    pub value: f64,
+}
+
+impl Want {
+    /// A column with this header and no value measured yet.
+    pub fn new(header: f64) -> Want {
+        Want {
+            header,
+            short_header: header,
+            value: 0.0,
+        }
+    }
+
+    /// Widens the column for a value `width` px wide, up to [`VALUE_CAP`].
+    pub fn grow(&mut self, width: f64) {
+        self.value = self.value.max(width.min(VALUE_CAP));
+    }
+
+    /// The widest of two measures of the same column.
+    fn max(self, other: Want) -> Want {
+        Want {
+            header: self.header.max(other.header),
+            short_header: self.short_header.max(other.short_header),
+            value: self.value.max(other.value),
+        }
+    }
+}
+
+/// The width a header takes, padding excluded: its text (12 px, medium) and, on the
+/// sorted column, the arrow after a 4 px gap.
+pub fn header_width(label: &str, sorted: bool) -> f64 {
+    let text = ui_text_width(label, SMALL_FONT_SIZE, Weight::Medium);
+    if sorted {
+        text + f64::from(layout::SPACE_1) + ui_text_width("↓", SMALL_FONT_SIZE, Weight::Medium)
+    } else {
+        text
+    }
+}
+
+/// The width of the value of a plain cell (the UI font, 13 px).
+pub fn cell_width(text: &str) -> f64 {
+    ui_text_width(text, CELL_FONT_SIZE, Weight::Regular)
+}
+
+/// The width of a status and its dot (12 px).
+pub fn status_width(text: &str) -> f64 {
+    ui_text_width(text, SMALL_FONT_SIZE, Weight::Regular) + STATUS_DOT_WIDTH
+}
+
+/// The width of the value of a mono cell (12 px), one pixel more for the rounding.
+pub fn mono_width(text: &str) -> f64 {
+    crate::text::mono_text_width(text.chars().count(), MONO_CELL_FONT_SIZE) + 1.0
+}
+
+/// The columns of a list laid out for a width: which are shown, which have a short
+/// header, the width of each, the CSS grid template of the shown ones, and the width of
+/// the first (the name).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fit {
+    /// Whether each column is shown.
+    pub shown: Vec<bool>,
+    /// Whether each column has its short header (a symbol, the label in its tooltip).
+    pub short: Vec<bool>,
+    /// The width of each column, its padding included (0 when it is not shown).
+    pub widths: Vec<f64>,
+    /// `grid-template-columns` of the shown columns: the name takes what the others
+    /// leave (its computed width when the table is as wide as asked).
+    pub template: String,
+    /// The width of the first column, in pixels.
+    pub first_width: f64,
+}
+
+/// The most characters of a name that the name column of a list aims to show whole
+/// ([`name_want`]): a longer name is cut in its middle.
+pub const NAME_TARGET_CHARS: usize = 30;
+
+/// The width the name column wants, padding excluded, for the longest of `names` (the
+/// character counts of the names drawn), at most [`NAME_TARGET_CHARS`]: with the reserve
+/// character of [`name_chars_in`], so that a column of that width shows them whole.
+pub fn name_want(names: impl Iterator<Item = usize>) -> f64 {
+    let chars = names.max().unwrap_or(0).min(NAME_TARGET_CHARS);
+    // Half a pixel more, so that the rounding of `name_chars_in` gives `chars` back.
+    crate::text::mono_text_width(chars + 1, MONO_CELL_FONT_SIZE) + 0.5
+}
+
+/// The padding of the column at `index` (the first has the room of the selection bar,
+/// the last that of the panel edge).
+fn padding(index: usize, last: bool) -> f64 {
+    let left = if index == 0 {
+        NAME_PADDING_LEFT
+    } else {
+        CELL_PADDING
+    };
+    let right = if last {
+        LAST_PADDING_RIGHT
+    } else {
+        CELL_PADDING
+    };
+    left + right
+}
+
+/// The wanted and the narrowest width of each column shown, padding included (0 for
+/// the others). A column wants the widest of its header and of its values; it may be
+/// cut down to its track's narrowest width but never past its header (its short form
+/// once given); the name, down to its track's narrowest width.
+fn bounds(
+    tracks: &[Track],
+    wants: &[Want],
+    shown: &[bool],
+    short: &[bool],
+) -> (Vec<f64>, Vec<f64>) {
+    let last = (0..tracks.len()).rev().find(|index| shown[*index]);
+    let mut wanted = vec![0.0; tracks.len()];
+    let mut floors = vec![0.0; tracks.len()];
+    for (index, track) in tracks.iter().enumerate() {
+        if !shown[index] {
+            continue;
+        }
+        let pad = padding(index, Some(index) == last);
+        let want = wants.get(index).copied().unwrap_or_default();
+        let header = pad
+            + if short[index] {
+                want.short_header
+            } else {
+                want.header
+            };
+        wanted[index] = (want.value + pad).max(header);
+        floors[index] = if index == 0 {
+            track.min.min(wanted[index])
+        } else {
+            header.max(track.min.min(wanted[index]))
+        };
+    }
+    (wanted, floors)
+}
+
+/// Lays out the columns of a list in `width` px from what they want ([`Want`]): every
+/// column gets its wanted width when they all fit, and the room to spare goes to the
+/// flexible ones by their `fr`. Otherwise the steps of `gives` apply in order while the
+/// wanted widths do not fit: the first `early` ones always, a later one only when the
+/// room missing is more than a third of what it frees, or when the narrowest widths do
+/// not fit (a column a few pixels short does not go: the widest values are cut). Then
+/// the columns with the most room over their narrowest width give it first, the name
+/// last (it is cut in its middle). The first column is never given up.
+pub fn fit_columns(
+    tracks: &[Track],
+    wants: &[Want],
+    gives: &[Give],
+    early: usize,
+    width: f64,
+) -> Fit {
+    let mut shown = vec![true; tracks.len()];
+    let mut short = vec![false; tracks.len()];
+    for (step, give) in gives.iter().enumerate() {
+        let (wanted, floors) = bounds(tracks, wants, &shown, &short);
+        let missing = wanted.iter().sum::<f64>() - width;
+        if missing <= 0.0 {
+            break;
+        }
+        let (mut next_shown, mut next_short) = (shown.clone(), short.clone());
+        match *give {
+            Give::Drop(index) if index > 0 && index < tracks.len() => next_shown[index] = false,
+            Give::Short(index) if index < tracks.len() => next_short[index] = true,
+            _ => {}
+        }
+        if step >= early && floors.iter().sum::<f64>() <= width {
+            let (after, _) = bounds(tracks, wants, &next_shown, &next_short);
+            let freed = wanted.iter().sum::<f64>() - after.iter().sum::<f64>();
+            if missing * 3.0 <= freed {
+                break;
+            }
+        }
+        shown = next_shown;
+        short = next_short;
+    }
+    let (wanted, floors) = bounds(tracks, wants, &shown, &short);
+    let mut widths = wanted.clone();
+    let spare = width - wanted.iter().sum::<f64>();
+    if spare >= 0.0 {
+        share_spare(&mut widths, tracks, &shown, spare);
+    } else {
+        let missing = -spare;
+        let given = take_room(&mut widths[1..], &floors[1..], missing);
+        if let Some(first) = widths.first_mut() {
+            *first = (*first - (missing - given)).max(0.0);
+        }
+    }
+    let template = widths
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| shown[*index])
+        .map(|(index, width)| {
+            if index == 0 {
+                // The name takes what the others leave: the room a table really has
+                // (a classic scroll bar, a header row wider than the rows) is absorbed
+                // there, and the reserve character of `name_chars_in` covers it.
+                "minmax(0, 1fr)".to_string()
+            } else {
+                format!("{width:.2}px")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let first_width = widths.first().copied().unwrap_or(0.0);
+    Fit {
+        shown,
+        short,
+        widths,
+        template,
+        first_width,
+    }
+}
+
+/// Shares `spare` px among the flexible columns shown, by their `fr` (to the name when
+/// none is flexible).
+fn share_spare(widths: &mut [f64], tracks: &[Track], shown: &[bool], spare: f64) {
+    let total_fr: f64 = tracks
+        .iter()
+        .zip(shown)
+        .filter(|(_, shown)| **shown)
+        .map(|(track, _)| track.fr)
+        .sum();
+    if total_fr <= 0.0 {
+        if let Some(first) = widths.first_mut() {
+            *first += spare;
+        }
+        return;
+    }
+    for ((width, track), shown) in widths.iter_mut().zip(tracks).zip(shown) {
+        if *shown {
+            *width += spare * track.fr / total_fr;
+        }
+    }
+}
+
+/// Takes up to `missing` px from `widths`, never under `floors`: all it can from the
+/// column with the most room over its floor first (usually the one with a long value
+/// alone: one column cut in a few rows rather than several in many), then from the
+/// next. Returns what it took.
+fn take_room(widths: &mut [f64], floors: &[f64], missing: f64) -> f64 {
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    let room = |index: usize| (widths[index] - floors[index]).max(0.0);
+    order.sort_by(|a, b| room(*b).total_cmp(&room(*a)));
+    let mut taken = 0.0;
+    for index in order {
+        let take = (widths[index] - floors[index])
+            .max(0.0)
+            .min(missing - taken);
+        widths[index] -= take;
+        taken += take;
+    }
+    taken
+}
+
+/// The wanted widths of the columns of each list, kept across renders so that they only
+/// grow while the same list scrolls or its selection moves ([`ColumnMemory::remember`]).
+#[derive(Debug, Default)]
+pub struct ColumnMemory {
+    lists: Vec<(TableId, u64, Vec<Want>)>,
+}
+
+impl ColumnMemory {
+    /// `wants`, measured on the rows drawn now, never narrower than those remembered for
+    /// the same `list` of `table` ([`list_key`]: the rows, sort, view, filter, namespace,
+    /// width and language); another list starts again from `wants`.
+    pub fn remember(&mut self, table: TableId, list: u64, mut wants: Vec<Want>) -> Vec<Want> {
+        match self.lists.iter_mut().find(|(known, ..)| *known == table) {
+            Some(entry) => {
+                if entry.1 == list && entry.2.len() == wants.len() {
+                    for (want, before) in wants.iter_mut().zip(&entry.2) {
+                        *want = want.max(*before);
+                    }
+                }
+                entry.1 = list;
+                entry.2.clone_from(&wants);
+            }
+            None => self.lists.push((table, list, wants.clone())),
+        }
+        wants
+    }
+}
+
+/// A hash of what makes a list another one for [`ColumnMemory`].
+pub fn list_key(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The columns of the Pods list ([`kd_catalog::PODS_COLUMNS`]: Name, Namespace, Ready,
+/// Status, Restarts, Node, Age). Ready, Restarts and Age are never cut; a long status
+/// ("CreateContainerConfigError") may be, down to the width of the common ones
+/// ("CrashLoopBackOff", "ContainerCreating").
+pub const PODS_TRACKS: [Track; 7] = [
+    Track::flexible(180.0, 1.3),
+    Track::flexible(92.0, 0.45),
+    Track::fixed(NEVER_CUT),
+    Track::flexible(150.0, 1.0),
+    Track::fixed(NEVER_CUT),
+    Track::flexible(180.0, 0.8),
+    Track::fixed(NEVER_CUT),
+];
+
+/// How the Pods list gives room: Node goes first, then the Restarts header gives up
+/// its text (both as soon as the wanted widths do not fit: [`PODS_EARLY_GIVES`]).
+pub const PODS_GIVES: [Give; 2] = [Give::Drop(5), Give::Short(4)];
+
+/// The steps of [`PODS_GIVES`] that apply before a value is cut.
+pub const PODS_EARLY_GIVES: usize = PODS_GIVES.len();
+
+/// The columns of the ExternalSecrets list (Name, Namespace, Store, State, Last
+/// success, then the "24 h" column).
+pub const ESO_TRACKS: [Track; 6] = [
+    Track::flexible(180.0, 1.3),
+    Track::flexible(92.0, 0.45),
+    Track::flexible(100.0, 0.6),
+    Track::flexible(NEVER_CUT, 0.5),
+    Track::fixed(NEVER_CUT),
+    Track::flexible(NEVER_CUT, 0.9),
+];
+
+/// The width the "24 h" strip of the ExternalSecrets list asks for: an hour 3 px wide
+/// and its 1 px gap (it takes its share of the room to spare).
+pub const ESO_HISTORY_WIDTH: f64 = 96.0;
+
+/// How the ExternalSecrets list gives room: the "24 h" column goes first, then Store.
+pub const ESO_GIVES: [Give; 2] = [Give::Drop(5), Give::Drop(2)];
+
+/// The steps of [`ESO_GIVES`] that apply as soon as the wanted widths do not fit: the
+/// "24 h" strip. Store goes only when much more room is missing (a namespace a few
+/// pixels short is cut, not the stores of every row).
+pub const ESO_EARLY_GIVES: usize = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kd_api::Kind;
+
+    #[test]
+    fn the_window_covers_the_viewport_and_the_overscan() {
+        // 34 px rows: 640 px show 19 rows (the last one cut), plus 8 of overscan.
+        assert_eq!(ROW_HEIGHT, 34.0);
+        let window = row_window(50_000, 0.0, 640.0);
+        assert_eq!(window.start, 0);
+        assert_eq!(window.visible_start, 0);
+        assert_eq!(window.visible_len, 19);
+        assert_eq!(window.len, 27);
+        assert_eq!(window.top_spacer(), 0.0);
+        assert_eq!(window.bottom_spacer(), rows_height(50_000 - 27));
+    }
+
+    #[test]
+    fn the_window_follows_the_scroll_and_stops_at_the_end() {
+        let window = row_window(100, ROW_HEIGHT * 50.0 + 5.0, 340.0);
+        assert_eq!(window.visible_start, 50);
+        assert_eq!(window.start, 42);
+        let end = row_window(100, ROW_HEIGHT * 95.0, 340.0);
+        assert_eq!(end.start + end.len, 100);
+        assert_eq!(end.visible_len, 5);
+        assert_eq!(end.bottom_spacer(), 0.0);
+    }
+
+    #[test]
+    fn an_empty_view_renders_nothing() {
+        let window = row_window(0, 0.0, 640.0);
+        assert_eq!((window.start, window.len, window.visible_len), (0, 0, 0));
+    }
+
+    #[test]
+    fn reveal_scrolls_only_when_needed() {
+        assert_eq!(reveal_scroll_top(3, 0.0, 340.0), None);
+        assert_eq!(reveal_scroll_top(10, 0.0, 340.0), Some(34.0));
+        assert_eq!(reveal_scroll_top(2, 340.0, 340.0), Some(68.0));
+    }
+
+    /// The columns of the Pods list of frame A2, measured as the list measures them:
+    /// `restarts` is the label of the Restarts header ("Neustarts" in German), the
+    /// longest name drawn has `name` characters, the longest status is `status`.
+    fn pod_wants(restarts: &str, name: usize, status: &str) -> Vec<Want> {
+        let labels = [
+            "Name",
+            "Namespace",
+            "Ready",
+            "Status",
+            restarts,
+            "Node",
+            "Age",
+        ];
+        let mut wants: Vec<Want> = labels
+            .iter()
+            .enumerate()
+            // The default sort shows its arrow on Status.
+            .map(|(index, label)| Want::new(header_width(label, index == 3)))
+            .collect();
+        wants[4].short_header = header_width("↻", false);
+        wants[0].value = name_want([name].into_iter());
+        wants[1].grow(cell_width("analytics"));
+        wants[2].grow(mono_width("0/1"));
+        wants[3].grow(status_width(status));
+        wants[4].grow(cell_width("36"));
+        wants[5].grow(mono_width("kwok-node-3870"));
+        wants[6].grow(cell_width("160m"));
+        wants
+    }
+
+    /// The columns of the ExternalSecrets list of the dataset ("payment-gateway",
+    /// "recommendations", "vault-backend"), its names of `name` characters.
+    fn eso_wants(name: usize) -> Vec<Want> {
+        let labels = [
+            "Name",
+            "Namespace",
+            "Store",
+            "State",
+            "Last success",
+            "24 h",
+        ];
+        let mut wants: Vec<Want> = labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| Want::new(header_width(label, index == 3)))
+            .collect();
+        wants[0].value = name_want([name].into_iter());
+        wants[1].grow(cell_width("recommendations"));
+        wants[2].grow(cell_width("vault-backend"));
+        wants[3].grow(status_width("Failing"));
+        wants[4].grow(cell_width("3h47m"));
+        wants[5].grow(ESO_HISTORY_WIDTH);
+        wants
+    }
+
+    /// Whether no shown column of `fit` is narrower than it wants.
+    fn nothing_cut(tracks: &[Track], wants: &[Want], fit: &Fit) -> bool {
+        let (wanted, _) = bounds(tracks, wants, &fit.shown, &fit.short);
+        fit.widths
+            .iter()
+            .zip(&wanted)
+            .all(|(width, wanted)| *width >= wanted - 0.01)
+    }
+
+    /// The main panel of a 1 440 px window is 1 194 px wide; the peek takes 440 px of
+    /// it; at 1 280 px the panel is 1 034 px. A 1 100 px window has no docked peek.
+    const WIDE: f64 = 1194.0;
+    const WIDE_PEEK: f64 = 1194.0 - 440.0;
+    const DOCKED_SMALL: f64 = 1280.0 - 246.0 - 440.0;
+    const NARROW: f64 = 1100.0 - 246.0;
+
+    /// When the wanted widths fit, every column gets its own, the names show whole, and
+    /// the whole width is used.
+    #[test]
+    fn wanted_widths_that_fit_cut_nothing() {
+        for restarts in ["Restarts", "Neustarts"] {
+            let wants = pod_wants(restarts, 27, "CrashLoopBackOff");
+            for width in [WIDE, NARROW] {
+                let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+                assert!(fit.shown.iter().all(|shown| *shown), "{restarts} {width}");
+                assert!(fit.short.iter().all(|short| !short));
+                assert!(
+                    nothing_cut(&PODS_TRACKS, &wants, &fit),
+                    "{restarts} {width}"
+                );
+                assert!(name_chars_in(fit.first_width) >= 27);
+                let total: f64 = fit.widths.iter().sum();
+                assert!((total - width).abs() < 0.01, "{total} for {width}");
+            }
+        }
+        // The template: the name takes what the others leave, the others in pixels.
+        let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
+        let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, WIDE);
+        assert!(
+            fit.template.starts_with("minmax(0, 1fr) "),
+            "{}",
+            fit.template
+        );
+        assert_eq!(fit.template.matches("px").count(), 6);
+        // Short values leave room: the fixed columns keep their own width, the room to
+        // spare goes to the flexible ones.
+        let ready = fit.widths[2];
+        let (wanted, _) = bounds(&PODS_TRACKS, &wants, &fit.shown, &fit.short);
+        assert_eq!(ready, wanted[2]);
+        assert!(fit.widths[1] > wanted[1] && fit.first_width > wanted[0]);
+    }
+
+    /// A long header stays whole when the table has the room ("Neustarts" was cut at
+    /// "Neustar…" in a 76 px column, "Health Status" in a generic one).
+    #[test]
+    fn a_long_header_stays_whole_when_there_is_room() {
+        let neustarts = header_width("Neustarts", false) + 2.0 * CELL_PADDING;
+        for width in [WIDE, WIDE_PEEK, NARROW] {
+            let wants = pod_wants("Neustarts", 27, "CrashLoopBackOff");
+            let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+            assert!(!fit.short[4], "{width}");
+            assert!(fit.widths[4] >= neustarts, "{width}: {}", fit.widths[4]);
+        }
+        // A generic list: Name, Namespace, Sync Status, Health Status, Revision; the
+        // short values of a column never make its header narrower.
+        let tracks = [
+            Track::flexible(180.0, 2.2),
+            Track::flexible(96.0, 0.8),
+            Track::flexible(80.0, 1.0),
+            Track::flexible(80.0, 1.0),
+            Track::flexible(80.0, 1.0),
+        ];
+        let mut wants: Vec<Want> = [
+            "Name",
+            "Namespace",
+            "Sync Status",
+            "Health Status",
+            "Revision",
+        ]
+        .iter()
+        .map(|label| Want::new(header_width(label, false)))
+        .collect();
+        wants[0].value = name_want([30].into_iter());
+        wants[1].grow(cell_width("argocd"));
+        wants[2].grow(status_width("Synced"));
+        wants[3].grow(status_width("Healthy"));
+        wants[4].grow(cell_width("7f3c2a1"));
+        let fit = fit_columns(
+            &tracks,
+            &wants,
+            &[Give::Drop(4), Give::Drop(3)],
+            0,
+            WIDE_PEEK,
+        );
+        assert!(fit.shown.iter().all(|shown| *shown));
+        assert!(nothing_cut(&tracks, &wants, &fit));
+        let health = header_width("Health Status", false) + 2.0 * CELL_PADDING;
+        assert!(fit.widths[3] >= health, "{}", fit.widths[3]);
+        assert!(name_chars_in(fit.first_width) >= 30, "the names show whole");
+    }
+
+    /// The peek takes 440 px: the Pods list gives up Node first, then the text of the
+    /// Restarts header, before a value is cut; then the columns with the most room over
+    /// their narrowest width give it, and the name is cut last.
+    #[test]
+    fn short_of_room_the_gives_apply_first_and_the_name_is_cut_last() {
+        assert_eq!(
+            name_chars_in(name_want([26, 44, 24].into_iter()) + padding(0, false)),
+            NAME_TARGET_CHARS,
+            "capped"
+        );
+        // The names of frame A2 ("exporter-w2jwc67lwt-229lh"...): 27 characters at most.
+        let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
+        let with_peek = fit_columns(
+            &PODS_TRACKS,
+            &wants,
+            &PODS_GIVES,
+            PODS_EARLY_GIVES,
+            WIDE_PEEK,
+        );
+        assert!(!with_peek.shown[5], "Node goes first");
+        assert!(
+            with_peek.shown[4] && !with_peek.short[4],
+            "one step is enough"
+        );
+        assert!(nothing_cut(&PODS_TRACKS, &wants, &with_peek));
+        // Longer names and statuses at 1 280 px with the peek: both steps, then cuts.
+        let wants = pod_wants("Neustarts", 30, "CreateContainerConfigError");
+        let docked_small = fit_columns(
+            &PODS_TRACKS,
+            &wants,
+            &PODS_GIVES,
+            PODS_EARLY_GIVES,
+            DOCKED_SMALL,
+        );
+        assert!(
+            !docked_small.shown[5] && docked_small.short[4],
+            "then the Restarts header"
+        );
+        assert_eq!(docked_small.template.matches("px").count(), 5);
+        assert!(name_chars_in(docked_small.first_width) >= 16);
+        // At every width: a cut value means both steps were taken, and a cut name means
+        // every other column is at its narrowest width.
+        let mut width = 900.0;
+        while width >= 560.0 {
+            let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+            let (wanted, floors) = bounds(&PODS_TRACKS, &wants, &fit.shown, &fit.short);
+            if !nothing_cut(&PODS_TRACKS, &wants, &fit) {
+                assert!(!fit.shown[5] && fit.short[4], "{width}");
+            }
+            if fit.first_width < wanted[0] - 0.01 {
+                for index in (1..wanted.len()).filter(|index| fit.shown[*index]) {
+                    assert!(
+                        (fit.widths[index] - floors[index]).abs() < 0.01,
+                        "{width} {index}"
+                    );
+                }
+            }
+            for index in (1..wanted.len()).filter(|index| fit.shown[*index]) {
+                assert!(fit.widths[index] >= floors[index] - 0.01, "{width} {index}");
+            }
+            let total: f64 = fit.widths.iter().sum();
+            assert!((total - width).abs() < 0.01, "{width}: {total}");
+            width -= 7.0;
+        }
+        // The column with the most room over its narrowest width gives first.
+        let floors = [100.0, 100.0, 100.0];
+        let mut widths = [200.0, 120.0, 100.0];
+        assert_eq!(take_room(&mut widths, &floors, 50.0), 50.0);
+        assert_eq!(widths, [150.0, 120.0, 100.0]);
+        assert_eq!(take_room(&mut widths, &floors, 40.0), 40.0);
+        assert_eq!(widths, [110.0, 120.0, 100.0], "still the first, alone");
+        assert_eq!(
+            take_room(&mut widths, &floors, 100.0),
+            30.0,
+            "never under the floors"
+        );
+        assert_eq!(widths, floors);
+        // The ExternalSecrets list at 1 280 px with the peek: the 24 h column goes
+        // first; Store stays while the narrowest widths fit (a value is cut instead).
+        let eso_names = eso_wants(15);
+        let eso = fit_columns(
+            &ESO_TRACKS,
+            &eso_names,
+            &ESO_GIVES,
+            ESO_EARLY_GIVES,
+            DOCKED_SMALL,
+        );
+        assert!(!eso.shown[5], "the 24 h column goes first");
+        assert!(eso.shown[2] && nothing_cut(&ESO_TRACKS, &eso_names, &eso));
+        // In German ("Letzter Erfolg", "Synchronisiert") a few pixels are missing: a
+        // namespace is cut, Store stays.
+        let mut german = eso_wants(15);
+        german[3].grow(status_width("Synchronisiert"));
+        german[4] = Want::new(header_width("Letzter Erfolg", false));
+        german[4].grow(cell_width("vor 3h47m"));
+        let eso = fit_columns(
+            &ESO_TRACKS,
+            &german,
+            &ESO_GIVES,
+            ESO_EARLY_GIVES,
+            DOCKED_SMALL,
+        );
+        assert!(!eso.shown[5] && eso.shown[2], "Store stays");
+        assert!(!nothing_cut(&ESO_TRACKS, &german, &eso));
+        assert!(name_chars_in(eso.first_width) >= 15, "the names show whole");
+    }
+
+    /// At the narrowest window (1 100 px, the list 854 px wide), the columns of frame A2
+    /// fit whole. Narrower, Node gives way before a long name is cut; short names keep
+    /// every column at the same width.
+    #[test]
+    fn columns_give_way_before_a_long_name_is_cut() {
+        let long = pod_wants("Restarts", 30, "CrashLoopBackOff");
+        let fit = fit_columns(&PODS_TRACKS, &long, &PODS_GIVES, PODS_EARLY_GIVES, NARROW);
+        assert!(fit.shown.iter().all(|shown| *shown) && nothing_cut(&PODS_TRACKS, &long, &fit));
+        // 40 px short of the wanted widths.
+        let (wanted, _) = bounds(&PODS_TRACKS, &long, &fit.shown, &fit.short);
+        let tight = wanted.iter().sum::<f64>() - 40.0;
+        let pods = fit_columns(&PODS_TRACKS, &long, &PODS_GIVES, PODS_EARLY_GIVES, tight);
+        assert!(!pods.shown[5], "Node gives way for the names");
+        assert!(!pods.short[4], "one step is enough");
+        assert!(name_chars_in(pods.first_width) >= 30);
+        let short = pod_wants("Restarts", 14, "CrashLoopBackOff");
+        let short_names = fit_columns(&PODS_TRACKS, &short, &PODS_GIVES, PODS_EARLY_GIVES, tight);
+        assert!(short_names.shown.iter().all(|shown| *shown));
+        assert!(nothing_cut(&PODS_TRACKS, &short, &short_names));
+        // Steps past `early` only make the narrowest widths fit: the ExternalSecrets
+        // list with the peek at 1 440 px keeps every column for its names of 15
+        // characters; for names of 30 the 24 h strip goes, Store stays.
+        let eso = fit_columns(
+            &ESO_TRACKS,
+            &eso_wants(15),
+            &ESO_GIVES,
+            ESO_EARLY_GIVES,
+            WIDE_PEEK,
+        );
+        assert!(
+            eso.shown.iter().all(|shown| *shown),
+            "the 24 h column stays"
+        );
+        assert!(nothing_cut(&ESO_TRACKS, &eso_wants(15), &eso));
+        let eso_long = eso_wants(30);
+        let eso = fit_columns(
+            &ESO_TRACKS,
+            &eso_long,
+            &ESO_GIVES,
+            ESO_EARLY_GIVES,
+            WIDE_PEEK,
+        );
+        assert!(!eso.shown[5] && eso.shown[2]);
+    }
+
+    /// The widths come from the rows drawn, but never shrink while the same list
+    /// scrolls: a long value scrolled away keeps its room; another list (here, the
+    /// table narrower: the peek opened) starts again from what it draws.
+    #[test]
+    fn widths_do_not_shrink_while_the_same_list_scrolls() {
+        let mut memory = ColumnMemory::default();
+        let list = list_key((TableId::Pods, 1_u64, WIDE.to_bits()));
+        let top = pod_wants("Restarts", 30, "CreateContainerConfigError");
+        let below = pod_wants("Restarts", 18, "Running");
+        let first = memory.remember(TableId::Pods, list, top.clone());
+        assert_eq!(first, top);
+        let scrolled = memory.remember(TableId::Pods, list, below.clone());
+        assert_eq!(scrolled, top, "nothing shrinks");
+        let fit = |wants: &[Want]| fit_columns(&PODS_TRACKS, wants, &PODS_GIVES, 2, WIDE);
+        assert_eq!(fit(&scrolled), fit(&top));
+        // A longer value further down widens its column.
+        let mut longer = below.clone();
+        longer[5].grow(mono_width("kwok-node-worker-pool-b-12345"));
+        let grown = memory.remember(TableId::Pods, list, longer);
+        assert!(grown[5].value > top[5].value);
+        assert_eq!(grown[0], top[0]);
+        // Another table keeps its own; the same table on another list starts again.
+        let eso = memory.remember(TableId::ExternalSecrets, 7, eso_wants(12));
+        assert_eq!(eso, eso_wants(12));
+        let narrower = list_key((TableId::Pods, 1_u64, WIDE_PEEK.to_bits()));
+        assert_ne!(narrower, list);
+        assert_eq!(
+            memory.remember(TableId::Pods, narrower, below.clone()),
+            below
+        );
+    }
+
+    #[test]
+    fn clicking_a_header_sorts_then_flips() {
+        let default = SortSpec::default();
+        let by_name = next_sort(default, SortColumn::Name);
+        assert_eq!(by_name.direction, SortDirection::Ascending);
+        let flipped = next_sort(by_name, SortColumn::Name);
+        assert_eq!(flipped.direction, SortDirection::Descending);
+        assert_eq!(
+            next_sort(default, SortColumn::Restarts).direction,
+            SortDirection::Descending
+        );
+    }
+
+    #[test]
+    fn the_severity_sort_shows_on_the_status_column() {
+        let default = SortSpec::default();
+        assert_eq!(sort_arrow(default, SortColumn::Status), Some("↓"));
+        assert_eq!(sort_arrow(default, SortColumn::Name), None);
+    }
+
+    #[test]
+    fn statuses_get_the_colors_of_the_reference() {
+        assert_eq!(
+            pod_status_tone("CrashLoopBackOff", Severity::Failing),
+            StatusTone::Critical
+        );
+        assert_eq!(
+            pod_status_tone("Pending", Severity::Progressing),
+            StatusTone::Warning
+        );
+        assert_eq!(
+            pod_status_tone("Init:1/3", Severity::Progressing),
+            StatusTone::Progress
+        );
+        assert_eq!(
+            pod_status_tone("Terminating", Severity::Progressing),
+            StatusTone::Progress
+        );
+        assert_eq!(
+            pod_status_tone("Completed", Severity::Healthy),
+            StatusTone::Done
+        );
+        assert_eq!(
+            pod_status_tone("Running", Severity::Healthy),
+            StatusTone::Good
+        );
+    }
+
+    #[test]
+    fn only_possibly_stale_scopes_are_desaturated() {
+        let sections = vec![
+            SectionFreshness {
+                kind: Kind::Pod,
+                namespace: Some("batch".to_string()),
+                freshness: Freshness::PossiblyStale { last_proof: 1 },
+                undecoded: 0,
+            },
+            SectionFreshness {
+                kind: Kind::Pod,
+                namespace: Some("web".to_string()),
+                freshness: Freshness::Cache { at: 1 },
+                undecoded: 0,
+            },
+        ];
+        let stale = StaleScopes::from_sections(&sections);
+        assert!(stale.contains(Some("batch")));
+        assert!(!stale.contains(Some("web")));
+        assert!(!stale.contains(None));
+    }
+
+    #[test]
+    fn list_progress_is_summed_per_kind() {
+        use kd_shell::ListProgress;
+        let list = |namespace: &str, received, done| ListProgress {
+            kind: Kind::Pod,
+            namespace: Some(namespace.to_string()),
+            received,
+            expected: 100,
+            done,
+        };
+        let status = HostStatus {
+            lists: vec![list("a", 100, true), list("b", 20, false)],
+            ..HostStatus::default()
+        };
+        let totals = list_totals(&status, Kind::Pod).unwrap();
+        assert_eq!(
+            (totals.received, totals.expected, totals.done),
+            (120, 200, false)
+        );
+        assert_eq!(totals.fraction(), 0.6);
+        assert_eq!(list_totals(&status, Kind::Secret), None);
+    }
+
+    #[test]
+    fn the_name_budget_follows_the_column_width() {
+        // A name column of 355.2 px: minus its padding (18 px on the left,
+        // layout::TABLE_CELL_PADDING_X on the right), divided by a 7.2 px mono
+        // character, floored, then one short.
+        let padding = NAME_PADDING_LEFT + f64::from(layout::TABLE_CELL_PADDING_X);
+        let expected = ((355.2 - padding) / 7.2_f64).floor() as usize - 1;
+        assert_eq!(name_chars_in(355.2), expected);
+        assert!((43..=45).contains(&expected));
+        assert!(name_chars_in(240.0) < name_chars_in(355.2));
+        assert_eq!(name_chars_in(10.0), 8, "never fewer than 8");
+    }
+}

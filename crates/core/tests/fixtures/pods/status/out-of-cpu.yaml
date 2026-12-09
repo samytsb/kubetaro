@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: out-of-cpu
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000020
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  containers:
+    - {name: web, image: "nginx:1.27"}
+status:
+  phase: Failed
+  reason: OutOfcpu
+  message: "Pod was rejected: Node didn't have enough resource: cpu, requested: 4000, used: 3500, capacity: 4000"

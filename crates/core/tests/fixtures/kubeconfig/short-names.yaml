@@ -1,0 +1,12 @@
+# Context formats: context name, cluster name, expected short name.
+- {context: "arn:aws:eks:eu-west-1:123456789012:cluster/payments-prod", cluster: "arn:aws:eks:eu-west-1:123456789012:cluster/payments-prod", short: payments-prod, format: EKS}
+- {context: payments, cluster: "arn:aws:eks:eu-west-1:123456789012:cluster/payments-prod", short: payments-prod, format: EKS alias}
+- {context: "arn:aws-cn:eks:cn-north-1:123456789012:cluster/beijing", cluster: "arn:aws-cn:eks:cn-north-1:123456789012:cluster/beijing", short: beijing, format: EKS China}
+- {context: gke_my-project_europe-west1-b_checkout, cluster: gke_my-project_europe-west1-b_checkout, short: checkout, format: GKE}
+- {context: gke_my-project_europe-west1_checkout_extra, cluster: gke_my-project_europe-west1_checkout_extra, short: gke_my-project_europe-west1_checkout_extra, format: GKE ambiguous}
+- {context: alice@payments.eu-west-1.eksctl.io, cluster: payments.eu-west-1.eksctl.io, short: payments, format: eksctl}
+- {context: alice@example.com@payments.eu-west-1.eksctl.io, cluster: payments.eu-west-1.eksctl.io, short: payments, format: eksctl with an email}
+- {context: kubernetes-admin@kubernetes, cluster: kubernetes, short: kubernetes, format: kubeadm}
+- {context: "default/api-ocp-example-test:6443/kube:admin", cluster: "api-ocp-example-test:6443", short: "api-ocp-example-test:6443", format: OpenShift}
+- {context: kind-dev, cluster: kind-dev, short: kind-dev, format: kind}
+- {context: lonely, cluster: "", short: lonely, format: no cluster name}

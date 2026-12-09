@@ -1,0 +1,57 @@
+//! The strings of the "Configuration" group of the generic browser.
+//!
+//! Sidebar labels of its kinds (`kinds.label.<group>.<plural>`; Kubernetes kinds are
+//! never translated), the labels of the summary fields its hooks emit
+//! (`kinds.field.…`), of its relations (`kinds.relation.…`) and of the extra parts the
+//! UI draws for it (`kinds.config.…`), each with its key in [`KEYS`].
+
+/// Every key of this file.
+pub const KEYS: &[&str] = &[
+    "kinds.label..configmaps",
+    "kinds.label..secrets",
+    "kinds.label.autoscaling.horizontalpodautoscalers",
+    "kinds.label.policy.poddisruptionbudgets",
+    "kinds.label..resourcequotas",
+    "kinds.label..limitranges",
+    "kinds.label.scheduling.k8s.io.priorityclasses",
+    "kinds.field.cm_keys",
+    "kinds.field.cm_binary_keys",
+    "kinds.field.cm_key_count",
+    "kinds.field.cfg_immutable",
+    "kinds.field.hpa_target",
+    "kinds.field.hpa_min_replicas",
+    "kinds.field.hpa_max_replicas",
+    "kinds.field.hpa_current_replicas",
+    "kinds.field.hpa_desired_replicas",
+    "kinds.field.hpa_metric",
+    "kinds.field.hpa_last_scale",
+    "kinds.field.pdb_min_available",
+    "kinds.field.pdb_max_unavailable",
+    "kinds.field.pdb_allowed_disruptions",
+    "kinds.field.pdb_healthy",
+    "kinds.field.pdb_expected_pods",
+    "kinds.field.pdb_selector",
+    "kinds.field.pdb_unhealthy_eviction",
+    "kinds.field.quota_usage",
+    "kinds.field.quota_scopes",
+    "kinds.field.quota_scope_selector",
+    "kinds.field.limit_default",
+    "kinds.field.limit_default_request",
+    "kinds.field.limit_min",
+    "kinds.field.limit_max",
+    "kinds.field.limit_ratio",
+    "kinds.field.pc_value",
+    "kinds.field.pc_global_default",
+    "kinds.field.pc_preemption",
+    "kinds.field.pc_description",
+    "kinds.relation.config_used_by",
+    "kinds.relation.config_written_by",
+    "kinds.relation.hpa_scales",
+    "kinds.relation.pdb_protects",
+    "kinds.config.secret_type",
+    "kinds.config.secret_key_count",
+    "kinds.config.quota_title",
+    "kinds.config.hpa_replicas_title",
+    "kinds.config.hpa_replicas",
+    "kinds.config.pdb_blocking",
+];

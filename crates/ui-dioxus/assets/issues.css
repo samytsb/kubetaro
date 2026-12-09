@@ -1,0 +1,190 @@
+/* ======================================================================
+   The Issues screen (Triage frame A1, the start screen), appended to app.css
+   (src/page.rs). Same rules: tokens only, one-off alphas as color-mix() of a token, no
+   inline style. The list (group headers 34 px, rows 44 px) on the main panel, the
+   healthy strip and the recent events under it, the issue pane (452 px) docked from
+   1 280 px or a drawer below; its "Why?" is the shared component (app.css).
+   ====================================================================== */
+.center.issues {
+  display: block; padding: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  scroll-behavior: smooth; container-type: inline-size;
+}
+.center.issues:focus-visible { outline: none; }
+
+/* ---------- Columns of the main panel with the issue pane docked ---------- */
+.cols.with-pane { grid-template-columns: minmax(0, 1fr) var(--issue-pane-w); }
+.peek.ipane.drawer { width: var(--issue-pane-w); }
+.ipane .pchain > .chain.inpeek .why-scroll { padding: 18px 20px var(--space-6); }
+
+/* ---------- Group headers (own class: `.ghead` is the sibling fold row of the Why) ---------- */
+.igh {
+  width: 100%; height: var(--group-h); flex: none; display: flex; align-items: center; gap: var(--space-2);
+  padding: 0 16px 0 18px; border: 0; border-bottom: var(--border) solid var(--line); border-radius: 0;
+  background: color-mix(in srgb, var(--text) 1.8%, transparent);
+  font-family: var(--ui); font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2);
+  text-align: left; cursor: pointer;
+}
+.igh:hover { background: var(--hover-wash); }
+.igh .chev { display: flex; color: var(--text-3); transition: transform var(--dur-panel) var(--ease-out); }
+.igh.folded .chev { transform: rotate(-90deg); }
+.igh .c { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.center.issues.has-focus .igh.cursor { box-shadow: inset 2px 0 0 var(--accent); background: var(--selection-wash); }
+
+/* ---------- Issue rows ---------- */
+.ilist { display: flex; flex-direction: column; }
+.irow {
+  height: var(--issue-row-h); flex: none; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
+  padding: 0 16px 0 18px; border-bottom: var(--border) solid var(--line); cursor: pointer;
+}
+.irow:hover { background: var(--hover-wash); }
+.irow.on { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+/* The title takes what it needs and gives way first; the mono `ns/name` keeps a floor;
+   the meta (chip, area, age) never shrinks, so its columns line up from row to row. */
+.irow .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--text); }
+.irow .obj {
+  flex: 1 1 64px; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; color: var(--text-3);
+}
+.irow .meta { flex: none; margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+.irow .chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 11.5px; font-weight: var(--fw-medium); color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.irow .area { width: 108px; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* A narrow list (the pane docked at 1 280 px) gives the area's room to the title. */
+@container (max-width: 700px) { .irow .area { display: none; } }
+.irow .age { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Resolved: "cleared at … · lasted …" in place of the area and the age. A narrow list
+   shows its short form ("17:46 · 1h 12m": the time and the length stay in sight) with
+   the full text in its styled tooltip. */
+.irow .age.wide { position: relative; width: auto; min-width: 52px; }
+.irow .age.wide > .short { display: none; }
+.age-tip { top: calc(100% + 4px); bottom: auto; left: auto; right: -8px; transform: none; }
+@container (max-width: 700px) {
+  .irow .age.wide > .long { display: none; }
+  .irow .age.wide > .short { display: inline; }
+  .irow .age.wide:hover > .age-tip { display: flex; }
+}
+.irow.resolved .title { color: var(--text-2); }
+
+/* The severity icons: a red square with "!", an amber triangle, an eye, a check. */
+.irow .sev { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+.irow .sev.crit, .why-eyebrow .sev.crit {
+  border-radius: var(--radius-sm); background: var(--critical); color: var(--on-critical);
+  font-size: var(--fs-xs); font-weight: 800; line-height: 1;
+}
+.irow .sev.warn, .why-eyebrow .sev.warn { color: var(--warning); }
+.irow .sev.watch, .why-eyebrow .sev.watch { color: var(--text-2); }
+.irow .sev.done, .why-eyebrow .sev.done { color: var(--good); }
+
+/* Skeleton rows before the first data. */
+.irow.sk { cursor: default; }
+.irow.sk:hover { background: transparent; }
+.sk-dot, .sk-bar { flex: none; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.sk-dot { width: 16px; height: 16px; }
+.sk-bar { height: 10px; width: 240px; }
+.sk-bar.w1 { width: 200px; } .sk-bar.w2 { width: 280px; } .sk-bar.w3 { width: 180px; }
+.sk-bar.meta { margin-left: auto; width: 160px; }
+
+/* Empty tab, "and n more", the quiet lines of the refused sources. */
+.iempty { margin: 0; display: flex; align-items: center; gap: var(--space-2); padding: 22px 18px 0; color: var(--text-2); font-weight: var(--fw-medium); }
+.iempty .icon { flex: none; color: var(--good); }
+.imore { margin: 0; padding: 10px 18px 0; font-size: var(--fs-sm); color: var(--text-3); }
+.ilist > .imore { flex: none; padding: 9px 18px; border-bottom: var(--border) solid var(--line); }
+.iquiet { padding: 10px 18px 0; display: flex; flex-direction: column; gap: 4px; }
+.iquiet p { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); }
+.iquiet .icon { flex: none; color: var(--text-3); }
+
+/* ---------- Everything else is healthy ---------- */
+.healthy { padding: 22px 18px 6px; }
+.healthy .hh { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); color: var(--text-2); font-weight: var(--fw-medium); }
+.healthy .hh .icon { flex: none; color: var(--good); }
+.stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.stat {
+  position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start;
+  padding: 10px 12px; border: 0; border-right: var(--border) solid var(--line); border-radius: 0;
+  background: transparent; font-family: var(--ui); text-align: left; color: var(--text); cursor: default;
+}
+.stat:first-child { border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.stat:last-child { border-right: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+.stat.pick { cursor: pointer; }
+.stat.pick:hover { background: var(--hover-wash); }
+.stat:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+/* A narrow cell (the pane docked at 1 280 px) cuts nothing: the label goes on two lines,
+   the total under the value; the sparklines stay on one line at the bottom. */
+.stat .l {
+  max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.3; color: var(--text-3);
+}
+.stat .v {
+  margin: 2px 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 0; max-width: 100%;
+  white-space: nowrap; font-size: 18px; font-weight: 590; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+}
+.stat .v small { min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-3); }
+.stat .v .none { color: var(--text-3); }
+.stat .kc-spark { margin-top: auto; width: 100%; max-width: 100%; }
+.stat .kc-spark .kc-line { vector-effect: non-scaling-stroke; }
+.stat .sp-empty { display: block; height: 22px; margin-top: auto; }
+.stat-tip { top: calc(100% - 6px); bottom: auto; left: 12px; transform: none; white-space: normal; max-width: 220px; }
+.stat:hover .stat-tip { display: flex; }
+
+/* ---------- Recent events (own classes: `.evs` and `.ev` are the detail's events) ---------- */
+.ievs { padding: 18px 18px var(--space-4); }
+.ievs .why-sec .lnk {
+  flex: none; padding: 0; border: 0; background: transparent; font-family: var(--ui); font-size: var(--fs-sm);
+  font-weight: var(--fw-regular); color: var(--link); cursor: pointer;
+}
+.ievs .why-sec .lnk:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ievs .pmuted { margin: 0; }
+.ievlist { display: flex; flex-direction: column; }
+.iev {
+  position: relative; display: grid; grid-template-columns: 16px 140px minmax(0, 1fr) 40px 52px; gap: 10px;
+  align-items: center; height: 32px; border-bottom: var(--border) solid var(--line); font-size: 12.5px;
+}
+.iev.pick { cursor: pointer; }
+.iev.pick:hover { background: var(--hover-wash); }
+.iev .er { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.iev .em { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.iev .eo { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0; color: var(--text-3); }
+.iev .ex, .iev .et { text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iev-tip {
+  left: 166px; right: 0; transform: none; bottom: calc(100% + 2px); white-space: normal; overflow-wrap: anywhere;
+}
+.iev-tip b { font-family: var(--mono); font-size: var(--fs-xs); font-weight: var(--fw-regular); color: var(--text-3); }
+.iev-tip span { color: var(--text); }
+.iev .em:hover .iev-tip { display: flex; }
+
+/* ---------- The pane: "See the full why", "Check the permission" ---------- */
+.full-why {
+  margin: 2px 0 var(--space-4); width: 100%; height: 30px; display: flex; align-items: center; gap: var(--space-2);
+  padding: 0 10px; border: 0; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--line);
+  background: transparent; font-family: var(--ui); font-size: var(--fs-sm); color: var(--text-2); cursor: pointer;
+}
+.full-why:hover { background: var(--hover-wash); color: var(--text); }
+.full-why .kbd { margin-left: auto; }
+.full-why.reading { box-shadow: none; padding: 0; cursor: default; color: var(--text-3); }
+.why-sec.perm { margin-top: 6px; }
+.cmdbox {
+  position: relative; display: flex; align-items: center; gap: 10px; margin: 2px 0 var(--space-4); padding: 8px 10px;
+  border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+.cmdbox > .icon { flex: none; color: var(--text-3); }
+.cmdbox .cmd {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 11.5px; letter-spacing: 0; color: var(--text-2);
+}
+.cmdbox .icon-btn { flex: none; margin: -4px -4px -4px 0; }
+.cmd-tip {
+  left: -1px; right: -1px; transform: none; bottom: calc(100% + 4px); white-space: normal; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.45; color: var(--text);
+}
+.cmdbox .cmd:hover + .cmd-tip { display: flex; }
+.cmdbox .copied {
+  position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 6; padding: 4px var(--space-2);
+  border-radius: var(--radius-md); background: var(--pop); box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
+  font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; pointer-events: none;
+}

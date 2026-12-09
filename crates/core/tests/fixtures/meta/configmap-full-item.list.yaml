@@ -1,0 +1,23 @@
+# Negative case: a PartialObjectMetadataList whose second item is a full ConfigMap (a
+# server or proxy that did not honor the metadata-only request for every item), with
+# data holding the witness. decode_config_map_meta_list refuses the whole list with
+# watch.metadata_unsupported at items[1].kind, before decoding the good first item.
+kind: PartialObjectMetadataList
+apiVersion: meta.k8s.io/v1
+metadata:
+  resourceVersion: "778"
+items:
+  - kind: PartialObjectMetadata
+    apiVersion: meta.k8s.io/v1
+    metadata:
+      name: settings
+      namespace: payments
+      creationTimestamp: "2026-11-14T07:30:00Z"
+  - kind: ConfigMap
+    apiVersion: v1
+    metadata:
+      name: full-object
+      namespace: payments
+      creationTimestamp: "2026-11-14T07:30:00Z"
+    data:
+      app.yaml: kd-witness

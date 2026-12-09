@@ -1,0 +1,20 @@
+{
+  "kind": "SelfSubjectReview",
+  "apiVersion": "authentication.k8s.io/v1",
+  "metadata": {"creationTimestamp": null},
+  "status": {
+    "userInfo": {
+      "username": "alice@contoso.example",
+      "uid": "00000000-0000-0000-0000-00000000a11c",
+      "groups": [
+        "system:authenticated",
+        "5f1e0c3a-0000-0000-0000-00000000beef",
+        "0a9b8c7d-0000-0000-0000-00000000cafe"
+      ],
+      "extra": {
+        "oid": ["00000000-0000-0000-0000-00000000a11c"],
+        "kd-witness-extra": ["kd-witness-aks-extra"]
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/api",
+    "crates/core",
+    "crates/tokens",
+    "crates/catalog",
+    "crates/shell",
+    "xtask",
+]
+# The Dioxus UI is its own workspace: its large dependency tree and
+# its Cargo.lock never constrain the core.
+exclude = ["crates/ui-dioxus"]
+# `cargo build` / `cargo test` at the root build the libraries; `cargo xtask` builds xtask.
+default-members = [
+    "crates/api",
+    "crates/core",
+    "crates/tokens",
+    "crates/catalog",
+    "crates/shell",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

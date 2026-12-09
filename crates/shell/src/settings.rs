@@ -1,0 +1,1443 @@
+//! Settings and app folders.
+//!
+//! # `settings.toml`
+//!
+//! A hand-editable TOML file in [`AppDirs::config`] ([`AppDirs::settings_file`]).
+//! Every key is optional and unknown keys are ignored:
+//!
+//! ```toml
+//! # Shell of "exec": "sh" (default), "bash", or a `kubectl debug` template.
+//! exec_shell = "bash"
+//! # exec_shell = { kubectl_debug = "kubectl debug -it {pod} --image=busybox" }
+//!
+//! # Terminal command; {script} is replaced by the path of the script to run.
+//! terminal_command = "open -a iTerm {script}"
+//!
+//! # Extra PATH folders for exec plugins (absolute paths).
+//! extra_path = ["/opt/homebrew/bin"]
+//!
+//! # Most namespaces watched at once, 50 by default.
+//! namespace_cap = 80
+//!
+//! # Extra kubeconfig files or folders (absolute paths).
+//! extra_kubeconfigs = ["/Users/me/kubeconfigs"]
+//! ```
+//!
+//! A missing file gives the defaults. A file that cannot be read or holds an invalid
+//! value gives the defaults plus `generic.settings_invalid`; the error names the file
+//! (and the log the line), never its text. The app never writes a kubeconfig, and never
+//! writes this file except from the settings screen (v0.2).
+//!
+//! # Plugin approvals
+//!
+//! The approved exec plugins (one approval per fingerprint of command, arguments,
+//! environment and kubeconfig path) are a list the app writes, so they live in their own
+//! file in the data folder ([`AppDirs::approvals_file`]), read with [`load_approvals`]
+//! and written with [`save_approvals`]. A fingerprint is a SHA-256 hex digest: it
+//! reveals no argument or environment value.
+//!
+//! # `preferences.toml`
+//!
+//! What the user picks in the app itself is also written by the app, so it lives in its
+//! own file next to `settings.toml` ([`AppDirs::preferences_file`]), read with
+//! [`load_preferences`] and written with [`save_preferences`] (through a
+//! [`PreferencesWriter`], off the UI thread):
+//!
+//! ```toml
+//! # UI language: "en" (default), "fr", "es", "de" or "pt".
+//! language = "fr"
+//! # The context opened last in the app. While there is none, a launch without
+//! # --context shows the picker (first launch); then it opens the current-context.
+//! last_context = "prod-eu-west"
+//! # Files opened with "Open a kubeconfig file…", read after the others at each launch.
+//! kubeconfig_files = ["/Users/me/work/kwok-lab.yaml", "/Users/me/Downloads/old-staging.yaml"]
+//! # Folders added with "Add folder…" (a plugin not found), searched for exec plugins.
+//! plugin_folders = ["/Users/me/tools/bin"]
+//!
+//! # Environment labels set by hand in the context picker, per context name:
+//! # "prod", "staging", "dev", "local" or "none". Labels only.
+//! [environments]
+//! staging-eu = "prod"
+//! "arn:aws:eks:eu-west-1:123456789012:cluster/payments" = "none"
+//!
+//! # The cluster assistant (the API key is in the Keychain, never here).
+//! [assistant]
+//! base_url = "https://llm.example.internal/v1"
+//! model = "deepseek-chat"
+//! key_saved = true
+//! ```
+//!
+//! - `language`: the language of the sidebar foot menu.
+//! - `last_context`: written when a live host starts on a context whose auth is
+//!   supported (a pick in the picker, `--context`, or the launch rule itself), before
+//!   its start returns. Its presence ends the first launch: from then on a launch
+//!   without `--context` opens the kubeconfig's `current-context` ([`crate::launch`]).
+//! - `kubeconfig_files`: the kubeconfig files opened in the app with "Open a kubeconfig
+//!   file…", each as the absolute path picked (no link resolved), oldest first, at most
+//!   [`MAX_REMEMBERED_KUBECONFIGS`]. They are read after the other kubeconfig files at
+//!   each launch, never as a source of the `current-context` (the launch rule reads the
+//!   other files only, [`crate::launch`]); "Forget" in the picker removes one (the file
+//!   on disk is never touched). Adding or forgetting a file never ends the first
+//!   launch. A path the file cannot keep ([`can_remember`]) holds for the run only.
+//! - `plugin_folders`: the folders added with "Add folder…" on the banner of a plugin
+//!   not found, each as the absolute path picked (no link resolved), oldest first, at
+//!   most [`MAX_PLUGIN_FOLDERS`]. Each launch searches them for exec plugins and kubectl
+//!   after the `PATH` of the login shell and the `extra_path` of `settings.toml`, so a
+//!   program found earlier is never shadowed
+//!   ([`crate::live::LiveConfig::plugin_extra_path`]). A plugin found there still needs
+//!   its approval. The app has no button to remove one in v0.1: delete its entry here by
+//!   hand, while the app is closed (an open window keeps searching it, and counts it
+//!   toward the cap, until it quits).
+//! - `[environments]`: the environment overrides of the picker
+//!   ([`crate::environment`]); a context with no entry gets the guess.
+//! - `[assistant]`: the base URL and the model of the cluster assistant, and whether a
+//!   key was saved in the key store ([`crate::assistant`]); left out when all three are
+//!   empty. Each key is read on its own; the URL and the model are checked again each
+//!   time they are used. The API key itself is never in this file.
+//!
+//! Reading it never fails, and each key is read on its own: a missing file gives the
+//! defaults; a file that cannot be read or is not valid TOML gives the defaults; a
+//! value of the wrong type, an unknown language or environment is ignored (the other
+//! keys are kept); each entry of `kubeconfig_files` and of `plugin_folders` is read on
+//! its own (one that is not a string, is empty, is not absolute, holds a NUL byte, is
+//! too long or repeats an earlier one is skipped, and so is every entry after the
+//! [`MAX_REMEMBERED_KUBECONFIGS`]th, or the [`MAX_PLUGIN_FOLDERS`]th; whether the file or
+//! the folder exists is not checked here). Each case logs a warning that names the file,
+//! never its text nor a context name or a path (never an error on screen: the user
+//! only loses a choice made in the app, and picks it again). Unknown keys are ignored.
+//! Writing serializes with the `toml` crate: a context name or a path is always a TOML
+//! string, whatever it holds (quotes, newlines, `]`, `=`, unicode), and can never add
+//! or change another key.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use kd_api::{Code, Params, codes::param};
+use kd_catalog::Locale;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::assistant::AssistantPrefs;
+use crate::environment::{Env, EnvOverrides};
+
+/// Name of the app folders. The folders of the old name move to it at startup
+/// ([`crate::migration`]).
+pub const APP_DIR_NAME: &str = "kubetaro";
+
+/// Default namespace cap.
+pub const DEFAULT_NAMESPACE_CAP: u32 = 50;
+
+/// Name of the settings file in [`AppDirs::config`].
+pub const SETTINGS_FILE_NAME: &str = "settings.toml";
+
+/// Name of the plugin approvals file in [`AppDirs::data`].
+pub const APPROVALS_FILE_NAME: &str = "exec-approvals.toml";
+
+/// Name of the preferences file (written by the app) in [`AppDirs::config`].
+pub const PREFERENCES_FILE_NAME: &str = "preferences.toml";
+
+/// Name of the instance lock in [`AppDirs::data`].
+pub const LOCK_FILE_NAME: &str = "instance.lock";
+
+/// Name of the installation key (HMAC of the partition keys and the report) in
+/// [`AppDirs::data`].
+pub const INSTALL_KEY_FILE_NAME: &str = "install.key";
+
+/// The `{script}` placeholder of [`Settings::terminal_command`].
+pub const SCRIPT_PLACEHOLDER: &str = "{script}";
+
+/// Largest settings or approvals file read (1 MiB); a larger one is invalid.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// The platform whose folder conventions apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Platform {
+    /// `~/Library/...`.
+    MacOs,
+    /// The XDG base directories (Linux and the other Unix systems).
+    Linux,
+    /// `%APPDATA%` and `%LOCALAPPDATA%`.
+    Windows,
+}
+
+impl Platform {
+    /// The platform this build runs on.
+    pub fn current() -> Platform {
+        if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else if cfg!(windows) {
+            Platform::Windows
+        } else {
+            Platform::Linux
+        }
+    }
+}
+
+/// The app folders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppDirs {
+    /// Settings: `~/Library/Application Support/<app>/` or `$XDG_CONFIG_HOME/<app>/`.
+    pub config: PathBuf,
+    /// Data (installation key 0600, exec approvals, instance lock):
+    /// `~/Library/Application Support/<app>/` or `$XDG_DATA_HOME/<app>/`.
+    pub data: PathBuf,
+    /// Store, excluded from backups: `~/Library/Caches/<app>/` or `$XDG_CACHE_HOME/<app>/`.
+    pub cache: PathBuf,
+    /// Logs: `~/Library/Logs/<app>/` or `$XDG_STATE_HOME/<app>/logs/`.
+    pub logs: PathBuf,
+}
+
+impl AppDirs {
+    /// The settings file.
+    pub fn settings_file(&self) -> PathBuf {
+        self.config.join(SETTINGS_FILE_NAME)
+    }
+
+    /// The plugin approvals file.
+    pub fn approvals_file(&self) -> PathBuf {
+        self.data.join(APPROVALS_FILE_NAME)
+    }
+
+    /// The preferences file (written by the app, next to `settings.toml`).
+    pub fn preferences_file(&self) -> PathBuf {
+        self.config.join(PREFERENCES_FILE_NAME)
+    }
+
+    /// The instance lock.
+    pub fn lock_file(&self) -> PathBuf {
+        self.data.join(LOCK_FILE_NAME)
+    }
+
+    /// The installation key.
+    pub fn install_key_file(&self) -> PathBuf {
+        self.data.join(INSTALL_KEY_FILE_NAME)
+    }
+
+    /// Creates the four folders (mode 0700 on Unix when created here) and marks the
+    /// cache with a `CACHEDIR.TAG`, which backup tools (borg, restic, tar
+    /// `--exclude-caches`) skip; Time Machine already skips `~/Library/Caches`.
+    pub fn create_all(&self) -> io::Result<()> {
+        for folder in [&self.config, &self.data, &self.cache, &self.logs] {
+            create_private_dir(folder)?;
+        }
+        let tag = self.cache.join("CACHEDIR.TAG");
+        if !tag.exists() {
+            std::fs::write(
+                &tag,
+                "Signature: 8a477f597d28d172789f06886806bc55\n\
+                 # This folder is the local cache of Kubetaro; it can be deleted.\n",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// The folders for `home` on this platform, reading the `XDG_*`, `APPDATA` and
+/// `LOCALAPPDATA` variables through `env` (never the process environment directly, so
+/// tests give a temp home). The app and `kd` get them from
+/// [`crate::migration::app_dirs_moved`], which first moves the folders of the old name.
+pub fn app_dirs(home: &Path, env: impl Fn(&str) -> Option<String>) -> AppDirs {
+    app_dirs_for(Platform::current(), home, env)
+}
+
+/// The folders for `home` on `platform`. A variable is used only when it is a
+/// non-empty absolute path (XDG base directory rule).
+pub fn app_dirs_for(
+    platform: Platform,
+    home: &Path,
+    env: impl Fn(&str) -> Option<String>,
+) -> AppDirs {
+    app_dirs_named(APP_DIR_NAME, platform, home, env)
+}
+
+/// [`app_dirs_for`] with the folder name `name` (also used for the old name,
+/// [`crate::migration`]).
+pub(crate) fn app_dirs_named(
+    name: &str,
+    platform: Platform,
+    home: &Path,
+    env: impl Fn(&str) -> Option<String>,
+) -> AppDirs {
+    let base = |variable: &str, fallback: &[&str]| -> PathBuf {
+        match env(variable).map(PathBuf::from) {
+            Some(path) if path.is_absolute() => path,
+            _ => fallback
+                .iter()
+                .fold(home.to_path_buf(), |path, part| path.join(part)),
+        }
+    };
+    match platform {
+        Platform::MacOs => {
+            let library = home.join("Library");
+            let support = library.join("Application Support").join(name);
+            AppDirs {
+                config: support.clone(),
+                data: support,
+                cache: library.join("Caches").join(name),
+                logs: library.join("Logs").join(name),
+            }
+        }
+        Platform::Linux => AppDirs {
+            config: base("XDG_CONFIG_HOME", &[".config"]).join(name),
+            data: base("XDG_DATA_HOME", &[".local", "share"]).join(name),
+            cache: base("XDG_CACHE_HOME", &[".cache"]).join(name),
+            logs: base("XDG_STATE_HOME", &[".local", "state"])
+                .join(name)
+                .join("logs"),
+        },
+        Platform::Windows => {
+            let roaming = base("APPDATA", &["AppData", "Roaming"]).join(name);
+            let local = base("LOCALAPPDATA", &["AppData", "Local"]).join(name);
+            AppDirs {
+                config: roaming.clone(),
+                data: roaming,
+                cache: local.join("cache"),
+                logs: local.join("logs"),
+            }
+        }
+    }
+}
+
+/// Creates `folder` and its parents; the folders created here get mode 0700 on Unix.
+pub(crate) fn create_private_dir(folder: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(folder)
+}
+
+/// The shell used by "exec" (v0.1).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ExecShell {
+    /// `sh` (default).
+    #[default]
+    Sh,
+    /// `bash`.
+    Bash,
+    /// A `kubectl debug` template.
+    KubectlDebug(String),
+}
+
+/// The v0.1 settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Shell of "exec".
+    pub exec_shell: ExecShell,
+    /// Terminal command template with `{script}`.
+    pub terminal_command: Option<String>,
+    /// Extra PATH folders for exec plugins.
+    pub extra_path: Vec<PathBuf>,
+    /// Namespace cap ([`DEFAULT_NAMESPACE_CAP`]).
+    pub namespace_cap: u32,
+    /// Extra kubeconfig files or folders.
+    pub extra_kubeconfigs: Vec<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            exec_shell: ExecShell::Sh,
+            terminal_command: None,
+            extra_path: Vec::new(),
+            namespace_cap: DEFAULT_NAMESPACE_CAP,
+            extra_kubeconfigs: Vec::new(),
+        }
+    }
+}
+
+/// The settings or approvals file cannot be read or parsed
+/// (`generic.settings_invalid`).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("settings file {path} is invalid")]
+pub struct SettingsError {
+    /// The file.
+    pub path: PathBuf,
+}
+
+impl SettingsError {
+    /// The code the UI renders.
+    pub fn code(&self) -> Code {
+        Code::GenericSettingsInvalid
+    }
+
+    /// The parameters of the code.
+    pub fn params(&self) -> Params {
+        Params::from([(param::PATH.to_string(), self.path.display().to_string())])
+    }
+}
+
+/// `settings.toml` as written by hand. Every key is optional; unknown keys are ignored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawSettings {
+    exec_shell: Option<RawExecShell>,
+    terminal_command: Option<String>,
+    extra_path: Vec<PathBuf>,
+    namespace_cap: Option<u32>,
+    extra_kubeconfigs: Vec<PathBuf>,
+}
+
+/// `exec_shell = "sh"`, `"bash"` or `{ kubectl_debug = "..." }`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RawExecShell {
+    Name(String),
+    KubectlDebug { kubectl_debug: String },
+}
+
+/// Why a settings value is refused (logged by name, never with the file text).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Invalid {
+    ExecShell,
+    TerminalCommand,
+    NamespaceCap,
+    RelativePath,
+}
+
+impl RawSettings {
+    /// The checked settings.
+    fn into_settings(self) -> Result<Settings, Invalid> {
+        let exec_shell = match self.exec_shell {
+            None => ExecShell::Sh,
+            Some(RawExecShell::Name(name)) => match name.as_str() {
+                "sh" => ExecShell::Sh,
+                "bash" => ExecShell::Bash,
+                _ => return Err(Invalid::ExecShell),
+            },
+            Some(RawExecShell::KubectlDebug { kubectl_debug }) => {
+                if kubectl_debug.trim().is_empty() {
+                    return Err(Invalid::ExecShell);
+                }
+                ExecShell::KubectlDebug(kubectl_debug)
+            }
+        };
+        if let Some(command) = &self.terminal_command
+            && !command.contains(SCRIPT_PLACEHOLDER)
+        {
+            return Err(Invalid::TerminalCommand);
+        }
+        let namespace_cap = self.namespace_cap.unwrap_or(DEFAULT_NAMESPACE_CAP);
+        if namespace_cap == 0 {
+            return Err(Invalid::NamespaceCap);
+        }
+        let all_absolute = self
+            .extra_path
+            .iter()
+            .chain(&self.extra_kubeconfigs)
+            .all(|path| path.is_absolute());
+        if !all_absolute {
+            return Err(Invalid::RelativePath);
+        }
+        Ok(Settings {
+            exec_shell,
+            terminal_command: self.terminal_command,
+            extra_path: self.extra_path,
+            namespace_cap,
+            extra_kubeconfigs: self.extra_kubeconfigs,
+        })
+    }
+}
+
+/// Reads the settings at `path`: a missing file gives the defaults without error; an
+/// invalid one gives the defaults and the error.
+pub fn load(path: &Path) -> (Settings, Option<SettingsError>) {
+    let invalid = || SettingsError {
+        path: path.to_path_buf(),
+    };
+    let text = match read_small_file(path) {
+        Ok(None) => return (Settings::default(), None),
+        Ok(Some(text)) => text,
+        Err(()) => return (Settings::default(), Some(invalid())),
+    };
+    let raw: RawSettings = match toml::from_str(&text) {
+        Ok(raw) => raw,
+        Err(error) => {
+            // The toml error quotes the file text: only its line is logged.
+            let line = error.span().map(|span| line_of(&text, span.start));
+            tracing::warn!(path = %path.display(), ?line, "settings file is not valid TOML");
+            return (Settings::default(), Some(invalid()));
+        }
+    };
+    match raw.into_settings() {
+        Ok(settings) => (settings, None),
+        Err(reason) => {
+            tracing::warn!(path = %path.display(), ?reason, "settings value refused");
+            (Settings::default(), Some(invalid()))
+        }
+    }
+}
+
+/// The approved exec plugins: their fingerprints (64 lowercase hex characters).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PluginApprovals {
+    fingerprints: BTreeSet<String>,
+}
+
+impl PluginApprovals {
+    /// No approval.
+    pub fn new() -> Self {
+        PluginApprovals::default()
+    }
+
+    /// Whether `fingerprint` is approved.
+    pub fn contains(&self, fingerprint: &str) -> bool {
+        self.fingerprints.contains(fingerprint)
+    }
+
+    /// Approves `fingerprint`; false when it is not a SHA-256 hex digest (then nothing
+    /// is added) or was already approved.
+    pub fn insert(&mut self, fingerprint: &str) -> bool {
+        is_fingerprint(fingerprint) && self.fingerprints.insert(fingerprint.to_string())
+    }
+
+    /// Withdraws `fingerprint`; true when it was approved.
+    pub fn remove(&mut self, fingerprint: &str) -> bool {
+        self.fingerprints.remove(fingerprint)
+    }
+
+    /// The approved fingerprints, sorted.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.fingerprints.iter().map(String::as_str)
+    }
+
+    /// The number of approvals.
+    pub fn len(&self) -> usize {
+        self.fingerprints.len()
+    }
+
+    /// Whether nothing is approved.
+    pub fn is_empty(&self) -> bool {
+        self.fingerprints.is_empty()
+    }
+}
+
+/// The approvals file: `approved = ["<sha256 hex>", ...]`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawApprovals {
+    approved: Vec<String>,
+}
+
+/// Reads the approvals at `path`. A missing file approves nothing, without error. An
+/// unreadable or invalid file also approves nothing (each plugin is asked for again,
+/// the safe side) and gives the error.
+pub fn load_approvals(path: &Path) -> (PluginApprovals, Option<SettingsError>) {
+    let invalid = || SettingsError {
+        path: path.to_path_buf(),
+    };
+    let text = match read_small_file(path) {
+        Ok(None) => return (PluginApprovals::new(), None),
+        Ok(Some(text)) => text,
+        Err(()) => return (PluginApprovals::new(), Some(invalid())),
+    };
+    let raw: RawApprovals = match toml::from_str(&text) {
+        Ok(raw) => raw,
+        Err(_) => {
+            tracing::warn!(path = %path.display(), "approvals file is not valid TOML");
+            return (PluginApprovals::new(), Some(invalid()));
+        }
+    };
+    let mut approvals = PluginApprovals::new();
+    for fingerprint in &raw.approved {
+        if !is_fingerprint(fingerprint) {
+            tracing::warn!(path = %path.display(), "approvals file holds an invalid entry");
+            return (PluginApprovals::new(), Some(invalid()));
+        }
+        approvals.insert(fingerprint);
+    }
+    (approvals, None)
+}
+
+/// Writes `approvals` to `path` (mode 0600 on Unix): a temporary file next to it, then
+/// a rename, so that a crash never leaves a half-written file.
+pub fn save_approvals(path: &Path, approvals: &PluginApprovals) -> io::Result<()> {
+    let mut text = String::from(
+        "# Exec plugins approved in Kubetaro: SHA-256 fingerprints of the command,\n\
+         # its arguments and environment and the kubeconfig file. Written by the app.\n\
+         approved = [\n",
+    );
+    for fingerprint in approvals.iter() {
+        text.push_str(&format!("  \"{fingerprint}\",\n"));
+    }
+    text.push_str("]\n");
+    write_private_file(path, &text)
+}
+
+/// What the user picked in the app ([`AppDirs::preferences_file`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct Preferences {
+    /// The language of the UI (English by default).
+    pub language: Locale,
+    /// The context opened last in this app; `Some` means the first launch is over
+    /// (the launch rule, [`crate::launch`]).
+    pub last_context: Option<String>,
+    /// The kubeconfig files opened in the app ("Open a kubeconfig file…"), each the
+    /// absolute path as picked (no link resolved), oldest first, no duplicate. Read
+    /// after the other kubeconfig files at each launch, never as a source of the
+    /// `current-context` ([`crate::live::LiveConfig::added_kubeconfig_files`]).
+    pub kubeconfig_files: Vec<PathBuf>,
+    /// The folders added with "Add folder…" (a plugin not found), each the absolute
+    /// path as picked, oldest first, no duplicate: searched for exec plugins and kubectl
+    /// after the login-shell `PATH` and `extra_path`
+    /// ([`crate::live::LiveConfig::plugin_extra_path`]).
+    pub plugin_folders: Vec<PathBuf>,
+    /// The environment labels set by hand, per context name ([`crate::environment`]);
+    /// [`Env::Unknown`] is "No environment" (`"none"`).
+    pub environments: EnvOverrides,
+    /// The settings of the cluster assistant (`[assistant]`); never the key.
+    pub assistant: AssistantPrefs,
+}
+
+/// Reads the preferences at `path`. Never fails: a missing file gives the defaults
+/// silently; a file that cannot be read or is not valid TOML gives the defaults; a key
+/// of the wrong type or an unknown value is ignored alone. Each warning in the log names
+/// the file, never its text (see the module documentation).
+pub fn load_preferences(path: &Path) -> Preferences {
+    read_preferences(path).unwrap_or_default()
+}
+
+/// [`load_preferences`], `None` when the file is missing, cannot be read or is not
+/// valid TOML.
+fn read_preferences(path: &Path) -> Option<Preferences> {
+    let text = match read_small_file(path) {
+        Ok(Some(text)) => text,
+        Ok(None) | Err(()) => return None,
+    };
+    let table: toml::Table = match toml::from_str(&text) {
+        Ok(table) => table,
+        Err(error) => {
+            let line = error.span().map(|span| line_of(&text, span.start));
+            tracing::warn!(path = %path.display(), ?line, "preferences file is not valid TOML");
+            return None;
+        }
+    };
+    let ignored = |what: &'static str| {
+        tracing::warn!(path = %path.display(), what, "preferences value ignored");
+    };
+    let mut preferences = Preferences::default();
+    match table.get("language") {
+        None => {}
+        Some(toml::Value::String(code)) => match Locale::from_code(code) {
+            Some(language) => preferences.language = language,
+            None => ignored("an unknown language"),
+        },
+        Some(_) => ignored("language is not a string"),
+    }
+    match table.get("last_context") {
+        None => {}
+        Some(toml::Value::String(name)) if !name.is_empty() => {
+            preferences.last_context = Some(name.clone());
+        }
+        Some(_) => ignored("last_context is not a context name"),
+    }
+    preferences.kubeconfig_files = read_paths(
+        table.get("kubeconfig_files"),
+        MAX_REMEMBERED_KUBECONFIGS,
+        || ignored("a kubeconfig file entry"),
+        || ignored("kubeconfig_files is not a list"),
+    );
+    preferences.plugin_folders = read_paths(
+        table.get("plugin_folders"),
+        MAX_PLUGIN_FOLDERS,
+        || ignored("a plugin folder entry"),
+        || ignored("plugin_folders is not a list"),
+    );
+    match table.get("environments") {
+        None => {}
+        Some(toml::Value::Table(environments)) => {
+            for (name, value) in environments {
+                match value.as_str().and_then(Env::from_preference) {
+                    Some(env) if !name.is_empty() => {
+                        preferences.environments.insert(name.clone(), env);
+                    }
+                    _ => ignored("an environment entry"),
+                }
+            }
+        }
+        Some(_) => ignored("environments is not a table"),
+    }
+    match table.get("assistant") {
+        None => {}
+        Some(toml::Value::Table(assistant)) => {
+            match assistant.get("base_url") {
+                None => {}
+                Some(toml::Value::String(url)) if !url.is_empty() => {
+                    preferences.assistant.base_url = Some(url.clone());
+                }
+                Some(_) => ignored("assistant.base_url is not a URL"),
+            }
+            match assistant.get("model") {
+                None => {}
+                Some(toml::Value::String(model)) if !model.is_empty() => {
+                    preferences.assistant.model = Some(model.clone());
+                }
+                Some(_) => ignored("assistant.model is not a model name"),
+            }
+            match assistant.get("key_saved") {
+                None => {}
+                Some(toml::Value::Boolean(saved)) => preferences.assistant.key_saved = *saved,
+                Some(_) => ignored("assistant.key_saved is not a boolean"),
+            }
+        }
+        Some(_) => ignored("assistant is not a table"),
+    }
+    Some(preferences)
+}
+
+/// The paths of a list of `preferences.toml` (`kubeconfig_files`, `plugin_folders`),
+/// each entry read on its own: one that is not a string, that the file cannot keep
+/// ([`can_remember`]) or that repeats an earlier one is skipped (`entry_ignored`), and
+/// so is every entry after the `max`th; a value that is not a list gives none
+/// (`list_ignored`).
+fn read_paths(
+    value: Option<&toml::Value>,
+    max: usize,
+    entry_ignored: impl Fn(),
+    list_ignored: impl Fn(),
+) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    match value {
+        None => {}
+        Some(toml::Value::Array(entries)) => {
+            for entry in entries {
+                match entry.as_str().map(PathBuf::from) {
+                    Some(path)
+                        if can_remember(&path) && !paths.contains(&path) && paths.len() < max =>
+                    {
+                        paths.push(path);
+                    }
+                    _ => entry_ignored(),
+                }
+            }
+        }
+        Some(_) => list_ignored(),
+    }
+    paths
+}
+
+/// The longest context name the file keeps (`last_context`, a key of `[environments]`).
+/// A longer one holds for the run only: written, it could take the file over the size
+/// [`load_preferences`] reads, and every preference would be lost at the next launch.
+/// A `last_context` that long never replaces the one the file holds
+/// ([`PreferencesWriter`]): the first launch stays over.
+pub const MAX_SAVED_NAME_BYTES: usize = 4096;
+
+/// Whether the file keeps the context name `name` ([`MAX_SAVED_NAME_BYTES`]).
+fn fits_the_file(name: &str) -> bool {
+    name.len() <= MAX_SAVED_NAME_BYTES
+}
+
+/// The longest kubeconfig path the file keeps (`kubeconfig_files`), in bytes.
+pub const MAX_SAVED_PATH_BYTES: usize = 4096;
+
+/// The most kubeconfig files opened in the app ("Open a kubeconfig file…"): the
+/// remembered ones and the ones of this run only together. One more is refused
+/// (`auth.kubeconfig_too_many_files`) until one is forgotten; at load, the entries after
+/// this many are skipped. It keeps the picker short and the file small.
+pub const MAX_REMEMBERED_KUBECONFIGS: usize = 20;
+
+/// The most plugin folders added in the app ("Add folder…"). One more is refused
+/// (`auth.plugin_too_many_folders`) until one is removed from the file by hand; at load,
+/// the entries after this many are skipped. It keeps the search of a plugin short and
+/// the file small.
+pub const MAX_PLUGIN_FOLDERS: usize = 20;
+
+/// Whether `preferences.toml` can keep the path `path` (`kubeconfig_files`,
+/// `plugin_folders`):
+/// an absolute path, valid UTF-8, not empty, without a NUL byte, at most
+/// [`MAX_SAVED_PATH_BYTES`] bytes. Any other path (a non-UTF-8 path on Linux, a longer
+/// one) is never written: it holds for the run only. A NUL byte (TOML allows `\u0000`,
+/// so only a hand edit holds one) names no file, and a command line cannot carry it:
+/// kept, it would stop the relaunch after a core panic (`--added-kubeconfig`).
+pub fn can_remember(path: &Path) -> bool {
+    path.is_absolute()
+        && path.to_str().is_some_and(|text| {
+            !text.is_empty() && !text.contains('\0') && text.len() <= MAX_SAVED_PATH_BYTES
+        })
+}
+
+/// `preferences.toml` as written: serialized by the `toml` crate, never by pasting a
+/// name into a format string.
+#[derive(Serialize)]
+struct WrittenPreferences<'a> {
+    language: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_context: Option<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    kubeconfig_files: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    plugin_folders: Vec<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    environments: BTreeMap<&'a str, &'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assistant: Option<WrittenAssistant<'a>>,
+}
+
+/// The `[assistant]` table as written (never the key).
+#[derive(Serialize)]
+struct WrittenAssistant<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_url: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a str>,
+    key_saved: bool,
+}
+
+/// The comment the file starts with (fixed text: no value of the user).
+const PREFERENCES_HEADER: &str = "\
+# Preferences of Kubetaro, written by the app (settings.toml is the file
+# to edit by hand).
+# language: \"en\" (default), \"fr\", \"es\", \"de\" or \"pt\".
+# last_context: the context opened last (set: the first launch is over).
+# kubeconfig_files: files opened with \"Open a kubeconfig file…\", read after the
+# others at each launch (never their current-context).
+# plugin_folders: folders added with \"Add folder…\" (a plugin not found), searched
+# for exec plugins after the PATH and extra_path (remove one here by hand).
+# [environments]: labels set by hand per context name, \"prod\", \"staging\",
+# \"dev\", \"local\" or \"none\" (labels only: every context is production).
+# [assistant]: base URL and model of the cluster assistant (the API key is in
+# the Keychain, never in this file).
+";
+
+/// The text of `preferences`, as [`save_preferences`] writes it. A context name longer
+/// than [`MAX_SAVED_NAME_BYTES`] is left out (a warning, without the name); a writer
+/// keeps the `last_context` the file holds instead ([`merged_preferences`]). A
+/// kubeconfig path the file cannot keep ([`can_remember`]) is left out too (a warning
+/// with their count, never the path).
+fn preferences_text(preferences: &Preferences) -> io::Result<String> {
+    let last_context = preferences
+        .last_context
+        .as_deref()
+        .filter(|name| fits_the_file(name));
+    let environments: BTreeMap<&str, &'static str> = preferences
+        .environments
+        .iter()
+        .filter(|(name, _)| fits_the_file(name))
+        .map(|(name, env)| (name.as_str(), env.as_str()))
+        .collect();
+    let left_out = usize::from(last_context.is_none() && preferences.last_context.is_some())
+        + (preferences.environments.len() - environments.len());
+    if left_out > 0 {
+        tracing::warn!(
+            left_out,
+            limit = MAX_SAVED_NAME_BYTES,
+            "context names too long for the preferences file: kept for this run only"
+        );
+    }
+    let kubeconfig_files = kept_paths(&preferences.kubeconfig_files, "kubeconfig paths");
+    let plugin_folders = kept_paths(&preferences.plugin_folders, "plugin folders");
+    let assistant = (!preferences.assistant.is_empty()).then_some(WrittenAssistant {
+        base_url: preferences.assistant.base_url.as_deref(),
+        model: preferences.assistant.model.as_deref(),
+        key_saved: preferences.assistant.key_saved,
+    });
+    let written = WrittenPreferences {
+        language: preferences.language.code(),
+        last_context,
+        kubeconfig_files,
+        plugin_folders,
+        environments,
+        assistant,
+    };
+    let body = toml::to_string(&written).map_err(io::Error::other)?;
+    let mut text = String::from(PREFERENCES_HEADER);
+    text.push_str(&body);
+    Ok(text)
+}
+
+/// The paths of `paths` the file can keep ([`can_remember`]), as text. The others are
+/// left out with a warning that gives their count and `what` they are, never a path.
+fn kept_paths<'a>(paths: &'a [PathBuf], what: &'static str) -> Vec<&'a str> {
+    let kept: Vec<&str> = paths
+        .iter()
+        .filter(|path| can_remember(path))
+        .filter_map(|path| path.to_str())
+        .collect();
+    let left_out = paths.len() - kept.len();
+    if left_out > 0 {
+        tracing::warn!(
+            left_out,
+            what,
+            limit = MAX_SAVED_PATH_BYTES,
+            "paths the preferences file cannot keep: kept for this run only"
+        );
+    }
+    kept
+}
+
+/// Writes `preferences` to `path` (mode 0600 on Unix), like [`save_approvals`]: a
+/// temporary file next to it, then a rename. The folder is created when missing. A text
+/// larger than [`load_preferences`] reads is refused (`InvalidInput`): the file keeps
+/// its previous value rather than one the next launch would throw away whole.
+pub fn save_preferences(path: &Path, preferences: &Preferences) -> io::Result<()> {
+    let text = preferences_text(preferences)?;
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "preferences larger than the file limit",
+        ));
+    }
+    write_private_file(path, &text)
+}
+
+/// The preferences to write: `mine` (this writer's value) where it changed since
+/// `base` (what it last read or wrote), else `theirs` (the file now, which another
+/// window may have changed since): a window never writes back an old value of a key
+/// it did not change. The environments merge per context name. A `last_context` too
+/// long for the file ([`MAX_SAVED_NAME_BYTES`]) would be left out of it: it never
+/// replaces the one the file holds, which marks that the first launch is over
+/// ([`crate::launch`]). The kubeconfig files and the plugin folders: the list of
+/// `theirs` without the paths this writer removed since `base`, then the paths it added
+/// since `base` that `theirs` lacks, in this writer's order ([`merged_paths`]).
+fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferences) -> Preferences {
+    let language = if mine.language != base.language {
+        mine.language
+    } else {
+        theirs.language
+    };
+    let last_context = if mine.last_context != base.last_context
+        && mine.last_context.as_deref().is_none_or(fits_the_file)
+    {
+        mine.last_context.clone()
+    } else {
+        theirs.last_context.clone()
+    };
+    let names: std::collections::BTreeSet<&String> = base
+        .environments
+        .keys()
+        .chain(mine.environments.keys())
+        .chain(theirs.environments.keys())
+        .collect();
+    let mut environments = EnvOverrides::new();
+    for name in names {
+        let chosen = if mine.environments.get(name) != base.environments.get(name) {
+            mine.environments.get(name)
+        } else {
+            theirs.environments.get(name)
+        };
+        if let Some(env) = chosen {
+            environments.insert(name.clone(), *env);
+        }
+    }
+    let kubeconfig_files = merged_paths(
+        &base.kubeconfig_files,
+        &mine.kubeconfig_files,
+        &theirs.kubeconfig_files,
+    );
+    let plugin_folders = merged_paths(
+        &base.plugin_folders,
+        &mine.plugin_folders,
+        &theirs.plugin_folders,
+    );
+    // The assistant fields merge one by one, like `language`.
+    let pick = |mine_changed: bool| if mine_changed { mine } else { theirs };
+    let assistant = AssistantPrefs {
+        base_url: pick(mine.assistant.base_url != base.assistant.base_url)
+            .assistant
+            .base_url
+            .clone(),
+        model: pick(mine.assistant.model != base.assistant.model)
+            .assistant
+            .model
+            .clone(),
+        key_saved: pick(mine.assistant.key_saved != base.assistant.key_saved)
+            .assistant
+            .key_saved,
+    };
+    Preferences {
+        language,
+        last_context,
+        kubeconfig_files,
+        plugin_folders,
+        environments,
+        assistant,
+    }
+}
+
+/// A list of paths of the file, merged: `theirs` (the file now) without the paths this
+/// writer removed since `base`, then the paths it added since `base` that `theirs` lacks,
+/// in this writer's order (`mine`).
+fn merged_paths(base: &[PathBuf], mine: &[PathBuf], theirs: &[PathBuf]) -> Vec<PathBuf> {
+    let removed = |path: &PathBuf| base.contains(path) && !mine.contains(path);
+    let mut merged: Vec<PathBuf> = theirs
+        .iter()
+        .filter(|path| !removed(path))
+        .cloned()
+        .collect();
+    for path in mine {
+        if !base.contains(path) && !merged.contains(path) {
+            merged.push(path.clone());
+        }
+    }
+    merged
+}
+
+/// Saves the preferences off the caller's thread (the UI thread never waits for the
+/// disk) and keeps the value the app uses.
+///
+/// The writer holds the current preferences ([`PreferencesWriter::current`]): each
+/// change ([`PreferencesWriter::set_language`], [`PreferencesWriter::set_last_context`],
+/// [`PreferencesWriter::set_environment`],
+/// [`PreferencesWriter::remember_kubeconfig_file`],
+/// [`PreferencesWriter::forget_kubeconfig_file`],
+/// [`PreferencesWriter::remember_plugin_folder`], [`PreferencesWriter::update`]) edits that
+/// value and writes the whole of it, so a change of one key never loses another. Each
+/// write runs on a thread of its own, one at a time, and the last value wins: two quick
+/// changes never leave the older one in the file. A write that fails is only logged
+/// (`warn`): the choice holds for this run. Clones share the same value: the app keeps
+/// one writer per file.
+///
+/// Each write reads the file again first and keeps what another window wrote there
+/// for the keys this writer did not change (a second window next to the first one has a
+/// writer of its own): only the changed keys replace what the file holds. A
+/// `last_context` too long for the file ([`MAX_SAVED_NAME_BYTES`]) holds in memory only
+/// and never replaces the one the file holds: the first launch stays over.
+#[derive(Debug, Clone)]
+pub struct PreferencesWriter {
+    path: PathBuf,
+    /// The value the app uses.
+    current: Arc<Mutex<Preferences>>,
+    /// This writer's value as it last read or wrote the file: a key that differs from
+    /// it was changed here.
+    base: Arc<Mutex<Preferences>>,
+    /// The value not written yet, if any.
+    latest: Arc<Mutex<Option<Preferences>>>,
+    /// Held while a thread writes.
+    writing: Arc<Mutex<()>>,
+}
+
+impl PreferencesWriter {
+    /// A writer of the preferences file at `path` ([`AppDirs::preferences_file`]),
+    /// starting from what the file holds now (read once, here: [`load_preferences`]).
+    pub fn new(path: PathBuf) -> PreferencesWriter {
+        let preferences = load_preferences(&path);
+        PreferencesWriter::with_preferences(path, preferences)
+    }
+
+    /// A writer of the file at `path` starting from `preferences` (nothing is read).
+    pub fn with_preferences(path: PathBuf, preferences: Preferences) -> PreferencesWriter {
+        PreferencesWriter {
+            path,
+            base: Arc::new(Mutex::new(preferences.clone())),
+            current: Arc::new(Mutex::new(preferences)),
+            latest: Arc::new(Mutex::new(None)),
+            writing: Arc::new(Mutex::new(())),
+        }
+    }
+
+    /// The file written.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The preferences as the app uses them (memory only).
+    pub fn current(&self) -> Preferences {
+        match self.current.lock() {
+            Ok(current) => current.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Replaces every preference with `preferences` and writes them on a new thread.
+    /// Returns that thread (tests and the start of a host join it), or `None` when it
+    /// could not start (logged; nothing is written).
+    pub fn save(&self, preferences: Preferences) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|current| *current = preferences)
+    }
+
+    /// Changes the current preferences with `change` and writes them on a new thread;
+    /// `None` when nothing changed (nothing is written) or the thread could not start.
+    pub fn update(
+        &self,
+        change: impl FnOnce(&mut Preferences),
+    ) -> Option<std::thread::JoinHandle<()>> {
+        {
+            let mut current = match self.current.lock() {
+                Ok(current) => current,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let before = current.clone();
+            change(&mut current);
+            if *current == before {
+                return None;
+            }
+            // Under the lock of `current`: the pending value is always the newest one.
+            if let Ok(mut latest) = self.latest.lock() {
+                *latest = Some(current.clone());
+            }
+        }
+        let writer = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("kd-preferences".to_string())
+            .spawn(move || writer.write_latest());
+        match spawned {
+            Ok(thread) => Some(thread),
+            Err(error) => {
+                tracing::warn!(%error, "the preferences cannot be saved: no thread");
+                None
+            }
+        }
+    }
+
+    /// Sets the settings of the cluster assistant (never the key: it goes to the key
+    /// store, [`crate::assistant::ApiKeyStore`]).
+    pub fn set_assistant(&self, assistant: AssistantPrefs) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.assistant = assistant)
+    }
+
+    /// Sets the language of the UI.
+    pub fn set_language(&self, language: Locale) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.language = language)
+    }
+
+    /// Records `context` as the context opened last: its presence ends the first
+    /// launch ([`crate::launch`]). A live host calls it, and waits for the thread,
+    /// before its start returns.
+    pub fn set_last_context(&self, context: &str) -> Option<std::thread::JoinHandle<()>> {
+        if context.is_empty() {
+            return None;
+        }
+        self.update(|preferences| preferences.last_context = Some(context.to_string()))
+    }
+
+    /// Sets the environment of `context` (`Some`: an override, [`Env::Unknown`] being
+    /// "No environment") or removes its override (`None`: back to the guess).
+    pub fn set_environment(
+        &self,
+        context: &str,
+        env: Option<Env>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        if context.is_empty() {
+            return None;
+        }
+        self.update(|preferences| match env {
+            Some(env) => {
+                preferences.environments.insert(context.to_string(), env);
+            }
+            None => {
+                preferences.environments.remove(context);
+            }
+        })
+    }
+
+    /// Remembers the kubeconfig file `path` (an absolute path, "Open a kubeconfig
+    /// file…"): appended to [`Preferences::kubeconfig_files`] and written on a new thread
+    /// (the caller may join it). `None` when the file cannot keep the path
+    /// ([`can_remember`]), when it is listed already (nothing is written) or when the
+    /// thread could not start. Never ends the first launch (only `last_context` does).
+    pub fn remember_kubeconfig_file(&self, path: &Path) -> Option<std::thread::JoinHandle<()>> {
+        if !can_remember(path) {
+            return None;
+        }
+        self.update(|preferences| {
+            if !preferences.kubeconfig_files.iter().any(|file| file == path) {
+                preferences.kubeconfig_files.push(path.to_path_buf());
+            }
+        })
+    }
+
+    /// Forgets the kubeconfig file `path` ("Forget" in the picker): removed from
+    /// [`Preferences::kubeconfig_files`] and written on a new thread. `None` when it is
+    /// not listed (nothing is written) or the thread could not start. The file on disk
+    /// is never touched.
+    pub fn forget_kubeconfig_file(&self, path: &Path) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.kubeconfig_files.retain(|file| file != path))
+    }
+
+    /// Remembers the plugin folder `path` (an absolute path, "Add folder…"): appended
+    /// to [`Preferences::plugin_folders`] and written on a new thread (the caller may
+    /// join it). `None` when the file cannot keep the path ([`can_remember`]), when it
+    /// is listed already (nothing is written) or when the thread could not start. The
+    /// cap ([`MAX_PLUGIN_FOLDERS`]) is the caller's
+    /// ([`crate::live::LiveConfig::add_plugin_folder`]).
+    pub fn remember_plugin_folder(&self, path: &Path) -> Option<std::thread::JoinHandle<()>> {
+        if !can_remember(path) {
+            return None;
+        }
+        self.update(|preferences| {
+            if !preferences
+                .plugin_folders
+                .iter()
+                .any(|folder| folder == path)
+            {
+                preferences.plugin_folders.push(path.to_path_buf());
+            }
+        })
+    }
+
+    /// Writes the value not written yet, if another thread has not already, merged
+    /// with what the file holds now ([`merged_preferences`]; a file that is missing or
+    /// cannot be read is replaced by this writer's value).
+    fn write_latest(&self) {
+        let _writing = self.writing.lock();
+        let Some(mine) = self.latest.lock().ok().and_then(|mut latest| latest.take()) else {
+            return;
+        };
+        let lock_base = || match self.base.lock() {
+            Ok(base) => base,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let written = match read_preferences(&self.path) {
+            Some(theirs) => merged_preferences(&lock_base(), &mine, &theirs),
+            None => mine.clone(),
+        };
+        match save_preferences(&self.path, &written) {
+            Ok(()) => *lock_base() = mine,
+            Err(error) => {
+                tracing::warn!(path = %self.path.display(), %error, "preferences file not written");
+            }
+        }
+    }
+}
+
+/// Writes `text` to `path` (mode 0600 on Unix), creating its folder (mode 0700): a
+/// temporary file next to it, then a rename, so that a crash never leaves a half-written
+/// file.
+fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        create_private_dir(folder)?;
+    }
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary)?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    // A failed write or rename leaves no temporary file behind.
+    let renamed = written.and_then(|()| std::fs::rename(&temporary, path));
+    if renamed.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    renamed
+}
+
+/// Whether `text` is a SHA-256 hex digest in lower case.
+fn is_fingerprint(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// The text of `path`: `None` when the file does not exist, `Err` when it cannot be
+/// read, is larger than [`MAX_FILE_BYTES`] or is not UTF-8.
+fn read_small_file(path: &Path) -> Result<Option<String>, ()> {
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => {
+            tracing::warn!(path = %path.display(), "settings file cannot be read");
+            return Err(());
+        }
+    };
+    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+        tracing::warn!(path = %path.display(), "settings file is not a small regular file");
+        return Err(());
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(_) => {
+            tracing::warn!(path = %path.display(), "settings file cannot be read as UTF-8");
+            Err(())
+        }
+    }
+}
+
+/// The 1-based line of byte `offset` in `text`.
+fn line_of(text: &str, offset: usize) -> usize {
+    text.as_bytes()
+        .iter()
+        .take(offset)
+        .filter(|byte| **byte == b'\n')
+        .count()
+        + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home() -> PathBuf {
+        PathBuf::from("/home/test")
+    }
+
+    #[test]
+    fn macos_folders_live_in_the_library() {
+        let dirs = app_dirs_for(Platform::MacOs, Path::new("/Users/test"), |_| {
+            Some("/ignored".to_string())
+        });
+        let support = PathBuf::from("/Users/test/Library/Application Support/kubetaro");
+        assert_eq!(dirs.config, support);
+        assert_eq!(dirs.data, support);
+        assert_eq!(
+            dirs.cache,
+            PathBuf::from("/Users/test/Library/Caches/kubetaro")
+        );
+        assert_eq!(
+            dirs.logs,
+            PathBuf::from("/Users/test/Library/Logs/kubetaro")
+        );
+        assert_eq!(dirs.settings_file(), support.join("settings.toml"));
+        assert_eq!(dirs.lock_file(), support.join("instance.lock"));
+    }
+
+    #[test]
+    fn linux_folders_follow_xdg_with_defaults() {
+        let defaults = app_dirs_for(Platform::Linux, &home(), |_| None);
+        assert_eq!(
+            defaults.config,
+            PathBuf::from("/home/test/.config/kubetaro")
+        );
+        assert_eq!(
+            defaults.data,
+            PathBuf::from("/home/test/.local/share/kubetaro")
+        );
+        assert_eq!(defaults.cache, PathBuf::from("/home/test/.cache/kubetaro"));
+        assert_eq!(
+            defaults.logs,
+            PathBuf::from("/home/test/.local/state/kubetaro/logs")
+        );
+
+        let set = app_dirs_for(Platform::Linux, &home(), |name| match name {
+            "XDG_CONFIG_HOME" => Some("/x/config".to_string()),
+            "XDG_DATA_HOME" => Some("/x/data".to_string()),
+            "XDG_CACHE_HOME" => Some("/x/cache".to_string()),
+            "XDG_STATE_HOME" => Some("/x/state".to_string()),
+            _ => None,
+        });
+        assert_eq!(set.config, PathBuf::from("/x/config/kubetaro"));
+        assert_eq!(set.data, PathBuf::from("/x/data/kubetaro"));
+        assert_eq!(set.cache, PathBuf::from("/x/cache/kubetaro"));
+        assert_eq!(set.logs, PathBuf::from("/x/state/kubetaro/logs"));
+    }
+
+    #[test]
+    fn relative_or_empty_xdg_values_are_ignored() {
+        for value in ["", "relative/state"] {
+            let dirs = app_dirs_for(Platform::Linux, &home(), |_| Some(value.to_string()));
+            assert_eq!(
+                dirs,
+                app_dirs_for(Platform::Linux, &home(), |_| None),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_folders_use_appdata() {
+        let dirs = app_dirs_for(
+            Platform::Windows,
+            Path::new("/c/Users/test"),
+            |name| match name {
+                "APPDATA" => Some("/c/Users/test/AppData/Roaming".to_string()),
+                _ => None,
+            },
+        );
+        assert_eq!(
+            dirs.config,
+            PathBuf::from("/c/Users/test/AppData/Roaming/kubetaro")
+        );
+        assert_eq!(
+            dirs.cache,
+            PathBuf::from("/c/Users/test/AppData/Local/kubetaro/cache")
+        );
+    }
+
+    #[test]
+    fn current_platform_matches_the_build() {
+        let platform = Platform::current();
+        if cfg!(target_os = "macos") {
+            assert_eq!(platform, Platform::MacOs);
+        } else if cfg!(target_os = "linux") {
+            assert_eq!(platform, Platform::Linux);
+        }
+    }
+
+    fn raw(text: &str) -> Result<Settings, Invalid> {
+        let raw: RawSettings = toml::from_str(text).map_err(|_| Invalid::ExecShell)?;
+        raw.into_settings()
+    }
+
+    #[test]
+    fn every_key_is_read() {
+        let settings = raw(r#"
+            exec_shell = { kubectl_debug = "kubectl debug -it {pod} --image=busybox" }
+            terminal_command = "open -a iTerm {script}"
+            extra_path = ["/opt/homebrew/bin", "/usr/local/bin"]
+            namespace_cap = 80
+            extra_kubeconfigs = ["/kubeconfigs"]
+            unknown_key = true
+        "#);
+        assert_eq!(
+            settings,
+            Ok(Settings {
+                exec_shell: ExecShell::KubectlDebug(
+                    "kubectl debug -it {pod} --image=busybox".to_string()
+                ),
+                terminal_command: Some("open -a iTerm {script}".to_string()),
+                extra_path: vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()],
+                namespace_cap: 80,
+                extra_kubeconfigs: vec!["/kubeconfigs".into()],
+            })
+        );
+        assert_eq!(
+            raw("exec_shell = \"bash\"").map(|s| s.exec_shell),
+            Ok(ExecShell::Bash)
+        );
+        assert_eq!(raw(""), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn invalid_values_are_refused() {
+        assert_eq!(raw("exec_shell = \"fish\""), Err(Invalid::ExecShell));
+        assert_eq!(
+            raw("exec_shell = { kubectl_debug = \" \" }"),
+            Err(Invalid::ExecShell)
+        );
+        assert_eq!(
+            raw("terminal_command = \"open -a Terminal\""),
+            Err(Invalid::TerminalCommand)
+        );
+        assert_eq!(raw("namespace_cap = 0"), Err(Invalid::NamespaceCap));
+        assert_eq!(raw("extra_path = [\"bin\"]"), Err(Invalid::RelativePath));
+        assert_eq!(
+            raw("extra_kubeconfigs = [\"~/kube\"]"),
+            Err(Invalid::RelativePath)
+        );
+    }
+
+    #[test]
+    fn fingerprints_are_sha256_hex() {
+        let mut approvals = PluginApprovals::new();
+        assert!(!approvals.insert("ABC"));
+        assert!(!approvals.insert(&"A".repeat(64)));
+        assert!(approvals.insert(&"a".repeat(64)));
+        assert!(!approvals.insert(&"a".repeat(64)));
+        assert!(approvals.contains(&"a".repeat(64)));
+        assert_eq!(approvals.len(), 1);
+        assert!(approvals.remove(&"a".repeat(64)));
+        assert!(approvals.is_empty());
+    }
+
+    #[test]
+    fn line_of_counts_from_one() {
+        assert_eq!(line_of("a\nb\nc", 0), 1);
+        assert_eq!(line_of("a\nb\nc", 2), 2);
+        assert_eq!(line_of("a\nb\nc", 4), 3);
+    }
+}

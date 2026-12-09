@@ -1,0 +1,814 @@
+//! The generic table page of one kind (and of the Argo CD and cert-manager views): the
+//! header comes from the `columnDefinitions` of the server (priority-0 columns, "Toutes
+//! les colonnes" for the others), virtualized 34 px rows, the filter row (the namespace
+//! token, the saved view token, `/` filter, sort label), sort on a header click, j/k
+//! and a click open the peek, Enter or `d` the detail, and the banner of a snapshot
+//! with "Rafraîchir". The columns are as wide as what they hold (the rows drawn); a
+//! narrower table gives up its IP columns before it cuts a value, then its last columns
+//! when much more room is missing than a few pixels, and cuts the names last.
+//!
+//! Filter, sort, freeze and selection are computed by the core (the host's
+//! `KindBrowser`), as for the other tables; the UI sends the same commands with
+//! [`TableId::Resources`].
+
+use std::sync::Arc;
+
+use dioxus::html::geometry::PixelsVector2D;
+use dioxus::prelude::*;
+use kd_api::resources::{
+    CellValue, ColumnDef, ColumnType, GenericRow, KindMode, KindStatus, KindView, ResourceId,
+    ResourceKind, WATCH_ROW_LIMIT,
+};
+use kd_api::rows::Severity;
+use kd_api::view::{SortColumn, TableId};
+use kd_api::{Command, TableSnapshot};
+use kd_catalog::kinds::keys as kind_keys;
+use kd_catalog::{keys, sort_arrow as arrow_of};
+
+use crate::keys::{Effect, note_row_click, open_detail, select_row};
+use crate::state::Region;
+use crate::table::{
+    Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, fit_columns, header_width, list_key,
+    name_chars_in, name_want, next_sort, row_window, sort_arrow, status_width,
+};
+use crate::text::{display_safe, middle_truncate};
+use crate::ui::{View, focus_table, icons};
+
+const TABLE: TableId = TableId::Resources;
+
+/// One shown column: a column of the server, or the namespace of the key.
+#[derive(Debug, Clone, PartialEq)]
+enum Shown {
+    /// The column of the server at this index of [`KindView::columns`].
+    Server(usize, ColumnDef),
+    /// The namespace (namespaced kinds, every namespace).
+    Namespace,
+}
+
+/// The list page of `kind` (a generic kind, the Applications of the Argo CD view, the
+/// Certificates of the cert-manager view): the main bar above it carries the title, the
+/// count and the saved views.
+pub fn list_page(view: &View, kind: ResourceId) -> Element {
+    let catalog = view.catalog();
+    let resource = view.frame.kinds.get(kind).cloned();
+    let kind_view = Arc::clone(&view.frame.kind_view);
+    let open = kind_view.kind == Some(kind);
+    rsx! {
+        main { class: "center list kinds",
+            if open {
+                {banner(view, &kind_view, resource.as_ref())}
+                {table_bar(view, &kind_view, resource.as_ref())}
+                {table(view, &kind_view, resource.as_ref())}
+            } else {
+                div { class: "fresh", role: "status",
+                    {icons::sync(14)}
+                    span { {catalog.text_with(kind_keys::LOADING, &[("count", "0")])} }
+                }
+            }
+        }
+    }
+}
+
+/// The line over the table: loading, snapshot with "Rafraîchir", 406 fallback,
+/// limited view, failure, offline.
+pub(in crate::ui) fn banner(
+    view: &View,
+    kind_view: &KindView,
+    resource: Option<&ResourceKind>,
+) -> Element {
+    let catalog = view.catalog();
+    let plural = resource.map_or("", |resource| resource.plural.as_str());
+    let mut lines: Vec<(String, Option<String>)> = Vec::new();
+    let mut refresh = false;
+    match &kind_view.mode {
+        KindMode::Loading { received } => lines.push((
+            catalog.text_with(
+                kind_keys::LOADING,
+                &[("count", &catalog.count(u64::from(*received)))],
+            ),
+            None,
+        )),
+        KindMode::Snapshot {
+            taken_at,
+            truncated,
+        } => {
+            refresh = true;
+            let count = catalog.count(u64::from(kind_view.table.unfiltered_count));
+            let limit = catalog.count(u64::try_from(WATCH_ROW_LIMIT).unwrap_or(u64::MAX));
+            lines.push((
+                catalog.text_with(
+                    kind_keys::SNAPSHOT,
+                    &[
+                        ("count", &count),
+                        ("time", &catalog.time(*taken_at)),
+                        ("limit", &limit),
+                    ],
+                ),
+                None,
+            ));
+            if *truncated {
+                lines.push((
+                    catalog.text_with(kind_keys::SNAPSHOT_TRUNCATED, &[("count", &count)]),
+                    None,
+                ));
+            }
+        }
+        KindMode::Watching | KindMode::Closed => {}
+    }
+    if !kind_view.table_format {
+        lines.push((catalog.text(kind_keys::FALLBACK), None));
+    }
+    match &kind_view.status {
+        KindStatus::Ok => {}
+        KindStatus::Forbidden { verb } => {
+            let values = [("verb", verb.as_str()), ("resource", plural)];
+            lines.push((
+                catalog.text_with(kind_keys::FORBIDDEN, &values),
+                Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
+            ));
+        }
+        KindStatus::Offline => lines.push((catalog.text(kind_keys::OFFLINE), None)),
+        KindStatus::Failed { code } => lines.push((
+            catalog.text_with(kind_keys::FAILED, &[("code", code.as_str())]),
+            None,
+        )),
+    }
+    if lines.is_empty() {
+        return rsx! {};
+    }
+    let refresh_label = catalog.text(kind_keys::REFRESH);
+    let refresh_view = view.clone();
+    rsx! {
+        div { class: "fresh kind-banner", role: "status",
+            {icons::sync(14)}
+            for (index , (text , command)) in lines.into_iter().enumerate() {
+                span { key: "{index}",
+                    "{text}"
+                    if let Some(command) = command {
+                        code { class: "mono", " {command}" }
+                    }
+                }
+            }
+            if refresh {
+                button {
+                    class: "btn small",
+                    r#type: "button",
+                    onclick: move |_| {
+                        refresh_view
+                            .update(|_| {
+                                vec![Effect::Send {
+                                    table: TABLE,
+                                    command: Command::Refresh,
+                                }]
+                            })
+                    },
+                    "{refresh_label}"
+                }
+            }
+        }
+    }
+}
+
+/// The columns shown, in order.
+fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKind>) -> Vec<Shown> {
+    let count = if view.ui.kinds.all_columns {
+        kind_view.columns.len()
+    } else {
+        kind_view.primary_columns.min(kind_view.columns.len())
+    };
+    let mut shown: Vec<Shown> = kind_view.columns[..count]
+        .iter()
+        .enumerate()
+        .map(|(index, column)| Shown::Server(index, column.clone()))
+        .collect();
+    let namespaced = resource.is_some_and(|resource| resource.namespaced);
+    if namespaced && kind_view.namespace.is_none() {
+        let at = usize::from(!shown.is_empty());
+        shown.insert(at, Shown::Namespace);
+    }
+    shown
+}
+
+/// Whether the cells of a column are drawn with a status dot (the sync and health of
+/// an Application, the `Ready` of cert-manager).
+fn has_dot(column: &str) -> bool {
+    crate::argo::status_tone(column, "").is_some()
+        || crate::cert_manager::ready_tone(column, "True").is_some()
+}
+
+/// The tracks of the shown columns: how narrow their values may be cut (the name the
+/// widest; a status, a time or a number never: the column goes away instead; never past
+/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (the
+/// name the largest, a number the smallest).
+fn tracks(shown: &[Shown]) -> Vec<Track> {
+    shown
+        .iter()
+        .enumerate()
+        .map(|(index, column)| match (index, column) {
+            (0, _) => Track::flexible(180.0, 2.2),
+            (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
+            (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
+            (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
+            (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
+        })
+        .collect()
+}
+
+/// Whether a column holds addresses (`Cluster-IP`, `External-IP`, `Pod IP`...).
+fn is_ip(column: &Shown) -> bool {
+    matches!(column, Shown::Server(_, def) if def.name.to_ascii_uppercase().contains("IP"))
+}
+
+/// How a narrower generic table gives room: its IP columns first, then its columns from
+/// the right (never the name).
+fn gives(shown: &[Shown]) -> Vec<Give> {
+    let ips = (1..shown.len()).filter(|index| is_ip(&shown[*index]));
+    let others = (1..shown.len())
+        .rev()
+        .filter(|index| !is_ip(&shown[*index]));
+    ips.chain(others).map(Give::Drop).collect()
+}
+
+/// The columns of the table laid out in `width` px for what they want (one [`Want`] per
+/// shown column): its IP columns give way as soon as a value would be cut, its last
+/// columns when much more room is missing ([`fit_columns`]).
+fn fit(shown: &[Shown], wants: &[Want], width: f64) -> Fit {
+    let early = shown.iter().skip(1).filter(|column| is_ip(column)).count();
+    fit_columns(&tracks(shown), wants, &gives(shown), early, width)
+}
+
+/// What the shown columns want for the rows drawn (`len` rows from `start`), never less
+/// than for the same list (its kind, columns, rows, sort, view, filter, namespace, width
+/// and language) while it scrolls.
+fn wants(
+    view: &View,
+    kind_view: &KindView,
+    shown: &[Shown],
+    start: usize,
+    len: usize,
+) -> Vec<Want> {
+    let snapshot = &kind_view.table;
+    let now = view.frame.now;
+    let empty = view.catalog().text(keys::TABLE_CELL_EMPTY);
+    let mut wants: Vec<Want> = shown
+        .iter()
+        .map(|column| {
+            let (label, sort_column, _) = header_label(view, column);
+            Want::new(header_width(
+                &label,
+                sort_arrow(snapshot.sort, sort_column).is_some(),
+            ))
+        })
+        .collect();
+    // The dot of a row with a tone takes room before its name.
+    if let Some(name) = wants.first_mut() {
+        name.value = name_want(snapshot.window(start, len).map(|row| {
+            row.key.name.chars().count() + if name_tone(row).is_some() { 3 } else { 0 }
+        }));
+    }
+    for row in snapshot.window(start, len) {
+        for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
+            let (text, tone) = cell_value(view, kind_view, column, row, &empty, now);
+            want.grow(if tone.is_some() {
+                status_width(&text)
+            } else {
+                cell_width(&text)
+            });
+        }
+    }
+    let width = view.ui.table_width(TABLE);
+    let list = list_key((
+        kind_view.kind,
+        view.ui.kinds.all_columns,
+        shown.len(),
+        snapshot.context_gen,
+        snapshot.sort,
+        snapshot.view,
+        &snapshot.filter,
+        &snapshot.namespace,
+        width.to_bits(),
+        view.catalog().locale(),
+    ));
+    let mut memory = view.handles.columns;
+    memory.write().remember(TABLE, list, wants)
+}
+
+/// The text of the cell of `row` in `column`, and the tone it is drawn with: the sync
+/// and health statuses of Argo CD Applications, the `Ready` states of cert-manager (and
+/// of the CRDs that print `True` or `False`) and the expiry of a Certificate that comes
+/// close, like the states of the ESO table.
+fn cell_value(
+    view: &View,
+    kind_view: &KindView,
+    column: &Shown,
+    row: &GenericRow,
+    empty: &str,
+    now: kd_api::UnixMillis,
+) -> (String, Option<StatusTone>) {
+    match column {
+        Shown::Namespace => (
+            display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned(),
+            None,
+        ),
+        Shown::Server(index, def) => {
+            let text = cell_text(view, row.cells.get(*index), empty, now);
+            let tone = crate::argo::status_tone(&def.name, &text)
+                .or_else(|| crate::cert_manager::ready_tone(&def.name, &text))
+                .or_else(|| expiry_tone(kind_view, def, row.cells.get(*index), now))
+                .filter(|_| !text.is_empty());
+            (text, tone)
+        }
+    }
+}
+
+/// The tone of the dot before the name of a row (its severity), none when healthy.
+fn name_tone(row: &GenericRow) -> Option<StatusTone> {
+    match row.severity {
+        Severity::Failing => Some(StatusTone::Critical),
+        Severity::Warning => Some(StatusTone::Warning),
+        Severity::Progressing => Some(StatusTone::Progress),
+        Severity::Healthy | Severity::Unknown => None,
+    }
+}
+
+fn is_numeric(column: &ColumnDef) -> bool {
+    matches!(
+        column.column_type,
+        ColumnType::Integer | ColumnType::Number | ColumnType::Date
+    )
+}
+
+/// The filter row of the table ([`crate::ui::lists::filter_row`]), with the column
+/// toggle when the kind has more columns than its main ones.
+pub(in crate::ui) fn table_bar(
+    view: &View,
+    kind_view: &KindView,
+    resource: Option<&ResourceKind>,
+) -> Element {
+    let catalog = view.catalog();
+    let snapshot = &kind_view.table;
+    let sort = snapshot.sort;
+    let (sort_label, sort_title) = match sort.column {
+        SortColumn::Cell(index) => {
+            let name = kind_view
+                .columns
+                .get(usize::from(index))
+                .map_or_else(String::new, |column| column.name.clone());
+            let label = format!("{name} {}", arrow_of(sort.direction));
+            (label.clone(), label)
+        }
+        _ => (catalog.sort_label_short(sort), catalog.sort_label(sort)),
+    };
+    let pending = (snapshot.frozen && snapshot.pending_updates > 0)
+        .then(|| catalog.pending_updates(snapshot.pending_updates));
+    let has_more_columns = kind_view.columns.len() > kind_view.primary_columns;
+    let columns_label = if view.ui.kinds.all_columns {
+        catalog.text(kind_keys::MAIN_COLUMNS)
+    } else {
+        catalog.text(kind_keys::ALL_COLUMNS)
+    };
+    let columns_view = view.clone();
+    let extra = has_more_columns.then(|| {
+        rsx! {
+            button {
+                class: "cols-toggle",
+                r#type: "button",
+                onclick: move |_| {
+                    columns_view
+                        .update(|ui| {
+                            ui.kinds.all_columns = !ui.kinds.all_columns;
+                            Vec::new()
+                        })
+                },
+                "{columns_label}"
+                span { class: "kbd", "c" }
+            }
+        }
+    });
+    crate::ui::lists::filter_row(
+        view,
+        crate::ui::lists::FilterRow {
+            table: TABLE,
+            namespaced: resource.is_some_and(|resource| resource.namespaced),
+            namespace: kind_view.namespace.clone(),
+            namespaces: kind_view.namespaces.clone(),
+            view: snapshot.view,
+            sort_label,
+            sort_title,
+            sort,
+            pending,
+            extra,
+        },
+    )
+}
+
+/// The header row and the virtualized rows.
+pub(in crate::ui) fn table(
+    view: &View,
+    kind_view: &Arc<KindView>,
+    resource: Option<&ResourceKind>,
+) -> Element {
+    let catalog = view.catalog();
+    let snapshot = &kind_view.table;
+    let table_ui = view.ui.table(TABLE).clone();
+    let all_shown = shown_columns(view, kind_view, resource);
+    let window = row_window(
+        snapshot.row_count(),
+        table_ui.scroll_top,
+        table_ui.viewport_height,
+    );
+    let wants = wants(view, kind_view, &all_shown, window.start, window.len);
+    let fit = fit(&all_shown, &wants, view.ui.table_width(TABLE));
+    let shown: Vec<Shown> = all_shown
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| fit.shown.get(*index).copied().unwrap_or(true))
+        .map(|(_, column)| column)
+        .collect();
+    let template = fit.template.clone();
+    // A row with a tone draws its severity dot before the name: fewer characters fit.
+    let name_chars = NameChars {
+        plain: name_chars_in(fit.first_width),
+        toned: name_chars_in(fit.first_width - NAME_DOT_WIDTH),
+    };
+    let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
+    let rows: Vec<Element> = snapshot
+        .window(window.start, window.len)
+        .enumerate()
+        .map(|(offset, row)| {
+            let index = window.start + offset;
+            let is_selected = selected.as_ref() == Some(&row.key);
+            row_element(
+                view,
+                kind_view,
+                &shown,
+                &template,
+                index,
+                row,
+                is_selected,
+                name_chars,
+            )
+        })
+        .collect();
+    let headers: Vec<Element> = shown
+        .iter()
+        .map(|column| header_cell(view, snapshot, column))
+        .collect();
+    let top = window.top_spacer();
+    let bottom = window.bottom_spacer();
+    let empty = (snapshot.row_count() == 0).then(|| {
+        if let KindMode::Loading { received } = kind_view.mode {
+            catalog.text_with(
+                kind_keys::LOADING,
+                &[("count", &catalog.count(u64::from(received)))],
+            )
+        } else if !snapshot.filter.is_empty() {
+            catalog.filter_no_result(&snapshot.filter)
+        } else if let Some(text) = crate::ui::lists::empty_view_text(view, snapshot.view) {
+            text
+        } else {
+            catalog.text(kind_keys::EMPTY)
+        }
+    });
+    let mut table_handle = view.handles.table;
+    let focus_on_mount =
+        view.ui.focus == Region::Table && !table_ui.filter_focused && !view.ui.picker.open;
+    let restore_top = table_ui.scroll_top;
+    let scroll_view = view.clone();
+    let resize_view = view.clone();
+    let focus_view = view.clone();
+    rsx! {
+        div { class: "table",
+            div {
+                class: "thead grid",
+                role: "row",
+                grid_template_columns: "{template}",
+                {headers.into_iter()}
+            }
+            div {
+                class: "table-scroll",
+                tabindex: "0",
+                role: "grid",
+                onmounted: move |event| {
+                    let element = event.data();
+                    table_handle.set(Some(element.clone()));
+                    // A new element starts at the top: back to the offset of the state
+                    // (the rows are drawn for it), then the focus when the list had it.
+                    spawn(async move {
+                        if restore_top > 0.0 {
+                            let _ = element
+                                .scroll(
+                                    PixelsVector2D::new(0.0, restore_top),
+                                    ScrollBehavior::Instant,
+                                )
+                                .await;
+                        }
+                        if focus_on_mount {
+                            let _ = element.set_focus(true).await;
+                        }
+                    });
+                },
+                onscroll: move |event| on_scroll(&scroll_view, event.scroll_top(), event.client_height()),
+                onresize: move |event| {
+                    event.stop_propagation();
+                    if let Ok(size) = event.get_content_box_size() {
+                        on_resize(&resize_view, size.width, size.height);
+                    }
+                },
+                onfocus: move |_| {
+                    focus_view
+                        .update(|ui| {
+                            ui.focus = Region::Table;
+                            ui.table_mut(TABLE).filter_focused = false;
+                            Vec::new()
+                        })
+                },
+                if let Some(empty) = empty {
+                    div { class: "empty", "{empty}" }
+                }
+                div { class: "spacer", height: "{top}px" }
+                {rows.into_iter()}
+                div { class: "spacer", height: "{bottom}px" }
+            }
+        }
+    }
+}
+
+/// The header of a column: its label, the column it sorts and whether it holds numbers.
+fn header_label(view: &View, column: &Shown) -> (String, SortColumn, bool) {
+    match column {
+        Shown::Namespace => (
+            view.catalog().text(kind_keys::COLUMN_NAMESPACE),
+            SortColumn::Namespace,
+            false,
+        ),
+        Shown::Server(index, def) => (
+            display_safe(&def.name).into_owned(),
+            SortColumn::Cell(u16::try_from(*index).unwrap_or(u16::MAX)),
+            is_numeric(def),
+        ),
+    }
+}
+
+/// One header cell: a click sorts by the column.
+fn header_cell(view: &View, snapshot: &TableSnapshot<GenericRow>, column: &Shown) -> Element {
+    let (label, sort_column, numeric) = header_label(view, column);
+    let arrow = sort_arrow(snapshot.sort, sort_column);
+    let class = if numeric { "th num" } else { "th" };
+    let current = snapshot.sort;
+    let click_view = view.clone();
+    rsx! {
+        button {
+            key: "{label}",
+            class: class,
+            r#type: "button",
+            role: "columnheader",
+            onclick: move |_| {
+                click_view
+                    .update(move |_| {
+                        vec![Effect::Send {
+                            table: TABLE,
+                            command: Command::SetSort {
+                                table: TABLE,
+                                sort: next_sort(current, sort_column),
+                            },
+                        }]
+                    })
+            },
+            span { class: "label", title: "{label}", "{label}" }
+            if let Some(arrow) = arrow {
+                span { class: "arrow", "{arrow}" }
+            }
+        }
+    }
+}
+
+/// How many mono characters of a name fit in the name column: alone, or after the
+/// severity dot of a row with a tone ([`NAME_DOT_WIDTH`]).
+#[derive(Debug, Clone, Copy)]
+struct NameChars {
+    plain: usize,
+    toned: usize,
+}
+
+/// The width the severity dot takes before a name (7 px and its 8 px margin, `.cell.id >
+/// .st` in app.css).
+const NAME_DOT_WIDTH: f64 = 15.0;
+
+/// One row.
+#[allow(clippy::too_many_arguments)]
+fn row_element(
+    view: &View,
+    kind_view: &Arc<KindView>,
+    shown: &[Shown],
+    template: &str,
+    index: usize,
+    row: &GenericRow,
+    selected: bool,
+    name_chars: NameChars,
+) -> Element {
+    let catalog = view.catalog();
+    let now = view.frame.now;
+    let empty = catalog.text(keys::TABLE_CELL_EMPTY);
+    let key = row.key.clone();
+    let dom_key = format!(
+        "{}/{}",
+        key.namespace.as_deref().unwrap_or_default(),
+        key.name
+    );
+    let mut class = String::from("row grid");
+    if selected {
+        class.push_str(" sel");
+    }
+    if row.deleted {
+        class.push_str(" deleted");
+    }
+    let tone = name_tone(row).map(StatusTone::css_class);
+    let name_chars = if tone.is_some() {
+        name_chars.toned
+    } else {
+        name_chars.plain
+    };
+    let name_view = view.clone();
+    let name_key = key.clone();
+    let cells: Vec<Element> = shown
+        .iter()
+        .enumerate()
+        .map(|(position, column)| {
+            let (text, status) = cell_value(view, kind_view, column, row, &empty, now);
+            let numeric = matches!(column, Shown::Server(_, def) if is_numeric(def));
+            let first = position == 0;
+            let short = if first {
+                middle_truncate(&text, name_chars).into_owned()
+            } else {
+                text.clone()
+            };
+            let class = match (first, numeric) {
+                (true, _) => "cell id",
+                (false, true) => "cell num",
+                (false, false) => "cell",
+            };
+            if first {
+                // The name opens the detail (mouse navigation); the click does
+                // not reach the row, which would only select it.
+                let open_view = name_view.clone();
+                let open_key = name_key.clone();
+                return rsx! {
+                    div { key: "{position}", class: class, title: "{text}",
+                        if let Some(tone) = tone {
+                            span { class: tone, i {} }
+                        }
+                        span {
+                            class: "open",
+                            onclick: move |event: MouseEvent| {
+                                event.stop_propagation();
+                                let key = open_key.clone();
+                                open_view
+                                    .update(move |ui| {
+                                        open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview)
+                                    });
+                            },
+                            "{short}"
+                        }
+                    }
+                };
+            }
+            // A status is drawn with its tone ([`cell_value`]).
+            if let Some(status) = status {
+                let tone = status.css_class();
+                return rsx! {
+                    div { key: "{position}", class: class, title: "{text}",
+                        span { class: tone,
+                            i {}
+                            span { "{short}" }
+                        }
+                    }
+                };
+            }
+            rsx! {
+                div { key: "{position}", class: class, title: "{text}",
+                    span { "{short}" }
+                }
+            }
+        })
+        .collect();
+    let aria_selected = if selected { "true" } else { "false" };
+    let click_view = view.clone();
+    let open_view = view.clone();
+    let click_snapshot = Arc::clone(kind_view);
+    let click_key = key.clone();
+    rsx! {
+        div {
+            key: "{dom_key}",
+            class: "{class}",
+            role: "row",
+            grid_template_columns: "{template}",
+            "aria-selected": aria_selected,
+            onclick: move |_| {
+                let key = click_key.clone();
+                let snapshot = Arc::clone(&click_snapshot);
+                click_view
+                    .update(move |ui| {
+                        // The peek opens on the row (a drawer under 1 280 px).
+                        let mut effects = select_row(ui, &snapshot.table, index, key.clone());
+                        note_row_click(ui, TABLE, key.clone());
+                        effects.extend(focus_table(ui));
+                        // On the Argo CD and cert-manager views, a click asks for the
+                        // summary of the object, as it always did (its "Pourquoi ?" and
+                        // the properties of its peek read it).
+                        if ui.screen.has_why() {
+                            effects.extend(crate::why::ask_why(ui, key));
+                        }
+                        effects
+                    })
+            },
+            ondoubleclick: move |_| {
+                let key = key.clone();
+                open_view.update(move |ui| open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview))
+            },
+            {cells.into_iter()}
+        }
+    }
+}
+
+/// The text of a cell: ages for times, numbers as they are, text sanitized.
+fn cell_text(
+    view: &View,
+    cell: Option<&CellValue>,
+    empty: &str,
+    now: kd_api::UnixMillis,
+) -> String {
+    match cell {
+        None | Some(CellValue::Empty) => empty.to_string(),
+        Some(CellValue::Text(text)) => display_safe(text).into_owned(),
+        Some(CellValue::Integer(value)) => value.to_string(),
+        Some(CellValue::Number(value)) => format!("{value}"),
+        Some(CellValue::Bool(value)) => value.to_string(),
+        Some(CellValue::Date(at)) => view.catalog().date_cell(*at, now),
+    }
+}
+
+/// The tone of the `Expires` cell of a Certificate: red when expired or under 7 days,
+/// amber under 30 days, none further.
+fn expiry_tone(
+    kind_view: &KindView,
+    def: &kd_api::resources::ColumnDef,
+    cell: Option<&CellValue>,
+    now: kd_api::UnixMillis,
+) -> Option<StatusTone> {
+    use kd_api::resources::cert_manager;
+    if kind_view.kind != Some(cert_manager::certificates())
+        || !def
+            .name
+            .eq_ignore_ascii_case(cert_manager::columns::EXPIRES)
+    {
+        return None;
+    }
+    let Some(CellValue::Date(at)) = cell else {
+        return None;
+    };
+    crate::cert_manager::Expiry::of(Some(*at), now)
+        .tone()
+        .filter(|tone| *tone != StatusTone::Good)
+}
+
+/// A scroll of the rows.
+fn on_scroll(view: &View, scroll_top: f64, client_height: i32) {
+    view.update(|ui| {
+        let table = ui.table_mut(TABLE);
+        table.scroll_top = scroll_top.max(0.0);
+        if client_height > 0 {
+            table.viewport_height = f64::from(client_height);
+        }
+        let mut effects = Vec::new();
+        let scrolled = table.scroll_top > 0.5;
+        if scrolled != table.scrolled_sent {
+            table.scrolled_sent = scrolled;
+            effects.push(Effect::Send {
+                table: TABLE,
+                command: Command::ScrollStateChanged {
+                    table: TABLE,
+                    scrolled,
+                },
+            });
+        }
+        effects
+    });
+}
+
+/// A new size of the rows area.
+fn on_resize(view: &View, width: f64, height: f64) {
+    view.update(|ui| {
+        let table = ui.table_mut(TABLE);
+        if width > 0.0 {
+            table.viewport_width = width;
+        }
+        if height > 0.0 {
+            table.viewport_height = height;
+        }
+        if width > 0.0 && height > 0.0 {
+            table.resized = true;
+        }
+        Vec::new()
+    });
+}

@@ -1,0 +1,23 @@
+# "absent ?" without any source: no Secret of the namespace is tracked yet (the targeted
+# metadata GET is not done). The missing Secret shows "absent ?", never "absent
+# (404)", and the verdict is probable.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: password}
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: 'secret "db" not found'
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}

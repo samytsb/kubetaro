@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Config
+users:
+  - name: broken
+    user:
+      token: kd-witness-token
+    - this is: [not, valid

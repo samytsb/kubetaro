@@ -1,0 +1,29 @@
+# imagePullSecret rule, negative case: the image tag does not exist. The pull Secret is
+# healthy and the message does not say the access was denied, so the chain never blames
+# it: the main track is "cause not tracked".
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+    image_pull_secrets: [regcred]
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: ErrImagePull
+            message: 'failed to pull and unpack image "registry.example.com/payments/api:9.9.9": failed to resolve reference "registry.example.com/payments/api:9.9.9": registry.example.com/payments/api:9.9.9: not found'
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+secrets:
+  - meta: {name: regcred, namespace: payments}
+    keys: {known: [.dockerconfigjson]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

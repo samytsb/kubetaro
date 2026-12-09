@@ -1,0 +1,191 @@
+
+/* ---------- Assistant panel (⌘J) ---------- */
+/* A drawer over the right of the main panel, above the peek drawer (z-index 4), in the
+   peek's family: the same width, surface and shadow. Non-modal: the page stays usable on
+   its left. Sizes that are not tokens: the 6 px dot, the 3 px card border, the 160 px
+   field, the 24 px follow threshold (in Rust). */
+.as-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--peek-w);
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  background: var(--raised); border-left: var(--border) solid var(--line); box-shadow: var(--popover-shadow);
+  animation: drawer-in var(--dur-panel) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) { .as-panel { animation: none; } }
+
+.as-head {
+  flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--mainbar-h);
+  padding: 0 var(--space-3) 0 var(--space-4); border-bottom: var(--border) solid var(--line);
+  color: var(--text-3); white-space: nowrap;
+}
+.as-head > .icon { color: var(--text-2); }
+.as-title { flex: none; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); }
+.as-sep { flex: none; color: var(--text-3); }
+.as-ctx { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; color: var(--text-3); }
+.as-tools { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--space-1); }
+.as-tools .esc { margin-left: var(--space-1); border: 0; cursor: pointer; }
+.as-tools .esc:hover { color: var(--text); }
+
+/* The one sentence of where the data goes: always shown while the assistant is set up. */
+.as-notice {
+  flex: none; display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4); border-bottom: var(--border) solid var(--line);
+  background: var(--well); font-size: var(--fs-xs); line-height: 1.45; color: var(--text-2);
+}
+.as-notice .icon { margin-top: 1px; color: var(--text-3); }
+.as-notice p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.as-notice code { font-family: var(--mono); letter-spacing: 0; color: var(--text); }
+
+/* The conversation. */
+.as-list {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4);
+}
+.as-user { align-self: flex-end; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.as-bubble {
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--selection-wash);
+  font-size: var(--fs-md); line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text; cursor: text;
+}
+.as-hidden { font-size: var(--fs-xs); color: var(--text-3); }
+
+/* One read: a dot, then one line. */
+.as-tool { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--text-3); }
+.as-tool + .as-tool { margin-top: calc(-1 * var(--space-2)); }
+.as-tool-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The hidden count stays whole; its leading space sits against the gap. */
+.as-tool-extra { flex: none; margin-left: calc(-1 * var(--space-2)); white-space: pre; }
+/* A failed read wraps: its reason is the point. */
+.as-tool.failed { align-items: flex-start; }
+.as-tool.failed .as-tool-text { white-space: normal; overflow-wrap: anywhere; }
+.as-tool.failed .as-dot { margin-top: calc((1.45em - 6px) / 2); }
+.as-dot { flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.as-tool.running .as-dot, .as-working .as-dot { background: var(--accent); animation: as-pulse calc(2 * var(--dur-status-wash)) var(--ease-out) infinite; }
+.as-tool.failed { color: var(--critical-text); }
+.as-tool.failed .as-dot { background: var(--critical); }
+@keyframes as-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .as-tool.running .as-dot, .as-working .as-dot { animation: none; } }
+
+/* The answer text: a small safe renderer (no HTML, no link). */
+.as-text {
+  display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+  font-size: var(--fs-md); line-height: 1.5; color: var(--text);
+  -webkit-user-select: text; user-select: text; cursor: text;
+}
+.as-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-text .as-h { font-weight: var(--fw-semibold); }
+.as-text ul, .as-text ol { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); }
+.as-text li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-text strong { font-weight: var(--fw-semibold); }
+.as-text code {
+  padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--well);
+  font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0;
+}
+.as-code { display: flex; flex-direction: column; gap: var(--space-1); }
+.as-code pre {
+  margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line); background: var(--well);
+  font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; letter-spacing: 0; color: var(--text);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.as-code-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.as-code-actions .copied { font-size: var(--fs-xs); }
+
+/* A proposal: plain buttons (the danger is in the dialog they open). */
+.as-card {
+  display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3);
+  border: var(--border) solid var(--line-strong); border-radius: var(--radius-lg); background: var(--pop);
+}
+.as-card.delete { border-left: 3px solid var(--critical); }
+.as-card.forward { border-left: 3px solid var(--accent); }
+.as-card p { margin: 0; overflow-wrap: anywhere; }
+.as-card-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text); }
+.as-card-reason { font-size: var(--fs-sm); color: var(--text-2); }
+.as-card-note { font-size: var(--fs-xs); color: var(--text-3); }
+.as-card-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-1); }
+
+/* How a turn ended, when it did not simply answer. */
+.as-end { font-size: var(--fs-xs); color: var(--text-3); }
+.as-end.failed {
+  display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md); background: var(--critical-wash); color: var(--critical-text);
+}
+.as-end p { margin: 0; overflow-wrap: anywhere; }
+.as-end-message { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.as-end-action { color: var(--text-2); }
+.as-end-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
+
+/* The empty states: no context, not set up, set up and empty. */
+.as-empty { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0; font-size: var(--fs-sm); color: var(--text-2); }
+.as-empty p { margin: 0; overflow-wrap: anywhere; }
+.as-empty-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--text); overflow-wrap: anywhere; }
+.as-note { color: var(--text-3); }
+.as-off > div { margin-top: var(--space-2); }
+.as-cleared {
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--well);
+  font-size: var(--fs-xs); color: var(--text-2);
+}
+.as-chips { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
+.as-chip {
+  max-width: 100%; padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--line-strong); background: transparent;
+  font-size: var(--fs-sm); color: var(--text-2); text-align: left; overflow-wrap: anywhere;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.as-chip:hover { background: var(--hover-wash); color: var(--text); }
+
+/* The composer. */
+.as-composer {
+  flex: none; display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4); border-top: var(--border) solid var(--line);
+}
+/* The field grows with its text up to 160 px, then scrolls. */
+.as-input {
+  width: 100%; min-height: calc(2 * var(--control-h)); max-height: 160px; resize: none; field-sizing: content;
+  padding: var(--space-2); border: 0; border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line); background: var(--well);
+  font: inherit; font-size: var(--fs-md); line-height: 1.45; color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.as-input::placeholder { color: var(--text-3); }
+.as-input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.as-input:disabled { color: var(--text-3); cursor: default; }
+.as-foot { display: flex; align-items: center; gap: var(--space-2); }
+/* The hint wraps (German is long); the working line stays one line. */
+.as-hint { flex: 1; min-width: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--text-3); overflow-wrap: anywhere; }
+.as-working {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); overflow: hidden;
+  white-space: nowrap; font-size: var(--fs-xs); color: var(--text-2);
+}
+
+/* ---------- Assistant settings dialog ---------- */
+/* The frame of the protected confirmation (560 px, top 12 %): a label column of 110 px
+   and the fields, the "what is sent" well, the verdict of the test. */
+.as-fields { display: flex; flex-direction: column; gap: var(--space-2); }
+.as-field {
+  display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: start; gap: var(--space-3);
+  font-size: var(--fs-sm); color: var(--text-2);
+}
+.as-field label, .as-field .as-label { color: var(--text-3); line-height: var(--control-h); }
+.as-field-input { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.as-field input {
+  width: 100%; height: var(--control-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well);
+  font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.as-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.as-help { font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+.as-help.bad { color: var(--critical-text); }
+.as-key-saved { min-height: var(--control-h); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text); }
+.as-saved-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
+.as-saved-text { margin-right: auto; }
+.as-info {
+  display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md); background: var(--well); font-size: var(--fs-sm); color: var(--text-2);
+}
+.dialog .as-info p { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dialog .as-info .as-info-title { font-weight: var(--fw-semibold); color: var(--text); }
+.dialog .as-verdict { font-size: var(--fs-sm); }
+.dialog .as-verdict.good { color: var(--good-text); }
+.dialog .as-verdict.bad { color: var(--critical-text); }
+.dialog.assistant-settings .dialog-actions .as-test { margin-right: auto; }

@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Config
+current-context: data
+clusters:
+  - name: data-cluster
+    cluster:
+      server: https://k8s.test:6443
+      # Data wins: the missing file below is never read.
+      certificate-authority-data: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tClptRnJaUzFqWVMxbWIzSXRkR1Z6ZEhNPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==
+      certificate-authority: does-not-exist/ca.pem
+  - name: system-trust
+    cluster:
+      server: https://system.k8s.test
+contexts:
+  - name: data
+    context: {cluster: data-cluster, user: data-user}
+  - name: token
+    context: {cluster: system-trust, user: token-user}
+  - name: token-file
+    context: {cluster: system-trust, user: token-file-user}
+  - name: anonymous
+    context: {cluster: system-trust, user: anonymous-user}
+users:
+  - name: data-user
+    user:
+      client-certificate-data: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tClptRnJaUzFqYkdsbGJuUXRZMlZ5ZEE9PQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==
+      client-key-data: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCmtkLXdpdG5lc3Mta2V5LWRhdGEKLS0tLS1FTkQgUFJJVkFURSBLRVktLS0tLQo=
+      # Data wins over these paths.
+      client-certificate: ignored.crt
+      client-key: ignored.key
+  - name: token-user
+    user:
+      token: kd-witness-token
+      # token wins over tokenFile.
+      tokenFile: /does-not-exist/token
+  - name: token-file-user
+    user:
+      tokenFile: split/tokens/staging-token
+  - name: anonymous-user
+    user: {}

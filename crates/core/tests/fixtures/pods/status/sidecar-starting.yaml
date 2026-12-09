@@ -1,0 +1,25 @@
+# The sidecar runs but has not passed its startup probe yet (started: false).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar-starting
+  namespace: payments
+  uid: 00000000-0000-4000-8000-000000000042
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  initContainers:
+    - name: istio-proxy
+      image: "istio/proxyv2:1.24"
+      restartPolicy: Always
+      startupProbe: {httpGet: {path: /healthz/ready, port: 15021}}
+  containers:
+    - {name: api, image: "payments/api:1.4"}
+status:
+  phase: Pending
+  conditions:
+    - {type: Initialized, status: "False", reason: ContainersNotInitialized}
+  initContainerStatuses:
+    - {name: istio-proxy, ready: false, started: false, restartCount: 0, state: {running: {startedAt: "2026-11-14T08:00:10Z"}}}
+  containerStatuses:
+    - {name: api, ready: false, restartCount: 0, state: {waiting: {reason: PodInitializing}}}

@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A · Triage</title>
+<style>
+@font-face { font-family: "JBM"; src: url("fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 900; }
+:root {
+  --win: #0B0C0E; --app: #111215; --raised: #17181C; --pop: #1B1C21;
+  --line: rgba(255,255,255,.065); --line-2: rgba(255,255,255,.10); --line-3: rgba(255,255,255,.16);
+  --hover: rgba(255,255,255,.035); --sel: rgba(255,255,255,.06);
+  --t1: #E4E5E9; --t2: #A2A5AE; --t3: #81858F;
+  --acc: #6F7BF7; --acc-t: #A9B0FF; --acc-w: rgba(111,123,247,.16);
+  --red: #F2555A; --red-t: #FF8589; --red-w: rgba(242,85,90,.10);
+  --amb: #F0B232; --amb-t: #F5C661; --amb-w: rgba(240,178,50,.10);
+  --grn: #3FB27F; --blu: #4EA7FC;
+  --mono: "SF Mono", ui-monospace, "JBM", Menlo, monospace;
+  --ui: -apple-system, "SF Pro Text", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: #050506; }
+body { font: 13px/1.45 var(--ui); color: var(--t1); letter-spacing: -.003em; -webkit-font-smoothing: antialiased; padding: 40px 0; }
+html.one body { padding: 0; }
+.cap { width: 1440px; margin: 0 auto 12px; color: #8a8d96; font-size: 13px; }
+html.one .cap { display: none; }
+.frame { width: 1440px; height: 900px; margin: 0 auto 48px; position: relative; overflow: hidden; background: var(--win); display: flex; }
+html.one .frame { margin: 0; }
+.ic { flex: none; display: block; }
+.mono { font-family: var(--mono); font-size: 12px; letter-spacing: 0; }
+.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.07); color: var(--t2); font: 500 11px/1 var(--ui); }
+.t2 { color: var(--t2); } .t3 { color: var(--t3); }
+
+/* Sidebar */
+.side { width: 236px; flex: none; padding: 0 10px; display: flex; flex-direction: column; }
+.lights { height: 44px; display: flex; gap: 8px; align-items: center; padding-left: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #3a3b40; }
+.lights i:nth-child(1) { background: #FF5F57; } .lights i:nth-child(2) { background: #FEBC2E; } .lights i:nth-child(3) { background: #28C840; }
+.ctx { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 7px; font-weight: 590; }
+.ctx:hover { background: var(--hover); }
+.ctx .mark { width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg,#F2555A,#B4303A); display: grid; place-items: center; color: #fff; font: 700 10px/1 var(--ui); }
+.env { font: 600 10px/1 var(--ui); letter-spacing: .04em; padding: 3px 5px; border-radius: 4px; }
+.env.prod { color: #FFB4B6; background: rgba(242,85,90,.16); }
+.env.staging { color: var(--amb-t); background: var(--amb-w); }
+.env.dev, .env.local { color: var(--t2); background: rgba(255,255,255,.07); }
+.ctx .chev { margin-left: auto; color: var(--t3); }
+.search { margin: 8px 0 10px; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--t3); background: rgba(255,255,255,.02); }
+.search .kbd { margin-left: auto; }
+.nav { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--t2); font-weight: 500; }
+.nav .ic { color: var(--t3); }
+.nav:hover { background: var(--hover); }
+.nav.on { background: var(--sel); color: var(--t1); }
+.nav.on .ic { color: var(--t1); }
+.nav .n { margin-left: auto; font-size: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
+.nav .n.bad { color: var(--red-t); }
+.nav .n.warn { color: var(--amb-t); }
+.nav.sub { padding-left: 33px; font-weight: 400; }
+.grp { margin: 16px 0 4px; padding: 0 8px; font-size: 11.5px; font-weight: 500; color: var(--t3); display: flex; align-items: center; gap: 4px; }
+.side .foot { margin-top: auto; padding: 10px 8px 12px; display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: 12px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.ok { background: var(--grn); } .dot.bad { background: var(--red); } .dot.warn { background: var(--amb); } .dot.off { background: var(--t3); }
+
+/* Main inset panel */
+.main { flex: 1; margin: 8px 8px 8px 0; background: var(--app); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.bar { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 13px; font-weight: 590; }
+.crumb { display: flex; align-items: center; gap: 6px; color: var(--t2); }
+.crumb .ic { color: var(--t3); }
+.crumb b { color: var(--t1); font-weight: 500; }
+.tabs { display: flex; gap: 2px; margin-left: 8px; }
+.tab { height: 26px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 6px; color: var(--t2); font-weight: 500; border: 1px solid transparent; }
+.tab.on { color: var(--t1); background: rgba(255,255,255,.05); border-color: var(--line); }
+.tab .c { color: var(--t3); font-size: 12px; }
+.bar .right { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--t2); }
+.btn { height: 28px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: var(--t1); background: rgba(255,255,255,.05); border: 1px solid var(--line-2); white-space: nowrap; }
+.btn.ghost { background: none; border-color: transparent; color: var(--t2); }
+.btn.pri { background: var(--acc); border-color: transparent; color: #fff; }
+.btn.pri .kbd { background: rgba(255,255,255,.2); color: #fff; }
+.btn[disabled], .btn.dis { color: var(--t3); background: rgba(255,255,255,.02); }
+.pill-ro { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--t2); font-size: 12px; border: 1px solid var(--line); }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); }
+
+/* Issue list */
+.body { flex: 1; display: flex; min-height: 0; }
+.list { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+.ghead { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 18px; background: rgba(255,255,255,.018); border-bottom: 1px solid var(--line); font-weight: 500; color: var(--t2); }
+.ghead .c { color: var(--t3); }
+.irow { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 18px; border-bottom: 1px solid var(--line); }
+.irow:hover { background: var(--hover); }
+.irow.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--acc); }
+.irow .title { font-weight: 500; white-space: nowrap; }
+.irow .obj { color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.irow .meta { margin-left: auto; display: flex; align-items: center; gap: 14px; color: var(--t3); font-size: 12px; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--t2); font-size: 11.5px; font-weight: 500; }
+.sev { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none; font: 800 11px/1 var(--ui); }
+.sev.critical { background: var(--red); color: #fff; }
+.sev.warning { color: var(--amb); }
+.area { width: 108px; text-align: right; }
+
+.healthy { padding: 22px 18px 6px; }
+.evs { padding: 8px 18px 0; }
+.evs .ev { grid-template-columns: 16px 140px 1fr 36px 52px; }
+.healthy .h { display: flex; align-items: center; gap: 8px; color: var(--t2); font-weight: 500; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.stat { padding: 10px 12px; border-right: 1px solid var(--line); }
+.stat:last-child { border-right: none; }
+.stat .l { color: var(--t3); font-size: 12px; }
+.stat .v { font-size: 18px; font-weight: 590; font-variant-numeric: tabular-nums; letter-spacing: -.01em; margin-top: 2px; display: flex; align-items: baseline; gap: 6px; }
+.stat .v small { font-size: 12px; font-weight: 400; color: var(--t3); }
+.stat svg.sp { display: block; margin-top: 6px; }
+
+/* Right pane */
+.pane { width: 452px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.pane .scroll { flex: 1; overflow: hidden; padding: 18px 20px 0; }
+.pane .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: 12px; }
+.pane h2 { font-size: 17px; font-weight: 600; letter-spacing: -.012em; margin: 8px 0 12px; line-height: 1.3; }
+.kv { display: grid; grid-template-columns: 96px 1fr; row-gap: 6px; font-size: 12.5px; margin-bottom: 18px; }
+.kv dt { color: var(--t3); } .kv dd { color: var(--t1); }
+.sec { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 12px; font-weight: 500; color: var(--t2); }
+.sec .ln { flex: 1; height: 1px; background: var(--line); }
+.chain { position: relative; padding-left: 26px; }
+.chain::before { content: ""; position: absolute; left: 7px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
+.node { position: relative; margin-bottom: 6px; }
+.node .pt { position: absolute; left: -26px; top: 3px; width: 15px; height: 15px; border-radius: 50%; background: var(--app); border: 1.5px solid var(--line-3); }
+.node.cause .pt { border-color: var(--red); background: var(--red); box-shadow: 0 0 0 3px rgba(242,85,90,.18); }
+.node.link .pt { border-color: var(--red); }
+.node.start .pt { border-color: var(--t2); }
+.node .k { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t3); }
+.node .k .tag { font-size: 10.5px; font-weight: 600; color: #FFB4B6; background: rgba(242,85,90,.16); padding: 2px 6px; border-radius: 4px; }
+.node .k .tag.start { color: var(--t2); background: rgba(255,255,255,.07); }
+.node .o { font-family: var(--mono); font-size: 12px; margin: 2px 0 2px; }
+.node .s { color: var(--t2); font-size: 12.5px; }
+.raw { margin-top: 7px; border: 1px solid var(--line); border-radius: 7px; background: rgba(0,0,0,.25); padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--red-t); }
+.raw .r1 { color: var(--t3); margin-bottom: 3px; }
+.edge { display: flex; align-items: center; gap: 6px; color: var(--t3); font-size: 11.5px; margin: 6px 0 10px; }
+.cmdbox { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; margin: 2px 0 16px; background: rgba(255,255,255,.02); }
+.cmdbox .mono { font-size: 11.5px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmdbox .ic { color: var(--t3); }
+.aff { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 12.5px; }
+.aff .kd { width: 104px; color: var(--t3); flex: none; }
+.aff .st { margin-left: auto; font-size: 12px; }
+.st.bad { color: var(--red-t); } .st.warn { color: var(--amb-t); } .st.ok { color: var(--t2); }
+.actions { flex: none; display: flex; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+
+/* Table */
+.fbar { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.tok { display: inline-flex; align-items: center; height: 24px; border-radius: 6px; border: 1px solid var(--line-2); overflow: hidden; font-size: 12px; }
+.tok span { padding: 0 7px; height: 100%; display: flex; align-items: center; }
+.tok span + span { border-left: 1px solid var(--line); }
+.tok .k { color: var(--t3); } .tok .x { color: var(--t3); padding: 0 5px; }
+.finput { display: flex; align-items: center; gap: 6px; color: var(--t3); margin-left: 4px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { height: 32px; text-align: left; font-weight: 500; color: var(--t3); font-size: 12px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t2); }
+td.n { font-family: var(--mono); font-size: 12px; color: var(--t1); }
+th:first-child, td:first-child { padding-left: 18px; }
+tr.on td { background: var(--sel); }
+tr.on td:first-child { box-shadow: inset 2px 0 0 var(--acc); }
+.r { text-align: right; font-variant-numeric: tabular-nums; }
+.stc { display: inline-flex; align-items: center; gap: 7px; }
+.stc.bad { color: var(--red-t); } .stc.warn { color: var(--amb-t); } .stc.ok { color: var(--t2); }
+
+/* Peek */
+.peek h2 { font-family: var(--mono); font-size: 15px; font-weight: 500; letter-spacing: 0; margin: 6px 0 4px; }
+.banner { border-radius: 8px; border: 1px solid rgba(242,85,90,.28); background: var(--red-w); padding: 10px 12px; margin: 14px 0 18px; }
+.banner .h { display: flex; align-items: center; gap: 8px; font-weight: 500; color: #FFC9CB; }
+.banner .h .ic { color: var(--red); }
+.banner p { color: var(--t2); font-size: 12.5px; margin: 4px 0 8px 24px; }
+.banner .go { margin-left: 24px; display: flex; gap: 14px; font-size: 12.5px; }
+.lnk { color: var(--acc-t); }
+.ctr { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; }
+.ctr .top { display: flex; align-items: center; gap: 8px; }
+.ctr .msg { margin-top: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--t2); line-height: 1.5; }
+.ctr .msg a { color: var(--acc-t); text-decoration: underline; text-decoration-color: rgba(169,176,255,.4); text-underline-offset: 2px; }
+
+/* Detail */
+.ohead { padding: 18px 24px 0; }
+.ohead .name { display: flex; align-items: center; gap: 12px; }
+.ohead h2 { font-family: var(--mono); font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
+.badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.badge.bad { color: var(--red-t); background: var(--red-w); }
+.ometa { display: flex; gap: 18px; color: var(--t3); font-size: 12.5px; margin-top: 6px; }
+.ometa b { color: var(--t2); font-weight: 400; }
+.utabs { display: flex; gap: 20px; padding: 0 24px; border-bottom: 1px solid var(--line); margin-top: 14px; }
+.utab { height: 36px; display: flex; align-items: center; gap: 6px; color: var(--t2); font-weight: 500; position: relative; }
+.utab.on { color: var(--t1); }
+.utab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--t1); border-radius: 2px; }
+.utab .c { color: var(--t3); font-size: 12px; }
+.cols { display: grid; grid-template-columns: 1fr 330px; gap: 28px; padding: 6px 24px 0; }
+.cond { display: grid; grid-template-columns: 150px 80px 1fr 60px; align-items: center; height: 32px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.cond:first-of-type { border-top: 1px solid var(--line); }
+.rel { display: flex; align-items: center; gap: 10px; height: 30px; font-size: 12.5px; }
+.rel .kd { width: 104px; color: var(--t3); }
+.lbls { display: flex; flex-wrap: wrap; gap: 6px; }
+.lbl { font-family: var(--mono); font-size: 11px; color: var(--t2); border: 1px solid var(--line-2); border-radius: 5px; padding: 2px 6px; }
+.ev .ic { color: var(--t3); } .ic.amb { color: var(--amb) !important; }
+.ev { display: grid; grid-template-columns: 16px 130px 1fr 40px 60px; gap: 10px; align-items: center; height: 32px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+
+/* Palette */
+.scrim { position: absolute; inset: 0; background: rgba(5,5,7,.62); z-index: 5; }
+.pal { position: absolute; z-index: 6; left: 50%; top: 104px; width: 680px; transform: translateX(-50%); background: var(--pop); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 24px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.4); overflow: hidden; }
+.pal .in { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.pal .in .q { color: var(--t1); }
+.pal .in .caret { width: 1.5px; height: 18px; background: var(--acc); margin-left: -8px; }
+.pal .scope { margin-left: auto; display: flex; gap: 6px; }
+.pal .g { padding: 10px 16px 4px; font-size: 11.5px; color: var(--t3); font-weight: 500; }
+.prow { height: 38px; margin: 0 6px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; gap: 10px; }
+.prow .ic { color: var(--t3); }
+.prow.on { background: rgba(255,255,255,.06); }
+.prow.on .ic { color: var(--t1); }
+.prow .sub { color: var(--t3); font-size: 12px; }
+.prow .end { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: 12px; }
+.prow mark { background: none; color: var(--acc-t); }
+.pal .ft { height: 40px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 16px; color: var(--t3); font-size: 12px; margin-top: 6px; }
+.pal .ft span { display: inline-flex; align-items: center; gap: 6px; }
+.dim { filter: saturate(.7); }
+
+/* Shortcuts sheet */
+.sheet { position: absolute; z-index: 6; left: 50%; top: 70px; width: 860px; transform: translateX(-50%); background: var(--pop); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 24px 80px rgba(0,0,0,.6); padding: 18px 22px 16px; }
+.sheet .h { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.sheet .h b { font-size: 15px; font-weight: 600; }
+.sheet .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 28px; }
+.sheet .gt { font-size: 11.5px; font-weight: 600; color: var(--t3); margin: 10px 0 4px; letter-spacing: .02em; }
+.sk { display: flex; align-items: center; height: 28px; font-size: 12.5px; color: var(--t2); border-bottom: 1px solid var(--line); }
+.sk .keys { margin-left: auto; display: flex; gap: 4px; align-items: center; color: var(--t3); font-size: 11px; }
+.sheet .note { margin-top: 14px; color: var(--t3); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+/* Logs */
+.ltool { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.segm { display: flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; height: 28px; }
+.segm span { display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 12px; color: var(--t2); border-right: 1px solid var(--line); }
+.segm span:last-child { border-right: none; }
+.segm span.on { background: rgba(255,255,255,.07); color: var(--t1); }
+.lsearch { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 1px solid var(--acc); border-radius: 7px; width: 250px; box-shadow: 0 0 0 3px var(--acc-w); }
+.tog { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--t2); border: 1px solid var(--line-2); }
+.tog.on { color: var(--t1); background: rgba(255,255,255,.06); }
+.tog .sw2 { width: 22px; height: 13px; border-radius: 7px; background: rgba(255,255,255,.14); position: relative; }
+.tog .sw2::after { content: ""; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--t2); }
+.tog.on .sw2 { background: var(--acc); } .tog.on .sw2::after { left: 11px; background: #fff; }
+.logs { font-family: var(--mono); font-size: 12px; line-height: 22px; padding: 6px 0; position: relative; flex: 1; overflow: hidden; }
+.ll { display: grid; grid-template-columns: 70px 54px 1fr; padding: 0 24px; color: var(--t2); white-space: nowrap; }
+.ll .ts { color: var(--t3); }
+.ll .lv { font-weight: 500; }
+.ll.err .lv { color: var(--red-t); } .ll.err .tx { color: #F4C9CB; }
+.ll.wrn .lv { color: var(--amb-t); }
+.ll.inf .lv { color: var(--t3); }
+.ll.hit { background: rgba(111,123,247,.14); box-shadow: inset 2px 0 0 var(--acc); }
+.ll mark { background: rgba(240,178,50,.28); color: inherit; border-radius: 2px; }
+.newlines { position: absolute; right: 24px; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--acc); color: #fff; font: 500 12.5px var(--ui); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+/* Welcome */
+.welcome { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); width: 720px; }
+.welcome h2 { font-size: 22px; font-weight: 600; letter-spacing: -.015em; }
+.welcome .sub { color: var(--t2); margin: 4px 0 18px; }
+.wbox { background: var(--raised); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
+.wbox .in { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--t3); }
+.wrow { display: grid; grid-template-columns: 22px 1fr 150px 92px; align-items: center; gap: 10px; height: 54px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.wrow .nm { font-family: var(--mono); font-size: 12.5px; color: var(--t1); display: flex; gap: 8px; align-items: center; }
+.wrow .hs { font-family: var(--mono); font-size: 11px; color: var(--t3); }
+.wrow .au { font-size: 12px; color: var(--t2); }
+.wrow .rc { font-size: 12px; color: var(--t3); text-align: right; }
+.wrow.on { background: rgba(255,255,255,.05); box-shadow: inset 2px 0 0 var(--acc); }
+.wrow.off { opacity: .55; }
+.wbox .g { padding: 10px 14px 4px; font-size: 11.5px; color: var(--t3); font-weight: 500; }
+.wbox .ft { height: 44px; display: flex; align-items: center; gap: 16px; padding: 0 14px; color: var(--t3); font-size: 12px; background: rgba(0,0,0,.15); }
+.wbox .ft span { display: inline-flex; align-items: center; gap: 6px; }
+.cur { font: 500 10.5px var(--ui); color: var(--t2); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 5px; }
+.wnote { margin-top: 14px; display: flex; gap: 10px; color: var(--t2); font-size: 12.5px; align-items: flex-start; }
+.wnote .ic { color: var(--t3); margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<!-- ============ FRAME 1: Issues inbox (start screen) ============ -->
+<div class="cap">A1 · Start screen = Issues: problems grouped by root cause, the chain of the selected one on the right.</div>
+<section class="frame" data-f="1">
+  <aside class="side" data-side="issues"></aside>
+  <main class="main">
+    <div class="bar">
+      <h1>Issues</h1>
+      <div class="tabs">
+        <div class="tab on">Open <span class="c">5</span></div>
+        <div class="tab">Watching <span class="c">2</span></div>
+        <div class="tab">Resolved today <span class="c">3</span></div>
+      </div>
+      <div class="right">
+        <span class="live"><i class="dot ok"></i>Live · 08:46</span>
+        <span class="pill-ro"><i data-ic="lock" data-s="13"></i>Read only</span>
+      </div>
+    </div>
+    <div class="body">
+      <div class="list">
+        <div id="issues"></div>
+        <div class="healthy">
+          <div class="h"><i data-ic="checkCircle" data-s="15" style="color:var(--grn)"></i>Everything else is healthy</div>
+          <div class="stats">
+            <div class="stat"><div class="l">Pods running</div><div class="v">49 268 <small>/ 50 000</small></div><svg class="sp" width="150" height="22" data-spark="flat-drop"></svg></div>
+            <div class="stat"><div class="l">Nodes ready</div><div class="v">493 <small>/ 500</small></div><svg class="sp" width="150" height="22" data-spark="nodes"></svg></div>
+            <div class="stat"><div class="l">Restarts / h</div><div class="v">1 284 <small>was 310</small></div><svg class="sp" width="150" height="22" data-spark="rise"></svg></div>
+            <div class="stat"><div class="l">Secrets synced</div><div class="v">61 <small>/ 64</small></div><svg class="sp" width="150" height="22" data-spark="eso"></svg></div>
+          </div>
+        </div>
+        <div class="evs">
+          <div class="sec">Recent events<span class="ln"></span><span class="lnk" style="font-weight:400">All events</span></div>
+          <div id="evA"></div>
+        </div>
+      </div>
+      <div class="pane">
+        <div class="scroll">
+          <div class="eyebrow"><span class="sev critical">!</span>Critical · since 06:05 · 2h 41m</div>
+          <h2>Vault denies the payments SecretStore</h2>
+          <dl class="kv">
+            <dt>Root cause</dt><dd class="mono">SecretStore payments/vault-backend</dd>
+            <dt>Affected</dt><dd>6 objects · 3 Pods can’t start</dd>
+          </dl>
+          <div class="sec">Why<span class="ln"></span><span class="kbd">w</span></div>
+          <div class="chain" id="chainA"></div>
+          <div class="sec" style="margin-top:6px">Check the permission<span class="ln"></span></div>
+          <div class="cmdbox"><i data-ic="terminal" data-s="14"></i><span class="mono">kubectl auth can-i get secrets -n vault --as system:serviceaccount:payments:eso-reader</span><i data-ic="copy" data-s="14" style="margin-left:auto"></i></div>
+        </div>
+        <div class="actions">
+          <span class="btn pri">Open SecretStore <span class="kbd">↵</span></span>
+          <span class="btn">Copy chain <span class="kbd">y</span></span>
+          <span class="btn ghost" style="margin-left:auto"><i data-ic="more" data-s="16"></i></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ FRAME 2: Pods list + peek ============ -->
+<div class="cap">A2 · Pods: saved views and filter tokens; a click (or j/k) opens a peek on the right, the list never moves. The peek starts with the cause.</div>
+<section class="frame" data-f="2">
+  <aside class="side" data-side="pods"></aside>
+  <main class="main">
+    <div class="bar">
+      <h1>Pods</h1><span class="t3">50 000</span>
+      <div class="tabs">
+        <div class="tab on">All</div>
+        <div class="tab">Failing <span class="c">312</span></div>
+        <div class="tab">Pending <span class="c">23</span></div>
+        <div class="tab">Restarting <span class="c">41</span></div>
+      </div>
+      <div class="right">
+        <span class="live"><i class="dot ok"></i>Live · 08:46</span>
+        <span class="pill-ro"><i data-ic="lock" data-s="13"></i>Read only</span>
+      </div>
+    </div>
+    <div class="body">
+      <div class="list">
+        <div class="fbar">
+          <span class="tok"><span class="k">Namespace</span><span>any</span><span class="x"><i data-ic="chevDown" data-s="12"></i></span></span>
+          <span class="finput"><i data-ic="search" data-s="14"></i>Filter by name, node, label… <span class="kbd">/</span></span>
+          <span style="margin-left:auto" class="t3">Sorted by severity</span>
+        </div>
+        <table>
+          <colgroup><col style="width:236px"><col style="width:92px"><col style="width:56px"><col><col style="width:66px"><col style="width:76px"></colgroup>
+          <thead><tr><th>Name</th><th>Namespace</th><th>Ready</th><th>Status</th><th class="r">Restarts</th><th class="r">Age</th></tr></thead>
+          <tbody id="podsA"></tbody>
+        </table>
+      </div>
+      <div class="pane peek">
+        <div class="scroll">
+          <div class="eyebrow"><i data-ic="box" data-s="13"></i>Pod · payments<span style="margin-left:auto" class="kbd">esc</span></div>
+          <h2>api-7d9f8c6b5-4xk2p</h2>
+          <span class="badge bad"><i class="dot bad"></i>CreateContainerConfigError</span>
+          <div class="banner">
+            <div class="h"><i data-ic="alertCircle" data-s="16"></i>Blocked by Vault denies the payments SecretStore</div>
+            <p>Key <span class="mono">password</span> is missing from Secret <span class="mono">payments/db-credentials</span> because its ExternalSecret can’t sync.</p>
+            <div class="go"><span class="lnk">See why <span class="kbd">w</span></span><span class="lnk">Open issue</span></div>
+          </div>
+          <div class="sec">Containers<span class="ln"></span></div>
+          <div class="ctr">
+            <div class="top"><span class="mono" style="color:var(--t1)">app</span><span class="stc warn" style="font-size:12px"><i class="dot warn"></i>waiting</span><span class="t3" style="margin-left:auto;font-size:12px">0 restarts</span></div>
+            <div class="msg">couldn’t find key password in Secret <a>payments/db-credentials</a></div>
+          </div>
+          <div class="sec">Properties<span class="ln"></span></div>
+          <dl class="kv">
+            <dt>Node</dt><dd class="mono">kwok-node-4307</dd>
+            <dt>Owner</dt><dd><span class="lnk mono">ReplicaSet api-7d9f8c6b5</span></dd>
+            <dt>Pod IP</dt><dd class="mono">10.42.17.204</dd>
+            <dt>QoS</dt><dd>Burstable</dd>
+            <dt>Created</dt><dd>06:05 · 2h 41m ago</dd>
+          </dl>
+        </div>
+        <div class="actions">
+          <span class="btn pri">Open <span class="kbd">↵</span></span>
+          <span class="btn">Logs <span class="kbd">l</span></span>
+          <span class="btn dis" title="Read only: shell is a protected action"><i data-ic="terminal" data-s="14"></i>Shell <span class="kbd">s</span></span>
+          <span class="btn ghost" style="margin-left:auto"><i data-ic="more" data-s="16"></i></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ FRAME 3: Full detail ============ -->
+<div class="cap">A3 · Detail (↵ from the peek): breadcrumb, cause first, links in raw messages, related objects on the right.</div>
+<section class="frame" data-f="3">
+  <aside class="side" data-side="pods"></aside>
+  <main class="main">
+    <div class="bar">
+      <div class="crumb"><i data-ic="arrowLeft" data-s="15"></i><span>Pods</span><i data-ic="chevRight" data-s="13"></i><span>payments</span><i data-ic="chevRight" data-s="13"></i><b class="mono">api-7d9f8c6b5-4xk2p</b></div>
+      <div class="right">
+        <span class="btn">Logs <span class="kbd">l</span></span>
+        <span class="btn dis"><i data-ic="terminal" data-s="14"></i>Shell <span class="kbd">s</span></span>
+        <span class="btn ghost"><i data-ic="more" data-s="16"></i></span>
+      </div>
+    </div>
+    <div class="ohead">
+      <div class="name"><h2>api-7d9f8c6b5-4xk2p</h2><span class="badge bad"><i class="dot bad"></i>CreateContainerConfigError</span></div>
+      <div class="ometa"><span>Pod in <b>payments</b></span><span>Node <b class="mono">kwok-node-4307</b></span><span>Ready <b>0/1</b></span><span>Created <b>2h 41m ago</b></span></div>
+    </div>
+    <div class="utabs">
+      <div class="utab on">Overview</div><div class="utab">Why <span class="c" style="color:var(--red-t)">●</span></div><div class="utab">Events <span class="c">12</span></div><div class="utab">Logs</div><div class="utab">YAML</div>
+    </div>
+    <div class="cols">
+      <div>
+        <div class="banner" style="margin-top:16px">
+          <div class="h"><i data-ic="alertCircle" data-s="16"></i>Can’t start: Vault denies the payments SecretStore</div>
+          <p>SecretStore <span class="mono">payments/vault-backend</span> → ExternalSecret <span class="mono">db-credentials</span> → Secret <span class="mono">db-credentials</span> (key <span class="mono">password</span> missing) → this Pod.</p>
+          <div class="go"><span class="lnk">See the chain <span class="kbd">w</span></span><span class="lnk">Copy chain <span class="kbd">y</span></span></div>
+        </div>
+        <div class="sec">Containers<span class="ln"></span></div>
+        <div class="ctr">
+          <div class="top"><span class="mono" style="color:var(--t1)">app</span><span class="t3 mono" style="font-size:11.5px">registry.example.io/payments/api:2.14.3</span><span class="stc warn" style="font-size:12px;margin-left:auto"><i class="dot warn"></i>waiting · CreateContainerConfigError</span></div>
+          <div class="msg">couldn’t find key password in Secret <a>payments/db-credentials</a></div>
+        </div>
+        <div class="sec">Conditions<span class="ln"></span></div>
+        <div class="cond"><span class="mono">Ready</span><span class="stc bad"><i class="dot bad"></i>False</span><span class="t3">ContainersNotReady</span><span class="t3 r">06:05</span></div>
+        <div class="cond"><span class="mono">ContainersReady</span><span class="stc bad"><i class="dot bad"></i>False</span><span class="t3">ContainersNotReady</span><span class="t3 r">06:05</span></div>
+        <div class="cond"><span class="mono">PodScheduled</span><span class="stc ok"><i class="dot ok"></i>True</span><span class="t3"></span><span class="t3 r">06:05</span></div>
+        <div class="sec" style="margin-top:18px">Latest events<span class="ln"></span><span class="lnk" style="font-weight:400">All 12</span></div>
+        <div class="ev"><i data-ic="alertTri" data-s="14" style="color:var(--amb)"></i><span>Failed</span><span class="t2">Error: couldn’t find key password in Secret payments/db-credentials</span><span class="t3">×42</span><span class="t3 r">1 min</span></div>
+        <div class="ev"><i data-ic="alertTri" data-s="14" style="color:var(--amb)"></i><span>BackOff</span><span class="t2">Back-off pulling secret for container app</span><span class="t3">×9</span><span class="t3 r">4 min</span></div>
+        <div class="ev"><i data-ic="checkCircle" data-s="14" style="color:var(--t3)"></i><span>Scheduled</span><span class="t2">Assigned payments/api-7d9f8c6b5-4xk2p to kwok-node-4307</span><span class="t3"></span><span class="t3 r">2h 41m</span></div>
+      </div>
+      <div style="padding-top:16px">
+        <div class="sec">Related<span class="ln"></span></div>
+        <div class="rel"><span class="kd">ReplicaSet</span><span class="lnk mono" style="font-size:12px">api-7d9f8c6b5</span><span class="st ok" style="margin-left:auto">0/3 ready</span></div>
+        <div class="rel"><span class="kd">Deployment</span><span class="lnk mono" style="font-size:12px">api</span><span class="st bad" style="margin-left:auto">Degraded</span></div>
+        <div class="rel"><span class="kd">Secret</span><span class="lnk mono" style="font-size:12px">db-credentials</span><span class="st bad" style="margin-left:auto">key missing</span></div>
+        <div class="rel"><span class="kd">ExternalSecret</span><span class="lnk mono" style="font-size:12px">db-credentials</span><span class="st bad" style="margin-left:auto">SyncError</span></div>
+        <div class="rel"><span class="kd">ServiceAccount</span><span class="lnk mono" style="font-size:12px">api</span></div>
+        <div class="rel"><span class="kd">Node</span><span class="lnk mono" style="font-size:12px">kwok-node-4307</span><span class="st ok" style="margin-left:auto">Ready</span></div>
+        <div class="sec" style="margin-top:16px">Properties<span class="ln"></span></div>
+        <dl class="kv">
+          <dt>Pod IP</dt><dd class="mono">10.42.17.204</dd>
+          <dt>QoS</dt><dd>Burstable</dd>
+          <dt>Restart policy</dt><dd>Always</dd>
+          <dt>Priority</dt><dd>0</dd>
+        </dl>
+        <div class="sec">Labels<span class="ln"></span></div>
+        <div class="lbls"><span class="lbl">app=api</span><span class="lbl">team=payments</span><span class="lbl">pod-template-hash=7d9f8c6b5</span></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ FRAME 4: ⌘K palette ============ -->
+<div class="cap">A4 · ⌘K from anywhere: objects of every kind, actions on them, screens, namespaces and contexts. Tab shows the actions of the highlighted result.</div>
+<section class="frame" data-f="4">
+  <aside class="side dim" data-side="issues"></aside>
+  <main class="main dim" id="mainCopy"></main>
+  <div class="scrim"></div>
+  <div class="pal">
+    <div class="in"><i data-ic="search" data-s="18" style="color:var(--t3)"></i><span class="q">db-cred</span><span class="caret"></span>
+      <span class="scope"><span class="chip">prod-eu-west</span><span class="chip">All namespaces</span></span></div>
+    <div class="g">Resources</div>
+    <div class="prow on"><i data-ic="key" data-s="16"></i><span class="mono"><mark>db-cred</mark>entials</span><span class="sub">Secret · payments</span><span class="end"><span class="st bad">key password missing</span><span class="kbd">↵</span></span></div>
+    <div class="prow"><i data-ic="refresh" data-s="16"></i><span class="mono"><mark>db-cred</mark>entials</span><span class="sub">ExternalSecret · payments</span><span class="end"><span class="st bad">SecretSyncedError</span></span></div>
+    <div class="prow"><i data-ic="key" data-s="16"></i><span class="mono"><mark>db-cred</mark>entials-ro</span><span class="sub">Secret · reporting</span><span class="end"><span class="st ok">4 keys</span></span></div>
+    <div class="g">Actions on db-credentials</div>
+    <div class="prow"><i data-ic="activity" data-s="16"></i><span>Why does it fail?</span><span class="end"><span class="kbd">w</span></span></div>
+    <div class="prow"><i data-ic="eye" data-s="16"></i><span>Reveal a key…</span><span class="sub">protected · type the cluster name</span><span class="end"><i data-ic="lock" data-s="13"></i></span></div>
+    <div class="prow"><i data-ic="copy" data-s="16"></i><span>Copy the chain as Markdown</span><span class="end"><span class="kbd">y</span></span></div>
+    <div class="g">Go to</div>
+    <div class="prow"><i data-ic="key" data-s="16"></i><span>External Secrets</span><span class="sub">3 failing</span><span class="end"><span class="kbd">G</span><span class="kbd">E</span></span></div>
+    <div class="prow"><i data-ic="hex" data-s="16"></i><span>Switch context…</span><span class="sub">5 in kubeconfig</span><span class="end"><span class="kbd">⌘</span><span class="kbd">O</span></span></div>
+    <div class="ft"><span><span class="kbd">↑</span><span class="kbd">↓</span>move</span><span><span class="kbd">↵</span>open</span><span><span class="kbd">⇥</span>actions</span><span><span class="kbd">⌘</span><span class="kbd">↵</span>open in peek</span><span style="margin-left:auto"><span class="kbd">?</span>all shortcuts</span></div>
+  </div>
+</section>
+
+
+<!-- ============ FRAME 5: Shortcuts sheet ============ -->
+<div class="cap">A5 · “?” from anywhere: every shortcut, grouped. The same keys show in tooltips, menus and the palette, so the page heads no longer carry key strips.</div>
+<section class="frame" data-f="5">
+  <aside class="side dim" data-side="pods"></aside>
+  <main class="main dim" id="mainCopy5"></main>
+  <div class="scrim"></div>
+  <div class="sheet">
+    <div class="h"><i data-ic="keyboard" data-s="18"></i><b>Keyboard shortcuts</b><span class="t3" style="margin-left:auto;display:flex;gap:6px;align-items:center">Search shortcuts in <span class="kbd">⌘K</span> · close <span class="kbd">esc</span></span></div>
+    <div class="cols3">
+      <div>
+        <div class="gt">ANYWHERE</div>
+        <div class="sk">Search or run<span class="keys"><span class="kbd">⌘</span><span class="kbd">K</span></span></div>
+        <div class="sk">Switch context<span class="keys"><span class="kbd">⌘</span><span class="kbd">O</span></span></div>
+        <div class="sk">Switch namespace<span class="keys"><span class="kbd">⌘</span><span class="kbd">⇧</span><span class="kbd">N</span></span></div>
+        <div class="sk">Go to Issues<span class="keys"><span class="kbd">G</span>then<span class="kbd">I</span></span></div>
+        <div class="sk">Go to Pods<span class="keys"><span class="kbd">G</span>then<span class="kbd">P</span></span></div>
+        <div class="sk">Go to External Secrets<span class="keys"><span class="kbd">G</span>then<span class="kbd">E</span></span></div>
+        <div class="sk">Back<span class="keys"><span class="kbd">⌘</span><span class="kbd">[</span></span></div>
+        <div class="sk">Next / previous region<span class="keys"><span class="kbd">⇥</span><span class="kbd">⇧⇥</span></span></div>
+        <div class="sk">This sheet<span class="keys"><span class="kbd">?</span></span></div>
+      </div>
+      <div>
+        <div class="gt">LISTS</div>
+        <div class="sk">Move<span class="keys"><span class="kbd">j</span><span class="kbd">k</span>or<span class="kbd">↑</span><span class="kbd">↓</span></span></div>
+        <div class="sk">Open full page<span class="keys"><span class="kbd">↵</span></span></div>
+        <div class="sk">Close the peek<span class="keys"><span class="kbd">esc</span></span></div>
+        <div class="sk">Filter<span class="keys"><span class="kbd">/</span></span></div>
+        <div class="sk">Saved views<span class="keys"><span class="kbd">1</span>…<span class="kbd">4</span></span></div>
+        <div class="sk">Columns<span class="keys"><span class="kbd">c</span></span></div>
+        <div class="sk">Re-sort a frozen list<span class="keys"><span class="kbd">⇧</span><span class="kbd">R</span></span></div>
+        <div class="gt" style="margin-top:14px">WHY</div>
+        <div class="sk">Show the chain<span class="keys"><span class="kbd">w</span></span></div>
+        <div class="sk">Copy the chain<span class="keys"><span class="kbd">y</span></span></div>
+      </div>
+      <div>
+        <div class="gt">OBJECT</div>
+        <div class="sk">Overview · Why · Events<span class="keys"><span class="kbd">d</span><span class="kbd">w</span><span class="kbd">e</span></span></div>
+        <div class="sk">Logs<span class="keys"><span class="kbd">l</span></span></div>
+        <div class="sk">YAML<span class="keys"><span class="kbd">v</span></span></div>
+        <div class="sk">Previous / next tab<span class="keys"><span class="kbd">←</span><span class="kbd">→</span></span></div>
+        <div class="sk">Shell <span class="t3" style="margin-left:6px">protected</span><span class="keys"><span class="kbd">s</span></span></div>
+        <div class="gt" style="margin-top:14px">LOGS</div>
+        <div class="sk">Search, next, previous<span class="keys"><span class="kbd">/</span><span class="kbd">n</span><span class="kbd">N</span></span></div>
+        <div class="sk">Follow the end<span class="keys"><span class="kbd">End</span></span></div>
+        <div class="sk">Errors only<span class="keys"><span class="kbd">⇧</span><span class="kbd">E</span></span></div>
+      </div>
+    </div>
+    <div class="note"><i data-ic="lock" data-s="14"></i>Protected actions (shell, reveal a key) always ask you to type the cluster name, even from the keyboard.</div>
+  </div>
+</section>
+
+<!-- ============ FRAME 6: Logs ============ -->
+<div class="cap">A6 · Logs: level filter with counts, one search with its position, toggles that show their state, “12 new lines” when paused. Levels coloured, the matched line marked.</div>
+<section class="frame" data-f="6">
+  <aside class="side" data-side="pods"></aside>
+  <main class="main">
+    <div class="bar">
+      <div class="crumb"><i data-ic="arrowLeft" data-s="15"></i><span>Pods</span><i data-ic="chevRight" data-s="13"></i><span>checkout</span><i data-ic="chevRight" data-s="13"></i><b class="mono">checkout-api-7f9c4d-x2k8q</b></div>
+      <div class="right"><span class="btn dis"><i data-ic="terminal" data-s="14"></i>Shell <span class="kbd">s</span></span><span class="btn ghost"><i data-ic="more" data-s="16"></i></span></div>
+    </div>
+    <div class="ohead" style="padding-top:14px">
+      <div class="name"><h2 style="font-size:17px">checkout-api-7f9c4d-x2k8q</h2><span class="badge bad"><i class="dot bad"></i>CrashLoopBackOff · 38 restarts</span></div>
+    </div>
+    <div class="utabs" style="margin-top:10px"><div class="utab">Overview</div><div class="utab">Why <span class="c" style="color:var(--red-t)">●</span></div><div class="utab">Events <span class="c">38</span></div><div class="utab on">Logs</div><div class="utab">YAML</div></div>
+    <div class="ltool">
+      <span class="btn" style="height:28px">app<i data-ic="chevDown" data-s="13"></i></span>
+      <span class="segm"><span>Current</span><span class="on">Previous run</span></span>
+      <span class="segm"><span class="on">All</span><span><i class="dot bad"></i>Error 42</span><span><i class="dot warn"></i>Warn 118</span><span>Info</span></span>
+      <span class="lsearch"><i data-ic="search" data-s="14" style="color:var(--t3)"></i><span class="mono">OOM</span><span class="t3" style="margin-left:auto;font-size:12px">3 / 9</span><i data-ic="arrowUp" data-s="13" style="color:var(--t3)"></i><i data-ic="arrowDown" data-s="13" style="color:var(--t3)"></i></span>
+      <span style="margin-left:auto"></span>
+      <span class="tog on"><span class="sw2"></span>Timestamps</span>
+      <span class="tog"><span class="sw2"></span>Wrap</span>
+      <span class="tog"><i data-ic="pause" data-s="13"></i>Paused</span>
+      <span class="btn ghost" style="height:28px"><i data-ic="download" data-s="14"></i></span>
+    </div>
+    <div class="logs" id="logsA"><span class="newlines"><i data-ic="arrowDown" data-s="14"></i>12 new lines · resume <span class="kbd" style="background:rgba(255,255,255,.2);color:#fff">End</span></span></div>
+  </main>
+</section>
+
+<!-- ============ FRAME 7: First launch ============ -->
+<div class="cap">A7 · First launch (and ⌘O): nothing connects before you choose. Contexts come with their environment, auth and last use; production opens read-only and says so.</div>
+<section class="frame" data-f="7">
+  <aside class="side"><div class="lights"><i></i><i></i><i></i></div>
+    <div class="ctx" style="color:var(--t3)"><span class="mark" style="background:rgba(255,255,255,.08);color:var(--t3)">?</span><span>No context</span></div>
+    <div class="nav" style="opacity:.35"><i data-ic="inbox" data-s="15"></i><span>Issues</span></div>
+    <div class="nav" style="opacity:.35"><i data-ic="grid" data-s="15"></i><span>Overview</span></div>
+    <div class="foot"><i class="dot off"></i><span>Not connected</span><span style="margin-left:auto" class="kbd">?</span></div>
+  </aside>
+  <main class="main">
+    <div class="welcome">
+      <h2>Open a cluster</h2>
+      <div class="sub">5 contexts from <span class="mono">~/.kube/config</span>. Nothing is contacted until you pick one.</div>
+      <div class="wbox">
+        <div class="in"><i data-ic="search" data-s="16"></i>Filter contexts<span class="kbd" style="margin-left:auto">⌘O</span></div>
+        <div class="g">Recent</div>
+        <div class="wrow on"><i class="dot bad" style="justify-self:center"></i><div><div class="nm">prod-eu-west <span class="env prod">PROD</span><span class="cur">current-context</span></div><div class="hs">api.prod-eu-west.example.internal</div></div><span class="au">exec · aws</span><span class="rc">yesterday</span></div>
+        <div class="wrow"><i class="dot warn" style="justify-self:center"></i><div><div class="nm">staging-eu <span class="env staging">STAGING</span></div><div class="hs">api.staging-eu.example.internal</div></div><span class="au">exec · aws</span><span class="rc">3 days ago</span></div>
+        <div class="wrow"><i class="dot off" style="justify-self:center"></i><div><div class="nm">kind-kwok-bench <span class="env local">LOCAL</span></div><div class="hs">127.0.0.1:6443</div></div><span class="au">client certificate</span><span class="rc">17/11</span></div>
+        <div class="g">Others</div>
+        <div class="wrow"><i class="dot bad" style="justify-self:center"></i><div><div class="nm">prod-us-east <span class="env prod">PROD</span></div><div class="hs">api.prod-us-east.example.internal</div></div><span class="au">exec · aws</span><span class="rc">never</span></div>
+        <div class="wrow off"><i class="dot off" style="justify-self:center"></i><div><div class="nm">legacy-oidc</div><div class="hs">legacy.example.internal:6443</div></div><span class="au">oidc · not supported</span><span class="rc">—</span></div>
+        <div class="ft"><span><span class="kbd">↑</span><span class="kbd">↓</span>move</span><span><span class="kbd">↵</span>open</span><span><span class="kbd">⌘</span><span class="kbd">E</span>set environment</span><span style="margin-left:auto">Open a kubeconfig file…</span></div>
+      </div>
+      <div class="wnote"><i data-ic="lock" data-s="15"></i><span>Environments are guessed from the name (<span class="mono">prod</span>, <span class="mono">stg</span>, <span class="mono">kind-</span>, <span class="mono">minikube</span>…) and can be set by hand. Every context is read only; protected actions ask for the cluster name, and production ones show it in red.</span></div>
+    </div>
+  </main>
+</section>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script>
+const D = window.KD;
+function sidebar(active) {
+  const n = (k, label, ic, count, cls, sub) =>
+    `<div class="nav ${sub ? 'sub' : ''} ${active === k ? 'on' : ''}">${sub ? '' : `<i data-ic="${ic}" data-s="15"></i>`}<span>${label}</span>${count != null ? `<span class="n ${cls || ''}">${count}</span>` : ''}</div>`;
+  return `
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="ctx"><span class="mark">P</span><span>prod-eu-west</span><span class="env prod">PROD</span><i data-ic="chevUpDown" data-s="14" class="chev"></i></div>
+    <div class="search"><i data-ic="search" data-s="14"></i>Search or run…<span class="kbd">⌘K</span></div>
+    ${n('issues', 'Issues', 'inbox', 5, 'bad')}
+    ${n('overview', 'Overview', 'grid')}
+    <div class="grp">Pinned</div>
+    ${n('pods', 'Pods', 'box', 312, 'bad')}
+    ${n('deploy', 'Deployments', 'layers', 3, 'bad')}
+    <div class="grp">Add-ons</div>
+    ${n('eso', 'External Secrets', 'key', 3, 'bad')}
+    ${n('argo', 'Argo CD', 'branch', 2, 'warn')}
+    ${n('cert', 'cert-manager', 'award', 2, 'warn')}
+    <div class="grp">Resources</div>
+    ${n('wl', 'Workloads', 'box')}
+    ${n('net', 'Network', 'globe')}
+    ${n('cfg', 'Configuration', 'sliders')}
+    ${n('sto', 'Storage', 'database')}
+    ${n('clu', 'Cluster', 'server', 7, 'warn')}
+    ${n('acc', 'Access', 'shield')}
+    <div class="nav"><i data-ic="chevRight" data-s="15"></i><span>Custom resources</span><span class="n">31</span></div>
+    <div class="foot"><i class="dot ok"></i><span>Connected · platform-oncall</span><span style="margin-left:auto" class="kbd">?</span></div>`;
+}
+document.querySelectorAll('[data-side]').forEach(el => el.innerHTML = sidebar(el.getAttribute('data-side')));
+
+// Issues
+const sevIcon = s => s === 'critical' ? '<span class="sev critical">!</span>' : `<span class="sev warning">${ic('alertTri', 15)}</span>`;
+let h = '';
+[['critical', 'Critical'], ['warning', 'Needs attention']].forEach(([s, label]) => {
+  const rows = D.issues.filter(i => i.sev === s);
+  h += `<div class="ghead"><i data-ic="chevDown" data-s="13"></i>${label}<span class="c">${rows.length}</span></div>`;
+  rows.forEach(i => {
+    h += `<div class="irow ${i.id === 1 ? 'on' : ''}">${sevIcon(i.sev)}<span class="title">${i.title}</span><span class="obj mono">${i.obj}</span>
+      <span class="meta"><span class="chip">${i.affected} affected</span><span class="area">${i.area}</span><span style="width:52px;text-align:right">${i.age}</span></span></div>`;
+  });
+});
+document.getElementById('issues').innerHTML = h;
+
+// Chain (pane)
+const cicon = { SecretStore: 'database', ExternalSecret: 'refresh', Secret: 'key', Pod: 'box' };
+document.getElementById('chainA').innerHTML = D.chain.map((n, i) => `
+  <div class="node ${n.role}"><span class="pt"></span>
+    <div class="k">${ic(cicon[n.kind], 13)}${n.kind}${n.role === 'cause' ? '<span class="tag">Root cause</span>' : n.role === 'start' ? '<span class="tag start">Start · +2 Pods</span>' : ''}<span style="margin-left:auto" class="st ${n.role === 'start' ? 'bad' : 'bad'}">${n.state}</span></div>
+    <div class="o">${n.obj}</div>
+    <div class="s">${n.sentence}</div>
+    ${n.role === 'cause' ? `<div class="raw"><div class="r1">${n.raw}</div>${n.msg}</div>` : ''}
+  </div>
+  ${n.edge ? `<div class="edge">${ic(i === 1 ? 'arrowDown' : 'arrowUp', 12)}${n.edge}</div>` : ''}`).join('');
+
+document.getElementById('evA').innerHTML = D.events.map(e => `<div class="ev">${e[0]==='warn'?ic('alertTri',14,'amb'):ic('checkCircle',14)}<span>${e[1]}</span><span class="t2" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="mono t3" style="font-size:11.5px">${e[2]}</span> · ${e[3]}</span><span class="t3">${e[4]}</span><span class="t3 r">${e[5]}</span></div>`).join('');
+// Pods table
+const failing = D.pods.filter(p => p[4] !== 'ok');
+document.getElementById('podsA').innerHTML = failing.concat(D.pods.filter(p => p[4] === 'ok').slice(0, 9)).slice(0, 22).map((p, i) => `
+  <tr class="${i === 0 ? 'on' : ''}"><td class="n">${p[0]}</td><td>${p[1]}</td><td class="mono">${p[2]}</td>
+  <td><span class="stc ${p[4]}"><i class="dot ${p[4]}"></i>${p[3]}</span></td><td class="r">${p[5]}</td><td class="r">${p[7]}</td></tr>`).join('');
+
+// Sparklines
+document.querySelectorAll('svg[data-spark]').forEach(svg => {
+  const shapes = {
+    'flat-drop': [8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 14, 15, 15],
+    nodes: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 12, 12, 12],
+    rise: [16, 16, 15, 16, 16, 15, 16, 16, 15, 14, 10, 5, 4, 3],
+    eso: [4, 4, 4, 4, 4, 4, 4, 4, 13, 13, 13, 13, 13, 13],
+  }[svg.getAttribute('data-spark')];
+  const w = 150, step = w / (shapes.length - 1);
+  const pts = shapes.map((y, i) => `${(i * step).toFixed(1)},${y}`).join(' ');
+  const bad = svg.getAttribute('data-spark') !== 'flat-drop';
+  svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="${bad ? '#F2555A' : '#81858F'}" stroke-width="1.5" stroke-linejoin="round"/>`;
+});
+
+
+// Shortcuts sheet background: frame 2 main
+document.getElementById('mainCopy5').innerHTML = document.querySelector('.frame[data-f="2"] .main').innerHTML;
+// Logs lines
+const LG = [
+ ['08:41:02.118','INFO','GET /api/v1/carts/8812 200 14ms'],
+ ['08:41:02.311','INFO','GET /api/v1/carts/8813 200 12ms'],
+ ['08:41:03.004','WARN','heap usage 412Mi of 512Mi (80%)'],
+ ['08:41:03.552','INFO','POST /api/v1/checkout 201 88ms'],
+ ['08:41:04.019','WARN','gc pause 312ms, heap 455Mi'],
+ ['08:41:04.700','INFO','GET /api/v1/carts/8814 200 15ms'],
+ ['08:41:05.233','ERROR','price-cache refresh failed: context deadline exceeded'],
+ ['08:41:05.910','WARN','heap usage 489Mi of 512Mi (95%)'],
+ ['08:41:06.402','ERROR','java.lang.OutOfMemoryError: Java heap space', 'OOM'],
+ ['08:41:06.403','ERROR','  at com.example.checkout.PriceCache.load(PriceCache.java:118)'],
+ ['08:41:06.403','ERROR','  at com.example.checkout.PriceCache.refresh(PriceCache.java:74)'],
+ ['08:41:06.520','INFO','shutting down: signal received'],
+ ['08:41:06.611','ERROR','container killed: OOMKilled (limit 512Mi)', 'OOM', 'hit'],
+ ['08:41:21.004','INFO','starting checkout-api 3.8.1 (jvm 21, -Xmx448m)'],
+ ['08:41:23.871','INFO','listening on :8080'],
+ ['08:41:24.002','INFO','GET /healthz 200 1ms'],
+ ['08:41:30.118','INFO','GET /api/v1/carts/8815 200 13ms'],
+ ['08:41:31.442','WARN','heap usage 398Mi of 512Mi (78%)'],
+ ['08:41:32.007','INFO','POST /api/v1/checkout 201 91ms'],
+ ['08:41:33.660','WARN','gc pause 287ms, heap 447Mi'],
+ ['08:41:34.120','ERROR','price-cache refresh failed: context deadline exceeded'],
+ ['08:41:34.981','WARN','heap usage 501Mi of 512Mi (98%)'],
+ ['08:41:35.502','ERROR','java.lang.OutOfMemoryError: Java heap space', 'OOM'],
+ ['08:41:35.503','ERROR','  at com.example.checkout.PriceCache.load(PriceCache.java:118)'],
+ ['08:41:35.640','ERROR','container killed: OOMKilled (limit 512Mi)', 'OOM'],
+];
+const cls = { INFO: 'inf', WARN: 'wrn', ERROR: 'err' };
+document.getElementById('logsA').insertAdjacentHTML('afterbegin', LG.map(l => {
+  let tx = l[2].replace(/</g, '&lt;');
+  if (l[3]) tx = tx.replace(l[3], '<mark>' + l[3] + '</mark>');
+  return `<div class="ll ${cls[l[1]]} ${l[4] || ''}"><span class="ts">${l[0].slice(0, 8)}</span><span class="lv">${l[1]}</span><span class="tx">${tx}</span></div>`;
+}).join(''));
+
+// Palette background: copy frame 1 main
+document.getElementById('mainCopy').innerHTML = document.querySelector('.frame[data-f="1"] .main').innerHTML;
+fillIcons();
+frameMode();
+</script>
+</body>
+</html>

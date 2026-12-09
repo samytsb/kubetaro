@@ -1,0 +1,28 @@
+# Optional references never give an error: an optional key absent from the Secret, and
+# an optional volume of a Secret that does not exist. The Pod runs.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Running
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: user}
+          - {kind: secret, name: db, key: password, optional: true}
+    volumes:
+      - {volume: extra, kind: secret, name: extra, optional: true}
+    container_statuses:
+      - {name: api, ready: true, started: true, state: running}
+    conditions:
+      - {condition_type: Ready, status: "True", last_transition_at: 1763100100000}
+secrets:
+  - meta: {name: db, namespace: payments}
+    keys: {known: [user]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

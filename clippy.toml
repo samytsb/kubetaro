@@ -1,0 +1,3 @@
+# unwrap and expect are fine in tests; the workspace lint still warns everywhere else.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

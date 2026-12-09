@@ -1,0 +1,20 @@
+# First file of the KUBECONFIG list: contexts and the cluster, no user.
+apiVersion: v1
+kind: Config
+current-context: payments
+clusters:
+  - name: payments-cluster
+    cluster:
+      server: https://k8s.test:6443/
+      # Relative: resolved against split/, the directory of this file.
+      certificate-authority: certs/ca.pem
+contexts:
+  - name: payments
+    context:
+      cluster: payments-cluster
+      user: payments-admin
+      namespace: payments
+  - name: staging
+    context:
+      cluster: payments-cluster
+      user: staging-user

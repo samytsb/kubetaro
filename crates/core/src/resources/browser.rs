@@ -1,0 +1,336 @@
+//! The generic table of the open kind, on the engine thread of a host: the rows of the
+//! fetcher ([`KindFeed`]), the core table rules (filter, sort, freeze, selection)
+//! and the published [`KindView`].
+//!
+//! Rows live in memory only: nothing here writes the store.
+
+use std::collections::BTreeMap;
+
+use kd_api::resources::{
+    ColumnDef, GenericRow, KindMode, KindStatus, KindView, KindViewCell, ResourceKind,
+};
+use kd_api::view::TableId;
+use kd_api::{CommandMessage, ObjectKey, UnixMillis};
+
+use super::table::namespaces_of;
+use crate::table::{CommandOutcome, PUBLISH_INTERVAL_MS, Table, is_stale_command};
+
+/// What the fetcher of a kind (the live list and watch) sends.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KindFeed {
+    /// A list starts (the first one, a relist after 410, a "Rafraîchir"): rows are
+    /// buffered until [`KindFeed::ListDone`] and then replace the table at once.
+    ListStarted,
+    /// The columns changed (the first page, or a page with other columns).
+    Columns {
+        /// The columns, primary first.
+        columns: Vec<ColumnDef>,
+        /// How many are shown by default.
+        primary: usize,
+        /// `false` after a 406 on `as=Table`.
+        table_format: bool,
+    },
+    /// Rows of a list page.
+    Rows(Vec<GenericRow>),
+    /// The list is complete: `Watching` or `Snapshot` from now on.
+    ListDone {
+        /// The new mode.
+        mode: KindMode,
+    },
+    /// An object was added or changed (watch).
+    Upsert(GenericRow),
+    /// An object was deleted (watch).
+    Delete(ObjectKey),
+    /// The list or the watch could not be read (403, offline, a failure).
+    Status(KindStatus),
+}
+
+/// The generic table of one host.
+#[derive(Debug)]
+pub struct KindBrowser {
+    kind: Option<ResourceKind>,
+    namespace: Option<String>,
+    columns: Vec<ColumnDef>,
+    primary: usize,
+    table_format: bool,
+    mode: KindMode,
+    status: KindStatus,
+    table: Table<GenericRow>,
+    /// Rows of a list in progress, by key.
+    buffer: Option<BTreeMap<ObjectKey, GenericRow>>,
+    namespaces: Vec<String>,
+    context_gen: u64,
+    view_gen: u64,
+    rows_changed: bool,
+    header_changed: bool,
+    last_publish_at: Option<UnixMillis>,
+}
+
+/// What a publish changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Published {
+    /// Rows, filter, sort or selection changed: `ViewPublished` with
+    /// [`TableId::Resources`].
+    pub rows: bool,
+    /// Columns, mode, status or namespace changed: `KindTableUpdated`.
+    pub header: bool,
+}
+
+impl Default for KindBrowser {
+    fn default() -> Self {
+        KindBrowser::new()
+    }
+}
+
+impl KindBrowser {
+    /// No kind open.
+    pub fn new() -> Self {
+        KindBrowser {
+            kind: None,
+            namespace: None,
+            columns: Vec::new(),
+            primary: 0,
+            table_format: true,
+            mode: KindMode::Closed,
+            status: KindStatus::Ok,
+            table: Table::new(TableId::Resources),
+            buffer: None,
+            namespaces: Vec::new(),
+            context_gen: 0,
+            view_gen: 0,
+            rows_changed: true,
+            header_changed: true,
+            last_publish_at: None,
+        }
+    }
+
+    /// The open kind.
+    pub fn kind(&self) -> Option<&ResourceKind> {
+        self.kind.as_ref()
+    }
+
+    /// The namespace picked (`None`: every namespace).
+    pub fn namespace(&self) -> Option<&str> {
+        self.namespace.as_deref()
+    }
+
+    /// The columns, primary first.
+    pub fn columns(&self) -> &[ColumnDef] {
+        &self.columns
+    }
+
+    /// The current rows (deleted rows kept greyed are not returned).
+    pub fn rows(&self) -> impl Iterator<Item = &GenericRow> {
+        self.table_rows()
+    }
+
+    /// The context generation the views are published with.
+    pub fn set_context_gen(&mut self, context_gen: u64) {
+        if self.context_gen != context_gen {
+            self.context_gen = context_gen;
+            self.rows_changed = true;
+            self.header_changed = true;
+        }
+    }
+
+    /// Opens a kind in `namespace`: the rows of the previous kind go away. Opening the
+    /// same kind again keeps everything; the same kind in another namespace keeps its
+    /// filter, its sort and its saved view.
+    pub fn open(&mut self, kind: ResourceKind, namespace: Option<String>) {
+        if self.kind.as_ref().map(|open| open.id) == Some(kind.id) && self.namespace == namespace {
+            return;
+        }
+        let same_kind = self.kind.as_ref().map(|open| open.id) == Some(kind.id);
+        let (filter, sort, view) = (
+            self.table.filter().to_string(),
+            self.table.sort(),
+            self.table.view(),
+        );
+        self.kind = Some(kind);
+        self.namespace = namespace;
+        self.table = Table::new(TableId::Resources);
+        if same_kind {
+            // Changing the namespace keeps the filter, the sort and the saved view.
+            self.table.set_filter(&filter);
+            self.table.set_sort(sort);
+            self.table.set_view(view);
+        } else {
+            self.columns.clear();
+            self.primary = 0;
+            self.table_format = true;
+        }
+        self.buffer = None;
+        self.namespaces.clear();
+        self.mode = KindMode::Loading { received: 0 };
+        self.status = KindStatus::Ok;
+        self.rows_changed = true;
+        self.header_changed = true;
+    }
+
+    /// Closes the table.
+    pub fn close(&mut self) {
+        if self.kind.is_none() {
+            return;
+        }
+        *self = KindBrowser {
+            context_gen: self.context_gen,
+            view_gen: self.view_gen,
+            ..KindBrowser::new()
+        };
+    }
+
+    /// Applies what the fetcher of the open kind sent.
+    pub fn apply(&mut self, feed: KindFeed) {
+        if self.kind.is_none() {
+            return;
+        }
+        match feed {
+            KindFeed::ListStarted => {
+                self.buffer = Some(BTreeMap::new());
+                if !matches!(self.mode, KindMode::Snapshot { .. } | KindMode::Watching) {
+                    self.mode = KindMode::Loading { received: 0 };
+                }
+                self.header_changed = true;
+            }
+            KindFeed::Columns {
+                columns,
+                primary,
+                table_format,
+            } => {
+                if columns != self.columns || primary != self.primary {
+                    self.columns = columns;
+                    self.primary = primary;
+                    self.header_changed = true;
+                }
+                if table_format != self.table_format {
+                    self.table_format = table_format;
+                    self.header_changed = true;
+                }
+            }
+            KindFeed::Rows(rows) => self.apply_rows(rows),
+            KindFeed::ListDone { mode } => self.finish_list(mode),
+            KindFeed::Upsert(row) => {
+                if self.table.upsert(row) {
+                    self.rows_changed = true;
+                }
+            }
+            KindFeed::Delete(key) => {
+                if self.table.remove(&key) {
+                    self.rows_changed = true;
+                }
+            }
+            KindFeed::Status(status) => {
+                if status != self.status {
+                    self.status = status;
+                    self.header_changed = true;
+                }
+            }
+        }
+    }
+
+    fn apply_rows(&mut self, rows: Vec<GenericRow>) {
+        // The first list shows its rows as they come ("12 000 / ~50 000"); a
+        // relist replaces the table only at its end.
+        let first_list = matches!(self.mode, KindMode::Loading { .. });
+        for row in rows {
+            if (first_list || self.buffer.is_none()) && self.table.upsert(row.clone()) {
+                self.rows_changed = true;
+            }
+            if let Some(buffer) = &mut self.buffer {
+                buffer.insert(row.key.clone(), row);
+            }
+        }
+        if let (Some(buffer), KindMode::Loading { received }) = (&self.buffer, &mut self.mode) {
+            *received = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+            self.header_changed = true;
+        }
+    }
+
+    fn finish_list(&mut self, mode: KindMode) {
+        if let Some(buffer) = self.buffer.take() {
+            let gone: Vec<ObjectKey> = self
+                .table_rows()
+                .map(|row| row.key.clone())
+                .filter(|key| !buffer.contains_key(key))
+                .collect();
+            for key in gone {
+                self.table.remove(&key);
+            }
+            for row in buffer.into_values() {
+                self.table.upsert(row);
+            }
+            self.rows_changed = true;
+        }
+        self.namespaces = namespaces_of(self.table_rows());
+        self.mode = mode;
+        self.status = KindStatus::Ok;
+        self.header_changed = true;
+    }
+
+    fn table_rows(&self) -> impl Iterator<Item = &GenericRow> {
+        self.table.rows_by_key()
+    }
+
+    /// Applies a table command of the UI ([`TableId::Resources`]) unless it is stale.
+    pub fn handle_command(&mut self, message: &CommandMessage) -> CommandOutcome {
+        if is_stale_command(message.generation, self.context_gen, self.view_gen) {
+            return CommandOutcome::Stale;
+        }
+        let outcome = self.table.apply_command(&message.body);
+        if outcome == CommandOutcome::Applied {
+            self.rows_changed = true;
+        }
+        outcome
+    }
+
+    /// Publishes the view when something changed, at most once per
+    /// [`PUBLISH_INTERVAL_MS`] (`force` skips the wait).
+    pub fn publish(&mut self, cell: &KindViewCell, now: UnixMillis, force: bool) -> Published {
+        if !self.rows_changed && !self.header_changed {
+            self.table.note_changes(0, now);
+            return Published::default();
+        }
+        let due = self
+            .last_publish_at
+            .is_none_or(|last| now - last >= PUBLISH_INTERVAL_MS);
+        if !force && !due {
+            return Published::default();
+        }
+        self.view_gen += 1;
+        self.table.note_changes(u32::from(self.rows_changed), now);
+        let mut table = self.table.snapshot(self.context_gen, self.view_gen);
+        table.table = TableId::Resources;
+        if self.namespaces.is_empty() {
+            self.namespaces = namespaces_of(self.table_rows());
+        }
+        cell.publish(KindView {
+            kind: self.kind.as_ref().map(|kind| kind.id),
+            namespace: self.namespace.clone(),
+            columns: self.columns.clone(),
+            primary_columns: self.primary,
+            table_format: self.table_format,
+            mode: self.mode.clone(),
+            status: self.status.clone(),
+            namespaces: self.namespaces.clone(),
+            views: self
+                .kind
+                .as_ref()
+                .map(|kind| crate::kinds::enricher_for(kind).views(kind).to_vec())
+                .unwrap_or_default(),
+            table,
+        });
+        let published = Published {
+            rows: self.rows_changed,
+            header: self.header_changed,
+        };
+        self.rows_changed = false;
+        self.header_changed = false;
+        self.last_publish_at = Some(now);
+        published
+    }
+
+    /// The `view_gen` of the last publish.
+    pub fn view_gen(&self) -> u64 {
+        self.view_gen
+    }
+}

@@ -1,0 +1,48 @@
+//! Data, commands, events, codes and catalog keys shared by the core and the UI.
+//!
+//! No Kubernetes types live here, and this package never depends on `kube` or
+//! `k8s-openapi`. The UI crates depend on this package only.
+//!
+//! Conventions shared by every type of this crate:
+//! - timestamps are [`UnixMillis`] (milliseconds since the Unix epoch, UTC);
+//! - text shown to a user is never produced here: the core emits [`codes::Code`]s and
+//!   [`codes::Params`], and the UI renders sentences from a catalog ([`catalog`]);
+//! - the only free text allowed is a raw message copied from the cluster (kubelet message,
+//!   condition message), already sanitized by the core.
+
+pub mod assistant;
+pub mod catalog;
+pub mod chain;
+pub mod charts;
+pub mod codes;
+pub mod connection;
+pub mod detail;
+pub mod freshness;
+pub mod issues;
+pub mod key;
+pub mod messages;
+pub mod overview;
+pub mod port_forward;
+pub mod protected;
+pub mod resources;
+pub mod rows;
+pub mod text;
+pub mod time;
+pub mod view;
+
+pub use chain::ChainDocument;
+pub use codes::{Code, Params};
+pub use connection::{
+    ConnectionCommand, ConnectionEvent, ConnectionState, ConnectionStatus, IdentityStatus,
+};
+pub use detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
+pub use freshness::Freshness;
+pub use issues::{Issue, IssueId, IssueList};
+pub use key::{Kind, ObjectKey, Scope};
+pub use messages::{Command, CommandMessage, Envelope, Event, EventMessage, Generation};
+pub use overview::{OverviewRange, OverviewSeries, OverviewSummary};
+pub use protected::{ConfirmationRequest, ProtectedAction, RevealedValue};
+pub use resources::{GenericRow, KindList, ResourceId, ResourceKind};
+pub use rows::{ExternalSecretRow, PodRow};
+pub use time::UnixMillis;
+pub use view::{TableId, TableSnapshot, ViewCell};

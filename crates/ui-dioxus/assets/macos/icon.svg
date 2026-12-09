@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The app icon of Kubetaro.app: the hexagon of the title bar (ui::icons::logo)
+       in the Aurore gradient, on a navy tile of the macOS icon grid (824 px, 100 px
+       margin). No SVG filter: the shadow is stacked tiles and the glow a radial halo.
+       `cargo xtask bundle` uses the .icns made from it (see xtask/src/bundle.rs). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18213D"/>
+      <stop offset="1" stop-color="#0A1020"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.18" r="0.85">
+      <stop offset="0" stop-color="#7A5CFF" stop-opacity="0.42"/>
+      <stop offset="0.6" stop-color="#00D4FF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#00D4FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.45" stop-color="#7A5CFF" stop-opacity="0.38"/>
+      <stop offset="0.75" stop-color="#7A5CFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#7A5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00D4FF"/>
+      <stop offset="0.55" stop-color="#7A5CFF"/>
+      <stop offset="1" stop-color="#FF5CAA"/>
+    </linearGradient>
+  </defs>
+  <g fill="#000000">
+    <rect x="98" y="106" width="828" height="828" rx="188" opacity="0.07"/>
+    <rect x="96" y="112" width="832" height="832" rx="190" opacity="0.045"/>
+    <rect x="94" y="118" width="836" height="836" rx="192" opacity="0.025"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="2"/>
+  <circle cx="512" cy="512" r="340" fill="url(#halo)"/>
+  <g transform="translate(512 512) scale(29) translate(-9 -9)">
+    <path d="M9 1.6 15.4 5.3v7.4L9 16.4 2.6 12.7V5.3Z" fill="url(#mark)"/>
+    <path d="M9 5.4 12.1 7.2v3.6L9 12.6 5.9 10.8V7.2Z" fill="#0A1020" fill-opacity="0.55"/>
+  </g>
+</svg>

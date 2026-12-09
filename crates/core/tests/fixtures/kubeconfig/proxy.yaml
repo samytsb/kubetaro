@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Config
+current-context: behind-proxy
+clusters:
+  - name: behind-proxy
+    cluster:
+      server: https://10.0.0.1:6443/k8s/clusters/c-abc
+      proxy-url: http://proxy-user:kd-witness-proxy@proxy.test:3128
+      tls-server-name: api.internal.test
+  - name: insecure
+    cluster:
+      server: https://insecure.k8s.test:6443
+      insecure-skip-tls-verify: true
+contexts:
+  - name: behind-proxy
+    context: {cluster: behind-proxy, user: u}
+  - name: insecure
+    context: {cluster: insecure, user: u}
+users:
+  - name: u
+    user:
+      token: kd-witness-token

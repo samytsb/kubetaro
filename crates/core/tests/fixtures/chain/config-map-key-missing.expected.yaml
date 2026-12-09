@@ -1,0 +1,15 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.config_map_key_missing
+    severity: error
+    certainty: certain
+    path: [ConfigMap payments/app-config, Pod payments/api-0]
+fixes:
+  - {track: 0, code: fix.add_key_to_config_map, params: {namespace: payments, name: app-config, key: FEATURE_FLAGS}}
+nodes:
+  - object: ConfigMap payments/app-config
+    reason: reason.key_absent
+    rule: rule.config_map_key_missing
+    role: cause
+    params: {key: FEATURE_FLAGS, container: api}

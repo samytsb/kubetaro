@@ -1,0 +1,1357 @@
+//! The command palette (⌘K), the shortcuts sheet (`?`) and the window keys of step 2,
+//! on the reducer with fixtures, and the palette re-rendered in place:
+//! - ⌘K opens and closes the palette, Escape gives the focus back where it was (the
+//!   filter field too); `?` opens the sheet, Escape or `?` closes it;
+//! - G then P, E or O within one second (an injected clock), never after;
+//! - single letters and `?` type in text fields (the filter, the log search, the
+//!   palette field);
+//! - ⌘[ goes back one place of a bounded history; `e` and `v` show the Events and
+//!   YAML tabs; ⌘O opens the context picker; ⌘⇧N lists the namespaces of the list
+//!   shown and sets them as its own selector does;
+//! - every window shortcut is locked during a protected flow and under a dialog;
+//! - safety: the Shell of the palette is the exec of `s` (same detail, chooser and
+//!   request, which the host confirms with the typed cluster name); "Révéler une
+//!   clé…" opens the keys of the Secret and reveals nothing, and is disabled with the
+//!   reason of the "Révéler…" buttons when they are;
+//! - the editing chords reach the palette field; ⌘[ works on a French Mac layout; a
+//!   lone modifier does not end a G sequence; the sheet opened from the palette gives
+//!   the focus back where the palette was opened;
+//! - the result list diffs in place while the query changes (keyed items only), and
+//!   only the highlighted row shows ↵.
+
+use std::time::{Duration, Instant};
+
+use dioxus::dioxus_core::ScopeId;
+use dioxus::prelude::*;
+use dioxus::prelude::{Code as KeyCode, Key, Modifiers};
+use kd_api::detail::DetailTab;
+use kd_api::rows::{EsoSyncState, ExternalSecretRow, Severity, StoreRefRow};
+use kd_api::view::TableId;
+use kd_api::{Code, Command, Kind, ObjectKey, Params};
+use kd_catalog::{Catalog, Locale};
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
+use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two_pods};
+use kd_ui_dioxus::keys::{
+    Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key, open_detail,
+};
+use kd_ui_dioxus::matcher;
+use kd_ui_dioxus::palette::{
+    ActionItem, GoToItem, Group, NamespaceTarget, PaletteMode, PaletteRow, RESOURCE_LIMIT,
+    RowAction, RowId, RowSources, cursor, highlight, resolve_show_pending, rows,
+};
+use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, reveal_secret, secret_fixture};
+use kd_ui_dioxus::protected::{exec_request, open_pending_exec};
+use kd_ui_dioxus::source::Source;
+use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
+use kd_ui_dioxus::ui::{App, AppContext};
+
+// ------------------------------------------------------------------ helpers
+
+fn entry(kind: Kind, namespace: &str, name: &str, state: &str, severity: Severity) -> PaletteEntry {
+    PaletteEntry::new(
+        ObjectKey::namespaced(kind, namespace, name),
+        state.to_string(),
+        severity,
+    )
+}
+
+/// An index as a host builds it: the S1 story and a few Pods.
+fn index() -> PaletteIndex {
+    PaletteIndex {
+        revision: 1,
+        entries: vec![
+            entry(
+                Kind::Pod,
+                "payments",
+                "api-7d9f8c6b5-x2k8q",
+                "CrashLoopBackOff",
+                Severity::Failing,
+            ),
+            entry(Kind::Pod, "web", "web-0", "Running", Severity::Healthy),
+            entry(
+                Kind::ExternalSecret,
+                "payments",
+                "db-credentials",
+                "SecretSyncedError",
+                Severity::Failing,
+            ),
+            entry(
+                Kind::Secret,
+                "payments",
+                "db-credentials",
+                "",
+                Severity::Unknown,
+            ),
+            entry(
+                Kind::Secret,
+                "reporting",
+                "db-credentials-ro",
+                "",
+                Severity::Unknown,
+            ),
+        ],
+    }
+}
+
+fn list_of(key: &ObjectKey) -> Option<Screen> {
+    match key.kind {
+        Kind::Pod => Some(Screen::Pods),
+        Kind::ExternalSecret => Some(Screen::ExternalSecrets),
+        _ => None,
+    }
+}
+
+/// The rows of the palette in `ui`, from `index`.
+fn palette_rows(
+    ui: &UiState,
+    index: &PaletteIndex,
+    namespaces: &NamespaceTarget,
+    exec_block: Option<(Code, Params)>,
+) -> Vec<PaletteRow> {
+    palette_rows_blocked(ui, index, namespaces, exec_block, None)
+}
+
+/// [`palette_rows`] with the reason the "Révéler…" buttons are disabled.
+fn palette_rows_blocked(
+    ui: &UiState,
+    index: &PaletteIndex,
+    namespaces: &NamespaceTarget,
+    exec_block: Option<(Code, Params)>,
+    reveal_block: Option<(Code, Params)>,
+) -> Vec<PaletteRow> {
+    let found = matcher::best(
+        &index.entries,
+        &matcher::normalize(&ui.palette.query),
+        RESOURCE_LIMIT,
+    );
+    let go_to = vec![
+        GoToItem {
+            screen: Screen::Overview,
+            label: "Overview".to_string(),
+        },
+        GoToItem {
+            screen: Screen::Pods,
+            label: "Pods".to_string(),
+        },
+        GoToItem {
+            screen: Screen::ExternalSecrets,
+            label: "External Secrets".to_string(),
+        },
+    ];
+    let actions = vec![
+        ActionItem {
+            action: RowAction::SwitchContext,
+            label: "Switch context…".to_string(),
+        },
+        ActionItem {
+            action: RowAction::SwitchNamespace,
+            label: "Switch namespace…".to_string(),
+        },
+        ActionItem {
+            action: RowAction::Shortcuts,
+            label: "Keyboard shortcuts".to_string(),
+        },
+    ];
+    let block = move |_: &ObjectKey| exec_block.clone();
+    rows(
+        &ui.palette,
+        &RowSources {
+            index,
+            found: &found,
+            go_to: &go_to,
+            actions: &actions,
+            namespaces,
+            list_of: &list_of,
+            exec_block: &block,
+            reveal_block,
+            contexts: &[],
+            all_contexts: false,
+        },
+    )
+}
+
+/// What a key press may change around the reducer.
+#[derive(Default)]
+struct Around {
+    rows: Vec<PaletteRow>,
+    dialog_open: bool,
+    exec_block: Option<(Code, Params)>,
+    current_context: Option<&'static str>,
+}
+
+fn press_with(ui: &mut UiState, input: KeyInput, around: &Around) -> KeyOutcome {
+    let view = screen_two_pods();
+    handle_key(
+        ui,
+        &input,
+        &KeyContext {
+            table: &view,
+            picker: &[],
+            picker_files: &[],
+            chain_focus: &[],
+            chain_objects: &[],
+            chain_shown: false,
+            logs: Default::default(),
+            known_chain: false,
+            exec_block: around.exec_block.clone(),
+            dialog_open: around.dialog_open,
+            current_context: around.current_context,
+            palette: &around.rows,
+            kind_views: &[],
+            issues: None,
+        },
+    )
+}
+
+fn press(ui: &mut UiState, input: KeyInput) -> KeyOutcome {
+    press_with(ui, input, &Around::default())
+}
+
+/// Presses `input` with the rows of the open palette.
+fn press_palette(ui: &mut UiState, input: KeyInput, namespaces: &NamespaceTarget) -> KeyOutcome {
+    let around = Around {
+        rows: palette_rows(ui, &index(), namespaces, None),
+        ..Around::default()
+    };
+    press_with(ui, input, &around)
+}
+
+fn command(text: &str) -> KeyInput {
+    KeyInput {
+        command: true,
+        ..KeyInput::char(text)
+    }
+}
+
+fn command_shift(text: &str) -> KeyInput {
+    KeyInput {
+        command: true,
+        shift: true,
+        ..KeyInput::char(text)
+    }
+}
+
+fn key(name: KeyName) -> KeyInput {
+    KeyInput::plain(name)
+}
+
+/// The command modifier of this system: ⌘ on macOS, Ctrl elsewhere.
+fn command_modifier() -> Modifiers {
+    if cfg!(target_os = "macos") {
+        Modifiers::META
+    } else {
+        Modifiers::CONTROL
+    }
+}
+
+/// A key event as the webview sends it.
+fn event(key: Key, code: KeyCode, modifiers: Modifiers) -> KeyInput {
+    KeyInput::from_dioxus(&key, code, modifiers)
+}
+
+fn with_clock(ui: UiState, at: Instant) -> UiState {
+    UiState {
+        clock: Clock::Fixed(at),
+        ..ui
+    }
+}
+
+fn sent(effects: &[Effect]) -> Vec<Command> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Send { command, .. } => Some(command.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ ⌘K, ?, Escape
+
+#[test]
+fn cmd_k_opens_the_palette_and_cmd_k_or_escape_closes_it_with_the_focus_back() {
+    let mut ui = UiState::default();
+    let outcome = press(&mut ui, command("k"));
+    assert!(outcome.handled && ui.palette.open);
+    assert_eq!(ui.palette.mode, PaletteMode::Search);
+    assert_eq!(
+        outcome.effects,
+        vec![
+            Effect::PaletteIndex(true),
+            Effect::Focus(FocusTarget::PaletteInput)
+        ]
+    );
+    let outcome = press_palette(&mut ui, command("k"), &NamespaceTarget::None);
+    assert!(outcome.handled && !ui.palette.open);
+    assert_eq!(
+        outcome.effects,
+        vec![
+            Effect::PaletteIndex(false),
+            Effect::Focus(FocusTarget::Table)
+        ]
+    );
+
+    // From the filter field (a text field: ⌘K still works), Escape gives the focus back
+    // to the field.
+    let mut ui = UiState::default();
+    ui.pods.filter_focused = true;
+    assert!(press(&mut ui, command("k")).handled);
+    assert_eq!(ui.palette.return_focus, FocusTarget::Filter);
+    ui.pods.filter_focused = false; // the field lost the DOM focus to the palette
+    let outcome = press_palette(&mut ui, key(KeyName::Escape), &NamespaceTarget::None);
+    assert!(!ui.palette.open);
+    assert_eq!(
+        outcome.effects.last(),
+        Some(&Effect::Focus(FocusTarget::Filter))
+    );
+    assert!(ui.pods.filter_focused);
+
+    // From the search of the logs.
+    let mut ui = detail_ui(detail_pod(), DetailTab::Logs);
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.search.focused = true;
+    }
+    press(&mut ui, command("k"));
+    assert_eq!(ui.palette.return_focus, FocusTarget::LogSearch);
+    let outcome = press_palette(&mut ui, key(KeyName::Escape), &NamespaceTarget::None);
+    assert_eq!(
+        outcome.effects.last(),
+        Some(&Effect::Focus(FocusTarget::LogSearch))
+    );
+}
+
+#[test]
+fn question_mark_opens_the_sheet_and_escape_or_question_mark_closes_it() {
+    let mut ui = UiState {
+        focus: Region::Sidebar,
+        ..UiState::default()
+    };
+    let outcome = press(&mut ui, KeyInput::char("?"));
+    assert!(outcome.handled && ui.shortcuts_open);
+    assert_eq!(outcome.effects, vec![Effect::Focus(FocusTarget::Sheet)]);
+    // The sheet keeps the keys: j does not move the sidebar.
+    let cursor = ui.sidebar_cursor;
+    assert!(press(&mut ui, KeyInput::char("j")).handled);
+    assert_eq!(ui.sidebar_cursor, cursor);
+    let outcome = press(&mut ui, KeyInput::char("?"));
+    assert!(!ui.shortcuts_open);
+    assert_eq!(outcome.effects, vec![Effect::Focus(FocusTarget::Sidebar)]);
+    press(&mut ui, KeyInput::char("?"));
+    press(&mut ui, key(KeyName::Escape));
+    assert!(!ui.shortcuts_open);
+}
+
+// ------------------------------------------------------------------ G then P, E, O
+
+#[test]
+fn g_then_p_e_or_o_within_one_second_shows_the_screen_and_never_after() {
+    let start = Instant::now();
+    let mut ui = with_clock(
+        UiState {
+            screen: Screen::ExternalSecrets,
+            ..UiState::default()
+        },
+        start,
+    );
+    assert!(press(&mut ui, KeyInput::char("g")).handled);
+    ui.clock = Clock::Fixed(start + Duration::from_millis(900));
+    let outcome = press(&mut ui, KeyInput::char("p"));
+    assert!(outcome.handled);
+    assert_eq!(ui.screen, Screen::Pods);
+    assert_eq!(ui.focus, Region::Table);
+    assert!(ui.go_pending.is_none());
+
+    // G then E, G then O.
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("e"));
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("o"));
+    assert_eq!(ui.screen, Screen::Overview);
+
+    // After the window: P alone does nothing, the screen stays.
+    ui.clock = Clock::Fixed(start + Duration::from_secs(10));
+    press(&mut ui, KeyInput::char("g"));
+    ui.clock = Clock::Fixed(start + Duration::from_millis(11_100));
+    press(&mut ui, KeyInput::char("p"));
+    assert_eq!(ui.screen, Screen::Overview, "1.1 s after G: no sequence");
+
+    // Typed as drawn (capitals): Shift pressed alone before each letter does not end
+    // the sequence; neither do the other modifiers.
+    let mut ui = with_clock(
+        UiState {
+            screen: Screen::ExternalSecrets,
+            ..UiState::default()
+        },
+        start,
+    );
+    let shift = || event(Key::Shift, KeyCode::ShiftLeft, Modifiers::SHIFT);
+    for input in [
+        shift(),
+        event(
+            Key::Character("G".to_string()),
+            KeyCode::KeyG,
+            Modifiers::SHIFT,
+        ),
+        shift(),
+        event(
+            Key::Character("P".to_string()),
+            KeyCode::KeyP,
+            Modifiers::SHIFT,
+        ),
+    ] {
+        press(&mut ui, input);
+    }
+    assert_eq!(ui.screen, Screen::Pods, "⇧G then ⇧P");
+    // g, Shift, Shift+E; g, Caps Lock, Alt, Ctrl, ⌘ alone, o.
+    press(&mut ui, KeyInput::char("g"));
+    let outcome = press(&mut ui, shift());
+    assert!(
+        !outcome.handled && outcome.effects.is_empty(),
+        "a lone modifier"
+    );
+    press(
+        &mut ui,
+        event(
+            Key::Character("E".to_string()),
+            KeyCode::KeyE,
+            Modifiers::SHIFT,
+        ),
+    );
+    assert_eq!(ui.screen, Screen::ExternalSecrets, "g then ⇧E");
+    press(&mut ui, KeyInput::char("g"));
+    for (lone, code, modifiers) in [
+        (Key::CapsLock, KeyCode::CapsLock, Modifiers::empty()),
+        (Key::Alt, KeyCode::AltLeft, Modifiers::ALT),
+        (Key::Control, KeyCode::ControlLeft, Modifiers::CONTROL),
+        (Key::Meta, KeyCode::MetaLeft, Modifiers::META),
+    ] {
+        assert!(!press(&mut ui, event(lone, code, modifiers)).handled);
+    }
+    press(&mut ui, KeyInput::char("o"));
+    assert_eq!(
+        ui.screen,
+        Screen::Overview,
+        "g then o through the modifiers"
+    );
+
+    // Another key ends the sequence: G, j, P does not show Pods.
+    let mut ui = with_clock(
+        UiState {
+            screen: Screen::ExternalSecrets,
+            ..UiState::default()
+        },
+        start,
+    );
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("j"));
+    press(&mut ui, KeyInput::char("p"));
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+
+    // In a detail, `e` alone (after the window) is the Events tab, within it the ESO view.
+    let mut ui = with_clock(detail_ui(detail_pod(), DetailTab::Overview), start);
+    press(&mut ui, KeyInput::char("g"));
+    ui.clock = Clock::Fixed(start + Duration::from_secs(2));
+    press(&mut ui, KeyInput::char("e"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Events)
+    );
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("e"));
+    assert!(ui.detail.is_none(), "the detail closes for the screen");
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+}
+
+// ------------------------------------------------------------------ text fields
+
+#[test]
+fn single_letters_and_question_mark_type_in_text_fields() {
+    let start = Instant::now();
+    // The filter of the list.
+    let mut ui = with_clock(UiState::default(), start);
+    ui.pods.filter_focused = true;
+    for typed in ["?", "g", "e", "v", "w"] {
+        let outcome = press(&mut ui, KeyInput::char(typed));
+        assert!(!outcome.handled, "{typed} types into the filter");
+    }
+    assert!(!ui.shortcuts_open && ui.go_pending.is_none());
+    press(&mut ui, KeyInput::char("p"));
+    assert_eq!(ui.screen, Screen::Pods);
+
+    // The search of the logs.
+    let mut ui = with_clock(detail_ui(detail_pod(), DetailTab::Logs), start);
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.search.focused = true;
+    }
+    for typed in ["?", "g", "e", "v"] {
+        assert!(!press(&mut ui, KeyInput::char(typed)).handled, "{typed}");
+    }
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Logs)
+    );
+    assert!(!ui.shortcuts_open);
+
+    // The field of the palette.
+    let mut ui = with_clock(UiState::default(), start);
+    press(&mut ui, command("k"));
+    for typed in ["?", "g", "p", "j", "s"] {
+        let outcome = press_palette(&mut ui, KeyInput::char(typed), &NamespaceTarget::None);
+        assert!(!outcome.handled, "{typed} types into the palette");
+    }
+    assert!(ui.palette.open && !ui.shortcuts_open);
+    assert_eq!(ui.screen, Screen::Pods);
+    // The window shortcuts wait for the palette to close; the editing ones go on.
+    assert!(press_palette(&mut ui, KeyInput::command_digit(1), &NamespaceTarget::None).handled);
+    assert_eq!(ui.focus, Region::Table);
+    assert!(!press_palette(&mut ui, command("v"), &NamespaceTarget::None).handled);
+}
+
+/// The editing chords of a text field reach the palette field (the webview edits it):
+/// ⌘⌫ clears the query, ⌘← ⌘→ go to its ends, ⌘⇧← selects (Ctrl outside macOS, with
+/// the word moves of Ctrl). Only the window shortcuts are held.
+#[test]
+fn the_editing_chords_reach_the_palette_field() {
+    let none = NamespaceTarget::None;
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "db-cred".to_string();
+    let cmd = command_modifier();
+    for (name, input) in [
+        ("⌘⌫", event(Key::Backspace, KeyCode::Backspace, cmd)),
+        ("⌘⌦", event(Key::Delete, KeyCode::Delete, cmd)),
+        ("⌘←", event(Key::ArrowLeft, KeyCode::ArrowLeft, cmd)),
+        ("⌘→", event(Key::ArrowRight, KeyCode::ArrowRight, cmd)),
+        ("⌘↑", event(Key::ArrowUp, KeyCode::ArrowUp, cmd)),
+        (
+            "⌘⇧←",
+            event(Key::ArrowLeft, KeyCode::ArrowLeft, cmd | Modifiers::SHIFT),
+        ),
+        (
+            "⌘⇧→",
+            event(Key::ArrowRight, KeyCode::ArrowRight, cmd | Modifiers::SHIFT),
+        ),
+        (
+            "⌘A",
+            event(Key::Character("a".to_string()), KeyCode::KeyA, cmd),
+        ),
+        (
+            "⌘Y",
+            event(Key::Character("y".to_string()), KeyCode::KeyY, cmd),
+        ),
+        (
+            "⌘⇧Z",
+            event(
+                Key::Character("Z".to_string()),
+                KeyCode::KeyZ,
+                cmd | Modifiers::SHIFT,
+            ),
+        ),
+    ] {
+        let before = ui.clone();
+        let outcome = press_palette(&mut ui, input, &none);
+        assert!(!outcome.handled, "{name} goes to the field");
+        assert_eq!(ui, before, "{name} changes nothing of the palette");
+    }
+    // The window shortcuts stay held while it is open.
+    for (name, input) in [
+        ("⌘O", command("o")),
+        ("⌘⇧N", command_shift("N")),
+        ("⌘[", command("[")),
+        ("⌘0", KeyInput::command_digit(0)),
+        ("⌘2", KeyInput::command_digit(2)),
+    ] {
+        let outcome = press_palette(&mut ui, input, &none);
+        assert!(outcome.handled && outcome.effects.is_empty(), "{name}");
+        assert!(ui.palette.open && !ui.picker.open, "{name}");
+    }
+}
+
+// ------------------------------------------------------------------ ⌘[, e, v, ⌘O, ⌘⇧N
+
+#[test]
+fn cmd_bracket_goes_back_one_place_of_a_bounded_history() {
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    // Nothing to go back to: the key is ours, nothing moves.
+    assert!(press(&mut ui, command("[")).handled);
+    assert_eq!(ui.screen, Screen::Pods);
+
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("e"));
+    let secret = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db-credentials");
+    open_detail(
+        &mut ui,
+        TableId::ExternalSecrets,
+        secret.clone(),
+        DetailTab::Overview,
+    );
+    assert_eq!(ui.history.len(), 2);
+
+    let outcome = press(&mut ui, command("["));
+    assert!(outcome.handled);
+    assert!(ui.detail.is_none(), "back to the list of the ESO view");
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+    assert!(sent(&outcome.effects).contains(&Command::CloseDetail));
+    press(&mut ui, command("["));
+    assert_eq!(ui.screen, Screen::Pods);
+    assert!(ui.history.is_empty(), "going back adds nothing");
+
+    // Back to a detail: it opens again.
+    open_detail(&mut ui, TableId::Pods, detail_pod(), DetailTab::Logs);
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("o"));
+    let outcome = press(&mut ui, command("["));
+    assert_eq!(ui.screen, Screen::Pods);
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| &detail.key),
+        Some(&detail_pod())
+    );
+    assert!(sent(&outcome.effects).contains(&Command::OpenDetail { key: detail_pod() }));
+
+    // A French Mac layout: `[` is ⌥⇧( (the Digit5 key), or ⌘ and the key right of P
+    // (the dead ^, the physical `[` of a US layout). Both go back.
+    let cmd = command_modifier();
+    let french = [
+        event(
+            Key::Character("[".to_string()),
+            KeyCode::Digit5,
+            cmd | Modifiers::ALT | Modifiers::SHIFT,
+        ),
+        event(Key::Dead, KeyCode::BracketLeft, cmd),
+    ];
+    for input in french {
+        let mut ui = with_clock(UiState::default(), Instant::now());
+        press(&mut ui, KeyInput::char("g"));
+        press(&mut ui, KeyInput::char("e"));
+        assert_eq!(ui.screen, Screen::ExternalSecrets);
+        let outcome = press(&mut ui, input.clone());
+        assert!(outcome.handled, "{input:?}");
+        assert_eq!(ui.screen, Screen::Pods, "{input:?} goes back");
+    }
+    // ⌘⇧[ on a US layout ("{") is the system's, not ours.
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    press(&mut ui, KeyInput::char("g"));
+    press(&mut ui, KeyInput::char("e"));
+    let outcome = press(
+        &mut ui,
+        event(
+            Key::Character("{".to_string()),
+            KeyCode::BracketLeft,
+            cmd | Modifiers::SHIFT,
+        ),
+    );
+    assert!(!outcome.handled);
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+
+    // At most 20 places.
+    for _ in 0..30 {
+        press(&mut ui, KeyInput::char("g"));
+        press(&mut ui, KeyInput::char("e"));
+        press(&mut ui, KeyInput::char("g"));
+        press(&mut ui, KeyInput::char("p"));
+    }
+    assert_eq!(ui.history.len(), HISTORY_LIMIT);
+}
+
+#[test]
+fn e_and_v_show_the_events_and_yaml_tabs_of_the_detail() {
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    assert!(press(&mut ui, KeyInput::char("e")).handled);
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Events)
+    );
+    let outcome = press(&mut ui, KeyInput::char("v"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Yaml)
+    );
+    assert_eq!(
+        sent(&outcome.effects),
+        vec![Command::RequestYaml { key: detail_pod() }]
+    );
+    // d, l and w are unchanged.
+    press(&mut ui, KeyInput::char("l"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Logs)
+    );
+    press(&mut ui, KeyInput::char("d"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Overview)
+    );
+}
+
+#[test]
+fn cmd_o_opens_the_context_picker_on_the_current_context() {
+    let mut ui = UiState::default();
+    let around = Around {
+        current_context: Some("prod-eu-west"),
+        ..Around::default()
+    };
+    let outcome = press_with(&mut ui, command("o"), &around);
+    assert!(outcome.handled && ui.picker.open);
+    assert_eq!(ui.picker.highlighted.as_deref(), Some("prod-eu-west"));
+    assert_eq!(
+        outcome.effects,
+        vec![Effect::Focus(FocusTarget::PickerSearch)]
+    );
+    // Over the picker, the window shortcuts do nothing.
+    press_with(&mut ui, command("k"), &around);
+    press_with(&mut ui, KeyInput::char("?"), &around);
+    assert!(!ui.palette.open && !ui.shortcuts_open && ui.picker.open);
+}
+
+#[test]
+fn cmd_shift_n_lists_the_namespaces_and_sets_one_as_the_selector_of_the_list_does() {
+    let namespaces = NamespaceTarget::List(vec!["payments".to_string(), "web".to_string()]);
+    let mut ui = UiState::default();
+    let outcome = press(&mut ui, command_shift("N"));
+    assert!(outcome.handled && ui.palette.open);
+    assert_eq!(ui.palette.mode, PaletteMode::Namespace);
+    press_palette(&mut ui, key(KeyName::ArrowDown), &namespaces);
+    let outcome = press_palette(&mut ui, key(KeyName::Enter), &namespaces);
+    assert!(!ui.palette.open);
+    assert_eq!(
+        sent(&outcome.effects),
+        vec![Command::SetNamespace {
+            table: TableId::Pods,
+            namespace: Some("payments".to_string()),
+        }]
+    );
+    assert_eq!(
+        outcome.effects.last(),
+        Some(&Effect::Focus(FocusTarget::Table))
+    );
+
+    // "Tous les namespaces" on a generic table: its own selector's command.
+    let deployments = kd_api::resources::ResourceId::of("apps", "deployments");
+    let mut ui = UiState {
+        screen: Screen::Kind(deployments),
+        ..UiState::default()
+    };
+    press(&mut ui, command_shift("n"));
+    let outcome = press_palette(&mut ui, key(KeyName::Enter), &namespaces);
+    assert_eq!(
+        sent(&outcome.effects),
+        vec![Command::SetKindNamespace { namespace: None }]
+    );
+
+    // "Changer de namespace…" from the search switches the mode.
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "namespace".to_string();
+    let shown = palette_rows(&ui, &index(), &namespaces, None);
+    assert_eq!(shown[0].action, RowAction::SwitchNamespace);
+    press_palette(&mut ui, key(KeyName::Enter), &namespaces);
+    assert!(ui.palette.open);
+    assert_eq!(ui.palette.mode, PaletteMode::Namespace);
+
+    // A screen without a namespace selector: no row, Enter does nothing (the palette
+    // says why).
+    let mut ui = UiState {
+        screen: Screen::Overview,
+        ..UiState::default()
+    };
+    press(&mut ui, command_shift("n"));
+    assert!(palette_rows(&ui, &index(), &NamespaceTarget::None, None).is_empty());
+    let outcome = press_palette(&mut ui, key(KeyName::Enter), &NamespaceTarget::None);
+    assert!(outcome.handled && outcome.effects.is_empty() && ui.palette.open);
+}
+
+// ------------------------------------------------------------------ locks
+
+/// Puts the UI state under a lock.
+type Lock = dyn Fn(&mut UiState);
+
+#[test]
+fn the_window_shortcuts_are_locked_during_a_protected_flow_and_under_a_dialog() {
+    let start = Instant::now();
+    let locks: Vec<(&str, Box<Lock>, bool)> = vec![
+        (
+            "exec waiting for its detail",
+            Box::new(|ui: &mut UiState| ui.protected.exec_pending = Some(detail_pod())),
+            false,
+        ),
+        (
+            "container chooser",
+            Box::new(|ui: &mut UiState| {
+                open_pending_exec(ui, None);
+                ui.protected.chooser = kd_ui_dioxus::protected::chooser_for(&pod_detail());
+            }),
+            false,
+        ),
+        (
+            "a dialog (confirmation, live mode)",
+            Box::new(|_: &mut UiState| {}),
+            true,
+        ),
+        (
+            "the diagnostic preview",
+            Box::new(|ui: &mut UiState| ui.diagnostic = Some(Default::default())),
+            false,
+        ),
+        (
+            "the menu of the sidebar foot",
+            Box::new(|ui: &mut UiState| ui.more_menu = true),
+            false,
+        ),
+    ];
+    for (name, lock, dialog_open) in locks {
+        let mut ui = with_clock(UiState::default(), start);
+        open_detail(&mut ui, TableId::Pods, detail_pod(), DetailTab::Overview);
+        lock(&mut ui);
+        let before_history = ui.history.clone();
+        let around = Around {
+            dialog_open,
+            ..Around::default()
+        };
+        for input in [
+            command("k"),
+            KeyInput::char("?"),
+            command("o"),
+            command_shift("n"),
+            command("["),
+            KeyInput::char("g"),
+            KeyInput::char("p"),
+        ] {
+            let outcome = press_with(&mut ui, input.clone(), &around);
+            assert!(
+                !outcome
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::PaletteIndex(_) | Effect::Focus(_))),
+                "{name}: {input:?} acted: {:?}",
+                outcome.effects
+            );
+        }
+        assert!(!ui.palette.open, "{name}");
+        assert!(!ui.shortcuts_open, "{name}");
+        assert!(!ui.picker.open, "{name}");
+        assert_eq!(ui.screen, Screen::Pods, "{name}");
+        assert!(ui.detail.is_some(), "{name}: ⌘[ did not leave the detail");
+        assert_eq!(ui.history, before_history, "{name}");
+    }
+}
+
+// ------------------------------------------------------------------ palette keys
+
+#[test]
+fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
+    let none = NamespaceTarget::None;
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    press(&mut ui, command("k"));
+    ui.palette.query = "db-cred".to_string();
+    let shown = palette_rows(&ui, &index(), &none, None);
+    let resources: Vec<&PaletteRow> = shown
+        .iter()
+        .filter(|row| row.group == Group::Resources)
+        .collect();
+    assert_eq!(resources.len(), 3);
+    // The failing ExternalSecret first: its actions follow the objects.
+    assert_eq!(
+        resources[0].object.as_ref().map(|key| key.kind),
+        Some(Kind::ExternalSecret)
+    );
+
+    // ↓ highlights the Secret: the actions listed are its own.
+    let outcome = press_palette(&mut ui, key(KeyName::ArrowDown), &none);
+    assert_eq!(outcome.effects, vec![Effect::RevealPaletteRow(1)]);
+    let shown = palette_rows(&ui, &index(), &none, None);
+    assert_eq!(cursor(&ui.palette, &shown), 1);
+    assert_eq!(ui.palette.resource, Some(reveal_secret()));
+    assert_eq!(shown[1].object, Some(reveal_secret()));
+    let first_action = shown
+        .iter()
+        .position(|row| row.group == Group::ActionsOn)
+        .expect("actions");
+    assert!(matches!(
+        shown[first_action + 1].action,
+        RowAction::Reveal(_)
+    ));
+
+    // ⇥ jumps to the first action, ⇧⇥ back to the object.
+    press_palette(&mut ui, key(KeyName::Tab), &none);
+    assert_eq!(cursor(&ui.palette, &shown), first_action);
+    let shift_tab = KeyInput {
+        shift: true,
+        ..key(KeyName::Tab)
+    };
+    press_palette(&mut ui, shift_tab, &none);
+    assert_eq!(cursor(&ui.palette, &shown), 1);
+
+    // ⌘↵ on the ExternalSecret ("open in peek"): its list, the row selected once the
+    // list holds it, and the peek open on it.
+    press_palette(&mut ui, key(KeyName::ArrowUp), &none);
+    let cmd_enter = KeyInput {
+        command: true,
+        ..key(KeyName::Enter)
+    };
+    let outcome = press_palette(&mut ui, cmd_enter.clone(), &none);
+    assert!(!ui.palette.open);
+    assert_eq!(ui.screen, Screen::ExternalSecrets);
+    assert!(outcome.effects.contains(&Effect::PaletteIndex(false)));
+    let external_secret = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db-credentials");
+    assert_eq!(
+        ui.show_pending.as_ref().map(|pending| &pending.key),
+        Some(&external_secret)
+    );
+    let mut view = kd_ui_dioxus::fixture::screen_two_external_secrets();
+    // Not in the list yet (filtered out): the filter and the namespace are cleared once.
+    let effects = resolve_show_pending(&mut ui, &view, true);
+    assert!(sent(&effects).contains(&Command::SetFilter {
+        table: TableId::ExternalSecrets,
+        text: String::new(),
+    }));
+    assert!(
+        resolve_show_pending(&mut ui, &view, true).is_empty(),
+        "once"
+    );
+    // The row arrives: it is selected and its chain asked for, as a click does.
+    view.rows.push_back_mut(ExternalSecretRow {
+        key: external_secret.clone(),
+        store: StoreRefRow {
+            kind: "SecretStore".to_string(),
+            name: "vault-backend".to_string(),
+        },
+        state: EsoSyncState::Failing,
+        severity: Severity::Failing,
+        last_success_at: None,
+        failing_since: None,
+        deleted: false,
+    });
+    let effects = resolve_show_pending(&mut ui, &view, false);
+    assert!(ui.show_pending.is_none());
+    let commands = sent(&effects);
+    assert!(commands.contains(&Command::Select {
+        table: TableId::ExternalSecrets,
+        key: Some(external_secret.clone()),
+    }));
+    assert!(commands.contains(&Command::RequestChain {
+        start: external_secret.clone()
+    }));
+    assert!(ui.peek_visible(), "the peek opens on the row");
+    assert_eq!(ui.peek.key, Some(external_secret));
+    assert!(!ui.chain.open, "on its content, not its chain");
+
+    // A Secret has no list from the palette: ⌘↵ does nothing.
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "db-credentials-ro".to_string();
+    let outcome = press_palette(&mut ui, cmd_enter, &none);
+    assert!(outcome.effects.is_empty() && ui.palette.open);
+    assert_eq!(ui.screen, Screen::Pods);
+}
+
+#[test]
+fn enter_runs_go_to_switch_context_and_the_sheet() {
+    let none = NamespaceTarget::None;
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    // An empty query: Overview first.
+    press_palette(&mut ui, key(KeyName::Enter), &none);
+    assert_eq!(ui.screen, Screen::Overview);
+    assert!(!ui.palette.open);
+    press(&mut ui, command("k"));
+    ui.palette.query = "context".to_string();
+    let around = Around {
+        rows: palette_rows(&ui, &index(), &none, None),
+        current_context: Some("staging-eu"),
+        ..Around::default()
+    };
+    press_with(&mut ui, key(KeyName::Enter), &around);
+    assert!(ui.picker.open && !ui.palette.open);
+    assert_eq!(ui.picker.highlighted.as_deref(), Some("staging-eu"));
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "shortcuts".to_string();
+    press_palette(&mut ui, key(KeyName::Enter), &none);
+    assert!(ui.shortcuts_open && !ui.palette.open);
+}
+
+/// The sheet opened from the palette (its row or "Tous les raccourcis") gives the focus
+/// back, when it closes, where the palette was opened: the filter of the list, the
+/// search of the logs.
+#[test]
+fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened() {
+    let none = NamespaceTarget::None;
+    // The row "Raccourcis clavier", from the filter of the list.
+    let mut ui = UiState::default();
+    ui.pods.filter_focused = true;
+    press(&mut ui, command("k"));
+    ui.pods.filter_focused = false; // the field lost the DOM focus to the palette
+    ui.palette.query = "shortcuts".to_string();
+    let outcome = press_palette(&mut ui, key(KeyName::Enter), &none);
+    assert!(ui.shortcuts_open && !ui.palette.open);
+    assert_eq!(
+        outcome.effects.last(),
+        Some(&Effect::Focus(FocusTarget::Sheet))
+    );
+    let outcome = press(&mut ui, key(KeyName::Escape));
+    assert!(!ui.shortcuts_open);
+    assert_eq!(outcome.effects, vec![Effect::Focus(FocusTarget::Filter)]);
+    assert!(ui.pods.filter_focused);
+
+    // "Tous les raccourcis", from the search of the logs.
+    let mut ui = detail_ui(detail_pod(), DetailTab::Logs);
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.search.focused = true;
+    }
+    press(&mut ui, command("k"));
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.search.focused = false;
+    }
+    let effects = kd_ui_dioxus::palette::open_sheet_from_palette(&mut ui);
+    assert!(ui.shortcuts_open && !ui.palette.open);
+    assert!(effects.contains(&Effect::PaletteIndex(false)));
+    assert_eq!(effects.last(), Some(&Effect::Focus(FocusTarget::Sheet)));
+    let outcome = press(&mut ui, KeyInput::char("?"));
+    assert_eq!(outcome.effects, vec![Effect::Focus(FocusTarget::LogSearch)]);
+    assert!(
+        ui.detail
+            .as_ref()
+            .is_some_and(|detail| detail.logs.search.focused)
+    );
+}
+
+// ------------------------------------------------------------------ safety
+
+/// The Shell of the palette runs what `s` runs, in the same place: the same detail,
+/// the same pending exec, then the same container chooser and the same request, which
+/// the host answers with its confirmation (the typed cluster name). Disabled with the
+/// reason of the Shell button, it does nothing.
+#[test]
+fn the_shell_of_the_palette_is_the_exec_of_s() {
+    let none = NamespaceTarget::None;
+    // `s` in the detail of the Pod.
+    let mut by_key = detail_ui(detail_pod(), DetailTab::Overview);
+    let s = press(&mut by_key, KeyInput::char("s"));
+    // The palette over the same detail, Enter on its Shell.
+    let mut by_palette = detail_ui(detail_pod(), DetailTab::Overview);
+    press(&mut by_palette, command("k"));
+    by_palette.palette.query = "api-7d9f".to_string();
+    let shown = palette_rows(&by_palette, &index(), &none, None);
+    let shell = shown
+        .iter()
+        .position(|row| matches!(row.action, RowAction::Shell(_)))
+        .expect("a Shell row");
+    highlight(&mut by_palette, &shown, shell);
+    let outcome = press_palette(&mut by_palette, key(KeyName::Enter), &none);
+    assert!(!by_palette.palette.open);
+    assert_eq!(sent(&outcome.effects), sent(&s.effects));
+    assert_eq!(by_palette.protected, by_key.protected);
+    assert_eq!(by_palette.protected.exec_pending, Some(detail_pod()));
+    assert!(
+        !sent(&outcome.effects)
+            .iter()
+            .any(|command| matches!(command, Command::RequestProtectedAction { .. })),
+        "nothing runs before the chooser and the confirmation"
+    );
+    for ui in [&mut by_key, &mut by_palette] {
+        open_pending_exec(ui, Some(&pod_detail()));
+    }
+    assert_eq!(by_palette.protected.chooser, by_key.protected.chooser);
+    let chooser = by_palette
+        .protected
+        .chooser
+        .clone()
+        .expect("the chooser opens");
+    assert_eq!(
+        exec_request(&chooser, Locale::Fr),
+        by_key
+            .protected
+            .chooser
+            .as_ref()
+            .and_then(|chooser| exec_request(chooser, Locale::Fr))
+    );
+
+    // Not available (an identity not confirmed): the row says why and Enter does
+    // nothing.
+    let reason = (Code::ProtectedIdentityUnconfirmed, Params::new());
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "api-7d9f".to_string();
+    let around = Around {
+        rows: palette_rows(&ui, &index(), &none, Some(reason.clone())),
+        ..Around::default()
+    };
+    let shell = around
+        .rows
+        .iter()
+        .position(|row| matches!(row.action, RowAction::Shell(_)))
+        .expect("a Shell row");
+    assert_eq!(around.rows[shell].disabled, Some(reason));
+    highlight(&mut ui, &around.rows, shell);
+    let outcome = press_with(&mut ui, key(KeyName::Enter), &around);
+    assert!(outcome.handled && outcome.effects.is_empty());
+    assert!(ui.palette.open && ui.protected.exec_pending.is_none() && ui.detail.is_none());
+}
+
+/// "Révéler une clé…" opens the detail of the Secret on its keys and asks for the focus
+/// of the first "Révéler…": it never sends a reveal, and the page holds no value.
+#[test]
+fn the_reveal_of_the_palette_opens_the_keys_and_reveals_nothing() {
+    let none = NamespaceTarget::None;
+    let mut ui = UiState::default();
+    press(&mut ui, command("k"));
+    ui.palette.query = "db-credentials".to_string();
+    // The Secret is the second object: highlight it to list its actions.
+    press_palette(&mut ui, key(KeyName::ArrowDown), &none);
+    let shown = palette_rows(&ui, &index(), &none, None);
+    let reveal = shown
+        .iter()
+        .position(|row| row.action == RowAction::Reveal(reveal_secret()))
+        .expect("a reveal row");
+    assert_eq!(shown[reveal].disabled, None);
+
+    // Revealing is blocked (offline, an identity not confirmed): the row is disabled
+    // with the reason of the "Révéler…" buttons, Enter does nothing.
+    let offline = Params::from([(
+        kd_api::codes::param::CONTEXT.to_string(),
+        "kind-s1".to_string(),
+    )]);
+    for reason in [
+        (Code::ProtectedOffline, offline),
+        (Code::ProtectedIdentityUnconfirmed, Params::new()),
+    ] {
+        let mut blocked = ui.clone();
+        let around = Around {
+            rows: palette_rows_blocked(&blocked, &index(), &none, None, Some(reason.clone())),
+            ..Around::default()
+        };
+        assert_eq!(
+            around.rows[reveal].action,
+            RowAction::Reveal(reveal_secret())
+        );
+        assert_eq!(around.rows[reveal].disabled, Some(reason));
+        highlight(&mut blocked, &around.rows, reveal);
+        let outcome = press_with(&mut blocked, key(KeyName::Enter), &around);
+        assert!(outcome.handled && outcome.effects.is_empty());
+        assert!(blocked.palette.open && blocked.detail.is_none());
+        // Its object can still be opened ("Ouvrir").
+        let open = around
+            .rows
+            .iter()
+            .find(|row| {
+                row.group == Group::ActionsOn && row.action == RowAction::Open(reveal_secret())
+            })
+            .expect("Open");
+        assert_eq!(open.disabled, None);
+    }
+
+    highlight(&mut ui, &shown, reveal);
+    let outcome = press_palette(&mut ui, key(KeyName::Enter), &none);
+    assert!(!ui.palette.open);
+    let detail = ui.detail.as_ref().expect("the Secret detail");
+    assert_eq!(detail.key, reveal_secret());
+    assert_eq!(detail.tab, DetailTab::Overview);
+    assert!(detail.focus_reveal);
+    assert!(
+        outcome
+            .effects
+            .contains(&Effect::Focus(FocusTarget::FirstReveal))
+    );
+    assert_eq!(
+        sent(&outcome.effects),
+        vec![Command::OpenDetail {
+            key: reveal_secret()
+        }]
+    );
+
+    // Drawn: the keys with their "Révéler…" buttons, no value anywhere.
+    let context = AppContext {
+        source: Source::fixture(secret_fixture()),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial: ui,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("btn small reveal"), "the key list is drawn");
+    assert!(!html.contains(FAKE_VALUE));
+    assert!(!html.contains("reveal-box"));
+}
+
+// ------------------------------------------------------------------ re-render
+
+/// The rows of the palette in `html` (role "option"), each with whether it is the
+/// highlighted one, keeping those that show the ↵ keycap.
+fn enter_caps(html: &str) -> Vec<bool> {
+    html.split("role=\"option\"")
+        .skip(1)
+        .filter(|row| {
+            let row = row.split("class=\"palette-ft\"").next().unwrap_or(row);
+            row.contains("class=\"kbd\">↵<")
+        })
+        .map(|row| row.contains("aria-selected=\"true\""))
+        .collect()
+}
+
+/// The highlighted row of the palette in `html`.
+fn selected_row(html: &str) -> Option<String> {
+    html.split("role=\"option\"")
+        .skip(1)
+        .find(|row| row.contains("aria-selected=\"true\""))
+        .map(|row| {
+            row.split("class=\"palette-ft\"")
+                .next()
+                .unwrap_or(row)
+                .to_string()
+        })
+}
+
+/// Changes the UI state of the app, then renders the window again in place (a diff, as
+/// in the webview).
+fn change(dom: &mut VirtualDom, change: impl FnOnce(&mut UiState)) -> String {
+    let mut state: Signal<UiState> = dom.in_scope(ScopeId::APP, consume_context);
+    dom.in_runtime(|| state.with_mut(change));
+    dom.mark_dirty(ScopeId::APP);
+    let _ = dom.render_immediate_to_vec();
+    dioxus_ssr::render(dom)
+}
+
+/// The result list of the palette diffs in place while the query changes, the
+/// highlight moves and the mode switches: every item is a keyed element, group
+/// headings included.
+#[test]
+fn the_palette_list_re_renders_in_place_while_the_query_changes() {
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    fixture.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+    fixture.palette = PaletteCell::with_index(index());
+    let mut initial = UiState::default();
+    kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    let _ = dom.rebuild_to_vec();
+    let empty = dioxus_ssr::render(&dom);
+    assert!(
+        empty.contains(">Aller à<") && empty.contains(">Actions<"),
+        "{empty}"
+    );
+    assert!(!empty.contains(">Ressources<"));
+    for query in [
+        "d",
+        "db",
+        "db-cred",
+        "db-credentials-ro",
+        "zzz",
+        "api",
+        "web",
+        "",
+    ] {
+        let html = change(&mut dom, |ui| {
+            kd_ui_dioxus::palette::set_query(ui, query.to_string())
+        });
+        assert!(html.contains("class=\"palette\""), "{query}");
+        if query == "db-cred" {
+            assert!(html.contains(">Ressources<"));
+            assert!(html.contains("Actions sur db-credentials"));
+            assert!(
+                html.contains("<mark>db-cred</mark>"),
+                "the match is highlighted"
+            );
+            assert!(html.contains("SecretSyncedError"));
+        }
+        if query == "zzz" {
+            assert!(html.contains("Rien ne correspond à"), "{html}");
+        }
+    }
+    let html = change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "db".to_string());
+        ui.palette.highlighted = Some(RowId {
+            group: Group::Resources,
+            action: RowAction::Open(reveal_secret()),
+        });
+        ui.palette.resource = Some(reveal_secret());
+    });
+    assert!(html.contains("aria-selected=\"true\""));
+    assert!(html.contains("Actions sur db-credentials"));
+    assert_eq!(
+        enter_caps(&html),
+        vec![true],
+        "↵ on the highlighted row only"
+    );
+    // An identity not confirmed (set on the fixture): "Révéler une clé…" of the Secret
+    // is disabled with the reason of the "Révéler…" buttons, in place of "protégée ·
+    // tapez le nom du cluster".
+    let reveal = html
+        .split("role=\"option\"")
+        .find(|row| row.contains("Révéler une clé…"))
+        .expect("the reveal row");
+    assert!(reveal.contains("aria-disabled=\"true\""), "{reveal}");
+    assert!(
+        reveal.contains("Désactivé tant que l&#39;identité n&#39;est pas confirmée"),
+        "{reveal}"
+    );
+    assert!(!reveal.contains("tapez le nom du cluster"), "{reveal}");
+    // "Supprimer…" comes last of the actions of the object, disabled with the same
+    // reason; the query takes it out of the list and brings it back (keyed rows).
+    let delete = html
+        .split("role=\"option\"")
+        .find(|row| row.contains("Supprimer…"))
+        .expect("the delete row");
+    assert!(delete.contains("aria-disabled=\"true\""), "{delete}");
+    assert!(
+        delete.contains("Désactivé tant que l&#39;identité n&#39;est pas confirmée"),
+        "{delete}"
+    );
+    assert!(
+        html.rfind("Supprimer…") > html.rfind("Révéler une clé…"),
+        "delete is the last action"
+    );
+    let html = change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "zzz".to_string())
+    });
+    assert!(!html.contains("Supprimer…"), "no object, no delete row");
+    let html = change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "db".to_string());
+        ui.palette.resource = Some(reveal_secret());
+    });
+    assert!(html.contains("Supprimer…"), "back with its object");
+    // An action highlighted ("Pourquoi ça échoue ?" of the ExternalSecret): ↵ moves to
+    // it, after its own key; "Ouvrir" has none.
+    let external_secret = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db-credentials");
+    let html = change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "db-cred".to_string());
+        ui.palette.highlighted = Some(RowId {
+            group: Group::ActionsOn,
+            action: RowAction::Why(external_secret.clone()),
+        });
+    });
+    assert_eq!(enter_caps(&html), vec![true], "{html}");
+    let selected = selected_row(&html).expect("a highlighted row");
+    assert!(selected.contains("Pourquoi ça échoue"), "{selected}");
+    assert!(
+        selected.contains(">w<") && selected.contains(">↵<"),
+        "{selected}"
+    );
+    // A "Aller à" row highlighted: its G keys, then ↵.
+    let html = change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, String::new());
+    });
+    let selected = selected_row(&html).expect("a highlighted row");
+    assert!(
+        selected.contains(">G<") && selected.contains(">↵<"),
+        "{selected}"
+    );
+    assert_eq!(enter_caps(&html), vec![true]);
+    let html = change(&mut dom, |ui| {
+        ui.palette.mode = PaletteMode::Namespace;
+        ui.palette.query.clear();
+    });
+    assert!(html.contains("Namespace de Pods"), "{html}");
+    let html = change(&mut dom, |ui| {
+        let _ = kd_ui_dioxus::palette::close_palette(ui);
+    });
+    assert!(!html.contains("class=\"palette\""));
+}

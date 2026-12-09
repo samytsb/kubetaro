@@ -1,0 +1,71 @@
+[package]
+name = "kd-ui-dioxus"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "The Kubetaro desktop app (Dioxus webview), binary kd-dioxus"
+
+[lib]
+name = "kd_ui_dioxus"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kd-dioxus"
+path = "src/main.rs"
+
+# Separate workspace: excluded from the root workspace on purpose.
+[workspace]
+
+[dependencies]
+kd-api = { path = "../api" }
+kd-shell = { path = "../shell" }
+kd-tokens = { path = "../tokens" }
+kd-catalog = { path = "../catalog" }
+# Dioxus 0.7 stable (not the 0.8 alpha), desktop renderer, pinned exactly. No `asset`
+# feature: the stylesheet and fonts are served by our own `kd://` protocol, so the `dx`
+# CLI is never needed (`cargo run` is enough).
+dioxus = { version = "=0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch"] }
+# The engine thread wakes the UI through a `Notify` (coalesces wake-ups, never blocks).
+# Already in the tree through dioxus-desktop.
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+# "Open a kubeconfig file…" of the context picker: the native open panel, with no
+# file-type filter (a kubeconfig is often `config`, without extension). The exact
+# version dioxus-desktop already uses for its file inputs, with its features: no new
+# crate.
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
+# The fixtures of the reveal box build a fake revealed value (kd-api holds it in a
+# SecretString). Already in the tree through kd-api. Feature `fixtures` only.
+secrecy = { version = "0.10.3", optional = true }
+
+# "Copier" of a revealed value: the general pasteboard with the concealed marker and its
+# change count; the locale and the keyboard layout of the diagnostic report. Already in
+# the tree through tao and wry.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSResponder", "NSText", "NSTextInputContext", "NSTextView", "NSView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSLocale"] }
+
+[features]
+# The hand-built screens of the tests (`fixture`, `protected::fixture`): never in a release
+# build; the tests turn it on through the dev-dependency on this crate below.
+fixtures = ["dep:secrecy"]
+
+[dev-dependencies]
+# The integration tests (`tests/*.rs`) see the fixtures.
+kd-ui-dioxus = { path = ".", features = ["fixtures"] }
+# Headless render of the screens for the SSR tests.
+dioxus-ssr = "=0.7.10"
+# Live mode tests: the app folders and the fake exec plugin live in a temp folder.
+tempfile = "3.27.0"
+# The detail view over a real LiveHost and an in-process fake cluster (tests only).
+kd-shell = { path = "../shell", features = ["testkit"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

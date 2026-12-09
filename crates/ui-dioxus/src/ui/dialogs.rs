@@ -1,0 +1,192 @@
+//! The dialogs of live mode, over a scrim that covers the whole window:
+//!
+//! - the approval of an exec plugin on its first use (rule L4): the plugin, the program
+//!   that will run and the kubeconfig file that defines it, then "Ne pas lancer" and
+//!   "Approuver et se connecter". The plugin arguments and environment are part of the
+//!   fingerprint but are never shown (they may hold secrets). Refused, the plugin never
+//!   runs and the app stays offline on its cache;
+//! - the confirmation of a context switch while a dialog or a chain is open.
+//!
+//! Keys ([`crate::live::modal_key`]): on the approval, Escape is "Ne pas lancer" and
+//! Enter does nothing ("Approuver" is a click only, so a plugin never runs on a stray
+//! key; "Ne pas lancer" has the focus); on the confirmation, Enter is "Ouvrir" (it has
+//! the focus) and Escape "Annuler".
+
+use dioxus::prelude::*;
+use kd_api::ConnectionCommand;
+use kd_api::connection::PluginApprovalRequest;
+use kd_catalog::keys;
+
+use super::{View, open_context, picker};
+use crate::live::{Modal, context_named};
+use crate::text::display_safe;
+
+/// The dialog of the frame, if any.
+pub fn render(view: &View) -> Element {
+    match crate::live::modal(&view.ui, &view.frame) {
+        Some(Modal::Approval(request)) => approval(view, &request),
+        Some(Modal::ConfirmSwitch(name)) => confirm_switch(view, &name),
+        None => rsx! {},
+    }
+}
+
+/// Answers the approval dialog: the host runs the plugin, or never runs it.
+pub fn answer_approval(view: &View, fingerprint: &str, approve: bool) {
+    let request = if approve {
+        ConnectionCommand::ApprovePlugin {
+            fingerprint: fingerprint.to_string(),
+        }
+    } else {
+        ConnectionCommand::RejectPlugin {
+            fingerprint: fingerprint.to_string(),
+        }
+    };
+    // A stopped host shows in the sidebar foot.
+    let _ = view.app.source.answer(request);
+    let fingerprint = fingerprint.to_string();
+    view.update(move |ui| {
+        ui.live.answered_approval = Some(fingerprint);
+        Vec::new()
+    });
+}
+
+/// "Lancer le plugin d'authentification ?".
+fn approval(view: &View, request: &PluginApprovalRequest) -> Element {
+    let catalog = view.catalog();
+    let plugin = display_safe(&request.plugin).into_owned();
+    let context = display_safe(&request.context).into_owned();
+    let title = catalog.text(keys::APPROVAL_TITLE);
+    let body = catalog.text_with(
+        keys::APPROVAL_BODY,
+        &[("plugin", &plugin), ("context", &context)],
+    );
+    let program = catalog.text_parts(
+        keys::APPROVAL_PROGRAM,
+        "program",
+        &display_safe(&request.program),
+    );
+    let kubeconfig = catalog.text_parts(
+        keys::APPROVAL_KUBECONFIG,
+        "path",
+        &display_safe(&request.kubeconfig_file),
+    );
+    let note = catalog.text(keys::APPROVAL_NOTE);
+    let approve = catalog.text(keys::APPROVAL_APPROVE);
+    let reject = catalog.text(keys::APPROVAL_REJECT);
+    let approve_view = view.clone();
+    let reject_view = view.clone();
+    let approve_print = request.fingerprint.clone();
+    let reject_print = request.fingerprint.clone();
+    rsx! {
+        div { class: "modal-scrim", "aria-hidden": "true" }
+        div {
+            class: "dialog approval",
+            role: "alertdialog",
+            "aria-modal": "true",
+            "aria-label": "{title}",
+            h2 { "{title}" }
+            p { "{body}" }
+            dl {
+                dd {
+                    "{program.before}"
+                    code { class: "selectable", "{program.mono}" }
+                    "{program.after}"
+                }
+                dd {
+                    "{kubeconfig.before}"
+                    code { class: "selectable", "{kubeconfig.mono}" }
+                    "{kubeconfig.after}"
+                }
+            }
+            p { class: "note", "{note}" }
+            div { class: "dialog-actions",
+                button {
+                    class: "btn",
+                    r#type: "button",
+                    onmounted: move |event| {
+                        let element = event.data();
+                        spawn(async move {
+                            let _ = element.set_focus(true).await;
+                        });
+                    },
+                    onclick: move |_| answer_approval(&reject_view, &reject_print, false),
+                    "{reject}"
+                }
+                button {
+                    class: "btn primary",
+                    r#type: "button",
+                    onclick: move |_| answer_approval(&approve_view, &approve_print, true),
+                    "{approve}"
+                }
+            }
+        }
+    }
+}
+
+/// The confirmation of a switch to `name`: the context name and server in mono, its
+/// auth type and when it was last opened as in the picker, then "Annuler" and
+/// "Ouvrir". The name of a look-alike shows its hidden characters as their code, as in
+/// the picker.
+fn confirm_switch(view: &View, name: &str) -> Element {
+    let catalog = view.catalog();
+    let title = catalog.text(keys::CONTEXT_TITLE);
+    let cancel = catalog.text(keys::ACTION_CANCEL);
+    let open = catalog.text(keys::ACTION_OPEN);
+    let context = context_named(&view.frame.contexts, name);
+    let twin = crate::picker::has_look_alike(&view.frame.contexts, name);
+    let shown = picker::name_element(name, twin);
+    let host = context
+        .map(|context| display_safe(&context.server).into_owned())
+        .unwrap_or_default();
+    let auth = context
+        .map(|context| picker::auth_label(view, &context.auth))
+        .unwrap_or_default();
+    let cache = context
+        .map(|context| picker::last_opened_label(view, context))
+        .unwrap_or_default();
+    let cancel_view = view.clone();
+    let open_view = view.clone();
+    let target = name.to_string();
+    rsx! {
+        div { class: "modal-scrim", "aria-hidden": "true" }
+        div {
+            class: "dialog confirm-switch",
+            role: "alertdialog",
+            "aria-modal": "true",
+            "aria-label": "{title}",
+            h2 { "{title}" }
+            div { class: "switch-target",
+                span { class: "cname mono", {shown} }
+                span { class: "chost mono", "{host}" }
+                span { class: "auth", "{auth}" }
+                span { class: "cache", "{cache}" }
+            }
+            div { class: "dialog-actions",
+                button {
+                    class: "btn",
+                    r#type: "button",
+                    onclick: move |_| {
+                        cancel_view
+                            .update(|ui| {
+                                ui.live.confirm_switch = None;
+                                Vec::new()
+                            })
+                    },
+                    "{cancel}"
+                }
+                button {
+                    class: "btn primary",
+                    r#type: "button",
+                    onmounted: move |event| {
+                        let element = event.data();
+                        spawn(async move {
+                            let _ = element.set_focus(true).await;
+                        });
+                    },
+                    onclick: move |_| open_context(&open_view, &target),
+                    "{open}"
+                }
+            }
+        }
+    }
+}

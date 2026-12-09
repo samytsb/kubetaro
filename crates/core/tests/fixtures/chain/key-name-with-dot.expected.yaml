@@ -1,0 +1,15 @@
+start: {kind: Pod, namespace: payments, name: worker-0}
+outcome: anomaly
+tracks:
+  - rule: rule.key_missing_undetermined
+    severity: error
+    certainty: certain
+    path: [Secret payments/app, Pod payments/worker-0]
+fixes:
+  - {track: 0, code: fix.mark_optional, params: {namespace: payments, name: worker-0, key: config.json}}
+nodes:
+  - {object: Secret payments/app, reason: reason.key_absent, rule: rule.key_missing_undetermined, role: cause, params: {key: config.json}}
+  - {object: Pod payments/worker-0, reason: reason.failed_mount, role: start}
+edges:
+  - Pod payments/worker-0 -edge.volume-> Secret payments/app key=config
+  - Pod payments/worker-0 -edge.volume-> Secret payments/app key=config.json

@@ -1,0 +1,72 @@
+# ESO objects without a controller; tests/kind/it.sh writes their status through the
+# status subresource. Same scenarios as crates/core/tests/fixtures/e2e:
+# - S1: SecretStore `source` cannot read its source, ExternalSecret `db` fails, the
+#   Secret `db` lacks `password`, Pod `api-s1` waits in CreateContainerConfigError;
+# - S2: ExternalSecret `api-keys` is synced but maps `user` only; Pod `api-s2` reads
+#   `password` from it.
+# The SecretStore `vault` uses the fake provider with a witness value
+# (spec.provider.fake.data[].value).
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: source
+  namespace: kd-it-app
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: kd-it-source
+      server:
+        caProvider: {type: ConfigMap, name: kube-root-ca.crt, key: ca.crt}
+      auth:
+        serviceAccount: {name: eso-reader}
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: vault
+  namespace: kd-it-app
+spec:
+  provider:
+    fake:
+      data:
+        - key: db/user
+          value: kd-it-witness-provider-71d2
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: shared
+spec:
+  provider:
+    fake:
+      data:
+        - key: shared/token
+          value: kd-it-witness-provider-71d2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db
+  namespace: kd-it-app
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: source}
+  target: {name: db}
+  data:
+    - secretKey: user
+      remoteRef: {key: user}
+    - secretKey: password
+      remoteRef: {key: password}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: api-keys
+  namespace: kd-it-app
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: vault}
+  target: {name: api-keys}
+  data:
+    - secretKey: user
+      remoteRef: {key: db/user}

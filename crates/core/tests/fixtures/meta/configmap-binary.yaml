@@ -1,0 +1,24 @@
+# A ConfigMap in PartialObjectMetadata form with text and binary keys.
+# Expected key names: app.yaml, logo.png.
+kind: PartialObjectMetadata
+apiVersion: meta.k8s.io/v1
+metadata:
+  name: settings
+  namespace: payments
+  uid: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+  creationTimestamp: "2026-11-14T07:30:00Z"
+  labels:
+    app.kubernetes.io/name: api
+  managedFields:
+    - manager: helm
+      operation: Update
+      apiVersion: v1
+      time: "2026-11-14T07:30:00Z"
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:data:
+          .: {}
+          f:app.yaml: {}
+        f:binaryData:
+          .: {}
+          f:logo.png: {}

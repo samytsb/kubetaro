@@ -1,0 +1,14 @@
+{
+  "kind": "SelfSubjectRulesReview",
+  "apiVersion": "authorization.k8s.io/v1",
+  "metadata": {"creationTimestamp": null},
+  "spec": {"namespace": "payments"},
+  "status": {
+    "resourceRules": [
+      {"verbs": ["create"], "apiGroups": ["authorization.k8s.io"], "resources": ["selfsubjectaccessreviews", "selfsubjectrulesreviews"]}
+    ],
+    "nonResourceRules": [],
+    "incomplete": true,
+    "evaluationError": "webhook authorizer does not support user rule resolution"
+  }
+}

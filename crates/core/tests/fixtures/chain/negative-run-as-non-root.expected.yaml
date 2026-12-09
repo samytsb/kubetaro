@@ -1,0 +1,16 @@
+start: {kind: Pod, namespace: payments, name: app-0}
+outcome: anomaly
+tracks:
+  - rule: rule.cause_untracked
+    severity: error
+    certainty: certain
+    path: [Pod payments/app-0]
+fixes: []
+nodes:
+  - {object: Secret payments/app, reason: reason.healthy, role: link}
+  - object: Pod payments/app-0
+    reason: reason.create_container_config_error
+    rule: rule.cause_untracked
+    role: start
+    params: {container: app}
+    raw_message: 'container has runAsNonRoot and image will run as root (pod: "app-0_payments(6c1f2a4e)", container: app)'

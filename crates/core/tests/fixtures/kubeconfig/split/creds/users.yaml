@@ -1,0 +1,29 @@
+# Second file of the KUBECONFIG list: the users, plus entries shadowed by the first file.
+apiVersion: v1
+kind: Config
+# Ignored: the first file already sets current-context.
+current-context: only-in-users-file
+clusters:
+  # Shadowed: the first file defines this name.
+  - name: payments-cluster
+    cluster:
+      server: https://shadowed.k8s.test:6443
+contexts:
+  # Shadowed: the first file defines this name.
+  - name: payments
+    context:
+      cluster: payments-cluster
+      user: staging-user
+  - name: only-in-users-file
+    context:
+      cluster: payments-cluster
+      user: payments-admin
+users:
+  - name: payments-admin
+    user:
+      # Relative: resolved against split/creds/, the directory of this file.
+      client-certificate: certs/client.crt
+      client-key: certs/client.key
+  - name: staging-user
+    user:
+      tokenFile: ../tokens/staging-token

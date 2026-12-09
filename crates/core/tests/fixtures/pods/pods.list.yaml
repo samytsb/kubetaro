@@ -1,0 +1,29 @@
+# A PodList with two good items and three bad ones. Bad items become Undecoded records
+# (code and JSON path relative to the item); the good ones are kept.
+apiVersion: v1
+kind: PodList
+metadata:
+  resourceVersion: "48213"
+items:
+  - metadata: {name: web-0, namespace: shop, uid: 00000000-0000-4000-8000-0000000000c0, creationTimestamp: "2026-11-14T08:00:00Z"}
+    spec:
+      nodeName: kwok-node-0
+      containers: [{name: web, image: "nginx:1.27"}]
+    status: {phase: Running}
+  - metadata: {name: bad-uid, namespace: shop, uid: not-a-uid}
+    spec:
+      containers: [{name: web, image: "nginx:1.27"}]
+  - metadata: {name: bad-restart-count, namespace: shop}
+    status:
+      containerStatuses:
+        - {name: web, restartCount: three}
+  - metadata: {name: bad-finished-at, namespace: payments}
+    status:
+      initContainerStatuses:
+        - name: migrate
+          lastState: {terminated: {exitCode: 1, finishedAt: yesterday}}
+  - metadata: {name: web-1, namespace: shop, uid: 00000000-0000-4000-8000-0000000000c1, creationTimestamp: "2026-11-14T08:00:00Z"}
+    spec:
+      nodeName: kwok-node-0
+      containers: [{name: web, image: "nginx:1.27"}]
+    status: {phase: Running}

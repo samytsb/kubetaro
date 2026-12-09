@@ -1,0 +1,2203 @@
+{
+  "access.ask_admin": "ask an admin",
+  "access.choose_namespaces": "Choose…",
+  "access.limited_by_rights": "Limited to {count} namespaces (permissions)",
+  "access.limited_by_rights.one": "Limited to {count} namespace (permissions)",
+  "access.limited_by_rights.other": "Limited to {count} namespaces (permissions)",
+  "access.namespace_cap": "{count} of {total} namespaces (cap)",
+  "access.namespace_cap.one": "{count} of {total} namespaces (cap)",
+  "access.namespace_cap.other": "{count} of {total} namespaces (cap)",
+  "access.unreadable": "not readable: insufficient permissions",
+  "action.add_folder": "Add folder…",
+  "action.cancel": "Cancel",
+  "action.choose_file": "Choose file…",
+  "action.close": "Close",
+  "action.copy": "Copy",
+  "action.copy_chain": "Copy chain",
+  "action.copy_command": "Copy command",
+  "action.copy_json": "Copy as JSON",
+  "action.delete_cache": "Delete this cache",
+  "action.open": "Open",
+  "action.open_kind": "Open {kind}",
+  "action.open_kind_elided": "Open {kind}",
+  "action.reorder": "Re-sort",
+  "action.retry": "Retry",
+  "action.run_in_terminal": "Run in terminal",
+  "approval.approve": "Approve and connect",
+  "approval.body": "{plugin} will run to connect to {context}",
+  "approval.kubeconfig": "Defined in: {path}",
+  "approval.note": "You'll be asked again if the command, its arguments, its environment or the kubeconfig changes.",
+  "approval.program": "Program: {program}",
+  "approval.reject": "Don't run",
+  "approval.title": "Run the authentication plugin?",
+  "assistant.card.delete_note": "Nothing has been done. Delete… opens the protected dialog, where you type the name to confirm.",
+  "assistant.card.delete_title": "Proposed: delete {kind} {name}",
+  "assistant.card.forward_note": "Nothing has been started. Port-forward… opens the usual dialog, where you check the ports and press Start.",
+  "assistant.card.forward_title": "Proposed: port-forward to {kind} {name}, port {port}",
+  "assistant.card.reason": "Assistant's reason: {reason}",
+  "assistant.cleared_on_switch": "Conversation cleared: the context is now {context}.",
+  "assistant.composer_hint": "Enter to send · Shift+Enter for a new line",
+  "assistant.data_notice": "Sent to {url}: your questions and what the assistant reads, never Secret values.",
+  "assistant.empty_title": "Ask about {context}",
+  "assistant.end.cut": "The answer was cut off.",
+  "assistant.end.stopped": "Stopped.",
+  "assistant.end.too_many_steps": "Stopped after {count} reading steps: ask a narrower question.",
+  "assistant.hidden.one": "{count} value hidden",
+  "assistant.hidden.other": "{count} values hidden",
+  "assistant.hidden_before_send.one": "{count} value hidden before sending",
+  "assistant.hidden_before_send.other": "{count} values hidden before sending",
+  "assistant.new_conversation": "New conversation",
+  "assistant.no_context": "Open a context to ask questions.",
+  "assistant.off_body": "It sends your questions and what it reads in this context to an OpenAI-compatible server you choose. Secret values never leave the app.",
+  "assistant.off_title": "The assistant is off",
+  "assistant.palette_hint": "Ask about this context",
+  "assistant.placeholder": "Ask a question…",
+  "assistant.read_only_note": "The assistant only reads and proposes. Every action goes through the app's own confirmation.",
+  "assistant.send": "Send",
+  "assistant.set_up": "Set up…",
+  "assistant.settings.forget": "Forget",
+  "assistant.settings.intro": "The assistant uses an OpenAI-compatible server (for example a LiteLLM proxy).",
+  "assistant.settings.key": "API key",
+  "assistant.settings.key_invalid": "The key must be one line of visible characters, without spaces.",
+  "assistant.settings.key_needed": "Enter the API key.",
+  "assistant.settings.key_saved": "Saved in the Keychain",
+  "assistant.settings.key_where": "Kept only in the macOS Keychain, never in a file or a log.",
+  "assistant.settings.keychain_failed": "The Keychain refused to save the key.",
+  "assistant.settings.model": "Model",
+  "assistant.settings.model_hint": "The model name the server expects, for example deepseek-chat",
+  "assistant.settings.model_invalid": "Enter the model name (1 to 200 characters).",
+  "assistant.settings.replace": "Replace",
+  "assistant.settings.save": "Save",
+  "assistant.settings.save_test": "Save and test",
+  "assistant.settings.sent_body": "Your questions, and what the assistant reads in the open context: lists, objects as YAML, events, log lines, the “Why?” chain and the issues. Never Secret values: text that looks like a token or a password is replaced with [REDACTED]. No cluster data is sent before your first question; “Save and test” sends one short request without cluster data.",
+  "assistant.settings.sent_title": "What is sent",
+  "assistant.settings.test_needs_context": "Open a context to test.",
+  "assistant.settings.test_ok": "The server answered and accepts tools.",
+  "assistant.settings.testing": "Testing…",
+  "assistant.settings.title": "Assistant settings",
+  "assistant.settings.url": "Base URL",
+  "assistant.settings.url_hint": "https://…/v1 · http only for 127.0.0.1 or localhost",
+  "assistant.settings.url_invalid": "Use https, or http for 127.0.0.1 or localhost, with no user, query or fragment.",
+  "assistant.settings_action": "Assistant settings…",
+  "assistant.stop": "Stop",
+  "assistant.stopping": "Stopping…",
+  "assistant.suggest_events": "What do the recent warning events say?",
+  "assistant.suggest_failing": "Why are pods failing?",
+  "assistant.suggest_focus": "Why is {name} failing?",
+  "assistant.suggest_issues": "Summarize the open issues",
+  "assistant.title": "Assistant",
+  "assistant.tool.every_namespace": "every namespace",
+  "assistant.tool.issues": "Read the open issues",
+  "assistant.tool.list": "Read the {kind} list in {scope}",
+  "assistant.tool.logs": "Read the last {count} log lines of {name} ({container})",
+  "assistant.tool.logs_previous": "Read the last {count} log lines of the previous run of {name} ({container})",
+  "assistant.tool.object": "Read {kind} {name}",
+  "assistant.tool.object_events": "Read the events of {kind} {name}",
+  "assistant.tool.scope_events": "Read the warning events in {scope}",
+  "assistant.tool.why": "Read the “Why?” chain of {kind} {name}",
+  "assistant.working": "Working…",
+  "auth_kind.anonymous": "anonymous",
+  "auth_kind.client_certificate": "client certificate",
+  "auth_kind.exec": "exec · {plugin}",
+  "auth_kind.oidc": "oidc · not supported",
+  "auth_kind.token": "token",
+  "auth_kind.unsupported": "{name} · not supported",
+  "chain.based_on": "based on the state at {time}",
+  "chain.computing": "Computing the chain…",
+  "chain.conclusion_updated": "Conclusion updated at {time}",
+  "chain.container": "container {container}",
+  "chain.copy_context": "Context: {context}",
+  "chain.empty": "Select an object to see why it fails",
+  "chain.failing_since": "Failing since {time}",
+  "chain.fixes": "Suggested fixes",
+  "chain.group_hidden.one": "{count} hidden",
+  "chain.group_hidden.other": "{count} hidden",
+  "chain.kind_plural.owner": "owners",
+  "chain.kind_plural.resource": "objects",
+  "chain.last_success": "Last success at {time}",
+  "chain.live_at": "Live · {time}",
+  "chain.optional": "optional",
+  "chain.other_leads": "Other leads ({count})",
+  "chain.panel_title": "Why?",
+  "chain.probable_lead": "likely lead",
+  "chain.root_cause": "Root cause",
+  "chain.start_deleted": "{name} deleted at {time}",
+  "chain.start_not_found": "Object not found in the current state",
+  "chain.starting_point": "starting point",
+  "chain.state_at": "{state} · {time}",
+  "chain.title_external_secret": "Why is {name} failing?",
+  "chain.title_pod": "Why isn't {name} Ready?",
+  "chain.title_pod_ready_warning": "This Pod is Ready, with a warning",
+  "chart.legend.failure_window": "Failure window",
+  "chart.legend.successes": "Succeeded",
+  "code.assistant.absent.message": [
+    "{kind} {name} does not exist in this context",
+    "This object does not exist in this context"
+  ],
+  "code.assistant.bad_answer.action": [
+    "Check that the URL points to an OpenAI-compatible API"
+  ],
+  "code.assistant.bad_answer.message": [
+    "The assistant server sent an answer the app cannot read"
+  ],
+  "code.assistant.forbidden.action": [
+    "Check that this key may use this model"
+  ],
+  "code.assistant.forbidden.message": [
+    "The assistant server refused access (403): {message}",
+    "The assistant server refused access (403)"
+  ],
+  "code.assistant.invalid_call.message": [
+    "The assistant asked for a read the app refused"
+  ],
+  "code.assistant.invalid_url.action": [
+    "Fix it in Assistant settings…"
+  ],
+  "code.assistant.invalid_url.message": [
+    "The assistant URL in the preferences is not valid"
+  ],
+  "code.assistant.keychain_failed.action": [
+    "Allow the access when macOS asks, or save the key again in Assistant settings…"
+  ],
+  "code.assistant.keychain_failed.message": [
+    "The Keychain refused access to the API key (status {status})",
+    "The Keychain refused access to the API key"
+  ],
+  "code.assistant.no_key.action": [
+    "Enter the API key in Assistant settings…"
+  ],
+  "code.assistant.no_key.message": [
+    "No API key is saved for the assistant"
+  ],
+  "code.assistant.not_configured.action": [
+    "Open Assistant settings… and enter the URL, the model and the API key"
+  ],
+  "code.assistant.not_configured.message": [
+    "The assistant is not set up"
+  ],
+  "code.assistant.not_found.action": [
+    "Check the base URL: it usually ends in /v1"
+  ],
+  "code.assistant.not_found.message": [
+    "Nothing answers at {server} (404)",
+    "Nothing answers at this URL (404)"
+  ],
+  "code.assistant.not_ready.message": [
+    "The assistant cannot start now: a question is already running, or the context is still opening"
+  ],
+  "code.assistant.offline.message": [
+    "Not connected: only the data the app holds could be read"
+  ],
+  "code.assistant.proxy_failed.message": [
+    "The proxy refused the connection to the assistant server"
+  ],
+  "code.assistant.rate_limited.action": [
+    "Wait a moment, then retry"
+  ],
+  "code.assistant.rate_limited.message": [
+    "The assistant server is limiting requests (429)"
+  ],
+  "code.assistant.rejected.message": [
+    "The assistant server rejected the request ({status}): {message}",
+    "The assistant server rejected the request ({status})",
+    "The assistant server rejected the request"
+  ],
+  "code.assistant.server_error.message": [
+    "The assistant server failed ({status}): {message}",
+    "The assistant server failed: {message}",
+    "The assistant server failed ({status})",
+    "The assistant server failed"
+  ],
+  "code.assistant.timeout.action": [
+    "Retry, or ask a shorter question"
+  ],
+  "code.assistant.timeout.message": [
+    "The assistant server did not answer within {seconds} s",
+    "The assistant server did not answer in time"
+  ],
+  "code.assistant.tls_failed.action": [
+    "This Mac must trust the server's certificate (System Keychain)"
+  ],
+  "code.assistant.tls_failed.message": [
+    "The TLS connection to {server} failed",
+    "The TLS connection to the assistant server failed"
+  ],
+  "code.assistant.tools_refused.action": [
+    "Choose a model that supports tool calls (function calling)"
+  ],
+  "code.assistant.tools_refused.message": [
+    "The server or the model refused the tools: {message}",
+    "The server or the model refused the tools"
+  ],
+  "code.assistant.unauthorized.action": [
+    "Check the key, then replace it in Assistant settings…"
+  ],
+  "code.assistant.unauthorized.message": [
+    "The assistant server refused the API key (401)"
+  ],
+  "code.assistant.unreachable.action": [
+    "Check the URL, your network and your proxy settings"
+  ],
+  "code.assistant.unreachable.message": [
+    "The assistant server {server} cannot be reached",
+    "The assistant server cannot be reached"
+  ],
+  "code.auth.context_not_found.action": [
+    "Choose another context"
+  ],
+  "code.auth.context_not_found.message": [
+    "Context {context} isn't in the kubeconfig",
+    "This context isn't in the kubeconfig"
+  ],
+  "code.auth.credentials_expired.action": [
+    "Run {command} again in a terminal, then retry",
+    "Run the sign-in command again, then retry"
+  ],
+  "code.auth.credentials_expired.message": [
+    "Credentials for {context} have expired ({plugin})",
+    "Credentials for {context} have expired",
+    "Credentials have expired ({plugin})",
+    "Credentials have expired"
+  ],
+  "code.auth.credentials_unreadable.action": [
+    "Check the file and its permissions, then retry"
+  ],
+  "code.auth.credentials_unreadable.message": [
+    "Can't read credentials at {path}",
+    "Can't read the kubeconfig credentials"
+  ],
+  "code.auth.identity_changed.action": [
+    "The cache will be rebuilt for {user}",
+    "The cache will be rebuilt"
+  ],
+  "code.auth.identity_changed.message": [
+    "This cache belongs to another identity and is hidden"
+  ],
+  "code.auth.kubeconfig_invalid.action": [
+    "Fix the file or choose another file…"
+  ],
+  "code.auth.kubeconfig_invalid.message": [
+    "Can't read kubeconfig {path} (at {json_path})",
+    "Can't read kubeconfig {path}",
+    "Can't read the kubeconfig"
+  ],
+  "code.auth.kubeconfig_no_contexts.action": [
+    "Choose another file…"
+  ],
+  "code.auth.kubeconfig_no_contexts.message": [
+    "Kubeconfig {path} has no context",
+    "This kubeconfig has no context"
+  ],
+  "code.auth.kubeconfig_no_new_contexts.action": [
+    "Choose another file…"
+  ],
+  "code.auth.kubeconfig_no_new_contexts.message": [
+    "Every context of kubeconfig {path} is already listed",
+    "Every context of this kubeconfig is already listed"
+  ],
+  "code.auth.kubeconfig_not_found.action": [
+    "Choose file…"
+  ],
+  "code.auth.kubeconfig_not_found.message": [
+    "No kubeconfig found · looked in {path}",
+    "No kubeconfig found"
+  ],
+  "code.auth.kubeconfig_too_many_files.action": [
+    "Forget a file first"
+  ],
+  "code.auth.kubeconfig_too_many_files.message": [
+    "Kubeconfig {path} not added: too many files opened in the app, forget one first",
+    "Too many kubeconfig files opened in the app: forget one first"
+  ],
+  "code.auth.no_context.action": [
+    "Choose a context or another file…"
+  ],
+  "code.auth.no_context.message": [
+    "No current context in kubeconfig {path}",
+    "No current context in the kubeconfig"
+  ],
+  "code.auth.oidc_unsupported.action": [
+    "Use kubelogin as an exec plugin"
+  ],
+  "code.auth.oidc_unsupported.message": [
+    "auth-provider: oidc isn't supported"
+  ],
+  "code.auth.plugin_cancelled.action": [
+    "Retry"
+  ],
+  "code.auth.plugin_cancelled.message": [
+    "Sign-in canceled ({plugin})",
+    "Sign-in canceled"
+  ],
+  "code.auth.plugin_failed.action": [
+    "Check the plugin configuration, then retry"
+  ],
+  "code.auth.plugin_failed.message": [
+    "Plugin {plugin} failed (exit code {exit_code})",
+    "Plugin {plugin} failed",
+    "The authentication plugin failed"
+  ],
+  "code.auth.plugin_folder_invalid.action": [
+    "Pick another folder"
+  ],
+  "code.auth.plugin_folder_invalid.message": [
+    "Folder {path} not added: it is not an existing folder, or its path contains “:” or a line break",
+    "Folder not added: it is not an existing folder, or its path contains “:” or a line break"
+  ],
+  "code.auth.plugin_invalid_output.action": [
+    "Check the plugin version, then retry"
+  ],
+  "code.auth.plugin_invalid_output.message": [
+    "Plugin {plugin} returned an unreadable response",
+    "The authentication plugin returned an unreadable response"
+  ],
+  "code.auth.plugin_needs_tty.action": [
+    "Run {command} in a terminal",
+    "Run the command in a terminal"
+  ],
+  "code.auth.plugin_needs_tty.message": [
+    "Plugin {plugin} needs a terminal",
+    "The authentication plugin needs a terminal"
+  ],
+  "code.auth.plugin_not_approved.action": [
+    "Check the command, then approve it"
+  ],
+  "code.auth.plugin_not_approved.message": [
+    "Plugin {plugin} isn't approved yet",
+    "This authentication plugin isn't approved yet"
+  ],
+  "code.auth.plugin_not_found.action": [
+    "Add a folder to the PATH, then retry"
+  ],
+  "code.auth.plugin_not_found.message": [
+    "{plugin} not found · PATH read via {path}",
+    "{plugin} not found",
+    "Authentication plugin not found"
+  ],
+  "code.auth.plugin_timeout.action": [
+    "Retry, or run {command} in a terminal",
+    "Retry, or run the command in a terminal"
+  ],
+  "code.auth.plugin_timeout.message": [
+    "Plugin {plugin} didn't respond within {seconds} s",
+    "Plugin {plugin} didn't respond in time",
+    "The authentication plugin didn't respond in time"
+  ],
+  "code.auth.plugin_too_many_folders.action": [
+    "Remove one from preferences.toml first"
+  ],
+  "code.auth.plugin_too_many_folders.message": [
+    "Folder {path} not added: too many plugin folders added in the app",
+    "Too many plugin folders added in the app"
+  ],
+  "code.auth.provider_unsupported.action": [
+    "Use an exec plugin or a token"
+  ],
+  "code.auth.provider_unsupported.message": [
+    "Authentication method {name} isn't supported ({context})",
+    "Authentication method {name} isn't supported",
+    "This authentication method isn't supported"
+  ],
+  "code.auth.tls_failed.action": [
+    "Check the CA and the server name in the kubeconfig"
+  ],
+  "code.auth.tls_failed.message": [
+    "TLS connection to {server} failed",
+    "TLS connection to the server failed"
+  ],
+  "code.auth.tls_verification_disabled.label": [
+    "TLS not verified"
+  ],
+  "code.auth.tls_verification_disabled.message": [
+    "Server certificate not verified on {context} (insecure-skip-tls-verify)",
+    "Server certificate not verified (insecure-skip-tls-verify)"
+  ],
+  "code.auth.unauthorized.action": [
+    "Sign in again, then retry"
+  ],
+  "code.auth.unauthorized.message": [
+    "The server rejected credentials for {user} (401) on {context}",
+    "The server rejected the credentials (401) on {context}",
+    "The server rejected the credentials (401)"
+  ],
+  "code.decode.invalid_json.message": [
+    "Invalid JSON at {json_path}",
+    "Invalid JSON"
+  ],
+  "code.decode.invalid_timestamp.message": [
+    "Invalid timestamp at {json_path}",
+    "Invalid timestamp"
+  ],
+  "code.decode.invalid_uid.message": [
+    "Invalid UID at {json_path}",
+    "Invalid UID"
+  ],
+  "code.decode.invalid_value.message": [
+    "Unexpected value at {json_path}",
+    "Unexpected value"
+  ],
+  "code.decode.missing_field.message": [
+    "Required field missing: {json_path}",
+    "Required field missing"
+  ],
+  "code.decode.unexpected_kind.message": [
+    "Unexpected object kind ({kind})",
+    "Unexpected object kind"
+  ],
+  "code.decode.unsupported_version.message": [
+    "Unsupported API version ({version})",
+    "Unsupported API version"
+  ],
+  "code.delete.conflict.action": [
+    "Open it again to see the current object before trying again"
+  ],
+  "code.delete.conflict.message": [
+    "{kind} {namespace}/{name} changed since it was shown (409): nothing was deleted",
+    "{kind} {name} changed since it was shown (409): nothing was deleted",
+    "The object changed since it was shown (409): nothing was deleted"
+  ],
+  "code.delete.failed.message": [
+    "Delete of {kind} {namespace}/{name} failed (HTTP {status})",
+    "Delete of {kind} {name} failed (HTTP {status})",
+    "Delete failed (HTTP {status})",
+    "Delete failed"
+  ],
+  "code.delete.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i delete"
+  ],
+  "code.delete.forbidden.message": [
+    "Delete denied (403): {kind} {namespace}/{name} for {user}",
+    "Delete denied (403): {kind} {name} for {user}",
+    "Delete denied (403): {kind} {namespace}/{name}",
+    "Delete denied (403): {kind} {name}",
+    "Delete denied (403)"
+  ],
+  "code.delete.no_answer.action": [
+    "Check the list before trying again"
+  ],
+  "code.delete.no_answer.message": [
+    "No answer from the cluster for {kind} {namespace}/{name}: the object may have been deleted",
+    "No answer from the cluster for {kind} {name}: the object may have been deleted",
+    "No answer from the cluster: the object may have been deleted"
+  ],
+  "code.delete.not_found.message": [
+    "{kind} {namespace}/{name} is already gone (404): nothing was deleted",
+    "{kind} {name} is already gone (404): nothing was deleted",
+    "The object is already gone (404): nothing was deleted"
+  ],
+  "code.delete.uid_unknown.action": [
+    "Open its detail, then try again"
+  ],
+  "code.delete.uid_unknown.message": [
+    "The app does not know the UID of {kind} {namespace}/{name} yet: nothing was sent",
+    "The app does not know the UID of {kind} {name} yet: nothing was sent",
+    "The app does not know the UID of this object yet: nothing was sent"
+  ],
+  "code.detail.not_found.message": [
+    "{kind} {namespace}/{name} not found (404)",
+    "{kind} {name} not found (404)",
+    "Object not found (404)"
+  ],
+  "code.detail.offline.message": [
+    "Offline: YAML and logs need a connection to the cluster"
+  ],
+  "code.detail.too_large.message": [
+    "Object too large for the YAML tab"
+  ],
+  "code.edge.config_map_key_ref.label": [
+    "reads key via configMapKeyRef"
+  ],
+  "code.edge.config_map_key_ref.message": [
+    "reads key {key} via configMapKeyRef",
+    "reads key via configMapKeyRef"
+  ],
+  "code.edge.env_from.label": [
+    "imports via envFrom"
+  ],
+  "code.edge.env_from.message": [
+    "imports via envFrom"
+  ],
+  "code.edge.image_pull.label": [
+    "pulls image with"
+  ],
+  "code.edge.image_pull.message": [
+    "pulls image with"
+  ],
+  "code.edge.owned_by.label": [
+    "owned by"
+  ],
+  "code.edge.owned_by.message": [
+    "owned by"
+  ],
+  "code.edge.reads_from_store.label": [
+    "reads from store"
+  ],
+  "code.edge.reads_from_store.message": [
+    "reads from store"
+  ],
+  "code.edge.secret_key_ref.label": [
+    "reads key via secretKeyRef"
+  ],
+  "code.edge.secret_key_ref.message": [
+    "reads key {key} via secretKeyRef",
+    "reads key via secretKeyRef"
+  ],
+  "code.edge.volume.label": [
+    "mounts as volume"
+  ],
+  "code.edge.volume.message": [
+    "mounts as volume"
+  ],
+  "code.edge.writes.label": [
+    "writes"
+  ],
+  "code.edge.writes.message": [
+    "writes"
+  ],
+  "code.exec.invalid_argument.message": [
+    "Argument rejected: it contains a line break or a null character"
+  ],
+  "code.exec.kubectl_not_found.action": [
+    "Copy the command and run it in a terminal where kubectl is installed"
+  ],
+  "code.exec.kubectl_not_found.message": [
+    "kubectl not found in the PATH read via {path}",
+    "kubectl not found in the resolved PATH"
+  ],
+  "code.exec.launch_failed.action": [
+    "Paste the command into a terminal"
+  ],
+  "code.exec.launch_failed.message": [
+    "Couldn't open terminal {terminal} (exit code {exit_code})",
+    "Couldn't open terminal {terminal}",
+    "Couldn't open the terminal"
+  ],
+  "code.exec.script_failed.action": [
+    "Check the temporary folder, then retry"
+  ],
+  "code.exec.script_failed.message": [
+    "Couldn't write the exec script to {path}",
+    "Couldn't write the exec script"
+  ],
+  "code.exec.terminal_not_found.action": [
+    "Paste the command into a terminal"
+  ],
+  "code.exec.terminal_not_found.message": [
+    "No terminal found: command copied"
+  ],
+  "code.fix.add_key_to_config_map.message": [
+    "Add key {key} to ConfigMap {namespace}/{name}",
+    "Add key {key} to ConfigMap {name}"
+  ],
+  "code.fix.add_key_to_spec_data.message": [
+    "Add key {key} to spec.data of ExternalSecret {namespace}/{name}"
+  ],
+  "code.fix.check_can_i.message": [
+    "{command}",
+    "kubectl auth can-i {verb} {resource} -n {namespace} --context {context}",
+    "kubectl auth can-i {verb} {resource} -n {namespace}",
+    "kubectl auth can-i {verb} {resource} --context {context}",
+    "kubectl auth can-i {verb} {resource}"
+  ],
+  "code.fix.create_config_map.message": [
+    "Create ConfigMap {namespace}/{name}, or fix the reference",
+    "Create ConfigMap {name}, or fix the reference"
+  ],
+  "code.fix.create_secret.message": [
+    "Create Secret {namespace}/{name}, or fix the reference",
+    "Create Secret {name}, or fix the reference"
+  ],
+  "code.fix.inspect_remote_key.message": [
+    "Check the remote key for {key} in the provider (ExternalSecret {namespace}/{name})",
+    "Check the remote keys in the provider (ExternalSecret {namespace}/{name})",
+    "Check the remote keys in the provider (ExternalSecret {name})"
+  ],
+  "code.fix.inspect_store.message": [
+    "Inspect {store_kind} {namespace}/{store} and its provider credentials",
+    "Inspect {store_kind} {store} and its provider credentials"
+  ],
+  "code.fix.mark_optional.message": [
+    "Set optional: true on the reference to key {key} in container {container}, if it really is optional",
+    "Set optional: true on the reference to key {key}, if it really is optional"
+  ],
+  "code.generic.engine_offline.action": [
+    "Restart the app"
+  ],
+  "code.generic.engine_offline.message": [
+    "The engine restarted {count} times in 10 min: the app stays offline",
+    "The engine restarted too often: the app stays offline"
+  ],
+  "code.generic.engine_restarted.action": [
+    "Attach the report to your issue"
+  ],
+  "code.generic.engine_restarted.message": [
+    "The engine restarted · report: {path}",
+    "The engine restarted"
+  ],
+  "code.generic.settings_invalid.action": [
+    "Fix the settings file"
+  ],
+  "code.generic.settings_invalid.message": [
+    "Can't read settings in {path}: using defaults",
+    "Can't read settings: using defaults"
+  ],
+  "code.generic.unknown.message": [
+    "Message unknown to this version of the app"
+  ],
+  "code.incomplete.decode.message": [
+    "Incomplete chain: {count} {kind} objects not decoded",
+    "Incomplete chain: some objects couldn't be decoded"
+  ],
+  "code.incomplete.decode.one.message": [
+    "Incomplete chain: {count} {kind} object not decoded",
+    "Incomplete chain: some objects couldn't be decoded"
+  ],
+  "code.logs.no_previous_container.message": [
+    "No previous run of container {container}",
+    "No previous run"
+  ],
+  "code.port_forward.exited.message": [
+    "kubectl stopped with exit code {exit_code}",
+    "kubectl was stopped by signal {signal}",
+    "kubectl stopped"
+  ],
+  "code.port_forward.invalid_port.message": [
+    "Port {port} is out of range: remote 1 to 65535, local 1024 to 65535",
+    "Port out of range: remote 1 to 65535, local 1024 to 65535"
+  ],
+  "code.port_forward.kubectl_not_found.action": [
+    "Install kubectl, or add its folder to the extra PATH in the settings"
+  ],
+  "code.port_forward.kubectl_not_found.message": [
+    "kubectl not found in the PATH read via {path}",
+    "kubectl not found in the resolved PATH"
+  ],
+  "code.port_forward.limit.message": [
+    "{count} port-forwards are already running: stop one first",
+    "Too many port-forwards are running: stop one first"
+  ],
+  "code.port_forward.local_port_busy.message": [
+    "Port {port} is already in use on 127.0.0.1: choose another one",
+    "The local port is already in use on 127.0.0.1: choose another one"
+  ],
+  "code.port_forward.lost_connection.message": [
+    "kubectl lost the connection to the target: start it again once the target is back"
+  ],
+  "code.port_forward.no_ports.message": [
+    "{kind} {name} declares no TCP port",
+    "This object declares no TCP port"
+  ],
+  "code.port_forward.port_not_declared.message": [
+    "Port {port} is not a port of {kind} {name}",
+    "This port is not a port of the Service"
+  ],
+  "code.port_forward.spawn_failed.message": [
+    "kubectl could not be started: {path}",
+    "kubectl could not be started"
+  ],
+  "code.port_forward.start_timeout.message": [
+    "kubectl did not start forwarding within {seconds} s",
+    "kubectl did not start forwarding in time"
+  ],
+  "code.protected.identity_unconfirmed.message": [
+    "Disabled until identity {user} is confirmed",
+    "Disabled until the identity is confirmed"
+  ],
+  "code.protected.invalid_target.message": [
+    "Can't run this action on {kind} {name}",
+    "Can't run this action on this object"
+  ],
+  "code.protected.name_mismatch.message": [
+    "The name doesn't match: type {expected}",
+    "The name doesn't match"
+  ],
+  "code.protected.offline.message": [
+    "Offline: this action needs a connection to {context}",
+    "Offline: this action needs a connection to the cluster"
+  ],
+  "code.protected.request_stale.message": [
+    "This request is no longer pending: start the action again"
+  ],
+  "code.rbac.forbidden.action": [
+    "Check the permission with kubectl auth can-i"
+  ],
+  "code.rbac.forbidden.cluster_scope.action": [
+    "Check the permission with kubectl auth can-i"
+  ],
+  "code.rbac.forbidden.cluster_scope.message": [
+    "Access denied (403): {verb} {resource} at cluster scope for {user}",
+    "Access denied (403): {verb} {resource} at cluster scope",
+    "Read denied (403): {kind} (cluster-scoped)"
+  ],
+  "code.rbac.forbidden.message": [
+    "Access denied (403): {verb} {resource} in {namespace} for {user}",
+    "Access denied (403): {verb} {resource} in {namespace}",
+    "Access denied (403): {verb} {resource} in all namespaces for {user}",
+    "Access denied (403): {verb} {resource} in all namespaces",
+    "Read denied (403): {kind} in {namespace}",
+    "Read denied (403): {kind}"
+  ],
+  "code.rbac.namespace_cap.action": [
+    "Choose the tracked namespaces"
+  ],
+  "code.rbac.namespace_cap.message": [
+    "{count} of {total} namespaces (cap)",
+    "Namespace cap reached"
+  ],
+  "code.rbac.namespace_cap.one.action": [
+    "Choose the tracked namespaces"
+  ],
+  "code.rbac.namespace_cap.one.message": [
+    "{count} of {total} namespaces (cap)",
+    "Namespace cap reached"
+  ],
+  "code.rbac.rules_incomplete.message": [
+    "Permissions partly known: the server didn't list them all"
+  ],
+  "code.reason.create_container_config_error.label": [
+    "CreateContainerConfigError"
+  ],
+  "code.reason.create_container_config_error.message": [
+    "Container {container} in CreateContainerConfigError",
+    "Container in CreateContainerConfigError"
+  ],
+  "code.reason.failed_mount.label": [
+    "FailedMount"
+  ],
+  "code.reason.failed_mount.message": [
+    "Container {container} in ContainerCreating (FailedMount)",
+    "Container in ContainerCreating (FailedMount)"
+  ],
+  "code.reason.healthy.label": [
+    "healthy"
+  ],
+  "code.reason.healthy.message": [
+    "No issues"
+  ],
+  "code.reason.image_pull_back_off.label": [
+    "ImagePullBackOff"
+  ],
+  "code.reason.image_pull_back_off.message": [
+    "Container {container} in ImagePullBackOff",
+    "Container in ImagePullBackOff"
+  ],
+  "code.reason.key_absent.label": [
+    "key missing"
+  ],
+  "code.reason.key_absent.message": [
+    "Key {key} is missing",
+    "A key is missing"
+  ],
+  "code.reason.not_managed_by_eso.label": [
+    "not managed by ESO"
+  ],
+  "code.reason.not_managed_by_eso.message": [
+    "Not managed by ESO"
+  ],
+  "code.reason.object_absent.label": [
+    "missing"
+  ],
+  "code.reason.object_absent.message": [
+    "The object doesn't exist"
+  ],
+  "code.reason.object_forbidden.label": [
+    "not readable (403)"
+  ],
+  "code.reason.object_forbidden.message": [
+    "The object can't be read (403)"
+  ],
+  "code.reason.object_undecoded.label": [
+    "not decoded ({version})",
+    "not decoded"
+  ],
+  "code.reason.object_undecoded.message": [
+    "The object couldn't be decoded ({version})",
+    "The object couldn't be decoded"
+  ],
+  "code.reason.pod_not_ready.label": [
+    "not Ready"
+  ],
+  "code.reason.pod_not_ready.message": [
+    "The Pod isn't Ready"
+  ],
+  "code.reason.starting_point.label": [
+    "starting point"
+  ],
+  "code.reason.starting_point.message": [
+    "Starting point"
+  ],
+  "code.reason.store_not_ready.label": [
+    "store in error"
+  ],
+  "code.reason.store_not_ready.message": [
+    "The store reports an error"
+  ],
+  "code.reason.store_ready.label": [
+    "store ready"
+  ],
+  "code.reason.store_ready.message": [
+    "The store is ready"
+  ],
+  "code.reason.sync_failed.label": [
+    "sync failing"
+  ],
+  "code.reason.sync_failed.message": [
+    "The sync is failing"
+  ],
+  "code.reason.sync_late.label": [
+    "sync late"
+  ],
+  "code.reason.sync_late.message": [
+    "Synced, but the last success is older than two refresh intervals"
+  ],
+  "code.reason.sync_unknown.label": [
+    "state unknown"
+  ],
+  "code.reason.sync_unknown.message": [
+    "Sync state not known yet"
+  ],
+  "code.reason.synced.label": [
+    "synced"
+  ],
+  "code.reason.synced.message": [
+    "Synced"
+  ],
+  "code.reveal.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i get secrets"
+  ],
+  "code.reveal.forbidden.message": [
+    "Read denied (403): Secret {namespace}/{name} for {user}",
+    "Read denied (403): Secret {namespace}/{name}",
+    "Secret read denied (403)"
+  ],
+  "code.reveal.invalid_answer.message": [
+    "Unreadable response for Secret {namespace}/{name}",
+    "Unreadable response for this Secret"
+  ],
+  "code.reveal.key_absent.message": [
+    "Key {key} not found in Secret {namespace}/{name} at read time",
+    "Key {key} not found at read time",
+    "Key not found at read time"
+  ],
+  "code.reveal.secret_absent.message": [
+    "Secret {namespace}/{name} not found (404)",
+    "Secret not found (404)"
+  ],
+  "code.reveal.too_large.message": [
+    "Secret {namespace}/{name} is too large to read",
+    "Secret too large to read"
+  ],
+  "code.rule.cause_untracked.label": [
+    "cause not tracked"
+  ],
+  "code.rule.cause_untracked.message": [
+    "Cause not tracked in container {container}: see the kubelet message",
+    "Cause not tracked: see the kubelet message"
+  ],
+  "code.rule.config_map_key_missing.label": [
+    "key missing from ConfigMap"
+  ],
+  "code.rule.config_map_key_missing.message": [
+    "Key {key} is missing from the ConfigMap",
+    "A key is missing from the ConfigMap"
+  ],
+  "code.rule.config_map_missing.label": [
+    "ConfigMap missing"
+  ],
+  "code.rule.config_map_missing.message": [
+    "The ConfigMap is missing"
+  ],
+  "code.rule.external_secret_failing.label": [
+    "sync failing"
+  ],
+  "code.rule.external_secret_failing.message": [
+    "Can't sync: the ExternalSecret is failing"
+  ],
+  "code.rule.image_pull_secret.label": [
+    "registry Secret at fault"
+  ],
+  "code.rule.image_pull_secret.message": [
+    "The registry pull Secret (imagePullSecrets) is at fault"
+  ],
+  "code.rule.key_missing_sync_failed.label": [
+    "key missing, sync failing"
+  ],
+  "code.rule.key_missing_sync_failed.message": [
+    "Key {key} is missing: the ExternalSecret that writes it is failing to sync",
+    "A key is missing: the ExternalSecret that writes it is failing to sync"
+  ],
+  "code.rule.key_missing_undetermined.label": [
+    "key missing, cause unknown"
+  ],
+  "code.rule.key_missing_undetermined.message": [
+    "Key {key} is missing; the cause can't be determined (dataFrom or template)",
+    "A key is missing; the cause can't be determined (dataFrom or template)"
+  ],
+  "code.rule.key_unmapped.label": [
+    "key not mapped by the ExternalSecret"
+  ],
+  "code.rule.key_unmapped.message": [
+    "Key {key} is missing: the ExternalSecret doesn't map it",
+    "A key is missing: the ExternalSecret doesn't map it"
+  ],
+  "code.rule.link_forbidden.label": [
+    "not readable (403)"
+  ],
+  "code.rule.link_forbidden.message": [
+    "Read denied (403): {verb} {resource}, likely lead",
+    "Read denied (403), likely lead"
+  ],
+  "code.rule.no_anomaly.label": [
+    "no anomaly"
+  ],
+  "code.rule.no_anomaly.message": [
+    "No anomalies in the tracked objects"
+  ],
+  "code.rule.secret_missing.label": [
+    "Secret missing"
+  ],
+  "code.rule.secret_missing.message": [
+    "The Secret is missing: container {container} can't start",
+    "The Secret is missing"
+  ],
+  "code.rule.secret_stale.label": [
+    "Secret stale"
+  ],
+  "code.rule.secret_stale.message": [
+    "Stale Secret: ESO no longer syncs it, so Pods keep the old values"
+  ],
+  "code.rule.secret_unmanaged.label": [
+    "not managed by ESO"
+  ],
+  "code.rule.secret_unmanaged.message": [
+    "This Secret isn't managed by ESO (creationPolicy: None)"
+  ],
+  "code.rule.store_not_ready.label": [
+    "store in error"
+  ],
+  "code.rule.store_not_ready.message": [
+    "The store reports an error: ESO can no longer read the provider"
+  ],
+  "code.rule.store_per_entry_untracked.label": [
+    "sourceRef not tracked"
+  ],
+  "code.rule.store_per_entry_untracked.message": [
+    "An entry uses its own sourceRef: it isn't tracked"
+  ],
+  "code.store.corrupt_rebuilt.message": [
+    "Corrupted database rebuilt at {at}; copy kept in {path}",
+    "Corrupted database rebuilt; copy kept in {path}",
+    "Corrupted database rebuilt"
+  ],
+  "code.store.disk_full.action": [
+    "Free up space; the app keeps running in memory"
+  ],
+  "code.store.disk_full.message": [
+    "Disk full: no longer writing cache {path}",
+    "Disk full: no longer writing the local cache"
+  ],
+  "code.store.io.action": [
+    "Check the disk and the folder permissions"
+  ],
+  "code.store.io.message": [
+    "Can't access cache {path}: running in memory",
+    "Couldn't write the local cache at {at}: running in memory",
+    "Can't access the local cache: running in memory"
+  ],
+  "code.store.locked.action": [
+    "Close the other instance"
+  ],
+  "code.store.locked.message": [
+    "Another instance is already using cache {path}",
+    "Another instance is already using the local cache"
+  ],
+  "code.store.payload_invalid.message": [
+    "Skipped an unreadable cache entry"
+  ],
+  "code.store.permission_denied.action": [
+    "Fix the folder permissions; the app keeps running in memory"
+  ],
+  "code.store.permission_denied.message": [
+    "Cache {path} isn't writable",
+    "The local cache isn't writable"
+  ],
+  "code.store.schema_newer.action": [
+    "Update the app"
+  ],
+  "code.store.schema_newer.message": [
+    "The cache comes from a newer version (schema {from_version}, this version reads {to_version}): running in memory",
+    "The cache comes from a newer version: running in memory"
+  ],
+  "code.watch.clock_jump.message": [
+    "Clock jump or wake from sleep detected: data may be stale"
+  ],
+  "code.watch.error.action": [
+    "Retrying automatically"
+  ],
+  "code.watch.error.message": [
+    "Watch on {kind} objects in {namespace} failed",
+    "Watch on {kind} objects failed"
+  ],
+  "code.watch.eso_absent.action": [
+    "See the ESO installation docs"
+  ],
+  "code.watch.eso_absent.message": [
+    "ESO isn't installed on {context}",
+    "ESO isn't installed on this cluster"
+  ],
+  "code.watch.eso_version_unsupported.action": [
+    "Supported version: external-secrets.io/v1"
+  ],
+  "code.watch.eso_version_unsupported.message": [
+    "Unsupported ESO version ({version})",
+    "Unsupported ESO version"
+  ],
+  "code.watch.metadata_unsupported.action": [
+    "References to these objects are no longer checked"
+  ],
+  "code.watch.metadata_unsupported.message": [
+    "The server doesn't serve metadata-only responses for {kind} objects in {namespace}: watch stopped",
+    "The server doesn't serve metadata-only responses for {kind} objects: watch stopped"
+  ],
+  "code.watch.proxy_failed.action": [
+    "Check proxy-url, HTTPS_PROXY and NO_PROXY"
+  ],
+  "code.watch.proxy_failed.message": [
+    "The proxy refused the connection to {server}",
+    "The proxy refused the connection"
+  ],
+  "code.watch.relist.message": [
+    "Resyncing {kind} objects in {namespace} (410 Gone)",
+    "Resyncing {kind} objects (410 Gone)"
+  ],
+  "code.watch.throttled.action": [
+    "Watches resume on their own"
+  ],
+  "code.watch.throttled.message": [
+    "Throttled by the API (429)"
+  ],
+  "code.watch.unreachable.action": [
+    "Retrying automatically; the cache stays on screen"
+  ],
+  "code.watch.unreachable.message": [
+    "Server {server} unreachable",
+    "Server unreachable for {kind} objects",
+    "Server unreachable"
+  ],
+  "column.age": "Age",
+  "column.cell": "Column",
+  "column.last_success": "Last success",
+  "column.name": "Name",
+  "column.namespace": "Namespace",
+  "column.node": "Node",
+  "column.ready": "Ready",
+  "column.restarts": "Restarts",
+  "column.severity": "Severity",
+  "column.state": "State",
+  "column.status": "Status",
+  "column.store": "Store",
+  "condition.false": "False",
+  "condition.true": "True",
+  "condition.unknown": "Unknown",
+  "confirm.action": "Action",
+  "confirm.ambiguous": "Another context has the same short name ({short_name}): type the full name",
+  "confirm.context": "Context",
+  "confirm.delete_object": "Delete {kind} {name}",
+  "confirm.delete_submit": "Delete",
+  "confirm.field": "Cluster name",
+  "confirm.field_object": "Object name",
+  "confirm.full_name": "Full name: {context}",
+  "confirm.identity": "Identity",
+  "confirm.namespace": "Namespace",
+  "confirm.object": "Object",
+  "confirm.paste_refused": "Pasting is disabled: type the name",
+  "confirm.prompt": "Type {expected} to confirm",
+  "confirm.submit": "Confirm",
+  "confirm.title": "Protected action on {context}",
+  "confirm.uid": "UID",
+  "connection.awaiting_approval": "Plugin {plugin} is waiting for your approval ({context})",
+  "connection.connected": "Connected to {context}",
+  "connection.connecting": "Connecting to {context}…",
+  "connection.connecting_plugin": "Connecting to {context}… ({plugin})",
+  "connection.device_code": "Code: {code}",
+  "connection.failed": "Offline · connection to {context} failed",
+  "connection.install_hint": "Install: {hint}",
+  "connection.interactive": "Connecting to {context}: plugin {plugin} is waiting for you in the browser",
+  "connection.interactive_code": "Connecting to {context}: open {url} and enter code {code}",
+  "connection.interactive_url": "Connecting to {context}: complete sign-in in the browser ({url})",
+  "connection.offline": "Offline · local cache",
+  "connection.open_url": "Open {url}",
+  "connection.plugin_output": "Plugin output",
+  "connection.plugin_rejected": "Plugin {plugin} not run: the app stays offline",
+  "connection.starting": "Reading the kubeconfig for {context}…",
+  "container.role.ephemeral": "ephemeral",
+  "container.role.init": "init",
+  "container.role.regular": "container",
+  "container.role.sidecar": "sidecar",
+  "container.state.running": "running",
+  "container.state.terminated": "terminated",
+  "container.state.unknown": "unknown",
+  "container.state.waiting": "waiting",
+  "context.current": "current-context",
+  "context.file_already_read": "Already read at launch",
+  "context.file_contexts.one": "{count} context",
+  "context.file_contexts.other": "{count} contexts",
+  "context.file_count.one": "{count} kubeconfig file",
+  "context.file_count.other": "{count} kubeconfig files",
+  "context.file_forget": "Forget",
+  "context.file_forget_label": "Forget {path} (the file stays on disk)",
+  "context.file_in_use": "{name} is open from this file. Open another context to forget it.",
+  "context.file_missing": "File not found",
+  "context.file_no_new": "No new context",
+  "context.file_not_read": "Not read",
+  "context.file_unreadable": "Can't be read",
+  "context.files_heading": "Kubeconfig files opened in the app",
+  "context.from_file.one": "{count} context from {path}.",
+  "context.from_file.other": "{count} contexts from {path}.",
+  "context.from_files.one": "{count} context from {files}.",
+  "context.from_files.other": "{count} contexts from {files}.",
+  "context.group_others": "Others",
+  "context.group_recent": "Recent",
+  "context.heading": "Open a cluster",
+  "context.look_alike": "look-alike",
+  "context.look_alike_tip": "Another context has a name that looks the same. Hidden characters are shown by their code.",
+  "context.more": "Set the environment of {name}",
+  "context.never_opened": "never",
+  "context.no_kubeconfig": "No kubeconfig at {path}.",
+  "context.no_match": "No context matches “{text}”",
+  "context.none": "No readable context in {path}",
+  "context.note": "Environments are guessed from the name ({examples}…) and can be set by hand. They are labels only: every context is treated as production, so every protected action (delete, shell, reveal a key) asks you to type a name.",
+  "context.nothing_contacted": "Nothing is contacted until you pick one.",
+  "context.open_chip": "open",
+  "context.open_file": "Open a kubeconfig file…",
+  "context.open_now": "{name} is open.",
+  "context.opened_days_ago.one": "{count} day ago",
+  "context.opened_days_ago.other": "{count} days ago",
+  "context.opened_today": "today",
+  "context.opened_yesterday": "yesterday",
+  "context.search_placeholder": "Filter contexts",
+  "context.set_env_hint": "set environment",
+  "context.switch_body": "Leave {from} and open {to}? The open dialog and chain will close.",
+  "context.switch_cancel": "Cancel",
+  "context.switch_confirm": "Open",
+  "context.switch_title": "Switch context?",
+  "context.title": "Contexts",
+  "delete.action": "Delete…",
+  "delete.consequence.definition": "Every {kind} object in the cluster is deleted with this definition",
+  "delete.consequence.dependents": "Its dependent objects are deleted too, in the background",
+  "delete.consequence.dependents_count.one": "Its dependent objects are deleted too, in the background ({count} known to the app)",
+  "delete.consequence.dependents_count.other": "Its dependent objects are deleted too, in the background ({count} known to the app)",
+  "delete.consequence.final": "A delete cannot be undone",
+  "delete.consequence.namespace": "Everything in namespace {name} is deleted with it: Pods, Secrets, ConfigMaps and every other object",
+  "delete.consequence.recreated": "Managed by {owner_kind} {owner_name}: a new object will probably be created in its place",
+  "delete.requested": "Delete requested: {kind} {name}",
+  "delete.server_message": "Cluster answer: {message}",
+  "delete.waiting": "Deleting {name}…",
+  "detail.all_events": "All {count}",
+  "detail.annotations": "Annotations",
+  "detail.back": "Back (⌘[)",
+  "detail.chain_this": "this {kind}",
+  "detail.chain_this_elided": "this {kind}",
+  "detail.conditions": "Conditions",
+  "detail.containers": "Containers",
+  "detail.crumb.namespace": "Show the {list} of {namespace}",
+  "detail.data_from": "with dataFrom",
+  "detail.data_keys": "Keys written",
+  "detail.deleted": "{name} deleted at {time}",
+  "detail.deleting": "Deletion requested at {time}",
+  "detail.event_count.one": "×{count}",
+  "detail.event_count.other": "×{count}",
+  "detail.keys": "Keys",
+  "detail.keys_none": "no keys",
+  "detail.keys_unknown": "keys unknown",
+  "detail.labels": "Labels",
+  "detail.last_sync": "Last successful sync",
+  "detail.last_terminated": "Last terminated: {reason} (exit code {exit_code}) at {time}",
+  "detail.last_terminated_undated": "Last terminated: {reason} (exit code {exit_code})",
+  "detail.latest_events": "Latest events",
+  "detail.menu.copy_name": "Copy name",
+  "detail.meta.created": "Created {age} ago",
+  "detail.meta.in": "{kind} in {namespace}",
+  "detail.meta.keys.one": "{count} key",
+  "detail.meta.keys.other": "{count} keys",
+  "detail.no_conditions": "No conditions",
+  "detail.no_events": "No events",
+  "detail.no_main_store": "one store per entry",
+  "detail.no_periodic_refresh": "no periodic sync",
+  "detail.node": "Node",
+  "detail.not_found_state": "Object not found in the current state",
+  "detail.not_scheduled": "not scheduled",
+  "detail.phase": "Phase",
+  "detail.provider": "Provider",
+  "detail.refresh_every": "every {duration}",
+  "detail.refresh_interval": "Refresh interval",
+  "detail.related": "Related",
+  "detail.related_more.one": "{count} more",
+  "detail.related_more.other": "{count} more",
+  "detail.related_none": "No related objects known",
+  "detail.restarts.one": "{count} restart",
+  "detail.restarts.other": "{count} restarts",
+  "detail.see_chain": "See the chain",
+  "detail.store": "Store",
+  "detail.sync": "Sync",
+  "detail.tab.events": "Events",
+  "detail.tab.logs": "Logs",
+  "detail.tab.overview": "Overview",
+  "detail.tab.why": "Why",
+  "detail.tab.yaml": "YAML",
+  "detail.target_secret": "Target Secret",
+  "detail.template": "with template (body not read)",
+  "detail.title": "Details",
+  "detail.why_failing": "Failing",
+  "diagnostic.close": "Close",
+  "diagnostic.copy": "Copy report",
+  "diagnostic.note": "Attach it to an issue report. It contains no Secret values, tokens, namespace, object or user names, or server addresses: the context and unknown plugins are replaced with pseudonyms. Review it before you share it.",
+  "diagnostic.title": "Diagnostic report",
+  "empty.filter_no_result": "No results for “{text}” · Esc to clear",
+  "empty.limited_view.one": "Limited to {count} namespace (permissions)",
+  "empty.limited_view.other": "Limited to {count} namespaces (permissions)",
+  "empty.no_external_secrets": "No ExternalSecrets in the tracked namespaces",
+  "empty.no_pods": "No Pods in the tracked namespaces",
+  "env.dev": "DEV",
+  "env.guess": "Guess from the name ({env})",
+  "env.guess_none": "Guess from the name (none)",
+  "env.local": "LOCAL",
+  "env.menu": "Environment of {name}",
+  "env.none": "No environment",
+  "env.prod": "PROD",
+  "env.staging": "STAGING",
+  "eso_state.failing": "Failing",
+  "eso_state.late": "Late",
+  "eso_state.synced": "Synced",
+  "eso_state.unknown": "Unknown",
+  "event_type.normal": "Normal",
+  "event_type.warning": "Warning",
+  "exec.action": "Shell",
+  "exec.copied": "Command copied: paste it into a terminal",
+  "exec.copy_manual": "Copy the command and run it in a terminal",
+  "exec.launched": "Shell opened in {terminal}",
+  "exec.script.header": "Shell in {namespace}/{pod} ({container}) · context {context}",
+  "exec.script.no_shell": "No shell in this container? Try {command}",
+  "exec.script.press_enter": "Press Enter to close",
+  "exec.shell.bash": "bash",
+  "exec.shell.kubectl_debug": "kubectl debug",
+  "exec.shell.settings": "configured",
+  "exec.shell.sh": "sh",
+  "format.percent": "{value}%",
+  "freshness.absent": "missing (404)",
+  "freshness.absent_cached": "missing (404) · cached {time}",
+  "freshness.absent_unconfirmed": "missing?",
+  "freshness.absent_verified": "missing (404)",
+  "freshness.cache": "cached {time}",
+  "freshness.forbidden": "not readable (403)",
+  "freshness.live": "live",
+  "freshness.possibly_stale": "possibly stale ({time})",
+  "freshness.untracked": "not tracked",
+  "header.resync": "resync {received}/{expected}",
+  "header.state_of": "as of {datetime}",
+  "hint.forget": "forget",
+  "hint.navigate": "move",
+  "hint.open": "open",
+  "hint.why": "why?",
+  "history.before": "Before collection started",
+  "history.closed": "App closed",
+  "history.column": "24 h",
+  "history.covered": "App open for {duration} of 60 min",
+  "history.failing": "Failing for {duration}",
+  "history.no_sync": "No sync",
+  "history.summary": "Last 24 h: {syncs}",
+  "history.summary_failing": "Last 24 h: {syncs}, failing for {duration}",
+  "history.syncs.one": "{count} successful sync",
+  "history.syncs.other": "{count} successful syncs",
+  "host_error.engine_failed": "The engine couldn't start",
+  "host_error.engine_panicked": "The engine stopped after an internal error",
+  "host_error.spawn_failed": "The engine couldn't start",
+  "host_error.stopped": "The engine is stopped",
+  "identity.confirmed": "{user}",
+  "identity.different": "Cache from another identity hidden · showing data for {user}",
+  "identity.unavailable": "identity not confirmed (SelfSubjectReview unavailable)",
+  "identity.unconfirmed": "identity not confirmed",
+  "issues.affected.one": "{count} affected",
+  "issues.affected.other": "{count} affected",
+  "issues.all_events": "All events",
+  "issues.cleared_at": "cleared at {time}",
+  "issues.full_why": "See the full why",
+  "issues.healthy": "Everything else is healthy",
+  "issues.lasted": "lasted {duration}",
+  "issues.loading": "Reading the cluster…",
+  "issues.more.one": "and {count} more",
+  "issues.more.other": "and {count} more",
+  "issues.nothing_open": "Nothing needs you right now",
+  "issues.nothing_resolved": "Nothing resolved today",
+  "issues.nothing_watching": "Nothing to watch",
+  "issues.pane": "Issue",
+  "issues.part.cannot_start.one": "{count} {kinds} can't start",
+  "issues.part.cannot_start.other": "{count} {kinds} can't start",
+  "issues.part.crash_loop.one": "{count} {kinds} crash-looping",
+  "issues.part.crash_loop.other": "{count} {kinds} crash-looping",
+  "issues.part.evicted.one": "{count} {kinds} evicted",
+  "issues.part.evicted.other": "{count} {kinds} evicted",
+  "issues.part.failing.one": "{count} {kinds} failing",
+  "issues.part.failing.other": "{count} {kinds} failing",
+  "issues.part.image_pull.one": "{count} {kinds} can't pull its image",
+  "issues.part.image_pull.other": "{count} {kinds} can't pull their image",
+  "issues.part.not_syncing.one": "{count} {kinds} not syncing",
+  "issues.part.not_syncing.other": "{count} {kinds} not syncing",
+  "issues.part.unscheduled.one": "{count} {kinds} unscheduled",
+  "issues.part.unscheduled.other": "{count} {kinds} unscheduled",
+  "issues.permission": "Check the permission",
+  "issues.provider.akeyless": "Akeyless",
+  "issues.provider.aws": "AWS",
+  "issues.provider.azurekv": "Azure Key Vault",
+  "issues.provider.doppler": "Doppler",
+  "issues.provider.gcpsm": "Google Secret Manager",
+  "issues.provider.gitlab": "GitLab",
+  "issues.provider.kubernetes": "Kubernetes",
+  "issues.provider.onepassword": "1Password",
+  "issues.provider.vault": "Vault",
+  "issues.resolved": "Resolved",
+  "issues.seen_since": "seen since {time}",
+  "issues.shortcut.fold": "Fold or unfold a group",
+  "issues.shortcut.not_on_issues": "not on Issues",
+  "issues.shortcut.tabs": "Open, Watching, Resolved today",
+  "issues.source.applications": "Argo CD Applications",
+  "issues.source.certificates": "cert-manager Certificates",
+  "issues.source.claims": "PersistentVolumeClaims",
+  "issues.source.deployments": "Deployments",
+  "issues.source.external_secrets": "ExternalSecrets",
+  "issues.source.nodes": "Nodes",
+  "issues.source.pods": "Pods",
+  "issues.source.secret_stores": "SecretStores",
+  "issues.stat.no_pods": "No Pod list read yet",
+  "issues.stat.pods": "Pods running",
+  "issues.stat.secrets": "Secrets synced",
+  "issues.stat.was": "was {count}",
+  "issues.tab.open": "Open",
+  "issues.tab.resolved": "Resolved today",
+  "issues.tab.watching": "Watching",
+  "issues.tabs": "Issue views",
+  "issues.title": "Issues",
+  "issues.title.app_degraded": "{name} is Degraded",
+  "issues.title.app_missing": "{name} is Missing",
+  "issues.title.app_out_of_sync": "{name} is OutOfSync",
+  "issues.title.app_progressing": "{name} is Progressing",
+  "issues.title.app_suspended": "{name} is Suspended",
+  "issues.title.cannot_renew": "{name} cannot renew",
+  "issues.title.cannot_start": "{name} cannot start: {reason}",
+  "issues.title.claim_pending": "{name} is waiting for a volume",
+  "issues.title.container_failed": "{name} keeps failing: {reason}",
+  "issues.title.crash_loop": "{name} is crash-looping",
+  "issues.title.evicted": "{name} was evicted",
+  "issues.title.expired": "{name} expired",
+  "issues.title.expires": "{name} expires in {duration}",
+  "issues.title.image_pull": "{name} cannot pull its image",
+  "issues.title.node": "Node {name} is {state}",
+  "issues.title.store_denied": "{provider} denies the {name} {kind}",
+  "issues.title.store_not_ready": "The {name} {kind} is not ready",
+  "issues.title.sync_failing": "{name} cannot sync",
+  "issues.title.sync_late": "{name} is late to sync",
+  "issues.title.unavailable.one": "{name} has {count} unavailable replica",
+  "issues.title.unavailable.other": "{name} has {count} unavailable replicas",
+  "issues.title.unknown": "{kind} {name} has a problem",
+  "issues.title.unschedulable": "{name} cannot be scheduled",
+  "issues.unreadable": "Can't read {source}: forbidden",
+  "issues.watching": "Watching",
+  "key.escape": "Esc",
+  "kinds.access.api_groups": "API groups",
+  "kinds.access.no_rules": "No rules",
+  "kinds.access.no_subjects": "No subjects",
+  "kinds.access.resources": "Resources",
+  "kinds.access.rules": "Rules",
+  "kinds.access.subject_kind": "Kind",
+  "kinds.access.subject_name": "Name",
+  "kinds.access.subject_namespace": "Namespace",
+  "kinds.access.subjects": "Subjects",
+  "kinds.access.verbs": "Verbs",
+  "kinds.all_columns": "All columns",
+  "kinds.all_namespaces": "All namespaces",
+  "kinds.argo.title": "Argo CD",
+  "kinds.argo.why_fine": "Synced and healthy: nothing to report.",
+  "kinds.argo.why_loading": "Reading the Application…",
+  "kinds.argo.why_more.one": "+{count} more resource out of sync",
+  "kinds.argo.why_more.other": "+{count} more resources out of sync",
+  "kinds.argo.why_source": "Where it comes from",
+  "kinds.category.access": "Access",
+  "kinds.category.cluster": "Cluster",
+  "kinds.category.config": "Configuration",
+  "kinds.category.custom": "Custom resources",
+  "kinds.category.network": "Network",
+  "kinds.category.storage": "Storage",
+  "kinds.category.workloads": "Workloads",
+  "kinds.cert.chain_ago": "{duration} ago",
+  "kinds.cert.chain_edge_challenges": "validation challenge",
+  "kinds.cert.chain_edge_order": "ACME order",
+  "kinds.cert.chain_forbidden_command": "kubectl auth can-i {verb} {resource} -n {namespace}",
+  "kinds.cert.chain_loading": "Reading CertificateRequests, Orders and Challenges…",
+  "kinds.cert.chain_more_challenges.one": "+{count} Challenge not shown",
+  "kinds.cert.chain_more_challenges.other": "+{count} Challenges not shown",
+  "kinds.cert.chain_no_order": "No ACME Order for this request: the issuer isn't ACME, or the Order hasn't been created yet.",
+  "kinds.cert.chain_none": "No CertificateRequest for this certificate.",
+  "kinds.cert.chain_older.one": "{count} older request",
+  "kinds.cert.chain_older.other": "{count} older requests",
+  "kinds.cert.chain_unavailable": "The cluster doesn't serve {resource}.",
+  "kinds.cert.expired_since": "Expired {duration} ago",
+  "kinds.cert.expires_in": "Expires in {duration}",
+  "kinds.cert.expiry_none": "Not issued",
+  "kinds.cert.ready_false": "Not ready",
+  "kinds.cert.ready_true": "Ready",
+  "kinds.cert.ready_unknown": "Ready · unknown",
+  "kinds.cert.renewal_late": "Renewal overdue by {duration}",
+  "kinds.cert.title": "cert-manager",
+  "kinds.cert.why_certificate": "Certificate",
+  "kinds.cert.why_failed.one": "{count} failed issuance in a row",
+  "kinds.cert.why_failed.other": "{count} failed issuances in a row",
+  "kinds.cert.why_fine": "Ready and far from expiry: nothing to report.",
+  "kinds.cert.why_loading": "Reading the certificate…",
+  "kinds.cluster.crd_not_served": "This kind doesn't appear in the cluster's discovery yet.",
+  "kinds.cluster.crd_open_table": "Open the {kind} table",
+  "kinds.cluster.event_object_unknown": "This cluster doesn't serve the kind of the involved object.",
+  "kinds.cluster.event_open_object": "Open the involved object",
+  "kinds.cluster.namespace_loaded": "Objects loaded in this namespace",
+  "kinds.cluster.namespace_loaded_note": "Only loaded kinds are counted: Pods, External Secrets and recently opened tables.",
+  "kinds.cluster.namespace_nothing_loaded": "No objects loaded in this namespace.",
+  "kinds.cluster.node_cordoned": "Node cordoned: no new Pods will be scheduled on it.",
+  "kinds.cluster.node_no_pods": "No Pods loaded on this node.",
+  "kinds.cluster.node_pods": "Pods on this node",
+  "kinds.cluster.node_pods_attention": "Pods to check first",
+  "kinds.cluster.node_pods_failing.one": "{count} failing",
+  "kinds.cluster.node_pods_failing.other": "{count} failing",
+  "kinds.cluster.node_pods_healthy.one": "{count} healthy",
+  "kinds.cluster.node_pods_healthy.other": "{count} healthy",
+  "kinds.cluster.node_pods_progressing.one": "{count} in transition",
+  "kinds.cluster.node_pods_progressing.other": "{count} in transition",
+  "kinds.cluster.node_pods_unknown.one": "{count} with no status",
+  "kinds.cluster.node_pods_unknown.other": "{count} with no status",
+  "kinds.cluster.node_pods_warning.one": "{count} to watch",
+  "kinds.cluster.node_pods_warning.other": "{count} to watch",
+  "kinds.cluster.node_pressure": "Node under pressure: {conditions}",
+  "kinds.column_namespace": "Namespace",
+  "kinds.config.hpa_replicas": "{current} current, {desired} desired (min {min}, max {max})",
+  "kinds.config.hpa_replicas_title": "Replicas",
+  "kinds.config.pdb_blocking": "No disruptions allowed: a node drain will wait until Pods are healthy again.",
+  "kinds.config.quota_title": "Quota usage",
+  "kinds.config.secret_key_count": "Number of keys",
+  "kinds.config.secret_type": "Secret type",
+  "kinds.discovering": "Discovering kinds…",
+  "kinds.empty": "No objects",
+  "kinds.failed": "Can't read ({code}), retrying…",
+  "kinds.fallback": "The server doesn't provide columns for this kind (406): name, namespace and age only.",
+  "kinds.field.access_modes": "Access modes",
+  "kinds.field.active": "Active Pods",
+  "kinds.field.active_jobs": "Active Jobs",
+  "kinds.field.address_type": "Address type",
+  "kinds.field.allow_volume_expansion": "Volume expansion allowed",
+  "kinds.field.argo_auto_sync": "Auto sync",
+  "kinds.field.argo_condition": "Condition",
+  "kinds.field.argo_destination": "Destination",
+  "kinds.field.argo_health": "Health",
+  "kinds.field.argo_health_message": "Health message",
+  "kinds.field.argo_more_resources": "More resources out of sync",
+  "kinds.field.argo_operation": "Last operation",
+  "kinds.field.argo_operation_finished": "Operation finished",
+  "kinds.field.argo_operation_message": "Operation message",
+  "kinds.field.argo_project": "Project",
+  "kinds.field.argo_resource": "Resource out of sync",
+  "kinds.field.argo_revision": "Revision",
+  "kinds.field.argo_source": "Source",
+  "kinds.field.argo_sync": "Sync",
+  "kinds.field.available": "Available Pods",
+  "kinds.field.backoff_limit": "Backoff limit",
+  "kinds.field.bound_claim": "PersistentVolumeClaim",
+  "kinds.field.bound_volume": "Volume",
+  "kinds.field.cert_common_name": "Common name",
+  "kinds.field.cert_dns_names": "DNS names",
+  "kinds.field.cert_failed_attempts": "Failed issuances",
+  "kinds.field.cert_issuer": "Issuer",
+  "kinds.field.cert_issuer_server": "Server",
+  "kinds.field.cert_issuer_type": "Type",
+  "kinds.field.cert_issuing": "Issuing",
+  "kinds.field.cert_last_failure": "Last failure",
+  "kinds.field.cert_not_after": "Expires on",
+  "kinds.field.cert_not_before": "Valid from",
+  "kinds.field.cert_ready": "Ready",
+  "kinds.field.cert_ready_message": "Message",
+  "kinds.field.cert_renewal": "Renewal",
+  "kinds.field.cert_revision": "Revision",
+  "kinds.field.cert_secret": "Secret",
+  "kinds.field.cfg_immutable": "Immutable",
+  "kinds.field.claim_templates": "Volume claim templates",
+  "kinds.field.cluster_ip": "Cluster IP",
+  "kinds.field.cm_binary_keys": "Binary keys",
+  "kinds.field.cm_key_count": "Number of keys",
+  "kinds.field.cm_keys": "Keys",
+  "kinds.field.completed_at": "Completed",
+  "kinds.field.completions": "Completions",
+  "kinds.field.concurrency": "Concurrency policy",
+  "kinds.field.crd_group": "API group",
+  "kinds.field.crd_kind": "Kind",
+  "kinds.field.crd_plural": "Plural",
+  "kinds.field.crd_scope": "Scope",
+  "kinds.field.crd_short_names": "Short names",
+  "kinds.field.crd_storage": "Storage version",
+  "kinds.field.crd_versions": "Served versions",
+  "kinds.field.current": "Current Pods",
+  "kinds.field.current_revision": "Current revision",
+  "kinds.field.data_source": "Data source",
+  "kinds.field.default_class": "Default class",
+  "kinds.field.desired": "Desired Pods",
+  "kinds.field.duration": "Duration",
+  "kinds.field.endpoint_port": "Port",
+  "kinds.field.endpoint_service": "Service",
+  "kinds.field.endpoints_not_ready": "Endpoints not ready",
+  "kinds.field.endpoints_ready": "Endpoints ready",
+  "kinds.field.event_count": "Occurrences",
+  "kinds.field.event_field_path": "Field path",
+  "kinds.field.event_first_seen": "First seen",
+  "kinds.field.event_last_seen": "Last seen",
+  "kinds.field.event_message": "Message",
+  "kinds.field.event_object": "Object",
+  "kinds.field.event_reason": "Reason",
+  "kinds.field.event_source": "Source",
+  "kinds.field.event_type": "Event type",
+  "kinds.field.external_ips": "External IPs",
+  "kinds.field.external_name": "External name",
+  "kinds.field.failed": "Failed Pods",
+  "kinds.field.history": "History limit (succeeded / failed)",
+  "kinds.field.hpa_current_replicas": "Current replicas",
+  "kinds.field.hpa_desired_replicas": "Desired replicas",
+  "kinds.field.hpa_last_scale": "Last scaled",
+  "kinds.field.hpa_max_replicas": "Max replicas",
+  "kinds.field.hpa_metric": "Metric (current/target)",
+  "kinds.field.hpa_min_replicas": "Min replicas",
+  "kinds.field.hpa_target": "Target",
+  "kinds.field.images": "Images",
+  "kinds.field.ingress_address": "Address",
+  "kinds.field.ingress_class": "Class",
+  "kinds.field.ingress_controller": "Controller",
+  "kinds.field.ingress_default_backend": "Default backend",
+  "kinds.field.ingress_parameters": "Parameters",
+  "kinds.field.ingress_rule": "Rule",
+  "kinds.field.ingress_tls": "TLS",
+  "kinds.field.last_schedule": "Last scheduled",
+  "kinds.field.last_success": "Last success",
+  "kinds.field.limit_default": "Default limit",
+  "kinds.field.limit_default_request": "Default request",
+  "kinds.field.limit_max": "Max",
+  "kinds.field.limit_min": "Min",
+  "kinds.field.limit_ratio": "Max limit/request ratio",
+  "kinds.field.load_balancer": "Load balancer",
+  "kinds.field.max_surge": "Max surge",
+  "kinds.field.max_unavailable": "Max unavailable",
+  "kinds.field.misscheduled": "Misscheduled Pods",
+  "kinds.field.namespace_phase": "Phase",
+  "kinds.field.node_cordoned": "Scheduling",
+  "kinds.field.node_cpu": "CPU (allocatable / capacity)",
+  "kinds.field.node_external_ip": "External IP",
+  "kinds.field.node_internal_ip": "Internal IP",
+  "kinds.field.node_kernel": "Kernel",
+  "kinds.field.node_kubelet": "Kubelet version",
+  "kinds.field.node_memory": "Memory (allocatable / capacity)",
+  "kinds.field.node_os": "OS",
+  "kinds.field.node_pods": "Pods (allocatable / capacity)",
+  "kinds.field.node_pressure": "Pressure",
+  "kinds.field.node_roles": "Roles",
+  "kinds.field.node_runtime": "Container runtime",
+  "kinds.field.node_selector": "Node selector",
+  "kinds.field.node_status": "Status",
+  "kinds.field.node_taints": "Taints",
+  "kinds.field.parallelism": "Parallelism",
+  "kinds.field.paused": "Paused",
+  "kinds.field.pc_description": "Description",
+  "kinds.field.pc_global_default": "Cluster default",
+  "kinds.field.pc_preemption": "Preemption",
+  "kinds.field.pc_value": "Value",
+  "kinds.field.pdb_allowed_disruptions": "Allowed disruptions",
+  "kinds.field.pdb_expected_pods": "Expected Pods",
+  "kinds.field.pdb_healthy": "Healthy Pods (current/desired)",
+  "kinds.field.pdb_max_unavailable": "Max unavailable",
+  "kinds.field.pdb_min_available": "Min available",
+  "kinds.field.pdb_selector": "Selector",
+  "kinds.field.pdb_unhealthy_eviction": "Unhealthy Pod eviction",
+  "kinds.field.pod_management": "Pod management",
+  "kinds.field.policy_egress_rules": "Egress rules",
+  "kinds.field.policy_ingress_rules": "Ingress rules",
+  "kinds.field.policy_pod_selector": "Pod selector",
+  "kinds.field.policy_types": "Policy types",
+  "kinds.field.provisioner": "Provisioner",
+  "kinds.field.quota_scope_selector": "Scope selector",
+  "kinds.field.quota_scopes": "Scopes",
+  "kinds.field.quota_usage": "Used/limit",
+  "kinds.field.rbac_aggregates_to": "Aggregated into",
+  "kinds.field.rbac_aggregation": "Aggregates labeled ClusterRoles",
+  "kinds.field.rbac_role_ref": "Role",
+  "kinds.field.rbac_rule": "Rule",
+  "kinds.field.rbac_rule_count": "Number of rules",
+  "kinds.field.rbac_subject": "Subject",
+  "kinds.field.rbac_subject_count": "Number of subjects",
+  "kinds.field.ready": "Ready Pods",
+  "kinds.field.reclaim_policy": "Reclaim policy",
+  "kinds.field.sa_automount_token": "Automount token",
+  "kinds.field.sa_image_pull_secrets": "Image pull Secrets (imagePullSecrets)",
+  "kinds.field.sa_token_secrets": "Token Secrets",
+  "kinds.field.schedule": "Schedule",
+  "kinds.field.selector": "Selector",
+  "kinds.field.service_name": "Governing Service",
+  "kinds.field.service_port": "Port",
+  "kinds.field.service_selector": "Selector",
+  "kinds.field.service_type": "Service type",
+  "kinds.field.session_affinity": "Session affinity",
+  "kinds.field.started_at": "Started",
+  "kinds.field.storage_capacity": "Capacity",
+  "kinds.field.storage_class": "Storage class",
+  "kinds.field.storage_requested": "Requested size",
+  "kinds.field.strategy": "Strategy",
+  "kinds.field.succeeded": "Succeeded Pods",
+  "kinds.field.suspend": "Suspended",
+  "kinds.field.time_zone": "Time zone",
+  "kinds.field.traffic_policy": "External traffic policy",
+  "kinds.field.update_revision": "Target revision",
+  "kinds.field.updated": "Up-to-date Pods",
+  "kinds.field.volume_binding_mode": "Binding mode",
+  "kinds.field.volume_mode": "Volume mode",
+  "kinds.field.volume_phase": "Status",
+  "kinds.field.volume_reason": "Reason",
+  "kinds.field.volume_source": "Volume source",
+  "kinds.forbidden": "Limited view: {verb} denied on {resource}",
+  "kinds.forbidden_command": "kubectl auth can-i {verb} {resource}",
+  "kinds.label..configmaps": "ConfigMaps",
+  "kinds.label..events": "Events",
+  "kinds.label..limitranges": "LimitRanges",
+  "kinds.label..namespaces": "Namespaces",
+  "kinds.label..nodes": "Nodes",
+  "kinds.label..persistentvolumeclaims": "PersistentVolumeClaims",
+  "kinds.label..persistentvolumes": "PersistentVolumes",
+  "kinds.label..pods": "Pods",
+  "kinds.label..resourcequotas": "ResourceQuotas",
+  "kinds.label..secrets": "Secrets",
+  "kinds.label..serviceaccounts": "ServiceAccounts",
+  "kinds.label..services": "Services",
+  "kinds.label.acme.cert-manager.io.challenges": "Challenges",
+  "kinds.label.acme.cert-manager.io.orders": "Orders",
+  "kinds.label.apiextensions.k8s.io.customresourcedefinitions": "CRDs",
+  "kinds.label.apps.daemonsets": "DaemonSets",
+  "kinds.label.apps.deployments": "Deployments",
+  "kinds.label.apps.replicasets": "ReplicaSets",
+  "kinds.label.apps.statefulsets": "StatefulSets",
+  "kinds.label.argoproj.io.applications": "Applications",
+  "kinds.label.argoproj.io.applicationsets": "ApplicationSets",
+  "kinds.label.argoproj.io.appprojects": "AppProjects",
+  "kinds.label.autoscaling.horizontalpodautoscalers": "HPAs",
+  "kinds.label.batch.cronjobs": "CronJobs",
+  "kinds.label.batch.jobs": "Jobs",
+  "kinds.label.cert-manager.io.certificaterequests": "CertificateRequests",
+  "kinds.label.cert-manager.io.certificates": "Certificates",
+  "kinds.label.cert-manager.io.clusterissuers": "ClusterIssuers",
+  "kinds.label.cert-manager.io.issuers": "Issuers",
+  "kinds.label.discovery.k8s.io.endpointslices": "EndpointSlices",
+  "kinds.label.networking.k8s.io.ingressclasses": "IngressClasses",
+  "kinds.label.networking.k8s.io.ingresses": "Ingresses",
+  "kinds.label.networking.k8s.io.networkpolicies": "NetworkPolicies",
+  "kinds.label.policy.poddisruptionbudgets": "PodDisruptionBudgets",
+  "kinds.label.rbac.authorization.k8s.io.clusterrolebindings": "ClusterRoleBindings",
+  "kinds.label.rbac.authorization.k8s.io.clusterroles": "ClusterRoles",
+  "kinds.label.rbac.authorization.k8s.io.rolebindings": "RoleBindings",
+  "kinds.label.rbac.authorization.k8s.io.roles": "Roles",
+  "kinds.label.scheduling.k8s.io.priorityclasses": "PriorityClasses",
+  "kinds.label.storage.k8s.io.storageclasses": "StorageClasses",
+  "kinds.loading": "Loading… {count} rows",
+  "kinds.main_columns": "Main columns",
+  "kinds.network.endpoints": "Endpoints: {ready} of {total} ready",
+  "kinds.network.endpoints_more": "At least {count} Pods selected (list truncated).",
+  "kinds.network.endpoints_none": "No Pod matches the selector: the Service has no endpoints.",
+  "kinds.network.policy_all_pods": "This policy applies to every Pod in the namespace.",
+  "kinds.network.policy_deny_egress": "No egress rules: all outgoing traffic is denied.",
+  "kinds.network.policy_deny_ingress": "No ingress rules: all incoming traffic is denied.",
+  "kinds.network.policy_selected": "Selected Pods: {count}",
+  "kinds.network.policy_selected_more": "Selected Pods: at least {count}",
+  "kinds.network.tls_note": "TLS Secrets are referenced by name: their content is never read.",
+  "kinds.offline": "Offline: this table needs a connection to the cluster",
+  "kinds.refresh": "Refresh",
+  "kinds.relation.active_job": "Active Job",
+  "kinds.relation.bound_claim": "Bound claim",
+  "kinds.relation.bound_volume": "Bound volume",
+  "kinds.relation.child": "Child",
+  "kinds.relation.claim_template": "Volume from template",
+  "kinds.relation.class_claim": "Claim using this class",
+  "kinds.relation.class_volume": "Volume using this class",
+  "kinds.relation.config_used_by": "Used by",
+  "kinds.relation.config_written_by": "Written by",
+  "kinds.relation.crd_object": "Object of this kind",
+  "kinds.relation.endpoint_not_ready": "Endpoint not ready",
+  "kinds.relation.endpoint_ready": "Endpoint ready",
+  "kinds.relation.endpoint_slice": "EndpointSlice of the Service",
+  "kinds.relation.event_object": "Involved object",
+  "kinds.relation.governing_service": "Governing Service",
+  "kinds.relation.hpa_scales": "Scales",
+  "kinds.relation.ingress_backend": "Backend Service",
+  "kinds.relation.ingress_class": "Ingress class",
+  "kinds.relation.managed_pod": "Managed Pod",
+  "kinds.relation.mounted_by": "Mounted by",
+  "kinds.relation.namespace_count": "Loaded objects",
+  "kinds.relation.node_pod_failing": "Failing Pod",
+  "kinds.relation.node_pod_healthy": "Healthy Pod",
+  "kinds.relation.node_pod_progressing": "Pod in transition",
+  "kinds.relation.node_pod_unknown": "Pod with no status",
+  "kinds.relation.node_pod_warning": "Pod to watch",
+  "kinds.relation.owner": "Owner",
+  "kinds.relation.pdb_protects": "Protects",
+  "kinds.relation.policy_pod": "Selected Pod",
+  "kinds.relation.rbac_aggregated_into": "Aggregated into",
+  "kinds.relation.rbac_aggregates": "Aggregates",
+  "kinds.relation.rbac_bound_by": "Bound by",
+  "kinds.relation.rbac_granted_pod": "Pod granted these permissions",
+  "kinds.relation.rbac_role_ref": "Granted role",
+  "kinds.relation.rbac_subject": "Subject",
+  "kinds.relation.related": "Related",
+  "kinds.relation.runs_on": "Runs on",
+  "kinds.relation.sa_pod": "Pod using it",
+  "kinds.relation.sa_pull_secret": "Image pull Secret",
+  "kinds.relation.sa_token_secret": "Token Secret",
+  "kinds.relation.selected_pod_not_ready": "Selected Pod, not ready",
+  "kinds.relation.selected_pod_ready": "Selected Pod, ready",
+  "kinds.relation.service_account": "ServiceAccount",
+  "kinds.relation.slice_service": "Service",
+  "kinds.relation.storage_class": "Storage class",
+  "kinds.relation.tls_secret": "TLS Secret (name only)",
+  "kinds.relation.uses": "Uses",
+  "kinds.relations.empty": "No known relations",
+  "kinds.snapshot": "Snapshot of {count} rows taken at {time}: above {limit} rows, the table isn't updated live.",
+  "kinds.snapshot_truncated": "The list stops at {count} rows.",
+  "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim in the loaded tables",
+  "kinds.storage.class_claims.other": "{count} PersistentVolumeClaims in the loaded tables",
+  "kinds.storage.class_count_hint": "Open the PersistentVolumes and PersistentVolumeClaims tables to count what uses this class.",
+  "kinds.storage.class_volumes.one": "{count} PersistentVolume in the loaded tables",
+  "kinds.storage.class_volumes.other": "{count} PersistentVolumes in the loaded tables",
+  "kinds.storage.default_class_note": "Default class: a claim that names no class gets this one.",
+  "kinds.storage.mounted_by.one": "Mounted by {count} Pod",
+  "kinds.storage.mounted_by.other": "Mounted by {count} Pods",
+  "kinds.storage.not_mounted": "No Pod mounts this volume right now.",
+  "kinds.storage.phase.available": "Available: the volume isn't bound to any claim and can be claimed.",
+  "kinds.storage.phase.failed": "Failed: automatic reclamation of the volume failed. See the reason and the events.",
+  "kinds.storage.phase.lost": "Lost: the bound volume no longer exists. Its data can no longer be reached through this claim.",
+  "kinds.storage.phase.pending": "Pending: no volume is bound yet. With WaitForFirstConsumer, the volume is created when a Pod uses the claim.",
+  "kinds.storage.phase.released": "Released: its claim was deleted. With the Retain policy, the data stays and the volume must be cleaned up by hand before reuse.",
+  "kinds.storage.usage_title": "Usage",
+  "kinds.summary.api_version": "API version",
+  "kinds.summary.conditions": "Conditions",
+  "kinds.summary.loading": "Reading the object…",
+  "kinds.summary.metadata_only": "Metadata only: Secret values are never read.",
+  "kinds.workloads.cron.active": "Schedule active",
+  "kinds.workloads.cron.suspended": "Schedule suspended",
+  "kinds.workloads.job.complete": "Complete",
+  "kinds.workloads.job.failed": "Failed",
+  "kinds.workloads.job.running": "Running",
+  "kinds.workloads.job.suspended": "Suspended",
+  "kinds.workloads.pods_ready": "{ready} of {desired} Pods ready",
+  "kinds.workloads.rollout.complete": "Rollout complete",
+  "kinds.workloads.rollout.paused": "Rollout paused",
+  "kinds.workloads.rollout.progressing": "Rollout in progress",
+  "kinds.workloads.rollout.stalled": "Rollout stalled: deadline exceeded",
+  "kinds.workloads.rollout.unavailable": "Not enough Pods available",
+  "kinds.workloads.state": "State",
+  "kinds.workloads.state.unknown": "State unknown",
+  "kinds.workloads.update.done": "All Pods up to date",
+  "kinds.workloads.update.running": "Update in progress",
+  "list.token.any": "any",
+  "list.token.choose_namespace": "Choose a namespace (⌘⇧N)",
+  "list.token.namespace": "Namespace",
+  "list.token.remove": "Remove the filter {filter}",
+  "list.token.status": "Status",
+  "list.view.all": "All",
+  "list.view.degraded": "Degraded",
+  "list.view.empty": "Nothing in “{view}”",
+  "list.view.expiring": "Expiring",
+  "list.view.failing": "Failing",
+  "list.view.late": "Late",
+  "list.view.not_ready": "Not ready",
+  "list.view.out_of_sync": "Out of sync",
+  "list.view.pending": "Pending",
+  "list.view.progressing": "Progressing",
+  "list.view.restarting": "Restarting",
+  "list.view.title": "View “{view}” ({key})",
+  "list.view.unavailable": "Unavailable",
+  "list.view.warning": "Warning",
+  "list.views": "Saved views",
+  "loading.progress": "{received} / ~{expected}",
+  "loading.progress_unknown_total": "{received} received",
+  "login.opened": "Opened in {terminal}",
+  "login.script.header": "Sign in again: {command}",
+  "login.script.retry": "Once signed in, go back to the app and click “Retry”",
+  "logs.container": "Container",
+  "logs.current": "Current",
+  "logs.download": "Download the lines (.log)",
+  "logs.download_failed": "Could not save the lines: {reason}",
+  "logs.download_unavailable": "No Downloads folder to save to",
+  "logs.downloaded": "Saved to {path}",
+  "logs.dropped.one": "{count} older line dropped (buffer full)",
+  "logs.dropped.other": "{count} older lines dropped (buffer full)",
+  "logs.empty": "No lines yet",
+  "logs.follow": "Follow",
+  "logs.level.all": "All",
+  "logs.level.error": "Error",
+  "logs.level.info": "Info",
+  "logs.level.warn": "Warn",
+  "logs.level_lines.one": "{count} line",
+  "logs.level_lines.other": "{count} lines",
+  "logs.levels": "Levels",
+  "logs.match_position": "{position} / {count}",
+  "logs.new_lines.one": "{count} new line · resume",
+  "logs.new_lines.other": "{count} new lines · resume",
+  "logs.no_previous": "No previous run: {container} has not restarted",
+  "logs.pause": "Pause",
+  "logs.paused": "Paused",
+  "logs.previous": "Previous run",
+  "logs.resume": "Resume",
+  "logs.run": "Run",
+  "logs.search": "Search",
+  "logs.search_matches.one": "{count} match",
+  "logs.search_matches.other": "{count} matches",
+  "logs.search_next": "Next match",
+  "logs.search_no_match": "No matches for “{text}” · Esc to clear",
+  "logs.search_previous": "Previous match",
+  "logs.show_in_finder": "Show in Finder",
+  "logs.state.connecting": "Connecting to the stream…",
+  "logs.state.cut": "Stream interrupted",
+  "logs.state.cut_at": "Stream interrupted at {time}",
+  "logs.state.ended": "Stream ended",
+  "logs.state.failed": "Logs unavailable",
+  "logs.state.paused": "Paused",
+  "logs.state.paused_at": "Paused · last line at {time}",
+  "logs.state.streaming": "Live",
+  "logs.state.waiting": "Container {container} hasn't started yet",
+  "logs.state.waiting_reason": "Container {container} hasn't started yet ({reason})",
+  "logs.timestamps": "Timestamps",
+  "logs.truncated": "line truncated",
+  "logs.wrap": "Wrap",
+  "mainbar.protected": "Protected",
+  "nav.external_secrets": "External Secrets",
+  "nav.pods": "Pods",
+  "overview.ago_days": "{count} d ago",
+  "overview.ago_hours": "{count} h ago",
+  "overview.ago_minutes": "{count} min ago",
+  "overview.ago_now": "just now",
+  "overview.all_ready": "all ready",
+  "overview.all_synced": "all synced",
+  "overview.cluster.caption": "of {total} ready",
+  "overview.cluster.subtitle": "Nodes by state",
+  "overview.cluster.tip": "Nodes",
+  "overview.day_ago": "was {count} a day ago",
+  "overview.day_at": "{date}, {time}",
+  "overview.deployments.count.one": "{count} Deployment",
+  "overview.deployments.count.other": "{count} Deployments",
+  "overview.deployments.degraded.one": "{count} degraded",
+  "overview.deployments.degraded.other": "{count} degraded",
+  "overview.deployments.foot": "{deployments}, {degraded}",
+  "overview.deployments.none": "No unavailable replicas",
+  "overview.deployments.of_all": "of total",
+  "overview.deployments.replicas_unavailable": "unavailable replicas",
+  "overview.deployments.share": "{share}%",
+  "overview.deployments.subtitle": "Unavailable replicas by namespace",
+  "overview.deployments.title": "Deployments",
+  "overview.duration_hours": "{hours} h",
+  "overview.duration_hours_minutes": "{hours} h {minutes} min",
+  "overview.duration_minutes": "{count} min",
+  "overview.eso.all_synced": "All ExternalSecrets are synced",
+  "overview.eso.failing": "{name} failing",
+  "overview.eso.failing_since": "{name} failing since {time}",
+  "overview.eso.more.one": "+{count} more",
+  "overview.eso.more.other": "+{count} more",
+  "overview.eso.untracked": "No ExternalSecrets tracked on this cluster",
+  "overview.events.count": "×{count}",
+  "overview.events.empty": "No recent warnings",
+  "overview.events.subtitle.one": "{count} warning, {window}",
+  "overview.events.subtitle.other": "{count} warnings, {window}",
+  "overview.events.title": "Recent events",
+  "overview.events.window_days": "last {count} days",
+  "overview.events.window_hours": "last {count} hours",
+  "overview.events.window_minutes": "last {count} minutes",
+  "overview.health.one": "Cluster health: {count} alert",
+  "overview.health.other": "Cluster health: {count} alerts",
+  "overview.health_critical.one": "{count} critical",
+  "overview.health_critical.other": "{count} critical",
+  "overview.health_detail": "{critical}, {watch}",
+  "overview.health_ok": "Cluster health: no alerts",
+  "overview.health_waiting": "Cluster health: reading…",
+  "overview.health_watch.one": "{count} to watch",
+  "overview.health_watch.other": "{count} to watch",
+  "overview.history_filling.one": "History filling up: {duration} recorded",
+  "overview.history_filling.other": "History filling up: {duration} recorded",
+  "overview.history_starting": "History starting: first minute in progress",
+  "overview.kpi.eso_failing": "Failing ExternalSecrets",
+  "overview.kpi.failing_pods": "Failing Pods",
+  "overview.kpi.nodes": "Nodes ready",
+  "overview.kpi.restarts": "Restarts / h",
+  "overview.lower_bound": "{count}+",
+  "overview.name_since": "{name} since {time}",
+  "overview.nav": "Overview",
+  "overview.network.endpoints": "Endpoints",
+  "overview.network.endpoints_ready": "Ready endpoints",
+  "overview.network.ingresses": "Ingresses",
+  "overview.network.services": "Services",
+  "overview.network.with_address": "with a ready address",
+  "overview.network.without_address": "without a ready address",
+  "overview.no_data": "No data (app closed)",
+  "overview.node.not_ready": "NotReady",
+  "overview.node.ready": "Ready",
+  "overview.node.scheduling_disabled": "SchedulingDisabled",
+  "overview.of_total": "/ {total}",
+  "overview.out_of": "of {total}",
+  "overview.period": "{start} – {end}",
+  "overview.range.day": "24 h",
+  "overview.range.hour": "1 h",
+  "overview.range.week": "7 d",
+  "overview.range_hint": "Range: keys 1, 2 and 3",
+  "overview.range_label": "Range",
+  "overview.read_at": "as of {time}",
+  "overview.reading_pending": "Reading…",
+  "overview.restarts_partial": "over the last {minutes} min",
+  "overview.see_all": "See all",
+  "overview.status.crash_loop": "CrashLoopBackOff",
+  "overview.status.failed": "Other failures",
+  "overview.status.image_pull": "ImagePullBackOff",
+  "overview.status.pending": "Pending",
+  "overview.status.running": "Running",
+  "overview.storage.bound": "Bound",
+  "overview.storage.count.one": "{count} PersistentVolumeClaim",
+  "overview.storage.count.other": "{count} PersistentVolumeClaims",
+  "overview.storage.none": "No PersistentVolumeClaims",
+  "overview.storage.other": "Lost",
+  "overview.storage.pending": "Pending",
+  "overview.storage.per_square.one": "{count} claim per square",
+  "overview.storage.per_square.other": "{count} claims per square",
+  "overview.syncs.legend_failed": "Failed",
+  "overview.syncs.subtitle_hour": "Syncs per hour, {range}",
+  "overview.syncs.subtitle_minute": "Syncs per minute, {range}",
+  "overview.syncs.subtitle_six_hours": "Syncs per 6 h, {range}",
+  "overview.syncs.tip_failed": "failed",
+  "overview.syncs.tip_succeeded": "succeeded",
+  "overview.title": "Overview",
+  "overview.today_at": "Today, {time}",
+  "overview.unavailable.one": "{count} unavailable",
+  "overview.unavailable.other": "{count} unavailable",
+  "overview.workloads.running_share": "{share}% of {pods}",
+  "overview.workloads.subtitle": "Non-Running Pods by status, {range}",
+  "overview.yesterday_at": "Yesterday, {time}",
+  "palette.action.copy_chain": "Copy the chain as Markdown",
+  "palette.action.open": "Open",
+  "palette.action.reveal": "Reveal a key…",
+  "palette.action.why": "Why does it fail?",
+  "palette.all_shortcuts": "All shortcuts",
+  "palette.contexts.one": "{count} in the kubeconfig",
+  "palette.contexts.other": "{count} in the kubeconfig",
+  "palette.failing.one": "{count} failing",
+  "palette.failing.other": "{count} failing",
+  "palette.group.actions": "Actions",
+  "palette.group.actions_on": "Actions on {name}",
+  "palette.group.go_to": "Go to",
+  "palette.group.namespaces": "Namespace of {list}",
+  "palette.group.resources": "Resources",
+  "palette.hint.actions": "actions",
+  "palette.hint.open_in_peek": "open in peek",
+  "palette.indexing": "Reading what the app holds…",
+  "palette.language": "Language…",
+  "palette.namespace_placeholder": "Filter the namespaces…",
+  "palette.no_namespace": "No namespace filter on this screen",
+  "palette.no_result": "Nothing matches “{query}”",
+  "palette.placeholder": "Search objects, screens and actions…",
+  "palette.protected": "protected · type the cluster name",
+  "palette.protected_delete": "protected · type the object name",
+  "palette.switch_context": "Switch context…",
+  "palette.switch_namespace": "Switch namespace…",
+  "peek.back": "Back to the peek",
+  "peek.blocked_by": "Blocked by {cause}",
+  "peek.close": "Close the peek",
+  "peek.field.created": "Created",
+  "peek.field.failing_since": "Failing since",
+  "peek.field.last_sync": "Last sync",
+  "peek.field.node": "Node",
+  "peek.field.owner": "Owner",
+  "peek.field.phase": "Phase",
+  "peek.field.ready": "Ready",
+  "peek.field.store": "Store",
+  "peek.label": "Peek",
+  "peek.link_title": "Open {object}",
+  "peek.loading": "Reading the object…",
+  "peek.more": "More actions",
+  "peek.properties": "Properties",
+  "peek.see_why": "See why",
+  "peek.time_ago": "{time} · {age} ago",
+  "port_forward.action": "Port-forward…",
+  "port_forward.calm": "Nothing changes in the cluster. kubectl port-forward listens on 127.0.0.1 only, and you can stop it at any time from the sidebar.",
+  "port_forward.copy_url": "Copy URL",
+  "port_forward.declared": "Declared:",
+  "port_forward.local_hint": "On 127.0.0.1, from 1024 to 65535",
+  "port_forward.local_port": "Local port",
+  "port_forward.no_declared": "No port declared: type the container port.",
+  "port_forward.object_line": "Forward a port of this computer to {kind} {name}.",
+  "port_forward.open": "Open in browser",
+  "port_forward.output": "kubectl output",
+  "port_forward.palette_hint": "local port on 127.0.0.1",
+  "port_forward.reach": "This computer will reach {kind} {name} of {context} at {url}.",
+  "port_forward.remote_port": "Remote port",
+  "port_forward.remove": "Remove",
+  "port_forward.restart": "Start again…",
+  "port_forward.row_label": "{state}: {url} to {kind} {name}, port {port}",
+  "port_forward.section": "Port-forwards",
+  "port_forward.start": "Start",
+  "port_forward.stop": "Stop",
+  "port_forward.stopped_on_switch.one": "{count} port-forward of {context} stopped",
+  "port_forward.stopped_on_switch.other": "{count} port-forwards of {context} stopped",
+  "port_forward.target": "{kind} {name} · port {port}",
+  "port_forward.title": "Port-forward on {context}",
+  "protected.action.delete": "Delete",
+  "protected.action.exec": "Open a {shell} shell in container {container}",
+  "protected.action.reveal": "Reveal key {key}",
+  "relogin.command": "Run again: {command}",
+  "reveal.action": "Reveal…",
+  "reveal.base64_note": "base64: the value isn't UTF-8 text",
+  "reveal.copied": "Copied · the clipboard clears in 30 s",
+  "reveal.copied_no_clear": "Copied · remember to clear the clipboard",
+  "reveal.countdown.one": "Hidden in {count} s",
+  "reveal.countdown.other": "Hidden in {count} s",
+  "reveal.encoding.base64": "base64",
+  "reveal.encoding.text": "text",
+  "reveal.hidden.asked": "Value hidden",
+  "reveal.hidden.expired": "Value hidden after 30 s",
+  "reveal.hidden.navigation": "Value hidden: you left the view",
+  "reveal.hide": "Hide",
+  "reveal.loading": "Reading key {key}…",
+  "shortcuts.anywhere": "Anywhere",
+  "shortcuts.back": "Back",
+  "shortcuts.close": "close",
+  "shortcuts.close_peek": "Close the peek",
+  "shortcuts.copy_chain": "Copy the chain",
+  "shortcuts.errors_only": "Errors only",
+  "shortcuts.filter": "Filter",
+  "shortcuts.follow": "Follow the end",
+  "shortcuts.go_to": "Go to {screen}",
+  "shortcuts.in_chain": "once shown",
+  "shortcuts.lists": "Lists",
+  "shortcuts.move": "Move",
+  "shortcuts.note": "Protected actions always ask you to type a name, even from the keyboard: the object's name to delete it, the cluster name for a shell or a key reveal.",
+  "shortcuts.object": "Object",
+  "shortcuts.open": "Open full page",
+  "shortcuts.or": "or",
+  "shortcuts.protected": "protected",
+  "shortcuts.regions": "Next / previous region",
+  "shortcuts.resort": "Re-sort a frozen list",
+  "shortcuts.saved_views": "Saved views",
+  "shortcuts.search": "Search or run",
+  "shortcuts.search_logs": "Search, next, previous",
+  "shortcuts.sheet": "This sheet",
+  "shortcuts.show_chain": "Show the chain",
+  "shortcuts.switch_context": "Switch context",
+  "shortcuts.switch_namespace": "Switch namespace",
+  "shortcuts.tabs": "Previous / next tab",
+  "shortcuts.then": "then",
+  "shortcuts.title": "Keyboard shortcuts",
+  "shortcuts.why": "Why",
+  "shortcuts.why_where": "On Pods, External Secrets, Argo CD and cert-manager",
+  "sidebar.addons": "Add-ons",
+  "sidebar.connected": "Connected",
+  "sidebar.diagnostic": "Diagnostic report…",
+  "sidebar.failing": "Failing: {count}",
+  "sidebar.language": "Language",
+  "sidebar.more": "More",
+  "sidebar.no_context": "No context",
+  "sidebar.not_connected": "Not connected",
+  "sidebar.pinned": "Pinned",
+  "sidebar.resources": "Resources",
+  "sidebar.search": "Search or run…",
+  "status.live": "live",
+  "status.protected": "Viewing changes nothing · delete, shell and key reveal each ask you to type a name",
+  "status.stale_watches": "stale watches ({count})",
+  "status.undecoded.one": "{count} not decoded",
+  "status.undecoded.other": "{count} not decoded",
+  "status.watched.one": "{count} object watched",
+  "status.watched.other": "{count} objects watched",
+  "table.cell_empty": "—",
+  "table.cell_in": "in {duration}",
+  "table.empty_namespace": "Nothing in namespace {namespace}",
+  "table.external_secret_count.one": "{count} ExternalSecret",
+  "table.external_secret_count.other": "{count} ExternalSecrets",
+  "table.filter_placeholder": "Filter by name, namespace, status…",
+  "table.loading": "Loading {kind} · {progress}",
+  "table.never": "never",
+  "table.pending_updates.one": "{count} update · R to re-sort",
+  "table.pending_updates.other": "{count} updates · R to re-sort",
+  "table.pod_count.one": "{count} Pod",
+  "table.pod_count.other": "{count} Pods",
+  "table.row_deleted": "deleted",
+  "table.sort_by": "Sorted by {column} {arrow}",
+  "table.sort_default": "Sorted by severity, namespace, name",
+  "table.sort_default_short": "Sorted by severity",
+  "toast.copied": "Copied to clipboard",
+  "why.affected": "Affected",
+  "why.argo.also_reports": "Argo CD also reports {condition}",
+  "why.argo.app.one": "{count} managed resource is not synced or not healthy",
+  "why.argo.app.other": "{count} managed resources are not synced or not healthy",
+  "why.argo.app_fine": "Every managed resource is synced and healthy",
+  "why.argo.app_unknown": "Argo CD doesn't know its sync or health",
+  "why.argo.comparison_error": "Argo CD can't compare the app with its source",
+  "why.argo.condition": "Condition",
+  "why.argo.condition_plain": "A condition of the Application",
+  "why.argo.edge_applies": "applies",
+  "why.argo.edge_last_sync": "last sync",
+  "why.argo.edge_manages": "manages",
+  "why.argo.edge_reports": "reports",
+  "why.argo.fine_heading": "{name} is synced and healthy",
+  "why.argo.headline_app": "{name} is {state}",
+  "why.argo.headline_condition": "Argo CD reports {condition} for {name}",
+  "why.argo.headline_resource": "{kind} {name} is {state}",
+  "why.argo.headline_running": "{name} is syncing",
+  "why.argo.headline_sync": "The last sync of {name} failed",
+  "why.argo.res_degraded": "Not healthy",
+  "why.argo.res_missing": "Not in the cluster",
+  "why.argo.res_out_of_sync": "Differs from what Git declares",
+  "why.argo.res_progressing": "Still progressing",
+  "why.argo.res_suspended": "Suspended",
+  "why.argo.sync": "Sync",
+  "why.argo.sync_condition": "Argo CD reports {condition}",
+  "why.argo.sync_error": "Argo CD can't sync the app",
+  "why.argo.sync_failed": "The last sync failed",
+  "why.argo.sync_failed_at": "The last sync failed · {time}",
+  "why.argo.sync_running": "A sync is running",
+  "why.attention": "Needs attention",
+  "why.cert.approved": "Approved",
+  "why.cert.challenge": "Proves control of {domain}",
+  "why.cert.denied": "Denied",
+  "why.cert.edge_requests": "requests",
+  "why.cert.fine_heading": "{name} is ready and far from expiry",
+  "why.cert.headline_challenge": "The ACME challenge for {domain} fails",
+  "why.cert.headline_expired": "{name} expired {duration} ago",
+  "why.cert.headline_expires": "{name} expires in {duration}",
+  "why.cert.headline_issuing": "{name} can't be issued",
+  "why.cert.headline_not_ready": "{name} isn't ready",
+  "why.cert.headline_order": "The ACME order of {name} fails",
+  "why.cert.headline_ready": "{name} is ready",
+  "why.cert.headline_renewal_late": "The renewal of {name} is overdue by {duration}",
+  "why.cert.headline_request": "The CertificateRequest {name} was denied",
+  "why.cert.headline_request_not_ready": "The CertificateRequest {name} isn't ready",
+  "why.cert.issuance": "Issuance under way",
+  "why.cert.last": "last {time}",
+  "why.cert.order": "The ACME order of this request",
+  "why.cert.unapproved": "Not approved yet",
+  "why.critical": "Critical",
+  "why.label_value": "{label}: {value}",
+  "why.objects.one": "{count} object",
+  "why.objects.other": "{count} objects",
+  "why.open_shell": "Open a shell",
+  "why.probable_cause": "Probable cause",
+  "why.read_failed": "Can't read",
+  "why.read_forbidden": "Forbidden",
+  "why.read_loading": "Reading…",
+  "why.read_unavailable": "Not served",
+  "why.since": "since {time}",
+  "why.start": "Start",
+  "why.start_more": "Start · +{count} {kinds}",
+  "yaml.loading": "Loading YAML…",
+  "yaml.metadata_only": "Metadata only: Secret values are never read",
+  "yaml.read_only": "Read only"
+}

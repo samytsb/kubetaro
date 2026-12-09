@@ -1,0 +1,21 @@
+# The kubelet rejected the Pod at admission (forbidden sysctl): the phase is Failed and
+# kubectl prints status.reason. The reason is not a known failure word, so only the
+# Failed phase makes the severity Failing.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: admission-sysctl-forbidden
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000046
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  securityContext:
+    sysctls:
+      - {name: kernel.msgmax, value: "65536"}
+  containers:
+    - {name: web, image: "nginx:1.27"}
+status:
+  phase: Failed
+  reason: SysctlForbidden
+  message: "Pod was rejected: forbidden sysctl: \"kernel.msgmax\" not allowlisted"

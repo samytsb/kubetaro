@@ -1,0 +1,49 @@
+# Key absent, cause undetermined, read via secretKeyRef: the ExternalSecret also imports
+# keys through dataFrom, so the chain cannot tell which entry should give `token`.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: secret, name: db, key: token}
+    container_statuses:
+      - name: api
+        state:
+          waiting:
+            reason: CreateContainerConfigError
+            message: "couldn't find key token in Secret payments/db"
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+external_secrets:
+  - meta: {name: db, namespace: payments}
+    store_ref: {kind: SecretStore, name: vault}
+    data:
+      - {secret_key: user, remote_key: db/user}
+    data_from:
+      - {}
+    status:
+      conditions:
+        - {condition_type: Ready, status: "True", reason: SecretSynced, last_transition_at: 1763100000000}
+      refresh_time: 1763106600000
+secret_stores:
+  - meta: {name: vault, namespace: payments}
+    provider: vault
+    conditions:
+      - {condition_type: Ready, status: "True", reason: Valid, last_transition_at: 1763000000000}
+secrets:
+  - meta:
+      name: db
+      namespace: payments
+      owner_references:
+        - {kind: ExternalSecret, name: db, controller: true}
+    keys: {known: [user]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

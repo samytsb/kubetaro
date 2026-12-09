@@ -1,0 +1,35 @@
+# The restricted ServiceAccount: list and watch Pods and ExternalSecrets in kd-it-app
+# only. Nothing cluster-wide (no Secret, no Pod list outside kd-it-app). Its token
+# comes from a TokenRequest (tests/kind/it.sh load: kubectl create token).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kd-it-reader
+  namespace: kd-it-app
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kd-it-reader
+  namespace: kd-it-app
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kd-it-reader
+  namespace: kd-it-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kd-it-reader
+subjects:
+  - kind: ServiceAccount
+    name: kd-it-reader
+    namespace: kd-it-app

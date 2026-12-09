@@ -1,0 +1,27 @@
+# From the ESO table: a synced ExternalSecret with a ready store has no anomaly.
+now: 1763107200000
+external_secrets:
+  - meta: {name: db, namespace: payments}
+    store_ref: {kind: SecretStore, name: vault}
+    data:
+      - {secret_key: password, remote_key: db/password}
+    status:
+      conditions:
+        - {condition_type: Ready, status: "True", reason: SecretSynced, last_transition_at: 1763100000000}
+      refresh_time: 1763106600000
+secret_stores:
+  - meta: {name: vault, namespace: payments}
+    provider: vault
+    conditions:
+      - {condition_type: Ready, status: "True", reason: Valid, last_transition_at: 1763000000000}
+secrets:
+  - meta: {name: db, namespace: payments}
+    keys: {known: [password]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

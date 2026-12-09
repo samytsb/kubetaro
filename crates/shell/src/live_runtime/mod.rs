@@ -1,0 +1,513 @@
+//! The live host behind [`crate::live::LiveHost`]: two threads and the messages between
+//! them. Private: this is where kd-core's live modules are wired.
+//!
+//! ```text
+//!   UI ── HostCommand ──>  kd-engine thread  <── EngineInput ── kd-io thread (tokio)
+//!   UI <── views, events ─┘   (Engine, status)  ── IoCommand ──>  (kubeconfig, env,
+//!                                                                 auth, identity,
+//!                                                                 watches)
+//! ```
+//!
+//! - `kd-engine` owns the [`Engine`] and the [`HostStatus`]; it applies the deltas of
+//!   the watches in arrival order, ticks the engine, forwards the connection changes
+//!   to the UI and tells the I/O side which namespaces need Secret watches.
+//! - `kd-io` runs a current-thread tokio runtime that does I/O only: the login-shell
+//!   environment, the exec plugin, SelfSubjectReview, discovery, the watches, the
+//!   periodic readings of the overview (`overview_io`), the
+//!   YAML requests and log streams of the detail view (`detail_io`), and the questions
+//!   of the assistant (`assistant_io`). A
+//!   watch event becomes a [`Delta`] with a local sequence number and the reception
+//!   time, never ordered by `resourceVersion`.
+//!
+//! Both threads stop on [`HostCommand::Shutdown`](crate::host::HostCommand::Shutdown);
+//! dropping the tokio runtime drops the watches (their connections close) and the exec
+//! credential source (its plugin is killed with its process group).
+
+mod approvals;
+mod assistant_io;
+pub(crate) mod delete_target;
+mod detail_io;
+mod engine_loop;
+mod eso_release;
+mod eviction;
+mod forward_io;
+mod io;
+mod kinds_io;
+#[cfg(any(test, feature = "testkit"))]
+pub(crate) use self::eso_release::serve_eso_release;
+#[cfg(feature = "testkit")]
+pub(crate) use self::kinds_io::serve_discovery;
+mod overview_io;
+pub(crate) use self::overview_io::can_i_list_all_namespaces;
+#[cfg(feature = "testkit")]
+pub(crate) use self::overview_io::serve_overview_probes;
+mod layout;
+pub(crate) mod login_kubeconfig;
+mod protected_io;
+mod setup;
+mod store_check;
+mod watches;
+
+#[cfg(test)]
+mod assistant_tests;
+#[cfg(test)]
+mod detail_tests;
+#[cfg(test)]
+mod launch_tests;
+#[cfg(test)]
+mod login_tests;
+#[cfg(test)]
+mod plugin_folder_tests;
+#[cfg(test)]
+mod protected_tests;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crossbeam_channel::unbounded;
+use kd_api::connection::{AccessLimit, ConnectionState, IdentityStatus, PluginApprovalRequest};
+use kd_api::{Code, ConnectionCommand, Params};
+use kd_core::engine::{Engine, EngineChannels, EngineConfig};
+use kd_core::live::ApiTransport;
+use kd_core::model::Delta;
+use tokio::sync::mpsc;
+
+use crate::clock::system_now;
+use crate::host::{CommandSender, EventReceiver, HostError, HostStatus, Waker};
+use crate::live::{ContextList, Joinable, LiveConfig, LiveHost};
+
+/// Where the API requests go.
+#[derive(Clone)]
+pub(crate) enum Backend {
+    /// The hyper + rustls transport to the server of the context.
+    Network,
+    /// An in-process API server (tests): the auth layer of the real transport runs over
+    /// it, so the credential path is the real one.
+    #[cfg_attr(not(any(test, feature = "testkit")), allow(dead_code))]
+    InProcess(Arc<dyn ApiTransport>),
+}
+
+/// What the I/O side sends to the engine thread, in order.
+pub(crate) enum EngineInput {
+    /// One watch event, as an engine delta.
+    Delta(Delta),
+    /// A per-namespace watch left the plan (its namespace is no longer of interest) and
+    /// was stopped: the engine forgets its scope (see `Engine::unwatch`).
+    Unwatched(kd_api::Scope),
+    /// The connection changed.
+    Connection(ConnectionUpdate),
+    /// Replace the engine with one on this store (another partition or sub-partition);
+    /// `None` runs in memory only. Sent before any watch starts.
+    Rebuild {
+        /// The store file.
+        store: Option<PathBuf>,
+    },
+    /// A notice for the banner or the sidebar foot (ESO absent, unsupported version).
+    Notice {
+        /// The code.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// What a YAML request or a log stream of the detail view read.
+    Detail(crate::detail::DetailInput),
+    /// What discovery, a table or a detail of the generic browser read.
+    Kinds(crate::kinds::KindInput),
+    /// The environment of the session was read: whether kubectl is on its PATH, and
+    /// how the PATH was read (for exec).
+    ExecReady {
+        /// kubectl was found.
+        kubectl_found: bool,
+        /// `zsh -il (0.4 s)`.
+        path_source: Option<String>,
+    },
+    /// What a reveal or an exec gave.
+    Protected(crate::protected::ProtectedInput),
+    /// What a periodic reading of the overview gave.
+    Overview(kd_core::overview::ProbeOutcome),
+    /// What the read of a port-forward object or a running forward gave.
+    PortForward(crate::port_forward::ForwardInput),
+    /// What a question or the test of the assistant gave, and its questions about what
+    /// the engine holds.
+    Assistant(crate::assistant_host::AssistantInput),
+}
+
+/// The news of one log stream (its number and what happened), from the log task of the
+/// I/O side to the engine thread.
+pub(crate) type StreamNews = (u64, crate::detail::StreamUpdate);
+
+/// Log stream news that may wait for the engine thread. The channel is bounded: while
+/// it is full the log task waits (the HTTP stream is not read meanwhile), so a busy
+/// engine thread (a 50 000 Pod list) never lets log lines pile up.
+pub(crate) const STREAM_NEWS_IN_FLIGHT: usize = 8;
+
+/// One change of the connection status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ConnectionUpdate {
+    /// The context in use.
+    Context(String),
+    /// The state (also sent to the UI as an event).
+    State(ConnectionState),
+    /// An approval to ask (also sent as an event), or none pending any more.
+    Approval(Option<PluginApprovalRequest>),
+    /// The identity status (also sent as an event).
+    Identity(IdentityStatus),
+    /// A limit of one kind (also sent as an event); it replaces an earlier limit of
+    /// the same kind and reason.
+    Limit(AccessLimit),
+    /// The server version.
+    ServerVersion(String),
+    /// The External Secrets API found by discovery.
+    EsoApi(kd_api::connection::EsoApiState),
+    /// The release of the ESO controller.
+    EsoRelease(kd_api::connection::EsoRelease),
+    /// Whether TLS verification is disabled for the context.
+    TlsVerificationDisabled(bool),
+    /// What "Lancer dans un terminal" gave (sent as an event only).
+    LoginInTerminal(kd_api::connection::LoginTerminalOutcome),
+}
+
+/// What the engine thread sends to the I/O side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IoCommand {
+    /// An answer of the UI.
+    Connection(ConnectionCommand),
+    /// The namespaces whose Secrets and ConfigMaps must be watched (those holding
+    /// ExternalSecrets, the namespace of the selected Pod and of the chain start).
+    Interest(BTreeSet<String>),
+    /// The system woke up or the wall clock jumped: restart every watch.
+    RestartWatches,
+    /// A YAML request or a log stream of the detail view to start or cancel.
+    Detail(crate::detail::DetailAction),
+    /// A table, a detail or a YAML request of the generic browser.
+    Kinds(crate::kinds::KindAction),
+    /// A confirmed protected action (reveal, exec, delete) to run, or a reveal to forget.
+    Protected(crate::protected::ProtectedTask),
+    /// The read of a port-forward object, a forward to start or one to stop.
+    PortForward(crate::port_forward::ForwardTask),
+    /// Stop.
+    Shutdown,
+}
+
+/// The two threads of a running live host.
+pub(crate) struct Threads {
+    engine: Joinable,
+    io: Joinable,
+    io_commands: mpsc::UnboundedSender<IoCommand>,
+    /// Set by each thread while it unwinds from a panic.
+    panicked: Arc<Panicked>,
+}
+
+/// Which threads panicked. Only a panic sets a flag: a thread that returns (the I/O
+/// thread does when its runtime cannot start, after it reported a connection failure)
+/// is never counted, and a flag read a little late only delays the relaunch.
+#[derive(Debug, Default)]
+pub(crate) struct Panicked {
+    engine: AtomicBool,
+    io: AtomicBool,
+}
+
+/// Sets its flag when it is dropped by the unwinding of a panic.
+struct MarkPanic<'a>(&'a AtomicBool);
+
+impl Drop for MarkPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Threads {
+    /// Whether the engine or the I/O thread panicked.
+    pub(crate) fn any_panicked(&self) -> bool {
+        self.panicked.engine.load(Ordering::SeqCst) || self.panicked.io.load(Ordering::SeqCst)
+    }
+
+    /// Stops the I/O side (the engine thread got its own shutdown command) and waits
+    /// for both threads.
+    pub(crate) fn join(self) -> Result<(), HostError> {
+        let _ = self.io_commands.send(IoCommand::Shutdown);
+        let engine = self.engine.join();
+        let io = self.io.join();
+        match (engine, io) {
+            (Ok(()), Ok(())) => Ok(()),
+            _ => Err(HostError::EnginePanicked),
+        }
+    }
+}
+
+/// The context list of `config` (no network).
+pub(crate) fn read_contexts(config: &LiveConfig) -> ContextList {
+    setup::read_contexts(config)
+}
+
+/// The context list of `config` for the launch rule, and whether the kubeconfig holds
+/// its `current-context` whole (no network; see `setup::read_launch_contexts`).
+pub(crate) fn read_launch_contexts(config: &LiveConfig) -> (ContextList, bool) {
+    setup::read_launch_contexts(config)
+}
+
+/// Checks a kubeconfig file opened in the app (no network; see
+/// `setup::check_kubeconfig_file`): the names of its contexts.
+pub(crate) fn check_kubeconfig_file(path: &std::path::Path) -> Result<Vec<String>, (Code, Params)> {
+    setup::check_kubeconfig_file(path).map_err(|failure| (failure.code, failure.params))
+}
+
+/// The absolute paths of the launch sources of `config` (see
+/// `setup::launch_source_paths`).
+pub(crate) fn launch_source_paths(config: &LiveConfig) -> Vec<PathBuf> {
+    setup::launch_source_paths(config)
+}
+
+/// Refuses a file opened in the app whose contexts are all listed already (see
+/// `setup::check_new_contexts`).
+pub(crate) fn check_new_contexts(
+    config: &LiveConfig,
+    path: &std::path::Path,
+    names: &[String],
+) -> Result<(), (Code, Params)> {
+    setup::check_new_contexts(config, path, names).map_err(|failure| (failure.code, failure.params))
+}
+
+/// Reads the plugin environment of `env` and describes it (`kd print-env`).
+pub(crate) fn describe_plugin_env(env: &crate::live::PluginEnv) -> crate::live::PluginEnvSummary {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let Ok(runtime) = runtime else {
+        return crate::live::PluginEnvSummary::default();
+    };
+    let (resolved, source) = runtime.block_on(io::read_plugin_env(env));
+    let path = resolved
+        .expose("PATH")
+        .map(|path| {
+            std::env::split_paths(path)
+                .map(|entry| entry.display().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut names: Vec<String> = resolved.names().map(str::to_string).collect();
+    names.sort_unstable();
+    crate::live::PluginEnvSummary {
+        source: source.unwrap_or_else(|| String::from("given")),
+        path,
+        names,
+    }
+}
+
+/// Starts the live host: reads the kubeconfig and the startup partition, publishes the
+/// snapshot, then starts both threads.
+pub(crate) fn start(
+    mut config: LiveConfig,
+    waker: Option<Waker>,
+    backend: Backend,
+) -> Result<LiveHost, HostError> {
+    // The plugin folders added in the app ("Add folder…") are searched after the
+    // `extra_path` of the settings, for the plugin and for kubectl alike.
+    config.settings.extra_path = config.plugin_extra_path();
+    if matches!(backend, Backend::Network) {
+        // Many watches and their connections; once per process is
+        // enough, a second call changes nothing.
+        let limit = kd_core::transport::raise_open_files_limit();
+        tracing::debug!(?limit, "open files limit");
+    }
+    let prepared = setup::prepare(&config);
+    // The context opened becomes the last one once the host runs (below), when its
+    // auth is supported (which ends the first launch): an open that cannot succeed (an
+    // oidc context, a failed start) is never recorded.
+    let last_context = match (&config.preferences, &prepared.target) {
+        (Some(preferences), Ok(target)) if target.spec.auth.unsupported.is_none() => {
+            Some((preferences.clone(), target.name.clone()))
+        }
+        _ => None,
+    };
+    if matches!(backend, Backend::Network) {
+        eviction::schedule_once(config.dirs.cache.clone());
+    }
+    let now = system_now();
+    let channels = EngineChannels::new(config.event_capacity);
+    let handles = channels.ui_handles();
+    let engine_config = EngineConfig {
+        store_path: prepared.startup.store.clone(),
+        event_capacity: config.event_capacity.max(1),
+    };
+    // Taken before the store opens: the eviction may be working on this partition.
+    let claim = eviction::claim(prepared.startup.store.as_deref());
+    let mut engine = Engine::with_channels(engine_config, &channels, 1, now)
+        .map_err(|error| engine_error(&error))?;
+    engine
+        .load_snapshot(now)
+        .map_err(|error| engine_error(&error))?;
+    let had_cache = prepared.startup.store.is_some() && !engine.state().freshness.is_empty();
+
+    let status = Arc::new(Mutex::new(HostStatus::default()));
+    let (control_sender, control_receiver) = unbounded();
+    let (input_sender, input_receiver) = unbounded();
+    let (io_sender, io_receiver) = mpsc::unbounded_channel();
+    let (news_sender, news_receiver) = mpsc::channel(STREAM_NEWS_IN_FLIGHT);
+    let (assistant_sender, assistant_receiver) = mpsc::unbounded_channel();
+    let palette = crate::palette::PaletteCell::new();
+
+    let engine_loop = engine_loop::EngineLoop::new(engine_loop::LoopParts {
+        engine,
+        channels,
+        control: control_receiver,
+        inputs: input_receiver,
+        stream_news: news_receiver,
+        io: io_sender.clone(),
+        status: Arc::clone(&status),
+        waker,
+        tick_ms: config.tick_ms,
+        event_capacity: config.event_capacity,
+        context: prepared
+            .target
+            .as_ref()
+            .ok()
+            .map(|target| target.name.clone()),
+        confirmation: prepared
+            .target
+            .as_ref()
+            .ok()
+            .map(|target| target.confirmation.clone()),
+        kubeconfig_files: prepared
+            .target
+            .as_ref()
+            .map(|target| target.kubeconfig_files.clone())
+            .unwrap_or_default(),
+        settings: config.settings.clone(),
+        claim,
+        palette: palette.clone(),
+        assistant_jobs: assistant_sender,
+        preferences: config.preferences.clone(),
+    });
+    let panicked = Arc::new(Panicked::default());
+    let engine_thread = std::thread::Builder::new()
+        .name("kd-engine".to_string())
+        .spawn({
+            let panicked = Arc::clone(&panicked);
+            move || {
+                let _mark = MarkPanic(&panicked.engine);
+                engine_loop.run();
+            }
+        })
+        .map_err(|_| HostError::SpawnFailed)?;
+
+    let report = crate::diagnostic_report::ReportSource {
+        key: prepared.key.clone(),
+        logs: Some(config.dirs.logs.clone()),
+    };
+    let io_context = io::IoContext {
+        config,
+        target: prepared.target,
+        key: prepared.key,
+        startup: prepared.startup,
+        had_cache,
+        backend,
+        inputs: input_sender,
+        stream_news: news_sender,
+        commands: io_receiver,
+        seq: Arc::new(AtomicU64::new(0)),
+        assistant_jobs: assistant_receiver,
+    };
+    let io_thread = std::thread::Builder::new()
+        .name("kd-io".to_string())
+        .spawn({
+            let panicked = Arc::clone(&panicked);
+            move || {
+                let _mark = MarkPanic(&panicked.io);
+                io::run_on_own_runtime(io_context);
+            }
+        });
+    let io_thread = match io_thread {
+        Ok(thread) => thread,
+        Err(_) => {
+            let _ = control_sender.send(crate::host::HostCommand::Shutdown);
+            let _ = engine_thread.join();
+            return Err(HostError::SpawnFailed);
+        }
+    };
+    // Saved before the start returns: it ends the first launch, so the next launch
+    // without `--context` opens the kubeconfig's current-context (`crate::launch`); a
+    // relaunch after a core panic passes `--context` itself.
+    if let Some((preferences, name)) = last_context
+        && let Some(thread) = preferences.set_last_context(&name)
+    {
+        let _ = thread.join();
+    }
+
+    Ok(LiveHost {
+        pods: handles.pods,
+        external_secrets: handles.external_secrets,
+        kinds: handles.kinds,
+        kind_view: handles.kind_view,
+        palette,
+        events: EventReceiver {
+            events: handles.events,
+        },
+        commands: CommandSender {
+            control: control_sender,
+        },
+        contexts: prepared.contexts.contexts,
+        status,
+        report,
+        threads: Some(Threads {
+            engine: engine_thread,
+            io: io_thread,
+            io_commands: io_sender,
+            panicked,
+        }),
+    })
+}
+
+/// The host error of an engine that cannot start.
+fn engine_error(error: &kd_core::engine::EngineError) -> HostError {
+    match error {
+        kd_core::engine::EngineError::Store(store) => {
+            HostError::EngineFailed { code: store.code() }
+        }
+    }
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::*;
+
+    /// Runs `body` on a thread marked like the engine thread, and waits for its end.
+    fn run_marked(flags: &Arc<Panicked>, body: fn()) -> Joinable {
+        let flags = Arc::clone(flags);
+        let thread = std::thread::spawn(move || {
+            let _mark = MarkPanic(&flags.engine);
+            body();
+        });
+        while !thread.is_finished() {
+            std::thread::yield_now();
+        }
+        thread
+    }
+
+    fn threads(engine: Joinable, panicked: Arc<Panicked>) -> Threads {
+        let (io_commands, _receiver) = mpsc::unbounded_channel();
+        Threads {
+            engine,
+            io: std::thread::spawn(|| {}),
+            io_commands,
+            panicked,
+        }
+    }
+
+    #[test]
+    fn only_a_thread_that_panicked_stops_the_core() {
+        let flags = Arc::new(Panicked::default());
+        let returned = threads(run_marked(&flags, || {}), Arc::clone(&flags));
+        assert!(!returned.any_panicked(), "a thread that returned");
+
+        let flags = Arc::new(Panicked::default());
+        let engine = run_marked(&flags, || panic!("kd-test: an engine panic"));
+        assert!(threads(engine, flags).any_panicked());
+    }
+}

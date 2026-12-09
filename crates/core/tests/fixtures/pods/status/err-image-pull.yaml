@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: err-image-pull
+  namespace: shop
+  uid: 00000000-0000-4000-8000-000000000009
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  containers:
+    - {name: web, image: "registry.example.com/web:2.0"}
+status:
+  phase: Pending
+  containerStatuses:
+    - name: web
+      ready: false
+      restartCount: 0
+      state:
+        waiting:
+          reason: ErrImagePull
+          message: "failed to pull and unpack image: 401 Unauthorized"

@@ -1,0 +1,107 @@
+//! The desktop window and the launch of the app.
+//!
+//! - Window: 1440 x 900 by default, never below 1100 x 700. On macOS the
+//!   OS title bar is transparent over a full-size content view, so the traffic lights
+//!   sit in the top 44 px of the sidebar (Triage), which drags the window like the main
+//!   bars. `--window-bounds` also pins its origin (rule R7).
+//! - Page: the custom index of [`crate::page`] with its content security policy, and the
+//!   `kd://` protocol that serves the stylesheet and the bundled fonts.
+//! - Navigation: Dioxus opens `http(s)` links in the system browser and never in the
+//!   webview; every other navigation away from the app page is refused here.
+//! - No context menu, so no developer tools or reload in any build.
+
+use std::borrow::Cow;
+
+use dioxus::desktop::wry::http::Response;
+use dioxus::desktop::{Config, LogicalPosition, LogicalSize, WindowBuilder};
+use dioxus::prelude::LaunchBuilder;
+use kd_catalog::Locale;
+use kd_tokens::{APP_THEME, FontPlan};
+
+use crate::page::{ASSET_SCHEME, AssetServer, index_html};
+use crate::ui::{App, AppContext};
+
+/// The window title (the OS hides it behind the transparent OS title bar).
+pub const WINDOW_TITLE: &str = "Kubetaro";
+
+/// Where and how big the window opens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowPlacement {
+    /// Content width and height, in points.
+    pub size: (f64, f64),
+    /// Top-left corner of the window, in points from the top-left of the main display;
+    /// `None` lets the system place it.
+    pub origin: Option<(f64, f64)>,
+}
+
+/// Opens the window and runs the app until it closes. Never returns on macOS.
+pub fn launch(context: AppContext, placement: WindowPlacement) {
+    let config = desktop_config(placement, &kd_tokens::font_plan(), context.catalog.locale());
+    LaunchBuilder::desktop()
+        .with_cfg(config)
+        .with_context(context)
+        .launch(App);
+}
+
+/// The Dioxus desktop configuration; the page opens in `language`.
+pub fn desktop_config(placement: WindowPlacement, fonts: &FontPlan, language: Locale) -> Config {
+    let assets = AssetServer::new(APP_THEME, fonts);
+    let app = APP_THEME.palette().app;
+    Config::new()
+        .with_window(window_builder(placement))
+        .with_custom_index(index_html(language))
+        .with_custom_protocol(ASSET_SCHEME, move |_webview, request| {
+            asset_response(&assets, request.uri().path())
+        })
+        .with_navigation_handler(|_url| false)
+        .with_disable_context_menu(true)
+        .with_background_color((app.r, app.g, app.b, 255))
+}
+
+/// The window: size, position, minimum size and title bar style.
+fn window_builder(placement: WindowPlacement) -> WindowBuilder {
+    let (width, height) = placement.size;
+    let mut builder = WindowBuilder::new()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size(LogicalSize::new(width, height))
+        .with_min_inner_size(LogicalSize::new(
+            f64::from(kd_tokens::layout::WINDOW_MIN_WIDTH),
+            f64::from(kd_tokens::layout::WINDOW_MIN_HEIGHT),
+        ));
+    if let Some((x, y)) = placement.origin {
+        builder = builder.with_position(LogicalPosition::new(x, y));
+    }
+    macos_title_bar(builder)
+}
+
+/// A transparent title bar over a full-size content view (macOS).
+#[cfg(target_os = "macos")]
+fn macos_title_bar(builder: WindowBuilder) -> WindowBuilder {
+    use dioxus::desktop::tao::platform::macos::WindowBuilderExtMacOS;
+    // Triage: the traffic lights sit in the top 44 px of the sidebar, centred in its
+    // height, in line with the context switcher under them.
+    builder
+        .with_titlebar_transparent(true)
+        .with_fullsize_content_view(true)
+        .with_title_hidden(true)
+        .with_traffic_light_inset(LogicalPosition::new(18.0, 15.0))
+}
+
+/// Other systems keep their native title bar.
+#[cfg(not(target_os = "macos"))]
+fn macos_title_bar(builder: WindowBuilder) -> WindowBuilder {
+    builder
+}
+
+/// The HTTP answer of the `kd://` protocol for `path`.
+fn asset_response(assets: &AssetServer, path: &str) -> Response<Cow<'static, [u8]>> {
+    let asset = assets.respond(path);
+    Response::builder()
+        .status(asset.status)
+        .header("Content-Type", asset.content_type)
+        // Fonts are fetched in CORS mode from the `dioxus://` page.
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-store")
+        .body(Cow::Owned(asset.body))
+        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
+}

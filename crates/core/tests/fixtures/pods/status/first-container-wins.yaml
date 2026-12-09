@@ -1,0 +1,30 @@
+# kubectl reads containers from last to first, so the first failing one is printed.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: first-container-wins
+  namespace: payments
+  uid: 00000000-0000-4000-8000-000000000023
+  creationTimestamp: "2026-11-14T08:00:00Z"
+spec:
+  nodeName: kwok-node-1
+  containers:
+    - name: api
+      image: "payments/api:1.4"
+      envFrom: [{secretRef: {name: api-env}}]
+    - {name: metrics, image: "registry.example.com/metrics:9"}
+status:
+  phase: Pending
+  containerStatuses:
+    - name: api
+      ready: false
+      restartCount: 0
+      state:
+        waiting:
+          reason: CreateContainerConfigError
+          message: 'secret "api-env" not found'
+    - name: metrics
+      ready: false
+      restartCount: 0
+      state:
+        waiting: {reason: ImagePullBackOff}

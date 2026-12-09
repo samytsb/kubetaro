@@ -1,0 +1,93 @@
+//! The engine: decoders, store, relation graph, "Why?" chain rules and tables, and the
+//! live modules (kubeconfig, auth, transport, watches) that kd-shell wires together.
+//! No UI dependency.
+//!
+//! Module map:
+//! - [`model`]: compact types, interner, state (and `StateFixture` for tests);
+//! - [`decode_pod`]: Pod decoder;
+//! - [`decode_eso`]: ExternalSecret, SecretStore, ClusterSecretStore;
+//! - [`decode_meta`]: Secrets and ConfigMaps (sanitized metadata), Events;
+//! - [`store`]: SQLite snapshot, journal, overview history (and the recorded-delta
+//!   reader and recorder of the tests);
+//! - [`chain`]: relation graph and "Why?" rules;
+//! - [`detail`]: the detail view of one object, from the state;
+//! - [`yaml`]: the read-only YAML text of one object;
+//! - [`table`]: rows, filter, sort, freeze, published views, ESO KPIs;
+//! - [`engine`]: wiring and channels;
+//! - [`live`]: the contract of the v0.1 live path, and its modules: [`kubeconfig`],
+//!   [`auth`], [`transport`], [`watch`], [`identity`], [`pod_logs`], [`reveal`] (one key
+//!   of one Secret, after confirmation), [`delete`] (one `DELETE` of one object, after
+//!   confirmation), [`exec_script`] (the exec script and its quoting) and [`port_forward`]
+//!   (one `kubectl port-forward` as a managed child process). The live host in kd-shell wires them to the [`engine`].
+//! - [`assistant`]: the cluster assistant's client of an OpenAI-compatible server, its SSE
+//!   decoder, its read-only tools and the redaction of everything it sends.
+//!
+//! Most modules depend only on `model` and `kd-api`, and `engine` wires them together.
+//! The exceptions are `overview` (store, table, and the live modules for its periodic
+//! LISTs), `resources` (kinds, table, the live modules) and `discovery` (kinds, live).
+//! The live modules depend only on `live`, `model`, `decode_meta` (metadata media type
+//! check) and `kd-api`.
+
+// kube-core needs k8s-openapi with one version feature (`latest`) to build; no
+// k8s-openapi type is used (hand-written minimal types instead).
+use k8s_openapi as _;
+
+pub mod model;
+
+pub mod decode_pod;
+
+pub mod decode_eso;
+
+pub mod decode_meta;
+
+pub mod store;
+
+pub mod chain;
+
+pub mod detail;
+
+pub mod yaml;
+
+pub mod table;
+
+pub mod engine;
+
+pub mod live;
+
+pub mod kubeconfig;
+
+pub mod auth;
+
+pub mod transport;
+
+pub mod watch;
+
+pub mod identity;
+
+pub mod pod_logs;
+
+// The generic browser: discovery, the per-kind hooks of the six groups,
+// and the `Table` lists, watches and details of any kind.
+pub mod discovery;
+
+pub mod kinds;
+
+pub mod resources;
+
+pub mod reveal;
+
+pub mod delete;
+
+pub mod exec_script;
+
+pub mod assistant;
+
+// One `kubectl port-forward` as a managed child process (argv, process group, states).
+pub mod port_forward;
+
+// The cluster overview: the dashboard summary, the periodic readings of the live host
+// and the local history of the counters.
+pub mod overview;
+// The issue list of the Issues screen: failing objects grouped by root cause, from the
+// state and the readings, merged on the certain causes of their chains.
+pub mod issues;
