@@ -7,6 +7,7 @@
 
 mod auth_support;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -155,7 +156,7 @@ async fn slow_plugin_hits_the_timeout_and_is_killed() {
     let plugin = dir.script(
         "fake-plugin",
         &format!(
-            "echo $$ > '{}'\necho 'waiting for the identity provider' >&2\nsleep 30",
+            "echo $$ > '{}'\necho 'waiting for the identity provider' >&2\nexec sleep 30",
             dir.path("pid").display()
         ),
     );
@@ -254,7 +255,7 @@ async fn cancel_kills_the_whole_process_group() {
         "fake-plugin",
         &format!(
             "sleep 300 &\necho $! > '{}'\necho $$ > '{}'\n\
-             echo 'waiting for the browser sign-in' >&2\nsleep 300",
+             echo 'waiting for the browser sign-in' >&2\nexec sleep 300",
             dir.path("grandchild").display(),
             dir.path("pid").display()
         ),
@@ -1006,7 +1007,7 @@ async fn dropping_the_source_kills_a_running_plugin() {
     let dir = FakeDir::new();
     let plugin = dir.script(
         "fake-plugin",
-        &format!("echo $$ > '{}'\nsleep 300", dir.path("pid").display()),
+        &format!("echo $$ > '{}'\nexec sleep 300", dir.path("pid").display()),
     );
     let context = exec_context(&dir, exec_spec(&plugin, &[]));
     let source = source(&context, approved_options(&context));
@@ -1037,4 +1038,118 @@ async fn dropping_the_source_kills_a_running_plugin() {
     assert!(process_alive(pid));
     drop(source);
     assert!(wait_until(Duration::from_secs(5), || !process_alive(pid)).await);
+}
+
+/// A process a plugin started in the background and left running, whose pid the plugin
+/// wrote into `pid_file`. Killed when the test ends, passed or failed, so that nothing
+/// outlives the test.
+struct Leftover {
+    pid_file: PathBuf,
+}
+
+impl Leftover {
+    fn new(dir: &FakeDir) -> Self {
+        Leftover {
+            pid_file: dir.path("leftover-pid"),
+        }
+    }
+
+    /// Shell lines that start a process holding the stdout and stderr of the plugin open
+    /// for 20 s, then write its pid. `/bin/sleep` by its full path: the plugin PATH is
+    /// short.
+    fn start_line(&self) -> String {
+        format!("/bin/sleep 20 &\necho $! > '{}'", self.pid_file.display())
+    }
+
+    /// The pid the plugin wrote.
+    fn pid(&self) -> Option<u32> {
+        std::fs::read_to_string(&self.pid_file)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+}
+
+impl Drop for Leftover {
+    fn drop(&mut self) {
+        if let Some(pid) = self.pid() {
+            // Already gone when a timeout killed the group of the plugin: nothing to do.
+            let _ = std::process::Command::new("/bin/kill")
+                .args(["-KILL", &pid.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// A plugin that leaves a process holding its stdout and stderr open (a helper it
+/// started, or any process that got the pipes) is done when it exits: the run does not
+/// wait for the end of the pipes until the timeout. What it left is not killed.
+#[tokio::test]
+async fn a_plugin_whose_pipes_stay_open_after_its_exit_gives_its_token() {
+    let dir = FakeDir::new();
+    dir.file("cred.json", &token_credential(V1, "token-held", None));
+    let leftover = Leftover::new(&dir);
+    let plugin = dir.script(
+        "fake-plugin",
+        &format!(
+            "{}\ncat '{}'",
+            leftover.start_line(),
+            dir.path("cred.json").display()
+        ),
+    );
+    let context = exec_context(&dir, exec_spec(&plugin, &[]));
+    // The timeout is 5 s: a run that waits for the end of the pipes runs into it.
+    let credentials = source(&context, approved_options(&context))
+        .current()
+        .await
+        .expect("the token, before the timeout");
+    assert_eq!(bearer(&credentials), "token-held");
+    let pid = leftover.pid().expect("the plugin wrote the pid");
+    assert!(
+        process_alive(pid),
+        "what a plugin leaves after a normal exit is not killed"
+    );
+}
+
+/// The same with a plugin that fails: its stderr is shown with the failure, its last
+/// line without a newline included.
+#[tokio::test]
+async fn a_plugin_whose_pipes_stay_open_after_its_exit_reports_its_failure() {
+    const EXPIRED: &str =
+        "Error when retrieving token from sso: Token has expired and refresh failed";
+    let dir = FakeDir::new();
+    let leftover = Leftover::new(&dir);
+    let plugin = dir.script(
+        "fake-plugin",
+        &format!(
+            "{}\necho 'asking the identity provider' >&2\n\
+             printf '%s' '{EXPIRED}' >&2\nexit 255",
+            leftover.start_line()
+        ),
+    );
+    let context = exec_context(&dir, exec_spec(&plugin, &[]));
+    let source = source(&context, approved_options(&context));
+    let error = source.current().await.expect_err("fails");
+    assert_eq!(
+        error,
+        AuthError::CredentialsExpired {
+            plugin: Some("fake-plugin".to_string())
+        }
+    );
+    assert_eq!(
+        *source.progress().borrow(),
+        AuthProgress::Failed {
+            code: Code::AuthCredentialsExpired,
+            params: error.params(),
+            stderr_tail: vec![
+                "asking the identity provider".to_string(),
+                EXPIRED.to_string()
+            ],
+        }
+    );
+    let pid = leftover.pid().expect("the plugin wrote the pid");
+    assert!(process_alive(pid));
 }

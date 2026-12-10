@@ -105,7 +105,7 @@ async fn output_states() {
         &dir,
         &format!(
             "{}\nsleep 0.2\necho 'Authorization: Bearer witness-bearer-0123' >&2\n\
-             echo 'error: lost connection to pod' >&2\nsleep 300",
+             echo 'error: lost connection to pod' >&2\nexec sleep 300",
             forwarding_line()
         ),
     );
@@ -183,7 +183,7 @@ async fn output_states() {
     let pid_file = dir.path("pid");
     let command = fake(
         &dir,
-        &format!("echo $$ > '{}'\nsleep 300", pid_file.display()),
+        &format!("echo $$ > '{}'\nexec sleep 300", pid_file.display()),
     );
     let end = run_forward(
         command,
@@ -211,7 +211,7 @@ fn sleeper(dir: &FakeDir) -> (ForwardCommand, std::path::PathBuf, std::path::Pat
     let command = fake(
         dir,
         &format!(
-            "sleep 300 &\necho $! > '{}'\necho $$ > '{}'\n{}\nsleep 300",
+            "sleep 300 &\necho $! > '{}'\necho $$ > '{}'\n{}\nexec sleep 300",
             child_file.display(),
             leader_file.display(),
             forwarding_line()

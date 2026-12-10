@@ -776,7 +776,7 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
              printf '%s\\n%s\\n' \"$$\" \"$!\" > '{pids}'\n\
              for last; do :; done\n\
              printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
-             /bin/sleep 300\n",
+             exec /bin/sleep 300\n",
             runs = runs.display(),
             argv = argv.display(),
             env = env_file.display(),

@@ -1,11 +1,15 @@
 //! Running a child process the way exec plugins and the login shell need it: its own
 //! session and process group (`setsid`), stdin on `/dev/null`, stdout read with a cap,
 //! stderr streamed line by line, a timeout that grows once the plugin turns interactive,
-//! and the whole group killed on timeout, cancel or drop.
+//! and the whole group killed on timeout, cancel or drop. A plugin run ends with the exit
+//! of the plugin: once [`OUTPUT_GRACE`] has passed after it, its pipes are read only while
+//! data is waiting in them, not until a process that still holds them closes them.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
@@ -25,15 +29,30 @@ use super::{STDERR_TAIL_LINES, whole_seconds};
 /// The longest stderr line kept; the rest of a longer line is dropped.
 const MAX_STDERR_LINE_BYTES: usize = 4096;
 
+/// How long the stdout and stderr of a plugin are still read once it exited, when they
+/// did not end with it.
+///
+/// A process the plugin left running, or one that got the pipes by chance (on macOS the
+/// standard library makes a pipe close-on-exec only after creating it, so a process that
+/// another thread starts in between inherits it), may hold them open for long, and the
+/// run would wait for the timeout. What the plugin wrote is in the pipes when it exits
+/// and is always read before the grace counts (the reads come first), so the grace only
+/// serves a process that is still finishing the output. A run in that case ends 1 s
+/// after the exit instead of at the timeout (30 s by default, 5 min once interactive).
+/// A process that keeps writing to the pipes past the grace still holds the run until
+/// the timeout, as before: a waiting read always wins over the grace.
+const OUTPUT_GRACE: Duration = Duration::from_secs(1);
+
 /// Kills the process group of a child unless disarmed: on timeout, on cancel, and when
 /// the future that runs the child is dropped (context switch).
 ///
 /// The group is killed before the leader is reaped, so its id cannot have been reused.
-/// A leader that exited by itself was reaped already: an exec plugin then disarms it (a
-/// plugin that exits leaves nothing to kill), while a port-forward kills it right after
-/// the reap, with no await in between, to end what kubectl left behind (a credential
-/// plugin). A group id stays taken while any member of the group lives, and the moment
-/// when none does is too short for the id to come round again.
+/// A leader that exited by itself was reaped already: an exec plugin then disarms it
+/// (what a plugin leaves running after its exit is its own, kubectl never kills it
+/// either), while a port-forward kills it right after the reap, with no await in
+/// between, to end what kubectl left behind (a credential plugin). A group id stays
+/// taken while any member of the group lives, and the moment when none does is too
+/// short for the id to come round again.
 pub(crate) struct GroupKill {
     leader: Option<u32>,
 }
@@ -51,7 +70,7 @@ impl GroupKill {
         }
     }
 
-    /// The leader exited normally and was reaped: nothing to kill.
+    /// The leader exited normally and was reaped: nothing is killed.
     pub(super) fn disarm(&mut self) {
         self.leader = None;
     }
@@ -107,18 +126,26 @@ pub(crate) fn own_session(command: &mut Command) {
 #[cfg(not(unix))]
 pub(crate) fn own_session(_command: &mut Command) {}
 
-/// Reads `reader` to the end, failing once more than `cap` bytes came.
+/// Reads `reader` to the end, failing once more than `cap` bytes came. Once `stop` is
+/// done, the end is the moment nothing more is waiting to be read.
 pub(super) async fn read_capped(
     reader: Option<impl AsyncRead + Unpin>,
     cap: usize,
+    stop: impl Future<Output = ()>,
 ) -> Result<Vec<u8>, ReadError> {
     let mut out = Vec::new();
     let Some(mut reader) = reader else {
         return Ok(out);
     };
+    let mut stop = pin!(stop);
     let mut chunk = [0_u8; 8192];
     loop {
-        let read = reader.read(&mut chunk).await.map_err(|_| ReadError::Io)?;
+        let read = tokio::select! {
+            // What the pipe holds is read before the stop is looked at.
+            biased;
+            read = reader.read(&mut chunk) => read.map_err(|_| ReadError::Io)?,
+            () = &mut stop => 0,
+        };
         if read == 0 {
             chunk.fill(0);
             return Ok(out);
@@ -288,22 +315,30 @@ pub(super) fn says_login_expired(line: &str) -> bool {
 }
 
 /// Reads stderr line by line into the reporter; flags `interactive` the first time a
-/// URL or a device code shows up. Never fails: a read error ends the stream.
+/// URL or a device code shows up. Never fails: a read error ends the stream. Once `stop`
+/// is done, the stream ends as soon as nothing more is waiting to be read.
 async fn stream_stderr(
     stderr: Option<impl AsyncRead + Unpin>,
     reporter: &mut Reporter<'_>,
     interactive: &watch::Sender<bool>,
+    stop: impl Future<Output = ()>,
 ) {
     let Some(mut stderr) = stderr else {
         return;
     };
+    let mut stop = pin!(stop);
     let mut line = Vec::new();
     let mut overlong = false;
     let mut chunk = [0_u8; 4096];
     loop {
-        let read = match stderr.read(&mut chunk).await {
-            Ok(0) | Err(_) => break,
-            Ok(read) => read,
+        let read = tokio::select! {
+            // What the pipe holds is read before the stop is looked at.
+            biased;
+            read = stderr.read(&mut chunk) => match read {
+                Ok(0) | Err(_) => break,
+                Ok(read) => read,
+            },
+            () = &mut stop => break,
         };
         for &byte in &chunk[..read] {
             if byte == b'\n' {
@@ -336,7 +371,10 @@ enum Interrupted {
 /// Runs an exec plugin and returns its stdout once it exited with status 0.
 ///
 /// The caller wipes the returned buffer once parsed. On timeout, cancel, oversized
-/// output, or when this future is dropped, the whole process group is killed.
+/// output, or when this future is dropped, the whole process group is killed. After a
+/// normal exit, nothing is: stdout and stderr are read to their end or, when a process
+/// still holds them open, until [`OUTPUT_GRACE`] after the exit and then while data is
+/// waiting, and what came by then is the output of the run.
 pub(super) async fn run_plugin(
     command: &PluginCommand,
     plugin: &str,
@@ -401,7 +439,8 @@ pub(super) async fn run_plugin(
 }
 
 /// Waits for the child, its stdout and its stderr, under the timeouts and the cancel
-/// token.
+/// token. After the exit, stdout and stderr are read until [`OUTPUT_GRACE`] has passed,
+/// then only while data is waiting.
 async fn supervise(
     child: &mut Child,
     timeouts: Timeouts,
@@ -411,17 +450,23 @@ async fn supervise(
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let (interactive_tx, mut interactive_rx) = watch::channel(false);
+    // Cancelled once the child exited (or cannot be waited for).
+    let exited = CancellationToken::new();
     let work = async {
         let output = async {
-            read_capped(stdout, super::MAX_PLUGIN_OUTPUT_BYTES)
+            read_capped(stdout, super::MAX_PLUGIN_OUTPUT_BYTES, grace_after(&exited))
                 .await
                 .map_err(|_| Interrupted::Output)
         };
         let errors = async {
-            stream_stderr(stderr, reporter, &interactive_tx).await;
+            stream_stderr(stderr, reporter, &interactive_tx, grace_after(&exited)).await;
             Ok(())
         };
-        let exit = async { child.wait().await.map_err(|_| Interrupted::Wait) };
+        let exit = async {
+            let status = child.wait().await.map_err(|_| Interrupted::Wait);
+            exited.cancel();
+            status
+        };
         let (stdout, (), status) = tokio::try_join!(output, errors, exit)?;
         Ok((stdout, status))
     };
@@ -443,6 +488,12 @@ async fn supervise(
             }
         }
     }
+}
+
+/// Done [`OUTPUT_GRACE`] after `exited` is cancelled.
+async fn grace_after(exited: &CancellationToken) {
+    exited.cancelled().await;
+    tokio::time::sleep(OUTPUT_GRACE).await;
 }
 
 /// The error of a plugin that could not be started.

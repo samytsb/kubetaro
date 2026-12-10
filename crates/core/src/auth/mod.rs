@@ -12,7 +12,10 @@
 //! - **Exec runner** (own runner, not kube-rs): `tokio::process::Command` started in a
 //!   new session with `setsid` (the plugin leads its own group and has no controlling
 //!   terminal; the one audited `unsafe` block, in `process.rs`), stdin closed,
-//!   stdout read whole (the `ExecCredential`, at most [`MAX_PLUGIN_OUTPUT_BYTES`]),
+//!   stdout read whole (the `ExecCredential`, at most [`MAX_PLUGIN_OUTPUT_BYTES`]; the
+//!   run ends with the exit of the plugin: when a process still holds its pipes open,
+//!   they are read 1 s more, then only while data is waiting, and what the plugin left
+//!   running is not killed),
 //!   stderr read line by line and published in [`AuthProgress`] through the stderr
 //!   scanner of `sanitize.rs` (the redaction of [`sanitize_stderr_line`], plus PEM
 //!   blocks hidden across lines and device codes recognized across lines, kept
@@ -54,7 +57,8 @@
 //!
 //! Fake plugins are shell scripts written into a `tempfile::TempDir` at test time
 //! (printing a fixed `ExecCredential`, sleeping, printing a device code on stderr,
-//! exiting non-zero, spawning a grandchild that must be killed). Never run a real
+//! exiting non-zero, spawning a grandchild that must be killed, leaving a process that
+//! holds their pipes open after their exit). Never run a real
 //! plugin. Tests are `crates/core/tests/auth_*.rs`.
 //!
 //! [`AuthProgress`]: crate::live::AuthProgress
