@@ -2545,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "kd-api"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "rpds",
@@ -2555,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "kd-catalog"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "jiff",
  "kd-api",
@@ -2564,7 +2564,7 @@ dependencies = [
 
 [[package]]
 name = "kd-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2604,7 +2604,7 @@ dependencies = [
 
 [[package]]
 name = "kd-shell"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "crossbeam-channel",
@@ -2629,11 +2629,11 @@ dependencies = [
 
 [[package]]
 name = "kd-tokens"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "kd-ui-dioxus"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
