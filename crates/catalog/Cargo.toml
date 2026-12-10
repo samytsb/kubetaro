@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 description = "String catalog: renders kd-api codes, params, times and ages as text, from one JSON locale file per language (en, fr, es, de, pt)"
 

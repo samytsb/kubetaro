@@ -1,0 +1,77 @@
+# Publishes the GitHub release of a vX.Y.Z tag. `cargo xtask release` creates the tag
+# (see CONTRIBUTING.md); pushing it runs this workflow.
+#
+# - The notes are the tag's section of CHANGELOG.md (`cargo xtask release-notes`), which
+#   also fails when the tag does not match the version in Cargo.toml.
+# - The asset is Kubetaro.app from `cargo xtask bundle`, zipped, for Apple silicon Macs
+#   (the runner's architecture). It is not signed or notarized.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: GitHub release
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      # Creates the release and uploads its assets.
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The whole history, to check that the tag is on main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Release notes from CHANGELOG.md
+        run: cargo xtask release-notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: Build Kubetaro.app
+        run: |
+          cargo xtask bundle
+          if [ ! -f target/bundle/Kubetaro.app/Contents/Resources/Kubetaro.icns ]; then
+            echo "::warning::the app has no icon: it keeps the generic one"
+          fi
+      - name: Package
+        run: |
+          asset="Kubetaro-${GITHUB_REF_NAME#v}-macos-$(uname -m).zip"
+          ditto -c -k --keepParent target/bundle/Kubetaro.app "$asset"
+          shasum -a 256 "$asset" > "$asset.sha256"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - name: Install instructions
+        run: |
+          cat >> "$RUNNER_TEMP/notes.md" <<EOF
+
+          ### Install
+
+          1. Download \`$ASSET\` (Macs with Apple silicon) and open it.
+          2. Move \`Kubetaro.app\` to \`~/Applications\` or \`/Applications\`.
+          3. The app is not signed, so macOS blocks its first launch. Allow it in System
+             Settings > Privacy & Security > Open Anyway, or remove the quarantine flag:
+             \`xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app\`.
+          EOF
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256"
+          --verify-tag --title "Kubetaro ${GITHUB_REF_NAME#v}"
+          --notes-file "$RUNNER_TEMP/notes.md"

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Kubetaro is pre-alpha and has no release yet. Only the `main` branch is supported.
+Kubetaro is pre-alpha. Only the latest release and the `main` branch are supported.
 
 ## Reporting a vulnerability
 

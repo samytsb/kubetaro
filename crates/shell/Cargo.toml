@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 description = "The host around the kd-core engine: the live host (kubeconfig, auth, watches) and the kd command line; exposes kd-api types only"
 

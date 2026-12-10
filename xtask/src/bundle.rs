@@ -172,7 +172,7 @@ fn run(options: &BundleOptions) -> Result<(), String> {
 }
 
 /// The repository root: the parent of this crate.
-fn repo_root() -> Result<PathBuf, String> {
+pub fn repo_root() -> Result<PathBuf, String> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(Path::to_path_buf)

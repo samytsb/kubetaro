@@ -1,32 +1,42 @@
 # Contributing to Kubetaro
 
-Thank you for your interest. The project is **pre-alpha** (see [Status](README.md#status)).
+Thank you for your interest. The project is **pre-alpha**.
 Small, focused contributions are the easiest to review; for anything larger, open an issue
 first so we can agree on the approach. Security problems are not reported in public issues:
 see [SECURITY.md](SECURITY.md).
 
-## Sign-off (DCO), no CLA
+## Licence, no CLA
 
-Contributions are accepted under the [Developer Certificate of Origin 1.1](https://developercertificate.org/)
-(DCO). There is **no Contributor License Agreement**: you keep the copyright on your work, and you
+There is **no Contributor License Agreement**: you keep the copyright on your work, and you
 license it under [Apache-2.0](LICENSE), the licence of the project (section 5 of the licence:
 contributions are made under the same terms).
 
-By signing off a commit, you certify that you wrote the change, or otherwise have the right to
-submit it under the project's licence, as stated in the DCO. Every commit needs a `Signed-off-by`
-line with your real name and an email address you can be reached at:
+## Commit messages
+
+Commits follow [Conventional Commits 1.0](https://www.conventionalcommits.org/en/v1.0.0/):
+`<type>(<scope>): <summary>`, in English, in the imperative, without a final full stop.
+
+| Type | For | In the changelog |
+|---|---|---|
+| `feat` | a new feature for users | Features |
+| `fix` | a bug fix | Bug fixes |
+| `perf` | a speed or memory gain | Performance |
+| `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | everything else | no |
+
+The scope is optional: a crate or an area, such as `core`, `shell`, `ui`, `auth`, `live`,
+`chain`, `xtask` or `deps`. A change that breaks a setting, a file format or a command line
+option adds `!` after the type (`feat(shell)!: …`) or a `BREAKING CHANGE:` footer.
 
 ```sh
-git commit -s -m "core: decode Pod container statuses"
-# adds: Signed-off-by: Your Name <you@example.com>
+git commit -m "fix(chain): follow a SecretStore referenced from another namespace"
 ```
 
-Forgot it?
-
-```sh
-git commit --amend -s --no-edit      # last commit
-git rebase --signoff main            # every commit of your branch
-```
+Versions follow [Semantic Versioning](https://semver.org/). The maintainers cut a release
+with `cargo xtask release`: it picks the next version from the commits since the last tag
+(`feat` raises the minor version, `fix` and `perf` the patch version, a breaking change the
+major version, or the minor version before 1.0), writes [CHANGELOG.md](CHANGELOG.md), and
+creates the release commit and its tag on an up-to-date `main`. Pushing both
+(`git push --atomic origin main vX.Y.Z`) publishes the GitHub release.
 
 ## Building and testing
 
@@ -126,8 +136,7 @@ These hold for code, tests, scripts and examples alike:
   security rules;
 - [DESIGN.md](DESIGN.md): the design tokens (Triage);
 - [docs/behaviour.md](docs/behaviour.md): the behaviour rules of the UI (R1 to R8, L1 to L8),
-  which code comments cite by id;
-- [ROADMAP.md](ROADMAP.md): what works, what is left and what comes next.
+  which code comments cite by id.
 
 The design changes only on evidence from code or measurements.
 
@@ -156,7 +165,7 @@ and the expected codes); the steps and the test command are in
 
 ## Pull requests
 
-- One topic per pull request, with signed-off commits.
+- One topic per pull request, with Conventional Commits messages.
 - Say what you tested and how (command and result).
 - A change to a behaviour rule updates [docs/behaviour.md](docs/behaviour.md) in the same pull
   request, and keeps the rule's id.

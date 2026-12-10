@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 description = "Data, commands, events, codes and catalog keys shared by the core and the UI (no Kubernetes types)"
 
