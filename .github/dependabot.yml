@@ -1,0 +1,30 @@
+# Dependabot: security updates for both Cargo workspaces (the root one and the app's,
+# crates/ui-dioxus), and monthly updates of the GitHub Actions, which are pinned by
+# commit SHA. Its commit messages follow Conventional Commits (CONTRIBUTING.md), so
+# they stay out of the changelog of `cargo xtask release`.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # Security updates only: no pull request for a plain new version.
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      include: scope
+  - package-ecosystem: cargo
+    directory: /crates/ui-dioxus
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+      include: scope
