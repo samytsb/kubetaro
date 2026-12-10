@@ -6,7 +6,7 @@
 # yet, so there is no Linux job.
 # No job reaches a cluster: the kind integration tests (kind_*) are opt-in with
 # KD_IT_KIND=1, which is never set here, so they skip and pass.
-# The actions are pinned by tag; pin them by commit SHA before the first release.
+# The actions are pinned by commit SHA; the comment gives the tag.
 name: CI
 
 on:
@@ -25,7 +25,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install the stable toolchain (rustup is preinstalled)
@@ -51,7 +51,7 @@ jobs:
       run:
         working-directory: crates/ui-dioxus
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install the stable toolchain (rustup is preinstalled)
@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The whole history: a secret removed in a later commit is still published.
           fetch-depth: 0
