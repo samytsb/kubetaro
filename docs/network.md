@@ -1,7 +1,7 @@
 # What the app reads, sends and runs
 
 This page lists every request the app sends and every program it runs. The short
-version is in the [README](../README.md#network). Tests over in-process fake API servers
+version is in the [README](../README.md#how-it-works). Tests over in-process fake API servers
 check these requests (for example, no request to `/api/v1/secrets` unless you open the
 generic Secrets page). The opt-in kind tests check some of them on a local kind cluster,
 for example that Secrets are read as metadata only; no managed cluster was tried.

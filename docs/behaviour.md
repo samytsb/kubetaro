@@ -191,7 +191,7 @@ reads `--kubeconfig <file>` (repeatable), `--context <name>` and `--log-level`; 
 other flags go to the parser of the UI (R7). `main` then builds
 `LiveConfig::from_process`, the only place that reads `HOME`, `KUBECONFIG`, `SHELL` and
 the `XDG_*` folders. It chooses the app folders first, after moving the folders of the
-old name `k8s-desktop` to `kubetaro` (README, Configuration). When the rename fails, the
+old name `k8s-desktop` to `kubetaro` (`crates/shell/src/migration.rs`). When the rename fails, the
 old folders serve this run. While an older build holds the old lock, nothing moves and
 the app stops at the instance lock below (`store.locked`, on stderr). `main` then starts
 the file logs in the app logs folder at `--log-level` (the app runs on without them) and
