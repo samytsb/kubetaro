@@ -218,14 +218,15 @@ plugin, cancel, retry).
         ConfigMaps are watched only in the namespaces of the ExternalSecrets, of the
         selected Pod or chain start, and of the kubeconfig context),
         5 s wall-clock jump check (wake-up: every scope "possibly stale", watches
-        restarted)
+        restarted but the refused ones, cluster-wide or of a fallback namespace,
+        which keep being tried)
 ```
 
 | Kind | Watch |
 |---|---|
-| Pods, ExternalSecrets, SecretStores | cluster-wide; per namespace when refused (403) |
+| Pods, ExternalSecrets, SecretStores | cluster-wide; per namespace when refused (403), while the cluster-wide watch is tried again every 30 to 60 s |
 | ClusterSecretStores | cluster-wide |
-| Events | `involvedObject.kind=ExternalSecret`, then `type=Warning` once the first listed |
+| Events | `involvedObject.kind=ExternalSecret`, then `type=Warning` once the first listed; also per namespace when either is refused, while the refused one is tried again every 30 to 60 s |
 | Secrets, ConfigMaps (metadata only) | per namespace of interest, never cluster-wide |
 
 The overview readings are not watches: one light LIST every 15 s through the same LIST

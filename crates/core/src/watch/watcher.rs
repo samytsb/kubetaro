@@ -31,7 +31,10 @@
 //   anything, and stop for good on a mismatch or a 406/415 answer;
 // - a LIST page body over the size limit is asked again with half the `limit`;
 // - the backoff is built in (no `backon`), with `Retry-After` and slow retries for
-//   refusals; LIST pages wait for a `ListScheduler` permit.
+//   refusals (a few fast ones after a connection loss); a refusal lists again instead
+//   of resuming, unless it refused a watch request before any was accepted from the
+//   watcher's own list (that one resumes, and lists again once accepted); LIST pages
+//   wait for a `ListScheduler` permit.
 
 //! The watch state machine (see the module documentation of [`super`]).
 
@@ -226,6 +229,24 @@ pub(crate) struct Watcher {
     page_limit: u32,
     /// Slept before the next step (set with each `Error` event).
     pending_delay: Option<Duration>,
+    /// Fast tries left for a refusal that follows a connection loss: none before a
+    /// watch request is accepted, all of them again each time one is.
+    fast_refusals: u32,
+    /// A connection loss (transport failure, deadline, 5xx) came since a watch request
+    /// was last accepted.
+    disrupted: bool,
+    /// A refusal came since a watch request was last accepted (a list alone does not
+    /// count): the next ones log at debug only.
+    refused: bool,
+    /// The watcher's own list completed and no watch request was accepted since: a
+    /// refusal then refuses the watch, not the list (see `watch_refused`), even after
+    /// other failures of the watch request.
+    list_unwatched: bool,
+    /// A watch request was refused before any was accepted from this watcher's own list
+    /// (a user who may list but not watch): the retries resume from that list instead
+    /// of listing again, and the first one accepted lists again, so that the scope
+    /// shows it is live.
+    watch_refused: bool,
     state: State,
 }
 
@@ -248,8 +269,22 @@ impl Watcher {
             config,
             backoff: Backoff::default(),
             pending_delay: start_delay,
+            fast_refusals: 0,
+            disrupted: false,
+            refused: false,
+            list_unwatched: false,
+            watch_refused: false,
             state: State::Empty,
         }
+    }
+
+    /// A watch request was accepted (a streaming list is one): the server answers and
+    /// lets the watch read again.
+    fn note_accepted(&mut self) {
+        self.fast_refusals = backoff::FAST_REFUSAL_TRIES;
+        self.disrupted = false;
+        self.refused = false;
+        self.list_unwatched = false;
     }
 
     /// The next event, or `None` once stopped (kube-runtime's `step`, the trampoline).
@@ -367,6 +402,8 @@ impl Watcher {
             && continue_token.is_none()
             && let Some(resource_version) = resource_version
         {
+            // Not accepted yet: the watch request that follows may still be refused.
+            self.list_unwatched = true;
             return (
                 Some(WatchEvent::InitDone),
                 State::InitListed {
@@ -514,6 +551,7 @@ impl Watcher {
                 match head.resource_version() {
                     Some(version) => {
                         drop(permit);
+                        self.note_accepted();
                         (
                             Some(WatchEvent::InitDone),
                             State::Watching {
@@ -558,7 +596,13 @@ impl Watcher {
                 if let Err(failure) = self.check_watch_media_type(&response) {
                     return self.fail(failure, retry);
                 }
+                if std::mem::take(&mut self.watch_refused) && resumed {
+                    // Watching is allowed again after the refusal that followed the
+                    // list: list again, so that the scope comes back live.
+                    return (None, State::Empty);
+                }
                 let stream = OpenWatch::new(response, deadline);
+                self.note_accepted();
                 // A successful resume from the last resourceVersion is a proof of life.
                 let event = resumed.then_some(WatchEvent::Heartbeat);
                 (
@@ -571,6 +615,11 @@ impl Watcher {
             }
             // 410 Gone: the version left the server's window, relist.
             Err(failure @ Failure::Status { status: 410, .. }) => self.fail(failure, State::Empty),
+            // The list was allowed, not the watch: resume from that list, slowly.
+            Err(failure @ Failure::Status { status: 403, .. }) if self.list_unwatched => {
+                self.watch_refused = true;
+                self.fail(failure, retry)
+            }
             Err(failure) => self.fail(failure, retry),
         }
     }
@@ -763,20 +812,47 @@ impl Watcher {
             });
             return (Some(event), State::Stopped);
         }
+        if is_connection_loss(&failure) {
+            self.disrupted = true;
+        }
+        let refusal = matches!(failure, Failure::Status { status: 403, .. });
         let delay = match &failure {
             Failure::Status { status: 410, .. } => self.backoff.relist_delay(),
+            // A server that just came back may refuse until its RBAC caches are synced.
+            Failure::Status { status: 403, .. } if self.disrupted && self.fast_refusals > 0 => {
+                let index = backoff::FAST_REFUSAL_TRIES - self.fast_refusals;
+                self.fast_refusals -= 1;
+                backoff::fast_refusal_delay(index, self.config.refusal_retry)
+            }
             // Refusals need an admin or the user: retry slowly.
             Failure::Status {
                 status: 401 | 403, ..
             }
-            | Failure::Transport(TransportError::Credentials(_)) => backoff::slow_retry_delay(),
+            | Failure::Transport(TransportError::Credentials(_)) => {
+                backoff::slow_retry_delay(self.config.refusal_retry)
+            }
             Failure::Status {
                 status: 429,
                 retry_after,
             } => self.backoff.throttled_delay(*retry_after),
             _ => self.backoff.next_delay(),
         };
-        if code == Code::RbacForbidden {
+        // After a refusal the watch lists again: its scope shows the refusal, and a
+        // resume would never make it live again. A watch request refused before any was
+        // accepted from the watcher's own list resumes instead (see `watch_refused`).
+        let next = if refusal && !self.watch_refused {
+            State::Empty
+        } else {
+            next
+        };
+        if refusal && self.refused {
+            debug!(
+                resource = %self.resource.plural,
+                %code,
+                retry_in_ms = delay.as_millis(),
+                "watch refused again"
+            );
+        } else if refusal {
             warn!(resource = %self.resource.plural, %code, "watch refused");
         } else {
             debug!(
@@ -787,6 +863,7 @@ impl Watcher {
                 "watch failed"
             );
         }
+        self.refused |= refusal;
         self.pending_delay = Some(delay);
         let event = WatchEvent::Error(WatchFailure {
             code,
@@ -795,6 +872,25 @@ impl Watcher {
             permanent: false,
         });
         (Some(event), next)
+    }
+}
+
+/// Whether `failure` is a connection loss: the server went away or answered as one
+/// that is restarting (a cut connection, no answer by the deadline, a 5xx).
+fn is_connection_loss(failure: &Failure) -> bool {
+    match failure {
+        Failure::Transport(error) => matches!(
+            error,
+            TransportError::Unreachable { .. }
+                | TransportError::ConnectionLost { .. }
+                | TransportError::Timeout { .. }
+                | TransportError::BodyInterrupted
+        ),
+        Failure::Deadline => true,
+        Failure::Status { status, .. } => (500..=599).contains(status),
+        Failure::Invalid | Failure::NoResourceVersion | Failure::MetadataUnsupported { .. } => {
+            false
+        }
     }
 }
 

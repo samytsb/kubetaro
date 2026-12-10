@@ -76,10 +76,22 @@
 //!   watcher, never in events.
 //! - **Errors** become [`WatchEvent::Error`] with [`crate::live::code_for_status`]
 //!   codes, and the stream goes on after [`WatchFailure::retry_in`]: 410 (or an `ERROR`
-//!   event with code 410) relists, at once the first time; 429 waits at least
+//!   event with code 410) relists, at once the first time since the last progress
+//!   (even after failed reconnections: a restarted server); 429 waits at least
 //!   [`crate::live::retry_after`] (clamped to five minutes); 401 and 403 (`rbac.forbidden`) and credentials
-//!   failures retry slowly (about a minute); other failures back off exponentially
-//!   with jitter (800 ms to 30 s). A line longer than
+//!   failures retry slowly ([`WatchConfig::refusal_retry`], 30 to 60 s); other failures
+//!   back off exponentially with jitter (800 ms to 30 s). A 403 lists again rather
+//!   than resuming: its scope shows the refusal, and only a complete list makes it live
+//!   again. The exception is a 403 on a watch request before any was accepted from the
+//!   watch's own list (a user who may list but not watch), even after other failures:
+//!   it resumes from that list, and the first resume accepted lists again. A 403 that follows a connection loss (a transport
+//!   failure, the deadline, a 5xx) on a watch whose watch request was accepted is first
+//!   tried four times fast (1, 2, 4 and 8 s, jittered): a starting API server refuses
+//!   for a moment, before its RBAC caches are synced. The fast tries come back only
+//!   after a watch request is accepted again (a list alone does not count), so a
+//!   refused user never gets more than the slow pace. The first refusal logs a
+//!   warning, the next ones until a watch request is accepted again a debug line. A
+//!   line longer than
 //!   [`WatchConfig::max_line_bytes`] is an error, never an allocation without bound.
 //!   Bodies of error responses are never read, and nothing here logs a body, a header
 //!   value or a query.
@@ -127,6 +139,9 @@ pub const CLIENT_DEADLINE_MARGIN: Duration = Duration::from_secs(15);
 
 /// Page size of paginated lists.
 pub const PAGE_SIZE: u32 = 500;
+
+/// The slow retry of a refusal, before jitter (a retry comes 30 to 60 s later).
+pub const REFUSAL_RETRY: Duration = backoff::SLOW_RETRY;
 
 /// Most LIST requests in flight at once.
 pub const MAX_CONCURRENT_LISTS: usize = 6;
@@ -186,6 +201,10 @@ pub struct WatchConfig {
     pub max_page_bytes: usize,
     /// List priority in the [`ListScheduler`].
     pub priority: ListPriority,
+    /// The slow retry of a refusal (403, a second 401, credentials that cannot be
+    /// obtained), jittered between half of it and all of it: [`REFUSAL_RETRY`] by
+    /// default (30 to 60 s).
+    pub refusal_retry: Duration,
 }
 
 impl Default for WatchConfig {
@@ -200,6 +219,7 @@ impl Default for WatchConfig {
             max_line_bytes: MAX_LINE_BYTES,
             max_page_bytes: MAX_LIST_PAGE_BYTES,
             priority: ListPriority::Background,
+            refusal_retry: REFUSAL_RETRY,
         }
     }
 }

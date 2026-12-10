@@ -3,7 +3,8 @@
 This page lists every request the app sends and every program it runs. The short
 version is in the [README](../README.md#network). Tests over in-process fake API servers
 check these requests (for example, no request to `/api/v1/secrets` unless you open the
-generic Secrets page). They have not been checked against a real API server yet.
+generic Secrets page). The opt-in kind tests check some of them on a local kind cluster,
+for example that Secrets are read as metadata only; no managed cluster was tried.
 
 ## Who is contacted
 
@@ -69,10 +70,14 @@ The app sends these requests for as long as a context is connected, on any scree
 
 - **Core watches.** LIST and WATCH of:
   - Pods, ExternalSecrets and SecretStores (cluster-wide, or per namespace when that is
-    refused);
+    refused). A refused cluster-wide watch is tried again every 30 to 60 s while the
+    per-namespace watches run (after a lost connection, first up to four times within
+    about 15 s); once it lists, they stop. Each refused try is a 403 in the API server
+    audit log;
   - ClusterSecretStores;
   - two filtered Event watches, `involvedObject.kind=ExternalSecret` then
-    `type=Warning`.
+    `type=Warning`. When either one is refused cluster-wide, Events are also watched per
+    namespace, and the refused watch is tried again the same way.
 - **Secret and ConfigMap metadata.** LIST and WATCH of their **metadata**, never their
   values, in the namespaces listed above.
 - **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every

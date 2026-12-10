@@ -1,6 +1,8 @@
 //! Proofs of life, resumes and failures of a running watch: heartbeats on resume,
-//! bookmarks, 410 relist, the client deadline on a half-open connection, 429 with
-//! `Retry-After`, 403, and cut connections.
+//! bookmarks, 410 relist (at once after failed reconnections), the client deadline on a half-open connection, 429 with
+//! `Retry-After`, 403 (a refusal lists again, but a refused watch after a list resumes
+//! until accepted, even after another failure; a few fast tries after a connection loss on a watch that was
+//! accepted, the slow pace otherwise), and cut connections.
 
 mod watch_support;
 
@@ -294,6 +296,317 @@ async fn forbidden_is_reported_and_retried_slowly() {
     // No InitStarted before a list answered.
     assert_eq!(labels(&mut events, 2).await, ["InitStarted", "InitDone"]);
     assert!(started.elapsed() >= Duration::from_secs(30));
+}
+
+/// The requests to [`PODS`] after the first `skip`, as `list` or `watch`.
+fn request_kinds(server: &FakeApiServer, skip: usize) -> Vec<&'static str> {
+    server
+        .requests_to(PODS)
+        .iter()
+        .skip(skip)
+        .map(|request| {
+            if request.query_value("watch").is_some() {
+                "watch"
+            } else {
+                "list"
+            }
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restarted_server_that_forgot_the_version_is_listed_at_once() {
+    // The API server restarted: the reconnections failed for a while, then the old
+    // version is gone. The relist does not wait for the backoff of the reconnections.
+    let server = listed_at("10");
+    server.on(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_fail(TransportError::BodyInterrupted),
+    );
+    for _ in 0..4 {
+        server.on(
+            RouteMatch::get(PODS).query("watch", "true"),
+            FakeResponse::fail(TransportError::Unreachable {
+                server: "https://k8s.test:6443".to_string(),
+                reason: "connection refused".to_string(),
+            }),
+        );
+    }
+    server.on(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::kube_status(410, "Expired", "too old resource version"),
+    );
+    server.on(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "20", "", &[pod("a", "20")])),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(
+        labels(&mut events, 7).await,
+        [
+            "InitStarted",
+            "InitDone",
+            "Error(watch.error)",
+            "Error(watch.unreachable)",
+            "Error(watch.unreachable)",
+            "Error(watch.unreachable)",
+            "Error(watch.unreachable)",
+        ]
+    );
+    let gone = next(&mut events).await;
+    assert_eq!(failure(&gone).code, Code::WatchRelist);
+    assert_eq!(failure(&gone).retry_in, Some(Duration::ZERO));
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitApplied(a)", "InitDone"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_resume_lists_again_at_the_slow_pace() {
+    // The rights were taken away during the session: the resume is refused. Its scope
+    // shows the refusal, and only a complete list makes it live again, never a resume.
+    let server = listed_at("10");
+    let resume = RouteMatch::get(PODS)
+        .query("watch", "true")
+        .query("resourceVersion", "10");
+    // The first watch is accepted, then the server closes it.
+    server.on(resume.clone(), FakeResponse::watch());
+    server.on(
+        resume,
+        FakeResponse::kube_status(403, "Forbidden", "pods is forbidden"),
+    );
+    server.on(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "20", "", &[pod("a", "20")])),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(labels(&mut events, 2).await, ["InitStarted", "InitDone"]);
+    let refused = next(&mut events).await;
+    let refused = failure(&refused);
+    assert_eq!(refused.code, Code::RbacForbidden);
+    // No connection loss came first: the slow pace at once.
+    assert!(
+        refused
+            .retry_in
+            .is_some_and(|delay| delay >= Duration::from_secs(30)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitApplied(a)", "InitDone"]
+    );
+    assert_eq!(
+        request_kinds(&server, 0)[..4],
+        ["list", "watch", "watch", "list"]
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_refused_after_its_list_resumes_until_accepted_then_lists_again() {
+    // A user who may list Pods but not watch them: the list is not sent again at each
+    // retry (no full list every 30 to 60 s), the retries resume from it at the slow
+    // pace, and once watching is allowed the watch lists again (its scope comes back
+    // live with a list).
+    let server = listed_at("10");
+    let resume = RouteMatch::get(PODS)
+        .query("watch", "true")
+        .query("resourceVersion", "10");
+    let refused = || FakeResponse::kube_status(403, "Forbidden", "pods is forbidden");
+    for _ in 0..3 {
+        server.on(resume.clone(), refused());
+    }
+    // Allowed now: this resume is accepted, and the list that follows is at 20.
+    server.on(resume, FakeResponse::watch().then_hang());
+    server.on(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "20", "", &[pod("a", "20")])),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(labels(&mut events, 2).await, ["InitStarted", "InitDone"]);
+    for _ in 0..3 {
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        assert!(
+            refused
+                .retry_in
+                .is_some_and(|delay| delay >= Duration::from_secs(30)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitApplied(a)", "InitDone"]
+    );
+    assert_eq!(
+        request_kinds(&server, 0)[..6],
+        ["list", "watch", "watch", "watch", "watch", "list"]
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_refused_after_another_failure_still_resumes_from_its_list() {
+    // The same user on a busy server: the first watch request after the list is
+    // throttled (429), the next ones are refused. No watch request was accepted from
+    // that list, so the refusal is of the watch, not of the list: the retries resume
+    // from it (no second list), and the first one accepted lists again.
+    let server = listed_at("10");
+    let resume = RouteMatch::get(PODS)
+        .query("watch", "true")
+        .query("resourceVersion", "10");
+    server.on(
+        resume.clone(),
+        FakeResponse::kube_status(429, "TooManyRequests", "slow down").retry_after_seconds(1),
+    );
+    let refused = || FakeResponse::kube_status(403, "Forbidden", "pods is forbidden");
+    for _ in 0..2 {
+        server.on(resume.clone(), refused());
+    }
+    // Allowed now: this resume is accepted, and the list that follows is at 20.
+    server.on(resume, FakeResponse::watch().then_hang());
+    server.on(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "20", "", &[pod("a", "20")])),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(labels(&mut events, 2).await, ["InitStarted", "InitDone"]);
+    let throttled = next(&mut events).await;
+    assert_eq!(failure(&throttled).code, Code::WatchThrottled);
+    for _ in 0..2 {
+        // A list in between would start with `InitStarted`.
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        assert!(
+            refused
+                .retry_in
+                .is_some_and(|delay| delay >= Duration::from_secs(30)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitApplied(a)", "InitDone"]
+    );
+    assert_eq!(
+        request_kinds(&server, 0)[..6],
+        ["list", "watch", "watch", "watch", "watch", "list"]
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_after_a_connection_loss_is_tried_fast_four_times_then_slowly() {
+    // A starting API server refuses until its RBAC caches are synced: the watch that
+    // lost its connection tries again fast, a bounded number of times.
+    let server = listed_at("10");
+    server.on(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::watch().then_fail(TransportError::BodyInterrupted),
+    );
+    let refused = || FakeResponse::kube_status(403, "Forbidden", "pods is forbidden");
+    server.always(RouteMatch::get(PODS).query("watch", "true"), refused());
+    server.always(RouteMatch::get(PODS).query("limit", "500"), refused());
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitDone", "Error(watch.error)"]
+    );
+    let lost_at = Instant::now();
+    let mut delays = Vec::new();
+    for _ in 0..6 {
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        delays.push(refused.retry_in.expect("a retry delay"));
+    }
+    for (index, delay) in delays[..4].iter().enumerate() {
+        let base = Duration::from_secs(1 << index);
+        assert!(
+            *delay >= base / 2 && *delay <= base,
+            "try {index}: {delays:?}"
+        );
+    }
+    for delay in &delays[4..] {
+        assert!(*delay >= Duration::from_secs(30), "{delays:?}");
+    }
+    // Four fast tries take at most 15 s, and every try after the resume is a list.
+    let fast: Duration = delays[..4].iter().sum();
+    assert!(fast <= Duration::from_secs(15), "{fast:?}");
+    assert!(lost_at.elapsed() >= fast);
+    assert_eq!(
+        request_kinds(&server, 2),
+        ["watch", "list", "list", "list", "list", "list"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_never_listed_retries_a_refusal_slowly_even_after_a_connection_loss() {
+    // A user who is really refused never gets the fast tries.
+    let server = FakeApiServer::new();
+    server.on(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::fail(TransportError::Unreachable {
+            server: "https://k8s.test:6443".to_string(),
+            reason: "connection refused".to_string(),
+        }),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::kube_status(403, "Forbidden", "pods is forbidden"),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), paginated());
+    assert_eq!(labels(&mut events, 1).await, ["Error(watch.unreachable)"]);
+    for _ in 0..3 {
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        assert!(
+            refused
+                .retry_in
+                .is_some_and(|delay| delay >= Duration::from_secs(30)),
+            "{refused:?}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_refusal_retry_follows_the_configuration() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::kube_status(403, "Forbidden", "pods is forbidden"),
+    );
+    let config = WatchConfig {
+        refusal_retry: Duration::from_secs(2),
+        ..paginated()
+    };
+    let mut events = start(&server, ResourceSpec::pods(), config);
+    let event = next(&mut events).await;
+    let delay = failure(&event).retry_in.expect("a retry delay");
+    assert!(
+        delay >= Duration::from_secs(1) && delay <= Duration::from_secs(2),
+        "{delay:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

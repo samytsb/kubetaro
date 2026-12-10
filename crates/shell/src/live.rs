@@ -124,6 +124,10 @@ pub struct LiveTuning {
     pub streaming_lists: bool,
     /// `limit` of each LIST page (500).
     pub page_size: u32,
+    /// Slow retry of a refused watch, jittered between half of it and all of it (60 s:
+    /// a retry every 30 to 60 s). A refused cluster-wide watch is tried again at this
+    /// pace while its kind is watched namespace by namespace.
+    pub refusal_retry: Duration,
     /// LIST requests at once (6).
     pub max_concurrent_lists: usize,
     /// Timeout of a non-interactive exec plugin (30 s).
@@ -146,6 +150,7 @@ impl Default for LiveTuning {
             deadline_margin: Duration::from_secs(15),
             streaming_lists: true,
             page_size: 500,
+            refusal_retry: Duration::from_secs(60),
             max_concurrent_lists: 6,
             plugin_timeout: Duration::from_secs(30),
             interactive_timeout: Duration::from_secs(300),

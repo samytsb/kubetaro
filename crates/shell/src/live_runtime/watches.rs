@@ -2,16 +2,31 @@
 //!
 //! | Kind | Watch |
 //! |---|---|
-//! | Pods, ExternalSecrets, SecretStores | cluster-wide; per namespace when refused |
+//! | Pods, ExternalSecrets, SecretStores | cluster-wide; per namespace when refused, while the cluster-wide watch is tried again every 30 to 60 s |
 //! | ClusterSecretStores | cluster-wide |
-//! | Events | `involvedObject.kind=ExternalSecret`, then `type=Warning` once the first one listed |
+//! | Events | `involvedObject.kind=ExternalSecret`, then `type=Warning` once the first one listed; also per namespace when either is refused, while the refused one is tried again every 30 to 60 s |
 //! | Secrets, ConfigMaps (metadata only) | per namespace holding ExternalSecrets, or of the selected Pod |
 //!
 //! Every watch event becomes an engine delta in arrival order. The set of running
 //! watches is computed again ([`WatchSet::reconcile`]) whenever the namespaces of
-//! interest change, a cluster-wide watch is refused or the Event list completes; a
-//! watch that is no longer wanted is aborted (its connection closes), and the engine
-//! forgets the scope of a per-namespace one ([`EngineInput::Unwatched`]).
+//! interest change, a cluster-wide watch is refused or lists, or the Event list
+//! completes; a watch that is no longer wanted is aborted (its connection closes), and
+//! the engine forgets the scope of a per-namespace one ([`EngineInput::Unwatched`]).
+//!
+//! A refused cluster-wide watch keeps running: the watcher tries it again (30 to 60 s,
+//! a few fast tries first after a connection loss) while the per-namespace watches of
+//! its kind run. Only its first refusal reaches the engine; its later failures are held
+//! back until a list starts again, so a refused user sees the same scope, the same
+//! limit and the same fallback watches. A wake-up restarts every watch but these and the
+//! refused per-namespace watches of a fallback, whose watchers try them again too. Once
+//! it lists, the kind leaves its fallback: the per-namespace watches stop and the "Vue
+//! limitée" or "non lisible" limit is withdrawn ([`ConnectionUpdate::Unlimited`]). The
+//! same list withdraws the "non lisible" limit of ClusterSecretStores. A refused Warning
+//! Event watch puts Events in their per-namespace fallback too, and is tried again the
+//! same way; while it is refused, the per-namespace Event watches list again after each
+//! list of the ESO Event watch (which replaces the whole Event scope). Once it lists,
+//! the ESO Event watch lists again once (the refusal made the Event scope "forbidden",
+//! and only its list replaces that scope), and that list ends the fallback.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -162,6 +177,11 @@ pub(crate) enum WatchNote {
     /// The cluster-wide watch of a namespaced kind was refused (403): watch it
     /// namespace by namespace.
     ClusterForbidden(Kind),
+    /// The Warning Event watch was refused (403): Events are watched namespace by
+    /// namespace too, while it is tried again.
+    WarningsForbidden,
+    /// The Warning Event watch listed.
+    WarningsListed,
     /// A cluster-scoped kind cannot be read at all.
     Unreadable(Kind),
     /// A per-namespace watch was refused (403) too.
@@ -178,8 +198,22 @@ pub(crate) enum WatchNote {
         /// The namespace.
         namespace: String,
     },
-    /// The initial list of the ESO Event watch completed.
-    EventsListed,
+    /// A cluster-wide watch listed (for Events: the ESO Event watch): a kind refused
+    /// before is read cluster-wide again.
+    ClusterListed(Kind),
+}
+
+/// Where the Warning Event watch stands, for the per-namespace fallback of Events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Warnings {
+    /// Read, or not started yet.
+    Read,
+    /// Refused: Events are watched per namespace too, while the refused watch is tried
+    /// again (30 to 60 s).
+    Refused,
+    /// Listed again after its refusal, which made the Event scope "forbidden": the ESO
+    /// Event watch lists again (once), and its list ends the fallback.
+    Relisting,
 }
 
 /// What a [`WatchSet`] is built from.
@@ -212,8 +246,11 @@ pub(crate) struct WatchSet {
     notes: mpsc::UnboundedSender<WatchNote>,
     note_receiver: mpsc::UnboundedReceiver<WatchNote>,
     running: BTreeMap<WatchKey, JoinHandle<()>>,
-    /// Namespaced kinds whose cluster-wide watch was refused.
+    /// Namespaced kinds whose cluster-wide watch was refused (Events: the ESO Event
+    /// watch).
     refused: BTreeSet<Kind>,
+    /// The Warning Event watch: its refusal also puts Events in their fallback.
+    warnings: Warnings,
     /// Kinds already reported unreadable.
     unreadable: BTreeSet<Kind>,
     /// The fallback namespaces whose watch of a refused kind was refused too: a kind
@@ -257,6 +294,7 @@ impl WatchSet {
             note_receiver,
             running: BTreeMap::new(),
             refused: BTreeSet::new(),
+            warnings: Warnings::Read,
             unreadable: BTreeSet::new(),
             forbidden_in: BTreeMap::new(),
             events_listed: false,
@@ -276,12 +314,35 @@ impl WatchSet {
         self.reconcile();
     }
 
-    /// Restarts every watch (wake-up, clock jump): each one lists again.
+    /// Restarts every watch (wake-up, clock jump): each one lists again. A refused
+    /// cluster-wide watch keeps its task: its watcher already tries it again, and a new
+    /// one would list, end the fallback of its kind and start it again on its first
+    /// refusal (a user who may list but not watch), or report the refusal again. So does
+    /// a refused per-namespace watch of a fallback: a new one would list, turn "non
+    /// lisible" into "Vue limitée", and send "non lisible" again on its refusal.
     pub(crate) fn restart_all(&mut self) {
-        for (_, task) in std::mem::take(&mut self.running) {
-            task.abort();
+        let refused = |key: &WatchKey| match (&key.namespace, key.variant) {
+            (None, Variant::Main) => {
+                self.refused.contains(&key.kind) || self.unreadable.contains(&key.kind)
+            }
+            (None, Variant::Warnings) => self.warnings == Warnings::Refused,
+            (Some(namespace), _) => self
+                .forbidden_in
+                .get(&key.kind)
+                .is_some_and(|forbidden| forbidden.contains(namespace)),
+        };
+        self.running.retain(|key, task| {
+            let kept = refused(key);
+            if !kept {
+                task.abort();
+            }
+            kept
+        });
+        // The Warning watch starts again after the ESO Event list, unless it is refused
+        // (kept above).
+        if self.warnings != Warnings::Refused {
+            self.events_listed = false;
         }
-        self.events_listed = false;
         self.reconcile();
     }
 
@@ -297,12 +358,39 @@ impl WatchSet {
     pub(crate) fn handle_note(&mut self, note: WatchNote) {
         match note {
             WatchNote::ClusterForbidden(kind) => {
-                tracing::info!(
-                    kind = kind.as_str(),
-                    "cluster-wide watch refused: per namespace"
-                );
-                self.refused.insert(kind);
-                self.reconcile();
+                // A refused kind is already watched per namespace: nothing restarts.
+                if self.refused.insert(kind) {
+                    tracing::info!(
+                        kind = kind.as_str(),
+                        "cluster-wide watch refused: per namespace"
+                    );
+                    self.reconcile();
+                }
+            }
+            WatchNote::WarningsForbidden => {
+                // Its task holds back its next refusals: it is tried again at the slow
+                // pace, and the ESO Event watch is left alone.
+                let first = self.warnings == Warnings::Read;
+                self.warnings = Warnings::Refused;
+                if first {
+                    tracing::info!("Warning Event watch refused: per namespace");
+                    self.reconcile();
+                }
+            }
+            WatchNote::WarningsListed => {
+                if self.warnings == Warnings::Refused {
+                    tracing::info!("Warning Event watch listed: the ESO Event watch lists again");
+                    self.warnings = Warnings::Relisting;
+                    // The refusal made the Event scope "forbidden": the ESO Event watch,
+                    // whose list replaces that scope, lists again (a refused one is
+                    // already tried again).
+                    if !self.refused.contains(&Kind::Event)
+                        && let Some(task) = self.running.remove(&main(Kind::Event, None))
+                    {
+                        task.abort();
+                    }
+                    self.reconcile();
+                }
             }
             WatchNote::Unreadable(kind) => {
                 if self.unreadable.insert(kind) {
@@ -319,7 +407,7 @@ impl WatchSet {
                 }
             }
             WatchNote::NamespaceForbidden { kind, namespace } => {
-                if !self.refused.contains(&kind) {
+                if !self.falls_back(kind) {
                     // A watch that is per namespace by design (Secrets, ConfigMaps):
                     // its scope shows the refusal.
                     return;
@@ -339,20 +427,86 @@ impl WatchSet {
                     self.reconcile();
                 }
             }
-            WatchNote::EventsListed => {
-                // A relist of the ESO Events replaced the whole Event scope: the
-                // Warning watch lists again after it.
-                let warnings = WatchKey {
-                    kind: Kind::Event,
-                    namespace: None,
-                    variant: Variant::Warnings,
-                };
-                if let Some(task) = self.running.remove(&warnings) {
-                    task.abort();
+            WatchNote::ClusterListed(kind) => {
+                let falling_back = self.falls_back(kind);
+                let mut changed = self.refused.remove(&kind);
+                if kind == Kind::Event {
+                    self.events_listed = true;
+                    changed = true;
+                    // A relist of the ESO Events replaced the whole Event scope: the
+                    // Warning watch lists again after it. A refused one is left to its
+                    // slow retries, and Events stay in their fallback, whose watches list
+                    // again after it instead (`reconcile` starts them again; a refused
+                    // one lists again on its own).
+                    if self.warnings == Warnings::Refused {
+                        let forbidden = self.forbidden_in.get(&Kind::Event);
+                        self.running.retain(|key, task| {
+                            let relist = key.kind == Kind::Event
+                                && key.namespace.as_ref().is_some_and(|namespace| {
+                                    !forbidden.is_some_and(|refused| refused.contains(namespace))
+                                });
+                            if relist {
+                                task.abort();
+                            }
+                            !relist
+                        });
+                    } else {
+                        self.warnings = Warnings::Read;
+                        let warnings = WatchKey {
+                            kind: Kind::Event,
+                            namespace: None,
+                            variant: Variant::Warnings,
+                        };
+                        if let Some(task) = self.running.remove(&warnings) {
+                            task.abort();
+                        }
+                    }
                 }
-                self.events_listed = true;
-                self.reconcile();
+                if falling_back && !self.falls_back(kind) {
+                    tracing::info!(
+                        kind = kind.as_str(),
+                        "cluster-wide watch listed: per-namespace watches stopped"
+                    );
+                    self.forbidden_in.remove(&kind);
+                    self.withdraw_limits(kind);
+                }
+                if self.unreadable.remove(&kind) {
+                    tracing::info!(kind = kind.as_str(), "watch listed: readable again");
+                    self.withdraw_limits(kind);
+                }
+                if changed {
+                    self.reconcile();
+                }
             }
+        }
+    }
+
+    /// The namespaced kinds watched namespace by namespace: their cluster-wide watch
+    /// (for Events, either Event watch) is refused.
+    fn fallback_kinds(&self) -> BTreeSet<Kind> {
+        let mut kinds = self.refused.clone();
+        if self.warnings != Warnings::Read {
+            kinds.insert(Kind::Event);
+        }
+        kinds
+    }
+
+    /// Whether `kind` is watched namespace by namespace (see [`Self::fallback_kinds`]).
+    fn falls_back(&self, kind: Kind) -> bool {
+        self.fallback_kinds().contains(&kind)
+    }
+
+    /// Withdraws the limits sent for `kind` (rights, unreadable, namespace cap of its
+    /// fallback): it is read cluster-wide again.
+    fn withdraw_limits(&mut self, kind: Kind) {
+        let rights = self
+            .limits_sent
+            .remove(&(kind, LimitSort::Rights))
+            .is_some();
+        let cap = self.limits_sent.remove(&(kind, LimitSort::Cap)).is_some();
+        if rights || cap {
+            let update = EngineInput::Connection(ConnectionUpdate::Unlimited(kind));
+            let _ = self.inputs.send(update);
         }
     }
 
@@ -390,7 +544,12 @@ impl WatchSet {
     /// Starts the wanted watches that do not run, and aborts the others. The engine is
     /// told of an aborted per-namespace watch (its namespace left the plan), so that its
     /// scope is no longer shown as current or counted (`Engine::unwatch`; the scope of a
-    /// cluster-wide watch stays, with its refusal).
+    /// cluster-wide watch stays, with its refusal). The engine sees the refusals and
+    /// lists of a cluster-wide scope in order, so it decides whether that scope covers
+    /// the namespace (a refused one covers nothing; one that just listed, its note still
+    /// on the way here, does). Only Events while the Warning watch is refused are
+    /// flagged: the ESO Event list makes their scope live, yet nothing cluster-wide
+    /// reads their Warning Events.
     fn reconcile(&mut self) {
         let wanted = self.wanted();
         let stale: Vec<WatchKey> = self
@@ -410,7 +569,12 @@ impl WatchSet {
                     kind: key.kind,
                     namespace: Some(namespace),
                 };
-                let _ = self.inputs.send(EngineInput::Unwatched(scope));
+                let refused_cluster_wide =
+                    key.kind == Kind::Event && self.warnings == Warnings::Refused;
+                let _ = self.inputs.send(EngineInput::Unwatched {
+                    scope,
+                    refused_cluster_wide,
+                });
             }
         }
         for key in wanted {
@@ -436,14 +600,15 @@ impl WatchSet {
         kinds.push(Kind::Event);
         let fallback = self.fallback_plan();
         for kind in kinds {
-            if self.refused.contains(&kind) {
+            // Refused or not: a refused cluster-wide watch is tried again.
+            wanted.insert(main(kind, None));
+            if self.falls_back(kind) {
                 for namespace in &fallback {
                     wanted.insert(main(kind, Some(namespace.clone())));
                 }
-            } else {
-                wanted.insert(main(kind, None));
             }
         }
+        // Refused or not, like the others (unless the ESO Event watch is refused).
         if !self.refused.contains(&Kind::Event) && self.events_listed {
             wanted.insert(WatchKey {
                 kind: Kind::Event,
@@ -461,7 +626,8 @@ impl WatchSet {
     /// The namespaces of the per-namespace fallback: the context
     /// namespace, the configured list, then the namespaces of interest, within the cap.
     fn fallback_plan(&mut self) -> Vec<String> {
-        if self.refused.is_empty() {
+        let kinds = self.fallback_kinds();
+        if kinds.is_empty() {
             return Vec::new();
         }
         let discovered: Vec<String> = self.interest.iter().cloned().collect();
@@ -472,7 +638,7 @@ impl WatchSet {
             self.namespace_cap,
         );
         let tracked = plan.tracked().to_vec();
-        for kind in self.refused.clone() {
+        for kind in kinds {
             let every_namespace_refused = self.forbidden_in.get(&kind).is_some_and(|forbidden| {
                 !tracked.is_empty()
                     && tracked
@@ -588,6 +754,7 @@ impl WatchSet {
                 StreamingList::Never
             },
             priority,
+            refusal_retry: self.tuning.refusal_retry,
             ..WatchConfig::default()
         };
         let stream = watch(
@@ -605,6 +772,7 @@ impl WatchSet {
             inputs: self.inputs.clone(),
             seq: Arc::clone(&self.seq),
             notes: self.notes.clone(),
+            refused: false,
         };
         tracing::debug!(
             kind = key.kind.as_str(),
@@ -641,47 +809,79 @@ struct WatchTask {
     inputs: Sender<EngineInput>,
     seq: Arc<AtomicU64>,
     notes: mpsc::UnboundedSender<WatchNote>,
+    /// A cluster-wide watch of a namespaced kind whose refusal was sent: its later
+    /// failures are held back until a list starts again (a Warning Event watch: all of
+    /// it, until it is replaced).
+    refused: bool,
 }
 
 impl WatchTask {
-    async fn run(self, mut stream: kd_core::watch::WatchStream) {
+    async fn run(mut self, mut stream: kd_core::watch::WatchStream) {
         while let Some(event) = stream.next().await {
+            if self.holds_back(&event) {
+                if self.variant == Variant::Warnings && matches!(event, WatchEvent::InitDone) {
+                    // The refused Warning watch listed again.
+                    let _ = self.notes.send(WatchNote::WarningsListed);
+                }
+                continue;
+            }
+            let note = self.note_of(&event);
             let event = match (self.variant, event) {
                 // The Warning watch adds and updates Events; the list semantics (which
                 // replace the whole Event scope) belong to the ESO Event watch.
-                (Variant::Warnings, WatchEvent::InitStarted | WatchEvent::InitDone) => continue,
-                (Variant::Warnings, WatchEvent::InitApplied(object)) => WatchEvent::Added(object),
-                (_, event) => event,
+                (Variant::Warnings, WatchEvent::InitStarted | WatchEvent::InitDone) => None,
+                (Variant::Warnings, WatchEvent::InitApplied(object)) => {
+                    Some(WatchEvent::Added(object))
+                }
+                (_, event) => Some(event),
             };
-            let note = self.note_of(&event);
-            let refused_cluster_wide = note == Some(WatchNote::ClusterForbidden(self.kind));
-            let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-            let delta = event.into_delta(seq, system_now(), self.kind, self.namespace.clone());
-            if self.inputs.send(EngineInput::Delta(delta)).is_err() {
-                return;
+            if let Some(event) = event {
+                let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+                let delta = event.into_delta(seq, system_now(), self.kind, self.namespace.clone());
+                if self.inputs.send(EngineInput::Delta(delta)).is_err() {
+                    return;
+                }
             }
             if let Some(note) = note {
                 let _ = self.notes.send(note);
             }
-            if refused_cluster_wide {
-                // The set starts the per-namespace watches instead.
-                return;
+        }
+    }
+
+    /// Whether `event` is held back. A refused cluster-wide watch of a namespaced kind
+    /// is tried again while its kind is watched per namespace: only its first refusal
+    /// is sent, so the scope, the limit and the fallback stay as they are. The ESO
+    /// Event watch and the other kinds send again from the next list on. A refused
+    /// Warning Event watch sends nothing more: once it lists (noted), the ESO Event
+    /// watch lists again and a new Warning watch replaces it.
+    fn holds_back(&mut self, event: &WatchEvent) -> bool {
+        if self.namespace.is_some() || !self.namespaced {
+            return false;
+        }
+        if !self.refused {
+            if let WatchEvent::Error(failure) = event {
+                self.refused = failure.code == Code::RbacForbidden;
             }
+            return false;
+        }
+        match (self.variant, event) {
+            (Variant::Main, WatchEvent::InitStarted) => {
+                self.refused = false;
+                false
+            }
+            (Variant::Main, event) => matches!(event, WatchEvent::Error(_)),
+            (Variant::Warnings, _) => true,
         }
     }
 
     /// The note an event gives, if any.
     fn note_of(&self, event: &WatchEvent) -> Option<WatchNote> {
         match event {
-            WatchEvent::InitDone
-                if self.kind == Kind::Event
-                    && self.variant == Variant::Main
-                    && self.namespace.is_none() =>
-            {
-                Some(WatchNote::EventsListed)
-            }
             WatchEvent::Error(failure) if failure.code == Code::RbacForbidden => {
                 match (&self.namespace, self.namespaced) {
+                    (None, true) if self.variant == Variant::Warnings => {
+                        Some(WatchNote::WarningsForbidden)
+                    }
                     (None, true) => Some(WatchNote::ClusterForbidden(self.kind)),
                     (None, false) => Some(WatchNote::Unreadable(self.kind)),
                     (Some(namespace), _) if self.variant == Variant::Main => {
@@ -693,14 +893,14 @@ impl WatchTask {
                     (Some(_), _) => None,
                 }
             }
-            WatchEvent::InitDone if self.variant == Variant::Main => {
-                self.namespace
-                    .as_ref()
-                    .map(|namespace| WatchNote::NamespaceListed {
-                        kind: self.kind,
-                        namespace: namespace.clone(),
-                    })
-            }
+            WatchEvent::InitDone => Some(match (&self.namespace, self.variant) {
+                (_, Variant::Warnings) => WatchNote::WarningsListed,
+                (None, Variant::Main) => WatchNote::ClusterListed(self.kind),
+                (Some(namespace), Variant::Main) => WatchNote::NamespaceListed {
+                    kind: self.kind,
+                    namespace: namespace.clone(),
+                },
+            }),
             _ => None,
         }
     }
@@ -708,7 +908,81 @@ impl WatchTask {
 
 #[cfg(test)]
 mod tests {
+    use kd_core::live::fake::FakeApiServer;
+
     use super::*;
+
+    /// What the set told the engine of each kind's stopped watch in `namespace`: whether
+    /// the cluster-wide scope covers nothing, though it may read live.
+    fn unwatched_in(
+        inputs: &crossbeam_channel::Receiver<EngineInput>,
+        namespace: &str,
+    ) -> BTreeMap<Kind, bool> {
+        inputs
+            .try_iter()
+            .filter_map(|input| match input {
+                EngineInput::Unwatched {
+                    scope,
+                    refused_cluster_wide,
+                } if scope.namespace.as_deref() == Some(namespace) => {
+                    Some((scope.kind, refused_cluster_wide))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_engine_decides_whether_a_cluster_wide_list_covers_a_stopped_namespace() {
+        // Pods are refused cluster-wide and watched in `payments`. The cluster-wide watch
+        // lists: its `InitDone` reaches the engine before its `ClusterListed` note
+        // reaches the set, and the selected Pod moves to `web` in between. The engine
+        // already holds the Pods of `payments` from that list and must keep them: the
+        // set leaves the decision to the engine, which sees the refusals and lists of
+        // the cluster-wide scope in order. The one refusal the engine cannot see is the
+        // Warning Event watch's while the ESO Event list makes the Event scope live.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        // The watch tasks are spawned, never run.
+        let _entered = runtime.enter();
+        let (inputs, received) = crossbeam_channel::unbounded();
+        let mut set = WatchSet::new(WatchSetParts {
+            transport: Arc::new(FakeApiServer::new()),
+            inputs,
+            seq: Arc::new(AtomicU64::new(0)),
+            tuning: LiveTuning::default(),
+            eso: EsoApi::Absent,
+            context: "dev".to_string(),
+            context_namespace: None,
+            fallback_namespaces: Vec::new(),
+            namespace_cap: 10,
+            identity: None,
+        });
+        let interest = |namespace: &str| BTreeSet::from([namespace.to_string()]);
+        set.set_interest(interest("payments"));
+        set.handle_note(WatchNote::ClusterListed(Kind::Event));
+        set.handle_note(WatchNote::ClusterForbidden(Kind::Pod));
+        set.handle_note(WatchNote::WarningsForbidden);
+        for kind in [Kind::Pod, Kind::Event] {
+            let fallback = main(kind, Some("payments".to_string()));
+            assert!(set.running.contains_key(&fallback), "{kind:?}");
+        }
+
+        set.set_interest(interest("web"));
+        let stopped = unwatched_in(&received, "payments");
+        assert_eq!(stopped.get(&Kind::Pod), Some(&false), "{stopped:?}");
+        assert_eq!(stopped.get(&Kind::Event), Some(&true), "{stopped:?}");
+
+        // The Warning watch listed: the ESO Event list that follows ends the fallback,
+        // and the engine sees it in order too.
+        set.handle_note(WatchNote::WarningsListed);
+        set.set_interest(interest("payments"));
+        let stopped = unwatched_in(&received, "web");
+        assert_eq!(stopped.get(&Kind::Pod), Some(&false), "{stopped:?}");
+        assert_eq!(stopped.get(&Kind::Event), Some(&false), "{stopped:?}");
+    }
 
     #[test]
     fn discovery_prefers_v1_then_v1beta1() {

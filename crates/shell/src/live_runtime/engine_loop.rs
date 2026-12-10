@@ -535,10 +535,13 @@ impl EngineLoop {
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
             EngineInput::Delta(delta) => self.apply_delta(&delta, now),
-            EngineInput::Unwatched(scope) => {
+            EngineInput::Unwatched {
+                scope,
+                refused_cluster_wide,
+            } => {
                 // Its list may never complete: the status no longer waits for it.
                 self.lists.retain(|track| track.scope != scope);
-                self.engine.unwatch(&scope, now);
+                self.engine.unwatch(&scope, refused_cluster_wide, now);
             }
             EngineInput::Connection(update) => self.apply_connection(update),
             EngineInput::Rebuild { store } => self.rebuild(store, now),
@@ -631,6 +634,11 @@ impl EngineLoop {
                 if state == self.connection.state {
                     return;
                 }
+                if state == ConnectionState::Starting {
+                    // A new session: its watches send their own limits again (the
+                    // limits of the last one could never be withdrawn).
+                    self.connection.limits.clear();
+                }
                 if let ConnectionState::Failed { failure } = &state {
                     self.record_error(system_now(), failure.code, None, None);
                 }
@@ -661,6 +669,10 @@ impl EngineLoop {
                 self.connection.limits.retain(|known| !same(known));
                 self.connection.limits.push(limit.clone());
                 Some(ConnectionEvent::AccessLimited { limit })
+            }
+            ConnectionUpdate::Unlimited(kind) => {
+                self.connection.limits.retain(|known| known.kind != kind);
+                None
             }
             ConnectionUpdate::ServerVersion(version) => {
                 self.connection.server_version = Some(version);
@@ -1087,6 +1099,33 @@ mod tests {
         assert_eq!(engine_loop.engine.detail_key(), Some(&pod));
         ui(&mut engine_loop, before, Command::StopLogs);
         assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+    }
+
+    #[test]
+    fn a_new_session_starts_without_the_limits_of_the_last_one() {
+        // The last session watched Pods per namespace; the next one (after "Ajouter un
+        // dossier…", or another identity) may read them cluster-wide at once, and
+        // nothing would withdraw that limit then.
+        let (mut engine_loop, _io) = connected_loop();
+        let limit = AccessLimit {
+            kind: Kind::Pod,
+            reason: AccessLimitReason::Rights {
+                namespaces: vec!["payments".to_string()],
+                code: Code::RbacForbidden,
+                params: Params::new(),
+                can_i: None,
+            },
+        };
+        let now = system_now();
+        let update = EngineInput::Connection;
+        engine_loop.apply_input(update(ConnectionUpdate::Limit(limit.clone())), now);
+        assert_eq!(engine_loop.connection.limits, std::slice::from_ref(&limit));
+        let starting = ConnectionUpdate::State(ConnectionState::Starting);
+        engine_loop.apply_input(update(starting), now);
+        assert!(engine_loop.connection.limits.is_empty());
+        // The new session sends its own.
+        engine_loop.apply_input(update(ConnectionUpdate::Limit(limit.clone())), now);
+        assert_eq!(engine_loop.connection.limits, [limit]);
     }
 
     #[test]

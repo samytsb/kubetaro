@@ -12,6 +12,14 @@
 //! - A UI that never reads its events never blocks the live engine.
 //! - A 410 during a watch relists the scope.
 //! - A half-open watch makes its scope "possibly stale".
+//! - A refused cluster-wide watch is tried again: once it lists, the per-namespace
+//!   fallback stops and its limit goes; while it stays refused (its list or only its
+//!   watch), nothing the user sees changes and the log gets one warning, across a
+//!   wake-up too, which also leaves a refused fallback watch alone. A refused Warning
+//!   Event watch is tried again the same way, without starting the ESO Event watch
+//!   over; once it lists, the ESO Event watch lists again once. While it is refused,
+//!   the Event fallback lists again after an ESO Event list,
+//!   and a namespace that leaves the fallback plan loses its Warning Events.
 //! - The store moves to the sub-partition of the confirmed identity: the next start
 //!   shows the cache at once, and another identity hides it.
 //! - A plugin that fails when the auth layer runs it again on a 401 shows its stderr, its
@@ -21,6 +29,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering as AtomicOrdering;
 use std::time::{Duration, Instant};
 
 use kd_api::chain::{ChainDocument, ChainOutcome, TrackSeverity};
@@ -32,6 +41,7 @@ use kd_core::decode_meta::METADATA_MEDIA_TYPE;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
 
+use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
 use super::{Backend, start};
 use crate::dataset::{Dataset, DatasetConfig};
 use crate::host::{CommandSender, EventReceiver, HostError, HostPhase, HostStatus};
@@ -1142,6 +1152,8 @@ fn a_kind_refused_in_every_fallback_namespace_is_unreadable() {
     // Found on the kind cluster: a kind refused cluster-wide and in every namespace of
     // its fallback plan was shown as "Vue limitée à 1 namespace (droits)", as if it
     // were read there. It is "non lisible".
+    // Its Pod refusals would be counted by the tests of the refusal logs.
+    let _turn = capture_turn();
     let fixture = Fixture::new();
     let server = fake_server("dev", false);
     serve_events(&server, &[]);
@@ -1182,6 +1194,859 @@ fn a_kind_refused_in_every_fallback_namespace_is_unreadable() {
         pod_limits, 1,
         "the unreadable limit replaced the limited view"
     );
+    host.shutdown().expect("host stops");
+}
+
+/// A Pod of `namespace` for the fallback tests.
+fn fallback_pod(namespace: &str, name: &str, number: u64) -> Value {
+    json!({
+        "apiVersion": "v1", "kind": "Pod",
+        "metadata": {"name": name, "namespace": namespace,
+            "uid": format!("00000000-0000-4000-8000-{number:012x}")},
+        "spec": {"containers": [{"name": "app", "image": "app:1"}]},
+        "status": {"phase": "Running"},
+    })
+}
+
+/// A 403 answer to a request about `resource` by `dev`.
+fn refused(resource: &str) -> FakeResponse {
+    FakeResponse::kube_status(
+        403,
+        "Forbidden",
+        &format!("{resource} is forbidden: User \"dev\" cannot list resource \"{resource}\""),
+    )
+}
+
+/// The number of LIST requests to `path`.
+fn lists_to(server: &FakeApiServer, path: &str) -> usize {
+    server
+        .requests_to(path)
+        .iter()
+        .filter(|request| request.query_value("limit").is_some())
+        .count()
+}
+
+/// The number of watch requests to `path`.
+fn watches_to(server: &FakeApiServer, path: &str) -> usize {
+    server
+        .requests_to(path)
+        .iter()
+        .filter(|request| request.query_value("watch").is_some())
+        .count()
+}
+
+/// The number of Event LIST requests with the field selector `selector`.
+fn event_lists(server: &FakeApiServer, selector: &str) -> usize {
+    server
+        .requests_to("/api/v1/events")
+        .iter()
+        .filter(|request| {
+            request.query_value("limit").is_some()
+                && request.query_value("fieldSelector").as_deref() == Some(selector)
+        })
+        .count()
+}
+
+/// The limits of `kind` in `status`.
+fn limits_of(status: &HostStatus, kind: Kind) -> Vec<kd_api::connection::AccessLimit> {
+    status
+        .connection
+        .limits
+        .iter()
+        .filter(|limit| limit.kind == kind)
+        .cloned()
+        .collect()
+}
+
+/// The limits sent as events (`AccessLimited`) among `messages`.
+fn limit_events(messages: Vec<kd_api::EventMessage>) -> Vec<kd_api::connection::AccessLimit> {
+    messages
+        .into_iter()
+        .filter_map(|message| match message.body {
+            Event::Connection {
+                change: ConnectionEvent::AccessLimited { limit },
+            } => Some(limit),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The recent errors of the cluster-wide scope of `kind`.
+fn cluster_wide_errors(status: &HostStatus, kind: Kind) -> usize {
+    status
+        .errors
+        .iter()
+        .filter(|error| error.kind == Some(kind) && error.namespace.is_none())
+        .count()
+}
+
+/// Waits until `done` holds, checking every 50 ms; panics with `what` after [`STEP`].
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + STEP;
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Starts keeping the log lines; returns where the lines of the caller start. Hold
+/// [`capture_turn`] first.
+fn start_capture() -> usize {
+    let start = captured_logs()
+        .lock()
+        .map(|buffer| buffer.len())
+        .unwrap_or_default();
+    CAPTURING.store(true, AtomicOrdering::SeqCst);
+    start
+}
+
+/// Stops keeping the log lines; returns the lines about `resource` logged since `start`.
+fn stop_capture(start: usize, resource: &str) -> Vec<String> {
+    CAPTURING.store(false, AtomicOrdering::SeqCst);
+    let logged = captured_logs()
+        .lock()
+        .map(|buffer| buffer.get(start..).unwrap_or_default().to_vec())
+        .unwrap_or_default();
+    let field = format!("resource={resource} ");
+    String::from_utf8_lossy(&logged)
+        .lines()
+        .filter(|line| line.contains(&field))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The lines among `lines` at `level` that hold `message`.
+fn count_lines(lines: &[String], level: &str, message: &str) -> usize {
+    lines
+        .iter()
+        .filter(|line| line.contains(level) && line.contains(message))
+        .count()
+}
+
+#[test]
+fn a_refused_cluster_wide_watch_is_tried_again_and_ends_the_fallback() {
+    // A transient 403 (a restarting API server, a webhook authorizer): Pods are watched
+    // in `payments` with "Vue limitée", ClusterSecretStores are "non lisible". The
+    // refused watches are tried again; once they list, the per-namespace watch stops,
+    // both limits go, and the cluster-wide scopes are live.
+    use kd_api::connection::AccessLimitReason;
+
+    // Its Pod refusal would be counted by the tests of the refusal logs.
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", true);
+    serve_events(&server, &[]);
+    let pods = [
+        fallback_pod("payments", "api-0", 1),
+        fallback_pod("web", "front-0", 2),
+    ];
+    server.on(
+        RouteMatch::get("/api/v1/pods").query("limit", "500"),
+        refused("pods"),
+    );
+    serve(&server, "/api/v1/pods", "PodList", "v1", &pods);
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &pods[..1],
+    );
+    let eso = "/apis/external-secrets.io/v1";
+    for (plural, list_kind) in [
+        ("externalsecrets", "ExternalSecretList"),
+        ("secretstores", "SecretStoreList"),
+    ] {
+        serve(
+            &server,
+            &format!("{eso}/{plural}"),
+            list_kind,
+            "external-secrets.io/v1",
+            &[],
+        );
+    }
+    let stores = format!("{eso}/clustersecretstores");
+    server.on(
+        RouteMatch::get(&stores).query("limit", "500"),
+        refused("clustersecretstores"),
+    );
+    serve(
+        &server,
+        &stores,
+        "ClusterSecretStoreList",
+        "external-secrets.io/v1",
+        &[],
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    // The refused watches are tried again 1.5 to 3 s later instead of 30 to 60 s.
+    config.tuning.refusal_retry = Duration::from_secs(3);
+    let host = start_live(config, &server);
+    let events = host.events();
+
+    let back = host.wait_for(STEP, |status| {
+        status.connection.limits.is_empty()
+            && status.freshness(Kind::Pod, None) == Some(&Freshness::Live)
+            && status.freshness(Kind::ClusterSecretStore, None) == Some(&Freshness::Live)
+            && status.freshness(Kind::Pod, Some("payments")).is_none()
+            && status.object_count(Kind::Pod) == 2
+    });
+    assert!(back, "{:?}", host.status());
+    // On the way: "Vue limitée" for Pods in `payments`, "non lisible" for
+    // ClusterSecretStores (seen as events: that state lasts only until the retries).
+    let sent = limit_events(events.drain());
+    assert!(
+        sent.iter().any(|limit| limit.kind == Kind::Pod
+            && matches!(&limit.reason, AccessLimitReason::Rights { namespaces, .. }
+                if namespaces == &["payments".to_string()])),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter()
+            .any(|limit| limit.kind == Kind::ClusterSecretStore
+                && matches!(limit.reason, AccessLimitReason::Unreadable { .. })),
+        "{sent:?}"
+    );
+    assert_eq!(pod_names(&host), names(&pods));
+    assert_eq!(lists_to(&server, "/api/v1/pods"), 2, "refused, then listed");
+    assert_eq!(lists_to(&server, &stores), 2, "refused, then listed");
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/pods"),
+        1,
+        "the fallback watch listed once, then stopped"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_cluster_wide_watch_that_stays_refused_changes_nothing_the_user_sees() {
+    // A user who is really refused: the cluster-wide watch is tried again at the slow
+    // pace (here every 0.5 to 1 s), and nothing flickers: the limit is sent once, the
+    // fallback watch never restarts, the refused scope keeps its first refusal, and the
+    // log gets one warning, then debug lines.
+    use kd_api::connection::AccessLimitReason;
+
+    let _turn = capture_turn();
+    let logged_from = start_capture();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve_events(&server, &[]);
+    server.always(RouteMatch::get("/api/v1/pods"), refused("pods"));
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &[fallback_pod("payments", "api-0", 1)],
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+    wait_live(&host, |status| {
+        !limits_of(status, Kind::Pod).is_empty()
+            && status.freshness(Kind::Pod, Some("payments")) == Some(&Freshness::Live)
+    });
+    let before = host.status();
+    let refused_at = before.freshness(Kind::Pod, None).cloned();
+    assert!(
+        matches!(refused_at, Some(Freshness::Forbidden { .. })),
+        "{refused_at:?}"
+    );
+
+    // At least three more refusals of the cluster-wide watch.
+    let cluster_lists = lists_to(&server, "/api/v1/pods");
+    wait_until("the refused watch is not tried again", || {
+        lists_to(&server, "/api/v1/pods") >= cluster_lists + 3
+    });
+    let after = host.status();
+    let lines = stop_capture(logged_from, "pods");
+    assert_eq!(limits_of(&after, Kind::Pod), limits_of(&before, Kind::Pod));
+    assert!(matches!(
+        limits_of(&after, Kind::Pod).as_slice(),
+        [limit] if matches!(limit.reason, AccessLimitReason::Rights { .. })
+    ));
+    let sent = limit_events(events.drain());
+    assert!(
+        sent.iter().filter(|limit| limit.kind == Kind::Pod).count() <= 1,
+        "the limit was sent again: {sent:?}"
+    );
+    assert_eq!(after.freshness(Kind::Pod, None).cloned(), refused_at);
+    assert_eq!(
+        after.freshness(Kind::Pod, Some("payments")),
+        Some(&Freshness::Live)
+    );
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/pods"),
+        1,
+        "the fallback watch never restarted"
+    );
+    assert_eq!(
+        cluster_wide_errors(&after, Kind::Pod),
+        1,
+        "only the first refusal is reported"
+    );
+    assert_eq!(
+        count_lines(&lines, "WARN", "watch refused"),
+        1,
+        "one warning: {lines:#?}"
+    );
+    assert!(
+        count_lines(&lines, "DEBUG", "watch refused again") >= 2,
+        "the next refusals at debug: {lines:#?}"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_user_who_may_list_but_not_watch_keeps_one_limit_and_lists_once() {
+    // A ClusterRole with `get` and `list` on Pods but no `watch`, on a server without
+    // streaming lists: the cluster-wide list is allowed, its watch is refused. The
+    // retries resume from that list (no full list every 30 to 60 s, here 0.5 to 1 s),
+    // and nothing flickers: the limit is sent once and never withdrawn, the fallback
+    // watch never restarts, and the log gets one warning.
+    use kd_api::connection::AccessLimitReason;
+
+    let _turn = capture_turn();
+    let logged_from = start_capture();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve_events(&server, &[]);
+    let pods = [
+        fallback_pod("payments", "api-0", 1),
+        fallback_pod("web", "front-0", 2),
+    ];
+    server.always(
+        RouteMatch::get("/api/v1/pods").query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "v1", &pods)),
+    );
+    server.always(
+        RouteMatch::get("/api/v1/pods").query("watch", "true"),
+        refused("pods"),
+    );
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &pods[..1],
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+    wait_live(&host, |status| {
+        !limits_of(status, Kind::Pod).is_empty()
+            && status.freshness(Kind::Pod, Some("payments")) == Some(&Freshness::Live)
+    });
+    let before = host.status();
+    let refused_at = before.freshness(Kind::Pod, None).cloned();
+    assert!(
+        matches!(refused_at, Some(Freshness::Forbidden { .. })),
+        "{refused_at:?}"
+    );
+
+    // At least three more refusals of the cluster-wide watch.
+    let tried = watches_to(&server, "/api/v1/pods");
+    wait_until("the refused watch is not tried again", || {
+        watches_to(&server, "/api/v1/pods") >= tried + 3
+    });
+    let after = host.status();
+    let lines = stop_capture(logged_from, "pods");
+    assert_eq!(
+        lists_to(&server, "/api/v1/pods"),
+        1,
+        "the retries resume from the list"
+    );
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/pods"),
+        1,
+        "the fallback watch never restarted"
+    );
+    assert!(matches!(
+        limits_of(&after, Kind::Pod).as_slice(),
+        [limit] if matches!(limit.reason, AccessLimitReason::Rights { .. })
+    ));
+    let sent = limit_events(events.drain());
+    assert_eq!(
+        sent.iter().filter(|limit| limit.kind == Kind::Pod).count(),
+        1,
+        "the limit was sent once, never withdrawn and sent again: {sent:?}"
+    );
+    assert_eq!(after.freshness(Kind::Pod, None).cloned(), refused_at);
+    assert_eq!(
+        cluster_wide_errors(&after, Kind::Pod),
+        1,
+        "only the first refusal is reported"
+    );
+    assert_eq!(
+        count_lines(&lines, "WARN", "watch refused"),
+        1,
+        "one warning: {lines:#?}"
+    );
+    assert!(
+        count_lines(&lines, "DEBUG", "watch refused again") >= 2,
+        "the next refusals at debug: {lines:#?}"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+/// Sends what the engine sends on a wake-up or a wall-clock jump: every watch restarts.
+fn wake_up(host: &LiveHost) {
+    host.threads
+        .as_ref()
+        .expect("the host runs")
+        .io_commands
+        .send(super::IoCommand::RestartWatches)
+        .expect("the I/O side runs");
+}
+
+#[test]
+fn a_wake_up_changes_nothing_for_a_user_who_may_list_but_not_watch() {
+    // The user of the last test, who may also list ClusterSecretStores but not watch
+    // them ("non lisible"). The system wakes up: every watch restarts, but the refused
+    // cluster-wide watches keep being tried by their watchers. Nothing the user sees
+    // changes: no new list of the refused kinds, no limit withdrawn and sent again, the
+    // fallback watch restarts once (with the wake-up), and no new refusal is reported.
+    let _turn = capture_turn();
+    let logged_from = start_capture();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", true);
+    serve_events(&server, &[]);
+    let pods = [
+        fallback_pod("payments", "api-0", 1),
+        fallback_pod("web", "front-0", 2),
+    ];
+    server.always(
+        RouteMatch::get("/api/v1/pods").query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "v1", &pods)),
+    );
+    server.always(
+        RouteMatch::get("/api/v1/pods").query("watch", "true"),
+        refused("pods"),
+    );
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &pods[..1],
+    );
+    let eso = "/apis/external-secrets.io/v1";
+    for (plural, list_kind) in [
+        ("externalsecrets", "ExternalSecretList"),
+        ("secretstores", "SecretStoreList"),
+    ] {
+        serve(
+            &server,
+            &format!("{eso}/{plural}"),
+            list_kind,
+            "external-secrets.io/v1",
+            &[],
+        );
+    }
+    let stores = format!("{eso}/clustersecretstores");
+    server.always(
+        RouteMatch::get(&stores).query("limit", "500"),
+        FakeResponse::json(
+            200,
+            &list_body("ClusterSecretStoreList", "external-secrets.io/v1", &[]),
+        ),
+    );
+    server.always(
+        RouteMatch::get(&stores).query("watch", "true"),
+        refused("clustersecretstores"),
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+    wait_live(&host, |status| {
+        !limits_of(status, Kind::Pod).is_empty()
+            && !limits_of(status, Kind::ClusterSecretStore).is_empty()
+            && status.freshness(Kind::Pod, Some("payments")) == Some(&Freshness::Live)
+    });
+    let refused_at = host.status().freshness(Kind::Pod, None).cloned();
+    assert!(
+        matches!(refused_at, Some(Freshness::Forbidden { .. })),
+        "{refused_at:?}"
+    );
+
+    wake_up(&host);
+    wait_until("the fallback watch does not restart", || {
+        lists_to(&server, "/api/v1/namespaces/payments/pods") >= 2
+    });
+    // At least two more tries of the refused watch.
+    let tried = watches_to(&server, "/api/v1/pods");
+    wait_until("the refused watch is not tried again", || {
+        watches_to(&server, "/api/v1/pods") >= tried + 2
+    });
+    let after = host.status();
+    let lines = stop_capture(logged_from, "pods");
+    let sent = limit_events(events.drain());
+    for kind in [Kind::Pod, Kind::ClusterSecretStore] {
+        assert_eq!(
+            sent.iter().filter(|limit| limit.kind == kind).count(),
+            1,
+            "{kind:?}: the limit was sent once, never withdrawn and sent again: {sent:?}"
+        );
+        assert_eq!(limits_of(&after, kind).len(), 1, "{kind:?}: {after:?}");
+    }
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/pods"),
+        2,
+        "the fallback watch restarted once, with the wake-up"
+    );
+    assert_eq!(after.freshness(Kind::Pod, None).cloned(), refused_at);
+    assert_eq!(
+        cluster_wide_errors(&after, Kind::Pod),
+        1,
+        "only the first refusal is reported"
+    );
+    assert_eq!(
+        count_lines(&lines, "WARN", "watch refused"),
+        1,
+        "one warning: {lines:#?}"
+    );
+    assert_eq!(
+        lists_to(&server, "/api/v1/pods"),
+        1,
+        "the refused watch keeps resuming from its list"
+    );
+    assert_eq!(
+        lists_to(&server, &stores),
+        1,
+        "the same for ClusterSecretStores"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_wake_up_leaves_a_refused_fallback_watch_alone() {
+    // The user of the last test with real RBAC: no `watch` on Pods in any namespace, so
+    // the watch of the fallback namespace `payments` is refused too, after its list, and
+    // Pods are "non lisible". The system wakes up: the refused fallback watch keeps its
+    // task, like the refused cluster-wide one. A new one would list, turn "non lisible"
+    // into "Vue limitée", then be refused and send "non lisible" again.
+    use kd_api::connection::AccessLimitReason;
+
+    let _turn = capture_turn();
+    let logged_from = start_capture();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve_events(&server, &[]);
+    let pods = [
+        fallback_pod("payments", "api-0", 1),
+        fallback_pod("web", "front-0", 2),
+    ];
+    let cluster_wide = "/api/v1/pods";
+    let payments = "/api/v1/namespaces/payments/pods";
+    for (path, items) in [(cluster_wide, &pods[..]), (payments, &pods[..1])] {
+        server.always(
+            RouteMatch::get(path).query("limit", "500"),
+            FakeResponse::json(200, &list_body("PodList", "v1", items)),
+        );
+        server.always(
+            RouteMatch::get(path).query("watch", "true"),
+            refused("pods"),
+        );
+    }
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+    let unreadable = |status: &HostStatus| {
+        matches!(
+            limits_of(status, Kind::Pod).as_slice(),
+            [limit] if matches!(limit.reason, AccessLimitReason::Unreadable { .. })
+        )
+    };
+    wait_live(&host, unreadable);
+    let sent = limit_events(events.drain());
+    assert_eq!(
+        sent.iter().filter(|limit| limit.kind == Kind::Pod).count(),
+        2,
+        "\"Vue limitée\", then \"non lisible\": {sent:?}"
+    );
+
+    wake_up(&host);
+    // At least two more tries of each refused watch.
+    let tried = (
+        watches_to(&server, cluster_wide),
+        watches_to(&server, payments),
+    );
+    wait_until("the refused watches are not tried again", || {
+        watches_to(&server, cluster_wide) >= tried.0 + 2
+            && watches_to(&server, payments) >= tried.1 + 2
+    });
+    let after = host.status();
+    let lines = stop_capture(logged_from, "pods");
+    let sent = limit_events(events.drain());
+    assert!(
+        sent.iter().all(|limit| limit.kind != Kind::Pod),
+        "the limit was withdrawn and sent again: {sent:?}"
+    );
+    assert!(unreadable(&after), "{:?}", after.connection.limits);
+    assert_eq!(
+        lists_to(&server, payments),
+        1,
+        "the refused fallback watch keeps resuming from its list"
+    );
+    assert_eq!(lists_to(&server, cluster_wide), 1);
+    assert_eq!(
+        count_lines(&lines, "WARN", "watch refused"),
+        2,
+        "one warning per refused watch: {lines:#?}"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_refused_warning_watch_lists_the_eso_events_again() {
+    // Only the Warning Event watch meets the refusal (it reconnected first after a
+    // restart). It is tried again at the slow pace (here 0.5 to 1 s), and the ESO Event
+    // watch is left alone. Once the Warning watch lists, the ESO Event watch lists again
+    // once (the refusal made the Event scope "forbidden"): its list ends the Event
+    // fallback, and the Warning watch lists again after it.
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve(&server, "/api/v1/pods", "PodList", "v1", &[]);
+    let warnings = RouteMatch::get("/api/v1/events")
+        .query("limit", "500")
+        .query("fieldSelector", "type=Warning");
+    server.on(warnings, refused("events"));
+    serve_events(&server, &[]);
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/events",
+        "EventList",
+        "v1",
+        &[],
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+
+    let back = host.wait_for(STEP, |status| {
+        event_lists(&server, "type=Warning") == 3
+            && status.connection.limits.is_empty()
+            && status.freshness(Kind::Event, None) == Some(&Freshness::Live)
+            && status.freshness(Kind::Event, Some("payments")).is_none()
+    });
+    assert!(back, "{:?}", host.status());
+    assert_eq!(
+        event_lists(&server, "involvedObject.kind=ExternalSecret"),
+        2,
+        "listed again once, after the Warning watch listed"
+    );
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/events"),
+        1,
+        "the fallback watch listed once, then stopped"
+    );
+    let sent = limit_events(events.drain());
+    assert_eq!(
+        sent.iter()
+            .filter(|limit| limit.kind == Kind::Event)
+            .count(),
+        1,
+        "{sent:?}"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_warning_watch_that_stays_refused_never_restarts_the_eso_event_watch() {
+    // An authorizer that reads field selectors (AuthorizeWithSelectors, a webhook)
+    // allows the ESO Events and refuses the Warning Events. The refused Warning watch is
+    // tried again at the slow pace (here every 0.5 to 1 s), never faster; the ESO Event
+    // watch lists once, the Event limit is sent once, and the fallback watch never
+    // restarts.
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve(&server, "/api/v1/pods", "PodList", "v1", &[]);
+    serve_events(&server, &[]);
+    let warnings = RouteMatch::get("/api/v1/events")
+        .query("limit", "500")
+        .query("fieldSelector", "type=Warning");
+    server.always(warnings, refused("events"));
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/events",
+        "EventList",
+        "v1",
+        &[],
+    );
+    let mut config = fixture.config(Some("token-context"));
+    config.fallback_namespaces = vec!["payments".to_string()];
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    let events = host.events();
+
+    wait_until("the Warning watch is not tried", || {
+        event_lists(&server, "type=Warning") >= 1
+    });
+    let first = Instant::now();
+    wait_until("the refused Warning watch is not tried again", || {
+        event_lists(&server, "type=Warning") >= 4
+    });
+    // Three retries of 0.5 to 1 s each: no burst.
+    assert!(
+        first.elapsed() >= Duration::from_millis(1_400),
+        "{:?}",
+        first.elapsed()
+    );
+    let status = host.status();
+    assert_eq!(
+        event_lists(&server, "involvedObject.kind=ExternalSecret"),
+        1,
+        "the ESO Event watch is never started over"
+    );
+    assert_eq!(
+        lists_to(&server, "/api/v1/namespaces/payments/events"),
+        1,
+        "the fallback watch never restarted"
+    );
+    assert_eq!(limits_of(&status, Kind::Event).len(), 1, "{status:?}");
+    let sent = limit_events(events.drain());
+    assert_eq!(
+        sent.iter()
+            .filter(|limit| limit.kind == Kind::Event)
+            .count(),
+        1,
+        "{sent:?}"
+    );
+    assert_eq!(
+        cluster_wide_errors(&status, Kind::Event),
+        1,
+        "only the first refusal is reported"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn the_warning_events_of_the_fallback_outlive_a_relist_of_the_eso_events() {
+    // An authorizer that reads field selectors allows the ESO Events and refuses the
+    // Warning Events: the Warning Event of `payments` is read by the per-namespace
+    // fallback. The ESO Event watch then lists again (its version is too old): its list
+    // replaces the whole Event scope, so the fallback lists again after it and the
+    // Warning Event stays. Later `payments` leaves the fallback plan (the selected Pod
+    // moved to `web`): its Warning Event goes, as nothing reads it any more.
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve(
+        &server,
+        "/api/v1/pods",
+        "PodList",
+        "v1",
+        &[
+            fallback_pod("payments", "api-0", 1),
+            fallback_pod("web", "front-0", 2),
+        ],
+    );
+    serve_events(&server, &[]);
+    // The ESO Event watch closes at once each time, and resumes after its backoff.
+    let eso_watch = RouteMatch::get("/api/v1/events").query("watch", "true");
+    server.always(eso_watch.clone(), FakeResponse::watch());
+    let warnings = RouteMatch::get("/api/v1/events")
+        .query("limit", "500")
+        .query("fieldSelector", "type=Warning");
+    server.always(warnings, refused("events"));
+    let now = kd_core::model::time::format_rfc3339(crate::clock::system_now()).unwrap_or_default();
+    let back_off = json!({
+        "apiVersion": "v1", "kind": "Event",
+        "metadata": {"name": "api-0.1", "namespace": "payments",
+            "uid": "00000000-0000-4000-8000-000000000101", "creationTimestamp": now},
+        "involvedObject": {"kind": "Pod", "namespace": "payments", "name": "api-0"},
+        "type": "Warning", "reason": "BackOff", "message": "Back-off restarting",
+        "count": 3, "firstTimestamp": now, "lastTimestamp": now,
+    });
+    for (namespace, events) in [("payments", vec![back_off]), ("web", Vec::new())] {
+        let path = format!("/api/v1/namespaces/{namespace}/events");
+        serve(&server, &path, "EventList", "v1", &events);
+        for plural in ["secrets", "configmaps"] {
+            serve(
+                &server,
+                &format!("/api/v1/namespaces/{namespace}/{plural}"),
+                "PartialObjectMetadataList",
+                "meta.k8s.io/v1",
+                &[],
+            );
+        }
+    }
+    let mut config = fixture.config(Some("token-context"));
+    config.tuning.refusal_retry = Duration::from_secs(1);
+    let host = start_live(config, &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 2);
+    let select = |namespace: &str, name: &str| {
+        host.commands()
+            .send(
+                generation_of(&host.pods().load()),
+                Command::Select {
+                    table: kd_api::TableId::Pods,
+                    key: Some(ObjectKey::namespaced(Kind::Pod, namespace, name)),
+                },
+            )
+            .expect("command sent");
+    };
+    select("payments", "api-0");
+    let read = host.wait_for(STEP, |status| {
+        status.freshness(Kind::Event, Some("payments")) == Some(&Freshness::Live)
+            && status.object_count(Kind::Event) == 1
+    });
+    assert!(read, "{:?}", host.status());
+    assert_eq!(
+        event_lists(&server, "involvedObject.kind=ExternalSecret"),
+        1
+    );
+
+    // The next resume of the ESO Event watch is too old: it lists again.
+    server.on(
+        eso_watch.clone(),
+        FakeResponse::kube_status(410, "Expired", "too old resource version"),
+    );
+    server.always(eso_watch, FakeResponse::watch().then_hang());
+    let kept = host.wait_for(STEP, |status| {
+        event_lists(&server, "involvedObject.kind=ExternalSecret") == 2
+            && lists_to(&server, "/api/v1/namespaces/payments/events") == 2
+            && status.freshness(Kind::Event, Some("payments")) == Some(&Freshness::Live)
+            && status.object_count(Kind::Event) == 1
+    });
+    let status = host.status();
+    assert!(
+        kept,
+        "ESO lists: {}, `payments` lists: {}, `payments` scope: {:?}, Events: {}",
+        event_lists(&server, "involvedObject.kind=ExternalSecret"),
+        lists_to(&server, "/api/v1/namespaces/payments/events"),
+        status.freshness(Kind::Event, Some("payments")),
+        status.object_count(Kind::Event)
+    );
+
+    select("web", "front-0");
+    let moved = host.wait_for(STEP, |status| {
+        status.freshness(Kind::Event, Some("web")) == Some(&Freshness::Live)
+            && status.freshness(Kind::Event, Some("payments")).is_none()
+    });
+    assert!(moved, "{:?}", host.status().scopes);
+    assert_eq!(
+        host.status().object_count(Kind::Event),
+        0,
+        "the Warning Event of `payments` is no longer read: it is not shown as current"
+    );
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
     host.shutdown().expect("host stops");
 }
 

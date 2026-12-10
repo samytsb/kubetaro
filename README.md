@@ -14,8 +14,9 @@ bugs down to their root cause.
 
 ## Status
 
-**Pre-alpha.** It has been tested on fixtures and in-process fake API servers only, not
-yet against a real cluster. What works and what is left is in [ROADMAP.md](ROADMAP.md).
+**Pre-alpha.** It has been tested on fixtures, in-process fake API servers and a local
+[kind](https://kind.sigs.k8s.io/) cluster only, not yet against a managed or production
+cluster. What works and what is left is in [ROADMAP.md](ROADMAP.md).
 
 It is built and tested on macOS only. The Linux build (WebKitGTK 4.1, GTK3, libxdo) is not
 verified yet, and Windows is untested.

@@ -95,9 +95,17 @@ pub(crate) enum Backend {
 pub(crate) enum EngineInput {
     /// One watch event, as an engine delta.
     Delta(Delta),
-    /// A per-namespace watch left the plan (its namespace is no longer of interest) and
-    /// was stopped: the engine forgets its scope (see `Engine::unwatch`).
-    Unwatched(kd_api::Scope),
+    /// A per-namespace watch left the plan (its namespace is no longer of interest, or
+    /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
+    /// scope (see `Engine::unwatch`).
+    Unwatched {
+        /// The scope of the stopped watch.
+        scope: kd_api::Scope,
+        /// The cluster-wide scope of the kind covers nothing, though it may read live:
+        /// Events while the Warning Event watch is refused (the ESO Event list makes
+        /// their scope live). The engine sees every other refusal in its own scopes.
+        refused_cluster_wide: bool,
+    },
     /// The connection changed.
     Connection(ConnectionUpdate),
     /// Replace the engine with one on this store (another partition or sub-partition);
@@ -159,6 +167,9 @@ pub(crate) enum ConnectionUpdate {
     /// A limit of one kind (also sent as an event); it replaces an earlier limit of
     /// the same kind and reason.
     Limit(AccessLimit),
+    /// The limits of one kind are withdrawn: it is read cluster-wide again (status
+    /// only; the UI reads the limits from the status).
+    Unlimited(kd_api::Kind),
     /// The server version.
     ServerVersion(String),
     /// The External Secrets API found by discovery.

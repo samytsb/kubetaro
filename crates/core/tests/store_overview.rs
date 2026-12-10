@@ -1,13 +1,14 @@
 //! The overview history in the store: a version 1 file is migrated without losing its
 //! snapshot, and the per-minute samples of the engine survive a restart (user decision
 //! "compteurs dans le cache local"). The counters count nothing twice across relists,
-//! nothing of a gap, and a clock that jumps and comes back loses no row.
+//! nothing of a gap (a refusal that ends with a list is one), and a clock that jumps and comes back loses no row. A namespace
+//! watch that stops keeps its objects only when a cluster-wide watch covers them again.
 
 mod common;
 mod engine_support;
 
 use kd_api::overview::OverviewRange;
-use kd_api::{Command, CommandMessage, Event, Freshness, Kind, Scope, UnixMillis};
+use kd_api::{Code, Command, CommandMessage, Event, Freshness, Kind, Scope, UnixMillis};
 use kd_core::engine::{Engine, EngineConfig, UiHandles};
 use kd_core::model::{Delta, DeltaOp, Pod, Sym};
 use kd_core::overview::{build_summary, secrets_overview};
@@ -341,6 +342,66 @@ fn the_restarts_of_a_day_ago_cover_the_same_sixty_minutes_as_the_last_hour() {
     );
 }
 
+/// A refusal of the watch of `kind` (cluster-wide), at `at`.
+fn refusal(kind: Kind, seq: u64, at: UnixMillis) -> Delta {
+    Delta {
+        kind,
+        error: Some(Code::RbacForbidden),
+        ..delta(seq, at, DeltaOp::WatchError, None)
+    }
+}
+
+#[test]
+fn restarts_of_a_refusal_are_not_counted_when_the_pods_list_again() {
+    // The API server restarted and refused the Pod watch for a moment (its RBAC caches
+    // were not synced): the static Pods restarted meanwhile, and the list that ends the
+    // refusal does not count those restarts.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    list_pods(&mut engine, start, 0);
+    engine.tick(start + 1_000);
+    let refused = refusal(Kind::Pod, 4, start + 10_000);
+    engine.apply_delta(&refused, refused.at_ms);
+    list_pods(&mut engine, start + 20_000, 3);
+    engine.tick(start + MINUTE + 1_000);
+    assert_eq!(recorded(&engine), vec![start]);
+    assert_eq!(
+        engine.overview_sampler().history().minutes[&start].restarts,
+        0,
+        "the restarts of the refusal are not counted"
+    );
+}
+
+#[test]
+fn warning_occurrences_of_a_refusal_are_not_counted_when_the_events_list_again() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let listed = |count: u32, at: UnixMillis| {
+        let event = warning("db.1", 10, "ExternalSecret", count, -600);
+        [
+            event_delta(1, at, DeltaOp::InitStarted, None),
+            event_delta(2, at, DeltaOp::InitApplied, Some(event)),
+            event_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    for item in listed(1, start + 1_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    engine.tick(start + 2_000);
+    let refused = refusal(Kind::Event, 4, start + 10_000);
+    engine.apply_delta(&refused, refused.at_ms);
+    // Six more occurrences during the refusal.
+    for item in listed(7, start + 20_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    engine.tick(start + MINUTE + 1_000);
+    assert_eq!(
+        engine.overview_sampler().history().minutes[&start].warnings,
+        0,
+        "the occurrences of the refusal are not counted"
+    );
+}
+
 #[test]
 fn restarts_of_a_sleep_never_land_in_the_minute_of_the_wake_up() {
     let start = session_start();
@@ -617,7 +678,7 @@ fn a_namespace_dropped_from_the_plan_never_holds_back_the_minutes() {
         engine.tick(at);
     }
     let dropped_at = start + 5 * MINUTE + 2_000;
-    engine.unwatch(&scope(Kind::Pod, "web"), dropped_at);
+    engine.unwatch(&scope(Kind::Pod, "web"), true, dropped_at);
     assert!(
         !engine
             .state()
@@ -734,7 +795,7 @@ fn the_secrets_of_a_namespace_no_longer_watched_are_not_counted() {
         start + 1_000,
         &[secret_in("web", "front", 3)],
     );
-    engine.unwatch(&scope(Kind::Secret, "payments"), start + 2_000);
+    engine.unwatch(&scope(Kind::Secret, "payments"), false, start + 2_000);
     let secrets = secrets_overview(engine.state());
     assert_eq!(secrets.total, 1, "{secrets:?}");
     assert_eq!(secrets.freshness, Freshness::Live);
@@ -774,13 +835,126 @@ fn the_external_secrets_of_a_dropped_namespace_stay_to_bring_it_back() {
         start,
         &[external_secret],
     );
-    engine.unwatch(&scope(Kind::ExternalSecret, "web"), start + 1_000);
+    engine.unwatch(&scope(Kind::ExternalSecret, "web"), true, start + 1_000);
     assert_eq!(engine.state().external_secrets.len(), 1);
     assert!(
         engine
             .state()
             .freshness
             .contains_key(&scope(Kind::ExternalSecret, "web"))
+    );
+}
+
+#[test]
+fn a_namespace_covered_again_by_the_cluster_wide_watch_keeps_its_objects() {
+    // Pods refused cluster-wide for a moment (a restarting API server): watched in
+    // `payments` and `web`. The cluster-wide watch lists again, then the host stops the
+    // per-namespace watches: the Pods stay, the cluster-wide list holds them.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    let cluster = |seq, op, object| delta(seq, start, op, object);
+    let payments = pod_in("payments", "api-0", 1, 0);
+    let web = pod_in("web", "front-0", 2, 0);
+    engine.apply_delta(&cluster(1, DeltaOp::InitStarted, None), start);
+    engine.apply_delta(&cluster(2, DeltaOp::InitApplied, Some(web.clone())), start);
+    engine.apply_delta(&cluster(3, DeltaOp::InitDone, None), start);
+    let refused = Delta {
+        error: Some(kd_api::Code::RbacForbidden),
+        ..cluster(4, DeltaOp::WatchError, None)
+    };
+    engine.apply_delta(&refused, start + 1_000);
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "web",
+        start + 2_000,
+        std::slice::from_ref(&web),
+    );
+    list_in(
+        &mut engine,
+        Kind::Pod,
+        "payments",
+        start + 2_000,
+        std::slice::from_ref(&payments),
+    );
+    let cluster_wide = Scope {
+        kind: Kind::Pod,
+        namespace: None,
+    };
+
+    // Still refused cluster-wide: a namespace that leaves the plan is forgotten (the
+    // refused scope covers nothing, even when the host does not say so).
+    engine.unwatch(&scope(Kind::Pod, "payments"), false, start + 3_000);
+    assert_eq!(engine.state().pods.len(), 1);
+
+    let at = start + 4_000;
+    let listed = |seq, op, object| delta(seq, at, op, object);
+    engine.apply_delta(&listed(5, DeltaOp::InitStarted, None), at);
+    engine.apply_delta(&listed(6, DeltaOp::InitApplied, Some(payments)), at);
+    engine.apply_delta(&listed(7, DeltaOp::InitApplied, Some(web)), at);
+    engine.apply_delta(&listed(8, DeltaOp::InitDone, None), at);
+    engine.unwatch(&scope(Kind::Pod, "web"), false, at + 1_000);
+    assert_eq!(
+        engine.state().pods.len(),
+        2,
+        "the cluster-wide list holds them"
+    );
+    assert_eq!(
+        engine.state().freshness.get(&cluster_wide),
+        Some(&Freshness::Live)
+    );
+    assert!(
+        !engine
+            .state()
+            .freshness
+            .contains_key(&scope(Kind::Pod, "web"))
+    );
+    assert_eq!(
+        engine.state().freshness_for(Kind::Pod, Some("web")),
+        Freshness::Live
+    );
+    // Long after, the stopped namespace watch never turns "possibly stale".
+    let later = at + 10 * MINUTE;
+    engine.apply_delta(&delta(9, later, DeltaOp::Heartbeat, None), later);
+    engine.tick(later);
+    assert_eq!(
+        engine.state().freshness_for(Kind::Pod, Some("web")),
+        Freshness::Live
+    );
+}
+
+#[test]
+fn a_namespace_still_in_the_fallback_is_forgotten_after_a_cluster_wide_event_list() {
+    // The Warning Event watch is refused, the ESO Event watch is not: the ESO list makes
+    // the cluster-wide Event scope live, but nothing cluster-wide reads the Warning
+    // Events. A namespace that leaves the fallback plan loses its Warning Events.
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    for item in [
+        event_delta(1, start, DeltaOp::InitStarted, None),
+        event_delta(2, start, DeltaOp::InitDone, None),
+    ] {
+        engine.apply_delta(&item, start);
+    }
+    let back_off = warning("api-0.1", 11, "Pod", 3, 0);
+    list_in(
+        &mut engine,
+        Kind::Event,
+        "payments",
+        start + 1_000,
+        &[back_off],
+    );
+    assert_eq!(engine.state().events.len(), 1);
+    engine.unwatch(&scope(Kind::Event, "payments"), true, start + 2_000);
+    assert!(
+        engine.state().events.is_empty(),
+        "nothing reads it any more"
+    );
+    assert!(
+        !engine
+            .state()
+            .freshness
+            .contains_key(&scope(Kind::Event, "payments"))
     );
 }
 

@@ -84,12 +84,32 @@ impl Engine {
     /// ExternalSecrets and SecretStores of a namespace: its ExternalSecrets are what
     /// brings it back into the plan (a namespace pushed out by the cap), so they stay,
     /// "possibly stale" once silent.
-    pub fn unwatch(&mut self, scope: &Scope, now: UnixMillis) {
-        let kept = matches!(
-            scope.kind,
-            Kind::ExternalSecret | Kind::SecretStore | Kind::Owner | Kind::Resource(_)
-        );
-        if scope.namespace.is_none() || kept {
+    ///
+    /// A namespace that a cluster-wide watch of the same kind covers again (it listed
+    /// and was not refused since: the kind left its per-namespace fallback) keeps its
+    /// objects, which that list holds; only the namespace watch and its freshness go.
+    /// `refused_cluster_wide` (a refusal the engine cannot see) rules that out: for
+    /// Events, the ESO Event list makes the cluster-wide scope live while the Warning
+    /// Event watch may still be refused.
+    pub fn unwatch(&mut self, scope: &Scope, refused_cluster_wide: bool, now: UnixMillis) {
+        if scope.namespace.is_none() || matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
+            return;
+        }
+        if !refused_cluster_wide && self.covered_cluster_wide(scope.kind) {
+            self.relists.abandon(scope);
+            self.watches.forget(scope);
+            if scope.kind == Kind::Event {
+                // The Warning Events of the other namespaces come back with the
+                // cluster-wide watch: their occurrences of the gap are not counted.
+                self.overview.sampler.restart_event_counting(now);
+            }
+            if self.state.freshness.remove(scope).is_some() {
+                self.persistence.set_freshness(scope, &Freshness::Untracked);
+                self.note_scope_change(scope);
+            }
+            return;
+        }
+        if matches!(scope.kind, Kind::ExternalSecret | Kind::SecretStore) {
             return;
         }
         self.relists.abandon(scope);
@@ -109,6 +129,20 @@ impl Engine {
             self.persistence.set_freshness(scope, &Freshness::Untracked);
             self.note_scope_change(scope);
         }
+    }
+
+    /// Whether a running cluster-wide watch of `kind` covers every namespace: it
+    /// listed in this engine and its scope is live or "possibly stale" (not refused).
+    fn covered_cluster_wide(&self, kind: Kind) -> bool {
+        let cluster_wide = Scope {
+            kind,
+            namespace: None,
+        };
+        self.watches.is_listed(&cluster_wide)
+            && matches!(
+                self.state.freshness.get(&cluster_wide),
+                Some(Freshness::Live | Freshness::PossiblyStale { .. })
+            )
     }
 
     /// Records a proof of life of a watch; a listed scope that was "possibly stale" is
@@ -217,9 +251,11 @@ impl Engine {
     /// scope in one step, its undecoded records are replaced, and the scope becomes live.
     fn finish_list(&mut self, scope: &Scope, now: UnixMillis) {
         self.watches.note_listed(scope, now);
+        // A refused scope that lists again comes back after a gap too (a server that
+        // refused for a moment as it restarted).
         if matches!(
             self.state.freshness.get(scope),
-            Some(Freshness::PossiblyStale { .. })
+            Some(Freshness::PossiblyStale { .. } | Freshness::Forbidden { .. })
         ) {
             self.note_source_back(scope, now);
         }
@@ -255,9 +291,9 @@ impl Engine {
         self.set_scope_freshness(scope, Freshness::Live);
     }
 
-    /// A Pod or Event scope comes back after a gap ("possibly stale" before its list or
-    /// its next proof of life): the restarts and the Warning Event occurrences of the gap
-    /// are not counted in the minute it comes back.
+    /// A Pod or Event scope comes back after a gap ("possibly stale" or refused before
+    /// its list, "possibly stale" before its next proof of life): the restarts and the
+    /// Warning Event occurrences of the gap are not counted in the minute it comes back.
     fn note_source_back(&mut self, scope: &Scope, now: UnixMillis) {
         match scope.kind {
             Kind::Pod if scope.namespace.is_none() => {

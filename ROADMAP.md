@@ -3,13 +3,15 @@
 Kubetaro is pre-alpha and has no release yet. This page says what works today, what
 is left for v0.1 and what comes after. It gives no dates.
 
-> **The live mode has not run against a real Kubernetes API server yet.** Every live
-> test that runs by default uses kd-core's in-process `FakeApiServer` (with the real
-> auth layer and fake exec plugins written into temp folders) or a fixture kubeconfig
-> whose server is `127.0.0.1`, where nothing listens; the kind tests are opt-in (see
-> "Not verified yet"). The assistant has only talked to a fake OpenAI-compatible server
-> in the same process, and exec and port-forwards never ran a real kubectl. Treat the
-> live mode and the assistant as a preview.
+> **The live mode has only run against a local kind cluster.** The opt-in kind tests
+> pass on Kubernetes v1.37.0 and `kd probe` reads that cluster (see "Not verified
+> yet"); no managed cluster (EKS, GKE, AKS, OpenShift) has been tried. Every live test
+> that runs by default, in CI too, uses kd-core's in-process `FakeApiServer` (with the
+> real auth layer and fake exec plugins written into temp folders) or a fixture
+> kubeconfig whose server is `127.0.0.1`, where nothing listens. The assistant has only
+> talked to a fake OpenAI-compatible server in the same process, and exec and
+> port-forwards never ran a real kubectl. Treat the live mode and the assistant as a
+> preview.
 
 ## What works today
 
@@ -102,16 +104,20 @@ The theme is dark only.
 
 ## Not verified yet
 
-- **A real API server.** The kind integration tests (`kind_*` in kd-core and kd-shell,
-  on the local `kd-it` cluster of [tests/kind/it.sh](tests/kind/it.sh)) are written but
-  opt-in (`KD_IT_KIND=1`) and not part of CI. They need the `kindest/node` image pinned
-  in [tests/kind/versions.env](tests/kind/versions.env) to be present already: the
-  script pulls no image. They must confirm what the fakes assume: the metadata media
-  types on WATCH, `sendInitialEvents`, the 410 relist path, the RBAC fallback to
-  per-namespace watches, and `SelfSubjectReview`. They do not check the `Table` reads
-  (generic browser, overview, Issues), Pod logs, the delete, Argo CD or cert-manager.
-- **A real cluster.** After kind, the author runs `kd probe --context <name>` on their
-  own clusters (read only, throwaway store), then the app.
+- **A real API server beyond kind.** The kind integration tests (`kind_*` in kd-core
+  and kd-shell, on the local `kd-it` cluster of [tests/kind/it.sh](tests/kind/it.sh))
+  pass on Kubernetes v1.37.0, but they are opt-in (`KD_IT_KIND=1`) and not part of CI.
+  They need the `kindest/node` image pinned in
+  [tests/kind/versions.env](tests/kind/versions.env) to be present already: the script
+  pulls no image. They confirm what the fakes assume: the metadata media types on
+  WATCH, `sendInitialEvents`, the 410 relist path, the RBAC fallback to per-namespace
+  watches, `SelfSubjectReview`, and the recovery after an API server restart (its first
+  run found a fallback that never ended after a short 403). They do not check the
+  `Table` reads (generic browser, overview, Issues), Pod logs, the delete, Argo CD or
+  cert-manager.
+- **A real cluster.** `kd probe` read the kind cluster. The author still runs
+  `kd probe --context <name>` on their own clusters (read only, throwaway store), then
+  the app.
 - **A real window.** No automated check opens a real window. The screens are checked
   as the standalone pages that the SSR tests of the app write (`KD_DIOXUS_DUMP_DIR`, see
   [crates/ui-dioxus/README.md](crates/ui-dioxus/README.md)), rendered by a headless

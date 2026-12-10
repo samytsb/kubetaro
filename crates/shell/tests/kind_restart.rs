@@ -2,7 +2,8 @@
 //! `kd-it-control-plane` is stopped with `crictl stop`, and the kubelet starts it again
 //! (static Pod). The watches lose their connections, the scopes become "possibly stale",
 //! and once the server answers again they resume (or relist) and come back live with the
-//! same objects.
+//! same objects. A starting server may refuse for a moment (its RBAC caches are not
+//! synced yet): no kind stays in its per-namespace fallback, and no access limit stays.
 //!
 //! This binary holds one test only: while the API server restarts, no other test can
 //! talk to the cluster (cargo runs test binaries one after another).
@@ -131,6 +132,20 @@ fn the_live_host_survives_an_api_server_restart() {
     assert!(live, "not live again: {:?}", followed(&host.status()));
     eprintln!(
         "every scope live {:?} after the server came back",
+        back.elapsed()
+    );
+    // A refusal of the starting server put no kind for good in its per-namespace
+    // fallback: no "Vue limitée" or "non lisible" stays.
+    let unlimited = host.wait_for(Duration::from_secs(120), |status| {
+        status.connection.limits.is_empty()
+    });
+    assert!(
+        unlimited,
+        "limits stay: {:?}",
+        host.status().connection.limits
+    );
+    eprintln!(
+        "no access limit {:?} after the server came back",
         back.elapsed()
     );
     let status = host.status();
