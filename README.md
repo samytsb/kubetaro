@@ -29,9 +29,23 @@ cause. For example:
   OpenAI-compatible server you set up.
 - **Languages.** English, French, Spanish, German and Portuguese.
 
+## Install
+
+Download `Kubetaro-<version>-macos-arm64.zip` from the
+[latest release](https://github.com/samytsb/kubetaro/releases/latest) (Macs with Apple
+silicon), open it and move `Kubetaro.app` to `~/Applications`. The app is not signed, so
+macOS blocks its first launch: allow it in System Settings > Privacy & Security > Open
+Anyway, or remove the quarantine flag:
+
+```sh
+xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app
+```
+
+To build it yourself instead, see [Build](#build).
+
 ## Launch
 
-Once built and installed (see [Build](#build)):
+Open Kubetaro from the Finder, Launchpad or Spotlight, or from a terminal:
 
 ```sh
 open ~/Applications/Kubetaro.app
