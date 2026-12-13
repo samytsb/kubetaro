@@ -12,9 +12,8 @@
 //! - every text color reaches 4.5:1 on every surface it is drawn on, marks 3:1 and the
 //!   focus ring 3:1 (`tests/contrast.rs`; every surface is opaque, see
 //!   [`Palette::surfaces`]);
-//! - no `prod-*` token: every context is treated as production (the environment tags
-//!   of the contexts are labels, named by their colour: `env-red-*`, `env-amber-bg`,
-//!   `env-neutral-bg`);
+//! - no `prod-*` token: every context is treated as production, and no context
+//!   carries a label or a colour of its own;
 //! - the `on-*` text colors for counts drawn on status fills.
 //!
 //! The light palette (v0.2) is kept with its previous values where a token kept its
@@ -155,16 +154,6 @@ pub struct Palette {
     pub on_warning: Rgba,
     /// Text drawn on a `critical` fill.
     pub on_critical: Rgba,
-    /// Text of the red environment tag (the PROD label of a context: the context
-    /// switcher, the picker, the palette). A label only: nothing depends on it.
-    pub env_red_text: Rgba,
-    /// Background of the red environment tag.
-    pub env_red_bg: Rgba,
-    /// Background of the amber environment tag (STAGING; its text is `warning_text`).
-    pub env_amber_bg: Rgba,
-    /// Background of the neutral environment tags (DEV, LOCAL; their text is
-    /// `text_secondary`).
-    pub env_neutral_bg: Rgba,
 }
 
 /// One color token: its CSS custom property name (without `--`) and its value.
@@ -234,10 +223,6 @@ pub const DARK: Palette = Palette {
     on_good: APP,
     on_warning: APP,
     on_critical: APP,
-    env_red_text: Rgba::hex(0xFFB4B6),
-    env_red_bg: Rgba::hex_alpha(0xF2555A, 0.16),
-    env_amber_bg: Rgba::hex_alpha(0xF0B232, 0.10),
-    env_neutral_bg: Rgba::hex_alpha(0xFFFFFF, 0.07),
 };
 
 /// The light palette (v0.2).
@@ -286,16 +271,12 @@ pub const LIGHT: Palette = Palette {
     on_good: Rgba::hex(0x0A0A0B),
     on_warning: Rgba::hex(0x0A0A0B),
     on_critical: Rgba::hex(0xFFFFFF),
-    env_red_text: Rgba::hex(0xB42318),
-    env_red_bg: Rgba::hex(0xFEF3F2),
-    env_amber_bg: Rgba::hex(0xFFFAEB),
-    env_neutral_bg: Rgba::hex(0xEEF0F3),
 };
 
 impl Palette {
     /// Every token with its CSS name, in a stable order. This table is the single
     /// mapping between the Rust field names and the CSS custom properties.
-    pub fn tokens(&self) -> [ColorToken; 48] {
+    pub fn tokens(&self) -> [ColorToken; 44] {
         let token = |css_name, value| ColorToken { css_name, value };
         [
             token("win", self.win),
@@ -342,10 +323,6 @@ impl Palette {
             token("on-good", self.on_good),
             token("on-warning", self.on_warning),
             token("on-critical", self.on_critical),
-            token("env-red-text", self.env_red_text),
-            token("env-red-bg", self.env_red_bg),
-            token("env-amber-bg", self.env_amber_bg),
-            token("env-neutral-bg", self.env_neutral_bg),
         ]
     }
 
@@ -442,10 +419,12 @@ mod tests {
 
     #[test]
     fn removed_tokens_stay_removed() {
-        // No prod-* token (every context is treated as production); no gradient, glass
-        // or aurora token, no glow, and no window shadow (macOS draws it).
+        // No prod-* or env-* token (every context is treated as production, and no
+        // context carries a label colour); no gradient, glass or aurora token, no glow,
+        // and no window shadow (macOS draws it).
         let forbidden = [
             "prod",
+            "env-",
             "h1-",
             "glow",
             "aurora",

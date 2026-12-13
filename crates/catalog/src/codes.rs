@@ -257,15 +257,14 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::ProtectedRequestStale => (&[], &[]),
         Code::ProtectedIdentityUnconfirmed => (&[], &[USER]),
         Code::ProtectedOffline => (&[], &[CONTEXT]),
-        Code::ProtectedNameMismatch => (&[], &[EXPECTED]),
         // A delete refused before its dialog names the namespace of the object too.
         Code::ProtectedInvalidTarget => (&[], &[KIND, NAMESPACE, NAME]),
-        // `command` is `kubectl auth can-i get secrets/<name> --namespace=… --context=…`.
-        Code::RevealForbidden => (&[], &[NAMESPACE, NAME, KEY, USER, COMMAND]),
-        Code::RevealKeyAbsent
-        | Code::RevealSecretAbsent
-        | Code::RevealTooLarge
-        | Code::RevealInvalidAnswer => (&[], &[NAMESPACE, NAME, KEY]),
+        // The full read of a Secret ("Afficher les valeurs", the YAML tab). `command` is
+        // `kubectl auth can-i get secrets --namespace=… --context=…`.
+        Code::RevealForbidden => (&[], &[NAMESPACE, NAME, USER, COMMAND]),
+        Code::RevealSecretAbsent | Code::RevealTooLarge | Code::RevealInvalidAnswer => {
+            (&[], &[NAMESPACE, NAME])
+        }
         // `kind` is the real kind name; `command` is `kubectl auth can-i delete
         // <plural[.group]> --namespace=… --context=…`; `message` the server's
         // `Status.message`, display-safe and cut at 300 characters.
@@ -524,7 +523,6 @@ mod tests {
             param::EXIT_CODE,
             param::SERVER,
             param::COMMAND,
-            param::EXPECTED,
             param::TERMINAL,
             param::SHELL,
             param::STATUS,

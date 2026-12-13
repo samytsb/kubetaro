@@ -28,6 +28,7 @@ fn table_of(key: &ObjectKey) -> TableSnapshot<GenericRow> {
         key: key.clone(),
         cells: Vec::new(),
         uid: None,
+        resource_version: None,
         primary_cells: 0,
         created_at: None,
         severity: kd_api::rows::Severity::Failing,

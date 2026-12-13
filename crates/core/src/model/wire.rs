@@ -122,6 +122,9 @@ pub struct WireMeta {
     /// `uid`.
     #[serde(default)]
     pub uid: Option<String>,
+    /// `resourceVersion` (compared only: a change of an open Secret hides its values).
+    #[serde(default)]
+    pub resource_version: Option<String>,
     /// `labels`; a `null` value reads like a missing label.
     #[serde(default, deserialize_with = "null_as_default")]
     pub labels: BTreeMap<String, Option<String>>,

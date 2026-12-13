@@ -1,4 +1,4 @@
-//! What a delete request needs before its dialog opens: the kind of the object, its
+//! What a delete request needs before its popup opens: the kind of the object, its
 //! uid, and what deleting it does. Private: it reads the engine and the generic browser.
 //!
 //! - The kind comes from discovery ([`KindHost::kind_of_key`]); an unknown kind, a
@@ -30,7 +30,7 @@ const CRD_GROUP: &str = "apiextensions.k8s.io";
 /// The plural of the CustomResourceDefinitions.
 const CRD_PLURAL: &str = "customresourcedefinitions";
 
-/// The kinds that own objects by design: with none held, the dialog still says that
+/// The kinds that own objects by design: with none held, the popup still says that
 /// what they own goes too (without a count).
 const OWNER_KINDS: [(&str, &str); 7] = [
     ("apps", "deployments"),
@@ -42,7 +42,7 @@ const OWNER_KINDS: [(&str, &str); 7] = [
     (ESO_GROUP, "externalsecrets"),
 ];
 
-/// The object a confirmed delete sends its one request for, as the dialog showed it.
+/// The object a confirmed delete sends its one request for, as the popup showed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeleteTarget {
     /// API group, empty for the core group.
@@ -57,7 +57,7 @@ pub(crate) struct DeleteTarget {
     pub(crate) namespace: Option<String>,
     /// The name of the object.
     pub(crate) name: String,
-    /// The uid the dialog showed (the precondition of the request).
+    /// The uid the popup showed (the precondition of the request).
     pub(crate) uid: String,
     /// The Kubernetes kind (`Deployment`), never translated.
     pub(crate) kind_name: String,
@@ -81,7 +81,7 @@ pub(crate) fn resolve(
         ));
     };
     // A name or a namespace that cannot go in the path (a `system:` ClusterRole) is
-    // refused before the dialog, not after the typed name.
+    // refused before the popup opens, not after its confirmation.
     let sendable = DeleteRequest {
         group: kind.group.clone(),
         version: kind.version.clone(),
@@ -174,7 +174,7 @@ pub(crate) fn resolve(
 }
 
 impl DeleteTarget {
-    /// The one request of a confirmed delete, with the uid the dialog showed.
+    /// The one request of a confirmed delete, with the uid the popup showed.
     pub(crate) fn request(&self) -> DeleteRequest {
         DeleteRequest {
             group: self.group.clone(),

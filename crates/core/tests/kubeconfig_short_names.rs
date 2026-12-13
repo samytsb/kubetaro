@@ -1,10 +1,10 @@
-//! The short cluster name typed to confirm a dangerous action: the table of context
-//! formats (EKS, GKE, eksctl, kubeadm, OpenShift), and the fallback to the full context
-//! name when two contexts share a short name.
+//! The short cluster name of a context (the SHORT NAME column of `kd contexts`): the
+//! table of context formats (EKS, GKE, eksctl, kubeadm, OpenShift), and the fallback to
+//! the full context name when two contexts share a short name.
 
 use std::path::PathBuf;
 
-use kd_core::kubeconfig::{ContextEntry, confirmation_name, short_cluster_name};
+use kd_core::kubeconfig::{ContextEntry, short_cluster_name, unique_short_name};
 use serde::Deserialize;
 
 /// One row of `short-names.yaml`.
@@ -51,12 +51,12 @@ fn a_shared_short_name_falls_back_to_the_full_context_name() {
     let other = entry("gke_project_europe-west1-b_checkout", "x");
     let all = [admin.clone(), reader.clone(), other.clone()];
 
-    assert_eq!(confirmation_name(&admin, &all), "admin@payments");
-    assert_eq!(confirmation_name(&reader, &all), "reader@payments");
-    assert_eq!(confirmation_name(&other, &all), "checkout");
+    assert_eq!(unique_short_name(&admin, &all), "admin@payments");
+    assert_eq!(unique_short_name(&reader, &all), "reader@payments");
+    assert_eq!(unique_short_name(&other, &all), "checkout");
     // Alone in the list (or with itself only), the short name is enough.
     assert_eq!(
-        confirmation_name(&admin, std::slice::from_ref(&admin)),
+        unique_short_name(&admin, std::slice::from_ref(&admin)),
         "payments"
     );
 }
@@ -67,8 +67,8 @@ fn an_eks_arn_in_the_cluster_name_and_an_alias_share_the_short_name() {
     let full = entry(arn, arn);
     let alias = entry("payments-prod", arn);
     let all = [full.clone(), alias.clone()];
-    assert_eq!(confirmation_name(&full, &all), arn);
-    assert_eq!(confirmation_name(&alias, &all), "payments-prod");
+    assert_eq!(unique_short_name(&full, &all), arn);
+    assert_eq!(unique_short_name(&alias, &all), "payments-prod");
 }
 
 #[test]

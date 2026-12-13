@@ -708,14 +708,11 @@ impl Catalog {
 
     // ---------------------------------------------------------------- protected actions
 
-    /// The action line of the confirmation dialog: "Révéler la clé
-    /// password", "Ouvrir un shell bash dans le conteneur app".
+    /// The action line of the confirmation dialog: "Ouvrir un shell bash dans le
+    /// conteneur app", "Supprimer".
     pub fn protected_action(&self, action: &kd_api::ProtectedAction) -> String {
         let key = kd_api::catalog::protected_action_key(action);
         match action {
-            kd_api::ProtectedAction::RevealKey { key: name, .. } => {
-                self.text_with(key, &[("key", name)])
-            }
             kd_api::ProtectedAction::Exec {
                 container, shell, ..
             } => {
@@ -1489,10 +1486,7 @@ mod tests {
             .iter()
             .map(|hint| format!("{} {}", hint.keys.join(" "), catalog.text(hint.label)))
             .collect();
-        assert_eq!(
-            footer,
-            vec!["↑ ↓ naviguer", "↵ ouvrir", "⌘ E définir l'environnement"]
-        );
+        assert_eq!(footer, vec!["↑ ↓ naviguer", "↵ ouvrir"]);
         // On a line of the files box: move, forget.
         let files: Vec<String> = PICKER_FILE_FOOTER_HINTS
             .iter()

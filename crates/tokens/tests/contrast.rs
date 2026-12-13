@@ -97,49 +97,13 @@ fn text_on_component_backgrounds() {
     }
 }
 
-/// The environment tags of the contexts (labels only): PROD in `--env-red-text` on
-/// `--env-red-bg`, STAGING in `--warning-text` on `--env-amber-bg`, DEV and LOCAL in
-/// `--text-2` on `--env-neutral-bg`, on every surface they sit on (the context switcher
-/// on `--win`, the picker box on `--raised`, the palette on `--pop`), on the highlighted
-/// row of the picker (the selection wash over `--raised`) and on a hovered one.
+/// The look-alike chip and the boxed codes of a context name: warning text with no
+/// fill, on every surface and on the selection and hover washes over each (a picker or
+/// palette row highlighted, the context switcher hovered).
 #[test]
-fn environment_tags_on_their_washes() {
+fn look_alike_chip_on_every_surface() {
     for theme in Theme::ALL {
         let p = theme.palette();
-        let tags = [
-            ("env-red-text on env-red-bg", p.env_red_text, p.env_red_bg),
-            (
-                "warning-text on env-amber-bg",
-                p.warning_text,
-                p.env_amber_bg,
-            ),
-            (
-                "text-2 on env-neutral-bg",
-                p.text_secondary,
-                p.env_neutral_bg,
-            ),
-        ];
-        let mut grounds: Vec<(String, Rgba)> = p
-            .surfaces()
-            .iter()
-            .map(|(name, surface)| (name.to_string(), *surface))
-            .collect();
-        for (tint_name, tint) in [
-            ("selection-wash", p.selection_wash),
-            ("hover-wash", p.hover_wash),
-        ] {
-            grounds.push((format!("{tint_name} over raised"), tint.over(p.raised)));
-        }
-        for (what, text, tag) in tags {
-            for (ground_name, ground) in &grounds {
-                let background = tag.over(*ground);
-                let what = format!("{what} over {ground_name}");
-                assert_contrast(theme, &what, text, background, MIN_TEXT_CONTRAST);
-            }
-        }
-        // The look-alike chip and the boxed codes of a name: warning text with no fill,
-        // on every surface and on the selection and hover washes over each (a picker
-        // or palette row highlighted, the context switcher hovered).
         for (surface_name, surface) in p.surfaces() {
             let washes = [
                 (surface_name.to_string(), surface),
@@ -157,13 +121,6 @@ fn environment_tags_on_their_washes() {
                 assert_contrast(theme, &what, p.warning_text, ground, MIN_TEXT_CONTRAST);
             }
         }
-    }
-    // The PROD tag of the brief: #FFB4B6 on red 16 %, over the picker box and the
-    // window behind the sidebar.
-    let p = Theme::Dark.palette();
-    for (surface, minimum) in [(p.raised, 7.0), (p.win, 7.0)] {
-        let ratio = contrast_ratio(p.env_red_text, p.env_red_bg.over(surface));
-        assert!(ratio >= minimum, "PROD tag: {ratio:.2}:1");
     }
 }
 

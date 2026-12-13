@@ -4,7 +4,7 @@
 //! The rules come from [`crate::port_forward`]; this module draws them and wires the
 //! buttons. The dialog names the context, the object and the two ports, and says what
 //! a forward does (this computer reaches the object on `127.0.0.1`; nothing changes in
-//! the cluster). It has a Start button and no typed name: a forward writes nothing.
+//! the cluster). It has a Start button: a forward writes nothing.
 //! Start is the only place that sends [`Command::ConfirmPortForward`].
 //!
 //! The section lists the forwards of the host status (newest first) while there is

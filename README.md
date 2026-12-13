@@ -17,9 +17,11 @@ cause. For example:
   (Pods, External Secrets, Argo CD Applications, cert-manager Certificates…) with a peek
   pane, and a detail page with the "Why?" chain, events, logs and YAML. ⌘K opens the
   command palette and `?` lists the keyboard shortcuts.
-- **Reads first.** Secrets are read as metadata only, except "Reveal key X", which reads
-  one Secret once and keeps only that key. Delete, shell and "Reveal key X" ask you to
-  type a name first, on every context.
+- **Reads first.** Secrets are listed and watched as metadata only. Their values are read
+  only when you press "Show values" on a Secret, or open its YAML tab: one GET of that
+  Secret, like `kubectl get secret`, and only if your account may read it. Delete and
+  shell ask for confirmation in a dialog first, on every context. The assistant never
+  receives Secret values.
 - **Exec plugins** of your kubeconfig (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`…)
   run only after you approve them.
 - **Network.** The app contacts only the API servers of your kubeconfig, the exec

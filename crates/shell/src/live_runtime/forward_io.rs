@@ -30,8 +30,7 @@ use kd_core::port_forward::{
 use kd_core::resources::{ObjectOutcome, fetch_object};
 use tokio::task::JoinHandle;
 
-use super::EngineInput;
-use super::protected_io::RevealSession;
+use super::{ClusterSession, EngineInput};
 use crate::exec_run::{ExecEnvironment, forward_command};
 use crate::port_forward::{ForwardInput, ForwardTask};
 
@@ -65,7 +64,7 @@ impl ForwardTasks {
     pub(super) fn execute(
         &mut self,
         task: ForwardTask,
-        session: Option<&RevealSession>,
+        session: Option<&ClusterSession>,
         environment: Option<ExecEnvironment>,
     ) {
         self.running
@@ -128,7 +127,7 @@ impl ForwardTasks {
         &mut self,
         id: u64,
         target: ForwardTarget,
-        session: Option<&RevealSession>,
+        session: Option<&ClusterSession>,
         environment: Option<ExecEnvironment>,
     ) {
         let failed = |code: Code, params: Params| ForwardEnd::Failed {

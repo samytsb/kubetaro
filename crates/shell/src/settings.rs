@@ -54,12 +54,6 @@
 //! # Folders added with "Add folder…" (a plugin not found), searched for exec plugins.
 //! plugin_folders = ["/Users/me/tools/bin"]
 //!
-//! # Environment labels set by hand in the context picker, per context name:
-//! # "prod", "staging", "dev", "local" or "none". Labels only.
-//! [environments]
-//! staging-eu = "prod"
-//! "arn:aws:eks:eu-west-1:123456789012:cluster/payments" = "none"
-//!
 //! # The cluster assistant (the API key is in the Keychain, never here).
 //! [assistant]
 //! base_url = "https://llm.example.internal/v1"
@@ -88,8 +82,6 @@
 //!   its approval. The app has no button to remove one in v0.1: delete its entry here by
 //!   hand, while the app is closed (an open window keeps searching it, and counts it
 //!   toward the cap, until it quits).
-//! - `[environments]`: the environment overrides of the picker
-//!   ([`crate::environment`]); a context with no entry gets the guess.
 //! - `[assistant]`: the base URL and the model of the cluster assistant, and whether a
 //!   key was saved in the key store ([`crate::assistant`]); left out when all three are
 //!   empty. Each key is read on its own; the URL and the model are checked again each
@@ -97,19 +89,21 @@
 //!
 //! Reading it never fails, and each key is read on its own: a missing file gives the
 //! defaults; a file that cannot be read or is not valid TOML gives the defaults; a
-//! value of the wrong type, an unknown language or environment is ignored (the other
-//! keys are kept); each entry of `kubeconfig_files` and of `plugin_folders` is read on
+//! value of the wrong type or an unknown language is ignored (the other keys are
+//! kept); each entry of `kubeconfig_files` and of `plugin_folders` is read on
 //! its own (one that is not a string, is empty, is not absolute, holds a NUL byte, is
 //! too long or repeats an earlier one is skipped, and so is every entry after the
 //! [`MAX_REMEMBERED_KUBECONFIGS`]th, or the [`MAX_PLUGIN_FOLDERS`]th; whether the file or
 //! the folder exists is not checked here). Each case logs a warning that names the file,
 //! never its text nor a context name or a path (never an error on screen: the user
-//! only loses a choice made in the app, and picks it again). Unknown keys are ignored.
+//! only loses a choice made in the app, and picks it again). Unknown keys are ignored:
+//! the `[environments]` table of older versions (context labels, removed) is read as
+//! nothing and left out of the next write.
 //! Writing serializes with the `toml` crate: a context name or a path is always a TOML
 //! string, whatever it holds (quotes, newlines, `]`, `=`, unicode), and can never add
 //! or change another key.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -120,7 +114,6 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::assistant::AssistantPrefs;
-use crate::environment::{Env, EnvOverrides};
 
 /// Name of the app folders. The folders of the old name move to it at startup
 /// ([`crate::migration`]).
@@ -587,9 +580,6 @@ pub struct Preferences {
     /// after the login-shell `PATH` and `extra_path`
     /// ([`crate::live::LiveConfig::plugin_extra_path`]).
     pub plugin_folders: Vec<PathBuf>,
-    /// The environment labels set by hand, per context name ([`crate::environment`]);
-    /// [`Env::Unknown`] is "No environment" (`"none"`).
-    pub environments: EnvOverrides,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
     pub assistant: AssistantPrefs,
 }
@@ -648,20 +638,6 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         || ignored("a plugin folder entry"),
         || ignored("plugin_folders is not a list"),
     );
-    match table.get("environments") {
-        None => {}
-        Some(toml::Value::Table(environments)) => {
-            for (name, value) in environments {
-                match value.as_str().and_then(Env::from_preference) {
-                    Some(env) if !name.is_empty() => {
-                        preferences.environments.insert(name.clone(), env);
-                    }
-                    _ => ignored("an environment entry"),
-                }
-            }
-        }
-        Some(_) => ignored("environments is not a table"),
-    }
     match table.get("assistant") {
         None => {}
         Some(toml::Value::Table(assistant)) => {
@@ -721,7 +697,7 @@ fn read_paths(
     paths
 }
 
-/// The longest context name the file keeps (`last_context`, a key of `[environments]`).
+/// The longest context name the file keeps (`last_context`).
 /// A longer one holds for the run only: written, it could take the file over the size
 /// [`load_preferences`] reads, and every preference would be lost at the next launch.
 /// A `last_context` that long never replaces the one the file holds
@@ -773,8 +749,6 @@ struct WrittenPreferences<'a> {
     kubeconfig_files: Vec<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     plugin_folders: Vec<&'a str>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    environments: BTreeMap<&'a str, &'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
 }
@@ -799,13 +773,11 @@ const PREFERENCES_HEADER: &str = "\
 # others at each launch (never their current-context).
 # plugin_folders: folders added with \"Add folder…\" (a plugin not found), searched
 # for exec plugins after the PATH and extra_path (remove one here by hand).
-# [environments]: labels set by hand per context name, \"prod\", \"staging\",
-# \"dev\", \"local\" or \"none\" (labels only: every context is production).
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
 ";
 
-/// The text of `preferences`, as [`save_preferences`] writes it. A context name longer
+/// The text of `preferences`, as [`save_preferences`] writes it. A `last_context` longer
 /// than [`MAX_SAVED_NAME_BYTES`] is left out (a warning, without the name); a writer
 /// keeps the `last_context` the file holds instead ([`merged_preferences`]). A
 /// kubeconfig path the file cannot keep ([`can_remember`]) is left out too (a warning
@@ -815,19 +787,10 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         .last_context
         .as_deref()
         .filter(|name| fits_the_file(name));
-    let environments: BTreeMap<&str, &'static str> = preferences
-        .environments
-        .iter()
-        .filter(|(name, _)| fits_the_file(name))
-        .map(|(name, env)| (name.as_str(), env.as_str()))
-        .collect();
-    let left_out = usize::from(last_context.is_none() && preferences.last_context.is_some())
-        + (preferences.environments.len() - environments.len());
-    if left_out > 0 {
+    if last_context.is_none() && preferences.last_context.is_some() {
         tracing::warn!(
-            left_out,
             limit = MAX_SAVED_NAME_BYTES,
-            "context names too long for the preferences file: kept for this run only"
+            "context name too long for the preferences file: kept for this run only"
         );
     }
     let kubeconfig_files = kept_paths(&preferences.kubeconfig_files, "kubeconfig paths");
@@ -842,7 +805,6 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         last_context,
         kubeconfig_files,
         plugin_folders,
-        environments,
         assistant,
     };
     let body = toml::to_string(&written).map_err(io::Error::other)?;
@@ -889,7 +851,7 @@ pub fn save_preferences(path: &Path, preferences: &Preferences) -> io::Result<()
 /// The preferences to write: `mine` (this writer's value) where it changed since
 /// `base` (what it last read or wrote), else `theirs` (the file now, which another
 /// window may have changed since): a window never writes back an old value of a key
-/// it did not change. The environments merge per context name. A `last_context` too
+/// it did not change. A `last_context` too
 /// long for the file ([`MAX_SAVED_NAME_BYTES`]) would be left out of it: it never
 /// replaces the one the file holds, which marks that the first launch is over
 /// ([`crate::launch`]). The kubeconfig files and the plugin folders: the list of
@@ -908,23 +870,6 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     } else {
         theirs.last_context.clone()
     };
-    let names: std::collections::BTreeSet<&String> = base
-        .environments
-        .keys()
-        .chain(mine.environments.keys())
-        .chain(theirs.environments.keys())
-        .collect();
-    let mut environments = EnvOverrides::new();
-    for name in names {
-        let chosen = if mine.environments.get(name) != base.environments.get(name) {
-            mine.environments.get(name)
-        } else {
-            theirs.environments.get(name)
-        };
-        if let Some(env) = chosen {
-            environments.insert(name.clone(), *env);
-        }
-    }
     let kubeconfig_files = merged_paths(
         &base.kubeconfig_files,
         &mine.kubeconfig_files,
@@ -955,7 +900,6 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         last_context,
         kubeconfig_files,
         plugin_folders,
-        environments,
         assistant,
     }
 }
@@ -983,7 +927,6 @@ fn merged_paths(base: &[PathBuf], mine: &[PathBuf], theirs: &[PathBuf]) -> Vec<P
 ///
 /// The writer holds the current preferences ([`PreferencesWriter::current`]): each
 /// change ([`PreferencesWriter::set_language`], [`PreferencesWriter::set_last_context`],
-/// [`PreferencesWriter::set_environment`],
 /// [`PreferencesWriter::remember_kubeconfig_file`],
 /// [`PreferencesWriter::forget_kubeconfig_file`],
 /// [`PreferencesWriter::remember_plugin_folder`], [`PreferencesWriter::update`]) edits that
@@ -1104,26 +1047,6 @@ impl PreferencesWriter {
             return None;
         }
         self.update(|preferences| preferences.last_context = Some(context.to_string()))
-    }
-
-    /// Sets the environment of `context` (`Some`: an override, [`Env::Unknown`] being
-    /// "No environment") or removes its override (`None`: back to the guess).
-    pub fn set_environment(
-        &self,
-        context: &str,
-        env: Option<Env>,
-    ) -> Option<std::thread::JoinHandle<()>> {
-        if context.is_empty() {
-            return None;
-        }
-        self.update(|preferences| match env {
-            Some(env) => {
-                preferences.environments.insert(context.to_string(), env);
-            }
-            None => {
-                preferences.environments.remove(context);
-            }
-        })
     }
 
     /// Remembers the kubeconfig file `path` (an absolute path, "Open a kubeconfig

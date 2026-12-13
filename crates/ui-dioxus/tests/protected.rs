@@ -1,19 +1,21 @@
 //! The protected actions on screen, rendered
 //! headless with dioxus-ssr on fixtures, and their keys on the reducer:
-//! - the confirmation dialog: the recap, the name to type with the full name, a field
-//!   that refuses paste and drop, the verdict of the host;
-//! - the reveal box: the value in one text node only (no attribute holds it), the
-//!   countdown, the base64 label, the masked note, the 403 banner;
+//! - the confirmation popup: the recap, then "Annuler" and the action button of each
+//!   action; nothing to type. "Annuler" has the focus when it opens: Enter activates
+//!   only the focused button (Enter right after ⌘⌫ cancels), Escape cancels, Tab and
+//!   Shift+Tab stay between its two buttons; the action button ignores every press for
+//!   500 ms after the popup opened (and takes no pointer event), and after it was sent
+//!   once;
 //! - exec: `s` opens the detail of the Pod, then the container chooser on the default
 //!   container, Escape cancels; the toast and the banner of the answers;
 //! - an identity not confirmed: every protected action visible but disabled with its
 //!   reason;
-//! - the click guard: for 500 ms after a detail opened, "Révéler…", "Shell" and
-//!   "Terminal" ignore clicks and take no pointer event (the second click of the double
-//!   click that opened the detail lands on them); the keyboard is unchanged;
-//! - delete: the dialog names the object, its UID and what deleting it does, the object
-//!   name to type and the danger button; an unknown uid is a toast that says what to do
-//!   and disables nothing; ⌘⌫ only asks for the selected row; once sent, Escape and
+//! - the click guard: for 500 ms after a detail opened, "Afficher les valeurs", "Shell"
+//!   and "Terminal" ignore clicks and take no pointer event (the second click of the
+//!   double click that opened the detail lands on them); the keyboard is unchanged;
+//! - delete: the popup names the object, its UID and what deleting it does, and its
+//!   "Supprimer" in the danger style; an unknown uid is a toast that says what to do and
+//!   disables nothing; ⌘⌫ only asks for the selected row; once sent, Escape and
 //!   "Annuler" do nothing and the language stays locked.
 
 use std::time::{Duration, Instant};
@@ -21,7 +23,7 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::DetailTab;
-use kd_api::protected::{ExecShellChoice, HideReason, ProtectedAction, RevealedEncoding};
+use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, Params};
 use kd_catalog::{Catalog, Locale, keys};
@@ -33,16 +35,16 @@ use kd_ui_dioxus::keys::{
     Effect, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key, open_detail,
 };
 use kd_ui_dioxus::protected::fixture::{
-    CONTEXT, DELETE_UID, FAKE_VALUE, IDENTITY, bare_pod, confirmation, delete_confirmation,
-    exec_confirmation, forbidden_fixture, live_fixture, namespace_consequences, namespace_object,
-    owned_pod, owned_pod_consequences, reveal_confirmation, reveal_secret, reveal_ui,
-    secret_fixture, shown_fixture,
+    CONTEXT, DELETE_UID, IDENTITY, bare_pod, delete_confirmation, exec_confirmation, live_fixture,
+    namespace_consequences, namespace_object, owned_pod, owned_pod_consequences, popup_open,
+    secret_fixture, secret_key, secret_ui,
 };
 use kd_ui_dioxus::protected::{
-    ProtectedData, ProtectedKey, ProtectedModal, RevealState, Verdict, cancel_commands,
-    chooser_for, delete_in_flight, exec_click, exec_request, mask_on_navigation, modal_key,
-    open_pending_exec, reconcile_field, reveal_click, reveal_request,
+    ConfirmButton, ProtectedData, ProtectedKey, ProtectedModal, action_guarded, cancel_commands,
+    chooser_for, delete_in_flight, exec_click, exec_request, modal_key, open_pending_exec,
+    press_action, reconcile_popup,
 };
+use kd_ui_dioxus::secret_values::show_click;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, Region, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -73,14 +75,6 @@ fn esc(text: &str) -> String {
         .replace('"', "&#34;")
 }
 
-/// Every attribute value of the page (`name="value"`).
-fn attribute_values(html: &str) -> Vec<&str> {
-    html.split("=\"")
-        .skip(1)
-        .filter_map(|rest| rest.split('"').next())
-        .collect()
-}
-
 /// The `<button …>` tag around the first button whose text contains `label`.
 fn button_tag<'a>(html: &'a str, label: &str) -> &'a str {
     let at = html
@@ -91,40 +85,41 @@ fn button_tag<'a>(html: &'a str, label: &str) -> &'a str {
     &html[start..at]
 }
 
-// ------------------------------------------------------------------ the dialog
+// ------------------------------------------------------------------ the popup
 
 #[test]
-fn the_dialog_recalls_the_context_the_object_the_action_and_the_identity() {
-    let mut fixture = secret_fixture();
-    fixture.data.protected.confirmation = Some(Box::new(reveal_confirmation(1)));
-    let html = render(fixture, reveal_ui());
+fn the_popup_recalls_the_context_the_object_the_action_and_the_identity() {
+    let mut fixture = live_fixture(pod_detail());
+    fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(1)));
+    let html = render(
+        fixture,
+        popup_open(detail_ui(detail_pod(), DetailTab::Overview), 1),
+    );
     let catalog = catalog();
     assert!(html.contains("role=\"alertdialog\""));
     assert!(
         html.contains("inert=\"true\""),
-        "the window under the dialog is inert"
+        "the window under the popup is inert"
     );
     let title = catalog.text_with(keys::CONFIRM_TITLE, &[("context", CONTEXT)]);
     assert!(html.contains(&esc(&title)), "title");
     assert!(html.contains(&format!("<code>{CONTEXT}</code>")), "context");
     assert!(html.contains("<code>payments</code>"), "namespace");
     assert!(
-        html.contains("Secret <code>payments/db-credentials</code>"),
+        html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"),
         "object"
     );
-    let action = catalog.protected_action(&ProtectedAction::RevealKey {
-        secret: reveal_secret(),
-        key: "password".to_string(),
+    let action = catalog.protected_action(&ProtectedAction::Exec {
+        pod: detail_pod(),
+        container: DETAIL_APP_CONTAINER.to_string(),
+        shell: ExecShellChoice::Settings,
+        language: "fr".to_string(),
     });
     assert!(html.contains(&esc(&action)), "action");
     assert!(
         html.contains(&format!("<code>{IDENTITY}</code>")),
         "identity"
     );
-    // The short name to type, shown with the full name.
-    assert!(html.contains("<code class=\"expected\">payments</code>"));
-    let full = catalog.text_with(keys::CONFIRM_FULL_NAME, &[("context", CONTEXT)]);
-    assert!(html.contains(&esc(&full)), "the full name next to it");
     for label in [
         keys::CONFIRM_CONTEXT,
         keys::CONFIRM_NAMESPACE,
@@ -134,104 +129,146 @@ fn the_dialog_recalls_the_context_the_object_the_action_and_the_identity() {
     ] {
         assert!(html.contains(&format!("<dt>{}</dt>", esc(&catalog.text(label)))));
     }
+    // Nothing to type: two buttons, "Annuler" first, then "Ouvrir le shell".
+    let popup = &html[html.find("protected-confirm").expect("the popup")..];
+    assert!(!popup.contains("<input"), "no field");
+    let cancel = popup.find(">Annuler</button>").expect("Annuler");
+    let open = popup
+        .find(">Ouvrir le shell</button>")
+        .expect("Ouvrir le shell");
+    assert!(cancel < open);
+    let tag = button_tag(popup, ">Ouvrir le shell</button>");
+    assert!(tag.contains("class=\"btn primary\""), "{tag}");
+    assert!(!tag.contains("disabled"), "{tag}");
 }
 
-/// Every context is production: the environment of a context (a label) changes
-/// nothing in the confirmation of a protected action. The same request on a context
-/// labelled PROD, STAGING, DEV, LOCAL or none draws the same dialog, the name to type
-/// included.
 #[test]
-fn the_dialog_is_the_same_for_every_environment() {
-    let dialog_of = |env: kd_shell::Env| {
-        let mut fixture = secret_fixture();
-        for context in &mut fixture.contexts {
-            context.env = env;
-            context.env_guessed = false;
-        }
-        fixture.data.protected.confirmation = Some(Box::new(reveal_confirmation(1)));
-        let html = render(fixture, reveal_ui());
-        let start = html.find("role=\"alertdialog\"").expect("the dialog");
-        let end = start
-            + html[start..]
-                .find("class=\"confirm-field\"")
-                .expect("its field");
-        html[start..end].to_string()
-    };
-    let production = dialog_of(kd_shell::Env::Prod);
-    assert!(production.contains("<code class=\"expected\">payments</code>"));
-    for env in kd_shell::Env::ALL {
-        assert_eq!(dialog_of(env), production, "{env:?}");
+fn each_action_has_its_button_and_a_delete_the_danger_style() {
+    let cases = [
+        (exec_confirmation(2), "Ouvrir le shell", "btn primary"),
+        (
+            delete_confirmation(4, bare_pod(), "Pod", Vec::new()),
+            "Supprimer",
+            "btn danger",
+        ),
+    ];
+    for (request, label, class) in cases {
+        let id = request.request;
+        let mut fixture = live_fixture(pod_detail());
+        fixture.data.protected.confirmation = Some(Box::new(request));
+        let html = render(fixture, popup_open(UiState::default(), id));
+        let tag = button_tag(&html, &format!(">{label}</button>"));
+        assert!(
+            tag.contains(&format!("class=\"{class}\"")),
+            "{label}: {tag}"
+        );
+        assert!(!tag.contains("disabled"), "{label}: {tag}");
     }
+    let catalog = catalog();
+    assert_eq!(catalog.text(keys::CONFIRM_EXEC_SUBMIT), "Ouvrir le shell");
+    assert_eq!(catalog.text(keys::CONFIRM_DELETE_SUBMIT), "Supprimer");
 }
 
 #[test]
-fn the_field_refuses_paste_and_confirm_waits_for_text() {
-    let mut fixture = secret_fixture();
-    fixture.data.protected.confirmation = Some(Box::new(reveal_confirmation(1)));
-    let html = render(fixture, reveal_ui());
-    let input_at = html.find("<input").expect("the field");
-    let input = &html[input_at..input_at + html[input_at..].find('>').unwrap_or(0)];
-    assert!(input.contains("data-paste=\"refused\""), "{input}");
-    assert!(input.contains("autocomplete=\"off\""), "{input}");
-    assert!(input.contains("spellcheck=\"false\""), "{input}");
-    let submit = catalog().text(keys::CONFIRM_SUBMIT);
-    assert!(
-        button_tag(&html, &submit).contains("disabled"),
-        "Confirmer is disabled while nothing is typed"
-    );
-
-    // Typed text: Confirmer can send it (the host decides).
-    let mut fixture = secret_fixture();
-    fixture.data.protected.confirmation = Some(Box::new(reveal_confirmation(1)));
-    let mut ui = reveal_ui();
-    ui.protected.field.request = Some(1);
-    ui.protected.field.typed = "paym".to_string();
-    ui.protected.field.paste_refused = true;
-    let html = render(fixture, ui);
-    assert!(!button_tag(&html, &submit).contains("disabled"));
-    assert!(html.contains("value=\"paym\""));
-    let refused = catalog().text(keys::CONFIRM_PASTE_REFUSED);
-    assert!(html.contains(&esc(&refused)), "the refused paste is said");
-}
-
-#[test]
-fn an_ambiguous_short_name_asks_for_the_full_name() {
-    let action = ProtectedAction::RevealKey {
-        secret: reveal_secret(),
-        key: "password".to_string(),
+fn the_action_button_takes_no_pointer_event_while_its_guard_runs() {
+    let t0 = Instant::now();
+    let fixture = || {
+        let mut fixture = live_fixture(pod_detail());
+        fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(5)));
+        fixture
     };
-    let mut fixture = secret_fixture();
-    fixture.data.protected.confirmation = Some(Box::new(confirmation(2, action, true)));
-    let html = render(fixture, reveal_ui());
-    assert!(html.contains(&format!("<code class=\"expected\">{CONTEXT}</code>")));
-    let note = catalog().text_with(keys::CONFIRM_AMBIGUOUS, &[("short_name", "payments")]);
-    assert!(html.contains(&esc(&note)));
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    // The popup just arrived, not stamped yet: guarded.
+    let html = render(fixture(), ui.clone());
+    let tag = button_tag(&html, ">Ouvrir le shell</button>");
+    assert!(tag.contains("class=\"btn primary guarded\""), "{tag}");
+    // Stamped at t0: guarded until 500 ms, then not.
+    ui.clock = Clock::Fixed(t0);
+    reconcile_popup(&mut ui.protected, &fixture().data.protected, t0);
+    for millis in [0, 120, 499] {
+        ui.clock = after(t0, millis);
+        let html = render(fixture(), ui.clone());
+        let tag = button_tag(&html, ">Ouvrir le shell</button>");
+        assert!(tag.contains("guarded"), "{millis} ms: {tag}");
+        assert!(!tag.contains("disabled"), "{millis} ms: {tag}");
+    }
+    ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
+    let html = render(fixture(), ui.clone());
+    let tag = button_tag(&html, ">Ouvrir le shell</button>");
+    assert!(tag.contains("class=\"btn primary\""), "{tag}");
+    // Once sent: disabled.
+    ui.protected.popup.sent = true;
+    let html = render(fixture(), ui);
+    assert!(button_tag(&html, ">Ouvrir le shell</button>").contains("disabled"));
 }
 
 #[test]
-fn the_verdict_of_the_host_is_shown_and_the_dialog_stays() {
-    let mut fixture = secret_fixture();
-    fixture.data.protected.confirmation = Some(Box::new(reveal_confirmation(3)));
-    let params = Params::from([(param::EXPECTED.to_string(), "payments".to_string())]);
-    fixture.data.protected.verdict = Some(Verdict {
-        request: 3,
-        code: Code::ProtectedNameMismatch,
-        params: params.clone(),
+fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once() {
+    let t0 = Instant::now();
+    let mut data = ProtectedData::default();
+    data.apply(Event::ConfirmationRequired {
+        request: Box::new(exec_confirmation(6)),
     });
-    let mut ui = reveal_ui();
-    ui.protected.field.request = Some(3);
-    ui.protected.field.typed = "payment".to_string();
-    let html = render(fixture, ui);
-    let text = catalog().message(Code::ProtectedNameMismatch, &params, NOW);
-    assert!(html.contains(&format!(
-        "<p class=\"verdict\" role=\"alert\">{}</p>",
-        esc(&text)
-    )));
-    assert!(html.contains("role=\"alertdialog\""));
+    let mut ui = UiState {
+        clock: Clock::Fixed(t0),
+        ..detail_ui(detail_pod(), DetailTab::Overview)
+    };
+    // Before the popup is stamped, a press does nothing.
+    assert!(action_guarded(&ui, &data));
+    assert_eq!(press_action(&mut ui, &data), None);
+    reconcile_popup(&mut ui.protected, &data, t0);
+    assert_eq!(ui.protected.popup.request, Some(6));
+    assert_eq!(ui.protected.popup.opened_at, Some(t0));
+    assert_eq!(
+        ui.protected.popup.focus,
+        Some(ConfirmButton::Cancel),
+        "Annuler has the focus"
+    );
+    // A click or Enter on the action button during the first 500 ms: nothing.
+    for millis in [0, 120, 499] {
+        ui.clock = after(t0, millis);
+        assert_eq!(press_action(&mut ui, &data), None, "{millis} ms");
+        assert!(!ui.protected.popup.sent, "{millis} ms");
+    }
+    // From 500 ms on: the confirmation, once.
+    ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
+    assert_eq!(
+        press_action(&mut ui, &data),
+        Some(Command::ConfirmProtectedAction { request: 6 })
+    );
+    assert!(ui.protected.popup.sent);
+    assert_eq!(press_action(&mut ui, &data), None, "no double send");
+    ui.clock = after(t0, 5_000);
+    assert_eq!(press_action(&mut ui, &data), None, "still once");
+    // Enter now activates nothing: the disabled button has the focus no more.
+    let modal = ProtectedModal::Confirm(Box::new(exec_confirmation(6)));
+    assert_eq!(
+        modal_key(
+            &modal,
+            ui.protected.popup.focus,
+            &KeyInput::plain(KeyName::Enter)
+        ),
+        ProtectedKey::Hold
+    );
+    // A new request is a new popup: stamped again, "Annuler" focused, nothing sent.
+    data.apply(Event::ConfirmationRequired {
+        request: Box::new(exec_confirmation(7)),
+    });
+    let t1 = t0 + Duration::from_secs(10);
+    reconcile_popup(&mut ui.protected, &data, t1);
+    assert_eq!(ui.protected.popup.opened_at, Some(t1));
+    assert_eq!(ui.protected.popup.focus, Some(ConfirmButton::Cancel));
+    assert!(!ui.protected.popup.sent);
+    ui.clock = Clock::Fixed(t1);
+    assert_eq!(press_action(&mut ui, &data), None, "its own guard");
+    // Closed: the popup state goes.
+    data.confirmation = None;
+    reconcile_popup(&mut ui.protected, &data, t1);
+    assert_eq!(ui.protected.popup.request, None);
 }
 
 #[test]
-fn the_exec_dialog_names_the_container() {
+fn the_exec_popup_names_the_container() {
     let mut fixture = live_fixture(pod_detail());
     fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(4)));
     let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
@@ -243,113 +280,6 @@ fn the_exec_dialog_names_the_container() {
     });
     assert!(html.contains(&esc(&action)), "{action}");
     assert!(html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"));
-}
-
-// ------------------------------------------------------------------ the reveal box
-
-#[test]
-fn the_revealed_value_is_one_text_node_and_never_an_attribute() {
-    let html = render(
-        shown_fixture(RevealedEncoding::Text, FAKE_VALUE),
-        reveal_ui(),
-    );
-    assert_eq!(html.matches(FAKE_VALUE).count(), 1, "shown once");
-    assert!(html.contains(&format!(
-        "<code id=\"kd-reveal-value\" class=\"reveal-value selectable\">{FAKE_VALUE}</code>"
-    )));
-    for value in attribute_values(&html) {
-        assert!(!value.contains(FAKE_VALUE), "an attribute holds the value");
-    }
-    assert!(
-        !html.contains("role=\"tooltip\""),
-        "no tooltip in the detail"
-    );
-    let catalog = catalog();
-    let countdown = catalog.text_count(keys::REVEAL_COUNTDOWN, 30, &[]);
-    assert!(html.contains(&format!(
-        "<span class=\"countdown\" role=\"timer\">{}</span>",
-        esc(&countdown)
-    )));
-    for label in [keys::ACTION_COPY, keys::REVEAL_HIDE] {
-        assert!(html.contains(&format!(">{}</button>", esc(&catalog.text(label)))));
-    }
-    // The other key has its own "Révéler…".
-    let reveal = esc(&catalog.text(keys::REVEAL_ACTION));
-    assert_eq!(html.matches(&format!(">{reveal}</button>")).count(), 2);
-    assert!(!html.contains("inert=\"true\""), "no dialog");
-}
-
-#[test]
-fn a_value_that_is_not_text_is_labelled_base64() {
-    let html = render(
-        shown_fixture(RevealedEncoding::Base64, "AAEC/w=="),
-        reveal_ui(),
-    );
-    let catalog = catalog();
-    assert!(html.contains(&format!(
-        "<span class=\"tag start\">{}</span>",
-        catalog.text(kd_api::catalog::revealed_encoding_key(
-            RevealedEncoding::Base64
-        ))
-    )));
-    assert!(html.contains(&esc(&catalog.text(keys::REVEAL_BASE64_NOTE))));
-    assert!(html.contains(">AAEC/w==</code>"));
-}
-
-#[test]
-fn a_masked_value_is_gone_and_says_why() {
-    let mut fixture = shown_fixture(RevealedEncoding::Text, FAKE_VALUE);
-    fixture.data.protected.tick(NOW + 30_000);
-    assert!(matches!(
-        fixture
-            .data
-            .protected
-            .reveal
-            .as_ref()
-            .map(|reveal| &reveal.state),
-        Some(RevealState::Hidden {
-            reason: HideReason::Expired
-        })
-    ));
-    let html = render(fixture, reveal_ui());
-    assert!(!html.contains(FAKE_VALUE));
-    let note = catalog().text(kd_api::catalog::hide_reason_key(HideReason::Expired));
-    assert!(html.contains(&esc(&note)));
-
-    // Another tab: the value is dropped, the host told.
-    let mut fixture = shown_fixture(RevealedEncoding::Text, FAKE_VALUE);
-    let mut ui = reveal_ui();
-    if let Some(detail) = ui.detail.as_mut() {
-        detail.tab = DetailTab::Events;
-    }
-    assert!(mask_on_navigation(&mut ui, &mut fixture.data.protected));
-    assert!(fixture.data.protected.reveal.is_none());
-    assert!(!format!("{:?}", fixture.data).contains(FAKE_VALUE));
-    let html = render(fixture, ui);
-    assert!(!html.contains(FAKE_VALUE));
-}
-
-#[test]
-fn a_refused_read_shows_the_403_banner_with_the_can_i_command() {
-    let html = render(forbidden_fixture(), reveal_ui());
-    assert!(html.contains("class=\"banner critical inline reveal-failed\" role=\"alert\""));
-    assert!(html.contains("refusée (403)"), "{html}");
-    assert!(html.contains(&format!("pour {IDENTITY}")), "the user");
-    assert!(html.contains(
-        "<code id=\"kd-reveal-command\" class=\"selectable\">kubectl auth can-i get secrets --namespace=payments --context="
-    ));
-    let copy = esc(&catalog().text(keys::ACTION_COPY_COMMAND));
-    assert!(html.contains(&format!(">{copy}</button>")));
-    assert!(html.contains("reveal.forbidden"));
-}
-
-#[test]
-fn the_keys_of_a_secret_can_be_revealed_in_live_mode() {
-    let html = render(secret_fixture(), reveal_ui());
-    let reveal = catalog().text(keys::REVEAL_ACTION);
-    assert!(!button_tag(&html, &reveal).contains("disabled"));
-    assert!(html.contains("<span class=\"chip-mono\">password</span>"));
-    assert!(html.contains("<span class=\"chip-mono\">username</span>"));
 }
 
 // ------------------------------------------------------------------ exec
@@ -437,14 +367,12 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
     let chooser = ui.protected.chooser.clone().expect("the chooser opens");
     assert_eq!(chooser.selected(), Some(DETAIL_APP_CONTAINER));
     let modal = ProtectedModal::Chooser(chooser.clone());
-    assert_eq!(modal_key(&modal, &KeyName::Enter), ProtectedKey::Choose);
-    assert_eq!(modal_key(&modal, &KeyName::Escape), ProtectedKey::Cancel);
+    let key = |input: KeyInput| modal_key(&modal, None, &input);
+    assert_eq!(key(KeyInput::plain(KeyName::Enter)), ProtectedKey::Choose);
+    assert_eq!(key(KeyInput::plain(KeyName::Escape)), ProtectedKey::Cancel);
+    assert_eq!(key(KeyInput::char("j")), ProtectedKey::Move(1));
     assert_eq!(
-        modal_key(&modal, &KeyName::Char("j".to_string())),
-        ProtectedKey::Move(1)
-    );
-    assert_eq!(
-        modal_key(&modal, &KeyName::Char("w".to_string())),
+        key(KeyInput::char("w")),
         ProtectedKey::Hold,
         "the window shortcuts are off"
     );
@@ -469,17 +397,142 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
 }
 
 #[test]
-fn escape_cancels_the_confirmation_and_other_keys_type() {
-    let modal = ProtectedModal::Confirm(Box::new(reveal_confirmation(1)));
-    assert_eq!(modal_key(&modal, &KeyName::Escape), ProtectedKey::Cancel);
-    assert_eq!(modal_key(&modal, &KeyName::Enter), ProtectedKey::Submit);
-    for typed in ["p", "j", "s", "w", "/"] {
+fn enter_activates_only_the_focused_button_and_tab_stays_in_the_popup() {
+    let modal = ProtectedModal::Confirm(Box::new(exec_confirmation(1)));
+    let key = |focus: Option<ConfirmButton>, input: KeyInput| modal_key(&modal, focus, &input);
+    let enter = || KeyInput::plain(KeyName::Enter);
+    let tab = || KeyInput::plain(KeyName::Tab);
+    let shift_tab = || KeyInput {
+        shift: true,
+        ..KeyInput::plain(KeyName::Tab)
+    };
+    let cancel = Some(ConfirmButton::Cancel);
+    let action = Some(ConfirmButton::Action);
+    // Escape cancels, wherever the focus is.
+    for focus in [cancel, action, None] {
         assert_eq!(
-            modal_key(&modal, &KeyName::Char(typed.to_string())),
-            ProtectedKey::Pass,
-            "{typed} goes to the field"
+            key(focus, KeyInput::plain(KeyName::Escape)),
+            ProtectedKey::Cancel
         );
     }
+    // Enter activates the focused button only, nothing without one.
+    assert_eq!(key(cancel, enter()), ProtectedKey::Cancel);
+    assert_eq!(key(action, enter()), ProtectedKey::Press);
+    assert_eq!(key(None, enter()), ProtectedKey::Hold);
+    // Tab and Shift+Tab go from one button to the other and never leave the popup.
+    assert_eq!(
+        key(cancel, tab()),
+        ProtectedKey::Focus(ConfirmButton::Action)
+    );
+    assert_eq!(
+        key(action, tab()),
+        ProtectedKey::Focus(ConfirmButton::Cancel)
+    );
+    assert_eq!(
+        key(action, shift_tab()),
+        ProtectedKey::Focus(ConfirmButton::Cancel)
+    );
+    assert_eq!(
+        key(cancel, shift_tab()),
+        ProtectedKey::Focus(ConfirmButton::Action)
+    );
+    assert_eq!(key(None, tab()), ProtectedKey::Focus(ConfirmButton::Cancel));
+    assert_eq!(
+        key(None, shift_tab()),
+        ProtectedKey::Focus(ConfirmButton::Action)
+    );
+    // Space keeps its default action (a click on the focused button, guarded too);
+    // every other key is held: no window shortcut, nothing to type.
+    assert_eq!(key(cancel, KeyInput::char(" ")), ProtectedKey::Pass);
+    for letter in ["p", "j", "s", "w", "/"] {
+        assert_eq!(
+            key(cancel, KeyInput::char(letter)),
+            ProtectedKey::Hold,
+            "{letter}"
+        );
+    }
+    let delete = KeyInput {
+        command: true,
+        ..KeyInput::plain(KeyName::Backspace)
+    };
+    assert_eq!(key(cancel, delete), ProtectedKey::Hold);
+    // A key held down never acts: its auto-repeats are held on either button, so an
+    // Enter kept down on the action button through the click guard confirms nothing.
+    // Escape still cancels.
+    for focus in [cancel, action, None] {
+        for name in [KeyName::Enter, KeyName::Tab] {
+            let held = KeyInput {
+                repeat: true,
+                ..KeyInput::plain(name.clone())
+            };
+            assert_eq!(key(focus, held), ProtectedKey::Hold, "{focus:?} {name:?}");
+        }
+        let held_space = KeyInput {
+            repeat: true,
+            ..KeyInput::char(" ")
+        };
+        assert_eq!(
+            key(focus, held_space),
+            ProtectedKey::Hold,
+            "{focus:?} space"
+        );
+        let held_escape = KeyInput {
+            repeat: true,
+            ..KeyInput::plain(KeyName::Escape)
+        };
+        assert_eq!(key(focus, held_escape), ProtectedKey::Cancel, "{focus:?}");
+    }
+    assert_eq!(key(action, enter()), ProtectedKey::Press);
+}
+
+#[test]
+fn enter_right_after_command_backspace_cancels_the_delete() {
+    let delete = KeyInput {
+        command: true,
+        ..KeyInput::plain(KeyName::Backspace)
+    };
+    let selected = screen_two_pods().selected.expect("a selected row");
+    let mut ui = UiState::default();
+    let outcome = press(&mut ui, delete, None);
+    assert_eq!(
+        outcome.effects,
+        vec![Effect::Send {
+            table: TableId::Pods,
+            command: Command::RequestProtectedAction {
+                action: ProtectedAction::Delete {
+                    object: selected.clone()
+                },
+            },
+        }]
+    );
+    // The host answers with the popup; it opens on "Annuler".
+    let request = delete_confirmation(8, selected, "Pod", Vec::new());
+    let mut data = ProtectedData::default();
+    data.apply(Event::ConfirmationRequired {
+        request: Box::new(request.clone()),
+    });
+    let t0 = Instant::now();
+    ui.clock = Clock::Fixed(t0);
+    reconcile_popup(&mut ui.protected, &data, t0);
+    // Enter at once, and Enter long after: "Annuler", so only the cancel is sent.
+    let modal = ProtectedModal::Confirm(Box::new(request));
+    for millis in [0, 5_000] {
+        ui.clock = after(t0, millis);
+        assert_eq!(
+            modal_key(
+                &modal,
+                ui.protected.popup.focus,
+                &KeyInput::plain(KeyName::Enter)
+            ),
+            ProtectedKey::Cancel,
+            "{millis} ms"
+        );
+        assert_eq!(
+            cancel_commands(&ui.protected, &data),
+            vec![Command::CancelProtectedAction]
+        );
+    }
+    assert!(!ui.protected.popup.sent, "nothing confirmed");
 }
 
 #[test]
@@ -583,16 +636,6 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     let catalog = catalog();
     let unconfirmed_reason =
         esc(&catalog.message(Code::ProtectedIdentityUnconfirmed, &Params::new(), NOW));
-    let secret = kd_ui_dioxus::fixture::secret_detail(kd_api::detail::KeyList::Known(vec![
-        "password".to_string(),
-    ]));
-    let html = render(unconfirmed(detail_fixture(secret)), reveal_ui());
-    let reveal = catalog.text(keys::REVEAL_ACTION);
-    assert!(button_tag(&html, &reveal).contains("disabled"));
-    assert!(html.contains(&format!(
-        "<p class=\"protected-reason\">{unconfirmed_reason}</p>"
-    )));
-
     let html = render(
         unconfirmed(detail_fixture(pod_detail())),
         detail_ui(detail_pod(), DetailTab::Overview),
@@ -640,14 +683,21 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
 }
 
 #[test]
-fn an_unconfirmed_identity_disables_exec_and_reveal() {
-    let mut fixture = secret_fixture();
-    fixture.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
-    let html = render(fixture, reveal_ui());
+fn an_unconfirmed_identity_disables_exec() {
     let reason = esc(&catalog().message(Code::ProtectedIdentityUnconfirmed, &Params::new(), NOW));
+    let html = render(
+        unconfirmed(live_fixture(pod_detail())),
+        detail_ui(detail_pod(), DetailTab::Overview),
+    );
     assert!(html.contains(&reason));
-    let reveal = catalog().text(keys::REVEAL_ACTION);
-    assert!(button_tag(&html, &reveal).contains("disabled"));
+    let shell = catalog().text(keys::EXEC_ACTION);
+    assert!(button_tag(&html, &shell).contains("disabled"));
+    // Reading the values of a Secret is not a protected action: the account's rights
+    // decide, and the host says why when it cannot read.
+    let html = render(unconfirmed(secret_fixture()), secret_ui());
+    assert!(!html.contains(&reason));
+    let show = catalog().text(keys::SECRET_VALUES_SHOW);
+    assert!(!button_tag(&html, &show).contains("disabled"));
 }
 
 // ------------------------------------------------------------------ click guard
@@ -668,26 +718,26 @@ fn opened_at(t0: Instant, table: TableId, key: kd_api::ObjectKey) -> UiState {
 }
 
 #[test]
-fn the_second_click_of_a_double_click_on_a_secret_name_reveals_nothing() {
+fn the_second_click_of_a_double_click_on_a_secret_name_shows_no_value() {
     let t0 = Instant::now();
-    let secret = reveal_secret();
+    let secret = secret_key();
     let mut ui = opened_at(t0, TableId::Resources, secret.clone());
     assert_eq!(
         ui.detail.as_ref().and_then(|detail| detail.opened_at),
         Some(t0)
     );
-    // The second click lands on "Révéler…" of the key list drawn under the pointer.
+    // The second click lands on "Afficher les valeurs" drawn under the pointer.
     for millis in [0, 120, 499] {
         ui.clock = after(t0, millis);
         assert!(ui.detail_click_guarded(), "{millis} ms");
-        assert_eq!(reveal_click(&ui, &secret, "password"), None, "{millis} ms");
+        assert_eq!(show_click(&ui, &secret), None, "{millis} ms");
     }
-    // From 500 ms on, a click asks the host as before.
+    // From 500 ms on, a click reads the values.
     ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
     assert!(!ui.detail_click_guarded());
     assert_eq!(
-        reveal_click(&ui, &secret, "password"),
-        Some(reveal_request(&secret, "password"))
+        show_click(&ui, &secret),
+        Some(Command::ShowSecretValues { secret })
     );
 }
 
@@ -698,7 +748,7 @@ fn shell_ignores_clicks_right_after_the_detail_opened_but_not_s() {
     ui.clock = after(t0, 200);
     assert!(exec_click(&mut ui, detail_pod()).is_empty());
     assert!(ui.protected.exec_pending.is_none(), "no chooser");
-    // The keyboard is unchanged: `s` goes to the chooser, then the typed dialog.
+    // The keyboard is unchanged: `s` goes to the chooser, then the popup.
     let outcome = press(&mut ui, KeyInput::char("s"), None);
     assert!(outcome.handled);
     assert_eq!(ui.protected.exec_pending, Some(detail_pod()));
@@ -714,18 +764,20 @@ fn shell_ignores_clicks_right_after_the_detail_opened_but_not_s() {
 #[test]
 fn the_protected_buttons_take_no_pointer_event_while_the_guard_runs() {
     let t0 = Instant::now();
-    let reveal = catalog().text(keys::REVEAL_ACTION);
-    let mut ui = reveal_ui();
+    let show = catalog().text(keys::SECRET_VALUES_SHOW);
+    let mut ui = secret_ui();
     ui.detail.as_mut().expect("a detail").opened_at = Some(t0);
-    // The faded-in button (`.reveal`, from opacity 0) cannot take the second click.
     ui.clock = after(t0, 100);
     let html = render(secret_fixture(), ui.clone());
-    let tag = button_tag(&html, &reveal);
-    assert!(tag.contains("class=\"btn small reveal guarded\""), "{tag}");
+    let tag = button_tag(&html, &show);
+    assert!(
+        tag.contains("class=\"btn small secret-values-action guarded\""),
+        "{tag}"
+    );
     assert!(!tag.contains("disabled"));
     ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
     let html = render(secret_fixture(), ui);
-    assert!(button_tag(&html, &reveal).contains("class=\"btn small reveal\""));
+    assert!(button_tag(&html, &show).contains("class=\"btn small secret-values-action\""));
 
     let shell = catalog().text(keys::EXEC_ACTION);
     let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
@@ -736,7 +788,7 @@ fn the_protected_buttons_take_no_pointer_event_while_the_guard_runs() {
     assert!(tag.contains("class=\"btn exec guarded\""), "{tag}");
 
     // A detail built without `open_detail` has no guard.
-    let html = render(secret_fixture(), reveal_ui());
+    let html = render(secret_fixture(), secret_ui());
     assert!(!html.contains("guarded"));
     let css = include_str!("../assets/app.css");
     assert!(css.contains(".guarded { pointer-events: none; }"));
@@ -745,7 +797,7 @@ fn the_protected_buttons_take_no_pointer_event_while_the_guard_runs() {
 // ------------------------------------------------------------------ delete
 
 #[test]
-fn the_delete_dialog_names_the_object_and_what_deleting_it_does() {
+fn the_delete_popup_names_the_object_and_what_deleting_it_does() {
     let catalog = catalog();
     let mut fixture = live_fixture(pod_detail());
     fixture.data.protected.confirmation = Some(Box::new(delete_confirmation(
@@ -777,20 +829,14 @@ fn the_delete_dialog_names_the_object_and_what_deleting_it_does() {
     let last = catalog.text(keys::DELETE_CONSEQUENCE_FINAL);
     assert_eq!(last, "Une suppression ne s\'annule pas");
     assert!(html.contains(&format!("<p class=\"final\">{}</p>", esc(&last))));
-    // The object name to type, in its own field; no word of the cluster name.
-    assert!(html.contains("<code class=\"expected\">api-7d9f8b6c5-x2x4k</code>"));
-    assert!(html.contains(&esc("Nom de l'objet")));
-    assert!(!html.contains("Nom du cluster"));
-    let full = catalog.text_with(keys::CONFIRM_FULL_NAME, &[("context", CONTEXT)]);
-    assert!(
-        !html.contains(&esc(&full)),
-        "no full-name note for a delete"
-    );
-    // "Supprimer" in the danger style, disabled until something is typed.
+    // Nothing to type: "Supprimer" in the danger style, guarded while the popup is not
+    // stamped yet, never disabled before it is pressed.
+    let popup = &html[html.find("protected-confirm").expect("the popup")..];
+    assert!(!popup.contains("<input"), "no field");
     let submit = button_tag(&html, ">Supprimer</button>");
-    assert!(submit.contains("class=\"btn danger\""), "{submit}");
-    assert!(submit.contains("disabled"), "{submit}");
-    assert!(!html.contains("class=\"btn primary\""));
+    assert!(submit.contains("class=\"btn danger guarded\""), "{submit}");
+    assert!(!submit.contains("disabled"), "{submit}");
+    assert!(!html.contains("class=\"btn primary"));
 
     // A Namespace: what it holds goes with it; no namespace line in the recap.
     let mut fixture = live_fixture(pod_detail());
@@ -885,25 +931,35 @@ fn command_backspace_only_asks_and_a_sent_delete_cannot_be_cancelled() {
     let held = press_in(&mut ui, delete.clone(), None, true);
     assert!(held.handled && held.effects.is_empty());
 
-    // Escape before Submit: only the cancel.
+    // Escape before "Supprimer": only the cancel.
     let request = delete_confirmation(6, bare_pod(), "Pod", Vec::new());
     let mut data = ProtectedData::default();
     data.apply(Event::ConfirmationRequired {
         request: Box::new(request.clone()),
     });
-    let mut ui = UiState::default();
-    reconcile_field(&mut ui.protected, &data);
-    ui.protected.field.typed = "api-0".to_string();
+    let mut ui = popup_open(UiState::default(), 6);
     let modal = ProtectedModal::Confirm(Box::new(request));
-    assert_eq!(modal_key(&modal, &KeyName::Escape), ProtectedKey::Cancel);
+    assert_eq!(
+        modal_key(
+            &modal,
+            ui.protected.popup.focus,
+            &KeyInput::plain(KeyName::Escape)
+        ),
+        ProtectedKey::Cancel
+    );
     assert_eq!(
         cancel_commands(&ui.protected, &data),
         vec![Command::CancelProtectedAction]
     );
-    // After Submit: in flight, Escape and "Annuler" send nothing.
-    ui.protected.field.sent = true;
+    // After "Supprimer": in flight, Escape and "Annuler" send nothing, a second press
+    // sends nothing either.
+    assert_eq!(
+        press_action(&mut ui, &data),
+        Some(Command::ConfirmProtectedAction { request: 6 })
+    );
     assert!(delete_in_flight(&ui.protected, &data));
     assert!(cancel_commands(&ui.protected, &data).is_empty());
+    assert_eq!(press_action(&mut ui, &data), None);
     let mut fixture = live_fixture(pod_detail());
     fixture.data.protected = data;
     let html = render(fixture, ui);

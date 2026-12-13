@@ -526,6 +526,25 @@ fn s1_through_the_live_host_reads_secrets_per_namespace_and_gives_its_chains() {
         if request.query_value("watch").is_none() {
             assert_eq!(request.accept(), Some(METADATA_MEDIA_TYPE));
         }
+        // A list or a watch of Secrets is metadata only; and this session never asks
+        // for the values of a Secret (only "Afficher les valeurs" and the YAML tab of a
+        // Secret send a plain `application/json` GET).
+        if request.path.ends_with("/secrets") {
+            assert!(
+                request
+                    .accept()
+                    .is_some_and(|accept| accept.contains("as=PartialObjectMetadata")),
+                "{} {:?}",
+                request.path,
+                request.accept()
+            );
+        }
+        assert_ne!(
+            request.accept(),
+            Some("application/json"),
+            "{}",
+            request.path
+        );
     }
 
     // The S1 rows, as planned: the Pod cannot start, every ExternalSecret is shown.

@@ -41,13 +41,13 @@
 //!
 //! | [`Scenario`] | Context | What the UI gets | Settled when |
 //! |---|---|---|---|
-//! | `Healthy` | `kind-s1` (token) | connected, identity `kind-admin`, the S1 story (Pods, ExternalSecrets, stores, Secrets, Events) | connected, lists done, every Pod listed |
+//! | `Healthy` | `kind-s1` (token) | connected, identity `kind-admin`, the S1 story (Pods, ExternalSecrets, stores, Secrets, Events); the GET of a Secret by name: in full with `Accept: application/json` (values [`secret_witness`]), else in metadata form | connected, lists done, every Pod listed |
 //! | `ApprovalPending` | `kind-exec` (`kd-fake-plugin`) | `AwaitingApproval` and the approval request; `ApprovePlugin` connects to the S1 cluster, `RejectPlugin` fails with `auth.plugin_not_approved` | the approval is asked |
 //! | `DeviceCode` | `aks-device` (`kubelogin`, approved) | `Interactive` with [`DEVICE_URL`] and [`DEVICE_CODE`]; `Cancel` stops the plugin | the device code is shown |
 //! | `PluginTimeout` | `gke-timeout` (`gke-gcloud-auth-plugin`, approved, 2 s timeout) | `Failed` with `auth.plugin_timeout` and `gcloud auth login` | the failure is shown |
 //! | `ExpiredCredentials` | `arn:aws:eks:eu-west-1:123456789012:cluster/payments` (`aws`, approved) | `Failed` with `auth.credentials_expired` and `aws sso login --profile dev` | the failure is shown |
 //! | `IdentityDifferent` | `kind-s1` | the cache of `alice` at the first frame, "identité non confirmée" (the identity check answers after 0.5 s), then `IdentityStatus::Different` for `bob` with his own data | `Different`, lists done |
-//! | `RbacLimited` | `kind-s1`, user `dev` | Pods, ExternalSecrets, SecretStores and Events refused cluster-wide: watched in `payments` and `web` (`AccessLimitReason::Rights`); ClusterSecretStores unreadable (`Unreadable`, cluster scope) | both limits are known and the Pods of `payments` are live |
+//! | `RbacLimited` | `kind-s1`, user `dev` | Pods, ExternalSecrets, SecretStores and Events refused cluster-wide: watched in `payments` and `web` (`AccessLimitReason::Rights`); ClusterSecretStores unreadable (`Unreadable`, cluster scope); the GET of a Secret by name: 403 (no values, its YAML refused) | both limits are known and the Pods of `payments` are live |
 //! | `NamespaceCap` | `kind-s1`, namespace cap 2 | full rights, but the Secrets and ConfigMaps of more than 2 namespaces are wanted: `AccessLimitReason::NamespaceCap` (never a rights limit) | the cap is known, lists done |
 //! | `Throttled` | `kind-s1` | the first Pod list answers 429 (`Retry-After: 1`): a `watch.throttled` recent error, then the S1 data | the 429 is recorded, every Pod listed |
 //! | `StoreNotice` | `kind-s1` | the store of the previous session is corrupt: `Event::Notice` with `store.corrupt_rebuilt` (queued at start, drain the events), then the S1 data | connected, lists done |
@@ -87,6 +87,13 @@ pub const BARE_NAMESPACE: &str = "scratch";
 
 /// The one Pod of [`BARE_NAMESPACE`] (running, owned by nothing).
 pub const BARE_POD: &str = "scratch-0";
+
+/// The value of key `key` of the Secret `name` in the healthy clusters: what
+/// "Afficher les valeurs" shows (and its YAML tab, in base64). A witness: a test can
+/// check that it reaches nothing else (the assistant, a log, the store).
+pub fn secret_witness(name: &str, key: &str) -> String {
+    format!("kd-witness-{name}-{key}")
+}
 
 /// One API request the fake cluster received ([`InProcessCluster::requests`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

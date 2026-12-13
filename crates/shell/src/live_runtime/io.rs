@@ -74,13 +74,15 @@ use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::layout::{StoreLayout, UNCONFIRMED_SUB};
-use super::protected_io::{self, ProtectedTasks, RevealSession};
+use super::protected_io::{self, ProtectedTasks};
+use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
 use super::watches::{EsoApi, WatchSet, discover_eso};
-use super::{Backend, ConnectionUpdate, EngineInput, IoCommand};
+use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, IoCommand};
 use crate::exec_run::{ExecEnvironment, find_kubectl, run_login};
 use crate::live::{LiveConfig, PluginEnv};
 use crate::protected::ProtectedTask;
+use crate::secret_values::SecretValuesTask;
 
 /// The longest `installHint` kept (it comes from the kubeconfig).
 const MAX_INSTALL_HINT: usize = 300;
@@ -177,10 +179,12 @@ struct Io {
     decided: Option<Decided>,
     /// The latest namespaces of interest from the engine thread.
     interest: BTreeSet<String>,
-    /// The reveal in flight and the exec launcher.
+    /// The deletes in flight and the exec launcher.
     protected: ProtectedTasks,
-    /// The connected session a reveal runs in, while it runs.
-    reveal_session: Option<RevealSession>,
+    /// The read of the values of a Secret in flight.
+    secret_values: SecretValuesTasks,
+    /// The connected session the actions of the user run in, while it runs.
+    cluster_session: Option<ClusterSession>,
     /// The port-forwards (they outlive a session).
     forwards: ForwardTasks,
     /// The service of the assistant, until `run` spawns it.
@@ -195,6 +199,7 @@ impl Io {
         let approvals = Arc::new(FileApprovals::new(context.config.dirs.approvals_file()));
         let protected =
             ProtectedTasks::new(context.inputs.clone(), context.config.exec.launcher.clone());
+        let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
         let assistant = AssistantService {
@@ -226,7 +231,8 @@ impl Io {
             decided: None,
             interest: BTreeSet::new(),
             protected,
-            reveal_session: None,
+            secret_values,
+            cluster_session: None,
             forwards,
             assistant: Some(assistant),
             assistant_session,
@@ -252,14 +258,21 @@ impl Io {
     /// Runs a confirmed protected action (or answers that it cannot run).
     fn protected_task(&mut self, task: ProtectedTask) {
         let environment = self.exec_environment();
-        let session = self.reveal_session.clone();
+        let session = self.cluster_session.clone();
         self.protected.execute(task, session.as_ref(), environment);
+    }
+
+    /// Reads the values of a Secret (or answers that it cannot be read now), or forgets
+    /// the read in flight.
+    fn secret_values_task(&mut self, task: SecretValuesTask) {
+        let session = self.cluster_session.clone();
+        self.secret_values.execute(task, session.as_ref());
     }
 
     /// Runs a port-forward task (or answers that it cannot run).
     fn forward_task(&mut self, task: crate::port_forward::ForwardTask) {
         let environment = self.exec_environment();
-        let session = self.reveal_session.clone();
+        let session = self.cluster_session.clone();
         self.forwards.execute(task, session.as_ref(), environment);
     }
 
@@ -321,6 +334,7 @@ impl Io {
                     }
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
                     Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Interest(interest)) => self.interest = interest,
                     Some(_) => {}
@@ -513,7 +527,7 @@ impl Io {
             .decided
             .as_ref()
             .and_then(|decided| decided.identity.clone());
-        let transport_for_reveal = Arc::clone(&transport);
+        let transport_for_session = Arc::clone(&transport);
         let mut detail = DetailTasks::new(
             Arc::clone(&transport),
             self.inputs.clone(),
@@ -551,11 +565,11 @@ impl Io {
             served_crds,
             self.inputs.clone(),
         );
-        let assistant_transport = Arc::clone(&transport_for_reveal);
+        let assistant_transport = Arc::clone(&transport_for_session);
         self.assistant_session
             .send_modify(|session| session.transport = Some(assistant_transport));
-        self.reveal_session = Some(RevealSession {
-            transport: Arc::clone(&transport_for_reveal),
+        self.cluster_session = Some(ClusterSession {
+            transport: Arc::clone(&transport_for_session),
             context: target.name.clone(),
             user: self
                 .decided
@@ -570,10 +584,11 @@ impl Io {
             probes.abort();
         }
         drop(kinds);
-        self.reveal_session = None;
+        self.cluster_session = None;
         self.assistant_session
             .send_modify(|session| session.transport = None);
-        self.protected.end_session(Code::WatchUnreachable);
+        self.protected.end_session();
+        self.secret_values.end_session();
         detail.end(Code::WatchUnreachable);
         drop(watches);
         ended
@@ -600,6 +615,7 @@ impl Io {
                     Some(IoCommand::Detail(action)) => detail.execute(action),
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
                     Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Connection(ConnectionCommand::Cancel)) => source.cancel(),
                     Some(IoCommand::Connection(ConnectionCommand::Retry)) => {
@@ -656,6 +672,9 @@ impl Io {
                     None | Some(IoCommand::Shutdown) => return None,
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
                     Some(IoCommand::Protected(task)) => protected_io::refuse(&self.inputs, task),
+                    Some(IoCommand::SecretValues(task)) => {
+                        secret_values_io::refuse(&self.inputs, task);
+                    }
                     // No session and no environment yet: a start is refused, a stop runs.
                     Some(IoCommand::PortForward(task)) => self.forwards.execute(task, None, None),
                     Some(IoCommand::Interest(interest)) => self.interest = interest,
@@ -767,6 +786,7 @@ impl Io {
                         Some(IoCommand::Connection(ConnectionCommand::Cancel)) => source.cancel(),
                         Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
                         Some(IoCommand::Protected(task)) => self.protected_task(task),
+                        Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                         Some(IoCommand::PortForward(task)) => self.forward_task(task),
                         Some(IoCommand::Interest(interest)) => self.interest = interest,
                         Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal {
@@ -851,6 +871,7 @@ impl Io {
                 }
                 Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
                 Some(IoCommand::Protected(task)) => self.protected_task(task),
+                Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                 Some(IoCommand::PortForward(task)) => self.forward_task(task),
                 Some(IoCommand::Interest(interest)) => self.interest = interest,
                 Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal { .. })) => {
@@ -931,6 +952,7 @@ impl Io {
                     None | Some(IoCommand::Shutdown) => return Ok(false),
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
                     Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Interest(interest)) => self.interest = interest,
                     Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal { .. })) => {
@@ -1315,7 +1337,6 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use kd_core::kubeconfig::ConfirmationName;
     use kd_core::live::{
         AuthSpec, BoxFuture, ClusterTarget, ContextSpec, Credentials, ExecEnvVar,
         ExecInteractiveMode, ExecSpec,
@@ -1414,12 +1435,6 @@ mod tests {
             name: CONTEXT.to_string(),
             spec,
             tag: None,
-            confirmation: ConfirmationName {
-                context: CONTEXT.to_string(),
-                short: "payments".to_string(),
-                expected: "payments".to_string(),
-                ambiguous: false,
-            },
             kubeconfig_files: Vec::new(),
         }
     }

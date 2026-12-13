@@ -1,4 +1,4 @@
-//! "Copier" of a revealed value.
+//! "Copier" of a Secret value.
 //!
 //! On macOS the value goes to the general pasteboard with the
 //! `org.nspasteboard.ConcealedType` marker (clipboard history managers skip it), and
@@ -7,7 +7,7 @@
 //! never kept here: only the change count and the time to clear.
 //!
 //! Elsewhere the OS gives no change count: [`copy_secret`] answers
-//! [`Copied::Unsupported`] and the UI copies the text of the reveal box inside the
+//! [`Copied::Unsupported`] and the UI copies the text of the value on screen inside the
 //! webview, then says the clipboard is not cleared by itself.
 //!
 //! "Copier la chaîne" copies plain text with [`copy_text`]: on macOS the
@@ -21,7 +21,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use kd_api::protected::CLIPBOARD_CLEAR_MS;
+use kd_api::secret_values::CLIPBOARD_CLEAR_MS;
 
 /// What "Copier" did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +108,7 @@ pub const COPIES_IN_WEBVIEW: bool = !cfg!(target_os = "macos");
 
 /// Puts `text` on the clipboard as plain text, not concealed and never cleared (macOS):
 /// for text that holds no Secret value, such as "Copier la chaîne". A pending clear of a
-/// revealed value is then forgotten at its next check (the change count moved), the
+/// Secret value is then forgotten at its next check (the change count moved), the
 /// value being gone from the clipboard already. Returns false when the clipboard refused
 /// the text, and always on the systems of [`COPIES_IN_WEBVIEW`].
 pub fn copy_text(text: &str) -> bool {
@@ -148,7 +148,7 @@ fn run_pending(quitting: bool) {
 /// The macOS general pasteboard.
 #[cfg(target_os = "macos")]
 mod system {
-    use kd_api::protected::MACOS_CONCEALED_PASTEBOARD_TYPE;
+    use kd_api::secret_values::MACOS_CONCEALED_PASTEBOARD_TYPE;
     use objc2_app_kit::NSPasteboard;
     use objc2_foundation::NSString;
 

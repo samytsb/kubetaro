@@ -122,7 +122,8 @@ pub enum ToolState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "proposal", rename_all = "snake_case")]
 pub enum Proposal {
-    /// Delete one object: the card opens the protected delete dialog.
+    /// Delete one object: the card asks for the confirmation popup of the delete (the
+    /// user confirms there, never the assistant).
     Delete {
         /// The object.
         object: ObjectKey,

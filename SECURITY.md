@@ -21,18 +21,21 @@ In scope:
 
 - a Secret value or a credential (token, client key, exec plugin argument or environment
   value, plugin stderr) that reaches the logs, the local store, the clipboard or the
-  chain JSON or Markdown ("Copy chain"). The one intended exception is the copy of a
-  revealed key, which uses the concealed pasteboard type and is cleared after 30 s on
-  macOS;
+  chain JSON or Markdown ("Copy chain"). The intended exceptions are the Copy button of
+  a Secret value, which uses the concealed pasteboard type and is cleared after 30 s on
+  macOS, and the YAML tab's Copy of a Secret read in full, a plain copy of its data in
+  base64 (see the known limits);
 - an exec plugin that runs without your approval, or after its program, arguments or
   environment changed without a new approval;
 - a plugin folder added with "Add folder…" (kept in `plugin_folders` of
   `preferences.toml`) that shadows a program found earlier in the login-shell PATH or
   the `extra_path` of `settings.toml`, or a plugin found there that runs without its
   approval;
-- a bypass of the protected actions (delete, exec, "Reveal key X") or of their typed
-  confirmation (the object's name for a delete, the cluster's short name for the other
-  two), which the host checks;
+- a bypass of the protected actions (delete and exec) or of their
+  confirmation dialog, which the host checks: an action that runs without a press on its
+  action button, a press that runs on another request, context, identity or (for a
+  delete) object or uid than the dialog showed, or a confirmation sent by the
+  assistant;
 - any DELETE other than the one confirmed object, or without its uid precondition, and
   any PUT or PATCH;
 - a port-forward that listens on anything but 127.0.0.1, starts without the dialog's
@@ -43,14 +46,20 @@ In scope:
   argument or an environment value other than the PATH of plugins;
 - injection into the webview: markup or script from cluster data, a way around the
   content security policy, a navigation away from the app;
-- a Secret value, a token, the API key or a URL with credentials that reaches the
-  assistant server, a log or a file; a write or a context switch done by the assistant; a
+- a Secret value (a Secret value shown in the app included), a token, the API key or a
+  URL with credentials that reaches the assistant server, a log or a file; a write or a context switch done by the assistant; a
   proposal that acts without the user's confirmation in the usual dialog;
 - any network request beyond the ones listed in [docs/network.md](docs/network.md).
 
 Known limits, documented in the code and not new reports: the clipboard is not cleared
-after a reveal outside macOS; the TLS and HTTP buffers of the transport and the heap of
-the webview are not wiped after a reveal; the answer to a Secret's DELETE holds its data:
+after a value copy outside macOS; the TLS and HTTP buffers of the transport, the YAML
+text of a Secret and the heap of the webview are not wiped after values are shown; shown
+values stay on screen until you leave the Secret, press Hide, or it changes: there is no
+timer and no masking when the window loses focus (the old Reveal had both); the YAML
+tab's Copy puts every value of the Secret, in base64, on the general clipboard, which
+clipboard managers and Universal Clipboard can keep; the YAML tab is a snapshot: it is
+not refreshed when the Secret changes while the tab stays open, unless values were
+shown; the answer to a Secret's DELETE holds its data:
 the app never reads it, but the transport buffers are not wiped; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
@@ -59,7 +68,8 @@ it; on Windows there is no process group: Stop and a context switch end the kube
 process only (not a credential plugin it started), and a port-forward outlives a quit or
 a relaunch after a panic. The optional assistant sends cluster data (names, YAML, events,
 logs) to the server you chose: choose one you trust. Its redaction is heuristic: a
-credential that does not look like one (a short password in a log line) can pass. Text the
+credential that does not look like one (a short password in a log line) can pass, and a
+Secret value you type or paste into a question is only caught by that redaction. Text the
 assistant reads (logs, annotations) can try to steer the model (prompt injection): it can
 still only read and propose. macOS may ask for Keychain access after each rebuild of an
 unsigned binary. Models that require their reasoning sent back during tool calls fail with

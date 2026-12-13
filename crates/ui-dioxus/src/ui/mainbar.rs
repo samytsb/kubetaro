@@ -10,7 +10,7 @@
 //!   Pods list and the "TLS non vérifié" badge, when they apply; "live · HH:MM", or the
 //!   state of the connection when it is not live (rule L3), the number of objects
 //!   watched in its tooltip; then "Protégé" with its lock, on every screen (rule L8):
-//!   viewing changes nothing, and every action that does asks for a typed name.
+//!   viewing changes nothing, and every action that does asks for a confirmation.
 
 use dioxus::prelude::*;
 use kd_api::Freshness;
@@ -361,7 +361,7 @@ mod tests {
     }
 
     /// The tooltip of "Protégé": what it means.
-    const PROTECTED_TITLE: &str = "title=\"Consulter ne change rien · supprimer, ouvrir un shell et révéler une clé demandent de taper un nom\"";
+    const PROTECTED_TITLE: &str = "title=\"Consulter ne change rien · supprimer et ouvrir un shell demandent une confirmation\"";
 
     /// One main bar on every screen, the detail view included: the title of the screen,
     /// live, and "Protégé" (rule L8), with what it means in its tooltip; no page head

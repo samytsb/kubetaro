@@ -3,7 +3,7 @@
 //! A forward runs `kubectl port-forward --address=127.0.0.1` as a child process of the
 //! host (kd-api `port_forward`). It changes nothing in the cluster, but it opens access
 //! from this machine to something in the cluster: it is confirmed in a dialog that names
-//! the context, the object and the ports, with a Start button and no typed name.
+//! the context, the object and the ports, with a Start button.
 //!
 //! - [`request`] is the one entry point: the "⋯" item of the detail, `⇧F`, the palette
 //!   row, "Relancer…" of an ended row (and later the assistant) send what it builds. It

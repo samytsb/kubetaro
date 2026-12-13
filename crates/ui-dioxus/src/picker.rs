@@ -1,5 +1,5 @@
-//! The context picker without drawing (Triage frame A7): its rows, the highlight, its
-//! keys and the "Set environment" menu. [`crate::ui::picker`] draws it.
+//! The context picker without drawing (Triage frame A7): its rows, the highlight and
+//! its keys. [`crate::ui::picker`] draws it.
 //!
 //! # Rows
 //!
@@ -22,10 +22,8 @@
 //! # Keys
 //!
 //! The filter field keeps the focus: ↑ ↓ move the highlight across the groups, Enter
-//! opens the highlighted context ([`pick`]), ⌘E opens the "Set environment" menu of the
-//! highlighted row, ⌘K opens the palette while the picker is pinned (over it), Escape
-//! closes the menu first, then the picker when it can. Letters type into the field.
-//! In the menu: ↑ ↓ move, Enter sets, Escape closes; every other key is the menu's.
+//! opens the highlighted context ([`pick`]), ⌘K opens the palette while the picker is
+//! pinned (over it), Escape closes the picker when it can. Letters type into the field.
 //!
 //! # The files box
 //!
@@ -34,8 +32,8 @@
 //! "Forget" ([`file_keys`]). The field keeps the focus: ↓ on the last row (or with no
 //! row) moves the highlight onto the first file, ↓ ↑ move between the files, ↑ on the
 //! first one goes back to the last row; Enter forgets the highlighted file
-//! ([`forget_file`]: [`Effect::ForgetKubeconfigFile`]); ⌘E does nothing there; Escape,
-//! ⌘O, ⌘K and Tab act as on the rows. The file that adds the context the app has open
+//! ([`forget_file`]: [`Effect::ForgetKubeconfigFile`]); Escape, ⌘O, ⌘K and Tab act as
+//! on the rows. The file that adds the context the app has open
 //! cannot be forgotten (its button is disabled, Enter does nothing). Typing, opening the
 //! picker and the pointer on a row bring the highlight back to the rows. After a forget
 //! the highlight goes to the file now at that position, else to the new last file, else
@@ -48,24 +46,24 @@
 //! ([`look_alikes`], [`crate::text::look_alike_key`]): every one of them is marked, in
 //! the picker, the palette, the context switcher and the confirmation of a switch, its
 //! hidden characters drawn as their code. The app cannot know which one is genuine: the
-//! marker is a label, never a protection (the protected actions ask for the typed name
-//! of every context alike).
+//! marker is a label, never a protection (the protected actions ask for the same
+//! confirmation on every context alike).
 //!
-//! Nothing here sends anything: moving, filtering, the menu, setting an environment and
-//! forgetting a file only change the UI state, the preferences file and the list in
-//! memory ([`Effect::SetEnvironment`], [`Effect::ForgetKubeconfigFile`]); a pick goes
-//! through [`Effect::PickContext`], the path of a launch with `--context` (rule L2).
+//! Nothing here sends anything: moving, filtering and forgetting a file only change the
+//! UI state, the preferences file and the list in memory
+//! ([`Effect::ForgetKubeconfigFile`]); a pick goes through [`Effect::PickContext`], the
+//! path of a launch with `--context` (rule L2).
 //!
 //! Pure: the reducer is tested without a webview.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use kd_shell::{AddedKubeconfig, AddedState, ContextEntry, Env};
+use kd_shell::{AddedKubeconfig, AddedState, ContextEntry};
 
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::source::KubeconfigSource;
-use crate::state::{EnvMenu, PickerState, UiState};
+use crate::state::{PickerState, UiState};
 use crate::text::{look_alike_key, search_form};
 
 /// A group of rows of the picker.
@@ -95,8 +93,6 @@ pub struct RowKey {
     pub supported: bool,
     /// The app has it open.
     pub open: bool,
-    /// The checked item of its "Set environment" menu ([`env_choice`]).
-    pub env_choice: usize,
 }
 
 /// What the keys need to know of a line of the files box (a kubeconfig file opened in
@@ -166,7 +162,7 @@ pub fn file_cursor(picker: &PickerState, files: &[FileKey]) -> Option<usize> {
 /// The key hints of the picker footer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FooterHints {
-    /// The keys of a row: move, open, set environment.
+    /// The keys of a row: move, open.
     Rows,
     /// On a line of the files box: move, forget.
     Forget,
@@ -186,17 +182,6 @@ pub fn footer_hints(picker: &PickerState, rows: &[RowKey], files: &[FileKey]) ->
         None => FooterHints::Nothing,
     }
 }
-
-/// The items of the "Set environment" menu, in order: "Deviner d'après le nom" (no
-/// override, `None`), PROD, STAGING, DEV, LOCAL, "Aucun environnement".
-pub const ENV_CHOICES: [Option<Env>; 6] = [
-    None,
-    Some(Env::Prod),
-    Some(Env::Staging),
-    Some(Env::Dev),
-    Some(Env::Local),
-    Some(Env::Unknown),
-];
 
 /// The rows of `contexts` for the filter `query`: "Recent" then "Others" (see the
 /// module documentation). `unread`: the host never read its kubeconfig
@@ -266,7 +251,6 @@ pub fn row_keys(contexts: &[ContextEntry], rows: &[Row], unread: bool) -> Vec<Ro
                 name: context.name.clone(),
                 supported: context.auth.is_supported(),
                 open: context.current && !unread,
-                env_choice: env_choice(context),
             }
         })
         .collect()
@@ -318,18 +302,6 @@ pub fn cursor(picker: &PickerState, rows: &[RowKey]) -> usize {
         .unwrap_or(0)
 }
 
-/// The checked item of the "Set environment" menu of `context`: "Deviner d'après le
-/// nom" while its environment is the guess, else its environment.
-pub fn env_choice(context: &ContextEntry) -> usize {
-    if context.env_guessed {
-        return 0;
-    }
-    ENV_CHOICES
-        .iter()
-        .position(|choice| *choice == Some(context.env))
-        .unwrap_or(0)
-}
-
 /// Opens the picker with its highlight on `highlighted` (see [`default_highlight`]):
 /// the palette, the shortcuts sheet and the preview of the diagnostic report close (a
 /// report of the context it may leave), the filter field takes the focus.
@@ -354,7 +326,6 @@ pub fn open_picker(ui: &mut UiState, highlighted: Option<String>) -> Vec<Effect>
         highlighted,
         highlighted_file: None,
         return_focus,
-        env_menu: None,
         file_error: None,
     };
     effects.push(Effect::Focus(FocusTarget::PickerSearch));
@@ -362,11 +333,10 @@ pub fn open_picker(ui: &mut UiState, highlighted: Option<String>) -> Vec<Effect>
 }
 
 /// Closes the picker (Escape, ⌘O, a pick that only closes it) and gives the focus back
-/// to the region it came from. A pinned picker (no context open) cannot close: only its
-/// menu does, and its field keeps the focus (a click on a greyed row took it).
+/// to the region it came from. A pinned picker (no context open) cannot close: its
+/// field keeps the focus (a click on a greyed row took it).
 pub fn close_picker(ui: &mut UiState) -> Vec<Effect> {
     if ui.picker.pinned {
-        ui.picker.env_menu = None;
         return vec![Effect::Focus(FocusTarget::PickerSearch)];
     }
     let region = ui.picker.return_focus;
@@ -377,12 +347,8 @@ pub fn close_picker(ui: &mut UiState) -> Vec<Effect> {
 /// Picks `row` (Enter, a click): the context the app has open, or one whose auth is not
 /// supported, only closes the picker (when it can close), as before; any other one is
 /// opened through [`Effect::PickContext`] (rule L2: a confirmation first when a dialog
-/// or a chain is open). While the "Set environment" menu is open, a click on a row only
-/// closes the menu: nothing opens.
+/// or a chain is open).
 pub fn pick(ui: &mut UiState, row: Option<&RowKey>) -> Vec<Effect> {
-    if ui.picker.env_menu.is_some() {
-        return close_env_menu(ui);
-    }
     let Some(row) = row else {
         return Vec::new();
     };
@@ -392,45 +358,11 @@ pub fn pick(ui: &mut UiState, row: Option<&RowKey>) -> Vec<Effect> {
     vec![Effect::PickContext(row.name.clone())]
 }
 
-/// Opens the "Set environment" menu on `row`, its keyboard row on the checked item.
-pub fn open_env_menu(ui: &mut UiState, row: &RowKey) -> Vec<Effect> {
-    ui.picker.highlighted = Some(row.name.clone());
-    ui.picker.highlighted_file = None;
-    ui.picker.env_menu = Some(EnvMenu {
-        context: row.name.clone(),
-        cursor: row.env_choice,
-    });
-    Vec::new()
-}
-
-/// Sets the environment of the menu's context to the item `choice` of [`ENV_CHOICES`]
-/// and closes the menu (the filter field keeps the focus).
-pub fn choose_env(ui: &mut UiState, choice: usize) -> Vec<Effect> {
-    let Some(menu) = ui.picker.env_menu.take() else {
-        return Vec::new();
-    };
-    let env = ENV_CHOICES[choice.min(ENV_CHOICES.len() - 1)];
-    vec![
-        Effect::SetEnvironment {
-            context: menu.context,
-            env,
-        },
-        Effect::Focus(FocusTarget::PickerSearch),
-    ]
-}
-
-/// Closes the "Set environment" menu; the filter field keeps the focus.
-pub fn close_env_menu(ui: &mut UiState) -> Vec<Effect> {
-    ui.picker.env_menu = None;
-    vec![Effect::Focus(FocusTarget::PickerSearch)]
-}
-
 /// The filter text changed: the first row is highlighted again.
 pub fn set_query(ui: &mut UiState, text: String) {
     ui.picker.query = text;
     ui.picker.highlighted = None;
     ui.picker.highlighted_file = None;
-    ui.picker.env_menu = None;
 }
 
 /// Highlights the row `name` (the pointer, the keys): the highlight leaves the files
@@ -475,9 +407,6 @@ pub fn forget_file(ui: &mut UiState, path: &Path, files: &[FileKey]) -> Vec<Effe
 
 /// The keys while the picker is open (see the module documentation).
 pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
-    if ui.picker.env_menu.is_some() {
-        return env_menu_key(ui, input);
-    }
     let rows = cx.picker;
     let files = cx.picker_files;
     let cursor = cursor(&ui.picker, rows);
@@ -493,14 +422,6 @@ pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         match (letter.as_str(), input.shift) {
             // ⌘O again closes it, as Escape does.
             ("o", false) => return KeyOutcome::handled(close_picker(ui)),
-            ("e", false) => {
-                // On a line of the files box: nothing (a file has no environment).
-                let effects = match (on_file, rows.get(cursor)) {
-                    (None, Some(row)) => open_env_menu(ui, row),
-                    _ => Vec::new(),
-                };
-                return KeyOutcome::handled(effects);
-            }
             // ⌘K: the palette, over the picker while it is pinned (no context open).
             // Over a picker that can close, the window shortcuts wait, as before.
             ("k", false) if ui.picker.pinned => {
@@ -563,52 +484,6 @@ pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     KeyOutcome::ignored()
 }
 
-/// The keys while the "Set environment" menu is open: ↑ ↓ move, Enter (or Space) sets,
-/// Escape, Tab or ⌘O (which closes like Escape) closes it; it keeps every other key.
-fn env_menu_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
-    let Some(menu) = ui.picker.env_menu.as_mut() else {
-        return KeyOutcome::ignored();
-    };
-    let last = ENV_CHOICES.len() - 1;
-    match &input.key {
-        KeyName::Escape | KeyName::Tab => KeyOutcome::handled(close_env_menu(ui)),
-        KeyName::ArrowDown => {
-            menu.cursor = (menu.cursor + 1).min(last);
-            KeyOutcome::handled(Vec::new())
-        }
-        KeyName::ArrowUp => {
-            menu.cursor = menu.cursor.saturating_sub(1);
-            KeyOutcome::handled(Vec::new())
-        }
-        KeyName::Home => {
-            menu.cursor = 0;
-            KeyOutcome::handled(Vec::new())
-        }
-        KeyName::End => {
-            menu.cursor = last;
-            KeyOutcome::handled(Vec::new())
-        }
-        KeyName::Enter => {
-            let choice = menu.cursor;
-            KeyOutcome::handled(choose_env(ui, choice))
-        }
-        _ if input.is_char(" ") => {
-            let choice = menu.cursor;
-            KeyOutcome::handled(choose_env(ui, choice))
-        }
-        // ⌘E again closes it, and so does ⌘O (like Escape: the menu first).
-        KeyName::Char(text)
-            if input.command
-                && (text.eq_ignore_ascii_case("e")
-                    || (text.eq_ignore_ascii_case("o") && !input.shift && !input.alt)) =>
-        {
-            KeyOutcome::handled(close_env_menu(ui))
-        }
-        _ if input.command && !crate::keys::is_window_chord(input) => KeyOutcome::ignored(),
-        _ => KeyOutcome::handled(Vec::new()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,8 +506,6 @@ mod tests {
             cached_at: cached_days.map(|days| NOW - days * DAY),
             current: false,
             kubeconfig_current: false,
-            env: kd_shell::guess_env(name, server),
-            env_guessed: true,
             short_name: name.to_string(),
         }
     }
@@ -820,11 +693,10 @@ mod tests {
         assert_eq!(default_highlight(&contexts).as_deref(), Some("c"));
     }
 
-    /// The keys of the picker over three rows: the menu keeps the keys first, Escape
-    /// closes it, then the picker when it can (a pinned one cannot); Enter on a greyed
-    /// row opens nothing.
+    /// The keys of the picker over two rows: Escape closes it when it can (a pinned
+    /// one cannot); ⌘E is not a key of the picker; Enter on a greyed row opens nothing.
     #[test]
-    fn the_keys_of_the_picker_and_of_its_menu() {
+    fn the_keys_of_the_picker() {
         use crate::keys::{KeyContext, KeyInput, handle_key};
         use crate::state::Region;
         let table =
@@ -834,13 +706,11 @@ mod tests {
                 name: "staging-eu".to_string(),
                 supported: true,
                 open: false,
-                env_choice: 0,
             },
             RowKey {
                 name: "legacy-oidc".to_string(),
                 supported: false,
                 open: false,
-                env_choice: 0,
             },
         ];
         let press = |ui: &mut UiState, input: KeyInput| {
@@ -876,47 +746,18 @@ mod tests {
         press(&mut ui, KeyInput::plain(KeyName::Escape));
         press(&mut ui, command("o"));
         assert!(ui.picker.open);
-        // ⌘E: the menu of the highlighted row, on its checked item.
-        press(&mut ui, command("e"));
-        assert_eq!(
-            ui.picker.env_menu,
-            Some(EnvMenu {
-                context: "staging-eu".to_string(),
-                cursor: 0,
-            })
-        );
-        // It keeps the keys: letters do not type, ↓ moves, Escape closes it first.
-        assert!(press(&mut ui, KeyInput::char("x")).handled);
-        press(&mut ui, KeyInput::plain(KeyName::ArrowDown));
-        press(&mut ui, KeyInput::plain(KeyName::ArrowDown));
+        // ⌘E is not a key of the picker: it goes to the field, nothing changes.
+        let before = ui.picker.clone();
+        let outcome = press(&mut ui, command("e"));
+        assert!(!outcome.handled && outcome.effects.is_empty());
+        assert_eq!(ui.picker, before);
+        // Letters type into the field; Enter (or a click) on a row opens it.
+        assert!(!press(&mut ui, KeyInput::char("x")).handled);
         let outcome = press(&mut ui, KeyInput::plain(KeyName::Enter));
         assert_eq!(
             outcome.effects,
-            vec![
-                Effect::SetEnvironment {
-                    context: "staging-eu".to_string(),
-                    env: Some(Env::Staging),
-                },
-                Effect::Focus(FocusTarget::PickerSearch),
-            ]
+            vec![Effect::PickContext("staging-eu".to_string())]
         );
-        assert!(ui.picker.env_menu.is_none() && ui.picker.open);
-        press(&mut ui, command("e"));
-        press(&mut ui, KeyInput::plain(KeyName::Escape));
-        assert!(ui.picker.env_menu.is_none() && ui.picker.open);
-        // ⌘O closes it like Escape: the menu first.
-        press(&mut ui, command("e"));
-        let outcome = press(&mut ui, command("o"));
-        assert_eq!(
-            outcome.effects,
-            vec![Effect::Focus(FocusTarget::PickerSearch)]
-        );
-        assert!(ui.picker.env_menu.is_none() && ui.picker.open);
-        // With the menu open, a click on a row only closes the menu: nothing opens.
-        press(&mut ui, command("e"));
-        let effects = pick(&mut ui, Some(&rows[0]));
-        assert_eq!(effects, vec![Effect::Focus(FocusTarget::PickerSearch)]);
-        assert!(ui.picker.env_menu.is_none() && ui.picker.open);
         assert_eq!(
             pick(&mut ui, Some(&rows[0])),
             vec![Effect::PickContext("staging-eu".to_string())]
@@ -940,8 +781,8 @@ mod tests {
     /// The keys of the files box: ↓ from the last row onto the first file, ↓ stops on
     /// the last file, ↑ from the first file back to the last row; ↓ with no row goes to
     /// the files; Enter forgets a forgettable file (the highlight moves on), nothing on
-    /// the file of the open context; ⌘E nothing; typing goes back to the rows; Escape
-    /// as on the rows.
+    /// the file of the open context; typing goes back to the rows; Escape as on the
+    /// rows.
     #[test]
     fn the_keys_of_the_files_box() {
         use crate::keys::{KeyContext, handle_key};
@@ -951,7 +792,6 @@ mod tests {
             name: name.to_string(),
             supported: true,
             open: false,
-            env_choice: 0,
         };
         let file = |name: &str, forgettable| FileKey {
             path: PathBuf::from(format!("/kube/{name}.yaml")),
@@ -995,14 +835,6 @@ mod tests {
         );
         assert_eq!(file_cursor(&ui.picker, &files), Some(0));
         assert_eq!(footer_hints(&ui.picker, &rows, &files), FooterHints::Forget);
-        // ⌘E on a file: nothing.
-        let command_e = KeyInput {
-            command: true,
-            ..KeyInput::char("e")
-        };
-        let outcome = press(&mut ui, command_e.clone(), &rows, &files);
-        assert!(outcome.handled && outcome.effects.is_empty());
-        assert!(ui.picker.env_menu.is_none());
         // ↓ ↓ ↓: stops on the last file.
         press(&mut ui, down(), &rows, &files);
         assert_eq!(
@@ -1115,16 +947,5 @@ mod tests {
         // A host that never read its kubeconfig has no context open.
         let keys = file_keys(&fixture.kubeconfig, &contexts, true);
         assert!(keys.iter().all(|key| key.forgettable));
-    }
-
-    #[test]
-    fn the_checked_environment_is_the_guess_or_the_override() {
-        let mut entry = context("prod-eu", "x", None);
-        assert_eq!(env_choice(&entry), 0);
-        entry.env_guessed = false;
-        entry.env = Env::Dev;
-        assert_eq!(ENV_CHOICES[env_choice(&entry)], Some(Env::Dev));
-        entry.env = Env::Unknown;
-        assert_eq!(ENV_CHOICES[env_choice(&entry)], Some(Env::Unknown));
     }
 }

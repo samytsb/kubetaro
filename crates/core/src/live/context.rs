@@ -12,7 +12,7 @@ pub struct ContextSpec {
     /// The context name, as shown in the title bar and the picker.
     pub context_name: String,
     /// The name of the kubeconfig cluster entry (also the input of the short cluster
-    /// name typed to confirm a dangerous action).
+    /// name of `kd contexts`).
     pub cluster_name: String,
     /// The name of the kubeconfig user entry (not secret; part of the partition key).
     pub user_name: String,

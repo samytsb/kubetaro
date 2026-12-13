@@ -24,8 +24,8 @@ pub mod keys {
     pub const STATUS_WATCHED: &str = "status.watched";
     /// "watches périmées ({count})": the warning chip of the main bar.
     pub const STATUS_STALE_WATCHES: &str = "status.stale_watches";
-    /// "Consulter ne change rien · supprimer, ouvrir un shell et révéler une clé
-    /// demandent de taper un nom": the tooltip of the "Protégé" mark.
+    /// "Consulter ne change rien · supprimer et ouvrir un shell demandent une
+    /// confirmation": the tooltip of the "Protégé" mark.
     pub const STATUS_PROTECTED: &str = "status.protected";
     /// "{count} non décodés" (counted): a warning chip of the main bar.
     pub const STATUS_UNDECODED: &str = "status.undecoded";
@@ -40,7 +40,7 @@ pub mod keys {
     /// "live": the global label of a chain whose inputs are all live.
     pub const STATUS_LIVE: &str = "status.live";
     /// "Protégé": the mark of the main bar, on every screen (viewing writes nothing;
-    /// every action that changes the cluster asks for a typed name).
+    /// every action that changes the cluster asks for a confirmation in a popup).
     pub const MAINBAR_PROTECTED: &str = "mainbar.protected";
 
     // ---- sidebar ----
@@ -262,24 +262,15 @@ pub mod keys {
     pub const CONTEXT_OPENED_DAYS_AGO: &str = "context.opened_days_ago";
     /// "jamais": never opened in this app.
     pub const CONTEXT_NEVER_OPENED: &str = "context.never_opened";
-    /// "définir l'environnement": the footer hint after ⌘ E.
-    pub const CONTEXT_SET_ENV_HINT: &str = "context.set_env_hint";
     /// "Ouvrir un fichier kubeconfig…": the button of the picker footer, an action of
     /// the palette, and the title of the open panel.
     pub const CONTEXT_OPEN_FILE: &str = "context.open_file";
-    /// The note under the picker: environments are guessed and labels only, every
-    /// context is treated as production. `{examples}` is the mono list of name parts
-    /// (`prod`, `stg`, `kind-`, `minikube`).
-    pub const CONTEXT_NOTE: &str = "context.note";
     /// "Aucun kubeconfig à {path}.": no kubeconfig file was found.
     pub const CONTEXT_NO_KUBECONFIG: &str = "context.no_kubeconfig";
     /// "Aucun contexte trouvé pour « {text} »".
     pub const CONTEXT_NO_MATCH: &str = "context.no_match";
     /// "Aucun contexte lisible dans {path}".
     pub const CONTEXT_NONE: &str = "context.none";
-    /// "Définir l'environnement de {name}": the accessible name of the `⋯` button of a
-    /// row of the picker.
-    pub const CONTEXT_MORE: &str = "context.more";
     /// "Fichiers kubeconfig ouverts dans l'app": the caption of the box of the files
     /// opened with "Open a kubeconfig file…" (remembered from one launch to the next),
     /// under the box of the picker.
@@ -306,23 +297,6 @@ pub mod keys {
     /// "{name} est ouvert depuis ce fichier. Ouvrez un autre contexte pour l'oublier.":
     /// the tooltip of the disabled "Oublier" of the file of the open context.
     pub const CONTEXT_FILE_IN_USE: &str = "context.file_in_use";
-    /// "PROD": the tag of a production environment (a label only).
-    pub const ENV_PROD: &str = "env.prod";
-    /// "STAGING".
-    pub const ENV_STAGING: &str = "env.staging";
-    /// "DEV".
-    pub const ENV_DEV: &str = "env.dev";
-    /// "LOCAL".
-    pub const ENV_LOCAL: &str = "env.local";
-    /// "Aucun environnement": the item of the environment menu without a tag.
-    pub const ENV_NONE: &str = "env.none";
-    /// "Deviner d'après le nom ({env})": the first item of the environment menu,
-    /// `{env}` the tag the name gives.
-    pub const ENV_GUESS: &str = "env.guess";
-    /// "Deviner d'après le nom (aucun)": the same when the name gives no environment.
-    pub const ENV_GUESS_NONE: &str = "env.guess_none";
-    /// "Environnement de {name}": the accessible name of the environment menu.
-    pub const ENV_MENU: &str = "env.menu";
     /// "Changer de contexte ?": title of the confirmation asked before a context switch
     /// while a dialog or the chain panel is open (rule L2 of `docs/behaviour.md`).
     pub const CONTEXT_SWITCH_TITLE: &str = "context.switch_title";
@@ -486,8 +460,9 @@ pub mod keys {
     pub const DETAIL_EVENT_COUNT: &str = "detail.event_count";
     /// "Chargement du YAML…".
     pub const YAML_LOADING: &str = "yaml.loading";
-    /// "Metadata seulement : les valeurs du Secret ne sont jamais lues".
-    pub const YAML_METADATA_ONLY: &str = "yaml.metadata_only";
+    /// "Metadata seulement : ce compte ne peut pas lire les valeurs de ce Secret (403)":
+    /// the YAML tab of a Secret whose full read was refused.
+    pub const YAML_VALUES_FORBIDDEN: &str = "yaml.values_forbidden";
     /// "Lecture seule".
     pub const YAML_READ_ONLY: &str = "yaml.read_only";
     /// "Conteneur": the container selector.
@@ -521,15 +496,9 @@ pub mod keys {
     /// "ligne tronquée": a line longer than the limit.
     pub const LOGS_TRUNCATED: &str = "logs.truncated";
 
-    // ---- protected actions: confirmation, reveal, exec ----
-    /// "Action protégée sur {context}": the title of the confirmation dialog.
+    // ---- protected actions: confirmation, exec, delete ----
+    /// "Action protégée sur {context}": the title of the confirmation popup.
     pub const CONFIRM_TITLE: &str = "confirm.title";
-    /// "Tapez {expected} pour confirmer".
-    pub const CONFIRM_PROMPT: &str = "confirm.prompt";
-    /// "Nom complet : {context}": shown with the name to type.
-    pub const CONFIRM_FULL_NAME: &str = "confirm.full_name";
-    /// "Un autre contexte a le même nom court ({short_name}) : tapez le nom complet".
-    pub const CONFIRM_AMBIGUOUS: &str = "confirm.ambiguous";
     /// "Contexte".
     pub const CONFIRM_CONTEXT: &str = "confirm.context";
     /// "Namespace".
@@ -540,18 +509,12 @@ pub mod keys {
     pub const CONFIRM_ACTION: &str = "confirm.action";
     /// "Identité".
     pub const CONFIRM_IDENTITY: &str = "confirm.identity";
-    /// "Nom du cluster": the accessible name of the field.
-    pub const CONFIRM_FIELD: &str = "confirm.field";
-    /// "Le collage est désactivé : tapez le nom".
-    pub const CONFIRM_PASTE_REFUSED: &str = "confirm.paste_refused";
-    /// "Confirmer".
-    pub const CONFIRM_SUBMIT: &str = "confirm.submit";
-    /// "Supprimer {kind} {name}": the action line of the dialog of a delete.
+    /// "Supprimer {kind} {name}": the action line of the popup of a delete.
     pub const CONFIRM_DELETE_OBJECT: &str = "confirm.delete_object";
-    /// "Supprimer": the submit button of the dialog of a delete.
+    /// "Supprimer": the action button of the popup of a delete (danger style).
     pub const CONFIRM_DELETE_SUBMIT: &str = "confirm.delete_submit";
-    /// "Nom de l'objet": the accessible name of the field of a delete.
-    pub const CONFIRM_FIELD_OBJECT: &str = "confirm.field_object";
+    /// "Ouvrir le shell": the action button of the popup of an exec.
+    pub const CONFIRM_EXEC_SUBMIT: &str = "confirm.exec_submit";
     /// "UID": the recap row of the uid of the object to delete.
     pub const CONFIRM_UID: &str = "confirm.uid";
     /// "Supprimer…": the delete of an object (the "⋯" menu, the palette, the sheet).
@@ -696,7 +659,8 @@ pub mod keys {
     pub const ASSISTANT_CARD_FORWARD_TITLE: &str = "assistant.card.forward_title";
     /// "Raison donnée par l'assistant : {reason}": the reason line of a card.
     pub const ASSISTANT_CARD_REASON: &str = "assistant.card.reason";
-    /// Under a delete card: nothing was done; the button opens the protected dialog.
+    /// Under a delete card: nothing was done; the button opens the confirmation popup,
+    /// where the user checks the object and presses "Supprimer".
     pub const ASSISTANT_CARD_DELETE_NOTE: &str = "assistant.card.delete_note";
     /// Under a port-forward card: nothing was started; the button opens the usual dialog.
     pub const ASSISTANT_CARD_FORWARD_NOTE: &str = "assistant.card.forward_note";
@@ -752,20 +716,26 @@ pub mod keys {
     pub const ASSISTANT_SETTINGS_TEST_OK: &str = "assistant.settings.test_ok";
     /// "Ouvrez un contexte pour tester.": Save and test without a context.
     pub const ASSISTANT_SETTINGS_TEST_NEEDS_CONTEXT: &str = "assistant.settings.test_needs_context";
-    /// "Révéler…": the action of a key in the key list of a Secret detail.
-    pub const REVEAL_ACTION: &str = "reveal.action";
-    /// "Lecture de la clé {key}…".
-    pub const REVEAL_LOADING: &str = "reveal.loading";
-    /// "Masquer".
-    pub const REVEAL_HIDE: &str = "reveal.hide";
-    /// "Masquée dans {count} s" (counted).
-    pub const REVEAL_COUNTDOWN: &str = "reveal.countdown";
+    /// "Afficher les valeurs": the button of the key list of a Secret (one read of the
+    /// Secret, no confirmation).
+    pub const SECRET_VALUES_SHOW: &str = "secret_values.show";
+    /// "Lecture des valeurs…": the button while the Secret is read.
+    pub const SECRET_VALUES_LOADING: &str = "secret_values.loading";
+    /// "Masquer": hides the values shown.
+    pub const SECRET_VALUES_HIDE: &str = "secret_values.hide";
+    /// "base64": the tag of a value that is not UTF-8 text.
+    pub const SECRET_VALUES_BASE64: &str = "secret_values.base64";
     /// "base64 : la valeur n'est pas du texte UTF-8".
-    pub const REVEAL_BASE64_NOTE: &str = "reveal.base64_note";
+    pub const SECRET_VALUES_BASE64_NOTE: &str = "secret_values.base64_note";
     /// "Copié · le presse-papiers sera vidé dans 30 s".
-    pub const REVEAL_COPIED: &str = "reveal.copied";
+    pub const SECRET_VALUES_COPIED: &str = "secret_values.copied";
     /// "Copié · pensez à vider le presse-papiers": the OS does not let the app clear it.
-    pub const REVEAL_COPIED_NO_CLEAR: &str = "reveal.copied_no_clear";
+    pub const SECRET_VALUES_COPIED_NO_CLEAR: &str = "secret_values.copied_no_clear";
+    /// "Ce Secret ne contient aucune valeur": a Secret read with an empty `data`.
+    pub const SECRET_VALUES_EMPTY: &str = "secret_values.empty";
+    /// "Le Secret a changé : valeurs masquées": the values went with a new version (or
+    /// a delete) of the Secret.
+    pub const SECRET_VALUES_CHANGED: &str = "secret_values.changed";
     /// "Shell": the exec action (`s`).
     pub const EXEC_ACTION: &str = "exec.action";
     /// "Shell ouvert dans {terminal}".
@@ -819,15 +789,14 @@ pub mod keys {
     pub const PALETTE_ACTION_OPEN: &str = "palette.action.open";
     /// "Pourquoi ça échoue ?": the chain (or the "Pourquoi ?" panel) of an object.
     pub const PALETTE_ACTION_WHY: &str = "palette.action.why";
-    /// "Révéler une clé…": opens the keys of a Secret, the focus on the first
-    /// "Révéler…" (it never reveals anything itself).
-    pub const PALETTE_ACTION_REVEAL: &str = "palette.action.reveal";
+    /// "Afficher les valeurs": opens the detail of a Secret and reads its values (no
+    /// confirmation; the same read as the button of its key list).
+    pub const PALETTE_ACTION_SHOW_VALUES: &str = "palette.action.show_values";
     /// "Copier la chaîne en Markdown".
     pub const PALETTE_ACTION_COPY_CHAIN: &str = "palette.action.copy_chain";
-    /// "protégée · tapez le nom du cluster": the note of a protected action.
+    /// "protégée · demande une confirmation": the note of a protected action (exec,
+    /// delete).
     pub const PALETTE_PROTECTED: &str = "palette.protected";
-    /// "protégée · tapez le nom de l'objet": the note of the delete row.
-    pub const PALETTE_PROTECTED_DELETE: &str = "palette.protected_delete";
     /// "{count} en échec" (counted): the failing objects of a screen.
     pub const PALETTE_FAILING: &str = "palette.failing";
     /// "{count} dans le kubeconfig" (counted): the contexts of "Changer de contexte…".
@@ -892,7 +861,8 @@ pub mod keys {
     pub const SHORTCUTS_IN_CHAIN: &str = "shortcuts.in_chain";
     /// "Onglet précédent / suivant".
     pub const SHORTCUTS_TABS: &str = "shortcuts.tabs";
-    /// "protégé": the tag of a protected action in the sheet (exec, delete).
+    /// "protégé": the tag of a protected action in the sheet (exec, delete): it asks for
+    /// a confirmation in a popup.
     pub const SHORTCUTS_PROTECTED: &str = "shortcuts.protected";
     /// "Rechercher, suivant, précédent".
     pub const SHORTCUTS_SEARCH_LOGS: &str = "shortcuts.search_logs";
@@ -902,7 +872,8 @@ pub mod keys {
     pub const SHORTCUTS_THEN: &str = "shortcuts.then";
     /// "ou": between two sets of keys.
     pub const SHORTCUTS_OR: &str = "shortcuts.or";
-    /// The note on the protected actions under the sheet.
+    /// The note on the protected actions under the sheet: they ask for a confirmation,
+    /// and Enter alone never confirms.
     pub const SHORTCUTS_NOTE: &str = "shortcuts.note";
 }
 
@@ -1022,13 +993,10 @@ pub const ALL_KEYS: &[&str] = &[
     keys::CONTEXT_OPENED_YESTERDAY,
     keys::CONTEXT_OPENED_DAYS_AGO,
     keys::CONTEXT_NEVER_OPENED,
-    keys::CONTEXT_SET_ENV_HINT,
     keys::CONTEXT_OPEN_FILE,
-    keys::CONTEXT_NOTE,
     keys::CONTEXT_NO_KUBECONFIG,
     keys::CONTEXT_NO_MATCH,
     keys::CONTEXT_NONE,
-    keys::CONTEXT_MORE,
     keys::CONTEXT_FILES_HEADING,
     keys::CONTEXT_FILE_CONTEXTS,
     keys::CONTEXT_FILE_NO_NEW,
@@ -1039,14 +1007,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::CONTEXT_FILE_FORGET,
     keys::CONTEXT_FILE_FORGET_LABEL,
     keys::CONTEXT_FILE_IN_USE,
-    keys::ENV_PROD,
-    keys::ENV_STAGING,
-    keys::ENV_DEV,
-    keys::ENV_LOCAL,
-    keys::ENV_NONE,
-    keys::ENV_GUESS,
-    keys::ENV_GUESS_NONE,
-    keys::ENV_MENU,
     keys::CONTEXT_SWITCH_TITLE,
     keys::CONTEXT_SWITCH_BODY,
     keys::CONTEXT_SWITCH_CONFIRM,
@@ -1121,7 +1081,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DETAIL_NO_EVENTS,
     keys::DETAIL_EVENT_COUNT,
     keys::YAML_LOADING,
-    keys::YAML_METADATA_ONLY,
+    keys::YAML_VALUES_FORBIDDEN,
     keys::YAML_READ_ONLY,
     keys::LOGS_CONTAINER,
     keys::LOGS_PREVIOUS,
@@ -1139,20 +1099,14 @@ pub const ALL_KEYS: &[&str] = &[
     keys::LOGS_DROPPED,
     keys::LOGS_TRUNCATED,
     keys::CONFIRM_TITLE,
-    keys::CONFIRM_PROMPT,
-    keys::CONFIRM_FULL_NAME,
-    keys::CONFIRM_AMBIGUOUS,
     keys::CONFIRM_CONTEXT,
     keys::CONFIRM_NAMESPACE,
     keys::CONFIRM_OBJECT,
     keys::CONFIRM_ACTION,
     keys::CONFIRM_IDENTITY,
-    keys::CONFIRM_FIELD,
-    keys::CONFIRM_PASTE_REFUSED,
-    keys::CONFIRM_SUBMIT,
     keys::CONFIRM_DELETE_OBJECT,
     keys::CONFIRM_DELETE_SUBMIT,
-    keys::CONFIRM_FIELD_OBJECT,
+    keys::CONFIRM_EXEC_SUBMIT,
     keys::CONFIRM_UID,
     keys::DELETE_ACTION,
     keys::DELETE_CONSEQUENCE_NAMESPACE,
@@ -1250,13 +1204,15 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ASSISTANT_SETTINGS_TESTING,
     keys::ASSISTANT_SETTINGS_TEST_OK,
     keys::ASSISTANT_SETTINGS_TEST_NEEDS_CONTEXT,
-    keys::REVEAL_ACTION,
-    keys::REVEAL_LOADING,
-    keys::REVEAL_HIDE,
-    keys::REVEAL_COUNTDOWN,
-    keys::REVEAL_BASE64_NOTE,
-    keys::REVEAL_COPIED,
-    keys::REVEAL_COPIED_NO_CLEAR,
+    keys::SECRET_VALUES_SHOW,
+    keys::SECRET_VALUES_LOADING,
+    keys::SECRET_VALUES_HIDE,
+    keys::SECRET_VALUES_BASE64,
+    keys::SECRET_VALUES_BASE64_NOTE,
+    keys::SECRET_VALUES_COPIED,
+    keys::SECRET_VALUES_COPIED_NO_CLEAR,
+    keys::SECRET_VALUES_EMPTY,
+    keys::SECRET_VALUES_CHANGED,
     keys::EXEC_ACTION,
     keys::EXEC_LAUNCHED,
     keys::EXEC_COPIED,
@@ -1279,10 +1235,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PALETTE_INDEXING,
     keys::PALETTE_ACTION_OPEN,
     keys::PALETTE_ACTION_WHY,
-    keys::PALETTE_ACTION_REVEAL,
+    keys::PALETTE_ACTION_SHOW_VALUES,
     keys::PALETTE_ACTION_COPY_CHAIN,
     keys::PALETTE_PROTECTED,
-    keys::PALETTE_PROTECTED_DELETE,
     keys::PALETTE_FAILING,
     keys::PALETTE_CONTEXTS,
     keys::PALETTE_SWITCH_CONTEXT,
@@ -1330,9 +1285,8 @@ pub struct KeyHint {
     pub label: &'static str,
 }
 
-/// The key hints of the context picker footer, in order: "↑ ↓ naviguer · ↵ ouvrir ·
-/// ⌘ E définir l'environnement".
-pub const PICKER_FOOTER_HINTS: [KeyHint; 3] = [
+/// The key hints of the context picker footer, in order: "↑ ↓ naviguer · ↵ ouvrir".
+pub const PICKER_FOOTER_HINTS: [KeyHint; 2] = [
     KeyHint {
         keys: &["↑", "↓"],
         label: keys::HINT_NAVIGATE,
@@ -1340,10 +1294,6 @@ pub const PICKER_FOOTER_HINTS: [KeyHint; 3] = [
     KeyHint {
         keys: &["↵"],
         label: keys::HINT_OPEN,
-    },
-    KeyHint {
-        keys: &["⌘", "E"],
-        label: keys::CONTEXT_SET_ENV_HINT,
     },
 ];
 

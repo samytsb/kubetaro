@@ -59,6 +59,8 @@ pub struct RowMeta {
     pub namespace: Option<String>,
     /// `metadata.uid`.
     pub uid: Option<String>,
+    /// `metadata.resourceVersion`.
+    pub resource_version: Option<String>,
     /// `metadata.labels`, sorted by key.
     pub labels: Vec<(String, String)>,
     /// `metadata.ownerReferences`.
@@ -400,6 +402,7 @@ fn row_meta(wire: WireMeta) -> RowMeta {
             .filter(|namespace| !namespace.is_empty())
             .map(|namespace| safe(&namespace)),
         uid: wire.uid,
+        resource_version: wire.resource_version,
         labels,
         owners: wire
             .owner_references
@@ -630,6 +633,7 @@ impl TableConverter {
         GenericRow {
             key: self.key_of(&raw.meta),
             uid: raw.meta.uid.clone(),
+            resource_version: raw.meta.resource_version.clone(),
             cells,
             primary_cells: u16::try_from(self.primary).unwrap_or(u16::MAX),
             created_at: raw.meta.created_at,

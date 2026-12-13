@@ -1,59 +1,48 @@
 //! The protected actions in the UI, as plain data.
 //!
-//! Three actions ask for a confirmation: "Révéler la clé X" of a Secret, exec (`s`, like
-//! k9s) and delete ("Supprimer…", ⌘⌫: the name to type is the object's). The host
-//! decides everything (kd-api `protected`): the UI asks
-//! ([`Command::RequestProtectedAction`]), shows the dialog the host sends, sends the
-//! text typed ([`Command::ConfirmProtectedAction`]) and shows the host's verdict. The UI
-//! never compares the typed text with the expected name. A delete sent cannot be
-//! cancelled: its dialog stays, "Annuler" disabled, until the host answers.
+//! Two actions ask for a confirmation: exec (`s`, like k9s) and delete ("Supprimer…",
+//! ⌘⌫). The host decides everything (kd-api `protected`): the UI asks
+//! ([`Command::RequestProtectedAction`]), shows the popup the host sends, and sends its
+//! action button ([`Command::ConfirmProtectedAction`]). The values of a Secret are not
+//! a protected action: "Afficher les valeurs" reads them with no popup
+//! ([`crate::secret_values`]).
+//!
+//! The popup ([`ConfirmPopup`]) is safe from the keyboard: "Annuler" has the focus when
+//! it opens, Enter only activates the button that has the focus (Enter right after ⌘⌫
+//! cancels), Escape cancels, Tab and Shift+Tab move between its two buttons. Its action
+//! button ignores every activation for [`CLICK_GUARD`] after the popup opened, and
+//! after it was pressed once ([`press_action`]). A delete sent cannot be cancelled: its
+//! popup stays, "Annuler" disabled, until the host answers.
 //!
 //! What lives where:
 //! - [`ProtectedUi`] (in [`crate::state::UiState`]): what the UI owns: the exec waiting
-//!   for the detail of its Pod, the container chooser, the text of the confirmation
-//!   field, the "Copié" note.
-//! - [`ProtectedData`] (in [`crate::source::HostData`]): what the host said: the dialog,
-//!   the verdict, the revealed value of one key (its lifetime only), the reasons an
-//!   action is unavailable, the toast or banner of an exec.
-//!
-//! The revealed value ([`RevealedValue`]) is held in [`RevealState::Shown`] only, and
-//! dropped (wiped once its last clone goes) when it is masked: after 30 s, on "Masquer",
-//! when the window loses its focus (a reveal still on its way is dropped too, and a
-//! value arriving while the window has no focus is masked before it is drawn:
-//! [`window_focus_changed`], [`mask_while_blurred`]), and on any navigation ([`mask_on_navigation`]:
-//! another tab, the detail closed or another object opened, another screen, another
-//! context). Its `Debug` and JSON forms never hold it. It is never put in a `title`
-//! attribute, a tooltip, the chain or a log.
+//!   for the detail of its Pod, the container chooser, the confirmation popup (when it
+//!   opened, its focused button, its action sent).
+//! - [`ProtectedData`] (in [`crate::source::HostData`]): what the host said: the popup,
+//!   the reasons an action is unavailable, the toast or banner of an exec or a delete.
 
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
 
+use std::time::Instant;
+
 use kd_api::codes::param;
 use kd_api::connection::{ConnectionState, LoginTerminalOutcome};
-use kd_api::detail::{DetailSummary, DetailTab, DetailView};
-use kd_api::protected::{
-    ConfirmationRequest, ExecShellChoice, HideReason, ProtectedAction, RevealedValue,
-};
+use kd_api::detail::{DetailSummary, DetailView};
+use kd_api::protected::{ConfirmationRequest, ExecShellChoice, ProtectedAction};
 use kd_api::{Code, Command, Event, ObjectKey, Params, UnixMillis};
 
 use kd_catalog::Locale;
 
-use crate::keys::{Effect, KeyName};
+use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
-use crate::state::UiState;
+use crate::state::{CLICK_GUARD, UiState};
 
 /// How long a toast stays on screen.
 pub const TOAST_MILLIS: i64 = 5_000;
 
-/// The id of the element that holds the revealed value ("Copier" outside macOS copies
-/// it, so the value never goes into a script).
-pub const REVEAL_VALUE_ID: &str = "kd-reveal-value";
-
 /// The id of the command of the exec banner ("Copier la commande").
 pub const EXEC_COMMAND_ID: &str = "kd-exec-command";
-
-/// The id of the `kubectl auth can-i` command of a refused reveal.
-pub const REVEAL_COMMAND_ID: &str = "kd-reveal-command";
 
 // ------------------------------------------------------------------ what the UI owns
 
@@ -65,28 +54,34 @@ pub struct ProtectedUi {
     pub exec_pending: Option<ObjectKey>,
     /// The container chooser of an exec.
     pub chooser: Option<ContainerChooser>,
-    /// The field of the confirmation dialog.
-    pub field: ConfirmField,
-    /// The revealed value was copied ("Copié · …" next to its buttons).
-    pub copied: Option<CopyNote>,
-    /// The window lost its focus: a value that arrives now is masked at once.
-    pub window_blurred: bool,
+    /// The confirmation popup.
+    pub popup: ConfirmPopup,
 }
 
-/// The text field of the confirmation dialog.
+/// A button of the confirmation popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConfirmButton {
+    /// "Annuler": it has the focus when the popup opens.
+    Cancel,
+    /// The action: "Supprimer" or "Ouvrir le shell".
+    Action,
+}
+
+/// The confirmation popup of a request of the host.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ConfirmField {
-    /// The request the text belongs to (a new request starts an empty field).
+pub struct ConfirmPopup {
+    /// The request on screen (a new request starts a new popup).
     pub request: Option<u64>,
-    /// The text typed (never pasted).
-    pub typed: String,
-    /// The text was sent: the dialog waits for the host's verdict.
+    /// When the popup opened (the first change after the host sent it). Until
+    /// [`CLICK_GUARD`] after that, its action button ignores every activation; a popup
+    /// not stamped yet counts as just opened.
+    pub opened_at: Option<Instant>,
+    /// The button that has the focus ("Annuler" when the popup opens); `None` when the
+    /// focus left both. Enter activates this button only.
+    pub focus: Option<ConfirmButton>,
+    /// The action button was pressed: the confirmation was sent and the popup waits for
+    /// the host; a second press sends nothing.
     pub sent: bool,
-    /// A paste or a drop was refused: the dialog says so.
-    pub paste_refused: bool,
-    /// Bumped when the field must be drawn again from [`ConfirmField::typed`] (a
-    /// refused paste already changed the text in the webview).
-    pub revision: u32,
 }
 
 /// The container chooser of an exec: the containers of the Pod, the keyboard row on
@@ -108,65 +103,7 @@ impl ContainerChooser {
     }
 }
 
-/// The revealed value of a key was copied.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CopyNote {
-    /// The Secret.
-    pub secret: ObjectKey,
-    /// The key.
-    pub key: String,
-    /// The clipboard is cleared after 30 s (macOS); otherwise the note says to clear
-    /// it by hand.
-    pub clears: bool,
-}
-
 // ------------------------------------------------------------------ what the host said
-
-/// The answer of the host to the text typed, while the dialog stays open.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Verdict {
-    /// The request.
-    pub request: u64,
-    /// `protected.name_mismatch`.
-    pub code: Code,
-    /// Its parameters (`expected`).
-    pub params: Params,
-}
-
-/// The reveal of one key of the open Secret.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RevealView {
-    /// The Secret.
-    pub secret: ObjectKey,
-    /// The key.
-    pub key: String,
-    /// Where it stands.
-    pub state: RevealState,
-}
-
-/// Where a reveal stands.
-#[derive(Debug, Clone, PartialEq)]
-pub enum RevealState {
-    /// The value is shown until `expires_at` at the latest.
-    Shown {
-        /// The value (its `Debug` form hides it).
-        value: RevealedValue,
-        /// When it must be masked.
-        expires_at: UnixMillis,
-    },
-    /// The value was masked (the value is dropped).
-    Hidden {
-        /// Why.
-        reason: HideReason,
-    },
-    /// The key could not be read.
-    Failed {
-        /// Why (`reveal.forbidden`, `reveal.key_absent`, …).
-        code: Code,
-        /// Its parameters (never a value).
-        params: Params,
-    },
-}
 
 /// An action the host refused to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,12 +182,8 @@ pub enum ProtectedNotice {
 /// What the host said about the protected actions.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProtectedData {
-    /// The dialog to show.
+    /// The popup to show.
     pub confirmation: Option<Box<ConfirmationRequest>>,
-    /// The verdict on the text typed.
-    pub verdict: Option<Verdict>,
-    /// The reveal of the open Secret.
-    pub reveal: Option<RevealView>,
     /// The last action the host refused, shown disabled with its reason.
     pub unavailable: Option<Unavailable>,
     /// The toast or banner of the last action.
@@ -266,7 +199,6 @@ impl ProtectedData {
         match event {
             Event::ConfirmationRequired { request } => {
                 self.confirmation = Some(request);
-                self.verdict = None;
             }
             Event::ConfirmationRejected {
                 request,
@@ -278,42 +210,6 @@ impl ProtectedData {
                 code,
                 params,
             } => self.refused(action, code, params),
-            Event::KeyRevealed {
-                secret,
-                key,
-                value,
-                expires_at,
-            } => {
-                if !self.awaits_reveal(&secret, &key) {
-                    // Nobody waits for it any more (cancelled, or dropped when the window
-                    // lost its focus): it is never shown.
-                    return;
-                }
-                self.close_dialog_of(&secret);
-                self.reveal = Some(RevealView {
-                    secret,
-                    key,
-                    state: RevealState::Shown { value, expires_at },
-                });
-            }
-            Event::RevealFailed {
-                secret,
-                key,
-                code,
-                params,
-            } => {
-                self.close_dialog_of(&secret);
-                self.reveal = Some(RevealView {
-                    secret,
-                    key,
-                    state: RevealState::Failed { code, params },
-                });
-            }
-            Event::RevealHidden {
-                secret,
-                key,
-                reason,
-            } => self.hidden(&secret, &key, reason),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
                 self.toast(Toast::Launched { terminal });
@@ -372,7 +268,8 @@ impl ProtectedData {
         }
     }
 
-    /// The host refused the text typed, or the request is no longer pending.
+    /// The request is no longer pending (`protected.request_stale`): its popup closes
+    /// with a toast.
     fn rejected(&mut self, request: u64, code: Code, params: Params) {
         let current = self
             .confirmation
@@ -381,17 +278,7 @@ impl ProtectedData {
         if !current {
             return;
         }
-        if code == Code::ProtectedNameMismatch {
-            // The dialog stays open with the verdict.
-            self.verdict = Some(Verdict {
-                request,
-                code,
-                params,
-            });
-            return;
-        }
         self.confirmation = None;
-        self.verdict = None;
         self.toast(Toast::Reason { code, params });
     }
 
@@ -404,20 +291,14 @@ impl ProtectedData {
             .is_some_and(|pending| pending.action == action)
         {
             self.confirmation = None;
-            self.verdict = None;
         }
-        if matches!(
-            action,
-            ProtectedAction::Exec { .. } | ProtectedAction::Delete { .. }
-        ) {
-            if code == Code::ExecKubectlNotFound {
-                self.notice = Some(ProtectedNotice::Banner(exec_banner(code, params.clone())));
-            } else {
-                self.toast(Toast::Reason {
-                    code,
-                    params: params.clone(),
-                });
-            }
+        if code == Code::ExecKubectlNotFound {
+            self.notice = Some(ProtectedNotice::Banner(exec_banner(code, params.clone())));
+        } else {
+            self.toast(Toast::Reason {
+                code,
+                params: params.clone(),
+            });
         }
         if code == Code::DeleteUidUnknown {
             return;
@@ -429,30 +310,7 @@ impl ProtectedData {
         });
     }
 
-    /// The host masked a value: it is dropped.
-    fn hidden(&mut self, secret: &ObjectKey, key: &str, reason: HideReason) {
-        if let Some(reveal) = self.reveal.as_mut()
-            && &reveal.secret == secret
-            && reveal.key == key
-            && matches!(reveal.state, RevealState::Shown { .. })
-        {
-            reveal.state = RevealState::Hidden { reason };
-        }
-    }
-
-    /// Whether the dialog of the reveal of `key` of `secret` is open (it waits for the
-    /// value).
-    fn awaits_reveal(&self, secret: &ObjectKey, key: &str) -> bool {
-        self.confirmation.as_ref().is_some_and(|pending| {
-            matches!(
-                &pending.action,
-                ProtectedAction::RevealKey { secret: asked, key: asked_key }
-                    if asked == secret && asked_key == key
-            )
-        })
-    }
-
-    /// Closes the dialog once its action answered (the host accepted the text).
+    /// Closes the popup once its action answered.
     fn close_dialog_of(&mut self, object: &ObjectKey) {
         if self
             .confirmation
@@ -460,7 +318,6 @@ impl ProtectedData {
             .is_some_and(|pending| &pending.object == object)
         {
             self.confirmation = None;
-            self.verdict = None;
         }
     }
 
@@ -520,36 +377,8 @@ impl ProtectedData {
         self.toast(Toast::ForwardsStopped { count, context });
     }
 
-    /// The value shown, if any: the Secret, the key and the value.
-    pub fn shown(&self) -> Option<(&ObjectKey, &str, &RevealedValue, UnixMillis)> {
-        let reveal = self.reveal.as_ref()?;
-        match &reveal.state {
-            RevealState::Shown { value, expires_at } => {
-                Some((&reveal.secret, reveal.key.as_str(), value, *expires_at))
-            }
-            _ => None,
-        }
-    }
-
-    /// Masks the value shown (the value is dropped); returns whether one was shown.
-    pub fn hide(&mut self, reason: HideReason) -> bool {
-        match self.reveal.as_mut() {
-            Some(reveal) if matches!(reveal.state, RevealState::Shown { .. }) => {
-                reveal.state = RevealState::Hidden { reason };
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Time goes by: a value past its time is masked (the host masks it too), a toast
-    /// gets its first time, then goes after [`TOAST_MILLIS`].
+    /// Time goes by: a toast gets its first time, then goes after [`TOAST_MILLIS`].
     pub fn tick(&mut self, now: UnixMillis) {
-        if let Some((_, _, _, expires_at)) = self.shown()
-            && now >= expires_at
-        {
-            self.hide(HideReason::Expired);
-        }
         if let Some(ProtectedNotice::Toast { shown_at, .. }) = self.notice.as_mut() {
             match shown_at {
                 None => *shown_at = Some(now),
@@ -574,11 +403,9 @@ fn exec_banner(code: Code, params: Params) -> ExecBanner {
 
 // ------------------------------------------------------------------ rules
 
-/// Which protected action.
+/// Which action that needs the cluster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionKind {
-    /// "Révéler…".
-    Reveal,
     /// Exec (`s`, "Terminal", "Shell").
     Exec,
     /// "Supprimer…" (⌘⌫).
@@ -588,45 +415,20 @@ pub enum ActionKind {
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,
-/// and for a reveal, a delete or a port-forward no connection. `None`: enabled.
+/// and for a delete or a port-forward no connection. `None`: enabled.
 pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
     let connection = &frame.status.connection;
     if !connection.identity.is_confirmed() {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
-    if matches!(
-        kind,
-        ActionKind::Reveal | ActionKind::Delete | ActionKind::PortForward
-    ) && connection.state != ConnectionState::Connected
+    if matches!(kind, ActionKind::Delete | ActionKind::PortForward)
+        && connection.state != ConnectionState::Connected
     {
         let context = frame.context_name().unwrap_or_default().to_string();
         let params = Params::from([(param::CONTEXT.to_string(), context)]);
         return Some((Code::ProtectedOffline, params));
     }
     None
-}
-
-/// Why the reveal of `key` of `secret` is disabled: [`block_reason`], or the host
-/// refused it.
-pub fn reveal_block(
-    frame: &Frame,
-    data: &ProtectedData,
-    secret: &ObjectKey,
-    key: &str,
-) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, ActionKind::Reveal) {
-        return Some(reason);
-    }
-    let unavailable = data.unavailable.as_ref()?;
-    match &unavailable.action {
-        ProtectedAction::RevealKey {
-            secret: refused,
-            key: refused_key,
-        } if refused == secret && refused_key == key => {
-            Some((unavailable.code, unavailable.params.clone()))
-        }
-        _ => None,
-    }
 }
 
 /// Why an exec into `pod` is disabled: [`block_reason`], or the host refused one.
@@ -661,26 +463,8 @@ pub fn delete_block(
     }
 }
 
-/// Whether a revealed value of `secret` may stay on screen: its detail is open on the
-/// Overview tab (the key list).
-pub fn reveal_visible(ui: &UiState, secret: &ObjectKey) -> bool {
-    ui.detail
-        .as_ref()
-        .is_some_and(|detail| &detail.key == secret && detail.tab == DetailTab::Overview)
-}
-
-/// Drops what belongs to a view the UI no longer shows: the revealed value (any
-/// navigation masks it), the reveal failure or masked note of another Secret, a refusal
-/// about another object, the "Copié" note. Returns whether a value was shown: the host
-/// must then be told ([`Command::HideRevealed`], which also forgets a reveal in flight).
-pub fn mask_on_navigation(ui: &mut UiState, data: &mut ProtectedData) -> bool {
-    let mut tell_host = false;
-    if let Some(reveal) = &data.reveal
-        && !reveal_visible(ui, &reveal.secret)
-    {
-        tell_host = matches!(reveal.state, RevealState::Shown { .. });
-        data.reveal = None;
-    }
+/// Drops a refusal about an object the detail no longer shows.
+pub fn forget_on_navigation(ui: &UiState, data: &mut ProtectedData) {
     let open = ui.detail.as_ref().map(|detail| &detail.key);
     if data
         .unavailable
@@ -689,29 +473,6 @@ pub fn mask_on_navigation(ui: &mut UiState, data: &mut ProtectedData) -> bool {
     {
         data.unavailable = None;
     }
-    if ui
-        .protected
-        .copied
-        .as_ref()
-        .is_some_and(|note| !reveal_visible(ui, &note.secret))
-    {
-        ui.protected.copied = None;
-    }
-    tell_host
-}
-
-/// The reveal confirmed and on its way (its dialog waits for the value): the Secret and
-/// the key.
-pub fn reveal_in_flight<'a>(
-    ui: &ProtectedUi,
-    data: &'a ProtectedData,
-) -> Option<(&'a ObjectKey, &'a str)> {
-    let pending = data.confirmation.as_ref()?;
-    let sent = ui.field.sent && ui.field.request == Some(pending.request);
-    match &pending.action {
-        ProtectedAction::RevealKey { secret, key } if sent => Some((secret, key.as_str())),
-        _ => None,
-    }
 }
 
 /// Whether a delete was confirmed and waits for the host: it cannot be cancelled any
@@ -719,105 +480,78 @@ pub fn reveal_in_flight<'a>(
 pub fn delete_in_flight(ui: &ProtectedUi, data: &ProtectedData) -> bool {
     data.confirmation.as_ref().is_some_and(|pending| {
         matches!(pending.action, ProtectedAction::Delete { .. })
-            && ui.field.sent
-            && ui.field.request == Some(pending.request)
+            && ui.popup.sent
+            && ui.popup.request == Some(pending.request)
     })
 }
 
-/// What "Annuler" or Escape sends while a confirmation is open: the cancel, and for a
-/// reveal already confirmed the hide (it forgets the read in flight). Nothing for a
-/// delete already sent: it cannot be cancelled, the dialog waits for the host.
+/// What "Annuler", Escape or Enter on "Annuler" sends while a popup is open: the
+/// cancel. Nothing for a delete already sent: it cannot be cancelled, the popup waits
+/// for the host.
 pub fn cancel_commands(ui: &ProtectedUi, data: &ProtectedData) -> Vec<Command> {
-    let Some(request) = &data.confirmation else {
-        return Vec::new();
-    };
-    if delete_in_flight(ui, data) {
+    if data.confirmation.is_none() || delete_in_flight(ui, data) {
         return Vec::new();
     }
-    let mut commands = vec![Command::CancelProtectedAction];
-    if ui.field.sent && matches!(request.action, ProtectedAction::RevealKey { .. }) {
-        commands.push(Command::HideRevealed);
-    }
-    commands
+    vec![Command::CancelProtectedAction]
 }
 
-/// The window gained (`focused`) or lost its focus. Losing it masks the value shown
-/// and drops a reveal on its way: its dialog closes and the key says the value was
-/// masked. Returns whether the host must be told ([`Command::HideRevealed`],
-/// which also cancels the read in flight).
-pub fn window_focus_changed(focused: bool, ui: &mut UiState, data: &mut ProtectedData) -> bool {
-    ui.protected.window_blurred = !focused;
-    if focused {
-        return false;
-    }
-    let mut tell_host = data.hide(HideReason::Asked);
-    let in_flight = reveal_in_flight(&ui.protected, data)
-        .map(|(secret, key)| (secret.clone(), key.to_string()));
-    if let Some((secret, key)) = in_flight {
-        data.confirmation = None;
-        data.verdict = None;
-        data.reveal = Some(RevealView {
-            secret,
-            key,
-            state: RevealState::Hidden {
-                reason: HideReason::Asked,
-            },
-        });
-        ui.protected.field.sent = false;
-        tell_host = true;
-    }
-    tell_host
-}
-
-/// A value that arrived while the window has no focus is masked at once, before it is
-/// drawn. Returns whether the host must be told ([`Command::HideRevealed`]).
-pub fn mask_while_blurred(ui: &UiState, data: &mut ProtectedData) -> bool {
-    ui.protected.window_blurred && data.hide(HideReason::Asked)
-}
-
-/// Keeps the confirmation field with its dialog: a new request starts an empty field,
-/// a verdict ends the wait.
-pub fn reconcile_field(ui: &mut ProtectedUi, data: &ProtectedData) {
+/// Keeps the popup state with the request of the host: a new request opens a new
+/// popup at `now`, "Annuler" focused, nothing sent; no request closes it.
+pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant) {
     let request = data.confirmation.as_ref().map(|pending| pending.request);
-    if ui.field.request != request {
-        ui.field = ConfirmField {
-            request,
-            revision: ui.field.revision.wrapping_add(1),
-            ..ConfirmField::default()
-        };
+    if ui.popup.request == request {
         return;
     }
-    if ui.field.sent
-        && data
-            .verdict
-            .as_ref()
-            .is_some_and(|verdict| Some(verdict.request) == request)
-    {
-        ui.field.sent = false;
-    }
+    ui.popup = match request {
+        Some(_) => ConfirmPopup {
+            request,
+            opened_at: Some(now),
+            focus: Some(ConfirmButton::Cancel),
+            sent: false,
+        },
+        None => ConfirmPopup::default(),
+    };
 }
 
-/// Whether the field takes `new` after `old`: one character typed (anywhere), or any
-/// text removed, or a selection replaced by one character. More than one character at
-/// once is a paste (or a drop): refused, the field must be typed.
-pub fn accepts_typed(old: &str, new: &str) -> bool {
-    let old: Vec<char> = old.chars().collect();
-    let new: Vec<char> = new.chars().collect();
-    let prefix = old
-        .iter()
-        .zip(&new)
-        .take_while(|(left, right)| left == right)
-        .count();
-    let room = old.len().min(new.len()) - prefix;
-    let suffix = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
-        .take(room)
-        .take_while(|(left, right)| left == right)
-        .count();
-    let inserted = new.len() - prefix - suffix;
-    inserted <= 1
+/// When the guard of the action button of the popup ends, while it runs: the popup of
+/// the pending request opened less than [`CLICK_GUARD`] ago. A popup not stamped yet
+/// ([`reconcile_popup`]) has no end yet: [`action_guarded`] holds it.
+pub fn popup_guard_end(ui: &UiState, data: &ProtectedData) -> Option<Instant> {
+    let pending = data.confirmation.as_ref()?;
+    let popup = &ui.protected.popup;
+    if popup.request != Some(pending.request) {
+        return None;
+    }
+    let end = popup.opened_at?.checked_add(CLICK_GUARD)?;
+    (ui.clock.now() < end).then_some(end)
+}
+
+/// Whether the action button of the popup ignores activations now: its guard runs, or
+/// the popup is not stamped yet (it just arrived).
+pub fn action_guarded(ui: &UiState, data: &ProtectedData) -> bool {
+    let Some(pending) = data.confirmation.as_ref() else {
+        return false;
+    };
+    let popup = &ui.protected.popup;
+    popup.request != Some(pending.request)
+        || popup.opened_at.is_none()
+        || popup_guard_end(ui, data).is_some()
+}
+
+/// The action button of the popup pressed (a click, or Enter or Space while it has the
+/// focus): the confirmation to send, marked sent. The button is then disabled and has
+/// the focus no more: Enter activates nothing. `None` while its guard runs, once it was
+/// sent (no double send), or without a popup.
+pub fn press_action(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
+    let pending = data.confirmation.as_ref()?;
+    if action_guarded(ui, data) || ui.protected.popup.sent {
+        return None;
+    }
+    ui.protected.popup.sent = true;
+    ui.protected.popup.focus = None;
+    Some(Command::ConfirmProtectedAction {
+        request: pending.request,
+    })
 }
 
 /// The container chooser of the Pod of `detail`: its containers, the keyboard row on
@@ -878,31 +612,14 @@ pub fn exec_request(chooser: &ContainerChooser, language: Locale) -> Option<Comm
     })
 }
 
-/// The request of "Révéler la clé `key`" of `secret`.
-pub fn reveal_request(secret: &ObjectKey, key: &str) -> Command {
-    Command::RequestProtectedAction {
-        action: ProtectedAction::RevealKey {
-            secret: secret.clone(),
-            key: key.to_string(),
-        },
-    }
-}
-
-/// The request of "Supprimer…" of `object`: the host answers with its confirmation (the
-/// object name to type) or why it cannot run. Nothing is deleted before the name.
+/// The request of "Supprimer…" of `object`: the host answers with its confirmation popup
+/// or why it cannot run. Nothing is deleted before "Supprimer" of that popup.
 pub fn delete_request(object: &ObjectKey) -> Command {
     Command::RequestProtectedAction {
         action: ProtectedAction::Delete {
             object: object.clone(),
         },
     }
-}
-
-/// "Révéler…" of `key` clicked: the request to send. `None` while the click guard of
-/// the detail runs ([`UiState::detail_click_guarded`]): the click is the second half
-/// of the double click that opened the detail.
-pub fn reveal_click(ui: &UiState, secret: &ObjectKey, key: &str) -> Option<Command> {
-    (!ui.detail_click_guarded()).then(|| reveal_request(secret, key))
 }
 
 /// "Shell" or "Terminal" clicked: starts an exec into `pod`
@@ -916,12 +633,6 @@ pub fn exec_click(ui: &mut UiState, pod: ObjectKey) -> Vec<Effect> {
     crate::keys::start_exec(ui, table, pod)
 }
 
-/// The seconds left before the value is masked, rounded up ("Masquée dans 30 s").
-pub fn seconds_left(expires_at: UnixMillis, now: UnixMillis) -> u64 {
-    let millis = (expires_at - now).max(0);
-    u64::try_from((millis + 999) / 1_000).unwrap_or(0)
-}
-
 // ------------------------------------------------------------------ dialogs and keys
 
 /// The dialog of a protected action on screen.
@@ -929,11 +640,11 @@ pub fn seconds_left(expires_at: UnixMillis, now: UnixMillis) -> u64 {
 pub enum ProtectedModal {
     /// The container chooser of an exec.
     Chooser(ContainerChooser),
-    /// The confirmation of the host.
+    /// The confirmation popup of the host.
     Confirm(Box<ConfirmationRequest>),
 }
 
-/// The protected dialog to show: the confirmation of the host comes over the chooser.
+/// The protected dialog to show: the confirmation popup comes over the chooser.
 pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
     if let Some(request) = &data.confirmation {
         return Some(ProtectedModal::Confirm(request.clone()));
@@ -944,26 +655,55 @@ pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
 /// What a key does while a protected dialog is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtectedKey {
-    /// Escape or "Annuler": close without running anything.
+    /// Escape, "Annuler", or Enter while "Annuler" has the focus: close without running
+    /// anything.
     Cancel,
-    /// Enter in the confirmation: send the text typed.
-    Submit,
+    /// Enter while the action button of the popup has the focus: press it
+    /// ([`press_action`]: nothing while its guard runs or once it was sent).
+    Press,
+    /// Tab or Shift+Tab in the popup: the focus goes to this button (it stays in the
+    /// popup).
+    Focus(ConfirmButton),
     /// Enter in the chooser: ask for the exec into the selected container.
     Choose,
     /// j/k or the arrows in the chooser.
     Move(isize),
-    /// The key is the dialog's (prevent the window shortcut).
+    /// The key is the dialog's (prevent the window shortcut and the default action).
     Hold,
-    /// The key goes to the field (typing).
+    /// The key keeps its default action (Space on a focused button, Tab in the chooser).
     Pass,
 }
 
-/// The key `key` while `modal` is open.
-pub fn modal_key(modal: &ProtectedModal, key: &KeyName) -> ProtectedKey {
+/// The key `input` while `modal` is open; `focus` is the button of the popup that has
+/// the focus ([`ConfirmPopup::focus`]).
+///
+/// In the popup, Enter activates only the focused button and nothing when the focus
+/// left both; Tab and Shift+Tab go from one button to the other; Space keeps its
+/// default action (a click on the focused button); every other key is held. A key held
+/// down never acts: its auto-repeats are held (Escape still cancels), so an Enter kept
+/// down on the action button through the click guard confirms nothing.
+pub fn modal_key(
+    modal: &ProtectedModal,
+    focus: Option<ConfirmButton>,
+    input: &KeyInput,
+) -> ProtectedKey {
+    let key = &input.key;
     match (modal, key) {
         (_, KeyName::Escape) => ProtectedKey::Cancel,
-        (ProtectedModal::Confirm(_), KeyName::Enter) => ProtectedKey::Submit,
-        (ProtectedModal::Confirm(_), _) => ProtectedKey::Pass,
+        (ProtectedModal::Confirm(_), _) if input.repeat => ProtectedKey::Hold,
+        (ProtectedModal::Confirm(_), KeyName::Enter) => match focus {
+            Some(ConfirmButton::Cancel) => ProtectedKey::Cancel,
+            Some(ConfirmButton::Action) => ProtectedKey::Press,
+            None => ProtectedKey::Hold,
+        },
+        (ProtectedModal::Confirm(_), KeyName::Tab) => ProtectedKey::Focus(match focus {
+            Some(ConfirmButton::Cancel) => ConfirmButton::Action,
+            Some(ConfirmButton::Action) => ConfirmButton::Cancel,
+            None if input.shift => ConfirmButton::Action,
+            None => ConfirmButton::Cancel,
+        }),
+        (ProtectedModal::Confirm(_), KeyName::Char(text)) if text == " " => ProtectedKey::Pass,
+        (ProtectedModal::Confirm(_), _) => ProtectedKey::Hold,
         (ProtectedModal::Chooser(_), KeyName::Enter) => ProtectedKey::Choose,
         (ProtectedModal::Chooser(_), KeyName::ArrowDown) => ProtectedKey::Move(1),
         (ProtectedModal::Chooser(_), KeyName::ArrowUp) => ProtectedKey::Move(-1),
@@ -985,72 +725,12 @@ pub fn move_chooser(ui: &mut ProtectedUi, step: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kd_api::protected::RevealedEncoding;
-
-    fn secret(text: &str) -> RevealedValue {
-        fixture::revealed(RevealedEncoding::Text, text)
-    }
 
     #[test]
-    fn typing_is_accepted_and_pasting_is_refused() {
-        assert!(accepts_typed("", "p"));
-        assert!(accepts_typed("pay", "payx"));
-        assert!(accepts_typed("pay", "pxay"), "one character in the middle");
-        assert!(accepts_typed("payments", "pay"), "a selection removed");
-        assert!(
-            accepts_typed("payments", "paxts"),
-            "a selection replaced by one"
-        );
-        assert!(accepts_typed("aa", "aaa"));
-        assert!(!accepts_typed("", "payments"), "a paste");
-        assert!(!accepts_typed("pay", "payments"), "a paste at the end");
-        assert!(!accepts_typed("pay", "xxpay"));
-    }
-
-    #[test]
-    fn a_mismatch_keeps_the_dialog_and_an_answer_closes_it() {
-        let request = fixture::reveal_confirmation(7);
-        let secret_key = request.object.clone();
+    fn a_stale_request_closes_the_popup_with_a_toast() {
         let mut data = ProtectedData::default();
         data.apply(Event::ConfirmationRequired {
-            request: Box::new(request),
-        });
-        data.apply(Event::ConfirmationRejected {
-            request: 7,
-            code: Code::ProtectedNameMismatch,
-            params: Params::from([(param::EXPECTED.to_string(), "payments".to_string())]),
-        });
-        assert!(data.confirmation.is_some());
-        assert_eq!(
-            data.verdict.as_ref().map(|verdict| verdict.request),
-            Some(7)
-        );
-        data.apply(Event::KeyRevealed {
-            secret: secret_key.clone(),
-            key: "password".to_string(),
-            value: secret("kd-witness"),
-            expires_at: 30_000,
-        });
-        assert!(data.confirmation.is_none());
-        assert!(data.shown().is_some());
-        assert!(!format!("{data:?}").contains("kd-witness"));
-        data.tick(29_999);
-        assert!(data.shown().is_some());
-        data.tick(30_000);
-        assert!(data.shown().is_none(), "masked at expires_at at the latest");
-        assert!(matches!(
-            data.reveal.as_ref().map(|reveal| &reveal.state),
-            Some(RevealState::Hidden {
-                reason: HideReason::Expired
-            })
-        ));
-    }
-
-    #[test]
-    fn a_stale_request_closes_the_dialog_with_a_toast() {
-        let mut data = ProtectedData::default();
-        data.apply(Event::ConfirmationRequired {
-            request: Box::new(fixture::reveal_confirmation(3)),
+            request: Box::new(fixture::exec_confirmation(3)),
         });
         data.apply(Event::ConfirmationRejected {
             request: 3,
@@ -1106,115 +786,24 @@ mod tests {
     }
 
     #[test]
-    fn navigation_drops_the_value_and_tells_the_host() {
-        let secret_key = fixture::reveal_secret();
-        let mut ui = fixture::reveal_ui();
+    fn navigation_drops_a_refusal_about_another_object() {
+        let pod = fixture::exec_pod();
+        let mut ui = crate::fixture::detail_ui(pod.clone(), kd_api::detail::DetailTab::Overview);
         let mut data = ProtectedData {
-            reveal: Some(RevealView {
-                secret: secret_key.clone(),
-                key: "password".to_string(),
-                state: RevealState::Shown {
-                    value: fixture::revealed(RevealedEncoding::Base64, "AAE="),
-                    expires_at: 1,
+            unavailable: Some(Unavailable {
+                action: ProtectedAction::Delete {
+                    object: pod.clone(),
                 },
+                code: Code::ProtectedOffline,
+                params: Params::new(),
             }),
             ..ProtectedData::default()
         };
-        assert!(!mask_on_navigation(&mut ui, &mut data), "still visible");
-        assert!(data.shown().is_some());
-        if let Some(detail) = ui.detail.as_mut() {
-            detail.tab = DetailTab::Yaml;
-        }
-        assert!(mask_on_navigation(&mut ui, &mut data), "another tab");
-        assert!(data.reveal.is_none());
-        assert!(!mask_on_navigation(&mut ui, &mut data), "told once");
-    }
-
-    /// The reveal of `password` confirmed: its dialog waits for the value.
-    fn confirmed_reveal(request: u64) -> (UiState, ProtectedData) {
-        let mut ui = fixture::reveal_ui();
-        let mut data = ProtectedData::default();
-        data.apply(Event::ConfirmationRequired {
-            request: Box::new(fixture::reveal_confirmation(request)),
-        });
-        reconcile_field(&mut ui.protected, &data);
-        ui.protected.field.typed = "payments".to_string();
-        ui.protected.field.sent = true;
-        (ui, data)
-    }
-
-    fn key_revealed(secret_key: &ObjectKey) -> Event {
-        Event::KeyRevealed {
-            secret: secret_key.clone(),
-            key: "password".to_string(),
-            value: secret("kd-witness-blur"),
-            expires_at: 30_000,
-        }
-    }
-
-    #[test]
-    fn losing_the_focus_during_a_reveal_never_shows_the_value() {
-        let secret_key = fixture::reveal_secret();
-        let (mut ui, mut data) = confirmed_reveal(9);
-        assert_eq!(
-            reveal_in_flight(&ui.protected, &data),
-            Some((&secret_key, "password"))
-        );
-        // Confirmed, then the window loses its focus before the value arrives.
-        assert!(
-            window_focus_changed(false, &mut ui, &mut data),
-            "the host cancels the read"
-        );
-        assert!(data.confirmation.is_none(), "the dialog closed");
-        assert!(matches!(
-            data.reveal.as_ref().map(|reveal| &reveal.state),
-            Some(RevealState::Hidden {
-                reason: HideReason::Asked
-            })
-        ));
-        // The value was already on its way: it is never shown, focus or not.
-        data.apply(key_revealed(&secret_key));
-        assert!(!mask_while_blurred(&ui, &mut data));
-        assert!(data.shown().is_none());
-        assert!(!window_focus_changed(true, &mut ui, &mut data));
-        assert!(data.shown().is_none());
-        assert!(!format!("{data:?}").contains("kd-witness-blur"));
-    }
-
-    #[test]
-    fn a_value_arriving_in_an_unfocused_window_is_masked_at_once() {
-        let secret_key = fixture::reveal_secret();
-        let (mut ui, mut data) = confirmed_reveal(10);
-        // The focus went while the dialog was only open (nothing confirmed yet).
-        ui.protected.field.sent = false;
-        assert!(!window_focus_changed(false, &mut ui, &mut data));
-        assert!(data.confirmation.is_some(), "an unconfirmed dialog stays");
-        // Defence in depth: however a value gets in while the window has no focus, it
-        // is masked before it is drawn.
-        data.apply(key_revealed(&secret_key));
-        assert!(data.shown().is_some());
-        assert!(
-            mask_while_blurred(&ui, &mut data),
-            "masked and the host told"
-        );
-        assert!(data.shown().is_none());
-        // A shown value is masked when the focus goes.
-        let (mut ui, mut data) = confirmed_reveal(11);
-        data.apply(key_revealed(&secret_key));
-        assert!(data.shown().is_some());
-        assert!(
-            !mask_while_blurred(&ui, &mut data),
-            "the window has its focus"
-        );
-        assert!(window_focus_changed(false, &mut ui, &mut data));
-        assert!(data.shown().is_none());
-    }
-
-    #[test]
-    fn a_value_nobody_waits_for_is_dropped() {
-        let mut data = ProtectedData::default();
-        data.apply(key_revealed(&fixture::reveal_secret()));
-        assert!(data.reveal.is_none(), "no dialog asked for it");
+        forget_on_navigation(&ui, &mut data);
+        assert!(data.unavailable.is_some(), "its object is open");
+        ui.detail = None;
+        forget_on_navigation(&ui, &mut data);
+        assert!(data.unavailable.is_none());
     }
 
     #[test]
@@ -1231,13 +820,5 @@ mod tests {
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(2));
         move_chooser(&mut ui, -5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(0));
-    }
-
-    #[test]
-    fn countdown_rounds_up() {
-        assert_eq!(seconds_left(30_000, 0), 30);
-        assert_eq!(seconds_left(30_000, 1), 30);
-        assert_eq!(seconds_left(30_000, 29_001), 1);
-        assert_eq!(seconds_left(30_000, 31_000), 0);
     }
 }

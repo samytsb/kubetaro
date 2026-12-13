@@ -1,8 +1,8 @@
 //! The sidebar (Triage, `docs/design/triage/`): full height on the window background,
 //! the macOS traffic lights in its top 44 px (a window drag area), then
 //!
-//! - the context switcher: a mark, the context name, its environment tag and two
-//!   chevrons; it opens the context picker, and stays usable over the dialogs (rule L4).
+//! - the context switcher: a mark, the context name and two chevrons; it opens the
+//!   context picker, and stays usable over the dialogs (rule L4).
 //!   Before the first pick (no context open) it reads "? Aucun contexte", the Issues and
 //!   Overview entries are dimmed and inert, and no other entry shows;
 //! - "Search or run…" (⌘K): it opens the command palette ([`super::palette`]);
@@ -97,8 +97,7 @@ fn nav_focused(ui: &mut crate::state::UiState) -> Vec<Effect> {
 }
 
 /// The context switcher: the mark (the first letter of the context), its name (the
-/// warning icon after it for a look-alike), its environment tag and two chevrons. A
-/// click opens the context picker on the current context, or closes it. Before the
+/// warning icon after it for a look-alike) and two chevrons. A click opens the context picker on the current context, or closes it. Before the
 /// first pick: "?" and "Aucun contexte" (the picker is already the main panel).
 fn switcher(view: &View) -> Element {
     let open = view.ui.picker.open;
@@ -127,7 +126,6 @@ fn switcher(view: &View) -> Element {
             }
         }
     });
-    let tag = picker::env_tag(catalog, current.env);
     let class = if open { "ctx open" } else { "ctx" };
     let expanded = if open { "true" } else { "false" };
     let click_view = view.clone();
@@ -142,7 +140,6 @@ fn switcher(view: &View) -> Element {
             span { class: "mark", "aria-hidden": "true", "{mark}" }
             span { class: "name", {parts} }
             {marker}
-            {tag}
             {icons::chevrons_up_down(14)}
         }
     }

@@ -86,6 +86,7 @@ impl Stroke {
             shift,
             command,
             alt: false,
+            repeat: false,
         };
         let named = |key: KeyName, shift: bool| KeyInput {
             key,
@@ -94,6 +95,7 @@ impl Stroke {
             shift,
             command: false,
             alt: false,
+            repeat: false,
         };
         match self {
             Stroke::Char(text) => KeyInput::char(text),
@@ -193,8 +195,8 @@ pub struct Shortcut {
     pub label: Label,
     /// Its keys.
     pub keys: Keys,
-    /// A protected action (exec, reveal and delete: its confirmation always asks for a
-    /// typed name, the cluster's or the object's): tagged "protégé".
+    /// A protected action (exec and delete: it always asks for a confirmation in a
+    /// popup, "Annuler" focused): tagged "protégé".
     pub protected: bool,
     /// A tag after the label saying where its keys work, when that is narrower than
     /// its group (a catalog key: "une fois affichée").
@@ -422,8 +424,9 @@ const OBJECT: [Shortcut; 11] = [
         tag: None,
         place: Place::Object,
     },
-    // ⇧F only asks: the dialog has a Start button (no typed name: the sheet's lock
-    // means a typed name).
+    // ⇧F only asks: its dialog starts a local forward that changes nothing in the
+    // cluster; not one of the protected actions (the sheet's lock means their
+    // confirmation popup).
     Shortcut {
         label: Label::Text(text::PORT_FORWARD_ACTION),
         keys: Keys::One(Stroke::Shift("f")),
@@ -431,7 +434,7 @@ const OBJECT: [Shortcut; 11] = [
         tag: None,
         place: Place::Object,
     },
-    // ⌘⌫ only asks: the dialog wants the object name typed.
+    // ⌘⌫ only asks: the confirmation popup opens, "Annuler" focused.
     Shortcut {
         label: Label::Text(text::DELETE_ACTION),
         keys: Keys::One(Stroke::CommandBackspace),

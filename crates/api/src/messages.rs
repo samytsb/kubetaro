@@ -18,9 +18,9 @@ use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
 use crate::port_forward::ForwardRequest;
-use crate::protected::{ConfirmationRequest, HideReason, ProtectedAction, RevealedValue};
+use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::resources::ResourceId;
-use crate::time::UnixMillis;
+use crate::secret_values::{HideReason, SecretValue};
 use crate::view::{ListView, SortSpec, TableId};
 
 /// The generations a message refers to.
@@ -123,8 +123,8 @@ pub enum Command {
     /// session; a YAML text not yet delivered is dropped.
     CloseDetail,
     /// Asks for the read-only YAML of an object: the host answers
-    /// [`Event::YamlReady`] or [`Event::YamlFailed`]. A Secret is read in metadata
-    /// form only.
+    /// [`Event::YamlReady`] or [`Event::YamlFailed`]. A Secret is read in full (its
+    /// values, base64), or as metadata after a 403.
     RequestYaml {
         /// The object.
         key: ObjectKey,
@@ -163,20 +163,26 @@ pub enum Command {
         /// The action.
         action: ProtectedAction,
     },
-    /// The text typed in the confirmation dialog: the host checks it (an exact match of
-    /// the expected name) and runs the action, or answers
-    /// [`Event::ConfirmationRejected`].
+    /// The action button of the confirmation popup was pressed: the host runs the
+    /// action if `request` is still the pending one and nothing changed since the popup
+    /// showed it, or answers [`Event::ConfirmationRejected`] or
+    /// [`Event::ActionUnavailable`].
     ConfirmProtectedAction {
         /// [`ConfirmationRequest::request`].
         request: u64,
-        /// The text typed.
-        typed: String,
     },
-    /// Closes the confirmation dialog without running the action.
+    /// Closes the confirmation popup without running the action.
     CancelProtectedAction,
-    /// Masks the revealed value ("Masquer", or the window lost its focus): the host
-    /// answers [`Event::RevealHidden`].
-    HideRevealed,
+    /// Reads every value of the Secret open in the detail ("Afficher les valeurs"): one
+    /// `GET`, no confirmation. The host answers [`Event::SecretValuesShown`] or
+    /// [`Event::SecretValuesFailed`]. See [`crate::secret_values`].
+    ShowSecretValues {
+        /// The Secret (the one open in the detail).
+        secret: ObjectKey,
+    },
+    /// Hides the values shown ("Masquer"; one Secret at a time): the host answers
+    /// [`Event::SecretValuesHidden`] when values were shown or being read.
+    HideSecretValues,
     /// Opens the generic table of a kind (see [`crate::resources`]): the
     /// host lists it in `Table` format and watches it while it is open. Another kind
     /// replaces it.
@@ -321,12 +327,13 @@ pub enum Event {
         key: ObjectKey,
         /// The text (never stored; keep it only while the YAML tab is open).
         text: YamlText,
-        /// The object was read in metadata form only (a Secret): the text holds no data.
+        /// true: a Secret whose full `GET` was refused (403); its metadata only, the text
+        /// holds no data.
         metadata_only: bool,
     },
     /// The YAML could not be read: `rbac.forbidden` (with the verb `get` and the
-    /// resource), `detail.not_found`, `watch.metadata_unsupported` (a Secret answered
-    /// in full form: refused, never shown), `detail.too_large`, `detail.offline`, or a
+    /// resource), `detail.not_found`, `watch.metadata_unsupported` (the metadata
+    /// fallback of a Secret answered in full form: refused, never shown), `detail.too_large`, `detail.offline`, or a
     /// transport code.
     YamlFailed {
         /// The object.
@@ -365,19 +372,20 @@ pub enum Event {
         /// What changed.
         change: ConnectionEvent,
     },
-    /// A protected action waits for its confirmation: show the dialog.
+    /// A protected action waits for its confirmation: show the popup.
     ConfirmationRequired {
-        /// What the dialog shows.
+        /// What the popup shows.
         request: Box<ConfirmationRequest>,
     },
-    /// The name typed is not the expected one (`protected.name_mismatch`), or the
-    /// request is no longer pending (`protected.request_stale`, the dialog closes).
+    /// The request is no longer pending (`protected.request_stale`, the popup closes).
+    /// A context, identity or object that changed since the popup showed it is answered
+    /// with [`Event::ActionUnavailable`] carrying `protected.request_stale`.
     ConfirmationRejected {
         /// [`ConfirmationRequest::request`].
         request: u64,
         /// Why.
         code: Code,
-        /// Its parameters (`expected`).
+        /// Its parameters (none today).
         params: Params,
     },
     /// A protected action cannot run now: the UI shows it disabled with this reason.
@@ -385,42 +393,38 @@ pub enum Event {
         /// The action asked for.
         action: ProtectedAction,
         /// Why (`protected.identity_unconfirmed`, `protected.offline`,
-        /// `protected.invalid_target`, `exec.kubectl_not_found`).
+        /// `protected.invalid_target`, `protected.request_stale`,
+        /// `exec.kubectl_not_found`, `delete.uid_unknown`).
         code: Code,
         /// Its parameters (`command`: the command to copy when kubectl is missing).
         params: Params,
     },
-    /// The value of a key, for the reveal view only (never stored, logged or put in a
-    /// tooltip); mask it at `expires_at` at the latest.
-    KeyRevealed {
+    /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
+    /// values view only (never stored, logged or put in a tooltip). Drop them when the
+    /// Secret is no longer open, or on [`Event::SecretValuesHidden`].
+    SecretValuesShown {
         /// The Secret.
         secret: ObjectKey,
-        /// The key.
-        key: String,
-        /// The value.
-        value: RevealedValue,
-        /// When the value must be masked again (now + 30 s).
-        expires_at: UnixMillis,
+        /// Its `metadata.resourceVersion` at the read.
+        resource_version: Option<String>,
+        /// Every key of `data`, sorted by key.
+        values: Vec<SecretValue>,
     },
-    /// The key could not be revealed.
-    RevealFailed {
+    /// The values could not be read.
+    SecretValuesFailed {
         /// The Secret.
         secret: ObjectKey,
-        /// The key.
-        key: String,
-        /// `reveal.forbidden` (with `command`), `reveal.key_absent`,
-        /// `reveal.secret_absent`, `reveal.too_large`, `reveal.invalid_answer`,
-        /// `protected.offline` or a transport code.
+        /// `reveal.forbidden` (with `command` and `user`), `reveal.secret_absent`,
+        /// `reveal.too_large`, `reveal.invalid_answer`, `protected.offline`,
+        /// `protected.invalid_target` or a transport code.
         code: Code,
-        /// Its parameters.
+        /// Its parameters (namespace and name; never a value).
         params: Params,
     },
-    /// The revealed value must be masked now (drop it).
-    RevealHidden {
+    /// The values shown (or being read) must go now (drop them).
+    SecretValuesHidden {
         /// The Secret.
         secret: ObjectKey,
-        /// The key.
-        key: String,
         /// Why.
         reason: HideReason,
     },
@@ -470,7 +474,7 @@ pub enum Event {
         /// Its parameters.
         params: Params,
     },
-    /// The API server accepted the `DELETE` of the object confirmed in the dialog
+    /// The API server accepted the `DELETE` of the object confirmed in the popup
     /// (2xx): the object goes away through the watch (it may show `Terminating` while
     /// its finalizers run).
     DeleteRequested {
@@ -479,7 +483,7 @@ pub enum Event {
         /// Its real kind name (`Deployment`), for the notice.
         kind_name: String,
     },
-    /// The delete of the object confirmed in the dialog failed: `delete.forbidden`
+    /// The delete of the object confirmed in the popup failed: `delete.forbidden`
     /// (with `command` and `user`), `delete.not_found`, `delete.conflict`,
     /// `delete.failed` (with `status`), `delete.no_answer` (it may have been applied),
     /// `protected.offline` (nothing was sent), the re-login code of a 401, or a
@@ -751,8 +755,9 @@ mod tests {
     }
 
     #[test]
-    fn protected_messages_round_trip_without_the_value() {
-        use crate::protected::{ExecShellChoice, RevealedEncoding};
+    fn secret_value_messages_round_trip_without_the_value() {
+        use crate::protected::ExecShellChoice;
+        use crate::secret_values::{RevealedEncoding, RevealedValue};
         let action = ProtectedAction::Exec {
             pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
             container: "app".to_string(),
@@ -780,18 +785,86 @@ mod tests {
             matches!(&read, Some(ProtectedAction::Exec { language, .. }) if language.is_empty()),
             "{read:?}"
         );
-        let revealed = Event::KeyRevealed {
-            secret: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
-            key: "password".to_string(),
-            value: RevealedValue::new(
-                RevealedEncoding::Text,
-                secrecy::SecretString::from("kd-witness-message"),
-            ),
-            expires_at: 30_000,
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "db");
+        let show = CommandMessage {
+            generation: Generation::default(),
+            body: Command::ShowSecretValues {
+                secret: secret.clone(),
+            },
         };
-        let json = serde_json::to_string(&revealed).unwrap_or_default();
-        assert!(!json.contains("kd-witness-message"), "{json}");
-        assert!(!format!("{revealed:?}").contains("kd-witness-message"));
+        let json = serde_json::to_string(&show).unwrap_or_default();
+        assert!(json.contains(r#""command":"show_secret_values""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(show)
+        );
+        let shown = Event::SecretValuesShown {
+            secret: secret.clone(),
+            resource_version: Some("42".to_string()),
+            values: vec![
+                SecretValue {
+                    key: "password".to_string(),
+                    value: RevealedValue::new(
+                        RevealedEncoding::Text,
+                        secrecy::SecretString::from("kd-witness-message"),
+                    ),
+                },
+                SecretValue {
+                    key: "tls.key".to_string(),
+                    value: RevealedValue::new(
+                        RevealedEncoding::Base64,
+                        secrecy::SecretString::from("a2Qtd2l0bmVzcy1tZXNzYWdl"),
+                    ),
+                },
+            ],
+        };
+        let json = serde_json::to_string(&shown).unwrap_or_default();
+        assert!(json.contains(r#""event":"secret_values_shown""#), "{json}");
+        assert!(json.contains(r#""key":"password""#), "{json}");
+        for witness in ["kd-witness-message", "a2Qtd2l0bmVzcy1tZXNzYWdl"] {
+            assert!(!json.contains(witness), "{json}");
+            let debug = format!("{shown:?}");
+            assert!(!debug.contains(witness), "{debug}");
+            assert!(debug.contains("[hidden]"), "{debug}");
+        }
+        // Read back, the keys and encodings stay and every value is empty.
+        let back = serde_json::from_str::<Event>(&json).ok();
+        let Some(Event::SecretValuesShown { values, .. }) = back else {
+            panic!("{back:?}");
+        };
+        let keys: Vec<(&str, RevealedEncoding, bool)> = values
+            .iter()
+            .map(|pair| {
+                (
+                    pair.key.as_str(),
+                    pair.value.encoding(),
+                    pair.value.is_empty(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("password", RevealedEncoding::Text, true),
+                ("tls.key", RevealedEncoding::Base64, true)
+            ]
+        );
+        let hidden = Event::SecretValuesHidden {
+            secret,
+            reason: HideReason::Changed,
+        };
+        let json = serde_json::to_string(&hidden).unwrap_or_default();
+        assert!(json.contains(r#""reason":"changed""#), "{json}");
+        assert_eq!(serde_json::from_str::<Event>(&json).ok(), Some(hidden));
+        let hide = CommandMessage {
+            generation: Generation::default(),
+            body: Command::HideSecretValues,
+        };
+        let json = serde_json::to_string(&hide).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(hide)
+        );
     }
 
     #[test]
@@ -962,15 +1035,12 @@ mod tests {
             serde_json::from_str::<EventMessage>(&json).ok(),
             Some(failed)
         );
-        // The dialog of a delete carries its facts; a reveal or an exec has none, and
-        // its JSON form has no `delete` field.
+        // The popup of a delete carries its facts; an exec has none, and
+        // its JSON form has no `delete` field. No name to type travels any more.
         use crate::protected::{DeleteConsequence, DeleteFacts};
         let request = ConfirmationRequest {
             request: 4,
             context: "kind-lab".to_string(),
-            short_name: "lab".to_string(),
-            expected: "api-0".to_string(),
-            ambiguous: false,
             namespace: Some("payments".to_string()),
             object: pod.clone(),
             action: ProtectedAction::Delete {
@@ -988,23 +1058,43 @@ mod tests {
         };
         let json = serde_json::to_string(&request).unwrap_or_default();
         assert!(json.contains(r#""consequence":"recreated""#), "{json}");
+        for gone in ["expected", "short_name", "ambiguous"] {
+            assert!(!json.contains(&format!("\"{gone}\"")), "{gone}: {json}");
+        }
         assert_eq!(
             serde_json::from_str::<ConfirmationRequest>(&json).ok(),
             Some(request.clone())
         );
-        let reveal = ConfirmationRequest {
-            action: ProtectedAction::RevealKey {
-                secret: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
-                key: "password".to_string(),
+        // The confirmation is the request number alone: the button of the popup.
+        let confirm = CommandMessage {
+            generation: Generation::default(),
+            body: Command::ConfirmProtectedAction { request: 4 },
+        };
+        let json = serde_json::to_string(&confirm).unwrap_or_default();
+        assert!(
+            json.contains(r#""command":"confirm_protected_action""#),
+            "{json}"
+        );
+        assert!(!json.contains("typed"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(confirm)
+        );
+        let exec = ConfirmationRequest {
+            action: ProtectedAction::Exec {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                shell: crate::protected::ExecShellChoice::Sh,
+                language: "fr".to_string(),
             },
             delete: None,
             ..request
         };
-        let json = serde_json::to_string(&reveal).unwrap_or_default();
+        let json = serde_json::to_string(&exec).unwrap_or_default();
         assert!(!json.contains("\"delete\""), "{json}");
         assert_eq!(
             serde_json::from_str::<ConfirmationRequest>(&json).ok(),
-            Some(reveal)
+            Some(exec)
         );
     }
 

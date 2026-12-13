@@ -188,10 +188,10 @@ pub struct LiveConfig {
     /// ([`LiveConfig::plugin_folders`]). With a writer, "Add folder…" remembers the
     /// folder in the preferences instead ([`LiveConfig::add_plugin_folder`]).
     pub added_plugin_folders: Vec<PathBuf>,
-    /// The preferences of the app: the environment overrides of the context list, the
-    /// kubeconfig files and the plugin folders added in the app (remembered from one
-    /// launch to the next), and the context opened last, which a live host records once its threads run, when
-    /// its auth is supported (its presence ends the first launch: [`crate::launch`]).
+    /// The preferences of the app: the kubeconfig files and the plugin folders added
+    /// in the app (remembered from one launch to the next), and the context opened
+    /// last, which a live host records once its threads run, when its auth is
+    /// supported (its presence ends the first launch: [`crate::launch`]).
     /// `None` records nothing and remembers no file (`kd`, tests).
     /// Share one writer with the UI (clones share their value).
     pub preferences: Option<PreferencesWriter>,
@@ -574,10 +574,9 @@ pub struct ContextList {
     /// The `current-context` of the kubeconfig, if any (from the launch sources only:
     /// never a file opened in the app).
     pub current: Option<String>,
-    /// Every context, in kubeconfig order, with its environment (the overrides of
-    /// [`LiveConfig::preferences`], else the guess). `current` marks the context
-    /// opened: for [`read_contexts`] the `context` of the configuration (none before a
-    /// pick), for a [`LiveHost`] the context it uses. `kubeconfig_current` marks the
+    /// Every context, in kubeconfig order. `current` marks the context opened: for
+    /// [`read_contexts`] the `context` of the configuration (none before a pick), for
+    /// a [`LiveHost`] the context it uses. `kubeconfig_current` marks the
     /// kubeconfig's `current-context`, on a row of a launch source only (never on a row
     /// a file opened in the app adds).
     pub contexts: Vec<ContextEntry>,

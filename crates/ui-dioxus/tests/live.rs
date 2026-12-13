@@ -301,8 +301,9 @@ fn a_start_without_a_context_runs_nothing_until_a_pick() {
     // current context (`kind-s1`) is not opened.
     config.context = None;
     let preferences = config.dirs.preferences_file();
-    let writer = kd_shell::settings::PreferencesWriter::new(preferences.clone());
-    config.preferences = Some(writer.clone());
+    config.preferences = Some(kd_shell::settings::PreferencesWriter::new(
+        preferences.clone(),
+    ));
     let (choice, decision) = kd_shell::launch::plan(config);
     assert_eq!(decision.context(), None);
     let source = Source::start(choice).unwrap();
@@ -356,30 +357,6 @@ fn a_start_without_a_context_runs_nothing_until_a_pick() {
     assert!(params[param::PATH].ends_with("missing.yaml"));
     assert_eq!(source.frame().contexts.len(), 5);
 
-    // An environment set by hand shows at once.
-    let env_of = |source: &Source, name: &str| {
-        source
-            .frame()
-            .contexts
-            .iter()
-            .find(|context| context.name == name)
-            .map(|context| (context.env, context.env_guessed))
-    };
-    assert_eq!(
-        env_of(&source, "extra-dev"),
-        Some((kd_shell::Env::Dev, true))
-    );
-    writer
-        .set_environment("extra-dev", Some(kd_shell::Env::Prod))
-        .unwrap()
-        .join()
-        .unwrap();
-    source.refresh_environments(&writer.current().environments);
-    assert_eq!(
-        env_of(&source, "extra-dev"),
-        Some((kd_shell::Env::Prod, false))
-    );
-
     // The pick: the host of `--context kind-s1`, saved as the last context first. Its
     // plugin waits for its approval: it never runs unapproved.
     source.switch_context("kind-s1").unwrap();
@@ -400,12 +377,14 @@ fn a_start_without_a_context_runs_nothing_until_a_pick() {
         .map(|context| context.name.as_str())
         .collect();
     assert_eq!(current, ["kind-s1"]);
-    // The added file and the override carry over to the picked host.
+    // The added file carries over to the picked host.
     assert_eq!(frame.contexts.len(), 5);
     assert_eq!(source.added_kubeconfigs(), std::slice::from_ref(&extra));
-    assert_eq!(
-        env_of(&source, "extra-dev"),
-        Some((kd_shell::Env::Prod, false))
+    assert!(
+        frame
+            .contexts
+            .iter()
+            .any(|context| context.name == "extra-dev")
     );
     assert!(!live.plugin_ran());
 }
@@ -1079,9 +1058,9 @@ fn tree(root: &Path) -> Vec<(PathBuf, u64)> {
 
 /// The window a live start opens offline after crashes ([`Source::offline`], a
 /// production path) is the only fixture that holds a real configuration. A switch, an
-/// approval, "Open a kubeconfig file…", "Forget" and "Set environment" on it start
-/// nothing (on a real host, approving the plugin of `kind-s1` would run it) and write
-/// nothing: no preferences, settings or approvals file.
+/// approval, "Open a kubeconfig file…" and "Forget" on it start nothing (on a real
+/// host, approving the plugin of `kind-s1` would run it) and write nothing: no
+/// preferences, settings or approvals file.
 #[test]
 fn the_offline_window_runs_no_plugin_and_writes_nothing() {
     let live = Live::new("exit 0");
@@ -1107,10 +1086,6 @@ fn the_offline_window_runs_no_plugin_and_writes_nothing() {
     source.answer(approve.clone()).unwrap();
     assert!(source.add_kubeconfig_file(&extra).is_ok());
     source.forget_kubeconfig_file(&kubeconfig());
-    source.refresh_environments(&kd_shell::environment::EnvOverrides::from([(
-        "kind-s1".to_string(),
-        kd_shell::Env::Prod,
-    )]));
     std::thread::sleep(Duration::from_millis(200));
 
     assert!(!live.plugin_ran(), "offline: no plugin runs");

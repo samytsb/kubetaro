@@ -8,6 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
+use kd_api::detail::YamlText;
+use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
+use kd_api::{Event, Kind, ObjectKey};
 use kd_core::live::{
     AuthProgress, AuthSpec, BearerSource, ClientCertificateSource, ClientIdentity, Credentials,
     ExecEnvVar, ExecInteractiveMode, ExecSpec, PemSource, ProxyUrl, RawObject, parse_env_dump,
@@ -134,6 +137,35 @@ fn log_everything() {
     ))
     .expect("raw object");
     tracing::trace!(?object, "object received");
+    // "Afficher les valeurs" and the YAML tab of a Secret: their events print no value.
+    let secret = ObjectKey::namespaced(Kind::Secret, "payments", "db");
+    let shown = Event::SecretValuesShown {
+        secret: secret.clone(),
+        resource_version: Some("42".to_string()),
+        values: vec![
+            SecretValue {
+                key: "password".to_string(),
+                value: RevealedValue::new(RevealedEncoding::Text, SECRET_VALUE.to_string().into()),
+            },
+            SecretValue {
+                key: "binary".to_string(),
+                value: RevealedValue::new(
+                    RevealedEncoding::Base64,
+                    base64(SECRET_VALUE.as_bytes()).into(),
+                ),
+            },
+        ],
+    };
+    tracing::trace!(event = ?shown, "secret values shown");
+    let yaml = Event::YamlReady {
+        key: secret,
+        text: YamlText::new(format!(
+            "apiVersion: v1\nkind: Secret\ndata:\n  password: {}\n",
+            base64(SECRET_VALUE.as_bytes())
+        )),
+        metadata_only: false,
+    };
+    tracing::trace!(event = ?yaml, "yaml ready");
     let proxy = ProxyUrl::new(format!("http://user:{BASIC_PASSWORD}@proxy.test:3128"));
     tracing::debug!(?proxy, "proxy selected");
 

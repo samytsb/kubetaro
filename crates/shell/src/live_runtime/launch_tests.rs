@@ -33,7 +33,6 @@ use kd_core::live::ResolvedEnv;
 
 use super::tests::{Fixture, STEP, dataset_pods, pods_cluster, start_live, wait_live};
 use crate::cli::CliArgs;
-use crate::environment::Env;
 use crate::host::{HostError, HostPhase};
 use crate::launch::{self, LaunchDecision, OpenReason, PickReason};
 use crate::live::{
@@ -421,7 +420,7 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
     });
     assert_eq!(list.added, states);
     assert_eq!(list.files, [witness.kubeconfig(), remembered.clone()]);
-    let rows: Vec<(&str, bool, bool, Env, bool, bool)> = host
+    let rows: Vec<(&str, bool, bool, bool)> = host
         .contexts()
         .iter()
         .map(|entry| {
@@ -429,8 +428,6 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
                 entry.name.as_str(),
                 entry.current,
                 entry.kubeconfig_current,
-                entry.env,
-                entry.env_guessed,
                 entry.cached_at.is_some(),
             )
         })
@@ -438,9 +435,9 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
     assert_eq!(
         rows,
         [
-            (EXEC_CONTEXT, false, true, Env::Prod, true, false),
-            (TOKEN_CONTEXT, false, false, Env::Local, true, false),
-            (REMEMBERED_CONTEXT, false, false, Env::Prod, true, false),
+            (EXEC_CONTEXT, false, true, false),
+            (TOKEN_CONTEXT, false, false, false),
+            (REMEMBERED_CONTEXT, false, false, false),
         ]
     );
 
@@ -451,14 +448,11 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
         text: "api".to_string(),
     };
     assert_eq!(host.send(generation, filter), Err(HostError::Stopped));
-    // A host that is not live refuses the protected actions too: no reveal, no exec,
-    // no confirmation reaches anything.
+    // A host that is not live refuses the protected actions too: no Secret values, no
+    // exec, no delete, no confirmation reaches anything.
     let protected = [
-        Command::RequestProtectedAction {
-            action: ProtectedAction::RevealKey {
-                secret: ObjectKey::namespaced(Kind::Secret, "payments", "db-credentials"),
-                key: "password".to_string(),
-            },
+        Command::ShowSecretValues {
+            secret: ObjectKey::namespaced(Kind::Secret, "payments", "db-credentials"),
         },
         Command::RequestProtectedAction {
             action: ProtectedAction::Exec {
@@ -468,10 +462,12 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
                 language: "en".to_string(),
             },
         },
-        Command::ConfirmProtectedAction {
-            request: 1,
-            typed: EXEC_CONTEXT.to_string(),
+        Command::RequestProtectedAction {
+            action: ProtectedAction::Delete {
+                object: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+            },
         },
+        Command::ConfirmProtectedAction { request: 1 },
     ];
     for command in protected {
         assert_eq!(
@@ -684,39 +680,6 @@ fn a_pick_starts_and_connects_exactly_like_a_start_with_the_context_flag() {
     );
 }
 
-#[test]
-fn environments_come_from_the_overrides_then_the_guess() {
-    let fixture = Fixture::new();
-    let mut config = fixture.config(None);
-    let writer = PreferencesWriter::new(fixture.root().join("config").join("preferences.toml"));
-    config.preferences = Some(writer.clone());
-    let env_of = |config: &LiveConfig, name: &str| {
-        read_contexts(config)
-            .contexts
-            .iter()
-            .find(|entry| entry.name == name)
-            .map(|entry| (entry.env, entry.env_guessed))
-    };
-    let arn = "arn:aws:eks:eu-west-1:123456789012:cluster/payments";
-    assert_eq!(env_of(&config, "kind-s1"), Some((Env::Local, true)));
-    assert_eq!(env_of(&config, arn), Some((Env::Unknown, true)));
-    if let Some(thread) = writer.set_environment(arn, Some(Env::Prod)) {
-        thread.join().expect("written");
-    }
-    if let Some(thread) = writer.set_environment("kind-s1", Some(Env::Unknown)) {
-        thread.join().expect("written");
-    }
-    assert_eq!(env_of(&config, arn), Some((Env::Prod, false)));
-    assert_eq!(env_of(&config, "kind-s1"), Some((Env::Unknown, false)));
-    if let Some(thread) = writer.set_environment(arn, None) {
-        thread.join().expect("written");
-    }
-    assert_eq!(env_of(&config, arn), Some((Env::Unknown, true)));
-    // Without preferences: the guess.
-    config.preferences = None;
-    assert_eq!(env_of(&config, "kind-s1"), Some((Env::Local, true)));
-}
-
 /// Writes `text` to `name` in `dir`.
 fn write(dir: &Path, name: &str, text: &[u8]) -> PathBuf {
     let path = dir.join(name);
@@ -908,7 +871,6 @@ fn a_kubeconfig_file_is_added_for_this_run_or_refused_quietly() {
     };
     assert_eq!(entry(&list, "kind-s1").server, "k8s.test:6443");
     assert_eq!(entry(&list, "extra-dev").server, "extra.k8s.test:6443");
-    assert_eq!(entry(&list, "extra-dev").env, Env::Dev);
     // Not added twice; the next host reads it too (its exec plugins get it in
     // `KUBECONFIG`).
     assert_eq!(config.add_kubeconfig_file(&extra), Ok(list.clone()));

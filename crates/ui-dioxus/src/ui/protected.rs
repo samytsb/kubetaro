@@ -1,43 +1,36 @@
-//! The protected actions on screen: the container
-//! chooser and the confirmation dialog, the key list of a Secret with "Révéler…" and the
-//! reveal box, the exec buttons ("Terminal" on a Pod node of the chain, "Shell" in the
-//! detail of a Pod), the exec banner and the toast.
+//! The protected actions on screen: the container chooser and the confirmation popup,
+//! the exec buttons ("Terminal" on a Pod node of the chain, "Shell" in the detail of a
+//! Pod), the exec banner and the toast.
 //!
 //! The rules come from [`crate::protected`]; this module draws them and wires the
-//! buttons. Everything the host must decide goes to it as a command: the UI asks,
-//! sends the text typed, and shows the verdict.
+//! buttons. Everything the host must decide goes to it as a command: the UI asks, shows
+//! the popup of the host, and sends its action button once.
 //!
-//! The revealed value is drawn as one text node of the reveal box only (never in a
-//! `title` attribute, a tooltip or a script): "Copier" writes the clipboard from Rust
-//! on macOS ([`crate::clipboard`]), and copies the text of the box inside the webview
-//! elsewhere.
-//!
-//! The protected buttons of a detail ("Révéler…", "Shell", "Terminal") ignore clicks,
-//! and take no pointer event, for [`crate::state::CLICK_GUARD`] after the detail opened:
-//! the second click of the double click that opened it lands on them.
+//! The buttons of a detail that act at once ("Shell", "Terminal", "Afficher les
+//! valeurs" of [`super::secret_values`]) ignore clicks, and take no pointer event, for
+//! [`crate::state::CLICK_GUARD`] after the detail opened: the second click of the double
+//! click that opened it lands on them. The action button of the popup does the same for
+//! as long after the popup opened, Enter included.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
-use dioxus::dioxus_core::{Runtime, current_scope_id};
 use dioxus::prelude::*;
-use kd_api::protected::{
-    ConfirmationRequest, DeleteConsequence, HideReason, ProtectedAction, RevealedEncoding,
-};
+use kd_api::protected::{ConfirmationRequest, DeleteConsequence, ProtectedAction};
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
 use kd_catalog::keys;
 
-use super::{View, icons};
-use crate::clipboard::{self, Copied};
+use super::{Handles, View, icons};
+use crate::clipboard;
 use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::protected::{
-    ActionKind, ContainerChooser, CopyNote, ExecBanner, ProtectedKey, ProtectedModal,
-    ProtectedNotice, REVEAL_COMMAND_ID, REVEAL_VALUE_ID, RevealState, Toast, accepts_typed,
-    block_reason, cancel_commands, exec_block, exec_click, mask_on_navigation, mask_while_blurred,
-    modal, modal_key, move_chooser, open_pending_exec, reconcile_field, reveal_block, reveal_click,
-    seconds_left, window_focus_changed,
+    ConfirmButton, ContainerChooser, ExecBanner, ProtectedKey, ProtectedModal, ProtectedNotice,
+    Toast, action_guarded, cancel_commands, delete_in_flight, exec_block, exec_click,
+    forget_on_navigation, modal, modal_key, move_chooser, open_pending_exec, popup_guard_end,
+    press_action, reconcile_popup,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -47,16 +40,18 @@ use crate::text::display_safe;
 
 /// Sends a protected command, tagged with the generation of the Pods view (as the
 /// answers to the connection are).
-fn send(source: &Source, frame: &Frame, command: Command) {
+pub(crate) fn send(source: &Source, frame: &Frame, command: Command) {
     // A stopped host shows in the sidebar foot.
     let _ = source.send(frame.generation_for(TableId::Pods), command);
 }
 
 /// After any change of the UI state or of the host data: opens the container chooser
-/// of an exec once the detail of its Pod is there, keeps the confirmation field and the
-/// port fields with their dialog (and the popover of the port-forwards with its row; a
-/// dialog that shows closes it), and masks a revealed value the UI no longer shows
-/// (any navigation), telling the host.
+/// of an exec once the detail of its Pod is there, keeps the state of the confirmation
+/// popup with its request (a new popup opens now, "Annuler" focused) and the port
+/// fields with their dialog (and the popover of the port-forwards with its row; a
+/// dialog that shows closes it), drops the values of a Secret the detail no longer
+/// shows (telling the host), and asks again for the YAML of a Secret that changed while
+/// its YAML tab is open.
 pub fn after_change(
     source: &Source,
     state: &mut Signal<UiState>,
@@ -65,9 +60,12 @@ pub fn after_change(
 ) {
     let mut next = state.peek().clone();
     let mut protected = data.peek().protected.clone();
+    let mut values = data.peek().secret_values.clone();
+    let mut yaml_dropped = data.peek().yaml_dropped.clone();
     let detail = data.peek().detail.clone();
     open_pending_exec(&mut next, detail.as_deref());
-    reconcile_field(&mut next.protected, &protected);
+    let now = next.clock.now();
+    reconcile_popup(&mut next.protected, &protected, now);
     let other_dialog =
         crate::live::modal(&next, frame).is_some() || modal(&next, &protected).is_some();
     crate::port_forward::reconcile(
@@ -76,17 +74,32 @@ pub fn after_change(
         &frame.status.forwards,
         other_dialog,
     );
-    let navigated = mask_on_navigation(&mut next, &mut protected);
-    let blurred = mask_while_blurred(&next, &mut protected);
-    let tell_host = navigated || blurred;
-    if protected != data.peek().protected {
-        data.with_mut(|data| data.protected = protected);
+    forget_on_navigation(&next, &mut protected);
+    let tell_host = crate::secret_values::forget_elsewhere(&mut next, &mut values);
+    let yaml_again = crate::secret_values::yaml_again(&next, &mut yaml_dropped);
+    let changed = {
+        let current = data.peek();
+        protected != current.protected
+            || values != current.secret_values
+            || yaml_dropped != current.yaml_dropped
+    };
+    if changed {
+        data.with_mut(|data| {
+            data.protected = protected;
+            data.secret_values = values;
+            data.yaml_dropped = yaml_dropped;
+        });
     }
     if next != *state.peek() {
         state.set(next);
     }
     if tell_host {
-        send(source, frame, Command::HideRevealed);
+        send(source, frame, crate::secret_values::hide());
+    }
+    if let Some(command) = yaml_again {
+        // The YAML tab of the detail: the generation of the table under it.
+        let table = state.peek().active_table();
+        let _ = source.send(frame.generation_for(table), command);
     }
 }
 
@@ -99,21 +112,39 @@ pub fn dialog_open(view: &View) -> bool {
 }
 
 /// The keys while a protected dialog is open; returns whether one was open (the dialog
-/// then owns every key: the window shortcuts are off).
+/// then owns every key: the window shortcuts are off). In the popup, Enter activates
+/// only the button that has the focus (never by default: the key is held), and Tab
+/// stays between its two buttons.
 pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
     let ui = view.state.peek().clone();
     let data = view.host_data.peek().protected.clone();
     let Some(open) = modal(&ui, &data) else {
         return false;
     };
-    match modal_key(&open, &input.key) {
+    match modal_key(&open, ui.protected.popup.focus, input) {
         ProtectedKey::Cancel => {
             event.prevent_default();
             cancel(view);
         }
-        ProtectedKey::Submit => {
+        ProtectedKey::Press => {
             event.prevent_default();
-            submit(view);
+            press(view);
+        }
+        ProtectedKey::Focus(button) => {
+            event.prevent_default();
+            // A disabled button cannot take the focus: the action once sent, "Annuler"
+            // of a delete under way.
+            let usable = match button {
+                ConfirmButton::Action => !ui.protected.popup.sent,
+                ConfirmButton::Cancel => !delete_in_flight(&ui.protected, &data),
+            };
+            if usable {
+                view.update(|ui| {
+                    ui.protected.popup.focus = Some(button);
+                    Vec::new()
+                });
+                focus_popup_button(view.handles, button);
+            }
         }
         ProtectedKey::Choose => {
             event.prevent_default();
@@ -134,9 +165,9 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
     true
 }
 
-/// "Annuler" or Escape: the chooser closes, or the confirmation is cancelled (a reveal
-/// already confirmed is forgotten too). The focus goes back to the region it was in. A
-/// delete already sent cannot be cancelled: nothing happens until the host answers.
+/// "Annuler" or Escape: the chooser closes, or the confirmation is cancelled. The focus
+/// goes back to the region it was in. A delete already sent cannot be cancelled: nothing
+/// happens until the host answers.
 pub fn cancel(view: &View) {
     let pending = view.host_data.peek().protected.confirmation.clone();
     if pending.is_some() {
@@ -151,42 +182,65 @@ pub fn cancel(view: &View) {
             send(&view.app.source, &view.frame, command);
         }
         let mut data = view.host_data;
-        data.with_mut(|data| {
-            data.protected.confirmation = None;
-            data.protected.verdict = None;
-        });
+        data.with_mut(|data| data.protected.confirmation = None);
     }
     view.update(|ui| {
         ui.protected.chooser = None;
-        ui.protected.field.sent = false;
+        ui.protected.popup = crate::protected::ConfirmPopup::default();
         vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
     });
 }
 
-/// "Confirmer" or Enter: sends the text typed. The host compares it with the expected
-/// name and answers; the dialog waits for that verdict.
-pub fn submit(view: &View) {
-    let Some(request) = view.host_data.peek().protected.confirmation.clone() else {
+/// The action button of the popup ("Supprimer", "Ouvrir le shell") clicked, or Enter
+/// while it has the focus: sends the confirmation once, unless its guard runs
+/// ([`press_action`]). The popup then waits for the host; the keys stay with the window
+/// (the button, now disabled, cannot keep the focus).
+pub fn press(view: &View) {
+    let data = view.host_data.peek().protected.clone();
+    let mut next = view.state.peek().clone();
+    let Some(command) = press_action(&mut next, &data) else {
         return;
     };
-    let field = view.state.peek().protected.field.clone();
-    if field.sent || field.typed.is_empty() || field.request != Some(request.request) {
-        return;
-    }
-    send(
-        &view.app.source,
-        &view.frame,
-        Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: field.typed,
-        },
-    );
-    let mut data = view.host_data;
-    data.with_mut(|data| data.protected.verdict = None);
-    view.update(|ui| {
-        ui.protected.field.sent = true;
+    send(&view.app.source, &view.frame, command);
+    view.update(move |ui| {
+        ui.protected.popup = next.protected.popup;
         Vec::new()
     });
+    if let Some(app) = view.handles.app.peek().clone() {
+        spawn(async move {
+            let _ = app.set_focus(true).await;
+        });
+    }
+}
+
+/// Remembers a mounted button of the popup, for Tab to move to it.
+fn remember_popup_button(handles: Handles, button: ConfirmButton, element: Rc<MountedData>) {
+    let mut buttons = handles.popup_buttons;
+    buttons.write().insert(button, element);
+}
+
+/// Gives the DOM focus to a button of the popup (best effort).
+fn focus_popup_button(handles: Handles, button: ConfirmButton) {
+    let element = handles.popup_buttons.peek().get(&button).cloned();
+    if let Some(element) = element {
+        spawn(async move {
+            let _ = element.set_focus(true).await;
+        });
+    }
+}
+
+/// A button of the popup took the focus (Tab, a click, the focus given when it opens).
+fn popup_focused(mut state: Signal<UiState>, button: ConfirmButton) {
+    if state.peek().protected.popup.focus != Some(button) {
+        state.with_mut(|ui| ui.protected.popup.focus = Some(button));
+    }
+}
+
+/// A button of the popup lost the focus: Enter activates nothing until one has it again.
+fn popup_blurred(mut state: Signal<UiState>, button: ConfirmButton) {
+    if state.peek().protected.popup.focus == Some(button) {
+        state.with_mut(|ui| ui.protected.popup.focus = None);
+    }
 }
 
 /// Picks the container of row `index` of the chooser: the host is asked for the exec,
@@ -213,10 +267,10 @@ fn start_exec_from_button(view: &View, pod: ObjectKey) {
     view.update(move |ui| exec_click(ui, pod));
 }
 
-/// The class of a protected button of the detail: while the click guard of the detail
-/// runs, `guarded` takes its pointer events away, the faded-in "Révéler…" included
+/// The class of a button of the detail that acts at once: while the click guard of the
+/// detail runs, `guarded` takes its pointer events away
 /// ([`UiState::detail_click_guarded`]).
-fn guarded_class(view: &View, class: &'static str) -> String {
+pub(crate) fn guarded_class(view: &View, class: &'static str) -> String {
     if view.ui.detail_click_guarded() {
         format!("{class} guarded")
     } else {
@@ -224,12 +278,16 @@ fn guarded_class(view: &View, class: &'static str) -> String {
     }
 }
 
-/// The protected buttons of a detail just opened take no pointer event while its click
-/// guard runs. Wakes the UI once when the guard ends, so that they are drawn again
-/// without `guarded` (the clock thread wakes it only once a second). `scheduled` holds
-/// the end already asked for.
+/// The protected buttons of a detail just opened, and the action button of a popup just
+/// opened, take no pointer event while their guard runs. Wakes the UI once when the
+/// first guard ends, so that they are drawn again without `guarded` (the clock thread
+/// wakes it only once a second). `scheduled` holds the end already asked for.
 pub fn wake_after_click_guard(view: &View, mut scheduled: CopyValue<Option<Instant>>) {
-    let Some(end) = view.ui.detail_click_guard_end() else {
+    let ends = [
+        view.ui.detail_click_guard_end(),
+        popup_guard_end(&view.ui, &view.data.protected),
+    ];
+    let Some(end) = ends.into_iter().flatten().min() else {
         return;
     };
     if *scheduled.peek() == Some(end) {
@@ -253,46 +311,15 @@ pub fn wake_after_click_guard(view: &View, mut scheduled: CopyValue<Option<Insta
     drop(spawned);
 }
 
-/// The window gained or lost its focus. Losing it masks a revealed value and drops a
-/// reveal still on its way, and the host is told (it cancels the read).
-fn window_focus(
-    source: &Source,
-    mut state: Signal<UiState>,
-    mut data: Signal<HostData>,
-    focused: bool,
-) {
-    let mut next = state.peek().clone();
-    let tell_host =
-        data.with_mut(|data| window_focus_changed(focused, &mut next, &mut data.protected));
-    if next != *state.peek() {
-        state.set(next);
-    }
-    if tell_host {
-        send(source, &source.frame(), Command::HideRevealed);
-    }
-    after_change(source, &mut state, &mut data, &source.frame());
-}
-
-/// Watches the window (desktop only; a headless render has no window): when it loses
-/// its focus a revealed value is masked and a reveal on its way dropped, and when the
-/// app quits the clipboard is cleared if it still holds a copied value and every
+/// Watches the window (desktop only; a headless render has no window): when the app
+/// quits, the clipboard is cleared if it still holds a copied Secret value and every
 /// port-forward is killed (the macOS window loop never returns: no destructor runs).
-pub fn watch_window(source: Source, state: Signal<UiState>, data: Signal<HostData>) {
+pub fn watch_window() {
     let Some(desktop) = try_consume_context::<DesktopContext>() else {
         return;
     };
-    let runtime = Runtime::current();
-    let scope = current_scope_id();
-    let window_id = desktop.window.id();
     // Kept for the whole life of the window.
     let _handler = desktop.create_wry_event_handler(move |event, _target| match event {
-        WindowLoopEvent::WindowEvent {
-            event: WindowEvent::Focused(focused),
-            window_id: id,
-            ..
-        } if *id == window_id => {
-            runtime.in_scope(scope, || window_focus(&source, state, data, *focused));
-        }
         WindowLoopEvent::WindowEvent {
             event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
             ..
@@ -332,14 +359,16 @@ fn object_text(object: &ObjectKey) -> (String, String) {
     )
 }
 
-/// The confirmation of the host: the action, the context, namespace,
-/// object and identity, the name to type with the full name, the field that refuses
-/// paste and drop, the verdict, then "Annuler" and "Confirmer".
+/// The confirmation popup of the host: the action, the context, namespace, object and
+/// identity, then "Annuler" and the action button ("Ouvrir le shell").
 ///
 /// A delete names its object instead: "Supprimer Pod api-0", its UID in the recap, what
-/// deleting it does (fixed lines, the last one always: it cannot be undone), the object
-/// name to type, and "Supprimer" in the danger style. Once sent it cannot be cancelled:
-/// "Annuler" is disabled until the host answers.
+/// deleting it does (fixed lines, the last one always: it cannot be undone), and
+/// "Supprimer" in the danger style. Once sent it cannot be cancelled: "Annuler" is
+/// disabled until the host answers.
+///
+/// The action button takes no pointer event (`guarded`) and ignores every activation
+/// while its guard runs ([`action_guarded`]), and is disabled once pressed.
 fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let catalog = view.catalog();
     let facts = request.delete.as_ref();
@@ -372,41 +401,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let uid = facts.map(|facts| display_safe(&facts.uid).into_owned());
     let consequences = facts.map(|facts| delete_consequences(view, &facts.consequences));
     let identity = display_safe(&request.identity).into_owned();
-    let expected = display_safe(&request.expected).into_owned();
-    let prompt = catalog.text_parts(keys::CONFIRM_PROMPT, "expected", &expected);
-    let short_name = display_safe(&request.short_name).into_owned();
-    // The note compares the name to type with the context: not for a delete.
-    let name_note = if facts.is_some() {
-        None
-    } else if request.ambiguous {
-        Some(catalog.text_with(keys::CONFIRM_AMBIGUOUS, &[("short_name", &short_name)]))
-    } else if request.expected != request.context {
-        Some(catalog.text_with(keys::CONFIRM_FULL_NAME, &[("context", &context)]))
-    } else {
-        None
-    };
-    let field = &view.ui.protected.field;
-    let current = field.request == Some(request.request);
-    let typed = if current {
-        field.typed.clone()
-    } else {
-        String::new()
-    };
-    let sent = current && field.sent;
-    let paste_refused =
-        (current && field.paste_refused).then(|| catalog.text(keys::CONFIRM_PASTE_REFUSED));
-    let verdict = view
-        .data
-        .protected
-        .verdict
-        .as_ref()
-        .filter(|verdict| verdict.request == request.request && !sent)
-        .map(|verdict| reason_text(view, verdict.code, &verdict.params));
+    let popup = &view.ui.protected.popup;
+    let sent = popup.request == Some(request.request) && popup.sent;
     let waiting = match &request.action {
-        ProtectedAction::RevealKey { key, .. } if sent => {
-            let key = display_safe(key).into_owned();
-            Some(catalog.text_with(keys::REVEAL_LOADING, &[("key", &key)]))
-        }
         ProtectedAction::Delete { .. } if sent => {
             Some(catalog.text_with(keys::DELETE_WAITING, &[("name", &object_name)]))
         }
@@ -420,26 +417,23 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         catalog.text(keys::CONFIRM_IDENTITY),
         catalog.text(keys::CONFIRM_UID),
     ];
-    let (field_label, submit_label, submit_class) = if facts.is_some() {
-        (
-            catalog.text(keys::CONFIRM_FIELD_OBJECT),
-            catalog.text(keys::CONFIRM_DELETE_SUBMIT),
-            "btn danger",
-        )
-    } else {
-        (
-            catalog.text(keys::CONFIRM_FIELD),
-            catalog.text(keys::CONFIRM_SUBMIT),
-            "btn primary",
-        )
+    let (action_label, action_class) = match &request.action {
+        ProtectedAction::Delete { .. } => (catalog.text(keys::CONFIRM_DELETE_SUBMIT), "btn danger"),
+        ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
     };
-    let cancel_label = catalog.text(keys::ACTION_CANCEL);
-    let revision = field.revision;
-    let can_submit = !sent && !typed.is_empty();
-    // A delete sent cannot be cancelled: the dialog waits for the host.
-    let can_cancel = !(sent && facts.is_some());
-    let cancel_view = view.clone();
-    let submit_view = view.clone();
+    let action_class = if action_guarded(&view.ui, &view.data.protected) {
+        format!("{action_class} guarded")
+    } else {
+        action_class.to_string()
+    };
+    let buttons = PopupButtons {
+        cancel_label: catalog.text(keys::ACTION_CANCEL),
+        action_label,
+        action_class,
+        // A delete sent cannot be cancelled: the popup waits for the host.
+        can_cancel: !(sent && facts.is_some()),
+        sent,
+    };
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -483,45 +477,75 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 }
             }
             {consequences}
-            p { class: "confirm-prompt",
-                "{prompt.before}"
-                code { class: "expected", "{prompt.mono}" }
-                "{prompt.after}"
-            }
-            if let Some(note) = name_note {
-                p { class: "note", "{note}" }
-            }
-            label { class: "confirm-field",
-                span { "{field_label}" }
-                // Drawn again (a new key) when a refused paste must be undone.
-                for revision in std::iter::once(revision) {
-                    {confirm_input(view, revision, &typed, sent, &field_label)}
-                }
-            }
-            if let Some(refused) = paste_refused {
-                p { class: "note", role: "status", "{refused}" }
-            }
-            if let Some(verdict) = verdict {
-                p { class: "verdict", role: "alert", "{verdict}" }
-            }
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
             }
-            div { class: "dialog-actions",
-                button {
-                    class: "btn",
-                    r#type: "button",
-                    disabled: !can_cancel,
-                    onclick: move |_| cancel(&cancel_view),
-                    "{cancel_label}"
-                }
-                button {
-                    class: "{submit_class}",
-                    r#type: "button",
-                    disabled: !can_submit,
-                    onclick: move |_| submit(&submit_view),
-                    "{submit_label}"
-                }
+            // Drawn again for a new request: "Annuler" takes the focus again.
+            for id in std::iter::once(request.request) {
+                {popup_buttons(view, id, &buttons)}
+            }
+        }
+    }
+}
+
+/// What the two buttons of the popup show.
+struct PopupButtons {
+    /// "Annuler".
+    cancel_label: String,
+    /// "Supprimer" or "Ouvrir le shell".
+    action_label: String,
+    /// Its class: the danger style for a delete, `guarded` while its guard runs.
+    action_class: String,
+    /// "Annuler" is enabled (not for a delete already sent).
+    can_cancel: bool,
+    /// The action was sent: its button is disabled.
+    sent: bool,
+}
+
+/// "Annuler", which takes the focus when the popup of request `id` opens, and the action
+/// button. Each tells the state when it takes or loses the focus: Enter activates the
+/// button that has it ([`crate::protected::modal_key`]).
+fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
+    let cancel_view = view.clone();
+    let press_view = view.clone();
+    let handles = view.handles;
+    let state = view.state;
+    let PopupButtons {
+        cancel_label,
+        action_label,
+        action_class,
+        can_cancel,
+        sent,
+    } = buttons;
+    rsx! {
+        div { key: "{id}", class: "dialog-actions",
+            button {
+                class: "btn",
+                r#type: "button",
+                disabled: !can_cancel,
+                onmounted: move |event| {
+                    let element = event.data();
+                    remember_popup_button(handles, ConfirmButton::Cancel, element.clone());
+                    spawn(async move {
+                        let _ = element.set_focus(true).await;
+                    });
+                },
+                onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
+                onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
+                onclick: move |_| cancel(&cancel_view),
+                "{cancel_label}"
+            }
+            button {
+                class: "{action_class}",
+                r#type: "button",
+                disabled: *sent,
+                onmounted: move |event| {
+                    remember_popup_button(handles, ConfirmButton::Action, event.data());
+                },
+                onfocus: move |_| popup_focused(state, ConfirmButton::Action),
+                onblur: move |_| popup_blurred(state, ConfirmButton::Action),
+                onclick: move |_| press(&press_view),
+                "{action_label}"
             }
         }
     }
@@ -590,70 +614,6 @@ fn delete_consequences(view: &View, consequences: &[DeleteConsequence]) -> Eleme
             p { class: "final", "{last}" }
         }
     }
-}
-
-/// The field of the confirmation: typed only (a paste or a drop is refused,
-/// `data-paste="refused"` says so to tests and tools), no autocomplete or correction.
-fn confirm_input(view: &View, revision: u32, typed: &str, sent: bool, label: &str) -> Element {
-    let input_view = view.clone();
-    let paste_view = view.clone();
-    let drop_view = view.clone();
-    rsx! {
-        input {
-            key: "{revision}",
-            r#type: "text",
-            value: "{typed}",
-            autocomplete: "off",
-            autocapitalize: "off",
-            spellcheck: "false",
-            "autocorrect": "off",
-            "data-paste": "refused",
-            "aria-label": "{label}",
-            disabled: sent,
-            onmounted: move |event| {
-                let element = event.data();
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
-            },
-            oninput: move |event| typed_changed(&input_view, event.value()),
-            onpaste: move |event| {
-                event.prevent_default();
-                refuse_paste(&paste_view, false);
-            },
-            ondrop: move |event| {
-                event.prevent_default();
-                refuse_paste(&drop_view, false);
-            },
-        }
-    }
-}
-
-/// The text of the field changed: one character typed is taken, a paste (several
-/// characters at once) is refused and the field drawn again from the text kept.
-fn typed_changed(view: &View, value: String) {
-    let old = view.state.peek().protected.field.typed.clone();
-    if !accepts_typed(&old, &value) {
-        refuse_paste(view, true);
-        return;
-    }
-    view.update(move |ui| {
-        ui.protected.field.typed = value;
-        ui.protected.field.paste_refused = false;
-        Vec::new()
-    });
-}
-
-/// A paste or a drop was refused; `redraw` when the webview already took it.
-fn refuse_paste(view: &View, redraw: bool) {
-    view.update(move |ui| {
-        let field = &mut ui.protected.field;
-        field.paste_refused = true;
-        if redraw {
-            field.revision = field.revision.wrapping_add(1);
-        }
-        Vec::new()
-    });
 }
 
 /// The container chooser of an exec: the containers of the Pod, the default one
@@ -803,7 +763,7 @@ pub const WHY_EXEC_REASON_ID: &str = "why-exec-reason";
 
 /// "Open a shell s" of the "⋯" menu of the "Why?" ([`super::why`]): the same flow as
 /// every exec entry ([`exec_click`]: the detail of the Pod, the container chooser, the
-/// plugin approval and the typed name of the host), the same disabled state and
+/// plugin approval and the confirmation popup of the host), the same disabled state and
 /// reason; the reason is its tooltip and its accessible description, as on the Shell
 /// button of the detail bar. A click closes the menu first.
 pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element {
@@ -841,288 +801,6 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
             }
             if let Some(reason) = block {
                 span { id: WHY_EXEC_REASON_ID, class: "protected-reason vh", "{reason}" }
-            }
-        }
-    }
-}
-
-// ------------------------------------------------------------------ keys of a Secret
-
-/// The key list of a Secret: each key with "Révéler…", the reveal box of
-/// the key shown, the failure of a refused read, the note of a masked value. The
-/// buttons are disabled with the reason while the identity is not confirmed, and
-/// offline.
-pub fn secret_keys(view: &View, secret: &ObjectKey, names: &[String]) -> Element {
-    let block = block_reason(&view.frame, ActionKind::Reveal)
-        .map(|(code, params)| reason_text(view, code, &params));
-    let rows: Vec<Element> = names
-        .iter()
-        .enumerate()
-        .map(|(index, name)| key_row(view, secret, index, name))
-        .collect();
-    rsx! {
-        ul { class: "key-list", {rows.into_iter()} }
-        if let Some(reason) = block {
-            p { class: "protected-reason", "{reason}" }
-        }
-    }
-}
-
-/// One key: its name, "Révéler…", and what its reveal shows.
-fn key_row(view: &View, secret: &ObjectKey, index: usize, name: &str) -> Element {
-    let catalog = view.catalog();
-    let shown_name = display_safe(name).into_owned();
-    let label = catalog.text(keys::REVEAL_ACTION);
-    let blocked = reveal_block(&view.frame, &view.data.protected, secret, name);
-    let static_block = block_reason(&view.frame, ActionKind::Reveal).is_some();
-    // The static reason is said once under the list; a refusal of this key here.
-    let row_reason = blocked
-        .as_ref()
-        .filter(|_| !static_block)
-        .map(|(code, params)| reason_text(view, *code, params));
-    let reveal = view
-        .data
-        .protected
-        .reveal
-        .as_ref()
-        .filter(|reveal| &reveal.secret == secret && reveal.key == name);
-    let body = reveal.map(|reveal| match &reveal.state {
-        RevealState::Shown { value, expires_at } => reveal_box(
-            view,
-            secret,
-            name,
-            value.encoding(),
-            value.expose(),
-            *expires_at,
-        ),
-        RevealState::Failed { code, params } => reveal_failure(view, *code, params),
-        RevealState::Hidden { reason } => {
-            let text = catalog.text(kd_api::catalog::hide_reason_key(*reason));
-            rsx! {
-                p { class: "muted reveal-hidden", role: "status", "{text}" }
-            }
-        }
-    });
-    let click_view = view.clone();
-    let target = secret.clone();
-    let key = name.to_string();
-    let class = guarded_class(view, "btn small reveal");
-    let mut first_handle = view.handles.first_reveal;
-    let mut focus_state = view.state;
-    let focus_secret = secret.clone();
-    rsx! {
-        li { key: "{index}", class: "key-row",
-            div { class: "key-line",
-                span { class: "chip-mono", "{shown_name}" }
-                button {
-                    class: "{class}",
-                    r#type: "button",
-                    disabled: blocked.is_some(),
-                    onmounted: move |event| {
-                        if index != 0 {
-                            return;
-                        }
-                        // "Révéler une clé…" of the palette: the first "Révéler…" takes
-                        // the focus once drawn. Nothing is revealed: Enter or a click
-                        // asks the host, which asks for the cluster name.
-                        let element = event.data();
-                        first_handle.set(Some(element.clone()));
-                        let wanted = focus_state
-                            .peek()
-                            .detail
-                            .as_ref()
-                            .is_some_and(|detail| detail.focus_reveal && detail.key == focus_secret);
-                        if wanted {
-                            focus_state
-                                .with_mut(|ui| {
-                                    if let Some(detail) = ui.detail.as_mut() {
-                                        detail.focus_reveal = false;
-                                    }
-                                });
-                            spawn(async move {
-                                let _ = element.set_focus(true).await;
-                            });
-                        }
-                    },
-                    onclick: move |_| request_reveal(&click_view, &target, &key),
-                    "{label}"
-                }
-                if let Some(reason) = row_reason {
-                    span { class: "protected-reason", "{reason}" }
-                }
-            }
-            {body}
-        }
-    }
-}
-
-/// "Révéler…": asks the host, which answers with its confirmation. Ignored while the
-/// click guard of a detail just opened runs ([`reveal_click`]).
-fn request_reveal(view: &View, secret: &ObjectKey, key: &str) {
-    let command = reveal_click(&view.state.peek(), secret, key);
-    if let Some(command) = command {
-        send(&view.app.source, &view.frame, command);
-    }
-}
-
-/// The reveal box: the value in mono, its encoding when it is base64, the
-/// countdown, "Copier" and "Masquer". No attribute holds the value.
-fn reveal_box(
-    view: &View,
-    secret: &ObjectKey,
-    key: &str,
-    encoding: RevealedEncoding,
-    value: &str,
-    expires_at: kd_api::UnixMillis,
-) -> Element {
-    let catalog = view.catalog();
-    let shown = display_safe(value).into_owned();
-    let left = seconds_left(expires_at, view.frame.now);
-    let countdown = catalog.text_count(keys::REVEAL_COUNTDOWN, left, &[]);
-    let base64 = (encoding == RevealedEncoding::Base64).then(|| {
-        (
-            catalog.text(kd_api::catalog::revealed_encoding_key(encoding)),
-            catalog.text(keys::REVEAL_BASE64_NOTE),
-        )
-    });
-    let copy_label = catalog.text(keys::ACTION_COPY);
-    let hide_label = catalog.text(keys::REVEAL_HIDE);
-    let copied = view
-        .ui
-        .protected
-        .copied
-        .as_ref()
-        .filter(|note| &note.secret == secret && note.key == key)
-        .map(|note| {
-            catalog.text(if note.clears {
-                keys::REVEAL_COPIED
-            } else {
-                keys::REVEAL_COPIED_NO_CLEAR
-            })
-        });
-    let copy_view = view.clone();
-    let hide_view = view.clone();
-    let copy_secret = secret.clone();
-    let copy_key = key.to_string();
-    rsx! {
-        div { class: "reveal-box",
-            div { class: "reveal-head",
-                if let Some((label, note)) = base64 {
-                    span { class: "tag start", "{label}" }
-                    span { class: "note", "{note}" }
-                }
-                span { class: "countdown", role: "timer", "{countdown}" }
-                button {
-                    class: "btn small",
-                    r#type: "button",
-                    onclick: move |_| copy_revealed(&copy_view, &copy_secret, &copy_key),
-                    "{copy_label}"
-                }
-                button {
-                    class: "btn small",
-                    r#type: "button",
-                    onclick: move |_| hide_revealed(&hide_view),
-                    "{hide_label}"
-                }
-                if let Some(copied) = copied {
-                    span { class: "copied", role: "status", "{copied}" }
-                }
-            }
-            code { id: REVEAL_VALUE_ID, class: "reveal-value selectable", "{shown}" }
-        }
-    }
-}
-
-/// "Masquer": the value is dropped now and the host told.
-fn hide_revealed(view: &View) {
-    let mut data = view.host_data;
-    data.with_mut(|data| data.protected.hide(HideReason::Asked));
-    send(&view.app.source, &view.frame, Command::HideRevealed);
-}
-
-/// "Copier": on macOS the value goes to the clipboard marked concealed and is cleared
-/// after 30 s if nothing else was copied; elsewhere the text of the box is copied
-/// inside the webview and the note says to clear the clipboard by hand.
-fn copy_revealed(view: &View, secret: &ObjectKey, key: &str) {
-    let copied = {
-        let data = view.host_data.peek();
-        match data.protected.shown() {
-            Some((shown_secret, shown_key, value, _))
-                if shown_secret == secret && shown_key == key =>
-            {
-                clipboard::copy_secret(value.expose())
-            }
-            _ => return,
-        }
-    };
-    let clears = match copied {
-        Copied::ClearedLater => true,
-        Copied::Unsupported => {
-            // Best effort: a webview that refuses leaves the text selectable on screen.
-            super::banner::copy_element_text(REVEAL_VALUE_ID);
-            false
-        }
-        Copied::Failed => return,
-    };
-    let note = CopyNote {
-        secret: secret.clone(),
-        key: key.to_string(),
-        clears,
-    };
-    view.update(move |ui| {
-        ui.protected.copied = Some(note);
-        Vec::new()
-    });
-}
-
-/// A read that failed: what failed (the 403 with the user), the `kubectl auth can-i`
-/// command to copy, or the action to take, and the code.
-fn reveal_failure(view: &View, code: Code, params: &Params) -> Element {
-    let catalog = view.catalog();
-    let now = view.frame.now;
-    let title = reason_text(view, code, params);
-    let command = params
-        .get(kd_api::codes::param::COMMAND)
-        .map(|command| display_safe(command).into_owned());
-    let detail = if command.is_some() {
-        None
-    } else {
-        catalog
-            .action(code, params, now)
-            .map(|action| display_safe(&action).into_owned())
-    };
-    let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
-    let copied = super::banner::copied_text(view, REVEAL_COMMAND_ID);
-    let code_text = code.as_str();
-    let copy_view = view.clone();
-    rsx! {
-        div { class: "banner critical inline reveal-failed", role: "alert",
-            div { class: "banner-body",
-                p { class: "banner-title", "{title}" }
-                if let Some(detail) = detail {
-                    p { class: "banner-detail", "{detail}" }
-                }
-                if let Some(command) = command {
-                    p { class: "banner-command",
-                        code { id: REVEAL_COMMAND_ID, class: "selectable", "{command}" }
-                    }
-                }
-                p { class: "banner-detail",
-                    code { class: "banner-code", "{code_text}" }
-                }
-            }
-            if params.contains_key(kd_api::codes::param::COMMAND) {
-                div { class: "banner-actions",
-                    button {
-                        class: "btn small",
-                        r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, REVEAL_COMMAND_ID),
-                        "{copy_label}"
-                    }
-                    if let Some(copied) = copied {
-                        span { class: "copied", role: "status", "{copied}" }
-                    }
-                }
             }
         }
     }

@@ -11,7 +11,7 @@ use crate::detail::{
 };
 use crate::freshness::{AbsenceProof, Freshness};
 use crate::overview::OverviewRange;
-use crate::protected::{ExecShellChoice, HideReason, ProtectedAction, RevealedEncoding};
+use crate::protected::{ExecShellChoice, ProtectedAction};
 use crate::rows::EsoSyncState;
 use crate::view::SortColumn;
 
@@ -220,12 +220,11 @@ pub const DETAIL_KEYS: &[&str] = &[
     "event_type.warning",
 ];
 
-/// Key of the action line of the confirmation dialog, which recalls the action.
-/// Placeholders: `{key}` for a reveal; `{container}` and `{shell}` (rendered with
-/// [`exec_shell_key`]) for an exec.
+/// Key of the action line of the confirmation popup, which recalls the action.
+/// Placeholders: `{container}` and `{shell}` (rendered with [`exec_shell_key`]) for an
+/// exec.
 pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
     match action {
-        ProtectedAction::RevealKey { .. } => "protected.action.reveal",
         ProtectedAction::Exec { .. } => "protected.action.exec",
         ProtectedAction::Delete { .. } => "protected.action.delete",
     }
@@ -242,39 +241,15 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
     }
 }
 
-/// Key of the line shown when a revealed value was masked again.
-pub fn hide_reason_key(reason: HideReason) -> &'static str {
-    match reason {
-        HideReason::Expired => "reveal.hidden.expired",
-        HideReason::Asked => "reveal.hidden.asked",
-        HideReason::Navigation => "reveal.hidden.navigation",
-    }
-}
-
-/// Key of the label of a revealed value: nothing for text, "base64" for a value that is
-/// not UTF-8.
-pub fn revealed_encoding_key(encoding: RevealedEncoding) -> &'static str {
-    match encoding {
-        RevealedEncoding::Text => "reveal.encoding.text",
-        RevealedEncoding::Base64 => "reveal.encoding.base64",
-    }
-}
-
 /// Every key the protected-action functions above can give (for catalog completeness
 /// tests).
 pub const PROTECTED_KEYS: &[&str] = &[
-    "protected.action.reveal",
     "protected.action.exec",
     "protected.action.delete",
     "exec.shell.settings",
     "exec.shell.sh",
     "exec.shell.bash",
     "exec.shell.kubectl_debug",
-    "reveal.hidden.expired",
-    "reveal.hidden.asked",
-    "reveal.hidden.navigation",
-    "reveal.encoding.text",
-    "reveal.encoding.base64",
 ];
 
 /// Key of the label of an overview range in the range switch ("1 h", "24 h", "7 j").
@@ -358,21 +333,20 @@ mod tests {
         ] {
             assert!(PROTECTED_KEYS.contains(&exec_shell_key(shell)));
         }
-        for reason in [
-            HideReason::Expired,
-            HideReason::Asked,
-            HideReason::Navigation,
-        ] {
-            assert!(PROTECTED_KEYS.contains(&hide_reason_key(reason)));
+        let pod = crate::ObjectKey::namespaced(crate::Kind::Pod, "payments", "api-0");
+        let actions = [
+            ProtectedAction::Exec {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                shell: ExecShellChoice::Sh,
+                language: String::new(),
+            },
+            ProtectedAction::Delete { object: pod },
+        ];
+        for action in &actions {
+            assert!(PROTECTED_KEYS.contains(&protected_action_key(action)));
         }
-        for encoding in [RevealedEncoding::Text, RevealedEncoding::Base64] {
-            assert!(PROTECTED_KEYS.contains(&revealed_encoding_key(encoding)));
-        }
-        let reveal = ProtectedAction::RevealKey {
-            secret: crate::ObjectKey::namespaced(crate::Kind::Secret, "payments", "db"),
-            key: "password".to_string(),
-        };
-        assert!(PROTECTED_KEYS.contains(&protected_action_key(&reveal)));
+        assert!(!PROTECTED_KEYS.iter().any(|key| key.contains("reveal")));
     }
 
     #[test]

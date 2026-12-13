@@ -2,8 +2,9 @@
 //!
 //! [`summary`] draws an extra part of the Overview tab above the generic one
 //! (conditions, fields, metadata):
-//! - Secret: its type and key count, read from its row of the open table (the detail
-//!   is metadata only: nothing else is read);
+//! - Secret: its type and key count, read from its row of the open table, then its
+//!   keys with "Afficher les valeurs" ([`crate::ui::secret_values::values_part`]; the
+//!   values are read only on that click);
 //! - HPA: the replicas between their bounds, as a gauge;
 //! - PDB: a warning when no disruption is allowed;
 //! - ResourceQuota: one gauge per resource (used against hard).
@@ -12,6 +13,7 @@
 //! written below as the core writes them); every text comes from the catalog.
 
 use dioxus::prelude::*;
+use kd_api::detail::KeyList;
 use kd_api::resources::{CellValue, ResourceKind, ResourceSummary};
 
 use crate::text::display_safe;
@@ -66,14 +68,28 @@ fn cell_text(cell: &CellValue) -> Option<String> {
     }
 }
 
-/// Type and key count of a Secret, from its row in the open table.
+/// Type and key count of a Secret (from its row in the open table, when the open table
+/// is the Secrets one), then its keys with "Afficher les valeurs", always (the key
+/// names come with the values).
 fn secret_part(view: &View, kind: &ResourceKind) -> Option<Element> {
+    let key = &view.ui.detail.as_ref()?.key;
+    let lines = secret_lines(view, kind, key);
+    let values = crate::ui::secret_values::values_part(view, key, &KeyList::Unknown);
+    Some(rsx! {
+        if let Some(lines) = lines {
+            {lines}
+        }
+        {values}
+    })
+}
+
+/// Type and key count of a Secret, from its row in the open table.
+fn secret_lines(view: &View, kind: &ResourceKind, key: &kd_api::ObjectKey) -> Option<Element> {
     let catalog = view.catalog();
     let kind_view = &view.frame.kind_view;
     if kind_view.kind != Some(kind.id) {
         return None;
     }
-    let key = &view.ui.detail.as_ref()?.key;
     let row = kind_view.table.rows.iter().find(|row| row.key == *key)?;
     let cell = |name: &str| {
         let index = kind_view

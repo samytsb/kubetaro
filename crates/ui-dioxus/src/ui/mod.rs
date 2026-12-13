@@ -59,6 +59,7 @@ pub mod peek;
 pub mod picker;
 pub mod port_forward;
 pub mod protected;
+pub mod secret_values;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod tables;
@@ -163,12 +164,13 @@ pub struct Handles {
     pub palette_rows: CopyValue<HashMap<String, Rc<MountedData>>>,
     /// The shortcuts sheet.
     pub sheet: Signal<Option<Rc<MountedData>>>,
-    /// The first "Révéler…" of the key list of a Secret.
-    pub first_reveal: Signal<Option<Rc<MountedData>>>,
     /// The buttons of the open popover of a port-forward by position (0: "Copier
     /// l'URL"), for Tab to move between them. A button mounted again replaces its
     /// entry; the entries past the last button are never looked up.
     pub forward_popover: CopyValue<HashMap<usize, Rc<MountedData>>>,
+    /// The two buttons of the confirmation popup of a protected action, for Tab to move
+    /// between them. A button mounted again replaces its entry.
+    pub popup_buttons: CopyValue<HashMap<crate::protected::ConfirmButton, Rc<MountedData>>>,
     /// The wanted widths of the columns of the lists, kept across renders so that they
     /// only grow while a list scrolls (written while a list renders: not reactive).
     pub columns: CopyValue<crate::table::ColumnMemory>,
@@ -216,8 +218,8 @@ impl Handles {
             palette_list: Signal::new(None),
             palette_rows: CopyValue::new(HashMap::new()),
             sheet: Signal::new(None),
-            first_reveal: Signal::new(None),
             forward_popover: CopyValue::new(HashMap::new()),
+            popup_buttons: CopyValue::new(HashMap::new()),
             columns: CopyValue::new(crate::table::ColumnMemory::default()),
             composer: Signal::new(None),
             assistant_list: Signal::new(None),
@@ -239,7 +241,6 @@ impl Handles {
             FocusTarget::MoreButton => self.more_button,
             FocusTarget::PaletteInput => self.palette_input,
             FocusTarget::Sheet => self.sheet,
-            FocusTarget::FirstReveal => self.first_reveal,
             FocusTarget::Composer => self.composer,
         };
         signal.peek().clone()
@@ -554,10 +555,14 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 // no host can answer (the offline window, a stopped engine) ends at once.
                 if !view.frame.no_context() {
                     let unanswered = crate::assistant::unanswered(&command);
+                    let asked = crate::secret_values::asked(&command).cloned();
                     let sent = view
                         .app
                         .source
                         .send(view.frame.generation_for(table), command);
+                    if sent.is_ok() {
+                        secret_values::note_sent(view.host_data, asked);
+                    }
                     let stopped = view.frame.status.phase == kd_shell::HostPhase::Stopped;
                     if let Some(event) = unanswered
                         && (sent.is_err() || stopped)
@@ -593,8 +598,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::SaveLanguage(language) => {
                 if let Some(writer) = &view.app.preferences {
                     // Written on a thread of its own; a failure is logged there.
-                    // Only the language changes: the last context and the
-                    // environments stay.
+                    // Only the language changes: the other preferences stay.
                     let _ = writer.set_language(language);
                 }
             }
@@ -614,7 +618,6 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
             Effect::PickContext(name) => pick_context(view, &name),
-            Effect::SetEnvironment { context, env } => picker::set_environment(view, &context, env),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
             Effect::ForgetKubeconfigFile(path) => picker::forget_file(view, &path),
@@ -676,10 +679,10 @@ fn reveal_picker_file(view: &View, path: &std::path::Path) {
     });
 }
 
-/// Scrolls the main panel of the context picker so that `item` (a row just mounted
-/// with the highlight, the "Set environment" menu just opened) is visible, at the
-/// nearest edge, without animation (best effort). The panel is looked up once the
-/// mount events of the render are delivered, so that its handle is set.
+/// Scrolls the main panel of the context picker so that `item` (a row or a line of
+/// the files box just mounted with the highlight) is visible, at the nearest edge,
+/// without animation (best effort). The panel is looked up once the mount events of
+/// the render are delivered, so that its handle is set.
 pub(crate) fn reveal_in_picker(handles: Handles, item: Rc<MountedData>) {
     spawn(async move {
         let Some(scroller) = handles.picker_scroll.peek().clone() else {
@@ -868,7 +871,7 @@ pub fn App() -> Element {
     // The object whose chain copy (from the palette) is scheduled.
     let copy_scheduled = use_hook(|| CopyValue::new(None::<kd_api::ObjectKey>));
     use_hook(|| start_wake_loop(app.clone(), state, data, revision, handles));
-    use_hook(|| protected::watch_window(app.source.clone(), state, data));
+    use_hook(protected::watch_window);
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
     #[cfg(any(test, feature = "fixtures"))]
@@ -1158,7 +1161,10 @@ fn screen(view: &View) -> Element {
 
 /// The keyboard handler of the whole window.
 fn on_key(view: &View, event: &KeyboardEvent) {
-    let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+    let input = KeyInput {
+        repeat: event.is_auto_repeating(),
+        ..KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers())
+    };
     // The language menu of the sidebar foot is drawn over everything, dialogs included:
     // while it is open, it keeps the keys.
     if view.state.peek().language_menu.open {
@@ -1383,7 +1389,10 @@ impl Pump {
             match effect {
                 Effect::Send { table, command } => {
                     // A stopped host shows in the sidebar foot.
-                    let _ = source.send(frame.generation_for(table), command);
+                    let asked = crate::secret_values::asked(&command).cloned();
+                    if source.send(frame.generation_for(table), command).is_ok() {
+                        secret_values::note_sent(self.data, asked);
+                    }
                 }
                 Effect::RevealRow { table, index } => {
                     reveal_row(self.state, self.handles, table, index);

@@ -125,8 +125,8 @@ pub fn model(view: &View) -> Model {
     let frame = view.frame.clone();
     let protected = view.data.protected.clone();
     let list_of = move |key: &ObjectKey| list_screen(key, &kinds);
-    let reveal_block =
-        crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Reveal);
+    let cluster_block =
+        crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Delete);
     let exec_block = move |pod: &ObjectKey| crate::protected::exec_block(&frame, &protected, pod);
     let contexts: Vec<ContextItem> = view
         .frame
@@ -147,7 +147,7 @@ pub fn model(view: &View) -> Model {
             namespaces: &namespaces,
             list_of: &list_of,
             exec_block: &exec_block,
-            reveal_block,
+            cluster_block,
             contexts: &contexts,
             all_contexts: view.frame.no_context(),
         },
@@ -486,7 +486,7 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::Why(key)) => format!("why-{}", object(key)),
         (_, RowAction::Logs(key)) => format!("logs-{}", object(key)),
         (_, RowAction::Shell(key)) => format!("shell-{}", object(key)),
-        (_, RowAction::Reveal(key)) => format!("reveal-{}", object(key)),
+        (_, RowAction::ShowValues(key)) => format!("values-{}", object(key)),
         (_, RowAction::CopyChain(key)) => format!("copy-{}", object(key)),
         (_, RowAction::PortForward(key)) => format!("forward-{}", object(key)),
         (_, RowAction::Delete(key)) => format!("delete-{}", object(key)),
@@ -838,12 +838,13 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             true,
             enter,
         ),
-        RowAction::Reveal(_) => action_body(
+        // One read, no confirmation: not a protected action.
+        RowAction::ShowValues(_) => action_body(
             icons::eye,
-            catalog.text(keys::PALETTE_ACTION_REVEAL),
-            Some(protected_sub()),
+            catalog.text(keys::PALETTE_ACTION_SHOW_VALUES),
+            None,
             &[],
-            true,
+            false,
             enter,
         ),
         RowAction::CopyChain(_) => action_body(
@@ -866,13 +867,13 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             false,
             enter,
         ),
-        // What running it asks for is the object name, not the cluster's.
+        // Running it opens the confirmation popup, like every protected action.
         RowAction::Delete(_) => action_body(
             icons::trash,
             catalog.text(keys::DELETE_ACTION),
             Some(match &row.disabled {
                 Some((code, params)) => catalog.message(*code, params, view.frame.now),
-                None => catalog.text(keys::PALETTE_PROTECTED_DELETE),
+                None => catalog.text(keys::PALETTE_PROTECTED),
             }),
             &["⌘", "⌫"],
             true,
@@ -928,8 +929,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
 }
 
 /// The body of a context row: its icon, the name in mono with the chars the query
-/// matched, its environment tag, its host, and "ouvert" at the right for the context
-/// the app has open. A look-alike (`twin`) shows its name with its hidden characters
+/// matched, its host, and "ouvert" at the right for the context the app has open. A look-alike (`twin`) shows its name with its hidden characters
 /// as their code (no match highlight) and the "sosie" chip after it.
 fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
     let catalog = view.catalog();
@@ -961,7 +961,6 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
         }
     };
     let twin_tag = twin.then(|| super::picker::look_alike_tag(catalog));
-    let tag = context.and_then(|context| super::picker::env_tag(catalog, context.env));
     let host = context
         .map(|context| display_safe(&context.server).into_owned())
         .unwrap_or_default();
@@ -972,7 +971,6 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
         {icons::hex(16)}
         span { class: "pname mono", title: "{shown}", {name_view} }
         {twin_tag}
-        {tag}
         span { class: "sub mono", title: "{host}", "{host}" }
         span { class: "end",
             if let Some(open) = open {

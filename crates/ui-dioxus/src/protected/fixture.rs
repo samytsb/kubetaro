@@ -1,36 +1,39 @@
-//! Fixture data of the protected actions, for the tests and their headless renders:
-//! an EKS context connected with a confirmed identity, the Secret
-//! `payments/db-credentials` of [`crate::fixture::secret_detail`] and the Pod of
-//! [`crate::fixture::pod_detail`]. The revealed values are fake (witness strings).
+//! Fixture data of the protected actions and of the values of a Secret, for the tests
+//! and their headless renders: an EKS context connected with a confirmed identity, the
+//! Secret `payments/db-credentials` of [`crate::fixture::secret_detail`] and the Pod of
+//! [`crate::fixture::pod_detail`]. The Secret values are fake (witness strings).
 
 use kd_api::connection::{ConnectionState, IdentityStatus};
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::protected::{
     ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecShellChoice, ProtectedAction,
-    REVEAL_LIFETIME_MS, RevealedEncoding, RevealedValue,
 };
+use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
 use kd_api::{Code, Kind, ObjectKey, Params, codes::param};
 use secrecy::SecretString;
 
-use super::{RevealState, RevealView};
-use crate::fixture::{DETAIL_APP_CONTAINER, DETAIL_NAMESPACE, NOW};
+use std::time::Instant;
+
+use super::{ConfirmButton, ConfirmPopup};
+use crate::fixture::{DETAIL_APP_CONTAINER, DETAIL_NAMESPACE};
+use crate::secret_values::{SecretValuesData, ValuesState};
 use crate::source::Fixture;
-use crate::state::UiState;
+use crate::state::{CLICK_GUARD, Clock, UiState};
 
-/// The context of the fixtures: an EKS ARN, whose short name is `payments`.
+/// The context of the fixtures: an EKS ARN.
 pub const CONTEXT: &str = "arn:aws:eks:eu-west-1:123456789012:cluster/payments";
-
-/// The short name of [`CONTEXT`].
-pub const SHORT_NAME: &str = "payments";
 
 /// The confirmed identity.
 pub const IDENTITY: &str = "arn:aws:iam::123456789012:role/platform-oncall";
 
-/// A fake value shown in the reveal box (never a real secret).
+/// A fake value of the key `password` (never a real secret).
 pub const FAKE_VALUE: &str = "kd-fake-value-s3cr3t";
 
+/// A fake value of the key `username`.
+pub const FAKE_USERNAME: &str = "kd-fake-user";
+
 /// The Secret of the fixtures.
-pub fn reveal_secret() -> ObjectKey {
+pub fn secret_key() -> ObjectKey {
     ObjectKey::namespaced(Kind::Secret, DETAIL_NAMESPACE, "db-credentials")
 }
 
@@ -39,21 +42,20 @@ pub fn exec_pod() -> ObjectKey {
     crate::fixture::detail_pod()
 }
 
-/// A revealed value of `text` (fixtures and tests only).
-pub fn revealed(encoding: RevealedEncoding, text: &str) -> RevealedValue {
+/// A Secret value of `text` (fixtures and tests only).
+pub fn value(encoding: RevealedEncoding, text: &str) -> RevealedValue {
     RevealedValue::new(encoding, SecretString::from(text.to_string()))
 }
 
-/// The dialog of "Révéler la clé password", request `request`.
-pub fn reveal_confirmation(request: u64) -> ConfirmationRequest {
-    let action = ProtectedAction::RevealKey {
-        secret: reveal_secret(),
-        key: "password".to_string(),
-    };
-    confirmation(request, action, false)
+/// The key `key` and its value `text`.
+pub fn secret_value(key: &str, encoding: RevealedEncoding, text: &str) -> SecretValue {
+    SecretValue {
+        key: key.to_string(),
+        value: value(encoding, text),
+    }
 }
 
-/// The dialog of an exec into the app container of the Pod.
+/// The popup of an exec into the app container of the Pod.
 pub fn exec_confirmation(request: u64) -> ConfirmationRequest {
     let action = ProtectedAction::Exec {
         pod: exec_pod(),
@@ -61,19 +63,14 @@ pub fn exec_confirmation(request: u64) -> ConfirmationRequest {
         shell: ExecShellChoice::Settings,
         language: "fr".to_string(),
     };
-    confirmation(request, action, false)
+    confirmation(request, action)
 }
 
-/// A dialog for `action`; `ambiguous`: another context has the same short name, the
-/// full name is expected.
-pub fn confirmation(request: u64, action: ProtectedAction, ambiguous: bool) -> ConfirmationRequest {
-    let expected = if ambiguous { CONTEXT } else { SHORT_NAME };
+/// The popup of `action`, request `request`.
+pub fn confirmation(request: u64, action: ProtectedAction) -> ConfirmationRequest {
     ConfirmationRequest {
         request,
         context: CONTEXT.to_string(),
-        short_name: SHORT_NAME.to_string(),
-        expected: expected.to_string(),
-        ambiguous,
         namespace: action.namespace().map(str::to_string),
         object: action.object().clone(),
         action,
@@ -82,11 +79,25 @@ pub fn confirmation(request: u64, action: ProtectedAction, ambiguous: bool) -> C
     }
 }
 
-/// The uid shown in the delete dialogs of the fixtures.
+/// `ui` with the popup of request `request` open for as long as its guard (the clock
+/// set there), "Annuler" focused, nothing sent: its action button takes a press.
+pub fn popup_open(mut ui: UiState, request: u64) -> UiState {
+    let opened = Instant::now();
+    ui.clock = Clock::Fixed(opened + CLICK_GUARD);
+    ui.protected.popup = ConfirmPopup {
+        request: Some(request),
+        opened_at: Some(opened),
+        focus: Some(ConfirmButton::Cancel),
+        sent: false,
+    };
+    ui
+}
+
+/// The uid shown in the delete popups of the fixtures.
 pub const DELETE_UID: &str = "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b";
 
-/// The dialog of the delete of `object` (its Kubernetes kind `kind_name`), with what
-/// deleting it does: the name to type is the object name.
+/// The popup of the delete of `object` (its Kubernetes kind `kind_name`), with what
+/// deleting it does.
 pub fn delete_confirmation(
     request: u64,
     object: ObjectKey,
@@ -97,14 +108,12 @@ pub fn delete_confirmation(
         object: object.clone(),
     };
     ConfirmationRequest {
-        expected: object.name.clone(),
-        ambiguous: false,
         delete: Some(DeleteFacts {
             kind_name: kind_name.to_string(),
             uid: DELETE_UID.to_string(),
             consequences,
         }),
-        ..confirmation(request, action, false)
+        ..confirmation(request, action)
     }
 }
 
@@ -163,48 +172,48 @@ pub fn secret_fixture() -> Fixture {
 }
 
 /// The UI state of the Secret detail, on its Overview tab.
-pub fn reveal_ui() -> UiState {
-    crate::fixture::detail_ui(reveal_secret(), DetailTab::Overview)
+pub fn secret_ui() -> UiState {
+    crate::fixture::detail_ui(secret_key(), DetailTab::Overview)
 }
 
-/// The Secret fixture with the value of `password` shown for 30 s from now.
-pub fn shown_fixture(encoding: RevealedEncoding, text: &str) -> Fixture {
+/// The Secret fixture in `state` ("Afficher les valeurs" pressed, then the answer).
+pub fn values_fixture(state: ValuesState) -> Fixture {
     let mut fixture = secret_fixture();
-    fixture.data.protected.reveal = Some(RevealView {
-        secret: reveal_secret(),
-        key: "password".to_string(),
-        state: RevealState::Shown {
-            value: revealed(encoding, text),
-            expires_at: NOW + REVEAL_LIFETIME_MS,
-        },
+    fixture.data.secret_values = Some(SecretValuesData {
+        secret: secret_key(),
+        state,
     });
     fixture
 }
 
-/// The Secret fixture with the reveal of `password` refused (403).
+/// The Secret fixture with its values shown: `password` as `text` in `encoding`, then
+/// `username` as [`FAKE_USERNAME`].
+pub fn shown_fixture(encoding: RevealedEncoding, text: &str) -> Fixture {
+    values_fixture(ValuesState::Shown {
+        values: vec![
+            secret_value("password", encoding, text),
+            secret_value("username", RevealedEncoding::Text, FAKE_USERNAME),
+        ],
+    })
+}
+
+/// The `kubectl auth can-i` command of a refused read of the Secret.
+pub const CAN_I_COMMAND: &str = "kubectl auth can-i get secrets --namespace=payments --context=arn:aws:eks:eu-west-1:123456789012:cluster/payments";
+
+/// The Secret fixture with the read of its values refused (403).
 pub fn forbidden_fixture() -> Fixture {
-    let mut fixture = secret_fixture();
-    let secret = reveal_secret();
+    let secret = secret_key();
     let mut params = Params::new();
     for (name, value) in [
         (param::NAMESPACE, DETAIL_NAMESPACE),
         (param::NAME, secret.name.as_str()),
-        (param::KEY, "password"),
         (param::USER, IDENTITY),
-        (
-            param::COMMAND,
-            "kubectl auth can-i get secrets --namespace=payments --context=arn:aws:eks:eu-west-1:123456789012:cluster/payments",
-        ),
+        (param::COMMAND, CAN_I_COMMAND),
     ] {
         params.insert(name.to_string(), value.to_string());
     }
-    fixture.data.protected.reveal = Some(RevealView {
-        secret,
-        key: "password".to_string(),
-        state: RevealState::Failed {
-            code: Code::RevealForbidden,
-            params,
-        },
-    });
-    fixture
+    values_fixture(ValuesState::Failed {
+        code: Code::RevealForbidden,
+        params,
+    })
 }

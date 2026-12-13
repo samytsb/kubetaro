@@ -17,7 +17,8 @@ pub enum Kind {
     SecretStore,
     /// external-secrets.io ClusterSecretStore (cluster-scoped).
     ClusterSecretStore,
-    /// core/v1 Secret, metadata only.
+    /// core/v1 Secret: listed and watched as metadata; its values are read only on
+    /// request ("Show values", the YAML tab).
     Secret,
     /// core/v1 ConfigMap, metadata only.
     ConfigMap,

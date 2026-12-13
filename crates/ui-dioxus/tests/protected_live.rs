@@ -2,30 +2,33 @@
 //! fake cluster of the kd-shell testkit: no socket, no kubeconfig of the machine, no
 //! terminal window (the testkit injects `NoTerminal`), kubectl never runs.
 //!
-//! - Reveal: "Révéler…" on a key of the S1 Secret, the confirmation of the host (the
-//!   name to type, the confirmed identity), a wrong name answered by the verdict, the
-//!   right one answered by the read. The fake cluster serves no full Secret (its GET
-//!   answers 404): the read ends with a failure drawn in the key list, and no value.
+//! - Values: "Afficher les valeurs" of the S1 Secret, no popup: one `GET` of the
+//!   Secret, every key shown with its value (the witness values of the testkit), then
+//!   its YAML tab, one more `GET`, with `data` in base64. With the limited user of
+//!   [`Scenario::RbacLimited`] the read is refused (403): the inline banner names the
+//!   user and gives the `kubectl auth can-i get secrets` command.
 //! - Exec: `s` flow on the S1 Pod, the container chooser on its default container, the
-//!   confirmation, then the injected launcher: no terminal opened, so the command comes
-//!   back for the UI to copy (`ExecCopied`, `copied: false`). A fake `kubectl` is put
-//!   on the PATH of the host so that the exec can be built; it is never run.
+//!   popup and its "Ouvrir le shell" button, then the injected launcher: no terminal
+//!   opened, so the command comes back for the UI to copy (`ExecCopied`, `copied:
+//!   false`). A fake `kubectl` is put on the PATH of the host so that the exec can be
+//!   built; it is never run.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
-use kd_api::detail::{DetailTab, KeyList};
+use kd_api::detail::{DetailPresence, DetailTab};
 use kd_api::{Code, Command, Kind, ObjectKey};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::Host;
 use kd_shell::testkit::{Scenario, start_live_in_process};
 use kd_ui_dioxus::fixture::detail_ui;
 use kd_ui_dioxus::protected::{
-    ProtectedNotice, RevealState, exec_request, open_pending_exec, reveal_request,
+    ConfirmButton, ProtectedNotice, exec_request, open_pending_exec, press_action, reconcile_popup,
 };
-use kd_ui_dioxus::source::{Fixture, HostData, Source};
-use kd_ui_dioxus::state::UiState;
+use kd_ui_dioxus::secret_values::{ValuesState, show, state_of};
+use kd_ui_dioxus::source::{Fixture, HostData, Source, YamlAnswer};
+use kd_ui_dioxus::state::{CLICK_GUARD, Clock, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// The longest wait of a step.
@@ -77,7 +80,7 @@ fn ask_until_confirmation(host: &Host, data: &mut HostData, request: &Command) {
         assert_eq!(
             code,
             Some(Code::ProtectedIdentityUnconfirmed),
-            "only a not yet confirmed identity delays the dialog"
+            "only a not yet confirmed identity delays the popup"
         );
         assert!(Instant::now() < deadline, "the identity is never confirmed");
         std::thread::sleep(Duration::from_millis(100));
@@ -106,6 +109,26 @@ fn render(host: &Host, data: &HostData, ui: UiState) -> String {
     dioxus_ssr::render(&dom)
 }
 
+/// Opens the popup the host sent in `ui` at `t0`, as the UI does on its next change,
+/// and presses its action button as a click would: nothing during its guard, then the
+/// confirmation once. Returns the command to send.
+fn press_after_guard(ui: &mut UiState, data: &HostData) -> Command {
+    let t0 = Instant::now();
+    ui.clock = Clock::Fixed(t0);
+    reconcile_popup(&mut ui.protected, &data.protected, t0);
+    assert_eq!(ui.protected.popup.focus, Some(ConfirmButton::Cancel));
+    ui.clock = Clock::Fixed(t0 + Duration::from_millis(100));
+    assert_eq!(
+        press_action(ui, &data.protected),
+        None,
+        "the guard holds it"
+    );
+    ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
+    let command = press_action(ui, &data.protected).expect("the press after the guard");
+    assert_eq!(press_action(ui, &data.protected), None, "sent once");
+    command
+}
+
 /// Opens the detail of `key` on the host and waits for it.
 fn open_detail(host: &Host, data: &mut HostData, key: &ObjectKey) {
     send(host, Command::OpenDetail { key: key.clone() });
@@ -117,99 +140,234 @@ fn open_detail(host: &Host, data: &mut HostData, key: &ObjectKey) {
     assert!(arrived, "the detail of {} arrives", key.name);
 }
 
-#[test]
-fn reveal_asks_the_host_and_shows_its_verdict_then_the_read() {
-    let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
-    assert!(live.wait_until_settled(STEP));
-    let host = &live.host;
-    let secret = ObjectKey::namespaced(
+/// The S1 Secret.
+fn s1_secret() -> ObjectKey {
+    ObjectKey::namespaced(
         Kind::Secret,
         kd_shell::stories::S1_NAMESPACE,
         kd_shell::stories::S1_SECRET,
+    )
+}
+
+/// `bytes` in standard base64, with padding (as `data` of a Secret).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if index <= chunk.len() {
+                out.push(char::from(ALPHABET[((n >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// How many `GET`s of `secret` by name the fake cluster received.
+fn secret_gets(cluster: &kd_shell::testkit::InProcessCluster, secret: &ObjectKey) -> usize {
+    let path = format!(
+        "/api/v1/namespaces/{}/secrets/{}",
+        secret.namespace.as_deref().unwrap_or_default(),
+        secret.name
     );
+    cluster
+        .requests()
+        .iter()
+        .filter(|call| call.method == "GET" && !call.watch && call.path == path)
+        .count()
+}
+
+/// "Afficher les valeurs" as every sender does it: the command, then the values are
+/// being read ([`kd_ui_dioxus::secret_values::sent`]).
+fn show_values(host: &Host, data: &mut HostData, secret: &ObjectKey) {
+    send(host, show(secret));
+    kd_ui_dioxus::secret_values::sent(&mut data.secret_values, secret);
+}
+
+#[test]
+fn show_values_reads_the_secret_once_and_shows_every_key() {
+    let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let secret = s1_secret();
     let mut data = HostData::default();
     open_detail(host, &mut data, &secret);
-    let key = match data.detail.as_ref().map(|detail| &detail.summary) {
-        Some(kd_api::detail::DetailSummary::Keys(summary)) => match &summary.keys {
-            KeyList::Known(names) => names.first().cloned(),
-            KeyList::Unknown => None,
-        },
-        _ => None,
-    }
-    .unwrap_or_else(|| "username".to_string());
     let ui = detail_ui(secret.clone(), DetailTab::Overview);
 
-    // "Révéler…" in the key list is enabled: the host is live and the identity known.
+    // The detail of the Secret: its keys and "Afficher les valeurs", no value read.
+    let gets = secret_gets(&live.cluster, &secret);
     let html = render(host, &data, ui.clone());
-    let reveal = Catalog::french_utc().text(keys::REVEAL_ACTION);
-    assert!(
-        html.contains(&format!(">{key}</span>")),
-        "the key is listed"
-    );
-    assert!(html.contains(&format!(">{reveal}</button>")));
+    let label = Catalog::french_utc().text(keys::SECRET_VALUES_SHOW);
+    assert!(html.contains(&format!(">{label}</button>")));
+    assert!(!html.contains("kd-witness-"), "no value before the click");
+    assert!(!html.contains("kd-secret-value-"));
 
-    ask_until_confirmation(host, &mut data, &reveal_request(&secret, &key));
-    let request = data
-        .protected
-        .confirmation
-        .clone()
-        .expect("the confirmation of the host");
-    assert_eq!(request.context, Scenario::Healthy.context());
-    assert_eq!(request.object, secret);
-    let html = render(host, &data, ui.clone());
-    assert!(html.contains("role=\"alertdialog\""));
-    assert!(html.contains(&format!(
-        "<code class=\"expected\">{}</code>",
-        request.expected
-    )));
-    assert!(html.contains(&format!("<code>{}</code>", request.identity)));
-    assert!(html.contains("data-paste=\"refused\""));
-
-    // A wrong name: the host refuses it, the dialog stays with the verdict.
-    send(
-        host,
-        Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: format!("{}-not", request.expected),
-        },
-    );
-    assert!(fold_until(host, &mut data, |data| data
-        .protected
-        .verdict
-        .is_some()));
-    assert!(data.protected.confirmation.is_some(), "the dialog stays");
-    let html = render(host, &data, ui.clone());
-    assert!(html.contains("class=\"verdict\" role=\"alert\""));
-
-    // The right name: the host reads the key (the fake cluster answers 404).
-    send(
-        host,
-        Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: request.expected.clone(),
-        },
-    );
-    assert!(fold_until(host, &mut data, |data| data
-        .protected
-        .reveal
-        .is_some()));
-    assert!(data.protected.confirmation.is_none(), "the dialog closes");
-    let failed = data
-        .protected
-        .reveal
-        .as_ref()
-        .map(|reveal| (reveal.key.clone(), reveal.state.clone()));
-    let Some((failed_key, RevealState::Failed { code, .. })) = failed else {
-        panic!("a failure without a full Secret: {failed:?}");
+    // One click: one GET of the Secret, every key with its value.
+    show_values(host, &mut data, &secret);
+    let shown = fold_until(host, &mut data, |data| {
+        !matches!(
+            state_of(&data.secret_values, &secret),
+            Some(ValuesState::Reading)
+        )
+    });
+    assert!(shown, "the host answers");
+    let Some(ValuesState::Shown { values }) = state_of(&data.secret_values, &secret).cloned()
+    else {
+        panic!("the values: {:?}", data.secret_values);
     };
-    assert_eq!(failed_key, key);
-    let html = render(host, &data, ui);
+    assert!(!values.is_empty(), "the S1 Secret has keys");
+    assert_eq!(secret_gets(&live.cluster, &secret), gets + 1, "one GET");
     assert!(
-        html.contains("reveal-failed"),
-        "the failure is in the key list"
+        !format!("{data:?}").contains("kd-witness-"),
+        "the Debug form hides the values"
     );
-    assert!(html.contains(code.as_str()));
-    assert!(!html.contains("kd-reveal-value"), "no value without a read");
+    let html = render(host, &data, ui.clone());
+    for value in &values {
+        let witness = kd_shell::testkit::secret_witness(&secret.name, &value.key);
+        assert_eq!(value.value.expose(), witness);
+        assert_eq!(html.matches(&witness).count(), 1, "{witness} once");
+        assert!(html.contains(&format!("<span class=\"chip-mono\">{}</span>", value.key)));
+    }
+    let hide = Catalog::french_utc().text(keys::SECRET_VALUES_HIDE);
+    assert!(html.contains(&format!(">{hide}</button>")));
+
+    // The YAML tab: one more GET, `data` in base64.
+    send(
+        host,
+        Command::RequestYaml {
+            key: secret.clone(),
+        },
+    );
+    assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
+    assert_eq!(
+        secret_gets(&live.cluster, &secret),
+        gets + 2,
+        "one more GET"
+    );
+    let mut yaml_ui = detail_ui(secret.clone(), DetailTab::Yaml);
+    if let Some(detail) = yaml_ui.detail.as_mut() {
+        detail.yaml_requested = true;
+    }
+    let html = render(host, &data, yaml_ui);
+    assert!(html.contains("<span class=\"yk\">data:</span>"), "{html}");
+    let first = &values[0];
+    let encoded = base64(first.value.expose().as_bytes());
+    assert!(html.contains(&encoded), "the base64 of {}", first.key);
+    assert!(!html.contains("Metadata seulement"));
+    live.shutdown().expect("the live host stops");
+}
+
+#[test]
+fn a_403_on_show_values_shows_the_can_i_command() {
+    let live = start_live_in_process(Scenario::RbacLimited).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let secret = s1_secret();
+    let mut data = HostData::default();
+    // The detail is open on the host (its metadata GET is refused too: no wait).
+    send(
+        host,
+        Command::OpenDetail {
+            key: secret.clone(),
+        },
+    );
+    show_values(host, &mut data, &secret);
+    let answered = fold_until(host, &mut data, |data| {
+        !matches!(
+            state_of(&data.secret_values, &secret),
+            Some(ValuesState::Reading)
+        )
+    });
+    assert!(answered, "the host answers");
+    let Some(ValuesState::Failed { code, params }) =
+        state_of(&data.secret_values, &secret).cloned()
+    else {
+        panic!("a refusal: {:?}", data.secret_values);
+    };
+    assert_eq!(code, Code::RevealForbidden);
+    let command = params
+        .get(kd_api::codes::param::COMMAND)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        command.starts_with(&format!(
+            "kubectl auth can-i get secrets --namespace={}",
+            secret.namespace.as_deref().unwrap_or_default()
+        )),
+        "{command}"
+    );
+    // The Overview draws the values part from the detail of the core: it may arrive
+    // after the refusal (the read was sent without waiting for it), and first as "not
+    // found" while the core has not listed the Secrets of the namespace yet.
+    let detail = fold_until(host, &mut data, |data| {
+        data.detail.as_ref().is_some_and(|detail| {
+            detail.key == secret && detail.presence == DetailPresence::Present
+        })
+    });
+    assert!(detail, "the detail of the Secret arrives");
+    let html = render(host, &data, detail_ui(secret.clone(), DetailTab::Overview));
+    assert!(html.contains("class=\"banner critical inline values-failed\" role=\"alert\""));
+    assert!(html.contains("refusée (403)"), "{html}");
+    assert!(html.contains("pour dev"), "the user");
+    assert!(html.contains(
+        "<code id=\"kd-values-command\" class=\"selectable\">kubectl auth can-i get secrets"
+    ));
+    let copy = Catalog::french_utc().text(keys::ACTION_COPY_COMMAND);
+    assert!(html.contains(&format!(">{copy}</button>")));
+    assert!(!html.contains("kd-witness-"), "no value");
+
+    // The YAML tab: its full GET is refused too, and every other GET of it would be
+    // (RBAC refuses `get secrets` whatever the `Accept`). The tab shows the metadata the
+    // host holds, with the note, after that one GET.
+    let gets = secret_gets(&live.cluster, &secret);
+    send(
+        host,
+        Command::RequestYaml {
+            key: secret.clone(),
+        },
+    );
+    assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
+    let Some(YamlAnswer::Ready {
+        text,
+        metadata_only,
+        ..
+    }) = data.yaml.as_deref()
+    else {
+        panic!("the metadata of the Secret: {:?}", data.yaml);
+    };
+    assert!(metadata_only);
+    assert!(
+        text.as_str()
+            .starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
+        "{}",
+        text.as_str()
+    );
+    assert!(
+        text.as_str().contains("uid: "),
+        "the metadata the engine holds: {}",
+        text.as_str()
+    );
+    assert!(!text.as_str().contains("\ndata:"), "{}", text.as_str());
+    assert_eq!(secret_gets(&live.cluster, &secret), gets + 1, "one GET");
+    let mut yaml_ui = detail_ui(secret.clone(), DetailTab::Yaml);
+    if let Some(detail) = yaml_ui.detail.as_mut() {
+        detail.yaml_requested = true;
+    }
+    let html = render(host, &data, yaml_ui);
+    let note = Catalog::french_utc().text(keys::YAML_VALUES_FORBIDDEN);
+    assert!(
+        html.contains(&format!("<span class=\"note\">{note}</span>")),
+        "{html}"
+    );
+    assert!(!html.contains("kd-witness-"), "no value");
     live.shutdown().expect("the live host stops");
 }
 
@@ -267,20 +425,21 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     let request = exec_request(&chooser, Locale::Fr).expect("a container");
     ui.protected.chooser = None;
     ask_until_confirmation(&host, &mut data, &request);
-    let confirmation = data.protected.confirmation.clone().expect("the dialog");
+    let confirmation = data.protected.confirmation.clone().expect("the popup");
     let html = render(&host, &data, ui.clone());
-    assert!(html.contains(&format!(
-        "<code class=\"expected\">{}</code>",
-        confirmation.expected
-    )));
-
-    send(
-        &host,
-        Command::ConfirmProtectedAction {
-            request: confirmation.request,
-            typed: confirmation.expected.clone(),
-        },
+    assert!(
+        html.contains(">Ouvrir le shell</button>"),
+        "its action button"
     );
+
+    let command = press_after_guard(&mut ui, &data);
+    assert_eq!(
+        command,
+        Command::ConfirmProtectedAction {
+            request: confirmation.request
+        }
+    );
+    send(&host, command);
     assert!(fold_until(&host, &mut data, |data| matches!(
         data.protected.notice,
         Some(ProtectedNotice::Banner(_))

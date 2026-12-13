@@ -15,7 +15,6 @@ use kd_api::{
     Kind, ObjectKey, Params, Scope, UnixMillis,
 };
 use kd_core::engine::{Engine, EngineChannels, EngineConfig};
-use kd_core::kubeconfig::ConfirmationName;
 use kd_core::model::{Delta, DeltaOp};
 use kd_core::table::CommandOutcome;
 use tokio::sync::mpsc::UnboundedSender;
@@ -31,8 +30,11 @@ use crate::host::{
 };
 use crate::port_forward::{PortForwardHost, is_port_forward_command, is_port_forward_stop_command};
 use crate::protected::{
-    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, RevealResult,
-    is_protected_command, is_protected_stop_command,
+    ExecGate, Gate, ProtectedHost, ProtectedTask, is_protected_command, is_protected_stop_command,
+};
+use crate::secret_values::{
+    SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
+    is_secret_values_command,
 };
 use crate::settings::Settings;
 use crate::status_parts::{cached_count, object_counts, scope_states};
@@ -65,8 +67,6 @@ pub(crate) struct LoopParts {
     pub(crate) tick_ms: u64,
     pub(crate) event_capacity: usize,
     pub(crate) context: Option<String>,
-    /// The name to type to confirm a protected action, when the context is known.
-    pub(crate) confirmation: Option<ConfirmationName>,
     /// The kubeconfig files of the app (the command to copy when kubectl is missing).
     pub(crate) kubeconfig_files: Vec<PathBuf>,
     /// The settings (the exec shell).
@@ -131,13 +131,17 @@ pub(crate) struct EngineLoop {
     detail: DetailHost,
     /// The generic browser.
     kinds: crate::kinds::KindHost,
-    /// The confirmation, reveal, exec and delete of the protected actions.
+    /// The confirmation, exec and delete of the protected actions.
     protected: ProtectedHost,
+    /// "Afficher les valeurs": the values of the Secret open in the detail.
+    secret_values: SecretValuesHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
     assistant: AssistantHost,
-    confirmation: Option<ConfirmationName>,
+    /// The context the host was built for: the context the protected actions and the
+    /// port-forwards run in (`None`: they answer `protected.offline`).
+    protected_context: Option<String>,
     /// The claim on the partition folder of the engine's store.
     claim: Option<PartitionClaim>,
     /// The `quick_check` of the engine's store.
@@ -156,7 +160,7 @@ impl EngineLoop {
     /// The loop, before its thread starts.
     pub(crate) fn new(parts: LoopParts) -> Self {
         let connection = ConnectionStatus {
-            context: parts.context,
+            context: parts.context.clone(),
             state: ConnectionState::Starting,
             ..ConnectionStatus::default()
         };
@@ -198,9 +202,10 @@ impl EngineLoop {
             context_gen,
             detail: DetailHost::new(),
             protected: ProtectedHost::new(),
+            secret_values: SecretValuesHost::new(),
             forwards: PortForwardHost::new(),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
-            confirmation: parts.confirmation,
+            protected_context: parts.context,
             claim: parts.claim,
             store_check: StoreCheck::new(system_now()),
             kubeconfig_files: parts.kubeconfig_files,
@@ -287,10 +292,11 @@ impl EngineLoop {
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
         let kinds_sent = self.kinds.tick(now, &self.engine, &self.channels);
         self.dispatch_kinds();
-        let expired = self.protected.tick(now);
-        self.dispatch_protected(expired);
         let protected_sent = self
             .protected
+            .flush(self.engine.generation(), &self.channels);
+        let values_sent = self
+            .secret_values
             .flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
@@ -308,6 +314,7 @@ impl EngineLoop {
             || status_changed
             || detail_sent
             || protected_sent
+            || values_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -347,10 +354,26 @@ impl EngineLoop {
             .kinds
             .engine_command(&message, &self.engine, system_now());
         let outcome = self.engine.handle_command(&for_engine);
+        if is_secret_values_command(&message.body) {
+            // A hide stops something: it runs whatever its generation.
+            if outcome != CommandOutcome::Stale || matches!(message.body, Command::HideSecretValues)
+            {
+                let gate = SecretValuesGate {
+                    connected: self.connection.state == ConnectionState::Connected,
+                    context: self.protected_context.as_deref(),
+                    open_detail: self.detail.open_key(),
+                    engine_held: matches!(&message.body, Command::ShowSecretValues { secret }
+                        if self.engine.state().secrets.contains_key(secret)),
+                };
+                let tasks = self.secret_values.handle(&message.body, &gate);
+                self.dispatch_secret_values(tasks);
+            }
+            return;
+        }
         if is_protected_command(&message.body) {
             if outcome != CommandOutcome::Stale || is_protected_stop_command(&message.body) {
                 // A delete request resolves its target first: its kind, the uid its
-                // dialog shows, what deleting it does.
+                // popup shows, what deleting it does.
                 let delete = match &message.body {
                     Command::RequestProtectedAction {
                         action: ProtectedAction::Delete { object },
@@ -364,8 +387,7 @@ impl EngineLoop {
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
-                    confirmation: self.confirmation.as_ref(),
-                    open_detail: self.detail.open_key(),
+                    context: self.protected_context.as_deref(),
                     exec: ExecGate {
                         kubectl_found: self.kubectl_found,
                         path_source: self.path_source.as_deref(),
@@ -384,8 +406,7 @@ impl EngineLoop {
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
-                    confirmation: self.confirmation.as_ref(),
-                    open_detail: self.detail.open_key(),
+                    context: self.protected_context.as_deref(),
                     exec: ExecGate {
                         kubectl_found: self.kubectl_found,
                         path_source: self.path_source.as_deref(),
@@ -417,17 +438,24 @@ impl EngineLoop {
                 message.body,
                 Command::OpenDetail { .. } | Command::CloseDetail
             ) {
-                let tasks = self.protected.navigated(self.detail.open_key());
-                self.dispatch_protected(tasks);
+                let tasks = self.secret_values.navigated(self.detail.open_key());
+                self.dispatch_secret_values(tasks);
             }
         }
     }
 
-    /// Sends confirmed protected actions to the I/O side; a reveal without a connection
-    /// fails at once with `protected.offline`.
+    /// Sends confirmed protected actions to the I/O side.
     fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
         for task in tasks {
-            if let ProtectedTask::Reveal { id, .. } = &task
+            let _ = self.io.send(IoCommand::Protected(task));
+        }
+    }
+
+    /// Sends the reads of the values of a Secret to the I/O side; a read without a
+    /// connection fails at once with `protected.offline`.
+    fn dispatch_secret_values(&mut self, tasks: Vec<SecretValuesTask>) {
+        for task in tasks {
+            if let SecretValuesTask::Read { id, .. } = &task
                 && self.connection.state != ConnectionState::Connected
             {
                 let params = self
@@ -436,15 +464,15 @@ impl EngineLoop {
                     .iter()
                     .map(|context| (kd_api::codes::param::CONTEXT.to_string(), context.clone()))
                     .collect();
-                let result = RevealResult::Failed {
+                let result = SecretValuesResult::Failed {
                     code: Code::ProtectedOffline,
                     params,
                 };
-                self.protected
-                    .apply(ProtectedInput::Reveal { id: *id, result }, system_now());
+                self.secret_values
+                    .apply(SecretValuesInput { id: *id, result });
                 continue;
             }
-            let _ = self.io.send(IoCommand::Protected(task));
+            let _ = self.io.send(IoCommand::SecretValues(task));
         }
     }
 
@@ -544,15 +572,46 @@ impl EngineLoop {
                 self.engine.unwatch(&scope, refused_cluster_wide, now);
             }
             EngineInput::Connection(update) => self.apply_connection(update),
-            EngineInput::Rebuild { store } => self.rebuild(store, now),
+            EngineInput::Rebuild { store } => {
+                // A new engine: the values shown belong to the session before it.
+                let tasks = self.secret_values.session_ended();
+                self.dispatch_secret_values(tasks);
+                self.rebuild(store, now);
+            }
             EngineInput::Notice { code, params } => {
                 self.send_event(Event::Notice { code, params });
             }
-            EngineInput::Kinds(input) => self.kinds.apply(input),
+            EngineInput::Kinds(input) => {
+                if let crate::kinds::KindInput::Feed { feed, .. } = &input {
+                    let tasks = self.secret_values.kind_feed(feed);
+                    self.dispatch_secret_values(tasks);
+                }
+                self.kinds.apply(input);
+            }
             EngineInput::Detail(input) => {
                 // The news of a stream queued before this input comes first (a cut
                 // after its last lines).
                 self.apply_stream_news();
+                // A Secret whose full GET was refused: the metadata the host holds.
+                let input = match input {
+                    DetailInput::Yaml {
+                        request,
+                        key,
+                        outcome: crate::detail::YamlOutcome::SecretForbidden,
+                    } => {
+                        let outcome = crate::detail::held_secret::fallback(
+                            self.engine.state(),
+                            &self.kinds,
+                            &key,
+                        );
+                        DetailInput::Yaml {
+                            request,
+                            key,
+                            outcome,
+                        }
+                    }
+                    input => input,
+                };
                 self.detail.apply(input);
             }
             EngineInput::ExecReady {
@@ -562,7 +621,8 @@ impl EngineLoop {
                 self.kubectl_found = Some(kubectl_found);
                 self.path_source = path_source;
             }
-            EngineInput::Protected(input) => self.protected.apply(input, now),
+            EngineInput::Protected(input) => self.protected.apply(input),
+            EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input),
             EngineInput::Assistant(input) => {
                 let held = Held {
@@ -620,7 +680,18 @@ impl EngineLoop {
             }
             _ => {}
         }
+        if delta.kind == Kind::Secret {
+            let tasks = self.secret_values.secret_delta(delta);
+            self.dispatch_secret_values(tasks);
+        }
         self.engine.apply_delta(delta, now);
+        if delta.kind == Kind::Secret && delta.op == DeltaOp::InitDone {
+            let engine = &self.engine;
+            let tasks = self
+                .secret_values
+                .engine_swept(|key| engine.state().secrets.contains_key(key));
+            self.dispatch_secret_values(tasks);
+        }
     }
 
     /// Updates the connection status and tells the UI.
@@ -633,6 +704,11 @@ impl EngineLoop {
             ConnectionUpdate::State(state) => {
                 if state == self.connection.state {
                     return;
+                }
+                if self.connection.state == ConnectionState::Connected {
+                    // The session the values were read in is over.
+                    let tasks = self.secret_values.session_ended();
+                    self.dispatch_secret_values(tasks);
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the
@@ -979,7 +1055,6 @@ mod tests {
             tick_ms: 10,
             event_capacity: 64,
             context: Some("dev".to_string()),
-            confirmation: None,
             kubeconfig_files: Vec::new(),
             settings: Settings::default(),
             claim: None,

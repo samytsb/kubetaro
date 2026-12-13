@@ -6,21 +6,20 @@
 //!   tooltip), then "Rien n'est contacté avant votre choix." while no context is open,
 //!   or "<name> est ouvert." once one is (no promise the app cannot keep).
 //! - The box: the filter field (its ⌘O keycap), the groups "Récents" and "Autres"
-//!   ([`crate::picker::rows`]), each row with its environment dot, its mono name, its
-//!   environment tag, the `current-context` chip on the kubeconfig's current context and
-//!   the "ouvert" chip on the one the app has open, its mono host, its auth and when it
-//!   was last opened ("—" for an auth the app does not support: such a row is greyed);
-//!   the footer of its keys and "Ouvrir un fichier kubeconfig…".
+//!   ([`crate::picker::rows`]), each row with its mono name, the `current-context` chip
+//!   on the kubeconfig's current context and the "ouvert" chip on the one the app has
+//!   open, its mono host, its auth and when it was last opened ("—" for an auth the app
+//!   does not support: such a row is greyed); the footer of its keys and "Ouvrir un
+//!   fichier kubeconfig…".
 //! - Under the box, the files box when kubeconfig files were opened in the app ("Open a
 //!   kubeconfig file…", remembered from one launch to the next): its caption, then one
 //!   line per file with its path (the home folder as `~`), its state ("3 contextes",
 //!   "Aucun nouveau contexte", "Déjà lu au lancement", "Non lu", or in amber "Fichier
 //!   introuvable" / "Illisible" with the message of its code in the tooltip) and
 //!   "Oublier" (disabled, with the reason, for the file of the open context). Without
-//!   any, the picker is frame A7 exactly.
+//!   any, no files box: the picker is frame A7 without its environment labels.
 //! - Then the refusal of the last file opened, when there is one (its code and path,
-//!   never its text), and the note: environments are labels only, every context is
-//!   treated as production.
+//!   never its text).
 //!
 //! Every item of the list is a keyed element (group headings included), and so is every
 //! line of the files box (by position: two paths may look the same once cleaned). A
@@ -39,14 +38,13 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use kd_api::{Code, Params};
 use kd_catalog::{Catalog, PICKER_FILE_FOOTER_HINTS, PICKER_FOOTER_HINTS, TextSegment, keys};
-use kd_shell::{AddedKubeconfig, AddedState, AuthKind, ContextEntry, Env};
+use kd_shell::{AddedKubeconfig, AddedState, AuthKind, ContextEntry};
 
 use super::tables::key_hints;
 use super::{View, icons};
 use crate::picker::{
-    ENV_CHOICES, FileKey, FooterHints, Group, Row, RowKey, choose_env, close_env_menu, cursor,
-    file_cursor, file_keys, footer_hints, highlight, highlight_file, open_env_menu, pick, row_keys,
-    rows, set_query,
+    FileKey, FooterHints, Group, Row, RowKey, cursor, file_cursor, file_keys, footer_hints,
+    highlight, highlight_file, pick, row_keys, rows, set_query,
 };
 use crate::source::Source;
 use crate::text::{NamePart, display_safe, escaped_name, name_parts};
@@ -56,9 +54,6 @@ const LIST_ID: &str = "picker-list";
 
 /// The id of the list of the files box (the field names its highlighted line too).
 const FILES_ID: &str = "picker-files";
-
-/// The name parts the note gives as examples of the environment guess.
-const GUESS_EXAMPLES: [&str; 4] = ["prod", "stg", "kind-", "minikube"];
 
 /// The auth label of a context: "exec · aws", "jeton", "certificat client", "oidc · non
 /// pris en charge", "anonyme", "basic-auth · non pris en charge".
@@ -91,22 +86,6 @@ pub fn last_opened_label(view: &View, context: &ContextEntry) -> String {
         context.cached_at
     };
     view.catalog().last_opened(opened, now)
-}
-
-/// The tag of an environment (`PROD`, `STAGING`, `DEV`, `LOCAL`), `None` for no
-/// environment: the context switcher, the picker and the palette draw it the same way.
-pub fn env_tag(catalog: &Catalog, env: Env) -> Option<Element> {
-    let (class, key) = match env {
-        Env::Prod => ("env prod", keys::ENV_PROD),
-        Env::Staging => ("env staging", keys::ENV_STAGING),
-        Env::Dev => ("env dev", keys::ENV_DEV),
-        Env::Local => ("env local", keys::ENV_LOCAL),
-        Env::Unknown => return None,
-    };
-    let text = catalog.text(key);
-    Some(rsx! {
-        span { class: class, "{text}" }
-    })
 }
 
 /// A context name as drawn: one text node (cleaned by [`display_safe`]), or for a
@@ -161,15 +140,6 @@ pub fn look_alike_tag(catalog: &Catalog) -> Element {
     }
 }
 
-/// The dot of an environment: red for production, amber for staging, grey otherwise.
-fn env_dot(env: Env) -> &'static str {
-    match env {
-        Env::Prod => "edot bad",
-        Env::Staging => "edot warn",
-        Env::Dev | Env::Local | Env::Unknown => "edot off",
-    }
-}
-
 /// The picker, filling the main panel.
 pub fn render(view: &View) -> Element {
     let catalog = view.catalog();
@@ -216,7 +186,6 @@ pub fn render(view: &View) -> Element {
         let params = view.frame.kubeconfig.shown_params(params);
         catalog.message(*code, &params, view.frame.now)
     });
-    let note = note(view);
     let input_view = view.clone();
     let file_view = view.clone();
     let mut search_handle = view.handles.picker_search;
@@ -286,10 +255,6 @@ pub fn render(view: &View) -> Element {
                 {files_box}
                 if let Some(error) = file_error {
                     p { class: "wfile-error", role: "status", "{error}" }
-                }
-                p { class: "wnote",
-                    {icons::lock(15)}
-                    span { {note.into_iter()} }
                 }
             }
         }
@@ -487,33 +452,15 @@ fn row_element(
     if key_row.open {
         class.push_str(" open");
     }
-    let tag = env_tag(catalog, context.env);
     let row_key = format!("ctx-{}", context.name);
     let current_chip = context
         .kubeconfig_current
         .then(|| catalog.text(keys::CONTEXT_CURRENT));
     let open_chip = key_row.open.then(|| catalog.text(keys::CONTEXT_OPEN_CHIP));
-    let more_label = catalog.text_with(keys::CONTEXT_MORE, &[("name", &name)]);
-    let menu = view
-        .ui
-        .picker
-        .env_menu
-        .as_ref()
-        .filter(|menu| menu.context == context.name)
-        .map(|menu| env_menu(view, context, menu.cursor, twin));
-    if menu.is_some() {
-        // Above the rows after it, so that its menu and the catcher of the clicks
-        // outside it cover them.
-        class.push_str(" menu-open");
-    }
     let hover_view = view.clone();
     let hover_name = context.name.clone();
     let click_view = view.clone();
-    let click_row = key_row.clone();
-    let context_view = view.clone();
-    let context_row = key_row.clone();
-    let more_view = view.clone();
-    let more_row = key_row;
+    let click_row = key_row;
     let mut rows_handle = view.handles.picker_rows;
     let handles = view.handles;
     let mount_name = context.name.clone();
@@ -538,9 +485,8 @@ fn row_element(
                 // Read in a block of its own: the state is written just after.
                 let stay = {
                     let picker = &hover_view.state.peek().picker;
-                    (picker.highlighted.as_deref() == Some(hover_name.as_str())
-                        && picker.highlighted_file.is_none())
-                        || picker.env_menu.is_some()
+                    picker.highlighted.as_deref() == Some(hover_name.as_str())
+                        && picker.highlighted_file.is_none()
                 };
                 if stay {
                     return;
@@ -556,50 +502,28 @@ fn row_element(
                 let row = click_row.clone();
                 click_view.update(move |ui| pick(ui, Some(&row)));
             },
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                let row = context_row.clone();
-                context_view.update(move |ui| open_env_menu(ui, &row));
-            },
-            i { class: env_dot(context.env) }
             div { class: "who",
                 div { class: "nm",
                     span { class: "cn", title: "{name}", {name_parts} }
                     {twin_tag}
-                    {tag}
                     if let Some(chip) = current_chip {
                         span { class: "chip", "{chip}" }
                     }
                     if let Some(chip) = open_chip {
                         span { class: "chip open", "{chip}" }
                     }
-                    button {
-                        class: "wmore",
-                        r#type: "button",
-                        tabindex: "-1",
-                        title: "{more_label}",
-                        "aria-label": "{more_label}",
-                        "aria-haspopup": "menu",
-                        onclick: move |event| {
-                            event.stop_propagation();
-                            let row = more_row.clone();
-                            more_view.update(move |ui| open_env_menu(ui, &row));
-                        },
-                        {icons::more(14)}
-                    }
                 }
                 div { class: "hs", title: "{host}", "{host}" }
             }
             span { class: "au", title: "{auth}", "{auth}" }
             span { class: "rc", "{last}" }
-            {menu}
         }
     }
 }
 
 /// The files box under the box: the kubeconfig files opened in the app, one keyed line
 /// each (`files`: their keys, `on_file`: the highlighted line). `None` without any:
-/// the picker is then frame A7.
+/// the picker is then frame A7 without its environment labels.
 fn files_box(view: &View, files: &[FileKey], on_file: Option<usize>) -> Option<Element> {
     let added = &view.frame.kubeconfig.added;
     if added.is_empty() {
@@ -728,11 +652,8 @@ fn file_line(
             },
             onmousemove: move |_| {
                 // Read in a block of its own: the state is written just after.
-                let stay = {
-                    let picker = &hover_view.state.peek().picker;
-                    picker.highlighted_file.as_ref() == Some(&hover_path)
-                        || picker.env_menu.is_some()
-                };
+                let stay =
+                    hover_view.state.peek().picker.highlighted_file.as_ref() == Some(&hover_path);
                 if stay {
                     return;
                 }
@@ -772,184 +693,6 @@ fn file_line(
             }
         }
     }
-}
-
-/// The "Set environment" menu of `context`, anchored under its name: "Deviner d'après
-/// le nom (PROD)", PROD, STAGING, DEV, LOCAL, "Aucun environnement"; the current choice
-/// checked, the keyboard row highlighted. A click outside closes it.
-fn env_menu(view: &View, context: &ContextEntry, cursor: usize, twin: bool) -> Element {
-    let catalog = view.catalog();
-    let name = name_text(&context.name, twin);
-    let label = catalog.text_with(keys::ENV_MENU, &[("name", &name)]);
-    let checked = crate::picker::env_choice(context);
-    let guess = kd_shell::guess_env(&context.name, &context.server);
-    let guess_label = if guess.has_tag() {
-        let tag = catalog.text(match guess {
-            Env::Prod => keys::ENV_PROD,
-            Env::Staging => keys::ENV_STAGING,
-            Env::Dev => keys::ENV_DEV,
-            _ => keys::ENV_LOCAL,
-        });
-        catalog.text_with(keys::ENV_GUESS, &[("env", &tag)])
-    } else {
-        catalog.text(keys::ENV_GUESS_NONE)
-    };
-    let outside_view = view.clone();
-    let outside_menu_view = view.clone();
-    let handles = view.handles;
-    let items: Vec<Element> = ENV_CHOICES
-        .iter()
-        .enumerate()
-        .map(|(index, choice)| {
-            let key = match choice {
-                None => "guess",
-                Some(env) => env.as_str(),
-            };
-            let body = match choice {
-                None => rsx! {
-                    span { class: "name", "{guess_label}" }
-                },
-                Some(Env::Unknown) => {
-                    let none = catalog.text(keys::ENV_NONE);
-                    rsx! {
-                        span { class: "name", "{none}" }
-                    }
-                }
-                Some(env) => rsx! {
-                    {env_tag(catalog, *env)}
-                },
-            };
-            let mut class = String::from("option");
-            if index == cursor {
-                class.push_str(" sel");
-            }
-            if index == checked {
-                class.push_str(" current");
-            }
-            let hover_view = view.clone();
-            let choose_view = view.clone();
-            rsx! {
-                li {
-                    key: "{key}",
-                    class: "{class}",
-                    role: "menuitemradio",
-                    "aria-checked": if index == checked { "true" } else { "false" },
-                    onmouseenter: move |_| {
-                        hover_view
-                            .update(move |ui| {
-                                if let Some(menu) = ui.picker.env_menu.as_mut() {
-                                    menu.cursor = index;
-                                }
-                                Vec::new()
-                            })
-                    },
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        choose_view.update(move |ui| choose_env(ui, index));
-                    },
-                    span { class: "check",
-                        if index == checked {
-                            {icons::check(14)}
-                        }
-                    }
-                    {body}
-                }
-            }
-        })
-        .collect();
-    rsx! {
-        div {
-            class: "menu-catcher",
-            "aria-hidden": "true",
-            onclick: move |event| {
-                event.stop_propagation();
-                outside_view.update(close_env_menu);
-            },
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                event.stop_propagation();
-                outside_menu_view.update(close_env_menu);
-            },
-        }
-        ul {
-            class: "chooser env-menu",
-            role: "menu",
-            "aria-label": "{label}",
-            // Opened on the last row of a small window, it is scrolled into view.
-            onmounted: move |event| super::reveal_in_picker(handles, event.data()),
-            onclick: move |event| event.stop_propagation(),
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                event.stop_propagation();
-            },
-            {items.into_iter()}
-        }
-    }
-}
-
-/// The note under the box: environments are guessed from the name and can be set by
-/// hand; labels only, every context is treated as production (every protected action
-/// asks for a typed name).
-fn note(view: &View) -> Vec<Element> {
-    let examples = GUESS_EXAMPLES.join(", ");
-    let mut parts = Vec::new();
-    for segment in view
-        .catalog()
-        .text_segments(keys::CONTEXT_NOTE, &[("examples", &examples)])
-    {
-        if segment.mono && segment.text == examples {
-            for (index, example) in GUESS_EXAMPLES.iter().enumerate() {
-                if index > 0 {
-                    parts.push(rsx! { ", " });
-                }
-                parts.push(rsx! {
-                    span { class: "mono", "{example}" }
-                });
-            }
-        } else {
-            parts.extend(segments(vec![segment]));
-        }
-    }
-    parts
-}
-
-/// "Set environment": saves the choice in the preferences (`None`: back to the guess)
-/// and sets the environments of the list in memory, so that the row, the context
-/// switcher and the palette follow at once. Without a preferences writer (no `HOME`;
-/// no test gives one: every test `AppContext` has `preferences: None`), the list in
-/// memory changes alone. Nothing is sent.
-pub fn set_environment(view: &View, context: &str, env: Option<Env>) {
-    let writer = view.app.preferences.as_ref();
-    let overrides = match writer {
-        Some(writer) => {
-            // Written on a thread of its own; a failure is logged there.
-            let _ = writer.set_environment(context, env);
-            writer.current().environments
-        }
-        None => {
-            let mut overrides: kd_shell::environment::EnvOverrides = view
-                .app
-                .source
-                .frame()
-                .contexts
-                .iter()
-                .filter(|entry| !entry.env_guessed)
-                .map(|entry| (entry.name.clone(), entry.env))
-                .collect();
-            match env {
-                Some(env) => {
-                    overrides.insert(context.to_string(), env);
-                }
-                None => {
-                    overrides.remove(context);
-                }
-            }
-            overrides
-        }
-    };
-    view.app.source.refresh_environments(&overrides);
-    // The frame of the next render reads the new list.
-    view.update(|_| Vec::new());
 }
 
 /// "Open a kubeconfig file…": the open panel of [`kubeconfig_file_dialog`]; the file
@@ -1161,16 +904,13 @@ mod tests {
             &[
                 ">Récents<",
                 ">prod-eu-west<",
-                "class=\"env prod\">PROD<",
                 ">current-context<",
                 ">api.prod-eu-west.example.internal<",
                 ">exec · aws<",
                 ">hier<",
                 ">staging-eu<",
-                "class=\"env staging\">STAGING<",
                 ">il y a 3 jours<",
                 ">kind-kwok-bench<",
-                "class=\"env local\">LOCAL<",
                 ">127.0.0.1:6443<",
                 ">certificat client<",
                 ">17/11<",
@@ -1182,16 +922,17 @@ mod tests {
                 ">—<",
                 "class=\"wft\"",
                 ">Ouvrir un fichier kubeconfig…<",
-                "class=\"wnote\"",
             ],
         );
         // The highlight starts on the kubeconfig's current-context; nothing is open.
         assert!(html.contains("class=\"wrow on\""));
         assert!(!html.contains("chip open"));
         assert_eq!(html.matches("class=\"wrow off\"").count(), 1);
-        // The note: labels only, every context is production.
-        assert!(html.contains("<span class=\"mono\">prod</span>, <span class=\"mono\">stg</span>"));
-        assert!(html.contains("traité comme la production"));
+        // A row is its name, chips, host, auth and last opening: no label, dot, menu
+        // button or note about the context.
+        for gone in ["class=\"env ", "edot", "wmore", "wnote"] {
+            assert!(!html.contains(gone), "{gone}");
+        }
         // The no-context shell.
         assert!(html.contains("class=\"ctx none\""));
         assert!(html.contains("<span class=\"name\">Aucun contexte</span>"));
@@ -1207,8 +948,7 @@ mod tests {
     }
 
     /// Before a pick nothing is sent: filtering, moving, Escape and ⌘O (it cannot
-    /// close), the ⌘E menu and an environment set, the palette and a kubeconfig file
-    /// send no command and switch nothing. Enter then opens the highlighted context
+    /// close), the palette and a kubeconfig file send no command and switch nothing. Enter then opens the highlighted context
     /// through the pick of rule L2.
     #[test]
     fn nothing_is_sent_before_a_pick_and_enter_opens_the_context() {
@@ -1239,18 +979,13 @@ mod tests {
         press(&mut dom, &app, key(KeyName::Escape));
         press(&mut dom, &app, command("o"));
         assert!(ui_of(&dom).picker.open);
-        // ⌘E on staging-eu, ↓, Enter: PROD set by hand.
+        // ⌘E is not a key of the picker: no menu opens, the highlight stays.
         let html = press(&mut dom, &app, command("e"));
-        assert!(html.contains("class=\"chooser env-menu\""), "{html}");
-        assert!(html.contains("Deviner d'après le nom (STAGING)"));
-        press(&mut dom, &app, key(KeyName::ArrowDown));
-        let html = press(&mut dom, &app, key(KeyName::Enter));
-        assert!(!html.contains("env-menu"));
-        in_order(
-            &html,
-            &[">staging-eu<", "class=\"env prod\">PROD<", ">exec · aws<"],
+        assert!(!html.contains("role=\"menu\""), "{html}");
+        assert_eq!(
+            ui_of(&dom).picker.highlighted.as_deref(),
+            Some("staging-eu")
         );
-        assert_eq!(html.matches("class=\"env prod\"").count(), 3);
         // The palette over the pinned picker: its contexts, no screen.
         let html = press(&mut dom, &app, command("k"));
         assert!(html.contains("class=\"palette\""));
@@ -1396,48 +1131,6 @@ mod tests {
         assert!(!html.contains("class=\"welcome\"") && html.contains("class=\"mainbar"));
     }
 
-    /// The environment of the open context shows in the context switcher and the
-    /// palette at once, and back to the guess (diffed in place).
-    #[test]
-    fn an_environment_set_shows_in_the_switcher_and_the_palette() {
-        let fixture = crate::fixture::screen_two();
-        let app = app(Source::fixture(fixture), UiState::default());
-        let mut dom = window(&app);
-        let html = dioxus_ssr::render(&dom);
-        assert!(html.contains(
-            "<span class=\"name\">kind-kwok-bench</span><span class=\"env local\">LOCAL</span>"
-        ));
-        let html = act(&mut dom, &app, |view| {
-            set_environment(view, "kind-kwok-bench", Some(Env::Prod))
-        });
-        assert!(html.contains(
-            "<span class=\"name\">kind-kwok-bench</span><span class=\"env prod\">PROD</span>"
-        ));
-        let html = act(&mut dom, &app, |view| {
-            view.update(|ui| {
-                let _ = crate::palette::open_palette(ui, crate::palette::PaletteMode::Search);
-                crate::palette::set_query(ui, "kwok".to_string());
-                Vec::new()
-            })
-        });
-        in_order(
-            &html,
-            &[
-                ">Contextes<",
-                "kwok",
-                "class=\"env prod\">PROD<",
-                "chip open",
-            ],
-        );
-        let html = act(&mut dom, &app, |view| {
-            set_environment(view, "kind-kwok-bench", None)
-        });
-        assert!(html.contains(
-            "<span class=\"name\">kind-kwok-bench</span><span class=\"env local\">LOCAL</span>"
-        ));
-        assert!(!html.contains("env prod\">PROD</span></span>"));
-    }
-
     /// A kubeconfig file added before a pick: the list grows in place, the picker
     /// stays; a missing file leaves one quiet line (its code and path). Nothing runs:
     /// no host, no plugin, no request.
@@ -1480,7 +1173,7 @@ mod tests {
         assert_eq!(before.matches("class=\"wrow").count(), 1);
         let html = act(&mut dom, &app, |view| add_file(view, &extra));
         assert_eq!(html.matches("class=\"wrow").count(), 2);
-        assert!(html.contains(">kind-extra<") && html.contains("class=\"env local\""));
+        assert!(html.contains(">kind-extra<"));
         assert!(html.contains("2 fichiers kubeconfig"));
         assert!(!html.contains("wfile-error"));
         assert!(ui_of(&dom).picker.open);
@@ -1538,7 +1231,6 @@ mod tests {
             html.contains("class=\"hints\"")
                 && html.contains(">naviguer<")
                 && html.contains(">ouvrir<")
-                && html.contains(">définir l'environnement<")
         };
         let footer = |html: &str| {
             html.contains("class=\"wft\"") && html.contains(">Ouvrir un fichier kubeconfig…<")
@@ -1645,14 +1337,10 @@ mod tests {
                 }
             }
         }
-        // The twin's tooltip and its "Set environment" label hold its escaped name.
+        // The twin's tooltip holds its escaped name.
         let html = dioxus_ssr::render(&dom);
         let twin = row_of(&html, "U+202E").expect("the twin row");
         assert!(twin.contains("title=\"prod-eu-west\\u{202e}\""), "{twin}");
-        assert!(
-            twin.contains("environnement de prod-eu-west\\u{202e}\""),
-            "{twin}"
-        );
         let legit = row_of(&html, ">prod-eu-west</span>").expect("the legit row");
         assert!(legit.contains("class=\"chip twin\""));
     }
@@ -1737,9 +1425,7 @@ mod tests {
             UiState::default(),
         );
         let html = dioxus_ssr::render(&window(&app_plain));
-        assert!(html.contains(
-            "<span class=\"name\">kind-kwok-bench</span><span class=\"env local\">LOCAL</span>"
-        ));
+        assert!(html.contains("<span class=\"name\">kind-kwok-bench</span><span class=\"chev\">"));
         assert!(!html.contains("class=\"twin\""));
         // A twin, not open: the open context is marked, its plain name kept.
         let with_twin = |twin_open: bool| {
@@ -1807,32 +1493,6 @@ mod tests {
             "{html}"
         );
         assert!(!html.contains('\u{200b}'));
-    }
-
-    /// With the "Set environment" menu open, a click on another row closes the menu
-    /// and opens nothing; the next click opens.
-    #[test]
-    fn a_row_click_while_the_menu_is_open_only_closes_it() {
-        let (fixture, app) = welcome();
-        let mut dom = window(&app);
-        press(&mut dom, &app, command("e"));
-        assert!(ui_of(&dom).picker.env_menu.is_some());
-        let row = |name: &str| crate::picker::RowKey {
-            name: name.to_string(),
-            supported: true,
-            open: false,
-            env_choice: 0,
-        };
-        let html = act(&mut dom, &app, |view| {
-            view.update(|ui| pick(ui, Some(&row("prod-us-east"))))
-        });
-        assert!(!html.contains("env-menu"));
-        assert!(html.contains("class=\"wrow on\""));
-        assert!(fixture.switched_contexts().is_empty());
-        assert!(fixture.sent_commands().is_empty());
-        // The row of the open menu is drawn above the rows after it.
-        let html = press(&mut dom, &app, command("e"));
-        assert!(html.contains("class=\"wrow on menu-open\""), "{html}");
     }
 
     /// A context of the palette's Contexts group picked while the picker is closed (the
@@ -1930,10 +1590,7 @@ mod tests {
         assert!(html.contains(">1 contexte<"));
         assert_eq!(html.matches("class=\"wrow").count(), 2);
         assert!(html.contains("2 fichiers kubeconfig"));
-        in_order(
-            &html,
-            &["class=\"wbox\"", "class=\"wfiles\"", "class=\"wnote\""],
-        );
+        in_order(&html, &["class=\"wbox\"", "class=\"wfiles\""]);
         // A second one.
         let html = act(&mut dom, &app, |view| add_file(view, &second));
         assert_eq!(remembered(), [first.clone(), second.clone()]);
@@ -2021,7 +1678,6 @@ mod tests {
                 "id=\"picker-file-2\" class=\"wfrow\" role=\"option\" aria-selected=\"false\"",
                 "title=\"~/tmp/teamlmay.txt.yaml\"><span class=\"fd\">~/tmp/</span><span class=\"fb\">teamlmay.txt.yaml</span></span>",
                 ">Illisible<",
-                "class=\"wnote\"",
             ],
         );
         let line = |index: usize| {
@@ -2064,7 +1720,7 @@ mod tests {
         // controls both lists (its highlighted line is one of their options).
         assert!(html.contains("class=\"wrow on\""));
         assert!(!html.contains("wfrow on"));
-        assert!(html.contains(">définir l'environnement<"));
+        assert!(html.contains(">ouvrir<") && !html.contains(">oublier<"));
         assert!(html.contains("aria-controls=\"picker-list picker-files\""));
         assert_eq!(html.matches("role=\"option\"").count(), 6 + 3);
     }
@@ -2155,7 +1811,6 @@ mod tests {
             name: name.to_string(),
             supported,
             open,
-            env_choice: 0,
         };
         let mut ui = UiState::default();
         let _ = crate::picker::open_picker(&mut ui, None);
@@ -2185,10 +1840,9 @@ mod tests {
 
     /// The fixtures render as the live host does, so the paths of the live window run
     /// on them: the approval dialog, a pick of the context of an exec plugin, "Open a
-    /// kubeconfig file…", "Forget" and "Set environment". On fixed data none of them
-    /// starts anything (no host, thread, plugin or socket) or writes anything: the
-    /// answer and the switch are recorded, the environment is set in memory, the files
-    /// change nothing.
+    /// kubeconfig file…" and "Forget". On fixed data none of them starts anything (no
+    /// host, thread, plugin or socket) or writes anything: the answer and the switch
+    /// are recorded, the files change nothing.
     #[test]
     fn fixed_data_starts_nothing_and_writes_nothing() {
         use kd_api::connection::PluginApprovalRequest;
@@ -2234,10 +1888,6 @@ mod tests {
         .expect("the extra kubeconfig");
         let html = act(&mut dom, &app, |view| add_file(view, &extra));
         app.source.forget_kubeconfig_file(&extra);
-        // "Set environment".
-        act(&mut dom, &app, |view| {
-            set_environment(view, "prod-eu-west", Some(Env::Dev))
-        });
 
         // Recorded: the switch, and the one answer of the connection.
         assert_eq!(held.switched_contexts(), vec!["prod-eu-west".to_string()]);
@@ -2265,8 +1915,7 @@ mod tests {
         assert!(app.source.drain_events().is_empty());
         assert!(!app.source.core_stopped());
         assert!(app.source.added_kubeconfigs().is_empty());
-        // The list is the fixture's: no `extra-dev`, the files unchanged, the
-        // environment set in memory.
+        // The list is the fixture's: no `extra-dev`, the files unchanged.
         let frame = app.source.frame();
         assert_eq!(frame.contexts.len(), 12);
         assert_eq!(
@@ -2285,11 +1934,6 @@ mod tests {
             crate::fixture::fixture_kubeconfig().files
         );
         assert!(frame.kubeconfig.added.is_empty());
-        let prod = crate::live::context_named(&frame.contexts, "prod-eu-west");
-        assert_eq!(
-            prod.map(|entry| (entry.env, entry.env_guessed)),
-            Some((Env::Dev, false))
-        );
         // Nothing written: not under the fixture's home, not next to the file opened.
         assert_eq!(std::fs::read_dir(home.path()).expect("the home").count(), 0);
         assert_eq!(

@@ -10,12 +10,14 @@
 //! tells the engine thread (the stream is cut, the YAML request fails offline). Outside
 //! a session, [`refuse`] answers at once with `detail.offline`.
 //!
-//! - YAML: a Secret is read with a metadata-only GET (`watch::get_metadata`: one media
-//!   type, `Content-Type` and `kind` checked, a full body refused); any other kind with
-//!   one plain GET (`watch::get_object`). The text is built by `kd_core::yaml`, which
-//!   skips while reading what the tab never shows (annotation values outside the
-//!   allowlist, `managedFields`, the data of a Secret, store provider values); the raw
-//!   body is dropped right after, and the text is never stored.
+//! - YAML: a Secret is read in full ([`secret_yaml`]: one GET of the object, the user's
+//!   own RBAC decides; `data` stays base64 like `kubectl get -o yaml`); on a 403 no
+//!   other GET is sent, and the engine thread shows the metadata the host already
+//!   holds. Any other kind is read with one plain GET (`watch::get_object`).
+//!   The text is built by `kd_core::yaml`, which skips while reading what the tab never
+//!   shows (annotation values outside the allowlist, `managedFields`); the raw body is
+//!   dropped right after, and the text is never stored nor logged. It goes to the
+//!   detail of the UI only: nothing the assistant reads holds it.
 //! - Logs: `kd_core::pod_logs`; a container not started yet is asked again every
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
@@ -27,8 +29,9 @@ use kd_api::codes::param;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_core::live::{ApiTransport, HasCode, ResourceSpec, params_of};
 use kd_core::pod_logs::{LogOpen, LogRequest, ResumeFilter, open_logs};
-use kd_core::watch::{GetOutcome, get_metadata, get_object};
-use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, object_yaml_from_json};
+use kd_core::secret_values::{SecretRead, SecretYamlOutcome, read_secret_yaml};
+use kd_core::watch::{GetOutcome, get_object};
+use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, yaml_tab_from_json};
 use tokio::task::AbortHandle;
 
 use super::{EngineInput, StreamNews};
@@ -185,6 +188,7 @@ fn resource_of(kind: Kind, eso_version: Option<&str>) -> Option<ResourceSpec> {
     };
     match kind {
         Kind::Pod => Some(ResourceSpec::pods()),
+        // Read by `secret_yaml` (its own full GET; the held metadata on a 403).
         Kind::Secret => Some(ResourceSpec::secrets_metadata()),
         Kind::ConfigMap => Some(full("configmaps")),
         Kind::Event => Some(ResourceSpec::events()),
@@ -215,29 +219,26 @@ async fn fetch_yaml(
             params: scope_params(),
         };
     };
-    let namespace = key.namespace.as_deref();
-    // A Secret is read in metadata form only, never in full.
-    let outcome = if key.kind == Kind::Secret {
-        get_metadata(transport, &resource, namespace, &key.name).await
-    } else {
-        get_object(
-            transport,
-            &resource,
-            namespace,
-            &key.name,
-            MAX_YAML_SOURCE_BYTES,
-        )
-        .await
-    };
+    if key.kind == Kind::Secret {
+        return secret_yaml(transport, key).await;
+    }
+    let outcome = get_object(
+        transport,
+        &resource,
+        key.namespace.as_deref(),
+        &key.name,
+        MAX_YAML_SOURCE_BYTES,
+    )
+    .await;
     match outcome {
         GetOutcome::Found(raw) => {
-            let text = object_yaml_from_json(key.kind, raw.json());
+            let text = yaml_tab_from_json(key.kind, raw.json());
             // The raw body is not kept once read.
             drop(raw);
             match text {
                 Some(text) => YamlOutcome::Ready {
                     text,
-                    metadata_only: key.kind == Kind::Secret,
+                    metadata_only: false,
                 },
                 None => YamlOutcome::Failed {
                     code: Code::WatchError,
@@ -245,6 +246,50 @@ async fn fetch_yaml(
                 },
             }
         }
+        outcome => yaml_failure(key, &resource, outcome),
+    }
+}
+
+/// The YAML of a Secret (also one of the generic browser): one full GET of the object
+/// (`kd_core::secret_values::read_secret_yaml`), `data` in base64. On a 403 nothing
+/// more is sent: [`YamlOutcome::SecretForbidden`] lets the engine thread show the
+/// metadata the host already holds (`crate::detail::held_secret`). A second GET would
+/// be refused too: RBAC checks `get secrets`, not the `Accept` header. A key that is
+/// not a readable Secret fails at once (`protected.invalid_target`): it is never
+/// handed to a plain GET.
+pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -> YamlOutcome {
+    let Some(read) = SecretRead::of(key) else {
+        return YamlOutcome::Failed {
+            code: Code::ProtectedInvalidTarget,
+            params: params_of([
+                (param::KIND, Some(key.kind.as_str().to_string())),
+                (param::NAMESPACE, key.namespace.clone()),
+                (param::NAME, Some(key.name.clone())),
+            ]),
+        };
+    };
+    match read_secret_yaml(transport, &read).await {
+        SecretYamlOutcome::Ready(text) => YamlOutcome::Ready {
+            text,
+            metadata_only: false,
+        },
+        SecretYamlOutcome::Forbidden => YamlOutcome::SecretForbidden,
+        SecretYamlOutcome::Absent => {
+            yaml_failure(key, &ResourceSpec::secrets_metadata(), GetOutcome::Absent)
+        }
+        SecretYamlOutcome::Failed { code, params } => YamlOutcome::Failed { code, params },
+    }
+}
+
+/// The failure of a YAML GET of `key` on `resource` (`outcome` is not `Found`).
+fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -> YamlOutcome {
+    let scope_params = || {
+        params_of([
+            (param::KIND, Some(key.kind.as_str().to_string())),
+            (param::NAMESPACE, key.namespace.clone()),
+        ])
+    };
+    match outcome {
         GetOutcome::Absent => YamlOutcome::Failed {
             code: Code::DetailNotFound,
             params: params_of([
@@ -264,6 +309,10 @@ async fn fetch_yaml(
         }
         GetOutcome::Failed(failure) => YamlOutcome::Failed {
             code: failure.code,
+            params: scope_params(),
+        },
+        GetOutcome::Found(_) => YamlOutcome::Failed {
+            code: Code::WatchError,
             params: scope_params(),
         },
     }

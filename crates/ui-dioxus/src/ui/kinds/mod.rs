@@ -235,9 +235,6 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let group_part = kind
         .as_ref()
         .and_then(|kind| group_summary(view, kind, summary));
-    let metadata_only = summary
-        .metadata_only
-        .then(|| catalog.text(kind_keys::SUMMARY_METADATA_ONLY));
     let conditions_title = catalog.text(kind_keys::SUMMARY_CONDITIONS);
     let show_conditions = !summary.metadata_only
         && !(summary.conditions.is_empty()
@@ -250,9 +247,6 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                     dd { class: if mono { "mono" } else { "" }, "{value}" }
                 }
             }
-        }
-        if let Some(note) = metadata_only {
-            p { class: "muted", "{note}" }
         }
         if let Some(part) = group_part {
             {part}

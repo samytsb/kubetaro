@@ -111,7 +111,9 @@ These hold for code, tests, scripts and examples alike:
   [tests/kind/it.sh](tests/kind/it.sh) creates. A script that talks to a cluster passes an
   explicit `--context=` for a cluster it created, and refuses to run otherwise.
 - **Never log, persist or commit a Secret value,** a token, a client key or a kubeconfig. Secret
-  objects are read as metadata only.
+  objects are listed, watched and opened as metadata only; their values are read only by
+  `kd_core::secret_values` ("Show values", the YAML tab) and go only to the UI, never to the
+  assistant.
 - **Never commit data from a real cluster**: no object, log, screenshot or measurement of
   one. `private/` is gitignored, for local files only.
 - **No network calls** other than those listed in [docs/network.md](docs/network.md). No telemetry.

@@ -72,8 +72,6 @@ pub mod param {
     /// A command line to copy and run in a terminal (`aws sso login --profile dev`,
     /// `kubectl auth can-i list secrets --namespace=payments`); never holds a secret.
     pub const COMMAND: &str = "command";
-    /// The name to type in the confirmation dialog of a protected action.
-    pub const EXPECTED: &str = "expected";
     /// The terminal an exec was launched in, or tried (`Terminal`, `gnome-terminal`).
     pub const TERMINAL: &str = "terminal";
     /// The shell of an exec (`sh`, `bash`).
@@ -119,9 +117,10 @@ pub enum CodeFamily {
     Detail,
     /// `logs.*`: the logs of a Pod.
     Logs,
-    /// `protected.*`: the confirmation and the gates of exec, reveal and delete.
+    /// `protected.*`: the confirmation and the gates of exec and delete (and the
+    /// gates of "Afficher les valeurs").
     Protected,
-    /// `reveal.*`: "Révéler la clé X" of a Secret.
+    /// `reveal.*`: the full read of a Secret ("Afficher les valeurs", the YAML tab).
     Reveal,
     /// `delete.*`: the answer to the delete of one object.
     Delete,
@@ -509,40 +508,36 @@ pub enum Code {
     LogsNoPreviousContainer,
 
     // ---- protected.* ----
-    /// Exec, reveal and delete stay disabled while the identity is not confirmed.
+    /// Exec and delete stay disabled while the identity is not confirmed.
     #[serde(rename = "protected.identity_unconfirmed")]
     ProtectedIdentityUnconfirmed,
     /// The action needs a connection to the cluster, and the host is not connected.
     #[serde(rename = "protected.offline")]
     ProtectedOffline,
-    /// The name typed in the confirmation dialog is not the expected one.
-    #[serde(rename = "protected.name_mismatch")]
-    ProtectedNameMismatch,
     /// The confirmation answers a request that is no longer pending (cancelled,
-    /// replaced, or of another context).
+    /// replaced, or of another context), or the context, the identity or the object
+    /// changed since the popup showed it.
     #[serde(rename = "protected.request_stale")]
     ProtectedRequestStale,
-    /// The action does not apply to this object (a reveal outside the key list of the
-    /// open Secret detail, an exec on another kind, an invalid container name).
+    /// The action does not apply to this object (the values of a Secret that is not the
+    /// one open in the detail, or whose name cannot go in a URL; an exec on another
+    /// kind, an invalid container name).
     #[serde(rename = "protected.invalid_target")]
     ProtectedInvalidTarget,
 
-    // ---- reveal.* ----
-    /// The Secret cannot be read (403); the parameters carry the `kubectl auth can-i get
-    /// secrets` command.
+    // ---- reveal.*: the full read of a Secret ("Afficher les valeurs", the YAML tab) ----
+    /// The Secret cannot be read in full (403); the parameters carry the `kubectl auth
+    /// can-i get secrets` command and the user.
     #[serde(rename = "reveal.forbidden")]
     RevealForbidden,
-    /// The key is not in the Secret at the time of the read ("clé absente à la
-    /// lecture").
-    #[serde(rename = "reveal.key_absent")]
-    RevealKeyAbsent,
     /// The Secret does not exist (404).
     #[serde(rename = "reveal.secret_absent")]
     RevealSecretAbsent,
-    /// The Secret is larger than the reveal reads.
+    /// The Secret is larger than the full read accepts.
     #[serde(rename = "reveal.too_large")]
     RevealTooLarge,
-    /// The answer is not a readable Secret (media type, kind or base64 value).
+    /// The answer is not the Secret asked for (media type, kind, name, namespace or a
+    /// value that is not base64).
     #[serde(rename = "reveal.invalid_answer")]
     RevealInvalidAnswer,
 
@@ -704,7 +699,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 158] = [
+    pub const ALL: [Code; 156] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -815,11 +810,9 @@ impl Code {
         Code::LogsNoPreviousContainer,
         Code::ProtectedIdentityUnconfirmed,
         Code::ProtectedOffline,
-        Code::ProtectedNameMismatch,
         Code::ProtectedRequestStale,
         Code::ProtectedInvalidTarget,
         Code::RevealForbidden,
-        Code::RevealKeyAbsent,
         Code::RevealSecretAbsent,
         Code::RevealTooLarge,
         Code::RevealInvalidAnswer,
@@ -978,11 +971,9 @@ impl Code {
             Code::LogsNoPreviousContainer => "logs.no_previous_container",
             Code::ProtectedIdentityUnconfirmed => "protected.identity_unconfirmed",
             Code::ProtectedOffline => "protected.offline",
-            Code::ProtectedNameMismatch => "protected.name_mismatch",
             Code::ProtectedRequestStale => "protected.request_stale",
             Code::ProtectedInvalidTarget => "protected.invalid_target",
             Code::RevealForbidden => "reveal.forbidden",
-            Code::RevealKeyAbsent => "reveal.key_absent",
             Code::RevealSecretAbsent => "reveal.secret_absent",
             Code::RevealTooLarge => "reveal.too_large",
             Code::RevealInvalidAnswer => "reveal.invalid_answer",
@@ -1133,8 +1124,8 @@ mod tests {
         assert_eq!(Code::Unknown.family(), CodeFamily::Generic);
         assert_eq!(Code::DetailOffline.family(), CodeFamily::Detail);
         assert_eq!(Code::LogsNoPreviousContainer.family(), CodeFamily::Logs);
-        assert_eq!(Code::ProtectedNameMismatch.family(), CodeFamily::Protected);
-        assert_eq!(Code::RevealKeyAbsent.family(), CodeFamily::Reveal);
+        assert_eq!(Code::ProtectedRequestStale.family(), CodeFamily::Protected);
+        assert_eq!(Code::RevealSecretAbsent.family(), CodeFamily::Reveal);
         assert_eq!(Code::DeleteConflict.family(), CodeFamily::Delete);
         assert_eq!(
             Code::PortForwardLostConnection.family(),

@@ -403,7 +403,7 @@ pub fn keyboard(size: u32) -> Element {
     )
 }
 
-/// An eye: reveal a key.
+/// An eye: show the values of a Secret.
 pub fn eye(size: u32) -> Element {
     icon24(
         size,

@@ -57,8 +57,6 @@ pub mod keys {
     pub const SUMMARY_API_VERSION: &str = "kinds.summary.api_version";
     /// "Conditions".
     pub const SUMMARY_CONDITIONS: &str = "kinds.summary.conditions";
-    /// "Metadata seulement : les valeurs d'un Secret ne sont jamais lues."
-    pub const SUMMARY_METADATA_ONLY: &str = "kinds.summary.metadata_only";
     /// "Lecture de l'objet…".
     pub const SUMMARY_LOADING: &str = "kinds.summary.loading";
     /// "Propriétaire".
@@ -91,7 +89,6 @@ pub fn all_keys() -> Vec<&'static str> {
         keys::COLUMN_NAMESPACE,
         keys::SUMMARY_API_VERSION,
         keys::SUMMARY_CONDITIONS,
-        keys::SUMMARY_METADATA_ONLY,
         keys::SUMMARY_LOADING,
         keys::RELATION_OWNER,
         keys::RELATION_CHILD,

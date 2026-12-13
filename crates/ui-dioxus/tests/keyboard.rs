@@ -436,7 +436,6 @@ fn the_open_picker_takes_every_key_it_needs() {
             name: format!("ctx-{index}"),
             supported: true,
             open: index == 5,
-            env_choice: 0,
         })
         .collect();
     let press = |ui: &mut UiState, input: KeyInput| {

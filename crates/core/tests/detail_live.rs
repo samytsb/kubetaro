@@ -1,8 +1,8 @@
 //! The YAML tab and the logs over `FakeApiServer`: a Pod read in full and shown without its
-//! `last-applied-configuration`; a Secret read in metadata form only, and a full Secret
-//! body refused; logs refused with 403 (`get pods/log`), a stream cut then resumed
-//! without duplicates, no previous container, a container not started, and the caps of
-//! the log buffer.
+//! `last-applied-configuration`; a Secret read in metadata form only (the assistant's
+//! read and the generic detail), and a full Secret body refused; logs refused with 403
+//! (`get pods/log`), a stream cut then resumed without duplicates, no previous
+//! container, a container not started, and the caps of the log buffer.
 
 use std::time::Duration;
 

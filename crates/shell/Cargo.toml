@@ -45,7 +45,7 @@ http = "1.5.0"
 kd-catalog = { path = "../catalog" }
 # The PowerShell fallback of exec on Windows gets its command as `-EncodedCommand`
 # (base64 of UTF-16LE): no quoting of the command line can be broken out of. Also serves
-# base64 Secret values in the reveal tests. Same version as kd-core.
+# base64 Secret values in the tests of "Afficher les valeurs". Same version as kd-core.
 base64 = "0.23.1"
 # The API key of the cluster assistant is held in a `SecretString` (`assistant::ApiKey`).
 # Same version as kd-core.

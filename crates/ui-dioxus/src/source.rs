@@ -18,7 +18,7 @@
 //! connection with [`Source::answer`] (approve or reject an exec plugin, cancel, retry)
 //! and opens another context with [`Source::switch_context`], which starts a new live
 //! host on that context and stops the old one (its plugin is killed). Nothing here runs
-//! a command, reveals a value or writes to the cluster (rule L8).
+//! a command, reads a Secret or writes to the cluster (rule L8).
 //!
 //! When the launch rule gives no context ([`kd_shell::launch`]), the host is a
 //! [`kd_shell::NoContextHost`]: the context list and nothing else (no thread, no
@@ -68,7 +68,8 @@ pub struct KubeconfigSource {
     pub home: Option<PathBuf>,
     /// The kubeconfig files opened in the app ("Open a kubeconfig file…", remembered
     /// from one launch to the next), in their order, each with its state: the files box
-    /// of the picker ([`crate::ui::picker`]). Empty: the picker is frame A7.
+    /// of the picker ([`crate::ui::picker`]). Empty: the picker is frame A7 without its
+    /// environment labels.
     pub added: Vec<kd_shell::AddedKubeconfig>,
 }
 
@@ -190,8 +191,8 @@ impl RunningHost {
 /// A fixed set of data, for tests and headless renders. It renders as the live host does
 /// (connection, banner, dialogs), from its status and data. Whatever the UI does on it
 /// starts nothing: commands, connection answers and context switches are recorded
-/// ([`Fixture::sent`], [`Fixture::switched`]), environments are set in memory, and
-/// opening or forgetting a kubeconfig file does nothing. It holds no configuration a
+/// ([`Fixture::sent`], [`Fixture::switched`]), and opening or forgetting a kubeconfig
+/// file does nothing. It holds no configuration a
 /// host could start from: `offline` only feeds the diagnostic report, which never writes.
 #[derive(Debug)]
 pub struct Fixture {
@@ -207,9 +208,6 @@ pub struct Fixture {
     pub contexts: Vec<ContextEntry>,
     /// Where they come from (the sub-line of the picker).
     pub kubeconfig: KubeconfigSource,
-    /// The environments set by hand in this window ([`Source::refresh_environments`]),
-    /// applied to [`Fixture::contexts`] in each frame: fixed data, a list in memory.
-    pub env_overrides: Mutex<Option<kd_shell::environment::EnvOverrides>>,
     /// What the events would have said (chain, ESO summary, charts).
     pub data: HostData,
     /// Commands the UI sent, in order (tests read them).
@@ -249,7 +247,6 @@ impl Fixture {
             now,
             contexts: Vec::new(),
             kubeconfig: KubeconfigSource::default(),
-            env_overrides: Mutex::new(None),
             data: HostData::default(),
             sent: Mutex::new(Vec::new()),
             switched: Mutex::new(Vec::new()),
@@ -267,20 +264,6 @@ impl Fixture {
             Ok(sent) => sent.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         }
-    }
-
-    /// The contexts of a frame: [`Fixture::contexts`] with the environments set in this
-    /// window, if any.
-    fn frame_contexts(&self) -> Vec<ContextEntry> {
-        let mut contexts = self.contexts.clone();
-        let held = match self.env_overrides.lock() {
-            Ok(held) => held.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        };
-        if let Some(overrides) = held {
-            kd_shell::environment::apply_environments(&mut contexts, &overrides);
-        }
-        contexts
     }
 
     /// The contexts switched to so far.
@@ -479,7 +462,7 @@ impl Source {
                 kind_view: Arc::clone(&fixture.kind_view),
                 status: Arc::new(fixture.status.clone()),
                 now: fixture.now,
-                contexts: fixture.frame_contexts().into(),
+                contexts: fixture.contexts.clone().into(),
                 kubeconfig: Arc::new(fixture.kubeconfig.clone()),
             },
         }
@@ -571,8 +554,8 @@ impl Source {
     /// The files are read and parsed on a copy of the configuration, without the lock
     /// of the host: a render never waits for them (the picker calls this off the UI
     /// thread, [`crate::ui::picker::open_file_dialog`]). The new list is put in only if
-    /// the list did not change meanwhile (a pick, another file, an environment set);
-    /// otherwise it is read again from the new one. A file refused because its contexts
+    /// the list did not change meanwhile (a pick, another file); otherwise it is read
+    /// again from the new one. A file refused because its contexts
     /// are listed already (`auth.kubeconfig_no_new_contexts`) reads the list again too:
     /// a launch source created or fixed since the list was read shows its contexts.
     pub fn add_kubeconfig_file(&self, path: &std::path::Path) -> Result<(), (Code, Params)> {
@@ -698,30 +681,6 @@ impl Source {
             running.notify.notify_one();
             return;
         }
-    }
-
-    /// Sets the environment of every listed context again from `overrides` (the
-    /// preferences, after "Set environment") and the guess: the rows, the sidebar
-    /// switcher and the palette follow at the next render. Memory only; fixed data
-    /// keeps its contexts.
-    pub fn refresh_environments(&self, overrides: &kd_shell::environment::EnvOverrides) {
-        let running = match self {
-            Source::Host(running) => running,
-            Source::Fixture(fixture) => {
-                let mut held = match fixture.env_overrides.lock() {
-                    Ok(held) => held,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
-                *held = Some(overrides.clone());
-                return;
-            }
-        };
-        let mut slot = running.write();
-        let mut contexts = slot.contexts.to_vec();
-        kd_shell::environment::apply_environments(&mut contexts, overrides);
-        slot.contexts = contexts.into();
-        drop(slot);
-        running.notify.notify_one();
     }
 
     /// The index of the command palette as the host last built it
@@ -880,7 +839,8 @@ pub enum YamlAnswer {
         key: ObjectKey,
         /// The read-only text (its `Debug` form shows its length only).
         text: YamlText,
-        /// Read in metadata form only (a Secret).
+        /// Read in metadata form only: a Secret whose read was refused (403). Otherwise
+        /// the YAML of a Secret holds its `data` (base64).
         metadata_only: bool,
     },
     /// The failure.
@@ -926,9 +886,16 @@ pub struct HostData {
     pub filter: EventFilter,
     /// The context generation of the views at the last [`HostData::note_context`].
     pub seen_context_gen: Option<u64>,
-    /// The protected actions: the dialog, the verdict, the revealed value for its
-    /// lifetime, the exec toasts and banners (see [`crate::protected`]).
+    /// The protected actions: the dialog, the verdict, the exec and delete toasts and
+    /// banners (see [`crate::protected`]).
     pub protected: crate::protected::ProtectedData,
+    /// The values of the Secret open in the detail, or their read (see
+    /// [`crate::secret_values`]; their `Debug` form hides them).
+    pub secret_values: Option<crate::secret_values::SecretValuesData>,
+    /// The Secret whose full YAML was dropped because it changed or the connection
+    /// ended: its YAML tab, if still open, asks again
+    /// ([`crate::secret_values::yaml_again`]).
+    pub yaml_dropped: Option<ObjectKey>,
     /// The port-forward dialog of the host and its verdict (see [`crate::port_forward`]).
     pub port_forward: crate::port_forward::PortForwardData,
     /// The last dashboard summary (`OverviewUpdated`).
@@ -999,15 +966,19 @@ impl HostData {
             event @ (Event::ConfirmationRequired { .. }
             | Event::ConfirmationRejected { .. }
             | Event::ActionUnavailable { .. }
-            | Event::KeyRevealed { .. }
-            | Event::RevealFailed { .. }
-            | Event::RevealHidden { .. }
             | Event::ExecLaunched { .. }
             | Event::ExecCopied { .. }
             | Event::ExecUnavailable { .. }
             | Event::ExecFailed { .. }
             | Event::DeleteRequested { .. }
             | Event::DeleteFailed { .. }) => self.protected.apply(event),
+            event @ (Event::SecretValuesShown { .. }
+            | Event::SecretValuesFailed { .. }
+            | Event::SecretValuesHidden { .. }) => {
+                if let Some(key) = crate::secret_values::apply(&mut self.secret_values, event) {
+                    self.drop_full_yaml(&key);
+                }
+            }
             event @ (Event::PortForwardConfirmation { .. }
             | Event::PortForwardRejected { .. }
             | Event::PortForwardStarted { .. }) => {
@@ -1046,6 +1017,24 @@ impl HostData {
         true
     }
 
+    /// The Secret `key` changed, or the connection ended: its full YAML (its values in
+    /// base64) goes too, and its YAML tab, if still open, asks again. The metadata of a
+    /// refused read stays.
+    fn drop_full_yaml(&mut self, key: &ObjectKey) {
+        let full = matches!(
+            self.yaml.as_deref(),
+            Some(YamlAnswer::Ready {
+                key: shown,
+                metadata_only: false,
+                ..
+            }) if shown == key
+        );
+        if full {
+            self.yaml = None;
+            self.yaml_dropped = Some(key.clone());
+        }
+    }
+
     /// Folds a change of the connection: the outcome of "Lancer dans un terminal" (a
     /// terminal opened: the note next to the button; the command copied or not, or the
     /// script failed: the toast or banner of an exec), and a new state, which forgets
@@ -1071,12 +1060,17 @@ impl HostData {
     /// Records the context generation of the views the UI just loaded; returns whether
     /// it changed since the last call. A change means the engine was rebuilt (the live
     /// host moved to the partition of the identity): the commands the UI sent just
-    /// before, and the answers the host sent just before, were dropped as stale.
+    /// before, and the answers the host sent just before, were dropped as stale. The
+    /// values of a Secret go then: the host ended their session, and a read sent just
+    /// before is never answered.
     pub fn note_context(&mut self, context_gen: u64) -> bool {
         let changed = self
             .seen_context_gen
             .is_some_and(|seen| seen != context_gen);
         self.seen_context_gen = Some(context_gen);
+        if changed {
+            self.secret_values = None;
+        }
         changed
     }
 

@@ -293,6 +293,7 @@ mod tests {
         GenericRow {
             key: ObjectKey::namespaced(Kind::Pod, "web", "x"),
             uid: None,
+            resource_version: None,
             cells,
             primary_cells: 0,
             created_at: None,

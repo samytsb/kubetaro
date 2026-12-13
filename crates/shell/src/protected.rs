@@ -1,39 +1,38 @@
-//! The host side of the protected actions: the confirmation, "Révéler la clé X", exec
-//! and delete. Private: it uses kd-core.
+//! The host side of the protected actions: the confirmation, exec and delete. Private:
+//! it uses kd-core.
 //!
 //! The live host owns one [`ProtectedHost`] on its engine thread. It decides whether an
-//! action may run ([`Gate`]), builds the [`ConfirmationRequest`], checks the typed
-//! name (an exact match, [`confirmation_matches`]: the UI never decides), hands the
-//! confirmed action to the I/O side as a [`ProtectedTask`], and turns the answers into
-//! events. A host with no context has no engine thread: it refuses every command.
+//! action may run ([`Gate`]), builds the [`ConfirmationRequest`] the UI shows in its
+//! popup, checks the confirmation it gets back (the pending request, still as shown,
+//! still allowed: the UI never decides), hands the confirmed action to the I/O side as
+//! a [`ProtectedTask`], and turns the answers into events. A host with no context has
+//! no engine thread: it refuses every command.
 //!
 //! Rules:
 //! - one confirmation pending at a time; a new request replaces it;
-//! - a reveal is offered only for a key of the Secret whose detail is open;
-//! - exec, reveal and delete stay disabled while the identity is not confirmed;
-//! - a delete names its object: the name to type is the object name, the request
-//!   carries what deleting it does ([`DeleteFacts`]), and the one task carries the uid
-//!   the dialog showed (never resolved again: a newer object with the same name answers
-//!   409). A sent delete cannot be cancelled; the end of the session answers it with
-//!   `delete.no_answer` (it may have reached the server);
-//! - the revealed value is never kept here: only which key is shown and until when. It
-//!   waits in the outbox until the UI channel has room, and is dropped from it when it
-//!   is masked; the value lives in the reveal view only;
-//! - a shown value is masked after 30 s, on `HideRevealed`, and when the detail is
-//!   closed or another object is opened ([`ProtectedHost::navigated`]).
+//! - a confirmation runs the action only when its request is the pending one
+//!   (else `protected.request_stale`), when the context and the identity are still the
+//!   ones the popup showed (for a delete, the object and the uid too), and when the
+//!   gates still let the action run (they are checked again);
+//! - exec and delete stay disabled while the identity is not confirmed; only exec waits
+//!   for the kubectl lookup (a delete never runs kubectl);
+//! - a delete names its object: the request carries what deleting it does
+//!   ([`DeleteFacts`]), and the one task carries the uid the popup showed (never
+//!   resolved again: a newer object with the same name answers 409). A sent delete
+//!   cannot be cancelled; the end of the session answers it with `delete.no_answer` (it
+//!   may have reached the server).
+//!
+//! The values of a Secret ("Afficher les valeurs") are not a protected action: see
+//! `crate::secret_values`.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
-use kd_api::protected::{
-    ConfirmationRequest, DeleteFacts, ExecShellChoice, HideReason, ProtectedAction,
-    REVEAL_LIFETIME_MS, RevealedValue,
-};
-use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
+use kd_api::protected::{ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction};
+use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params};
 use kd_catalog::Locale;
-use kd_core::kubeconfig::{ConfirmationName, confirmation_matches};
 
 use crate::detail::EventSink;
 use crate::exec_run::{ExecOutcome, kubectl_missing_params, program_for, target_for};
@@ -43,14 +42,13 @@ use crate::settings::Settings;
 /// What decides whether an action may run now.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gate<'a> {
-    /// The session is connected (a reveal needs the cluster).
+    /// The session is connected (a delete needs the cluster).
     pub(crate) connected: bool,
     /// The identity of the session.
     pub(crate) identity: &'a IdentityStatus,
-    /// The name to type for the context.
-    pub(crate) confirmation: Option<&'a ConfirmationName>,
-    /// The object of the open detail.
-    pub(crate) open_detail: Option<&'a ObjectKey>,
+    /// The full name of the context of the host (`None`: no context, every action is
+    /// `protected.offline`).
+    pub(crate) context: Option<&'a str>,
     /// What exec needs.
     pub(crate) exec: ExecGate<'a>,
     /// The target of a delete request, resolved before it (`None` for any other
@@ -74,17 +72,6 @@ pub(crate) struct ExecGate<'a> {
 /// A confirmed action for the I/O side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProtectedTask {
-    /// Read one key of one Secret; answer [`ProtectedInput::Reveal`] with `id`.
-    Reveal {
-        /// Number of the reveal.
-        id: u64,
-        /// The Secret.
-        secret: ObjectKey,
-        /// The key.
-        key: String,
-    },
-    /// Forget the reveal in flight.
-    CancelReveal,
     /// Open a shell; answer [`ProtectedInput::Exec`] with `id`.
     Exec {
         /// Number of the exec.
@@ -103,7 +90,7 @@ pub(crate) enum ProtectedTask {
     Delete {
         /// Number of the delete.
         id: u64,
-        /// The object, its kind and the uid the dialog showed.
+        /// The object, its kind and the uid the popup showed.
         target: DeleteTarget,
     },
 }
@@ -111,13 +98,6 @@ pub(crate) enum ProtectedTask {
 /// What the I/O side answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProtectedInput {
-    /// The answer of a reveal.
-    Reveal {
-        /// Number of the reveal.
-        id: u64,
-        /// The value or the failure.
-        result: RevealResult,
-    },
     /// The answer of an exec.
     Exec {
         /// Number of the exec.
@@ -148,20 +128,6 @@ pub(crate) enum DeleteResult {
     },
 }
 
-/// The answer of a reveal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RevealResult {
-    /// The value (its `Debug` form hides it).
-    Revealed(RevealedValue),
-    /// The failure.
-    Failed {
-        /// The code.
-        code: Code,
-        /// Its parameters (never a value).
-        params: Params,
-    },
-}
-
 /// Whether a command is a protected-action command.
 pub(crate) fn is_protected_command(command: &Command) -> bool {
     matches!(
@@ -169,36 +135,21 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
-            | Command::HideRevealed
     )
 }
 
 /// Whether a protected command only stops something: handled whatever its generation.
 pub(crate) fn is_protected_stop_command(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::CancelProtectedAction | Command::HideRevealed
-    )
+    matches!(command, Command::CancelProtectedAction)
 }
 
-/// The key shown in the reveal view.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Shown {
-    secret: ObjectKey,
-    key: String,
-    expires_at: UnixMillis,
-}
-
-/// The confirmation, the reveal and the execs of one host.
+/// The confirmation, the execs and the deletes of one host.
 #[derive(Debug, Default)]
 pub(crate) struct ProtectedHost {
     pending: Option<ConfirmationRequest>,
-    /// The reveal in flight: its number, Secret and key.
-    reveal: Option<(u64, ObjectKey, String)>,
-    shown: Option<Shown>,
     /// The execs in flight: number to Pod and container.
     execs: BTreeMap<u64, (ObjectKey, String)>,
-    /// The target of the pending delete confirmation, as its dialog shows it.
+    /// The target of the pending delete confirmation, as its popup shows it.
     pending_target: Option<DeleteTarget>,
     /// The deletes in flight: number to object and kind name.
     deletes: BTreeMap<u64, (ObjectKey, String)>,
@@ -225,16 +176,13 @@ impl ProtectedHost {
                 self.request(action, gate);
                 Vec::new()
             }
-            Command::ConfirmProtectedAction { request, typed } => {
-                self.confirm(*request, typed, gate)
-            }
+            Command::ConfirmProtectedAction { request } => self.confirm(*request, gate),
             Command::CancelProtectedAction => {
-                // A sent delete is not cancelled: only the dialog goes.
+                // A sent delete is not cancelled: only the popup goes.
                 self.pending = None;
                 self.pending_target = None;
                 Vec::new()
             }
-            Command::HideRevealed => self.hide(HideReason::Asked),
             _ => Vec::new(),
         }
     }
@@ -245,26 +193,20 @@ impl ProtectedHost {
         if !action.has_valid_target() {
             return Some((Code::ProtectedInvalidTarget, target_params(object)));
         }
-        if let ProtectedAction::RevealKey { secret, .. } = action
-            && gate.open_detail != Some(secret)
-        {
-            return Some((Code::ProtectedInvalidTarget, target_params(object)));
-        }
-        if !gate.identity.is_confirmed() || gate.exec.kubectl_found.is_none() {
+        // Only exec runs kubectl: it alone waits for the lookup of the PATH.
+        let exec = matches!(action, ProtectedAction::Exec { .. });
+        if !gate.identity.is_confirmed() || (exec && gate.exec.kubectl_found.is_none()) {
             return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
         }
-        let Some(confirmation) = gate.confirmation else {
+        let Some(context) = gate.context else {
             return Some((Code::ProtectedOffline, Params::new()));
         };
-        let context_params =
-            || Params::from([(param::CONTEXT.to_string(), confirmation.context.clone())]);
+        let context_params = || Params::from([(param::CONTEXT.to_string(), context.to_string())]);
         match action {
-            ProtectedAction::RevealKey { .. } | ProtectedAction::Delete { .. }
-                if !gate.connected =>
-            {
+            ProtectedAction::Delete { .. } if !gate.connected => {
                 Some((Code::ProtectedOffline, context_params()))
             }
-            // Resolved only for a request: a confirm sends the target its dialog showed.
+            // Resolved only for a request: a confirm sends the target its popup showed.
             ProtectedAction::Delete { .. } => match gate.delete {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
@@ -275,7 +217,7 @@ impl ProtectedHost {
                 shell,
                 ..
             } => {
-                let Some(target) = target_for(&confirmation.context, pod, container) else {
+                let Some(target) = target_for(context, pod, container) else {
                     return Some((Code::ExecInvalidArgument, Params::new()));
                 };
                 if gate.exec.kubectl_found == Some(false) {
@@ -292,7 +234,6 @@ impl ProtectedHost {
                 }
                 None
             }
-            ProtectedAction::RevealKey { .. } => None,
         }
     }
 
@@ -305,7 +246,7 @@ impl ProtectedHost {
             });
             return;
         }
-        let (Some(confirmation), Some(user)) = (gate.confirmation, gate.identity.user()) else {
+        let (Some(context), Some(user)) = (gate.context, gate.identity.user()) else {
             return;
         };
         let target = match (action, gate.delete) {
@@ -320,18 +261,9 @@ impl ProtectedHost {
             }
             _ => None,
         };
-        // A delete names its object: the name to type is the object name, not the
-        // cluster's.
-        let (expected, ambiguous) = match &target {
-            Some(target) => (target.name.clone(), false),
-            None => (confirmation.expected.clone(), confirmation.ambiguous),
-        };
         let request = ConfirmationRequest {
             request: self.next_id(),
-            context: confirmation.context.clone(),
-            short_name: confirmation.short.clone(),
-            expected,
-            ambiguous,
+            context: context.to_string(),
             namespace: action.namespace().map(str::to_string),
             object: action.object().clone(),
             action: action.clone(),
@@ -349,7 +281,8 @@ impl ProtectedHost {
         });
     }
 
-    fn confirm(&mut self, request: u64, typed: &str, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+    /// The action button of the popup of `request` was pressed.
+    fn confirm(&mut self, request: u64, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         let Some(pending) = self
             .pending
             .as_ref()
@@ -362,19 +295,11 @@ impl ProtectedHost {
             });
             return Vec::new();
         };
-        if !confirmation_matches(&pending.expected, typed) {
-            let params = Params::from([(param::EXPECTED.to_string(), pending.expected.clone())]);
-            self.outbox.push_back(Event::ConfirmationRejected {
-                request,
-                code: Code::ProtectedNameMismatch,
-                params,
-            });
-            return Vec::new();
-        }
         let action = pending.action.clone();
-        // The situation may have changed while the dialog was open: the action runs only
-        // in the context and as the identity the dialog showed.
-        let as_shown = still_as_shown(pending, gate);
+        // The situation may have changed while the popup was open: the action runs only
+        // in the context and as the identity the popup showed (a delete: on the object
+        // and the uid it showed).
+        let as_shown = still_as_shown(pending, self.pending_target.as_ref(), gate);
         self.pending = None;
         let target = self.pending_target.take();
         let refusal = match self.refusal(&action, gate) {
@@ -390,14 +315,6 @@ impl ProtectedHost {
             return Vec::new();
         }
         match action {
-            ProtectedAction::RevealKey { secret, key } => {
-                // A new reveal masks the one shown.
-                let mut tasks = self.hide(HideReason::Asked);
-                let id = self.next_id();
-                self.reveal = Some((id, secret.clone(), key.clone()));
-                tasks.push(ProtectedTask::Reveal { id, secret, key });
-                tasks
-            }
             ProtectedAction::Exec {
                 pod,
                 container,
@@ -415,7 +332,7 @@ impl ProtectedHost {
                 }]
             }
             ProtectedAction::Delete { object } => {
-                // The uid sent is the one the dialog showed.
+                // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = target.filter(|target| {
                     target.name == object.name && target.namespace == object.namespace
                 }) else {
@@ -433,84 +350,9 @@ impl ProtectedHost {
         }
     }
 
-    /// Masks the value shown (or the one on its way) and forgets the reveal in flight.
-    fn hide(&mut self, reason: HideReason) -> Vec<ProtectedTask> {
-        let mut tasks = Vec::new();
-        if self.reveal.take().is_some() {
-            tasks.push(ProtectedTask::CancelReveal);
-        }
-        // A value not yet delivered never leaves the host.
-        self.outbox
-            .retain(|event| !matches!(event, Event::KeyRevealed { .. }));
-        if let Some(shown) = self.shown.take() {
-            self.outbox.push_back(Event::RevealHidden {
-                secret: shown.secret,
-                key: shown.key,
-                reason,
-            });
-        }
-        tasks
-    }
-
-    /// The detail moved: `open` is the object now open (`None`: closed). A shown value
-    /// is masked when it is not of that object; a pending confirmation of a reveal of
-    /// another object is dropped.
-    pub(crate) fn navigated(&mut self, open: Option<&ObjectKey>) -> Vec<ProtectedTask> {
-        let other_secret = |secret: &ObjectKey| open != Some(secret);
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| matches!(&pending.action, ProtectedAction::RevealKey { secret, .. } if other_secret(secret)))
-        {
-            self.pending = None;
-        }
-        let shown_elsewhere = self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| other_secret(&shown.secret));
-        let loading_elsewhere = self
-            .reveal
-            .as_ref()
-            .is_some_and(|(_, secret, _)| other_secret(secret));
-        if shown_elsewhere || loading_elsewhere {
-            return self.hide(HideReason::Navigation);
-        }
-        Vec::new()
-    }
-
     /// Takes what the I/O side answered.
-    pub(crate) fn apply(&mut self, input: ProtectedInput, now: UnixMillis) {
+    pub(crate) fn apply(&mut self, input: ProtectedInput) {
         match input {
-            ProtectedInput::Reveal { id, result } => {
-                let Some((_, secret, key)) = self.reveal.take_if(|(current, _, _)| *current == id)
-                else {
-                    return;
-                };
-                match result {
-                    RevealResult::Revealed(value) => {
-                        let expires_at = now + REVEAL_LIFETIME_MS;
-                        self.shown = Some(Shown {
-                            secret: secret.clone(),
-                            key: key.clone(),
-                            expires_at,
-                        });
-                        self.outbox.push_back(Event::KeyRevealed {
-                            secret,
-                            key,
-                            value,
-                            expires_at,
-                        });
-                    }
-                    RevealResult::Failed { code, params } => {
-                        self.outbox.push_back(Event::RevealFailed {
-                            secret,
-                            key,
-                            code,
-                            params,
-                        });
-                    }
-                }
-            }
             ProtectedInput::Exec { id, outcome } => {
                 let Some((pod, container)) = self.execs.remove(&id) else {
                     return;
@@ -570,18 +412,6 @@ impl ProtectedHost {
         }
     }
 
-    /// Masks the value shown once its time is over.
-    pub(crate) fn tick(&mut self, now: UnixMillis) -> Vec<ProtectedTask> {
-        if self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| now >= shown.expires_at)
-        {
-            return self.hide(HideReason::Expired);
-        }
-        Vec::new()
-    }
-
     /// The pending confirmation (tests).
     #[cfg(test)]
     pub(crate) fn pending(&self) -> Option<&ConfirmationRequest> {
@@ -607,21 +437,26 @@ impl ProtectedHost {
     }
 }
 
-/// Whether the gate is still what the dialog of `pending` showed: the same full context
-/// name, the same name to type (for a delete, whose name to type is the object's, the
-/// same cluster short name), and the same confirmed identity.
-fn still_as_shown(pending: &ConfirmationRequest, gate: &Gate<'_>) -> bool {
-    let is_delete = matches!(pending.action, ProtectedAction::Delete { .. });
-    let same_context = gate.confirmation.is_some_and(|confirmation| {
-        confirmation.context == pending.context
-            && if is_delete {
-                confirmation.short == pending.short_name
-            } else {
-                confirmation.expected == pending.expected
-            }
-    });
+/// Whether the gate is still what the popup of `pending` showed: the same full context
+/// name and the same confirmed identity; for a delete, the target kept with it is still
+/// the object and the uid the popup showed.
+fn still_as_shown(
+    pending: &ConfirmationRequest,
+    target: Option<&DeleteTarget>,
+    gate: &Gate<'_>,
+) -> bool {
+    let same_context = gate.context == Some(pending.context.as_str());
     let same_identity = gate.identity.user() == Some(pending.identity.as_str());
-    same_context && same_identity
+    let same_object = match (&pending.action, &pending.delete) {
+        (ProtectedAction::Delete { object }, Some(facts)) => target.is_some_and(|target| {
+            target.name == object.name
+                && target.namespace == object.namespace
+                && target.uid == facts.uid
+        }),
+        (ProtectedAction::Delete { .. }, None) => false,
+        _ => true,
+    };
+    same_context && same_identity && same_object
 }
 
 /// The `kind`, `namespace` and `name` of a failed delete, when its answer lacks them.

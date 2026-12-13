@@ -17,8 +17,8 @@
 //!   alone); ⌘[ goes
 //!   back one place of the navigation history ([`go_back`]);
 //! - single-letter keys and `?` never act while the focus is in a text field (the
-//!   filter of a list, the search of the logs, the palette field, the typed
-//!   confirmation, the picker search): they type;
+//!   filter of a list, the search of the logs, the palette field, the picker
+//!   search): they type;
 //! - while a protected flow (the exec waiting for its detail, the container chooser,
 //!   the confirmation) or a dialog (live mode, the diagnostic preview, a menu of the
 //!   sidebar foot) is open, ⌘K, `?`, ⌘O, ⌘⇧N, the G keys and ⌘[ do nothing (the lock
@@ -35,8 +35,8 @@
 //!   focus, j/k type into it, Escape clears it and gives the focus back to the table,
 //!   Enter gives the focus back and keeps the filter;
 //! - while the context picker is open, it gets every key ([`crate::picker`]): ↑ ↓
-//!   move, Enter opens the highlighted context, ⌘E sets its environment, Escape and ⌘O
-//!   close it when a context is open (with none open, it cannot close);
+//!   move, Enter opens the highlighted context, Escape and ⌘O close it when a context
+//!   is open (with none open, it cannot close);
 //! - a selection (a click, j/k) opens the peek pane on the selected row
 //!   ([`crate::peek`]): docked from 1 280 px, a drawer below; `w` swaps its content for
 //!   the "Why?" chain of the row (and back); selecting an ExternalSecret asks for its
@@ -140,6 +140,8 @@ pub struct KeyInput {
     pub command: bool,
     /// Alt (Option) is held.
     pub alt: bool,
+    /// The key is held down and this press is an auto-repeat of the first one.
+    pub repeat: bool,
 }
 
 impl KeyInput {
@@ -152,6 +154,7 @@ impl KeyInput {
             shift: false,
             command: false,
             alt: false,
+            repeat: false,
         }
     }
 
@@ -169,6 +172,7 @@ impl KeyInput {
             shift: false,
             command: true,
             alt: false,
+            repeat: false,
         }
     }
 
@@ -186,6 +190,7 @@ impl KeyInput {
             shift: modifiers.contains(Modifiers::SHIFT),
             command: modifiers.contains(command_modifier),
             alt: modifiers.contains(Modifiers::ALT),
+            repeat: false,
         }
     }
 
@@ -269,9 +274,6 @@ pub enum FocusTarget {
     PaletteInput,
     /// The shortcuts sheet.
     Sheet,
-    /// The first "Révéler…" of the key list of a Secret ("Révéler une clé…" of the
-    /// palette).
-    FirstReveal,
     /// The composer of the assistant panel (⌘J), or "Configurer…" while it is not set up.
     Composer,
 }
@@ -349,14 +351,6 @@ pub enum Effect {
     /// host of a launch with `--context`, or asks first when a dialog or a chain is
     /// open.
     PickContext(String),
-    /// Set the environment of a context ("Set environment"; `None`: back to the guess):
-    /// saved in the preferences, the list in memory follows. Nothing is sent.
-    SetEnvironment {
-        /// The context name.
-        context: String,
-        /// The environment set by hand, `None` for the guess.
-        env: Option<kd_shell::Env>,
-    },
     /// "Open a kubeconfig file…": the open panel of the system, then the file is added
     /// to the kubeconfig files of this run (read with the kubeconfig loader only).
     OpenKubeconfigFile,
@@ -598,8 +592,9 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         }
     }
     // ⌘⌫: "Supprimer…" of the open detail or the selected row. It only asks the host,
-    // which answers with the dialog: nothing is deleted before the object name is
-    // typed. A text field keeps it (its own editing), a dialog or a menu holds it.
+    // which answers with its confirmation popup: nothing is deleted before "Supprimer"
+    // of that popup ("Annuler" has the focus, so Enter right after ⌘⌫ cancels). A text
+    // field keeps it (its own editing), a dialog or a menu holds it.
     if input.command
         && input.key == KeyName::Backspace
         && !input.shift

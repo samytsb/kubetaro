@@ -10,9 +10,9 @@
 //!   shown and sets them as its own selector does;
 //! - every window shortcut is locked during a protected flow and under a dialog;
 //! - safety: the Shell of the palette is the exec of `s` (same detail, chooser and
-//!   request, which the host confirms with the typed cluster name); "Révéler une
-//!   clé…" opens the keys of the Secret and reveals nothing, and is disabled with the
-//!   reason of the "Révéler…" buttons when they are;
+//!   request, which the host answers with its confirmation popup); "Afficher les
+//!   valeurs" opens the detail of the Secret, then asks its values once, as its button
+//!   does, and is never disabled (no confirmation: a read that cannot run says why);
 //! - the editing chords reach the palette field; ⌘[ works on a French Mac layout; a
 //!   lone modifier does not end a G sequence; the sheet opened from the palette gives
 //!   the focus back where the palette was opened;
@@ -39,7 +39,7 @@ use kd_ui_dioxus::palette::{
     ActionItem, GoToItem, Group, NamespaceTarget, PaletteMode, PaletteRow, RESOURCE_LIMIT,
     RowAction, RowId, RowSources, cursor, highlight, resolve_show_pending, rows,
 };
-use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, reveal_secret, secret_fixture};
+use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, secret_fixture, secret_key};
 use kd_ui_dioxus::protected::{exec_request, open_pending_exec};
 use kd_ui_dioxus::source::Source;
 use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
@@ -111,13 +111,14 @@ fn palette_rows(
     palette_rows_blocked(ui, index, namespaces, exec_block, None)
 }
 
-/// [`palette_rows`] with the reason the "Révéler…" buttons are disabled.
+/// [`palette_rows`] with the reason the actions that act on the cluster (delete,
+/// port-forward) are disabled.
 fn palette_rows_blocked(
     ui: &UiState,
     index: &PaletteIndex,
     namespaces: &NamespaceTarget,
     exec_block: Option<(Code, Params)>,
-    reveal_block: Option<(Code, Params)>,
+    cluster_block: Option<(Code, Params)>,
 ) -> Vec<PaletteRow> {
     let found = matcher::best(
         &index.entries,
@@ -163,7 +164,7 @@ fn palette_rows_blocked(
             namespaces,
             list_of: &list_of,
             exec_block: &block,
-            reveal_block,
+            cluster_block,
             contexts: &[],
             all_contexts: false,
         },
@@ -861,15 +862,15 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     assert_eq!(outcome.effects, vec![Effect::RevealPaletteRow(1)]);
     let shown = palette_rows(&ui, &index(), &none, None);
     assert_eq!(cursor(&ui.palette, &shown), 1);
-    assert_eq!(ui.palette.resource, Some(reveal_secret()));
-    assert_eq!(shown[1].object, Some(reveal_secret()));
+    assert_eq!(ui.palette.resource, Some(secret_key()));
+    assert_eq!(shown[1].object, Some(secret_key()));
     let first_action = shown
         .iter()
         .position(|row| row.group == Group::ActionsOn)
         .expect("actions");
     assert!(matches!(
         shown[first_action + 1].action,
-        RowAction::Reveal(_)
+        RowAction::ShowValues(_)
     ));
 
     // ⇥ jumps to the first action, ⇧⇥ back to the object.
@@ -1020,7 +1021,7 @@ fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened(
 
 /// The Shell of the palette runs what `s` runs, in the same place: the same detail,
 /// the same pending exec, then the same container chooser and the same request, which
-/// the host answers with its confirmation (the typed cluster name). Disabled with the
+/// the host answers with its confirmation popup. Disabled with the
 /// reason of the Shell button, it does nothing.
 #[test]
 fn the_shell_of_the_palette_is_the_exec_of_s() {
@@ -1089,10 +1090,11 @@ fn the_shell_of_the_palette_is_the_exec_of_s() {
     assert!(ui.palette.open && ui.protected.exec_pending.is_none() && ui.detail.is_none());
 }
 
-/// "Révéler une clé…" opens the detail of the Secret on its keys and asks for the focus
-/// of the first "Révéler…": it never sends a reveal, and the page holds no value.
+/// "Afficher les valeurs" opens the detail of the Secret on its Overview, then asks its
+/// values once (after the detail: the host reads only the Secret open in the detail).
+/// It is never disabled: reading is not a protected action.
 #[test]
-fn the_reveal_of_the_palette_opens_the_keys_and_reveals_nothing() {
+fn show_values_of_the_palette_opens_the_secret_then_asks_its_values() {
     let none = NamespaceTarget::None;
     let mut ui = UiState::default();
     press(&mut ui, command("k"));
@@ -1100,14 +1102,14 @@ fn the_reveal_of_the_palette_opens_the_keys_and_reveals_nothing() {
     // The Secret is the second object: highlight it to list its actions.
     press_palette(&mut ui, key(KeyName::ArrowDown), &none);
     let shown = palette_rows(&ui, &index(), &none, None);
-    let reveal = shown
+    let values = shown
         .iter()
-        .position(|row| row.action == RowAction::Reveal(reveal_secret()))
-        .expect("a reveal row");
-    assert_eq!(shown[reveal].disabled, None);
+        .position(|row| row.action == RowAction::ShowValues(secret_key()))
+        .expect("a values row");
+    assert_eq!(shown[values].disabled, None);
 
-    // Revealing is blocked (offline, an identity not confirmed): the row is disabled
-    // with the reason of the "Révéler…" buttons, Enter does nothing.
+    // Offline or an identity not confirmed: the delete is disabled, the values row is
+    // not (the detail says why a read cannot run).
     let offline = Params::from([(
         kd_api::codes::param::CONTEXT.to_string(),
         "kind-s1".to_string(),
@@ -1116,51 +1118,34 @@ fn the_reveal_of_the_palette_opens_the_keys_and_reveals_nothing() {
         (Code::ProtectedOffline, offline),
         (Code::ProtectedIdentityUnconfirmed, Params::new()),
     ] {
-        let mut blocked = ui.clone();
-        let around = Around {
-            rows: palette_rows_blocked(&blocked, &index(), &none, None, Some(reason.clone())),
-            ..Around::default()
-        };
-        assert_eq!(
-            around.rows[reveal].action,
-            RowAction::Reveal(reveal_secret())
-        );
-        assert_eq!(around.rows[reveal].disabled, Some(reason));
-        highlight(&mut blocked, &around.rows, reveal);
-        let outcome = press_with(&mut blocked, key(KeyName::Enter), &around);
-        assert!(outcome.handled && outcome.effects.is_empty());
-        assert!(blocked.palette.open && blocked.detail.is_none());
-        // Its object can still be opened ("Ouvrir").
-        let open = around
-            .rows
+        let rows = palette_rows_blocked(&ui, &index(), &none, None, Some(reason.clone()));
+        assert_eq!(rows[values].action, RowAction::ShowValues(secret_key()));
+        assert_eq!(rows[values].disabled, None);
+        let delete = rows
             .iter()
-            .find(|row| {
-                row.group == Group::ActionsOn && row.action == RowAction::Open(reveal_secret())
-            })
-            .expect("Open");
-        assert_eq!(open.disabled, None);
+            .find(|row| row.action == RowAction::Delete(secret_key()))
+            .expect("Supprimer…");
+        assert_eq!(delete.disabled, Some(reason));
     }
 
-    highlight(&mut ui, &shown, reveal);
+    highlight(&mut ui, &shown, values);
     let outcome = press_palette(&mut ui, key(KeyName::Enter), &none);
     assert!(!ui.palette.open);
     let detail = ui.detail.as_ref().expect("the Secret detail");
-    assert_eq!(detail.key, reveal_secret());
+    assert_eq!(detail.key, secret_key());
     assert_eq!(detail.tab, DetailTab::Overview);
-    assert!(detail.focus_reveal);
-    assert!(
-        outcome
-            .effects
-            .contains(&Effect::Focus(FocusTarget::FirstReveal))
-    );
     assert_eq!(
         sent(&outcome.effects),
-        vec![Command::OpenDetail {
-            key: reveal_secret()
-        }]
+        vec![
+            Command::OpenDetail { key: secret_key() },
+            Command::ShowSecretValues {
+                secret: secret_key()
+            },
+        ],
+        "the detail first, then one read"
     );
 
-    // Drawn: the keys with their "Révéler…" buttons, no value anywhere.
+    // Drawn before the answer: the keys and the button, no value anywhere.
     let context = AppContext {
         source: Source::fixture(secret_fixture()),
         catalog: Catalog::french_utc(),
@@ -1171,9 +1156,13 @@ fn the_reveal_of_the_palette_opens_the_keys_and_reveals_nothing() {
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    assert!(html.contains("btn small reveal"), "the key list is drawn");
+    assert!(
+        html.contains("<span class=\"chip-mono\">password</span>"),
+        "the keys"
+    );
+    assert!(html.contains(">Afficher les valeurs</button>"));
     assert!(!html.contains(FAKE_VALUE));
-    assert!(!html.contains("reveal-box"));
+    assert!(!html.contains("kd-secret-value-"));
 }
 
 // ------------------------------------------------------------------ re-render
@@ -1270,9 +1259,9 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
         kd_ui_dioxus::palette::set_query(ui, "db".to_string());
         ui.palette.highlighted = Some(RowId {
             group: Group::Resources,
-            action: RowAction::Open(reveal_secret()),
+            action: RowAction::Open(secret_key()),
         });
-        ui.palette.resource = Some(reveal_secret());
+        ui.palette.resource = Some(secret_key());
     });
     assert!(html.contains("aria-selected=\"true\""));
     assert!(html.contains("Actions sur db-credentials"));
@@ -1281,19 +1270,16 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
         vec![true],
         "↵ on the highlighted row only"
     );
-    // An identity not confirmed (set on the fixture): "Révéler une clé…" of the Secret
-    // is disabled with the reason of the "Révéler…" buttons, in place of "protégée ·
-    // tapez le nom du cluster".
-    let reveal = html
+    // An identity not confirmed (set on the fixture): "Afficher les valeurs" of the
+    // Secret stays enabled, with no lock and no "protégée" line (not a protected
+    // action).
+    let values = html
         .split("role=\"option\"")
-        .find(|row| row.contains("Révéler une clé…"))
-        .expect("the reveal row");
-    assert!(reveal.contains("aria-disabled=\"true\""), "{reveal}");
-    assert!(
-        reveal.contains("Désactivé tant que l&#39;identité n&#39;est pas confirmée"),
-        "{reveal}"
-    );
-    assert!(!reveal.contains("tapez le nom du cluster"), "{reveal}");
+        .find(|row| row.contains("Afficher les valeurs"))
+        .expect("the values row");
+    assert!(!values.contains("aria-disabled=\"true\""), "{values}");
+    assert!(!values.contains("class=\"lock\""), "{values}");
+    assert!(!values.contains("demande une confirmation"), "{values}");
     // "Supprimer…" comes last of the actions of the object, disabled with the same
     // reason; the query takes it out of the list and brings it back (keyed rows).
     let delete = html
@@ -1306,7 +1292,7 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
         "{delete}"
     );
     assert!(
-        html.rfind("Supprimer…") > html.rfind("Révéler une clé…"),
+        html.rfind("Supprimer…") > html.rfind("Afficher les valeurs"),
         "delete is the last action"
     );
     let html = change(&mut dom, |ui| {
@@ -1315,7 +1301,7 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
     assert!(!html.contains("Supprimer…"), "no object, no delete row");
     let html = change(&mut dom, |ui| {
         kd_ui_dioxus::palette::set_query(ui, "db".to_string());
-        ui.palette.resource = Some(reveal_secret());
+        ui.palette.resource = Some(secret_key());
     });
     assert!(html.contains("Supprimer…"), "back with its object");
     // An action highlighted ("Pourquoi ça échoue ?" of the ExternalSecret): ↵ moves to

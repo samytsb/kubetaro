@@ -329,7 +329,7 @@ impl IdentityStatus {
         }
     }
 
-    /// Whether the identity is confirmed (exec, reveal and delete stay disabled otherwise).
+    /// Whether the identity is confirmed (exec and delete stay disabled otherwise).
     pub fn is_confirmed(&self) -> bool {
         self.user().is_some()
     }

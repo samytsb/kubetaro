@@ -44,6 +44,7 @@ pub(crate) use self::overview_io::serve_overview_probes;
 mod layout;
 pub(crate) mod login_kubeconfig;
 mod protected_io;
+mod secret_values_io;
 mod setup;
 mod store_check;
 mod watches;
@@ -60,6 +61,8 @@ mod login_tests;
 mod plugin_folder_tests;
 #[cfg(test)]
 mod protected_tests;
+#[cfg(test)]
+mod secret_values_tests;
 #[cfg(test)]
 mod tests;
 
@@ -133,8 +136,10 @@ pub(crate) enum EngineInput {
         /// `zsh -il (0.4 s)`.
         path_source: Option<String>,
     },
-    /// What a reveal or an exec gave.
+    /// What an exec or a delete gave.
     Protected(crate::protected::ProtectedInput),
+    /// What the read of the values of a Secret gave ("Afficher les valeurs").
+    SecretValues(crate::secret_values::SecretValuesInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of a port-forward object or a running forward gave.
@@ -196,12 +201,26 @@ pub(crate) enum IoCommand {
     Detail(crate::detail::DetailAction),
     /// A table, a detail or a YAML request of the generic browser.
     Kinds(crate::kinds::KindAction),
-    /// A confirmed protected action (reveal, exec, delete) to run, or a reveal to forget.
+    /// A confirmed protected action (exec, delete) to run.
     Protected(crate::protected::ProtectedTask),
+    /// The values of a Secret to read, or the read in flight to forget.
+    SecretValues(crate::secret_values::SecretValuesTask),
     /// The read of a port-forward object, a forward to start or one to stop.
     PortForward(crate::port_forward::ForwardTask),
     /// Stop.
     Shutdown,
+}
+
+/// The connected session the actions of the user run in (a delete, a port-forward, the
+/// values of a Secret), while it runs.
+#[derive(Clone)]
+pub(super) struct ClusterSession {
+    /// The transport of the session.
+    pub(super) transport: Arc<dyn ApiTransport>,
+    /// The context (for the `kubectl auth can-i` commands).
+    pub(super) context: String,
+    /// The confirmed user, if any (for the 403 messages).
+    pub(super) user: Option<String>,
 }
 
 /// The two threads of a running live host.
@@ -380,11 +399,6 @@ pub(crate) fn start(
             .as_ref()
             .ok()
             .map(|target| target.name.clone()),
-        confirmation: prepared
-            .target
-            .as_ref()
-            .ok()
-            .map(|target| target.confirmation.clone()),
         kubeconfig_files: prepared
             .target
             .as_ref()

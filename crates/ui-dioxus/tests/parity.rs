@@ -396,9 +396,8 @@ fn r6_the_picker_sub_line_groups_and_footer() {
         footer.contains("<span class=\"kbd\">↑</span><span class=\"kbd\">↓</span>naviguer</span>")
     );
     assert!(footer.contains("<span class=\"kbd\">↵</span>ouvrir</span>"));
-    assert!(footer.contains(
-        "<span class=\"kbd\">⌘</span><span class=\"kbd\">E</span>définir l&#39;environnement</span>"
-    ));
+    // Two hints only: no ⌘E.
+    assert!(!footer.contains("<span class=\"kbd\">E</span>"));
     assert!(footer.contains(">Ouvrir un fichier kubeconfig…<"));
 }
 

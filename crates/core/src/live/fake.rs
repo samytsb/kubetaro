@@ -70,6 +70,7 @@ pub struct RouteMatch {
     method: Method,
     path: String,
     query: Vec<(String, String)>,
+    accept: Option<String>,
 }
 
 impl RouteMatch {
@@ -89,12 +90,22 @@ impl RouteMatch {
             method,
             path: path.to_string(),
             query: Vec::new(),
+            accept: None,
         }
     }
 
     /// Also requires the query pair `key=value` (decoded form).
     pub fn query(mut self, key: &str, value: &str) -> Self {
         self.query.push((key.to_string(), value.to_string()));
+        self
+    }
+
+    /// Also requires exactly this `Accept` header (the full read of a Secret sends
+    /// `application/json` alone; a metadata GET never does). Routes are tried in order
+    /// and the first match wins, so a route with `accept` goes before the same path
+    /// without it.
+    pub fn accept(mut self, media_type: &str) -> Self {
+        self.accept = Some(media_type.to_string());
         self
     }
 
@@ -107,6 +118,10 @@ impl RouteMatch {
                     .iter()
                     .any(|(k, v)| k == key && v == value)
             })
+            && self
+                .accept
+                .as_deref()
+                .is_none_or(|wanted| request.accept() == Some(wanted))
     }
 }
 
@@ -633,6 +648,43 @@ mod tests {
         assert!(!format!("{recorded:?}").contains("witness"));
         server.assert_all_authorized();
         server.assert_accept("/api/v1/pods", "application/json");
+        assert!(server.unmatched().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_route_can_require_its_accept_header() {
+        let server = FakeApiServer::new();
+        let path = "/api/v1/namespaces/payments/secrets/db";
+        server.always(
+            RouteMatch::get(path).accept("application/json"),
+            FakeResponse::json(200, r#"{"kind":"Secret"}"#),
+        );
+        server.always(
+            RouteMatch::get(path),
+            FakeResponse::json(200, r#"{"kind":"PartialObjectMetadata"}"#),
+        );
+        let read = |accept: &'static str| {
+            http::Request::get(path)
+                .header(header::ACCEPT, accept)
+                .body(Vec::new())
+                .unwrap()
+        };
+        let full = server.send(read("application/json")).await.unwrap();
+        assert_eq!(full.headers()[header::CONTENT_TYPE], "application/json");
+        let mut full = full;
+        let body = full.body_mut().next_chunk().await.unwrap().unwrap();
+        assert_eq!(&body[..], br#"{"kind":"Secret"}"#);
+        let metadata = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1";
+        let mut other = server.send(read(metadata)).await.unwrap();
+        let body = other.body_mut().next_chunk().await.unwrap().unwrap();
+        assert_eq!(&body[..], br#"{"kind":"PartialObjectMetadata"}"#);
+        // No Accept at all does not match the route that wants one.
+        let mut bare = server
+            .send(http::Request::get(path).body(Vec::new()).unwrap())
+            .await
+            .unwrap();
+        let body = bare.body_mut().next_chunk().await.unwrap().unwrap();
+        assert_eq!(&body[..], br#"{"kind":"PartialObjectMetadata"}"#);
         assert!(server.unmatched().is_empty());
     }
 

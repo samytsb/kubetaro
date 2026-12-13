@@ -347,6 +347,21 @@ fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
     }));
     let html = render(fixture, detail_ui(key.clone(), DetailTab::Yaml));
     assert!(html.contains("Metadata seulement"));
+    assert!(html.contains("ce compte ne peut pas lire les valeurs de ce Secret (403)"));
+
+    // A Secret read in full: its data (base64), no note.
+    let mut fixture = detail_fixture(secret_detail(KeyList::Unknown));
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Ready {
+        key: key.clone(),
+        text: kd_api::YamlText::new(
+            "apiVersion: v1\nkind: Secret\ndata:\n  password: a2Qtd2l0bmVzcw==\n".into(),
+        ),
+        metadata_only: false,
+    }));
+    let html = render(fixture, detail_ui(key.clone(), DetailTab::Yaml));
+    assert!(html.contains("<span class=\"yk\">data:</span>"));
+    assert!(html.contains("a2Qtd2l0bmVzcw=="));
+    assert!(!html.contains("Metadata seulement"));
 
     let mut fixture = detail_fixture(secret_detail(KeyList::Unknown));
     fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {

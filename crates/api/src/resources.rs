@@ -164,7 +164,8 @@ impl ResourceKind {
         }
     }
 
-    /// Whether this is the core Secret resource (listed and read in metadata form only).
+    /// Whether this is the core Secret resource (listed and watched in metadata form
+    /// only; its values are read only on request).
     pub fn is_secret(&self) -> bool {
         self.group.is_empty() && self.plural == "secrets"
     }
@@ -283,6 +284,9 @@ pub struct GenericRow {
     pub key: ObjectKey,
     /// `metadata.uid` (children are found by the uid of their owner).
     pub uid: Option<String>,
+    /// `metadata.resourceVersion` (a change of the open Secret hides its values).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_version: Option<String>,
     /// The cells, in the order of [`KindView::columns`].
     pub cells: Vec<CellValue>,
     /// How many of the first cells are of priority 0 (the filter reads only those).
@@ -868,6 +872,7 @@ mod tests {
         let row = GenericRow {
             key: ObjectKey::cluster(Kind::Resource(ResourceId(1)), "a"),
             uid: None,
+            resource_version: None,
             cells: vec![CellValue::Text("1/1".to_string())],
             primary_cells: 1,
             created_at: None,

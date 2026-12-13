@@ -317,8 +317,6 @@ fn parity_pass_strings_are_listed_and_counted() {
         keys::ACTION_OPEN_KIND,
         keys::ACTION_OPEN_KIND_ELIDED,
         keys::CONTEXT_HEADING,
-        keys::CONTEXT_NOTE,
-        keys::ENV_GUESS,
         keys::HINT_NAVIGATE,
         keys::HINT_OPEN,
         keys::HINT_WHY,
@@ -741,11 +739,6 @@ fn protected_actions_read_as_the_plan() {
     use kd_api::protected::{ExecShellChoice, ProtectedAction};
     use kd_api::{Kind, ObjectKey};
     let catalog = Catalog::french_utc();
-    let reveal = ProtectedAction::RevealKey {
-        secret: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
-        key: "password".to_string(),
-    };
-    assert_eq!(catalog.protected_action(&reveal), "Révéler la clé password");
     let exec = ProtectedAction::Exec {
         pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
         container: "app".to_string(),
@@ -761,7 +754,7 @@ fn protected_actions_read_as_the_plan() {
     forbidden.insert("name".to_string(), "db".to_string());
     forbidden.insert(
         "command".to_string(),
-        "kubectl auth can-i get secrets/db --namespace=payments --context=dev".to_string(),
+        "kubectl auth can-i get secrets --namespace=payments --context=dev".to_string(),
     );
     assert_eq!(
         catalog.message(Code::RevealForbidden, &forbidden, NOW),
@@ -772,15 +765,21 @@ fn protected_actions_read_as_the_plan() {
             .action(Code::RevealForbidden, &forbidden, NOW)
             .as_deref(),
         Some(
-            "Vérifier les droits\u{a0}: kubectl auth can-i get secrets/db --namespace=payments --context=dev"
+            "Vérifier les droits\u{a0}: kubectl auth can-i get secrets --namespace=payments --context=dev"
         )
     );
-    let mut absent = Params::new();
-    absent.insert("key".to_string(), "password".to_string());
-    assert_eq!(
-        catalog.message(Code::RevealKeyAbsent, &absent, NOW),
-        "Clé password absente à la lecture"
-    );
+    // The other failures of the full read name the Secret, never a key.
+    let mut secret = Params::new();
+    secret.insert("namespace".to_string(), "payments".to_string());
+    secret.insert("name".to_string(), "db".to_string());
+    for code in [
+        Code::RevealSecretAbsent,
+        Code::RevealTooLarge,
+        Code::RevealInvalidAnswer,
+    ] {
+        let message = catalog.message(code, &secret, NOW);
+        assert!(message.contains("payments/db"), "{code}: {message}");
+    }
     let texts = catalog.exec_script_texts(kd_catalog::ExecScriptValues {
         namespace: "payments",
         pod: "api-0",

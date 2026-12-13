@@ -4,7 +4,8 @@ This page lists every request the app sends and every program it runs. The short
 version is in the [README](../README.md#how-it-works). Tests over in-process fake API servers
 check these requests (for example, no request to `/api/v1/secrets` unless you open the
 generic Secrets page). The opt-in kind tests check some of them on a local kind cluster,
-for example that Secrets are read as metadata only; no managed cluster was tried.
+for example that Secrets are listed and watched as metadata only; no managed cluster
+was tried.
 
 ## Who is contacted
 
@@ -22,7 +23,8 @@ for example that Secrets are read as metadata only; no managed cluster was tried
     or literal env values, events, log lines, the "Why?" chain and the issues.
 
   "Save and test" in its settings sends one short request without cluster data. Secret
-  values are never sent. Text that looks like a token, a password or an API key (`sk-…`)
+  values are never read for the assistant, and the values the app shows you are never
+  sent. Text that looks like a token, a password or an API key (`sk-…`)
   is replaced with `[REDACTED]`; this is a heuristic. The key stays in the macOS
   Keychain. To the cluster the assistant sends only GETs, and it never writes: a delete
   or a port-forward it proposes goes through the usual dialog.
@@ -37,16 +39,20 @@ for example that Secrets are read as metadata only; no managed cluster was tried
   `--kubeconfig <file>` (repeatable), else `KUBECONFIG`, else `~/.kube/config`, merged
   as kubectl does. A context with `insecure-skip-tls-verify` shows a "TLS not verified"
   badge.
-- **Secret values are not read by default.** Secrets are only ever requested in
-  metadata form:
+- **Secret values are not read by default.** Every Secret request the app sends on its
+  own uses the metadata form:
   - The watches and the GET of a Secret you open use the metadata media types: the list
     form for a LIST, the object form for a WATCH or a GET.
   - The generic Secrets page asks for a `Table` with `includeObject=Metadata`. On a 406,
     or on an answer that is not a `Table`, it falls back to the metadata list form.
   - Any other answer ends the read, which is never retried as a full read.
-- **The one exception is "Reveal key X".** After you confirm it by typing the cluster's
-  short name, it reads that one Secret once and keeps only key X, in memory, masked
-  after 30 s.
+- **Values only on your request.** "Show values" on a Secret, and its YAML tab, each
+  send one `GET` of that one Secret in full (`Accept: application/json`). Your account's
+  rights decide: on a 403 the values show the `kubectl auth can-i get secrets` command,
+  and the YAML tab shows the metadata the app already holds, with a note. It sends no
+  second GET: RBAC refuses `get secrets` whatever the `Accept`. The values stay in
+  memory while the Secret is open; they go when you leave it, press "Hide", or the
+  Secret changes.
 - **Where Secrets are watched.** Only in these namespaces:
   - the namespaces that contain ExternalSecrets;
   - the namespace of the selected Pod, or of the last "Why?" chain you asked for;
@@ -61,7 +67,7 @@ for example that Secrets are read as metadata only; no managed cluster was tried
   namespace.
 - **These reads are visible to your cluster's administrators.** `list`, `watch` and `get`
   requests on Secrets appear in the API server audit logs, like those of any other
-  client, even though only metadata is requested. The requests the app sends itself (to
+  client, also when only metadata is requested. The requests the app sends itself (to
   the API servers and the assistant server) carry the user agent `kubetaro/<version>`.
 
 ## What the app sends on its own
@@ -125,14 +131,16 @@ The app sends these requests for as long as a context is connected, on any scree
   which lists and watches Secret **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
   Events. The Logs tab streams the logs of a Pod.
-- **"Reveal key X".** After the typed confirmation, it sends one `GET` of that one
-  Secret in full. This is the only full Secret read, and only key X is kept.
+- **"Show values" and the YAML tab of a Secret.** Each sends one `GET` of that one
+  Secret in full. These are the only full Secret reads, and nothing asks for them but
+  you. There is no confirmation dialog: your account's rights decide.
 - **Exec.** `s` on a Pod opens `kubectl exec` in your system terminal. That request is
   kubectl's, not the app's.
-- **Delete.** After a confirmed delete, the app sends one `DELETE` of that object, with
-  `propagationPolicy: Background` and its `uid` as precondition. It is the only write
-  the app ever sends: never on a collection, and never a PUT or a PATCH. The answer to
-  the `DELETE` of a Secret holds its data; the app drops it unread.
+- **Delete.** After you press "Delete" in its confirmation dialog, the app sends one
+  `DELETE` of that object, with `propagationPolicy: Background` and its `uid` as
+  precondition. It is the only write the app ever sends: never on a collection, and
+  never a PUT or a PATCH. The answer to the `DELETE` of a Secret holds its data; the app
+  drops it unread.
 - **Port-forward.** "Port-forward…" (`⇧F` on a Pod, Service, Deployment or
   StatefulSet) sends one GET of that object for its dialog.
   - After "Start", the app runs `kubectl port-forward --address=127.0.0.1` as a child

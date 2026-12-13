@@ -22,7 +22,7 @@
 //!   [`matcher`] ranks the objects of the host index for a query.
 //! - [`shortcuts`]: the one table of the shortcuts sheet (`?`) and its keys.
 //! - [`picker`]: the context picker (frame A7): its Recent and Others rows, the
-//!   highlight, its keys and the "Set environment" menu.
+//!   highlight and its keys.
 //! - [`table`]: virtual window math, sort toggling and row presentation.
 //! - [`logs`]: the logs tab of the detail view: line buffer, virtual window, follow,
 //!   search, the pending `StartLogs`.
@@ -44,8 +44,10 @@
 //!   keyboard order and its copy; [`why`]: what its Argo CD and cert-manager adapters
 //!   ask for (the detail of the object).
 //! - [`text`]: middle truncation, line wrapping estimate and other small text helpers.
-//! - [`protected`]: the protected actions (reveal a key, exec): the dialog of the host,
-//!   the revealed value for its lifetime, the container chooser, the exec toasts.
+//! - [`protected`]: the protected actions (exec, delete): the confirmation popup of the
+//!   host, the container chooser, the exec and delete toasts and banners.
+//! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
+//!   read, no confirmation; the values while the Secret stays open, never sent anywhere.
 //! - [`port_forward`]: port-forward ("Redirection de port…", `⇧F`): the one request
 //!   every caller sends, the dialog of the host and its two port fields, the popover of
 //!   a row of the sidebar list.
@@ -53,7 +55,7 @@
 //!   what its composer, Stop, Retry and cards do (a card only sends the request of the
 //!   "⋯" menu), and the fields of its settings dialog; [`assistant_text`] cuts an answer
 //!   into safe blocks (no HTML, no link).
-//! - [`clipboard`]: "Copier" of a revealed value, cleared after 30 s (macOS), and the
+//! - [`clipboard`]: "Copier" of a Secret value, cleared after 30 s (macOS), and the
 //!   plain text of "Copier la chaîne".
 //! - [`fixture`]: the data of the Pods table (screen 2), of the ESO view, of the S1
 //!   chain, of the context picker and of the dashboard, for the tests and their headless
@@ -90,6 +92,7 @@ pub mod picker;
 pub mod port_forward;
 pub mod protected;
 pub mod restart;
+pub mod secret_values;
 pub mod shortcuts;
 pub mod source;
 pub mod state;

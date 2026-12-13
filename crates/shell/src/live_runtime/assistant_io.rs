@@ -20,6 +20,9 @@
 //! - The reads that need the cluster (`get_object`, `get_events` of an object with a
 //!   known uid, `get_pod_logs`) use the transport of the session ([`AssistantSession`]):
 //!   GETs only, at most 30 s each. Without a session they answer that the app is offline.
+//!   A Secret is read in metadata form only (`fetch_object`), never with the full GET of
+//!   the YAML tab or of "Afficher les valeurs", and the values the UI shows never come
+//!   here (a test reads this file for their names).
 //! - Logs (target `kd_shell::assistant`): one info line per question end and per test,
 //!   one debug line per request (round, status, duration). Never the URL, the question,
 //!   the model's text, a tool result or the key.
@@ -64,7 +67,7 @@ const TARGET: &str = "kd_shell::assistant";
 const CLUSTER_READ_DEADLINE: Duration = Duration::from_secs(30);
 
 /// The connected session the cluster reads run in, and the proxy of the resolved
-/// environment (set by `Io` where it sets and clears its reveal session).
+/// environment (set by `Io` where it sets and clears its cluster session).
 #[derive(Clone, Default)]
 pub(crate) struct AssistantSession {
     /// The transport of the session, `None` outside a session.

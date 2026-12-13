@@ -17,7 +17,7 @@ use std::time::Duration;
 use kd_api::Kind;
 use kd_api::connection::ConnectionState;
 use kd_core::auth::{AuthOptions, MemoryApprovals, exec_approval};
-use kd_core::decode_meta::METADATA_MEDIA_TYPE;
+use kd_core::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE};
 use kd_core::kubeconfig::{Kubeconfig, KubeconfigSources};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::live::{HasCode, ResolvedEnv};
@@ -29,7 +29,9 @@ use crate::live::{LiveConfig, LiveHost, LiveTuning, PluginEnv};
 use crate::live_runtime::{Backend, start};
 use crate::settings::{AppDirs, load_approvals, save_approvals};
 use crate::stories::S1_NAMESPACE;
-use crate::testkit::{BARE_NAMESPACE, BARE_POD, DEVICE_CODE, DEVICE_URL, Scenario, TestkitError};
+use crate::testkit::{
+    BARE_NAMESPACE, BARE_POD, DEVICE_CODE, DEVICE_URL, Scenario, TestkitError, secret_witness,
+};
 
 /// The token of the static-token contexts (a witness value: it must never reach a
 /// stored file or a log).
@@ -627,6 +629,64 @@ fn serve_metadata(server: &FakeApiServer, objects: &Objects) {
     }
 }
 
+/// The GET of each Secret by name: in full with `Accept: application/json` ("Afficher les
+/// valeurs", its YAML tab: [`full_secret`]), else in metadata form (the metadata GETs).
+/// The route with `accept` goes first: routes match in order.
+fn serve_secret_objects(server: &FakeApiServer, objects: &Objects) {
+    for partial in objects.of_kind(Kind::Secret) {
+        let (Some(namespace), Some(name)) = (
+            namespace_of(&partial),
+            partial["metadata"]["name"].as_str().map(str::to_string),
+        ) else {
+            continue;
+        };
+        let path = format!("/api/v1/namespaces/{namespace}/secrets/{name}");
+        server.always(
+            RouteMatch::get(&path).accept("application/json"),
+            FakeResponse::json(200, &full_secret(&partial).to_string()),
+        );
+        let mut object = partial.clone();
+        object["kind"] = json!("PartialObjectMetadata");
+        object["apiVersion"] = json!("meta.k8s.io/v1");
+        server.always(
+            RouteMatch::get(&path),
+            FakeResponse::json(200, &object.to_string()).content_type(METADATA_OBJECT_MEDIA_TYPE),
+        );
+    }
+}
+
+/// The full form of the metadata Secret `partial`: its metadata, a resource version, a
+/// `last-applied-configuration` witness, and one value per key of `f:data` in its
+/// `managedFields` ([`secret_witness`], base64).
+fn full_secret(partial: &Value) -> Value {
+    use base64::Engine as _;
+    let mut metadata = partial["metadata"].clone();
+    let name = metadata["name"].as_str().unwrap_or_default().to_string();
+    metadata["resourceVersion"] = json!("1");
+    metadata["annotations"]["kubectl.kubernetes.io/last-applied-configuration"] =
+        json!(format!("kd-witness-last-applied-{name}"));
+    let mut data = serde_json::Map::new();
+    for field in metadata["managedFields"].as_array().into_iter().flatten() {
+        for key in field["fieldsV1"]["f:data"]
+            .as_object()
+            .into_iter()
+            .flat_map(|keys| keys.keys())
+            .filter_map(|key| key.strip_prefix("f:"))
+        {
+            let value = base64::engine::general_purpose::STANDARD
+                .encode(secret_witness(&name, key).as_bytes());
+            data.insert(key.to_string(), json!(value));
+        }
+    }
+    json!({
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": metadata,
+        "type": "Opaque",
+        "data": data,
+    })
+}
+
 /// The S1 cluster with full rights for `user`: every object of the dataset.
 fn s1_cluster(dataset: &Dataset, user: &str) -> FakeApiServer {
     let server = base_server(user);
@@ -676,6 +736,7 @@ fn s1_cluster(dataset: &Dataset, user: &str) -> FakeApiServer {
         );
     }
     serve_metadata(&server, &objects);
+    serve_secret_objects(&server, &objects);
     server
 }
 
@@ -738,8 +799,20 @@ fn forbidden(resource: &str, user: &str) -> FakeResponse {
     )
 }
 
+/// A 403 `Status` for the GET of `resource` `name` in `namespace` by `user`.
+fn forbidden_get(resource: &str, name: &str, namespace: &str, user: &str) -> FakeResponse {
+    FakeResponse::kube_status(
+        403,
+        "Forbidden",
+        &format!(
+            "{resource} \"{name}\" is forbidden: User \"{user}\" cannot get resource \"{resource}\" in API group \"\" in the namespace \"{namespace}\""
+        ),
+    )
+}
+
 /// The S1 cluster for the limited user `dev`: no cluster-wide list or watch at all,
-/// every namespaced kind readable namespace by namespace.
+/// every namespaced kind readable namespace by namespace; no Secret can be read by
+/// name (its full GET and its metadata GET both answer 403, as a real `get` refusal).
 fn rbac_cluster(dataset: &Dataset) -> FakeApiServer {
     let user = "dev";
     let server = base_server(user);
@@ -790,5 +863,17 @@ fn rbac_cluster(dataset: &Dataset) -> FakeApiServer {
         );
     }
     serve_metadata(&server, &objects);
+    for partial in objects.of_kind(Kind::Secret) {
+        let (Some(namespace), Some(name)) = (
+            namespace_of(&partial),
+            partial["metadata"]["name"].as_str().map(str::to_string),
+        ) else {
+            continue;
+        };
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/secrets/{name}")),
+            forbidden_get("secrets", &name, &namespace, user),
+        );
+    }
     server
 }

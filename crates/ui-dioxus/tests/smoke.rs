@@ -252,7 +252,7 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
     );
     assert!(html.contains(">watches périmées (1)<"));
     assert!(html.contains(
-        "title=\"Consulter ne change rien · supprimer, ouvrir un shell et révéler une clé demandent de taper un nom\""
+        "title=\"Consulter ne change rien · supprimer et ouvrir un shell demandent une confirmation\""
     ));
     assert!(html.contains(&format!("49{NBSP}934 objets surveillés")));
 
@@ -301,12 +301,9 @@ fn screen_one_shows_the_context_picker_like_the_reference() {
     ] {
         assert!(html.contains(label), "{label} missing");
     }
-    // The environment tags: PROD twice, STAGING, DEV, LOCAL four times in the rows and
-    // once in the switcher (kind-kwok-bench).
-    assert_eq!(count(&html, "class=\"env prod\""), 2);
-    assert_eq!(count(&html, "class=\"env staging\""), 1);
-    assert_eq!(count(&html, "class=\"env dev\""), 1);
-    assert_eq!(count(&html, "class=\"env local\""), 5);
+    // No context carries a label: no tag in the rows or the switcher, no dot.
+    assert_eq!(count(&html, "class=\"env "), 0);
+    assert_eq!(count(&html, "edot"), 0);
     // The unsupported context is greyed.
     assert_eq!(count(&html, "class=\"wrow off\""), 1);
 
@@ -426,8 +423,8 @@ fn the_picker_lists_the_files_opened_in_the_app() {
     assert_eq!(count(&html, "class=\"fs warn\""), 2);
     assert!(html.contains("title=\"Forget ~/work/kwok-lab.yaml (the file stays on disk)\""));
     assert!(html.contains(">kind-kwok-lab<") && html.contains(">127.0.0.1:7443<"));
-    // The box, the files box, the note; no refusal line.
-    let order = ["class=\"wbox\"", "class=\"wfiles\"", "class=\"wnote\""];
+    // The box, then the files box; no refusal line.
+    let order = ["class=\"wbox\"", "class=\"wfiles\""];
     let mut last = 0;
     for part in order {
         let at = html[last..]
@@ -475,7 +472,7 @@ fn the_picker_lists_the_files_opened_in_the_app() {
     ));
     assert_eq!(count(&html, "aria-selected=\"true\""), 1);
     assert!(html.contains(">move<") && html.contains(">forget<"));
-    assert!(!html.contains(">set environment<") && !html.contains(">open<"));
+    assert!(!html.contains(">open<"));
 
     // ⌘O over the Issues screen while kind-kwok-lab (of an opened file) is open.
     let open = fixture::issues_from_opened_file();
@@ -754,6 +751,7 @@ fn argo_fixture() -> Fixture {
         view.table.rows.push_back_mut(GenericRow {
             key: ObjectKey::namespaced(Kind::Resource(id), "argocd", name),
             uid: None,
+            resource_version: None,
             cells: [name, sync, health, "payments"]
                 .into_iter()
                 .map(|text| CellValue::Text(text.to_string()))
@@ -942,6 +940,7 @@ fn cert_manager_fixture() -> Fixture {
         view.table.rows.push_back_mut(GenericRow {
             key: ObjectKey::namespaced(Kind::Resource(id), "web", name),
             uid: None,
+            resource_version: None,
             cells: vec![
                 CellValue::Text(name.to_string()),
                 CellValue::Text(ready.to_string()),
@@ -1904,40 +1903,38 @@ fn the_delete_pages_render() {
     use kd_catalog::Locale;
     use kd_ui_dioxus::protected::fixture::{
         CONTEXT, IDENTITY, bare_pod, delete_confirmation, live_fixture, namespace_consequences,
-        namespace_object, owned_pod, owned_pod_consequences,
+        namespace_object, owned_pod, owned_pod_consequences, popup_open,
     };
     use kd_ui_dioxus::protected::{ExecBanner, ProtectedNotice};
 
     let german = || Catalog::french_utc().with_locale(Locale::De);
-    let dialog = |request: kd_api::protected::ConfirmationRequest, typed: &str| {
+    let dialog = |request: kd_api::protected::ConfirmationRequest| {
         let mut fixture = live_fixture(fixture::pod_detail());
-        let mut ui = UiState::default();
-        ui.protected.field.request = Some(request.request);
-        ui.protected.field.typed = typed.to_string();
+        let ui = popup_open(UiState::default(), request.request);
         fixture.data.protected.confirmation = Some(Box::new(request));
         (fixture, ui)
     };
 
-    let (fixture, ui) = dialog(delete_confirmation(1, bare_pod(), "Pod", Vec::new()), "");
+    let (fixture, ui) = dialog(delete_confirmation(1, bare_pod(), "Pod", Vec::new()));
     let html = render(fixture, ui, "delete-pod");
     assert!(html.contains(">Supprimer Pod api-0<"));
     assert!(html.contains("<p class=\"final\">Une suppression ne s&#39;annule pas</p>"));
 
     let owned = || delete_confirmation(2, owned_pod(), "Pod", owned_pod_consequences());
-    let (fixture, ui) = dialog(owned(), "api-7d9f");
+    let (fixture, ui) = dialog(owned());
     let html = render(fixture, ui, "delete-owned-pod");
     assert!(html.contains("Géré par ReplicaSet api-7d9f8b6c5"));
-    let (fixture, ui) = dialog(owned(), "api-7d9f");
+    let (fixture, ui) = dialog(owned());
     let html = render_in(fixture, ui, "delete-owned-pod-de", german());
     assert!(html.contains(">Pod api-7d9f8b6c5-x2x4k löschen<"));
     assert!(html.contains(">Geschützt<"));
 
     let namespace =
         || delete_confirmation(3, namespace_object(), "Namespace", namespace_consequences());
-    let (fixture, ui) = dialog(namespace(), "");
+    let (fixture, ui) = dialog(namespace());
     let html = render(fixture, ui, "delete-namespace");
     assert!(html.contains("Tout ce que contient le namespace payments est supprimé avec lui"));
-    let (fixture, ui) = dialog(namespace(), "");
+    let (fixture, ui) = dialog(namespace());
     let html = render_in(fixture, ui, "delete-namespace-de", german());
     assert!(html.contains("Alles im Namespace payments wird mit ihm gelöscht"));
 
@@ -2003,12 +2000,14 @@ fn the_delete_pages_render() {
     let consequences = vec![kd_api::protected::DeleteConsequence::Definition {
         kind: "AccessContextManagerAccessLevelCondition".to_string(),
     }];
-    let (fixture, ui) = dialog(
-        delete_confirmation(4, definition, "CustomResourceDefinition", consequences),
-        "accesscontextmanager",
-    );
+    let (fixture, ui) = dialog(delete_confirmation(
+        4,
+        definition,
+        "CustomResourceDefinition",
+        consequences,
+    ));
     let html = render(fixture, ui, "delete-long-name");
-    assert!(html.contains(&format!("<code class=\"expected\">{crd}</code>")));
+    assert!(html.contains(&format!("CustomResourceDefinition <code>{crd}</code>")));
 
     // An unknown uid: a toast that says what to do.
     let mut unknown = live_fixture(fixture::pod_detail());

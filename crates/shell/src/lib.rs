@@ -52,8 +52,7 @@
 //! # Modules
 //!
 //! Public: [`host`] (the handles of a running host and its status), [`contexts`] (the
-//! context picker), [`environment`] (the environment label of a context: guess and
-//! overrides, labels only), [`launch`] (the launch rule, the no-context start and a
+//! context picker), [`launch`] (the launch rule, the no-context start and a
 //! pick), [`live`] (the live host), [`palette`] (the flat index of the command palette,
 //! which the private `palette_build` fills on the engine thread). The v0.1 shell:
 //! [`app_startup`] (what a UI `main` calls after `early_startup`: the lock, the panic
@@ -65,8 +64,9 @@
 //! the old name, moved at startup) and [`terminal`] (the system terminal of exec and its
 //! clipboard fallback, behind a launcher trait). Private and the
 //! only ones that use kd-core: `detail` (the YAML request and the log session of the
-//! detail view), `kinds` (the generic browser), `protected` (the confirmation, reveal
-//! and exec of the protected actions), `exec_run` (the exec script and its terminal),
+//! detail view), `kinds` (the generic browser), `protected` (the confirmation, exec and
+//! delete of the protected actions), `secret_values` ("Afficher les valeurs": the values
+//! of the Secret open in the detail), `exec_run` (the exec script and its terminal),
 //! `live_runtime` (the threads of the live host), `status_parts` (status read from the
 //! engine state). Also private, without kd-core: `clock`. The test `tests/public_api.rs`
 //! checks that no public module names kd-core.
@@ -81,8 +81,6 @@
 // The settings of the cluster assistant: base URL, model, the API key store (no kd-core).
 pub mod assistant;
 pub mod contexts;
-// The environment label of a context (guess and overrides; labels only).
-pub mod environment;
 pub mod host;
 // The launch rule: which context opens at launch, the no-context start, a pick.
 pub mod launch;
@@ -137,6 +135,9 @@ mod palette_build;
 // The port-forwards of a live host (uses kd-core `port_forward`).
 mod port_forward;
 mod protected;
+// "Afficher les valeurs": the values of the Secret open in the detail (uses kd-core
+// `secret_values`).
+mod secret_values;
 // The seeded random numbers of that generator (tests only).
 #[cfg(any(test, feature = "testkit"))]
 mod rng;
@@ -145,7 +146,6 @@ mod status_parts;
 pub use assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore};
 pub use contexts::{AuthKind, ContextEntry};
 pub use diagnostic::ReportEnv;
-pub use environment::{Env, guess_env};
 pub use host::{
     CommandSender, EventReceiver, HostError, HostPhase, HostStatus, KindCount, ListProgress,
     MAX_RECENT_ERRORS, RecentError, ScopeState, Waker, generation_of,

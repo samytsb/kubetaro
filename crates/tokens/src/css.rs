@@ -270,6 +270,7 @@ mod tests {
             let css = css_root_with_fonts(theme, &system_fonts());
             for word in [
                 "--prod",
+                "--env-",
                 "--h1-",
                 "glow",
                 "--shadow",

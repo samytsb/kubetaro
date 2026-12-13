@@ -1,4 +1,4 @@
-//! The delete of one object, after the user typed its name.
+//! The delete of one object, after the user confirmed it in its popup.
 //!
 //! # Use
 //!

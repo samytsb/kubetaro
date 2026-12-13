@@ -26,7 +26,7 @@ USAGE:
 
 The app opens the current-context of your kubeconfig (exec plugins ask for an
 approval first), once a context was opened in the app. Viewing changes nothing;
-delete, shell and key reveal each ask you to type a name. On the first launch, or
+delete and shell each ask for a confirmation. On the first launch, or
 with no usable current-context, it opens the context picker and connects to
 nothing until you pick one.
 

@@ -219,7 +219,7 @@ fn language_button(view: &View) -> Element {
 }
 
 /// A protected action is under way: an exec waits for its container chooser, the
-/// chooser is open, or the host asks for the typed confirmation.
+/// chooser is open, or the confirmation popup of the host is open.
 fn protected_in_progress(view: &View) -> bool {
     view.ui.protected.exec_pending.is_some()
         || view.ui.protected.chooser.is_some()

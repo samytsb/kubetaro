@@ -34,8 +34,7 @@ The order of the redesign is in the implementation brief (step 1, tokens and the
 window shell; step 2, the command palette and the shortcuts sheet; step 3, the lists
 with their saved views, filter tokens and the peek pane; step 4, the detail page and
 its logs; step 5, the shared "Why?"; step 6, the Issues screen, the start screen; step
-7, the first launch and the context picker with the environments of the contexts; all
-in this document).
+7, the first launch and the context picker; all in this document).
 
 ## Colors
 
@@ -48,7 +47,7 @@ CSS names are the custom properties; Rust names the fields of `kd_tokens::Palett
 | `--win` | `win` | `#0B0C0E` | the window behind the sidebar (and its foot) |
 | `--app` | `app` | `#111215` | the inset main panel: main bar, pages, docked peek, flat cards |
 | `--raised` | `raised` | `#17181C` | drawers, menus (language, "⋯"), selects |
-| `--pop` | `pop` | `#1B1C21` | dialogs, the palette, menus of the picker, tooltips |
+| `--pop` | `pop` | `#1B1C21` | dialogs, the palette, popovers, tooltips |
 | `--line`, `--line-strong`, `--line-3` | `line`, `line_strong`, `line_3` | white 6.5 %, 10 %, 16 % | separators and table rows, control rings, the chain rail |
 | `--hover-wash`, `--selection-wash` | `hover_wash`, `selection_wash` | white 3.5 %, 6 % | hover; the selected row or entry (with a 2 px `--accent` bar) |
 | `--well` | `well` | black 25 % | mono boxes: raw messages, YAML, log lines, the diagnostic report |
@@ -66,14 +65,11 @@ CSS names are the custom properties; Rust names the fields of `kd_tokens::Palett
 | `--focus-ring`, `--focus-halo` | `focus_ring`, `focus_halo` | the accent, accent 16 % | 2 px ring, 2 px offset; a 3 px halo around a focused field |
 | `--btn-bg`, `--btn-text` | `button_bg`, `button_text` | `#5965E8`, white | primary button: a deeper accent, so that its white text reaches 4.5:1 (4.7:1; on `#6F7BF7` it would be 3.6:1) |
 | `--critical-tag-bg`, `--critical-tag-text` | | red 16 %, `#FFB4B6` | "Cause racine" tag |
-| `--env-red-text`, `--env-red-bg` | `env_red_text`, `env_red_bg` | `#FFB4B6`, red 16 % | the PROD tag of a context (a label only) |
-| `--env-amber-bg` | `env_amber_bg` | amber 10 % | the STAGING tag, its text `--warning-text` |
-| `--env-neutral-bg` | `env_neutral_bg` | white 7 % | the DEV and LOCAL tags, their text `--text-2` |
 
-The environment tags are named by their colour, never `prod-*`: every context is
-treated as production, the tag is a label (10.5 px, semibold, radius 4, letter spacing
-0.02 em); their contrast is tested on every surface and on the highlighted and hovered
-rows of the picker (`environment_tags_on_their_washes`).
+No token is named after a context (`prod-*`, `env-*`): every context is treated as
+production, and none carries a label or a colour of its own. The look-alike chip
+(`--warning-text`, no fill) is tested on every surface and on the highlighted and
+hovered rows of the picker and the palette (`look_alike_chip_on_every_surface`).
 
 ### Statuses and charts
 
@@ -148,8 +144,8 @@ tags. Breakpoints: window 1100 x 700 minimum, the peek docked from 1280 px
 ## The window
 
 - **Sidebar** on `--win`, full height. Its top 44 px hold the macOS traffic lights and
-  drag the window. Then the **context switcher** (a letter mark, the context name, its
-  environment tag, two chevrons; it opens the context picker, and stays usable over the
+  drag the window. Then the **context switcher** (a letter mark, the context name, two
+  chevrons; it opens the context picker, and stays usable over the
   dialogs; before a first pick it reads "? No context" in `--text-3`),
   **"Search or run…"** with its ⌘K keycap (it opens the command palette; the label fits
 the 216 px row in every language), and
@@ -181,7 +177,7 @@ the 216 px row in every language), and
   left, the dashboard's range switch next to them; on the right the stale watches chip
   (only when there are some), the resync progress and the TLS badge when they apply,
   "Live · HH:MM" (or the connection state), and "Protected" with its lock (its tooltip:
-  "Viewing changes nothing · delete, shell and key reveal each ask you to type a name").
+  "Viewing changes nothing · delete and shell each ask for a confirmation").
   In a narrow window the title and the informational items give up their width with an
   ellipsis; "Protected" never does. On a list, the saved views follow the count (see "Lists"). The one
   banner slot sits under it; then the screen, with the peek of its selected row docked
@@ -286,7 +282,7 @@ stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic 
   apart: "Logs l" (a Pod, off its Logs tab), "Shell s" (the exec button; its reason,
   when it is disabled, is its tooltip and its accessible description, not a line of the
   bar), "⋯" (the menu of the peek, opening downward; on a detail of a Pod, Service,
-  Deployment or StatefulSet "Port-forward… ⇧F" comes after the copy and reveal items,
+  Deployment or StatefulSet "Port-forward… ⇧F" comes after the copy items,
   with the forward icon, in the plain item style (`--text-3` when it is disabled); it
   ends, after a 1 px `--line` separator, with "Delete… ⌘⌫": the trash icon and the label in
   `--critical-text`, `--text-3` when it is disabled), the state chips of the main bar
@@ -326,7 +322,14 @@ stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic 
   Properties as in the peek (only the fields shown nowhere else; no section when none
   is left); Labels as mono 11 px chips with a `--line-strong` ring, radius 5, only when
   there are some. The key fields of a generic kind: names, versions and dates in mono,
-  prose in the UI font.
+  prose in the UI font. The keys of a Secret: the "Keys" section with one small
+  button at the right of its title ("Show values", "Reading the values…" disabled,
+  then "Hide"); one row per key, its name as a mono chip, and once shown its value under
+  it in a mono box (`--well`, an accent ring at 40 %, radius 6, 12 px at the body line
+  height, wrapped anywhere, ten log lines high at most, then it scrolls), a "base64"
+  tag and its `--text-2` note for a value that is not UTF-8 text, and "Copy" with its
+  "Copied · …" status. A refused read is the inline critical banner, with the
+  `kubectl auth can-i` command in mono and "Copy command".
 - **Events tab**: every event in the rows of "Latest events", each message whole and
   wrapped (the other columns on its first line); in "Latest events" a message keeps one
   line, whole in its tooltip. **YAML tab**: the well
@@ -498,7 +501,8 @@ The first launch (and a launch with no usable `current-context`), ⌘O, a click 
 context switcher, "Switch context…" of the
 palette. The picker **fills the main panel**: the sidebar stays, the main bar goes. A
 block of 720 px (`--picker-w`), centred, 92 px from the top (`--picker-top`), the panel
-scrolling under it when the list is long.
+scrolling under it when the list is long. Frame A7's environment dots and tags, its
+⌘ E hint and its note under the box are removed (2026-12-10); the mockup is not updated.
 
 - **Heading** "Open a cluster", 22 px semibold, letter spacing -0.015 em; the
   **sub-line** in `--text-2`, 4 px under it and 18 px above the box: "5 contexts from
@@ -509,16 +513,14 @@ scrolling under it when the list is long.
 - **The box** on `--raised`, radius 12, a `--line-strong` ring. The field row, 46 px, a
   `--line` under it: the search icon, "Filter contexts", the ⌘O keycap on the right.
   Group captions "Recent" and "Others", 11.5 px medium `--text-3` (10 px above, 4 under).
-  **Rows** of 54 px (`--picker-row-h`), a `--line` under each, grid `22px 1fr 150px
-  92px`, 10 px gaps, 14 px padding: the environment dot (7 px; `--critical` for PROD,
-  `--warning` for STAGING, `--text-3` otherwise), the name in mono 12.5 px with its tag,
-  the `current-context` chip (the kubeconfig's) and the "open" chip (the app's; 10.5 px
+  **Rows** of 54 px (`--picker-row-h`), a `--line` under each, grid `1fr 150px 92px`,
+  10 px gaps, 14 px padding: the name in mono 12.5 px, the `current-context` chip (the kubeconfig's) and the "open" chip (the app's; 10.5 px
   medium, a `--line-strong` ring, `--line-3` for "open"), the host under it in mono 11 px
   `--text-3`; the auth in 12 px `--text-2`; when it was last opened in 12 px `--text-3`,
   right-aligned. The highlighted row has the selection wash and a 2 px `--accent` inset
-  bar, its tertiary text in `--text-2`; a hovered row the hover wash and a `⋯` button
-  after its chips (the environment menu); an unsupported auth greys the cells of its
-  row at 55 % (the cells only: its environment menu stays opaque). A **look-alike** (a
+  bar, its tertiary text in `--text-2`; a hovered row the hover wash; an unsupported
+  auth greys the cells of its row at 55 % (the cells only: the washes stay whole). A
+  **look-alike** (a
   name that looks the same as another's) has, right after its name, the "look-alike"
   chip: lowercase, 10.5 px medium, `--warning-text`, a 1 px `--warning` ring, no fill,
   the warning triangle 11 px, the reason in its tooltip; it never shrinks (a long name
@@ -527,21 +529,17 @@ scrolling under it when the list is long.
   `--warning` ring, radius 2, padding 0 3, always left to right. The palette row draws
   the same chip and boxes; the context switcher the triangle 13 px in `--warning-text`
   after the name; the confirmation of a switch the boxes.
-  The **footer**, 44 px, on `--well`: the keys while a row is listed (↑ ↓ move, ↵ open,
-  ⌘ E set environment), and on the right the "Open a kubeconfig file…" button (12 px
+  The **footer**, 44 px, on `--well`: the keys while a row is listed (↑ ↓ move, ↵ open),
+  and on the right the "Open a kubeconfig file…" button (12 px
   `--text-2`, the hover wash).
-- **The environment menu** under the name of its row, on `--pop`, radius 12,
-  `--popover-shadow`: "Guess from the name (PROD)", the four tags, "No environment"; the
-  current choice checked in `--accent`, the keyboard row on the selection wash with its
-  bar. Its row is drawn above the rows after it; a click outside (a row too) only closes
-  it, and on the last row of a short window it is scrolled into view.
 - **The files box**, only with kubeconfig files opened in the app (remembered from one
-  launch to the next; without any the picker is frame A7 exactly): a second, smaller box
+  launch to the next; without any, no files box: the picker is frame A7 without its
+  environment labels): a second, smaller box
   10 px under the box, on its edges, with its look (`--raised`, radius 12, a
   `--line-strong` ring). Its caption "Kubeconfig files opened in the app" as a group
   caption (11.5 px medium `--text-3`), then one line of 36 px per file, a `--line` above
-  each, grid `22px 1fr auto auto`, 10 px gaps, 14 px padding: the file icon 14 px in
-  `--text-3` on the dot column; the path in mono 12 px `--text-2` (home as `~`, one
+  each, grid `auto 1fr auto auto`, 10 px gaps, 14 px padding: the file icon 14 px in
+  `--text-3`, on the left edge of the names of the rows; the path in mono 12 px `--text-2` (home as `~`, one
   line, whole in its tooltip; its folder and its file name apart: a long path cuts its
   folder with an ellipsis first, so the file name, which tells two files of one folder
   apart, stays whole); the state in 12 px, right-aligned ("1
@@ -557,10 +555,7 @@ scrolling under it when the list is long.
   the options of a list of their own (labelled by the caption) that the field controls
   with the rows, so the line its `aria-activedescendant` names is announced.
 - Under the box (and the files box): the refusal of the last file opened in 12 px
-  `--warning-text` (its code and path), then the **note** (12.5 px `--text-2`, a lock in `--text-3`): environments
-  are guessed from the name (`prod`, `stg`, `kind-`, `minikube` in mono) and can be set
-  by hand; labels only, every context is treated as production, so every protected
-  action asks you to type a name.
+  `--warning-text` (its code and path).
 - **Before a first pick** the sidebar shows "? No context", Issues and Overview at 35 %
   opacity and inert, nothing else (no search row); its foot "● Not connected" (a grey
   dot), the `?` keycap (the shortcuts sheet) and the language button.
@@ -586,12 +581,12 @@ the language button and the main bar ("Protected") stay above the scrim.
   selection wash and, after its own keycaps, the ↵ keycap: only that row shows ↵ (the
   row Enter runs), and a disabled one shows none. An action of an object shows the key
   that runs it in its list (`w`, `l`, `s`, `y`, `⌘⌫`; "Open" has none of its own), a
-  protected one the lock and "protected · type the cluster name" ("Delete…", last of the
-  actions of an object, the trash icon and "protected · type the object name");
+  protected one the lock and "protected · asks for a confirmation" ("Delete…", last of the
+  actions of an object, with the trash icon);
   "Port-forward…" (a Pod after Shell, a Service, Deployment or StatefulSet after its
   other actions, before Delete…) has the forward icon, the `⇧F` keycaps, no lock, and
-  "local port on 127.0.0.1" as its secondary text; a row that cannot run (Shell, Reveal
-  a key…, Port-forward… or Delete… while the identity is not confirmed) keeps its
+  "local port on 127.0.0.1" as its secondary text; a row that cannot run (Shell,
+  Port-forward… or Delete… while the identity is not confirmed) keeps its
   place, its name in `--text-3` and the reason as its secondary text. Once a context is
   open, "Actions" has two more rows: "Assistant" (the chat icon, "Ask about this
   context", ⌘ J) and "Assistant settings…" (the gear icon).
@@ -599,7 +594,7 @@ the language button and the main bar ("Protected") stay above the scrim.
   and ⌘ ↵ show in list (these two only when an object is listed), and on the right
   "All shortcuts", a button that opens the sheet.
 - **Contexts**: a context row has the hexagon icon, the name in mono (the matched chars
-  in `--link`), its environment tag, its host in mono `--text-2`, and "open" (the chip
+  in `--link`), its host in mono `--text-2`, and "open" (the chip
   of the picker) on the context the app has open.
 - Empty states in 12 px `--text-3`: "Nothing matches “…”", "Reading what the app
   holds…" before the first index, "No namespace filter on this screen".
@@ -612,7 +607,8 @@ icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the 
 Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
 line); "Lists" and "Why"; "Object" (one line
 per tab, "Copy chain y", "Back ⌘[", the shell, "Port-forward… ⇧F" (not tagged: the
-tag means a typed name), "Delete… ⌘⌫" tagged protected) and "Logs" (search, follow,
+tag means the confirmation popup of the protected actions), "Delete… ⌘⌫" tagged
+protected) and "Logs" (search, follow,
 "Errors only ⇧E").
 A group title in 11 px semibold `--text-3`, uppercase, 0.02 em tracking ("Why" has
 a line under it in 11 px `--text-3` saying where its keys work); a line of at least
@@ -626,17 +622,24 @@ The sheet is drawn from one table and lists only keys that work.
 
 ## Protected dialog
 
-The typed confirmation of exec, "Reveal key X" and delete is one modal, 560 px wide,
-12 % from the top of the main panel, on `--pop` over the scrim: the title "Protected
-action on <context>" in 15 px semibold, the action line, a recap (`dl`, labels in 12 px
-`--text-3`, values in mono), the prompt "Type `<name>` to confirm" (the expected text in
-`--critical-text` mono), the field, the verdict, then "Cancel" and the submit on the
-right. The action line, the recap values, the prompt and the notes wrap anywhere, so a
-long name with no hyphen (a dotted CRD name, up to 253 characters) stays inside the
-560 px. A delete changes three things only:
+The confirmation of exec and delete is one popup, 560 px wide, 12 %
+from the top of the main panel, on `--pop` over the scrim: the title "Protected action
+on <context>" in 15 px semibold, the action line, a recap (`dl`, labels in 12 px
+`--text-3`, values in mono), then "Cancel" and the action button on the right: "Open
+the shell" in the primary style, "Delete" in the danger style. Nothing is
+typed. The action line, the recap values and the notes wrap anywhere, so a long name
+with no hyphen (a dotted CRD name, up to 253 characters) stays inside the 560 px.
+
+The popup is safe from the keyboard. "Cancel" has the focus when it opens, and the
+focused button always shows its ring (`--focus-ring`; the focus halo on "Delete"), even
+when the popup gave it the focus. Enter activates the focused button only, so Enter
+right after ⌘⌫ cancels; Escape cancels; Tab and Shift+Tab move between the two buttons
+and stay in the popup. For 500 ms after the popup opens, the action button takes no
+pointer event (`.guarded`) and ignores Enter and Space; once pressed it is disabled
+(the dimmed `.btn`) and sends nothing more. A delete changes three things only:
 
 - **A UID row** in the recap (mono), and no Namespace row for a cluster-scoped object.
-- **The consequence box**, between the recap and the prompt: `--critical-wash` with a
+- **The consequence box**, under the recap: `--critical-wash` with a
   2 px `--critical` bar on its left, `--radius-md`, padded `--space-2` `--space-3`; one
   line per consequence in 12 px (`--fs-sm`) `--text` (a Namespace takes everything it
   holds, a definition takes its objects, the controller that probably recreates it, its
@@ -645,7 +648,7 @@ long name with no hyphen (a dotted CRD name, up to 253 characters) stays inside 
 - **The danger button**: "Delete" on `--critical`, its text `--on-critical`, a
   `--critical` ring; hover mixes in a little `--on-critical`, focus adds the focus halo,
   disabled is the dimmed `.btn` (`--text-3` on a faint wash). It is used by the delete
-  submit only. Once sent, "Cancel" is disabled too: a delete cannot be called back.
+  button only. Once sent, "Cancel" is disabled too: a delete cannot be called back.
 
 A failed delete is the exec banner (a critical banner with its 2 px bar): the code
 message, its action and code, "Cluster answer: …" in `--text-2` mono, and for a 403 the
@@ -656,7 +659,7 @@ its detail, then try again") on its own line in `--text-2`.
 ## Port-forwards
 
 A forward runs `kubectl port-forward --address=127.0.0.1` for one object. It writes
-nothing to the cluster, so its dialog asks for **no typed name**; it opens access from
+nothing to the cluster, so it is not one of the protected actions; it opens access from
 this machine to something in the cluster, so it is still confirmed, with a clear Start.
 
 ```
@@ -678,19 +681,19 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
 ```
 
 - **Dialog**: the frame of the protected dialog (560 px, 12 % from the top, the same
-  scrim, inert window and focus rule; the language button stays usable). The recap has
-  one row per line, its values in the column of the inputs (`110px`, `--space-3`). Each
-  field row is a grid `110px | 96px | helper`, `--space-3` apart, aligned on the first
-  line (the label and a one-line helper centred on the `--control-h` input); the inputs
-  are mono, `--control-h` high, on `--well` with a `--line-strong` ring and the accent
-  focus halo. The declared ports are chips: `--radius-sm`, a `--line` ring, mono
-  `--fs-xs`, the hover wash, the selection wash on the current remote; past three lines
-  of chips they scroll, so that Start stays in a 700 px window. What it reaches sits in
-  a `--well` box (`--radius-md`, `--fs-sm`, `--text-2`; the reach line in `--text`, the
-  names and the URL in mono). Start is the primary button, never the danger one;
-  disabled (a port missing or invalid) it is the dimmed `.btn`, as every disabled
-  primary button; while it waits for the host it keeps the focus. A refused Start
-  shows its reason as the verdict in `--critical-text`.
+  scrim and inert window; the remote port field takes the focus; the language button
+  stays usable). The recap has one row per line, its values in the column of the inputs
+  (`110px`, `--space-3`). Each field row is a grid `110px | 96px | helper`, `--space-3`
+  apart, aligned on the first line (the label and a one-line helper centred on the
+  `--control-h` input); the inputs are mono, `--control-h` high, on `--well` with a
+  `--line-strong` ring and the accent focus halo. The declared ports are chips:
+  `--radius-sm`, a `--line` ring, mono `--fs-xs`, the hover wash, the selection wash on
+  the current remote; past three lines of chips they scroll, so that Start stays in a
+  700 px window. What it reaches sits in a `--well` box (`--radius-md`, `--fs-sm`,
+  `--text-2`; the reach line in `--text`, the names and the URL in mono). Start is the
+  primary button, never the danger one; disabled (a port missing or invalid) it is the
+  dimmed `.btn`, as every disabled primary button; while it waits for the host it keeps
+  the focus. A refused Start shows its reason as the verdict in `--critical-text`.
 - **Sidebar section**: a 1 px `--line` above it, the caption ("Port-forwards", 11 px
   `--text-3`) with the number running, then rows of 38 px (`--radius-md`, the hover
   wash; the row whose popover is open has the selection wash, its button included),
@@ -775,7 +778,7 @@ the peek's family, and its proposals are cards whose buttons open the usual dial
   port-forward a 3 px `--accent` one. The title in `--fs-sm` semibold, the reason in
   `--fs-sm` `--text-2`, the note that nothing was done in `--fs-xs` `--text-3`, the
   buttons on the right. The buttons are plain `.btn`, never the danger button: the
-  danger is in the dialog they open (the typed name of a delete, the Start of a
+  danger is in the dialog they open (the confirmation popup of a delete, the Start of a
   port-forward), and a red button in a conversation would read as an action already
   armed.
 - **End notes**: a stopped or cut turn is one line in `--fs-xs` `--text-3`; a failed

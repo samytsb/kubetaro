@@ -15,8 +15,9 @@
 //! - [`table`]: rows, filter, sort, freeze, published views, ESO KPIs;
 //! - [`engine`]: wiring and channels;
 //! - [`live`]: the contract of the v0.1 live path, and its modules: [`kubeconfig`],
-//!   [`auth`], [`transport`], [`watch`], [`identity`], [`pod_logs`], [`reveal`] (one key
-//!   of one Secret, after confirmation), [`delete`] (one `DELETE` of one object, after
+//!   [`auth`], [`transport`], [`watch`], [`identity`], [`pod_logs`], [`secret_values`]
+//!   (the full read of one Secret, on the user's request: "Show values" and the YAML
+//!   tab), [`delete`] (one `DELETE` of one object, after
 //!   confirmation), [`exec_script`] (the exec script and its quoting) and [`port_forward`]
 //!   (one `kubectl port-forward` as a managed child process). The live host in kd-shell wires them to the [`engine`].
 //! - [`assistant`]: the cluster assistant's client of an OpenAI-compatible server, its SSE
@@ -74,7 +75,7 @@ pub mod kinds;
 
 pub mod resources;
 
-pub mod reveal;
+pub mod secret_values;
 
 pub mod delete;
 

@@ -44,8 +44,8 @@ and `kd-api`, and `engine` wires them together. The exceptions are `overview` (`
 | `discovery/` | API discovery (aggregated, then legacy) of the kinds a cluster serves, and the sidebar section of each kind |
 | `kinds/` | the per-kind hooks of the generic browser, one file per sidebar group, plus Argo CD and cert-manager |
 | `resources/` | the generic browser: `Table` lists, watches and details of any kind, the 406 fallback, the sanitizer of a full object |
-| `reveal/` | "Révéler la clé X": one GET of one Secret after confirmation, only `data[X]` deserialized, held in a `SecretString` |
-| `delete/` | the delete of one object after its typed name: one `DELETE` on its own path, `propagationPolicy: Background` and the uid as precondition, 30 s, no retry; the answers mapped to `delete.*` codes (no answer, or a connection lost once the request may have left, is `delete.no_answer`); a group, version, plural or name that is not one plain path segment sends nothing; only `kind` and `message` of an answer are read (the answer to a Secret's delete is dropped unread) |
+| `secret_values/` | "Show values" and the YAML tab of a Secret: one full GET of that one Secret (never a collection URL), every key of `data` decoded into a `SecretString` (zeroizing buffers), UTF-8 text or labelled base64; the YAML keeps `data` in base64; only the UI receives them (tests in `secret_values/tests.rs`) |
+| `delete/` | the delete of one object after its confirmation: one `DELETE` on its own path, `propagationPolicy: Background` and the uid as precondition, 30 s, no retry; the answers mapped to `delete.*` codes (no answer, or a connection lost once the request may have left, is `delete.no_answer`); a group, version, plural or name that is not one plain path segment sends nothing; only `kind` and `message` of an answer are read (the answer to a Secret's delete is dropped unread) |
 | `exec_script/` | the exec script and its sh quoting |
 | `port_forward/` | `kubectl port-forward --address=127.0.0.1` as a managed child: the argument list (never a shell line; a value that could pass for a flag refused), the declared TCP ports of a Pod, Service, Deployment or StatefulSet, the run (its own process group, the resolved environment, Active only after the `Forwarding from 127.0.0.1:<port>` line, a lost connection, an exit or 30 s without that line is a failure with the last sanitized stderr lines), the process-wide registry killed at quit (`kill_all`), the local port checks |
 | `assistant/` | the cluster assistant, read and propose only: `redact` (the one redaction over the sanitizer rules, `Sealed` contents that only `seal` and `seal_question` build, `hide_env_values`), `sse` (the SSE decoder and the stream assembler: text deltas, tool calls by index, reasoning dropped), `wire` (the chat and test bodies, the history trimmed to 160 KiB, the error bodies and statuses mapped to `assistant.*` codes), `tools` (the 8 tool schemas, the argument checks, the fixed result sentences), `prompt` (the system prompt), `client` (the OpenAI-compatible client over the shared transport, `Authorization: Bearer`, a 401 final, 90 s idle, 64 KiB of answer) and `Caps`; no tool writes, switches context or reads Secret data |
@@ -113,7 +113,12 @@ for the system roots.
 
 - No Secret value, no `last-applied-configuration`, no provider configuration value, no
   template body and no env literal value is ever stored in any core type, store payload,
-  log, `Debug` output or chain JSON.
+  log, `Debug` output or chain JSON, except the values the user asks to see, which go
+  only from `secret_values` to the UI's events, never to a core state, the store, a log
+  or the assistant.
+- The core never asks for full Secrets on its own: only "Show values" and the YAML tab do
+  (`secret_values`). The assistant reads Secrets through the metadata GET
+  (`fetch_object`, `sanitize_object`) and `yaml::object_yaml` only.
 - Such fields are skipped during deserialization without being allocated: wire structs do
   not declare them (serde skips unknown fields with `IgnoredAny`), and annotation values
   outside the allowlist are skipped by `model::wire::AllowlistedAnnotations`.

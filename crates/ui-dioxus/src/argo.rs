@@ -157,6 +157,7 @@ mod tests {
                 CellValue::Text(project.to_string()),
             ],
             uid: None,
+            resource_version: None,
             primary_cells: 4,
             created_at: None,
             severity: kd_api::rows::Severity::Unknown,

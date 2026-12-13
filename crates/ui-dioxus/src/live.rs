@@ -3,7 +3,7 @@
 //! table (rule L6), the dialogs (rules L2 and L4) and their keys. Every word comes from
 //! the catalog (rule L7). The Dioxus components of [`crate::ui`] draw these values.
 //!
-//! Nothing here runs a command, reveals a value or writes anything (rule L8): the
+//! Nothing here runs a command, reads a Secret or writes anything (rule L8): the
 //! commands to run are copyable text, and "Lancer dans un terminal" only asks the host
 //! ([`kd_api::ConnectionCommand::RunLoginInTerminal`], no command text), which opens
 //! the login command of aws, gcloud or az in the system terminal. "Ajouter un dossier…"

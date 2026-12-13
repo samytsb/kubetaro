@@ -10,14 +10,12 @@ use kd_api::connection::ConnectionFailure;
 use kd_api::{Code, Params};
 use kd_core::identity::{EnvFingerprint, InstallKey, context_tag, startup_partition_key};
 use kd_core::kubeconfig::{
-    AddedOutcome, AuthSummary, ConfirmationName, Kubeconfig, KubeconfigError, KubeconfigSources,
-    confirmation_name, confirmation_target,
+    AddedOutcome, AuthSummary, Kubeconfig, KubeconfigError, KubeconfigSources, unique_short_name,
 };
 use kd_core::live::{AuthMethod, ContextSpec, HasCode, UnsupportedAuth};
 
 use super::layout::StoreLayout;
 use crate::contexts::{AuthKind, ContextEntry};
-use crate::environment::resolve_env;
 use crate::live::{AddedKubeconfig, AddedState, ContextList, LiveConfig};
 
 /// The context the host connects to.
@@ -29,8 +27,6 @@ pub(crate) struct Target {
     pub(crate) spec: ContextSpec,
     /// Its file-name tag ([`context_tag`]), when the installation key is available.
     pub(crate) tag: Option<String>,
-    /// The name to type to confirm a protected action.
-    pub(crate) confirmation: ConfirmationName,
     /// The kubeconfig files read, in merge order (`KUBECONFIG` of exec).
     pub(crate) kubeconfig_files: Vec<PathBuf>,
 }
@@ -79,14 +75,7 @@ pub(crate) fn prepare(config: &LiveConfig) -> Prepared {
         .ok()
         .and_then(|kubeconfig| wanted(config).or(kubeconfig.current_context().map(str::to_string)));
     let added = config.added_kubeconfig_files();
-    let contexts = list(
-        config,
-        &loaded,
-        &added,
-        key.as_deref(),
-        &layout,
-        opened.as_deref(),
-    );
+    let contexts = list(&loaded, &added, key.as_deref(), &layout, opened.as_deref());
     let target = match &loaded {
         Ok(kubeconfig) => resolve(kubeconfig, config.context.as_deref(), key.as_deref()),
         Err(failure) => Err(failure.clone()),
@@ -147,14 +136,7 @@ fn contexts_of(
         .flatten();
     let layout = StoreLayout::new(&config.dirs);
     let opened = wanted(config);
-    list(
-        config,
-        loaded,
-        added,
-        key.as_ref(),
-        &layout,
-        opened.as_deref(),
-    )
+    list(loaded, added, key.as_ref(), &layout, opened.as_deref())
 }
 
 /// The `context` of `config`, when it names one.
@@ -270,22 +252,10 @@ pub(crate) fn resolve(
         .resolve(wanted)
         .map_err(|error| failure_of(&error))?;
     let name = spec.context_name.clone();
-    let all = kubeconfig.contexts();
-    let confirmation = match all.iter().find(|entry| entry.name == name) {
-        Some(entry) => confirmation_target(entry, all),
-        // Not listed (cannot happen for a resolved context): the full name is typed.
-        None => ConfirmationName {
-            context: name.clone(),
-            short: name.clone(),
-            expected: name.clone(),
-            ambiguous: true,
-        },
-    };
     Ok(Target {
         tag: key.map(|key| context_tag(key, &name)),
         name,
         spec,
-        confirmation,
         kubeconfig_files: kubeconfig.files().to_vec(),
     })
 }
@@ -311,11 +281,9 @@ fn startup(target: &Target, key: &InstallKey, layout: &StoreLayout) -> Startup {
 }
 
 /// The context list of `loaded`: `current` marks `opened`, `kubeconfig_current` the
-/// `current-context` (on a row of a launch source only), each environment comes from
-/// the overrides of the preferences of `config`, else the guess, and `added` says what
-/// became of each file opened in the app (`added`, the files `loaded` was read with).
+/// `current-context` (on a row of a launch source only), and `added` says what became
+/// of each file opened in the app (`added`, the files `loaded` was read with).
 fn list(
-    config: &LiveConfig,
     loaded: &Result<Kubeconfig, ConnectionFailure>,
     added: &[PathBuf],
     key: Option<&InstallKey>,
@@ -356,11 +324,6 @@ fn list(
             _ => Vec::new(),
         })
         .collect();
-    let overrides = config
-        .preferences
-        .as_ref()
-        .map(|preferences| preferences.current().environments)
-        .unwrap_or_default();
     let all = kubeconfig.contexts();
     let contexts = all
         .iter()
@@ -376,7 +339,6 @@ fn list(
                 .as_deref()
                 .map(host_and_port)
                 .unwrap_or_default();
-            let (env, env_guessed) = resolve_env(&entry.name, &server, &overrides);
             ContextEntry {
                 name: entry.name.clone(),
                 server,
@@ -386,9 +348,7 @@ fn list(
                 current: Some(entry.name.as_str()) == opened,
                 kubeconfig_current: Some(entry.name.as_str()) == kubeconfig.current_context()
                     && !from_opened.contains(entry.name.as_str()),
-                env,
-                env_guessed,
-                short_name: confirmation_name(entry, all),
+                short_name: unique_short_name(entry, all),
             }
         })
         .collect();

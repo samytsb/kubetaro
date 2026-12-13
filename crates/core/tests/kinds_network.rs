@@ -224,6 +224,7 @@ fn a_service_shows_its_ports_and_selected_pods() {
     let row = GenericRow {
         key: ObjectKey::namespaced(slice_kind, "shop", "web-abcde"),
         uid: Some("slice-uid".to_string()),
+        resource_version: None,
         cells: Vec::new(),
         primary_cells: 0,
         created_at: None,

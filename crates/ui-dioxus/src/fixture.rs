@@ -242,7 +242,7 @@ pub const FIXTURE_USER: &str = "kind-admin";
 
 /// The connection of a healthy session, as the live host reports it: connected, the
 /// identity confirmed as [`FIXTURE_USER`] (group `system:masters`). So no banner shows,
-/// and the protected actions are enabled behind their typed-name confirmation. The
+/// and the protected actions are enabled behind their confirmation popup. The
 /// context is the current one of the list (`context: None`). A test about an identity
 /// that is not confirmed sets it on its fixture itself.
 pub fn healthy_connection() -> ConnectionStatus {
@@ -382,8 +382,6 @@ pub fn fixture_contexts(now: UnixMillis) -> Vec<ContextEntry> {
             cached_at: cache_days.map(|days| now - days * DAY),
             current: name == FIXTURE_CONTEXT,
             kubeconfig_current: name == FIXTURE_CONTEXT,
-            env: kd_shell::guess_env(name, server),
-            env_guessed: true,
             short_name: fixture_short_name(name),
         })
         .collect()
@@ -414,9 +412,8 @@ pub const WELCOME_HOME: &str = "/Users/kd";
 
 /// The five contexts of frame A7: `prod-eu-west` (the kubeconfig's current context,
 /// opened yesterday), `staging-eu` (3 days ago), `kind-kwok-bench` (on 17/11),
-/// `prod-us-east` (never) and `legacy-oidc` (oidc, not supported). The environments
-/// are guessed from the names and hosts. `open` marks the context the app has open (and
-/// opened today), if any.
+/// `prod-us-east` (never) and `legacy-oidc` (oidc, not supported). `open` marks the
+/// context the app has open (and opened today), if any.
 pub fn welcome_contexts(now: UnixMillis, open: Option<&str>) -> Vec<ContextEntry> {
     const HOUR: UnixMillis = 3_600_000;
     let exec = || AuthKind::Exec {
@@ -469,8 +466,6 @@ pub fn welcome_contexts(now: UnixMillis, open: Option<&str>) -> Vec<ContextEntry
                 },
                 current,
                 kubeconfig_current: name == "prod-eu-west",
-                env: kd_shell::guess_env(name, server),
-                env_guessed: true,
                 short_name: name.to_string(),
             }
         })
@@ -522,7 +517,7 @@ pub const WELCOME_OPENED_FILES: [&str; 3] = [
 pub const WELCOME_OPENED_CONTEXT: &str = "kind-kwok-lab";
 
 /// The first launch of frame A7 with kubeconfig files opened in the app in an earlier
-/// session (remembered): `~/work/kwok-lab.yaml` read (it adds `kind-kwok-lab`, LOCAL,
+/// session (remembered): `~/work/kwok-lab.yaml` read (it adds `kind-kwok-lab`,
 /// `127.0.0.1:7443`, client certificate, never opened), `~/Downloads/old-staging.yaml`
 /// missing, `~/tmp/broken.yaml` not a kubeconfig (at `users[0].user.exec`). The
 /// contexts come from `~/.kube/config` and `~/work/kwok-lab.yaml`.
@@ -531,17 +526,14 @@ pub fn welcome_files() -> Fixture {
     let home = std::path::PathBuf::from(WELCOME_HOME);
     let [lab, staging, broken] = WELCOME_OPENED_FILES.map(|file| home.join(file));
     let mut contexts = welcome_contexts(WELCOME_NOW, None);
-    let server = "127.0.0.1:7443";
     contexts.push(ContextEntry {
         name: WELCOME_OPENED_CONTEXT.to_string(),
-        server: server.to_string(),
+        server: "127.0.0.1:7443".to_string(),
         auth: AuthKind::ClientCertificate,
         namespace: None,
         cached_at: None,
         current: false,
         kubeconfig_current: false,
-        env: kd_shell::guess_env(WELCOME_OPENED_CONTEXT, server),
-        env_guessed: true,
         short_name: WELCOME_OPENED_CONTEXT.to_string(),
     });
     let path_of = |path: &std::path::Path| {
@@ -2311,8 +2303,6 @@ pub fn issues_ui() -> UiState {
 
 #[cfg(test)]
 mod tests {
-    use kd_shell::Env;
-
     use super::*;
 
     #[test]
@@ -2338,17 +2328,5 @@ mod tests {
             Some("analytics")
         );
         assert_eq!(short("minikube").as_deref(), Some("minikube"));
-        // The environments are guessed: labels only.
-        let env = |name: &str| {
-            contexts
-                .iter()
-                .find(|context| context.name == name)
-                .map(|context| (context.env, context.env_guessed))
-        };
-        assert_eq!(env("prod-eu-west"), Some((Env::Prod, true)));
-        assert_eq!(env("staging-eu"), Some((Env::Staging, true)));
-        assert_eq!(env("aks-shared-dev"), Some((Env::Dev, true)));
-        assert_eq!(env(FIXTURE_CONTEXT), Some((Env::Local, true)));
-        assert_eq!(env("legacy-oidc"), Some((Env::Unknown, true)));
     }
 }

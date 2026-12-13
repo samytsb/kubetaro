@@ -1,15 +1,11 @@
-//! The protected host without threads: gates, confirmation, reveal lifetime and
-//! navigation, exec answers.
+//! The protected host without threads: gates, confirmation (the button of the popup:
+//! the pending request, still as shown, the gates again), exec and delete answers.
 
 use std::cell::RefCell;
 
 use kd_api::Kind;
-use kd_api::protected::{RevealedEncoding, RevealedValue};
-use secrecy::SecretString;
 
 use super::*;
-
-const WITNESS: &str = "kd-witness-protected-value";
 
 fn secret() -> ObjectKey {
     ObjectKey::namespaced(Kind::Secret, "payments", "db")
@@ -17,13 +13,6 @@ fn secret() -> ObjectKey {
 
 fn pod() -> ObjectKey {
     ObjectKey::namespaced(Kind::Pod, "payments", "api-0")
-}
-
-fn reveal_action() -> ProtectedAction {
-    ProtectedAction::RevealKey {
-        secret: secret(),
-        key: "password".to_string(),
-    }
 }
 
 fn exec_action() -> ProtectedAction {
@@ -35,14 +24,11 @@ fn exec_action() -> ProtectedAction {
     }
 }
 
-fn confirmation() -> ConfirmationName {
-    ConfirmationName {
-        context: "arn:aws:eks:eu-west-1:123456789012:cluster/payments".to_string(),
-        short: "payments".to_string(),
-        expected: "payments".to_string(),
-        ambiguous: false,
-    }
-}
+/// The context of the host.
+const CONTEXT: &str = "arn:aws:eks:eu-west-1:123456789012:cluster/payments";
+
+/// Another context with the same cluster name, in another region.
+const OTHER_CONTEXT: &str = "arn:aws:eks:us-east-1:123456789012:cluster/payments";
 
 fn confirmed() -> IdentityStatus {
     IdentityStatus::Confirmed {
@@ -51,17 +37,12 @@ fn confirmed() -> IdentityStatus {
     }
 }
 
-/// A live gate: connected, identity confirmed, kubectl found, the Secret detail open.
-fn live<'a>(
-    identity: &'a IdentityStatus,
-    confirmation: &'a ConfirmationName,
-    open: Option<&'a ObjectKey>,
-) -> Gate<'a> {
+/// A live gate: connected, identity confirmed, kubectl found.
+fn live<'a>(identity: &'a IdentityStatus, context: &'a str) -> Gate<'a> {
     Gate {
         connected: true,
         identity,
-        confirmation: Some(confirmation),
-        open_detail: open,
+        context: Some(context),
         exec: ExecGate {
             kubectl_found: Some(true),
             path_source: Some("zsh -il (0.4 s)"),
@@ -108,23 +89,15 @@ fn unavailable_code(events: &[Event]) -> Option<Code> {
 fn an_unconfirmed_identity_refuses_both_actions_and_a_blind_confirm_is_stale() {
     let mut host = ProtectedHost::new();
     let identity = IdentityStatus::Unconfirmed;
-    let name = confirmation();
-    let open = secret();
-    let gate = live(&identity, &name, Some(&open));
-    for action in [reveal_action(), exec_action()] {
+    let gate = live(&identity, CONTEXT);
+    for action in [exec_action(), delete_action()] {
         let events = request(&mut host, action, &gate);
         assert_eq!(
             unavailable_code(&events),
             Some(Code::ProtectedIdentityUnconfirmed)
         );
     }
-    let tasks = host.handle(
-        &Command::ConfirmProtectedAction {
-            request: 1,
-            typed: "x".to_string(),
-        },
-        &gate,
-    );
+    let tasks = host.handle(&Command::ConfirmProtectedAction { request: 1 }, &gate);
     assert!(tasks.is_empty());
     assert!(matches!(
         sent(&mut host).as_slice(),
@@ -138,32 +111,25 @@ fn an_unconfirmed_identity_refuses_both_actions_and_a_blind_confirm_is_stale() {
 #[test]
 fn gates_refuse_with_their_reason() {
     let mut host = ProtectedHost::new();
-    let name = confirmation();
     let identity = confirmed();
     let unconfirmed = IdentityStatus::Unavailable;
     let secret = secret();
 
     // Identity not confirmed.
-    let gate = live(&unconfirmed, &name, Some(&secret));
+    let gate = live(&unconfirmed, CONTEXT);
     assert_eq!(
         unavailable_code(&request(&mut host, exec_action(), &gate)),
         Some(Code::ProtectedIdentityUnconfirmed)
     );
-    // A reveal outside the key list of the open Secret detail.
-    let gate = live(&identity, &name, None);
-    assert_eq!(
-        unavailable_code(&request(&mut host, reveal_action(), &gate)),
-        Some(Code::ProtectedInvalidTarget)
-    );
-    // A reveal needs the cluster.
-    let mut offline = live(&identity, &name, Some(&secret));
+    // A delete needs the cluster.
+    let mut offline = live(&identity, CONTEXT);
     offline.connected = false;
     assert_eq!(
-        unavailable_code(&request(&mut host, reveal_action(), &offline)),
+        unavailable_code(&request(&mut host, delete_action(), &offline)),
         Some(Code::ProtectedOffline)
     );
     // kubectl missing: the command to copy comes with the reason.
-    let mut no_kubectl = live(&identity, &name, Some(&secret));
+    let mut no_kubectl = live(&identity, CONTEXT);
     no_kubectl.exec.kubectl_found = Some(false);
     let events = request(&mut host, exec_action(), &no_kubectl);
     let [Event::ActionUnavailable { code, params, .. }] = events.as_slice() else {
@@ -188,7 +154,7 @@ fn gates_refuse_with_their_reason() {
         shell: ExecShellChoice::Sh,
         language: "en".to_string(),
     };
-    let gate = live(&identity, &name, Some(&secret));
+    let gate = live(&identity, CONTEXT);
     assert_eq!(
         unavailable_code(&request(&mut host, wrong, &gate)),
         Some(Code::ProtectedInvalidTarget)
@@ -197,54 +163,27 @@ fn gates_refuse_with_their_reason() {
 }
 
 #[test]
-fn only_the_exact_name_runs_the_action() {
+fn the_popup_recalls_the_action_and_its_button_runs_it_once() {
     let mut host = ProtectedHost::new();
-    let name = confirmation();
     let identity = confirmed();
-    let gate = live(&identity, &name, None);
+    let gate = live(&identity, CONTEXT);
     let events = request(&mut host, exec_action(), &gate);
     let [Event::ConfirmationRequired { request }] = events.as_slice() else {
         panic!("{events:?}");
     };
-    // The dialog recalls the context, the namespace, the object, the action, the
-    // identity, and the name to type with the full name.
-    assert_eq!(request.context, name.context);
-    assert_eq!(request.expected, "payments");
-    assert_eq!(request.short_name, "payments");
-    assert!(!request.ambiguous);
+    // The popup recalls the context, the namespace, the object, the action and the
+    // identity; nothing to type.
+    assert_eq!(request.context, CONTEXT);
     assert_eq!(request.namespace.as_deref(), Some("payments"));
     assert_eq!(request.object, pod());
     assert_eq!(request.action, exec_action());
     assert_eq!(request.identity, "arn:aws:iam::123456789012:role/admin");
+    assert_eq!(request.delete, None);
     let id = request.request;
 
-    for wrong in ["Payments", "payments ", "pay", name.context.as_str()] {
-        let tasks = host.handle(
-            &Command::ConfirmProtectedAction {
-                request: id,
-                typed: wrong.to_string(),
-            },
-            &gate,
-        );
-        assert!(tasks.is_empty(), "{wrong}");
-        let events = sent(&mut host);
-        let [Event::ConfirmationRejected { code, params, .. }] = events.as_slice() else {
-            panic!("{events:?}");
-        };
-        assert_eq!(*code, Code::ProtectedNameMismatch);
-        assert_eq!(
-            params.get(param::EXPECTED).map(String::as_str),
-            Some("payments")
-        );
-    }
-    // Another request number is stale.
-    host.handle(
-        &Command::ConfirmProtectedAction {
-            request: id + 7,
-            typed: "payments".to_string(),
-        },
-        &gate,
-    );
+    // Another request number is stale, and the pending one stays.
+    let tasks = host.handle(&Command::ConfirmProtectedAction { request: id + 7 }, &gate);
+    assert!(tasks.is_empty());
     assert!(matches!(
         sent(&mut host).as_slice(),
         [Event::ConfirmationRejected {
@@ -252,13 +191,8 @@ fn only_the_exact_name_runs_the_action() {
             ..
         }]
     ));
-    let tasks = host.handle(
-        &Command::ConfirmProtectedAction {
-            request: id,
-            typed: "payments".to_string(),
-        },
-        &gate,
-    );
+    assert!(host.pending().is_some());
+    let tasks = host.handle(&Command::ConfirmProtectedAction { request: id }, &gate);
     let [
         ProtectedTask::Exec {
             id: exec_id,
@@ -276,36 +210,56 @@ fn only_the_exact_name_runs_the_action() {
     // The script speaks the language the UI asked in.
     assert_eq!(*language, Locale::De);
     assert!(host.pending().is_none());
-    host.apply(
-        ProtectedInput::Exec {
-            id: *exec_id,
-            outcome: ExecOutcome::Launched {
-                terminal: "Terminal".to_string(),
-            },
-        },
-        0,
+    // The same confirmation again (a double click that got through): stale, nothing
+    // runs twice.
+    assert!(
+        host.handle(&Command::ConfirmProtectedAction { request: id }, &gate)
+            .is_empty()
     );
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
+    host.apply(ProtectedInput::Exec {
+        id: *exec_id,
+        outcome: ExecOutcome::Launched {
+            terminal: "Terminal".to_string(),
+        },
+    });
     assert!(matches!(
         sent(&mut host).as_slice(),
         [Event::ExecLaunched { terminal, .. }] if terminal == "Terminal"
     ));
 
-    // Cancel drops the dialog.
+    // Cancel drops the popup: its button then runs nothing.
     let events = self::request(&mut host, exec_action(), &gate);
-    assert!(matches!(
-        events.as_slice(),
-        [Event::ConfirmationRequired { .. }]
-    ));
+    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    let id = request.request;
     assert!(host.pending().is_some());
     host.handle(&Command::CancelProtectedAction, &gate);
     assert!(host.pending().is_none());
+    assert!(
+        host.handle(&Command::ConfirmProtectedAction { request: id }, &gate)
+            .is_empty()
+    );
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
 }
 
 #[test]
 fn an_unknown_or_missing_language_runs_the_exec_in_english() {
-    let name = confirmation();
     let identity = confirmed();
-    let gate = live(&identity, &name, None);
+    let gate = live(&identity, CONTEXT);
     for (code, expected) in [
         ("", Locale::En),
         ("it", Locale::En),
@@ -326,7 +280,6 @@ fn an_unknown_or_missing_language_runs_the_exec_in_english() {
         let tasks = host.handle(
             &Command::ConfirmProtectedAction {
                 request: request.request,
-                typed: "payments".to_string(),
             },
             &gate,
         );
@@ -342,24 +295,16 @@ fn an_unknown_or_missing_language_runs_the_exec_in_english() {
 
 #[test]
 fn a_changed_identity_or_context_makes_the_confirmation_stale() {
-    let name = confirmation();
     let identity = confirmed();
     let other_role = IdentityStatus::Confirmed {
         user: "arn:aws:iam::123456789012:role/readonly".to_string(),
         groups: Vec::new(),
     };
-    // Same short name, another full context name.
-    let other_context = ConfirmationName {
-        context: "arn:aws:eks:us-east-1:123456789012:cluster/payments".to_string(),
-        ..confirmation()
-    };
-    let changes = [
-        live(&other_role, &name, None),
-        live(&identity, &other_context, None),
-    ];
+    // Same cluster name, another full context name.
+    let changes = [live(&other_role, CONTEXT), live(&identity, OTHER_CONTEXT)];
     for changed in changes {
         let mut host = ProtectedHost::new();
-        let gate = live(&identity, &name, None);
+        let gate = live(&identity, CONTEXT);
         let events = request(&mut host, exec_action(), &gate);
         let [Event::ConfirmationRequired { request }] = events.as_slice() else {
             panic!("{events:?}");
@@ -367,7 +312,6 @@ fn a_changed_identity_or_context_makes_the_confirmation_stale() {
         let tasks = host.handle(
             &Command::ConfirmProtectedAction {
                 request: request.request,
-                typed: "payments".to_string(),
             },
             &changed,
         );
@@ -376,170 +320,8 @@ fn a_changed_identity_or_context_makes_the_confirmation_stale() {
             unavailable_code(&sent(&mut host)),
             Some(Code::ProtectedRequestStale)
         );
-        assert!(host.pending().is_none(), "the dialog must be asked again");
+        assert!(host.pending().is_none(), "the popup must be asked again");
     }
-}
-
-fn revealed(host: &mut ProtectedHost, gate: &Gate<'_>, now: UnixMillis) -> u64 {
-    let events = request(host, reveal_action(), gate);
-    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
-        panic!("{events:?}");
-    };
-    let tasks = host.handle(
-        &Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: "payments".to_string(),
-        },
-        gate,
-    );
-    let Some(ProtectedTask::Reveal { id, .. }) = tasks.last() else {
-        panic!("{tasks:?}");
-    };
-    let value = RevealedValue::new(RevealedEncoding::Text, SecretString::from(WITNESS));
-    host.apply(
-        ProtectedInput::Reveal {
-            id: *id,
-            result: RevealResult::Revealed(value),
-        },
-        now,
-    );
-    *id
-}
-
-#[test]
-fn a_revealed_value_is_masked_after_30_seconds() {
-    let mut host = ProtectedHost::new();
-    let name = confirmation();
-    let identity = confirmed();
-    let secret = secret();
-    let gate = live(&identity, &name, Some(&secret));
-    revealed(&mut host, &gate, 1_000);
-    let events = sent(&mut host);
-    let [
-        Event::KeyRevealed {
-            value,
-            expires_at,
-            key,
-            ..
-        },
-    ] = events.as_slice()
-    else {
-        panic!("{events:?}");
-    };
-    assert_eq!(value.expose(), WITNESS);
-    assert_eq!(*expires_at, 31_000);
-    assert_eq!(key, "password");
-    // The host keeps no value: its Debug form never shows it.
-    assert!(!format!("{host:?}").contains(WITNESS));
-    assert!(host.tick(30_999).is_empty());
-    assert!(sent(&mut host).is_empty());
-    host.tick(31_000);
-    assert!(matches!(
-        sent(&mut host).as_slice(),
-        [Event::RevealHidden {
-            reason: HideReason::Expired,
-            ..
-        }]
-    ));
-}
-
-#[test]
-fn hiding_or_navigating_masks_the_value_and_drops_a_late_one() {
-    let mut host = ProtectedHost::new();
-    let name = confirmation();
-    let identity = confirmed();
-    let secret = secret();
-    let gate = live(&identity, &name, Some(&secret));
-    revealed(&mut host, &gate, 0);
-    // Not delivered yet, then hidden: the value never leaves the host.
-    host.handle(&Command::HideRevealed, &gate);
-    let events = sent(&mut host);
-    assert!(
-        matches!(
-            events.as_slice(),
-            [Event::RevealHidden {
-                reason: HideReason::Asked,
-                ..
-            }]
-        ),
-        "{events:?}"
-    );
-
-    revealed(&mut host, &gate, 0);
-    sent(&mut host);
-    // Another object opened: masked.
-    let tasks = host.navigated(Some(&pod()));
-    assert!(tasks.is_empty());
-    assert!(matches!(
-        sent(&mut host).as_slice(),
-        [Event::RevealHidden {
-            reason: HideReason::Navigation,
-            ..
-        }]
-    ));
-
-    // A reveal in flight is cancelled by a navigation, and its late answer is dropped.
-    let events = request(&mut host, reveal_action(), &gate);
-    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
-        panic!("{events:?}");
-    };
-    let tasks = host.handle(
-        &Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: "payments".to_string(),
-        },
-        &gate,
-    );
-    let Some(ProtectedTask::Reveal { id, .. }) = tasks.last() else {
-        panic!("{tasks:?}");
-    };
-    assert_eq!(host.navigated(None), [ProtectedTask::CancelReveal]);
-    let value = RevealedValue::new(RevealedEncoding::Text, SecretString::from(WITNESS));
-    host.apply(
-        ProtectedInput::Reveal {
-            id: *id,
-            result: RevealResult::Revealed(value),
-        },
-        0,
-    );
-    assert!(sent(&mut host).is_empty());
-}
-
-#[test]
-fn reveal_failures_name_the_key() {
-    let mut host = ProtectedHost::new();
-    let name = confirmation();
-    let identity = confirmed();
-    let secret = secret();
-    let gate = live(&identity, &name, Some(&secret));
-    let events = request(&mut host, reveal_action(), &gate);
-    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
-        panic!("{events:?}");
-    };
-    let tasks = host.handle(
-        &Command::ConfirmProtectedAction {
-            request: request.request,
-            typed: "payments".to_string(),
-        },
-        &gate,
-    );
-    let Some(ProtectedTask::Reveal { id, .. }) = tasks.last() else {
-        panic!("{tasks:?}");
-    };
-    host.apply(
-        ProtectedInput::Reveal {
-            id: *id,
-            result: RevealResult::Failed {
-                code: Code::RevealKeyAbsent,
-                params: Params::new(),
-            },
-        },
-        0,
-    );
-    assert!(matches!(
-        sent(&mut host).as_slice(),
-        [Event::RevealFailed { code: Code::RevealKeyAbsent, key, .. }] if key == "password"
-    ));
 }
 
 #[test]
@@ -555,95 +337,17 @@ fn a_full_channel_keeps_the_events_in_order() {
     }
     let mut host = ProtectedHost::new();
     let identity = IdentityStatus::Unconfirmed;
-    let name = confirmation();
-    let open = secret();
     host.handle(
         &Command::RequestProtectedAction {
             action: exec_action(),
         },
-        &live(&identity, &name, Some(&open)),
+        &live(&identity, CONTEXT),
     );
     assert!(!host.flush(Generation::default(), &Full));
     assert_eq!(
         unavailable_code(&sent(&mut host)),
         Some(Code::ProtectedIdentityUnconfirmed)
     );
-}
-
-#[test]
-fn the_protected_flow_is_the_same_for_every_environment() {
-    // Every context is production: the environment label (guessed or set by hand)
-    // never changes what a protected action asks. The gate has no environment at all;
-    // this checks the whole flow on one context of each environment.
-    let contexts = [
-        ("prod-eu-west", crate::Env::Prod),
-        ("staging-eu", crate::Env::Staging),
-        ("dev-eu", crate::Env::Dev),
-        ("kind-lab", crate::Env::Local),
-        ("lab-cluster", crate::Env::Unknown),
-    ];
-    let identity = confirmed();
-    let open = secret();
-    let mut flows = Vec::new();
-    for (context, env) in contexts {
-        assert_eq!(crate::guess_env(context, "10.0.0.1:6443"), env, "{context}");
-        let name = ConfirmationName {
-            context: context.to_string(),
-            short: context.to_string(),
-            expected: context.to_string(),
-            ambiguous: false,
-        };
-        let gate = live(&identity, &name, Some(&open));
-        let mut flow = Vec::new();
-        for action in [exec_action(), reveal_action()] {
-            let mut host = ProtectedHost::new();
-            let events = request(&mut host, action.clone(), &gate);
-            let [Event::ConfirmationRequired { request }] = events.as_slice() else {
-                panic!("{context}: {events:?}");
-            };
-            // The dialog asks for the cluster name, for every context.
-            assert_eq!(request.expected, context);
-            assert_eq!(request.context, context);
-            flow.push(format!(
-                "asks {:?} {:?} {:?} as {}",
-                request.action, request.namespace, request.ambiguous, request.identity
-            ));
-            let id = request.request;
-            let typed = [
-                String::new(),
-                context.to_uppercase(),
-                format!("{context} "),
-                env.as_str().to_string(),
-                context.to_string(),
-            ];
-            for typed in typed {
-                let tasks = host.handle(
-                    &Command::ConfirmProtectedAction { request: id, typed },
-                    &gate,
-                );
-                let answer = match (tasks.as_slice(), sent(&mut host).as_slice()) {
-                    ([], [Event::ConfirmationRejected { code, .. }]) => format!("rejected {code}"),
-                    ([ProtectedTask::Exec { container, .. }], []) => format!("exec {container}"),
-                    ([ProtectedTask::Reveal { key, .. }], []) => format!("reveal {key}"),
-                    other => panic!("{context}: {other:?}"),
-                };
-                flow.push(answer);
-            }
-        }
-        flows.push(flow);
-    }
-    let first = &flows[0];
-    assert_eq!(
-        first
-            .iter()
-            .filter(|step| step.starts_with("rejected"))
-            .count(),
-        8,
-        "{first:?}"
-    );
-    for flow in &flows {
-        assert_eq!(flow, first);
-    }
 }
 
 const POD_UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
@@ -670,39 +374,26 @@ fn pod_target() -> DeleteTarget {
     }
 }
 
-fn confirm(
-    host: &mut ProtectedHost,
-    request: u64,
-    typed: &str,
-    gate: &Gate<'_>,
-) -> Vec<ProtectedTask> {
-    host.handle(
-        &Command::ConfirmProtectedAction {
-            request,
-            typed: typed.to_string(),
-        },
-        gate,
-    )
+/// The action button of the popup of `request`.
+fn confirm(host: &mut ProtectedHost, request: u64, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+    host.handle(&Command::ConfirmProtectedAction { request }, gate)
 }
 
 #[test]
-fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
+fn a_confirmed_delete_sends_the_uid_its_popup_showed() {
     let mut host = ProtectedHost::new();
-    let name = confirmation();
     let identity = confirmed();
     let resolved = Ok(pod_target());
     let asking = Gate {
         delete: Some(&resolved),
-        ..live(&identity, &name, None)
+        ..live(&identity, CONTEXT)
     };
     let events = request(&mut host, delete_action(), &asking);
     let [Event::ConfirmationRequired { request }] = events.as_slice() else {
         panic!("{events:?}");
     };
-    // The name to type is the object name; the cluster short name stays for the check.
-    assert_eq!(request.expected, "api-0");
-    assert_eq!(request.short_name, "payments");
-    assert!(!request.ambiguous);
+    // The popup names the object, its real kind, its uid and what deleting it does.
+    assert_eq!(request.context, CONTEXT);
     assert_eq!(request.object, pod());
     let facts = request.delete.as_ref().expect("the delete facts");
     assert_eq!(facts.uid, POD_UID);
@@ -712,21 +403,8 @@ fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
     let id = request.request;
 
     // A confirm carries no resolved target: the one shown is sent.
-    let gate = live(&identity, &name, None);
-    for wrong in ["payments", " api-0", "API-0", "api-0 "] {
-        let tasks = confirm(&mut host, id, wrong, &gate);
-        assert!(tasks.is_empty(), "{wrong:?}");
-        let events = sent(&mut host);
-        let [Event::ConfirmationRejected { code, params, .. }] = events.as_slice() else {
-            panic!("{wrong:?}: {events:?}");
-        };
-        assert_eq!(*code, Code::ProtectedNameMismatch, "{wrong:?}");
-        assert_eq!(
-            params.get(param::EXPECTED).map(String::as_str),
-            Some("api-0")
-        );
-    }
-    let tasks = confirm(&mut host, id, "api-0", &gate);
+    let gate = live(&identity, CONTEXT);
+    let tasks = confirm(&mut host, id, &gate);
     let [
         ProtectedTask::Delete {
             id: delete_id,
@@ -738,15 +416,21 @@ fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
     };
     assert_eq!(target, &pod_target(), "the uid shown, never resolved again");
     assert!(host.pending().is_none());
+    // Pressed twice: the second press is stale, one DELETE only.
+    assert!(confirm(&mut host, id, &gate).is_empty());
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
     // A sent delete cannot be cancelled: its answer still comes.
     host.handle(&Command::CancelProtectedAction, &gate);
-    host.apply(
-        ProtectedInput::Delete {
-            id: *delete_id,
-            result: DeleteResult::Requested,
-        },
-        0,
-    );
+    host.apply(ProtectedInput::Delete {
+        id: *delete_id,
+        result: DeleteResult::Requested,
+    });
     assert_eq!(
         sent(&mut host),
         vec![Event::DeleteRequested {
@@ -755,13 +439,10 @@ fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
         }]
     );
     // A second answer of the same delete is ignored.
-    host.apply(
-        ProtectedInput::Delete {
-            id: *delete_id,
-            result: DeleteResult::Requested,
-        },
-        0,
-    );
+    host.apply(ProtectedInput::Delete {
+        id: *delete_id,
+        result: DeleteResult::Requested,
+    });
     assert!(sent(&mut host).is_empty());
 
     // The end of the session: no answer, named after the object.
@@ -770,20 +451,17 @@ fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
         .pending()
         .map(|pending| pending.request)
         .unwrap_or_default();
-    let tasks = confirm(&mut host, pending, "api-0", &gate);
+    let tasks = confirm(&mut host, pending, &gate);
     let [ProtectedTask::Delete { id, .. }] = tasks.as_slice() else {
         panic!("{tasks:?}");
     };
-    host.apply(
-        ProtectedInput::Delete {
-            id: *id,
-            result: DeleteResult::Failed {
-                code: Code::DeleteNoAnswer,
-                params: Params::new(),
-            },
+    host.apply(ProtectedInput::Delete {
+        id: *id,
+        result: DeleteResult::Failed {
+            code: Code::DeleteNoAnswer,
+            params: Params::new(),
         },
-        0,
-    );
+    });
     let events = sent(&mut host);
     let [Event::DeleteFailed { code, params, .. }] = events.as_slice() else {
         panic!("{events:?}");
@@ -799,14 +477,13 @@ fn a_delete_asks_for_the_object_name_and_sends_the_uid_it_showed() {
 
 #[test]
 fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
-    let name = confirmation();
     let identity = confirmed();
     let resolved = Ok(pod_target());
     let asking = Gate {
         delete: Some(&resolved),
-        ..live(&identity, &name, None)
+        ..live(&identity, CONTEXT)
     };
-    let gate = live(&identity, &name, None);
+    let gate = live(&identity, CONTEXT);
 
     // Cancel, then confirm the old request: stale, nothing sent.
     let mut host = ProtectedHost::new();
@@ -816,7 +493,7 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
         .map(|pending| pending.request)
         .unwrap_or_default();
     host.handle(&Command::CancelProtectedAction, &gate);
-    assert!(confirm(&mut host, id, "api-0", &gate).is_empty());
+    assert!(confirm(&mut host, id, &gate).is_empty());
     assert!(matches!(
         sent(&mut host).as_slice(),
         [Event::ConfirmationRejected {
@@ -825,25 +502,30 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
         }]
     ));
 
-    // Another identity, another full context or another cluster short name between the
+    // Another identity, another full context or no context any more between the
     // request and the confirm: nothing sent.
     let other_role = IdentityStatus::Confirmed {
         user: "arn:aws:iam::123456789012:role/readonly".to_string(),
         groups: Vec::new(),
     };
-    let other_context = ConfirmationName {
-        context: "arn:aws:eks:us-east-1:123456789012:cluster/payments".to_string(),
-        ..confirmation()
-    };
-    let other_short = ConfirmationName {
-        short: "payments-eu".to_string(),
-        expected: "payments-eu".to_string(),
-        ..confirmation()
-    };
-    for changed in [
-        live(&other_role, &name, None),
-        live(&identity, &other_context, None),
-        live(&identity, &other_short, None),
+    // The gates run again on the confirm: they come first.
+    for (changed, expected) in [
+        (live(&other_role, CONTEXT), Code::ProtectedRequestStale),
+        (live(&identity, OTHER_CONTEXT), Code::ProtectedRequestStale),
+        (
+            Gate {
+                context: None,
+                ..gate
+            },
+            Code::ProtectedOffline,
+        ),
+        (
+            Gate {
+                connected: false,
+                ..gate
+            },
+            Code::ProtectedOffline,
+        ),
     ] {
         let mut host = ProtectedHost::new();
         request(&mut host, delete_action(), &asking);
@@ -851,15 +533,12 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
             .pending()
             .map(|pending| pending.request)
             .unwrap_or_default();
-        assert!(confirm(&mut host, id, "api-0", &changed).is_empty());
-        assert_eq!(
-            unavailable_code(&sent(&mut host)),
-            Some(Code::ProtectedRequestStale)
-        );
+        assert!(confirm(&mut host, id, &changed).is_empty(), "{expected}");
+        assert_eq!(unavailable_code(&sent(&mut host)), Some(expected));
         assert!(host.pending().is_none());
     }
 
-    // An unconfirmed identity, no connection, an unknown uid: no dialog.
+    // An unconfirmed identity, no connection, an unknown uid: no popup.
     let unconfirmed = IdentityStatus::Unconfirmed;
     let unknown = Err((
         Code::DeleteUidUnknown,
@@ -872,7 +551,7 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
         (
             Gate {
                 delete: Some(&resolved),
-                ..live(&unconfirmed, &name, None)
+                ..live(&unconfirmed, CONTEXT)
             },
             Code::ProtectedIdentityUnconfirmed,
         ),
@@ -895,7 +574,7 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
         let mut host = ProtectedHost::new();
         let events = request(&mut host, delete_action(), &refusing);
         assert_eq!(unavailable_code(&events), Some(expected));
-        assert!(host.pending().is_none(), "{expected}: no dialog");
+        assert!(host.pending().is_none(), "{expected}: no popup");
     }
     // An owner key is never a target.
     let mut host = ProtectedHost::new();
@@ -907,4 +586,85 @@ fn a_delete_refuses_and_goes_stale_like_the_other_protected_actions() {
         unavailable_code(&events),
         Some(Code::ProtectedInvalidTarget)
     );
+}
+
+#[test]
+fn a_delete_is_sent_only_on_the_object_and_the_uid_its_popup_showed() {
+    let identity = confirmed();
+    let resolved = Ok(pod_target());
+    let asking = Gate {
+        delete: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let gate = live(&identity, CONTEXT);
+    let mut host = ProtectedHost::new();
+    request(&mut host, delete_action(), &asking);
+    let pending = host.pending().cloned().expect("a popup");
+    let shown = pod_target();
+    assert!(still_as_shown(&pending, Some(&shown), &gate));
+    // Another uid (a newer object of the same name), another object, or no target kept:
+    // not what the popup showed.
+    let newer = DeleteTarget {
+        uid: "1c2d3e4f-0000-4000-8000-000000000002".to_string(),
+        ..pod_target()
+    };
+    let other = DeleteTarget {
+        name: "api-1".to_string(),
+        ..pod_target()
+    };
+    for target in [Some(&newer), Some(&other), None] {
+        assert!(!still_as_shown(&pending, target, &gate), "{target:?}");
+    }
+    // Another identity or context is not what it showed either.
+    let other_role = IdentityStatus::Unavailable;
+    assert!(!still_as_shown(
+        &pending,
+        Some(&shown),
+        &live(&other_role, CONTEXT)
+    ));
+    assert!(!still_as_shown(
+        &pending,
+        Some(&shown),
+        &live(&identity, OTHER_CONTEXT)
+    ));
+    // An exec keeps no target: the context and the identity are enough.
+    let mut host = ProtectedHost::new();
+    request(&mut host, exec_action(), &gate);
+    let pending = host.pending().cloned().expect("a popup");
+    assert!(still_as_shown(&pending, None, &gate));
+}
+
+#[test]
+fn a_delete_never_waits_for_the_kubectl_lookup() {
+    let identity = confirmed();
+    let resolved = Ok(pod_target());
+    // The environment (the PATH and kubectl) is not read yet.
+    let early = |delete| Gate {
+        exec: ExecGate {
+            kubectl_found: None,
+            path_source: None,
+            kubeconfig: &[],
+            settings: None,
+        },
+        delete,
+        ..live(&identity, CONTEXT)
+    };
+    // A delete: its popup opens and its button sends it.
+    let mut host = ProtectedHost::new();
+    let events = request(&mut host, delete_action(), &early(Some(&resolved)));
+    let [Event::ConfirmationRequired { request: shown }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    let tasks = confirm(&mut host, shown.request, &early(None));
+    assert!(
+        matches!(tasks.as_slice(), [ProtectedTask::Delete { target, .. }] if target.uid == POD_UID),
+        "{tasks:?}"
+    );
+    // An exec runs kubectl: it waits for the lookup.
+    let mut host = ProtectedHost::new();
+    assert_eq!(
+        unavailable_code(&request(&mut host, exec_action(), &early(None))),
+        Some(Code::ProtectedIdentityUnconfirmed)
+    );
+    assert!(host.pending().is_none());
 }

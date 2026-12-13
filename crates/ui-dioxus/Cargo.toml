@@ -36,11 +36,11 @@ tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
 # version dioxus-desktop already uses for its file inputs, with its features: no new
 # crate.
 rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
-# The fixtures of the reveal box build a fake revealed value (kd-api holds it in a
+# The fixtures of the values part build a fake Secret value (kd-api holds it in a
 # SecretString). Already in the tree through kd-api. Feature `fixtures` only.
 secrecy = { version = "0.10.3", optional = true }
 
-# "Copier" of a revealed value: the general pasteboard with the concealed marker and its
+# "Copier" of a Secret value: the general pasteboard with the concealed marker and its
 # change count; the locale and the keyboard layout of the diagnostic report. Already in
 # the tree through tao and wry.
 [target.'cfg(target_os = "macos")'.dependencies]

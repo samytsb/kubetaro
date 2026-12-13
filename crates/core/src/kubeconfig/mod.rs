@@ -73,10 +73,7 @@ use thiserror::Error;
 use self::files::{SourceEntry, expand, look, read_capped};
 use self::raw::{RawCluster, RawFile, RawUser};
 use self::resolve::{Defined, auth_spec, cluster_target, server_for_picker};
-pub use self::short_name::{
-    ConfirmationName, confirmation_matches, confirmation_name, confirmation_target,
-    short_cluster_name,
-};
+pub use self::short_name::{short_cluster_name, unique_short_name};
 use crate::live::{AuthMethod, AuthSpec, ContextSpec, HasCode, UnsupportedAuth, params_of};
 
 /// The ordered list of kubeconfig files to read.

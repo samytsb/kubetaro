@@ -225,7 +225,6 @@ pub fn pick(config: &LiveConfig, context: &str) -> HostChoice {
 mod tests {
     use super::*;
     use crate::contexts::{AuthKind, ContextEntry};
-    use crate::environment::Env;
 
     fn entry(name: &str, auth: AuthKind, kubeconfig_current: bool) -> ContextEntry {
         ContextEntry {
@@ -236,8 +235,6 @@ mod tests {
             cached_at: None,
             current: false,
             kubeconfig_current,
-            env: Env::Unknown,
-            env_guessed: true,
             short_name: name.to_string(),
         }
     }

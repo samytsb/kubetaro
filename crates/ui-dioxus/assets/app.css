@@ -405,21 +405,14 @@ button:disabled { cursor: default; }
 .wempty { padding: var(--space-5) 14px; font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line); }
 .wempty .mono { font-size: var(--fs-sm); color: var(--text); }
 .wrow {
-  position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
   height: var(--picker-row-h); padding: 0 14px; border-bottom: var(--border) solid var(--line); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 .wrow:hover { background: var(--hover-wash); }
 .wrow.on { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-/* Greyed: the cells only, so that the "Set environment" menu of the row stays opaque
-   (an opacity on the row would also make it a stacking context under the next row). */
-.wrow.off > :not(.env-menu):not(.menu-catcher) { opacity: 0.55; }
-/* The row of the open menu is above the rows after it: its menu, and the catcher of the
-   clicks outside it, cover them. */
-.wrow.menu-open { z-index: 4; }
-.wrow .edot { justify-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
-.wrow .edot.bad { background: var(--critical); }
-.wrow .edot.warn { background: var(--warning); }
+/* Greyed: the cells only (the hover and selection washes of the row stay whole). */
+.wrow.off > * { opacity: 0.55; }
 .wrow .who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wrow .nm { min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
 .wrow .cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px; letter-spacing: 0; color: var(--text); }
@@ -442,23 +435,6 @@ button:disabled { cursor: default; }
   display: inline-block; margin: 0 1px; padding: 0 3px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--warning);
   font-family: var(--mono); font-size: 10.5px; color: var(--warning-text); unicode-bidi: isolate; direction: ltr;
 }
-/* "⋯": the "Set environment" menu of the row (also ⌘E and a right-click). */
-.wmore {
-  flex: none; width: 20px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); opacity: 0;
-  transition: opacity var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
-}
-.wrow:hover .wmore { opacity: 1; }
-.wmore:hover { background: var(--hover-wash); color: var(--text); }
-.chooser.env-menu {
-  position: absolute; top: calc(100% - 6px); left: 46px; z-index: 3; min-width: 232px; padding: var(--space-1);
-  border-radius: var(--radius-xl); background: var(--pop); color: var(--text); font-size: var(--fs-md); white-space: nowrap; cursor: default;
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-.env-menu .option { gap: var(--space-2); padding: 0 var(--space-3) 0 var(--space-2); }
-.env-menu .option .check { flex: none; width: 14px; display: flex; color: var(--accent); }
-.env-menu .option.current .name { font-weight: var(--fw-medium); }
 .wft {
   height: 44px; display: flex; align-items: center; gap: var(--space-4); padding: 0 14px;
   border-radius: 0 0 var(--radius-xl) var(--radius-xl); background: var(--well); font-size: var(--fs-sm); color: var(--text-3);
@@ -472,12 +448,12 @@ button:disabled { cursor: default; }
 .wfile:hover { background: var(--hover-wash); color: var(--text); }
 /* The kubeconfig files opened in the app (remembered from one launch to the next): a
    second, smaller box under the box, on its edges. One line per file: its icon on the
-   dot column, its path (the folder gives way first, whole in its tooltip), its state,
-   "Oublier" on the right edge of the rows. */
+   left edge of the names of the rows, its path (the folder gives way first, whole in
+   its tooltip), its state, "Oublier" on the right edge of the rows. */
 .wfiles { margin-top: 10px; background: var(--raised); border-radius: var(--radius-xl); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .wfiles ul { margin: 0; padding: 0; list-style: none; }
 .wfrow {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
   height: 36px; padding: 0 14px; border-top: var(--border) solid var(--line);
   transition: background-color var(--dur-hover) var(--ease-out);
 }
@@ -485,7 +461,7 @@ button:disabled { cursor: default; }
 .wfrow:last-child { border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
 .wfrow:hover { background: var(--hover-wash); }
 .wfrow.on { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-.wfrow > .icon { justify-self: center; color: var(--text-3); }
+.wfrow > .icon { color: var(--text-3); }
 .wfrow .fp {
   display: flex; min-width: 0; white-space: nowrap;
   font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; color: var(--text-2);
@@ -508,19 +484,6 @@ button:disabled { cursor: default; }
 /* The file of the open context: "Oublier" disabled, the reason in its tooltip. */
 .wforget:disabled { color: var(--text-3); opacity: 0.55; cursor: default; }
 .wfile-error { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--warning-text); overflow-wrap: anywhere; }
-.wnote { margin: 14px 0 0; display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
-.wnote > .icon { flex: none; margin-top: 2px; color: var(--text-3); }
-.wnote .mono { font-size: var(--fs-sm); }
-
-/* The environment tags of a context (labels only): the switcher, the picker, the
-   palette. */
-.env {
-  flex: none; display: inline-flex; align-items: center; padding: 3px 5px; border-radius: var(--radius-sm);
-  font-family: var(--ui); font-size: 10.5px; font-weight: var(--fw-semibold); letter-spacing: 0.02em; line-height: 1; white-space: nowrap;
-}
-.env.prod { color: var(--env-red-text); background: var(--env-red-bg); }
-.env.staging { color: var(--warning-text); background: var(--env-amber-bg); }
-.env.dev, .env.local { color: var(--text-2); background: var(--env-neutral-bg); }
 
 /* ======================================================================
    Cards (the dashboard, the chart kit page) and the tiles of the chart kit page:
@@ -959,8 +922,9 @@ button:disabled { cursor: default; }
 .btn.primary .icon { color: inherit; }
 .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
 .btn.primary .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
-/* A primary button that cannot be pressed (a Confirm or Start not ready yet, or a Start
-   waiting for the host, kept focusable with aria-disabled) is the dimmed `.btn`. */
+/* A primary button that cannot be pressed (the action button of a protected popup once
+   pressed, a Start not ready yet, or a Start waiting for the host, kept focusable with
+   aria-disabled) is the dimmed `.btn`. */
 .btn.primary:disabled, .btn.primary[aria-disabled="true"], .btn.primary[aria-disabled="true"]:hover {
   color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent);
   box-shadow: inset 0 0 0 1px var(--line-strong); cursor: default;
@@ -1484,36 +1448,28 @@ button:disabled { cursor: default; }
 .cell.id > .st { flex: none; margin-right: 8px; }
 
 /* ---------- Protected actions ---------- */
-/* Confirmation of the host: recap, name to type, a field that refuses paste */
+/* The confirmation popup of the host: the recap, then "Annuler" (focused when it opens)
+   and the action button. */
 .dialog.protected-confirm { top: 12%; width: 560px; }
 /* A name of up to 253 characters with no hyphen (a dotted CRD name) wraps inside the
-   dialog: the name to type, the waiting line, the verdict. */
+   popup: the action line, the waiting line. */
 .dialog.protected-confirm p { overflow-wrap: anywhere; }
 .dialog .dialog-action { color: var(--text); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .recap { display: grid !important; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-4) !important; }
 .recap-row { display: contents; }
 .recap dt { font-size: var(--fs-sm); color: var(--text-3); line-height: 20px; }
 .recap dd { line-height: 20px; color: var(--text) !important; }
-.confirm-prompt { color: var(--text) !important; }
-/* The name to type (the cluster's; the object's for a delete), in critical text for
-   every context (every context is production; the environment of a context is a
-   label only). */
-.confirm-prompt code.expected {
-  padding: 1px var(--space-1); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 6%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: var(--fw-semibold); color: var(--critical-text);
+/* Enter activates the focused button only: it always shows its ring, even when the
+   popup gave it the focus after a click. */
+.dialog.protected-confirm .dialog-actions .btn:focus {
+  outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset);
 }
-.confirm-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--text-2); }
-.confirm-field input {
-  height: 32px; padding: 0 10px; border-radius: var(--radius-md);
-  border: 0; box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well);
-  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); caret-color: var(--accent);
-  -webkit-user-select: text; user-select: text;
+.dialog.protected-confirm .dialog-actions .btn.danger:focus {
+  outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo);
 }
-.confirm-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
-.confirm-field input:disabled { color: var(--text-3); }
 .dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
-/* A delete: what it does, between the recap and the name to type (fixed lines, the
-   last one always: it cannot be undone), and its button in the danger style. */
+/* A delete: what it does, under the recap (fixed lines, the last one always: it cannot
+   be undone), and its button in the danger style. */
 .delete-consequences {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
@@ -1681,28 +1637,25 @@ button:disabled { cursor: default; }
   overflow: hidden; clip-path: inset(50%); white-space: pre; pointer-events: none;
 }
 
-/* Key list of a Secret, the reveal box */
+/* Keys of a Secret and their values ("Afficher les valeurs") */
 .key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .key-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-.key-list + .protected-reason { margin: var(--space-2) 0 0; }
-/* A protected button of a detail just opened ("Révéler…", "Shell", "Terminal"): no
-   pointer event while its click guard runs, so the second click of the double click
-   that opened the detail cannot reach it, faded in or not */
+/* A button of a detail that acts at once, just opened ("Afficher les valeurs", "Shell",
+   "Terminal"), and the action button of a confirmation popup just opened: no pointer
+   event while its click guard runs, so the second click of the double click that
+   opened the detail (or the popup) cannot reach it, faded in or not */
 .guarded { pointer-events: none; }
-.reveal-box {
-  margin-top: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
-  display: flex; flex-direction: column; gap: var(--space-2);
+.secret-values-action { margin-left: var(--space-2); }
+.secret-values { margin-top: var(--space-1); }
+.secret-values-head { font-size: var(--fs-sm); }
+.secret-values-head .note { color: var(--text-2); }
+.secret-value {
+  display: block; margin-top: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  background: var(--well); box-shadow: inset 0 0 0 var(--border) color-mix(in srgb, var(--accent) 40%, transparent);
+  font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: var(--text);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--log-line-h) * 10); overflow-y: auto;
 }
-.reveal-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font-size: var(--fs-sm); }
-.reveal-head .note { color: var(--text-2); }
-.reveal-head .countdown { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.reveal-value {
-  display: block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--well);
-  font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; color: var(--text);
-  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto;
-}
-.reveal-hidden { margin-top: var(--space-1); }
+.secret-values-note { margin-top: var(--space-1); }
 .banner.inline { margin-top: var(--space-2); border: 0; border-radius: var(--radius-lg); max-height: none; }
 
 /* Toast of an exec ("Shell ouvert dans Terminal"), at the bottom of the main panel */

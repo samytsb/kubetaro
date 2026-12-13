@@ -15,8 +15,8 @@ and "Check the permission"), the "Overview" dashboard (health line, KPI tiles
 with sparklines, Workloads,
 Cluster, Deployments, External Secrets, Réseau, Stockage and Événements récents cards,
 range 1 h / 24 h / 7 j, every card clickable to its section, G then O),
-the context picker (frame A7: the whole main panel, the contexts with their
-environment tag, "Open a kubeconfig file…"), and the lists (frame A2): Pods, External Secrets, Argo CD,
+the context picker (frame A7: the whole main panel, the contexts, "Open a kubeconfig
+file…"), and the lists (frame A2): Pods, External Secrets, Argo CD,
 cert-manager and every kind, each with its saved views and their counts in the main bar
 ("All", "Failing 312"..., keys `1` to `4`), its filter row (the namespace token, the
 token of a saved view, the `/` filter, the sort label) and the **peek** of its selected
@@ -49,7 +49,7 @@ Kubernetes type, no kd-core type). Every word on screen comes from `kd-catalog`,
 language of the UI: English by default, or French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot (`src/language.rs`) or `--lang`; the theme is
 dark only (light is planned for v0.2). Below, a label is quoted in English where its
-English text is settled (Overview, Why?, Protected, Reveal key X, Copy chain, Diagnostic
+English text is settled (Overview, Why?, Protected, Show values, Copy chain, Diagnostic
 report), else in French, as the French locale that the tests pin
 (`Catalog::french_utc()`) shows it.
 
@@ -215,7 +215,7 @@ Mouse navigation (the keyboard is unchanged, `tests/keyboard.rs`):
 | Lists | a view tab shows its view; the namespace token opens its choice, a × removes its filter; the sort label goes back to the default sort | |
 | Peek | "Open", "Logs", "Shell", "⋯", "See why", a linked name; in its chain view a node focuses | double click on a node of a chain of the core opens its detail (as Enter; on the "Why?" of an Application or a Certificate it opens nothing, and Enter is "Open <kind> ↵", the cause); a drawer opened by a row click ignores clicks for 500 ms (`keys::chain_click`) |
 | Assistant panel | the gear (settings), new conversation, close; a suggestion fills the composer; "Envoyer", "Arrêter"; "Copier" under a code block; a card's "Ouvrir" (the detail), "Supprimer…" and "Redirection de port…" (the usual dialog); "Réessayer" | the answer text is selectable; the conversation follows its end until the user scrolls up |
-| Detail | the breadcrumb (←, the list, the namespace), "Logs", "⋯", tabs, "See the chain", "Copy chain", "All n", related links, the logs controls (run, levels, search arrows, toggles, download, the new-lines pill) | hover and press states; "Révéler…", "Shell" and "Terminal" ignore clicks and take no pointer event for 500 ms after the detail opened (`state::CLICK_GUARD`) |
+| Detail | the breadcrumb (←, the list, the namespace), "Logs", "⋯", tabs, "See the chain", "Copy chain", "All n", related links, the logs controls (run, levels, search arrows, toggles, download, the new-lines pill) | hover and press states; "Afficher les valeurs", "Shell" and "Terminal" ignore clicks and take no pointer event for 500 ms after the detail opened (`state::CLICK_GUARD`) |
 
 Every clickable thing has `cursor: pointer`, a hover state over `--dur-hover` (140 ms,
 zero under reduce motion) and never changes layout on hover.
@@ -230,7 +230,7 @@ zero under reduce motion) and never changes layout on hover.
 | ⌘J | opens the assistant panel, the focus in its composer, and closes it (the focus goes back to its region); Escape closes it too | `keys::Chord`, `assistant::toggle` |
 | Enter, ⇧Enter, Escape (the composer) | sends the question (with the open detail or the selected row as its focus), a new line, closes the panel and keeps the draft; the window chords still work, every other key types | `ui::assistant::on_composer_key`, `assistant::composer_key` |
 | Enter, Space, Tab, ⇧Tab (a button of the assistant panel) | the webview's own: press the button, move to the next or previous control; the window keys do not see them (Enter never opens the selected row from there); Escape closes the panel | `ui::assistant::panel`, `assistant::panel_button_key` |
-| ↑ ↓, Enter, ⌘E, Escape (the picker) | move across Recent and Others, open the context (L2), the "Set environment" menu of the row (↑ ↓ Enter Escape), close the menu then the picker; ↓ past the last row onto the files box, Enter there forgets the file (P6) | `picker::picker_key` |
+| ↑ ↓, Enter, Escape (the picker) | move across Recent and Others, open the context (L2), close the picker; ↓ past the last row onto the files box, Enter there forgets the file (P6) | `picker::picker_key` |
 | ⌘⇧N | the palette on the namespaces of the list shown; Enter sets the list's own selector | `keys::Chord`, `palette::run_row` |
 | G then P / E / O (1 s) | Pods, External Secrets, Overview (as the sidebar); a modifier pressed alone (the Shift of a capital) does not end it | `keys::go_key` (clock: `UiState::clock`) |
 | ⌘[ | back one place of the navigation history (20 places); the produced `[` whatever Alt and Shift (⌥⇧( on a French Mac) or the physical key right of P | `keys::Chord`, `keys::go_back` |
@@ -243,8 +243,8 @@ zero under reduce motion) and never changes layout on hover.
 | Escape (a list, the peek) | the chain view goes back to the content, then the peek closes (the row stays selected), then the filter clears | `keys::table_key`, `keys::peek_key` |
 | Enter, `l`, `w` (a list, the peek) | the full page, the logs of a Pod, the chain view of the peek and back | `keys::table_key`, `keys::peek_key` |
 
-Single letters and `?` type in text fields (filter, log search, palette field, typed
-confirmation, picker field, the composer of the assistant); during a protected flow or under a dialog, menu or the
+Single letters and `?` type in text fields (filter, log search, palette field, picker
+field, the composer of the assistant); during a protected flow or under a dialog, menu or the
 context picker the keys above do nothing (but ⌘K over the picker before a first pick) (`keys::shortcuts_locked`, the lock of the language button).
 While the palette is open it holds the window shortcuts (`keys::is_window_chord`) and
 lets every other command chord edit its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←…).
@@ -258,9 +258,10 @@ lets every other command chord edit its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←�
   "Resources" (8 best), "Actions on <name>" (only the actions of its kind, each the
   function its button or key calls), "Go to", "Actions". ⌘↵ shows the object in its
   list (`palette::show_in_list`, then `palette::resolve_show_pending` selects its row
-  once the list holds it). Shell starts the `s` flow (chooser, approval, typed name);
-  "Reveal a key…" opens the Secret's keys and focuses its first "Reveal…"; both are
-  disabled with the reason of their buttons when those are. The highlight is a row
+  once the list holds it). Shell starts the `s` flow (chooser, approval, confirmation popup),
+  disabled with the reason of its button when that is; "Show values" opens the Secret,
+  then asks its values (`OpenDetail`, then `ShowSecretValues`; never disabled: offline,
+  the inline failure says why). The highlight is a row
   identity (`palette::RowId`: group and action, `palette::cursor` finds it), so it stays
   on its object and action when the index is rebuilt and the results move; only the
   highlighted row shows ↵.
@@ -320,8 +321,8 @@ src/
   assistant_text.rs  the small safe renderer of an answer: blocks and spans
   palette.rs   the command palette as plain data: state, rows, keys, actions
   picker.rs    the context picker as plain data: Recent and Others, the highlight,
-               its keys, the "Set environment" menu, the look-alike names
-               (look_alikes), the lines of the files box (file_keys, forget_file)
+               its keys, the look-alike names (look_alikes), the lines of the
+               files box (file_keys, forget_file)
   matcher.rs   the ranking and highlight ranges of the palette (UI thread)
   shortcuts.rs the one table of the shortcuts sheet and its keys
   language.rs  the language menu of the sidebar foot as plain data: open, keyboard row,
@@ -336,13 +337,15 @@ src/
                hidden characters as codes (look_alike_key, name_parts, escaped_name)
   logs.rs      the logs tab as plain data: buffer, levels, window, follow rule, search,
                download
-  protected.rs the protected actions (reveal a key, exec, delete) as plain data
+  protected.rs the protected actions (exec, delete) as plain data
+  secret_values.rs  the values of the open Secret ("Afficher les valeurs") as plain
+               data: the accept rules of the host's answers, `sent`, `forget_elsewhere`
   protected/fixture.rs  fixture data of the protected actions (tests)
   port_forward.rs  port-forward as plain data: `request` (the one entry point of the
                ⋯ item, `⇧F`, the palette row, "Relancer…"), the dialog of the host and
                its verdict, the two port fields (the local follows the remote until
                typed), `start_command` (the only builder of ConfirmPortForward)
-  clipboard.rs "Copier" of a revealed value (cleared after 30 s on macOS), text copies
+  clipboard.rs "Copier" of a Secret value (cleared after 30 s on macOS), text copies
   restart.rs   startup guard of live mode, relaunch after a core panic
   diagnostic.rs  what the UI adds to the diagnostic report (UI stack, locale, restarts)
   argo.rs      the Argo CD view as plain data: the counts of its sidebar entry, tones
@@ -386,7 +389,9 @@ src/
     detail.rs    the detail page of one object: breadcrumb, header, tabs, Overview
     logs_tab.rs  the Logs tab of a Pod detail
     protected.rs the protected actions on screen: dialogs (the delete one with its
-                 consequences), reveal box, exec banner (also a failed delete)
+                 consequences), exec banner (also a failed delete)
+    secret_values.rs  the values part of a Secret detail: the button, the values, "Copier",
+                 the 403 banner
     port_forward.rs  the port-forward dialog, the "Redirections de port" section of
                  the sidebar and the popover of a row
     diagnostic.rs  "Diagnostic report": the preview and "Copier le rapport"
@@ -398,8 +403,8 @@ src/
                  chain view of the peek, the Why tab, for a Pod, an ExternalSecret, an
                  Application or a Certificate
     picker.rs    the context picker (frame A7, the whole main panel; its logic in
-                 src/picker.rs), the environment tags, "Open a kubeconfig file…",
-                 the files box of the files opened in the app and "Forget"
+                 src/picker.rs), "Open a kubeconfig file…", the files box of the
+                 files opened in the app and "Forget"
     banner.rs    live mode: the one banner slot, access lines above a table
     dialogs.rs   live mode: plugin approval, context switch confirmation
     icons.rs     inline SVG icons
@@ -482,9 +487,9 @@ from kd-catalog, `kd_api::catalog::connection_state_key` and friends):
 - **Context picker (L2, P1 to P6).** At the first launch without `--context` (or with
   no usable `current-context`), the host is a `NoContextHost` (nothing runs, nothing is sent)
   and the picker is the main panel until a pick. The rows are the merged contexts of the
-  kubeconfig (name in mono with its environment tag and chips, server host, auth type,
-  last opened), in Recent and Others. Unsupported methods (oidc, other providers,
-  impersonation) are greyed. Enter or a click opens the context:
+  kubeconfig (name in mono with its chips, server host, auth type, last opened), in
+  Recent and Others. Unsupported methods (oidc, other providers, impersonation) are
+  greyed. Enter or a click opens the context:
   `Source::switch_context` starts the host of `--context <name>` on it, then stops the
   old one (its plugin is killed), and the UI forgets selections, scroll,
   chains and event data; the filter texts are sent again to the new host. While a
@@ -529,11 +534,11 @@ from kd-catalog, `kd_api::catalog::connection_state_key` and friends):
   à un admin"; "50 namespaces sur 83 (plafond)" with "Choisir…" (disabled); "non
   lisible : droits insuffisants".
 - **Protected (L8).** Viewing writes nothing: the commands are the read-only kd-api
-  commands, the connection answers and the three protected actions (delete, exec and
-  "Révéler la clé X", below), which the host confirms. "Copier la commande"
+  commands, the connection answers and the two protected actions (delete and exec,
+  below), which the host confirms. "Copier la commande"
   selects the command text and copies it inside the webview (`execCommand('copy')`,
   only our own element ids go into the script: `ui::banner::copy_element_text`, shared
-  with the YAML tab, the reveal box and "Copy chain").
+  with the YAML tab, the values part and "Copy chain").
 
 Tests (`tests/live.rs`) drive a real `LiveHost` on the fixture kubeconfig of kd-shell
 with a fake exec plugin written into a temp folder; every story stops before the first
@@ -667,13 +672,17 @@ when its key is the one opened.
   live, `ns/name` in mono, and the key hints (retour, détail, logs, pourquoi).
 - **Tabs** (`DetailTab::for_kind`): Résumé (phase and node, conditions, containers with
   their role, state, restarts, last termination and kubelet message; ExternalSecret
-  store, target, refresh, keys written; store provider; Secret and ConfigMap key names
-  or "clés inconnues"; then created, owner, labels and annotations of the allowlist),
+  store, target, refresh, keys written; store provider; Secret key names with
+  "Afficher les valeurs", ConfigMap key names, or "clés inconnues"; then created, owner, labels and annotations of the allowlist),
   Événements (newest first, Warning in amber), Relations (the chain content for
   the object: `select_tab` asks for its chain and keeps the panel's to put back), YAML
   (read only, mono, keys lightly highlighted, "Copier" copies the element of its own id
-  `detail-yaml`, "Metadata seulement" for a Secret, the code message on a failure; the
-  text is dropped from `HostData` as soon as the tab is left), Logs (Pods).
+  `detail-yaml`; a Secret with its `data` in base64 when the account may read it, else
+  its metadata with the note "Metadata seulement : ce compte ne peut pas lire les valeurs
+  de ce Secret (403)"; the code message on a failure; the text is dropped from
+  `HostData` as soon as the tab is left, and the full YAML of a Secret also when the
+  host hides its values for a change or the end of the session, then asked again),
+  Logs (Pods).
 - **Keys**: ←/→ move between tabs, `d` Résumé, `l` Logs, `w` Relations,
   Escape back; in the Relations tab the chain keys apply.
 
@@ -717,37 +726,53 @@ eye move up by the number dropped).
 
 ## Protected actions
 
-Delete (`⌘⌫`), exec (`s`, like k9s) and "Reveal key X" are the only actions that act
-on the cluster. The assistant only opens the existing dialogs: its delete card sends
+Delete (`⌘⌫`) and exec (`s`, like k9s) are the only actions that act on the cluster. The assistant only opens the existing dialogs: its delete card sends
 `protected::delete_request` and its port-forward card `port_forward::request`, the
-same requests as the ⋯ menu and the palette, and the confirmation is the usual one. The host decides everything (kd-api `protected`): the UI asks, shows the
-dialog the host sends, sends the text typed and shows the verdict; it never compares the
-text with the expected name. Plain data in `protected.rs`, components in
-`ui/protected.rs`, "Copier" of a value in `clipboard.rs`.
+same requests as the ⋯ menu and the palette, and the confirmation is the usual one; no
+assistant code builds `ConfirmProtectedAction` (a test reads their sources). The host
+decides everything (kd-api `protected`): the UI asks, shows the popup the host sends,
+and sends its action button once. Plain data in `protected.rs`, components in
+`ui/protected.rs`. The values of a Secret are not a protected action (below).
 
-- **Confirmation dialog.** The action, the context, namespace, object and confirmed
-  identity, "Tapez `payments` pour confirmer" with the full name (or the ambiguous note:
-  the full name is expected), a field that refuses paste and drop (`onpaste`/`ondrop`
-  prevented, and more than one character at once is refused and the field drawn again,
-  `protected::accepts_typed`), the verdict of the host (`protected.name_mismatch`), then
-  "Annuler" (Escape) and "Confirmer" (Enter, enabled once something is typed). The
-  window under it is inert; the field takes the focus.
-- **Reveal.** Only in the key list of a Secret detail: "Révéler…" per key. The
-  value is one text node of a mono box (no `title`, no tooltip; Debug and JSON of the
-  value hide it), with "base64" and its note for a value that is not UTF-8, "Masquée
-  dans N s", "Copier" and "Masquer". It is dropped after 30 s (the host clock), on
-  "Masquer", when the window loses its focus (a wry event handler) and on any
-  navigation (another tab, the detail closed or another object, another screen or
-  context), and the host is told (`HideRevealed`). A refused read is a banner in the
-  key list: the 403 with the user and the `kubectl auth can-i` command to copy.
-  "Copier" on macOS writes the general pasteboard from Rust with
-  `org.nspasteboard.ConcealedType` and clears it after 30 s, and when the app quits,
-  only if its change count did not move; elsewhere the text of the box is copied in the
-  webview and the note says the clipboard is not cleared.
+- **Confirmation popup.** The action, the context, namespace, object and confirmed
+  identity, then "Annuler" and the action button: "Ouvrir le shell"
+  (`.btn.primary`), "Supprimer" (`.btn.danger`). Nothing is typed. The window under it
+  is inert. Its state is `protected::ConfirmPopup`, stamped by `reconcile_popup` on the
+  first change after the host sent it: "Annuler" has the focus (`onmounted`), each
+  button tells the state when it takes or loses the focus, and `protected::modal_key`
+  gives Enter to the focused button only (nothing when the focus left both), Escape to
+  "Annuler", Tab and Shift+Tab to the other button (`Handles::popup_buttons`); Space
+  keeps its native click; every other key is held. The action button ignores every
+  press for `CLICK_GUARD` (500 ms) after the popup opened, and takes no pointer event
+  meanwhile (`.guarded`, woken by `wake_after_click_guard`); `protected::press_action`
+  sends `ConfirmProtectedAction` once, then disables it (a second press sends
+  nothing). The buttons are drawn again for a new request, so "Annuler" takes the focus
+  again.
+- **Values.** Only in the "Clés" section of a Secret detail (one the engine holds, or
+  the generic detail of the Secrets table; never the peek): one button in its heading,
+  "Afficher les valeurs" (`secret_values::show`, guarded 500 ms after the detail
+  opened), "Lecture des valeurs…" while the host reads, then "Masquer". There is no
+  popup and no timer. The host reads the Secret with one GET and answers
+  `SecretValuesShown` (every key of `data`), `SecretValuesFailed` or later
+  `SecretValuesHidden`. `HostData::secret_values` takes an answer only while it reads
+  that same Secret (`secret_values::sent` sets it, for the button and the palette
+  alike). Each value is one text node of a mono box (no `title`, no tooltip; Debug and
+  JSON of the value hide it), with "base64" and its note for a value that is not UTF-8,
+  and "Copier". The values go on "Masquer", when the user leaves the Secret (another
+  object, the detail closed; a tab change keeps them), on an engine rebuild and when
+  the host hides them (a new `resourceVersion` or a delete: "Le Secret a changé :
+  valeurs masquées"; the end of the session); the host is told
+  (`HideSecretValues`). A refused read is a banner in the section: the 403 with the
+  user and the `kubectl auth can-i get secrets` command to copy. "Copier" reads the
+  value from `HostData` when clicked; on macOS it writes the general pasteboard from
+  Rust with `org.nspasteboard.ConcealedType` and clears it after 30 s, and when the app
+  quits, only if its change count did not move; elsewhere the text of the box is
+  copied in the webview and the note says the clipboard is not cleared. The values never
+  reach the assistant.
 - **Exec.** `s` on a Pod row, in the detail of a Pod ("Shell s" in its header) or on a
   Pod node of the chain ("Terminal s"): the detail of the Pod opens, then the container
   chooser on the default container of the detail (the first not ready), then the
-  confirmation. The answers: a toast ("Shell ouvert dans Terminal", "Commande copiée"),
+  popup. The answers: a toast ("Shell ouvert dans Terminal", "Commande copiée"),
   or the exec banner in the banner slot (no terminal: the command to copy; kubectl not
   found: the command and how the PATH was read; the script failed).
 - **Delete.** "Supprimer…" last in the ⋯ menu of a detail (after a separator, in
@@ -755,44 +780,49 @@ text with the expected name. Plain data in `protected.rs`, components in
   `⌘⌫` (Ctrl+⌫ outside macOS) on the open detail or the selected row of a list (not on
   Problems or the overview, not in a text field, not while a dialog or a menu is open;
   `keys::delete_target`). It only asks: the host resolves the kind and the uid, then
-  sends the dialog (a uid the app does not hold yet is a toast with "Ouvrez son détail,
-  puis réessayez" on its own line, and disables nothing). The same confirmation dialog, with "Supprimer Pod api-0", a UID row
+  sends the popup (a uid the app does not hold yet is a toast with "Ouvrez son détail,
+  puis réessayez" on its own line, and disables nothing). The same confirmation popup, with "Supprimer Pod api-0", a UID row
   (no Namespace row for a cluster-scoped object), and a red box of what deleting it
   does (fixed slots, not a list: everything a Namespace holds, every object of a
   CustomResourceDefinition, the controller that probably recreates it, its dependents,
-  then always "Une suppression ne s'annule pas"). The field is "Nom de l'objet", the
-  expected text is the object's name, the submit is the red "Supprimer"
+  then always "Une suppression ne s'annule pas"), and the red "Supprimer"
   (`.btn.danger`). Once sent it cannot be cancelled: "Suppression de … en cours…",
   Annuler is disabled and Escape is held until the answer
   (`protected::cancel_commands`). The answers: the toast "Suppression demandée : Pod
   api-0" (an open detail of that object goes back to its list), a toast for a 404,
   else the exec banner with "Réponse du cluster : …" and, for a 403, the
   `kubectl auth can-i delete` command to copy.
-- **Disabled.** While the identity is not confirmed, and offline for a reveal or a
-  delete, every button is drawn disabled with the reason; `s` and `⌘⌫` say the reason
+- **Disabled.** While the identity is not confirmed, and offline for a delete, every
+  button is drawn disabled with the reason; `s` and `⌘⌫` say the reason
   in a toast. A refusal
   of the host disables that action with its reason until the detail changes.
 - **Port-forward.** "Redirection de port…" (`⇧F`, the ⋯ item before the separator, a
   palette row) on a Pod, Service, Deployment or StatefulSet. It writes nothing to the
-  cluster, so its dialog asks for no typed name; it opens access from this machine to
-  something in the cluster, so it is still confirmed: the context, namespace, object
-  and identity, the remote port (the declared TCP ports as chips) and the local port
-  (on 127.0.0.1, from 1024), what it reaches, then "Annuler" (Escape) and "Démarrer"
-  (enabled once both ports parse; Enter in a field does nothing). Same scrim, inert
-  window and focus rule as the protected dialog; the language button stays usable. It
-  is disabled like a delete (identity, then offline); kubectl missing is a banner, any
-  other refusal a toast, a refused Start the verdict line of the dialog. The forwards
-  are listed in the sidebar (see Triage, Sidebar); a context switch stops them with a
-  toast, quit kills them (`kd_shell::live::stop_all_port_forwards`).
+  cluster, so it is not a protected action; it opens access from this machine to
+  something in the cluster, so it is still confirmed: the context, namespace, object and
+  identity, the remote port (the declared TCP ports as chips) and the local port (on
+  127.0.0.1, from 1024), what it reaches, then "Annuler" (Escape) and "Démarrer"
+  (enabled once both ports parse; Enter in a field does nothing). Same scrim and inert
+  window as the protected popup; the remote port field takes the focus; the language
+  button stays usable. It is disabled like a delete (identity, then offline); kubectl
+  missing is a banner, any other refusal a toast, a refused Start the verdict line of
+  the dialog. The forwards are listed in the sidebar (see Triage, Sidebar); a context
+  switch stops them with a toast, quit kills them
+  (`kd_shell::live::stop_all_port_forwards`).
 
-Tests: `tests/protected.rs` (dialog, field, verdict, reveal box, base64, masked, 403,
-chooser, `s` and Escape on the reducer, toasts and banners, the unconfirmed identity,
-the delete dialog and its consequences, `⌘⌫` that only asks, a sent delete that cannot
-be cancelled)
-and `tests/protected_live.rs` over the kd-shell testkit (reveal to the host's verdict
-and read; exec through the chooser and the confirmation to the injected `NoTerminal`
-launcher, with a fake `kubectl` on the PATH that never runs). The testkit cluster
-serves no full Secret, so a revealed value is tested on fixtures only.
+Tests: `tests/protected.rs` (the popup and its buttons, "Annuler" focused, Enter on the
+focused button only and Enter right after `⌘⌫` that cancels, Escape, Tab and Shift+Tab,
+the 500 ms guard and the single send, chooser, `s` and
+Escape on the reducer, toasts and banners, the unconfirmed identity, the delete popup
+and its consequences, `⌘⌫` that only asks, a sent delete that cannot be cancelled)
+and `tests/protected_live.rs` over the kd-shell testkit (exec through the chooser and the
+popup to the injected `NoTerminal` launcher, with a fake `kubectl` on the PATH that never
+runs; "Afficher les valeurs" through one GET to every value, and a 403 to the `kubectl
+auth can-i` command). `tests/secret_values.rs` covers the values part on fixtures (one
+text node per value and never an attribute, base64, the button, "Masquer", 403, a
+changed Secret, unknown keys, the generic detail, leaving the Secret, the copy note,
+late or foreign answers, the palette path, odd values). The testkit serves full Secrets
+by name, so values are tested live too.
 
 ## Desktop transport
 

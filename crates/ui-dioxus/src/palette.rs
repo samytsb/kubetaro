@@ -23,11 +23,11 @@
 //! échoue ?" (`w`: [`crate::keys::open_chain`] for a Pod or an ExternalSecret,
 //! [`crate::why::ask_why`] for an Argo CD Application or a Certificate, in its list),
 //! "Logs" (`l`, a Pod), "Shell" (`s`, a Pod: [`crate::keys::start_exec`], so the
-//! container chooser, the plugin approval and the typed cluster name all follow; the
-//! row is disabled with the reason of the Shell button when exec cannot run), "Révéler
-//! une clé…" (a Secret: its detail opens on its keys and the first "Révéler…" takes the
-//! focus; nothing is revealed here; the row is disabled with the reason of the
-//! "Révéler…" buttons when they are), "Copier la chaîne en Markdown" (`y`: the chain is
+//! container chooser, the plugin approval and the confirmation popup all follow; the
+//! row is disabled with the reason of the Shell button when exec cannot run), "Afficher
+//! les valeurs" (a Secret: its detail opens on its Overview, then its values are read
+//! once, as its button does; never disabled: a read that cannot run says why in the
+//! detail), "Copier la chaîne en Markdown" (`y`: the chain is
 //! shown, then copied once it is there). ⌘↵ shows the object in its list
 //! ([`show_in_list`]): its screen, its row selected once the list shows it (the side
 //! panel opens as a row selection opens it). A Secret has no list from the palette: it
@@ -134,13 +134,13 @@ pub enum RowAction {
     Logs(ObjectKey),
     /// "Shell": the exec of the `s` key.
     Shell(ObjectKey),
-    /// "Révéler une clé…": the keys of the Secret, the focus on the first "Révéler…".
-    Reveal(ObjectKey),
+    /// "Afficher les valeurs": the detail of the Secret, then one read of its values.
+    ShowValues(ObjectKey),
     /// "Copier la chaîne en Markdown".
     CopyChain(ObjectKey),
     /// "Redirection de port…": the request of `⇧F` (the host answers with the dialog).
     PortForward(ObjectKey),
-    /// "Supprimer…": the request of ⌘⌫ (the host asks for the object name).
+    /// "Supprimer…": the request of ⌘⌫ (the host answers with its confirmation popup).
     Delete(ObjectKey),
     /// A screen.
     GoTo(Screen),
@@ -273,9 +273,9 @@ pub struct RowSources<'a> {
     pub list_of: &'a dyn Fn(&ObjectKey) -> Option<Screen>,
     /// Why the exec of a Pod cannot run ([`crate::protected::exec_block`]).
     pub exec_block: &'a dyn Fn(&ObjectKey) -> Option<(Code, Params)>,
-    /// The block of the actions that need the cluster: reveal, delete and port-forward
+    /// The block of the actions that act on the cluster: delete and port-forward
     /// ([`crate::protected::block_reason`]: an identity not confirmed, offline).
-    pub reveal_block: Option<(Code, Params)>,
+    pub cluster_block: Option<(Code, Params)>,
     /// The contexts of the kubeconfig, in order.
     pub contexts: &'a [ContextItem],
     /// List every context with an empty query (no context open yet).
@@ -317,8 +317,8 @@ pub fn rows(ui: &PaletteUi, sources: &RowSources<'_>) -> Vec<PaletteRow> {
             for action in object_actions(&entry.key, list) {
                 let disabled = match &action {
                     RowAction::Shell(pod) => (sources.exec_block)(pod),
-                    RowAction::Reveal(_) | RowAction::Delete(_) | RowAction::PortForward(_) => {
-                        sources.reveal_block.clone()
+                    RowAction::Delete(_) | RowAction::PortForward(_) => {
+                        sources.cluster_block.clone()
                     }
                     _ => None,
                 };
@@ -427,7 +427,7 @@ pub fn object_actions(key: &ObjectKey, list: Option<Screen>) -> Vec<RowAction> {
             actions.push(RowAction::Why(key.clone()));
             actions.push(RowAction::CopyChain(key.clone()));
         }
-        Kind::Secret => actions.push(RowAction::Reveal(key.clone())),
+        Kind::Secret => actions.push(RowAction::ShowValues(key.clone())),
         // An Argo CD Application or a Certificate: the "Pourquoi ?" panel of its view.
         Kind::Resource(_) if list.is_some_and(Screen::has_why) => {
             actions.push(RowAction::Why(key.clone()));
@@ -501,9 +501,7 @@ pub fn open_palette(ui: &mut UiState, mode: PaletteMode) -> Vec<Effect> {
     } else {
         focus_target(ui)
     };
-    if ui.picker.pinned {
-        ui.picker.env_menu = None;
-    } else {
+    if !ui.picker.pinned {
         ui.picker = crate::state::PickerState::default();
     }
     ui.language_menu.open = false;
@@ -692,12 +690,11 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::Open(key) => open_detail(ui, table, key, DetailTab::Overview),
         RowAction::Logs(key) => open_detail(ui, table, key, DetailTab::Logs),
         RowAction::Shell(pod) => start_exec(ui, table, pod),
-        RowAction::Reveal(secret) => {
+        RowAction::ShowValues(secret) => {
+            // The detail first: the host reads only the Secret open in the detail.
+            let command = crate::secret_values::show(&secret);
             let mut acted = open_detail(ui, table, secret, DetailTab::Overview);
-            if let Some(detail) = ui.detail.as_mut() {
-                detail.focus_reveal = true;
-            }
-            acted.push(Effect::Focus(FocusTarget::FirstReveal));
+            acted.push(Effect::Send { table, command });
             acted
         }
         RowAction::Why(key) => match row.list {
@@ -912,7 +909,7 @@ mod tests {
                 _ => None,
             },
             exec_block: &|_: &ObjectKey| Some((Code::ProtectedIdentityUnconfirmed, Params::new())),
-            reveal_block: Some((Code::ProtectedIdentityUnconfirmed, Params::new())),
+            cluster_block: Some((Code::ProtectedIdentityUnconfirmed, Params::new())),
             contexts: &[],
             all_contexts: false,
         }
@@ -1038,9 +1035,9 @@ mod tests {
             shell.disabled,
             Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
         );
-        // A Secret: Open, "Révéler une clé…" and "Supprimer…" only, and no list (no
-        // ⌘↵). The reveal and the delete are disabled with the reason of the
-        // "Révéler…" buttons.
+        // A Secret: Open, "Afficher les valeurs" and "Supprimer…" only, and no list (no
+        // ⌘↵). The delete is disabled with the reason of ⌘⌫; reading the values never
+        // is (a read that cannot run says why in the detail).
         ui.resource = Some(ObjectKey::namespaced(
             Kind::Secret,
             "payments",
@@ -1052,7 +1049,7 @@ mod tests {
             .filter(|row| row.group == Group::ActionsOn)
             .collect();
         assert_eq!(secret_rows.len(), 3);
-        assert!(matches!(secret_rows[1].action, RowAction::Reveal(_)));
+        assert!(matches!(secret_rows[1].action, RowAction::ShowValues(_)));
         assert!(matches!(secret_rows[2].action, RowAction::Delete(_)));
         assert_eq!(
             secret_rows[2].disabled,
@@ -1060,8 +1057,8 @@ mod tests {
         );
         assert_eq!(secret_rows[1].list, None);
         assert_eq!(
-            secret_rows[1].disabled,
-            Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
+            secret_rows[1].disabled, None,
+            "reading the values is never disabled"
         );
         assert_eq!(secret_rows[0].disabled, None, "Open stays");
         // An object no longer found: the actions of the first one.
@@ -1105,7 +1102,7 @@ mod tests {
             let found = matcher::best(&index.entries, "api", RESOURCE_LIMIT);
             let source = RowSources {
                 exec_block: &|_: &ObjectKey| None,
-                reveal_block: None,
+                cluster_block: None,
                 ..sources(index, &found, &[], &[], &namespaces)
             };
             rows(&state.palette, &source)

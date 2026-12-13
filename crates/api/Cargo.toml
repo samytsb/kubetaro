@@ -18,7 +18,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 rpds = { version = "1.2.1", features = ["serde"] }
 # Lock-free swap of the published view.
 arc-swap = "1.9.5"
-# A revealed Secret value is held in a zeroizing `SecretString`.
+# A Secret value shown in the app is held in a zeroizing `SecretString`.
 secrecy = "0.10.3"
 
 [dev-dependencies]

@@ -6,9 +6,8 @@
 //!   name of the object (a middle ellipsis when it does not fit, whole in its tooltip);
 //!   on the right "Logs l" (a Pod, off its Logs tab) and "Shell s" (a Pod; protected: the
 //!   same flow, the same disabled state and reason as everywhere), "⋯" (copy the chain
-//!   `y` where a chain applies, copy the name, reveal a key of a Secret through its
-//!   protected flow), then the state chips of the shared bar when they apply and "Read
-//!   only". In a narrow window the namespace crumb gives way first, then the name is cut
+//!   `y` where a chain applies, copy the name, port-forward, delete), then the state
+//!   chips of the shared bar when they apply and "Read only". In a narrow window the namespace crumb gives way first, then the name is cut
 //!   in its middle; the actions keep their width.
 //! - **Header**: the name in mono 20 px and the status badge ("CrashLoopBackOff · 38
 //!   restarts"), the freshness badge when the source is not live, then one meta line by
@@ -384,8 +383,7 @@ pub fn bar(view: &View) -> Element {
 }
 
 /// The "⋯" menu of the detail: every other action of the object: copy the chain (where
-/// a chain applies), copy the name, reveal a key of a Secret (its protected flow: the
-/// key list takes the focus, nothing is revealed here), "Redirection de port…" for a
+/// a chain applies), copy the name, "Redirection de port…" for a
 /// Pod, Service, Deployment or StatefulSet (it asks the host, which answers with its
 /// dialog), and last "Supprimer…", the only one that writes to the cluster (its
 /// protected flow: the dialog asks for the object's name, nothing is sent here).
@@ -396,18 +394,8 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
     let key = state.key.clone();
     let chain = has_chain(&key);
     let known = known_detail_chain(view).is_some();
-    let secret_keys = matches!(
-        shown_detail(view, state).map(|detail| &detail.summary),
-        Some(DetailSummary::Keys(KeysSummary {
-            keys: KeyList::Known(names)
-        })) if key.kind == Kind::Secret && !names.is_empty()
-    );
-    let reveal_block =
-        crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Reveal)
-            .map(|(code, params)| super::protected::reason_text(view, code, &params));
     let copy_chain = catalog.text(keys::ACTION_COPY_CHAIN);
     let copy_name_label = catalog.text(dkeys::MENU_COPY_NAME);
-    let reveal = catalog.text(keys::PALETTE_ACTION_REVEAL);
     // "Redirection de port…", for the kinds kubectl can forward to.
     let forwardable = crate::port_forward::offered(&key);
     let forward_label = catalog.text(keys::PORT_FORWARD_ACTION);
@@ -432,7 +420,6 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
     let toggle_view = view.clone();
     let chain_view = view.clone();
     let name_view = view.clone();
-    let reveal_view = view.clone();
     let name = name.to_string();
     rsx! {
         div { class: "pmore dmore",
@@ -475,32 +462,6 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                         onclick: move |_| copy_name(&name_view, &name),
                         {icons::copy(14)}
                         "{copy_name_label}"
-                    }
-                    if secret_keys {
-                        button {
-                            class: "pmenu-item",
-                            r#type: "button",
-                            role: "menuitem",
-                            disabled: reveal_block.is_some(),
-                            title: reveal_block.clone().unwrap_or_default(),
-                            onclick: move |_| {
-                                reveal_view
-                                    .update(|ui| {
-                                        // As "Reveal a key…" of the palette: the key list
-                                        // takes the focus; nothing is revealed.
-                                        let table = ui.active_table();
-                                        let mut effects = select_tab(ui, table, DetailTab::Overview);
-                                        if let Some(detail) = ui.detail.as_mut() {
-                                            detail.menu = false;
-                                            detail.focus_reveal = true;
-                                        }
-                                        effects.push(Effect::Focus(FocusTarget::FirstReveal));
-                                        effects
-                                    })
-                            },
-                            {icons::lock(14)}
-                            "{reveal}"
-                        }
                     }
                     if forwardable {
                         span { class: "pmenu-exec", title: forward_title,
@@ -549,8 +510,9 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                                     let object = delete_key.clone();
                                     delete_view
                                         .update(move |ui| {
-                                            // It only asks: the host answers with the
-                                            // dialog that wants the object name.
+                                            // It only asks: the host answers with its
+                                            // confirmation popup ("Annuler" focused,
+                                            // "Supprimer" pressed by the user).
                                             if let Some(detail) = ui.detail.as_mut() {
                                                 detail.menu = false;
                                             }
@@ -1088,7 +1050,7 @@ fn why_prompt(view: &View) -> Element {
 // ------------------------------------------------------------------ Overview
 
 /// A titled section with its rule, and an optional link at its right.
-fn section(title: String, link: Option<Element>, body: Element) -> Element {
+pub(super) fn section(title: String, link: Option<Element>, body: Element) -> Element {
     rsx! {
         div { class: "osec",
             div { class: "sec",
@@ -1507,14 +1469,15 @@ fn store_part(view: &View, summary: &StoreSummary) -> Element {
     )
 }
 
-/// The keys of a Secret or a ConfigMap (names only, never a value). The keys of a
-/// Secret each have "Révéler…" (only there, with its protected flow).
+/// The keys of a Secret or a ConfigMap. A Secret has "Afficher les valeurs" in the
+/// heading, whether its keys are known or not ([`super::secret_values::values_part`]);
+/// a ConfigMap shows its key names only.
 fn keys_part(view: &View, object: &ObjectKey, summary: &KeysSummary) -> Element {
+    if object.kind == Kind::Secret {
+        return super::secret_values::values_part(view, object, &summary.keys);
+    }
     let catalog = view.catalog();
     let body = match &summary.keys {
-        KeyList::Known(names) if object.kind == Kind::Secret && !names.is_empty() => {
-            super::protected::secret_keys(view, object, names)
-        }
         KeyList::Known(names) => chips(
             names
                 .iter()
@@ -2173,7 +2136,7 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
             ..
         }) => {
             let copy = catalog.text(keys::ACTION_COPY);
-            let note = metadata_only.then(|| catalog.text(keys::YAML_METADATA_ONLY));
+            let note = metadata_only.then(|| catalog.text(keys::YAML_VALUES_FORBIDDEN));
             let copy_view = view.clone();
             let lines = yaml_lines(text.as_str());
             rsx! {

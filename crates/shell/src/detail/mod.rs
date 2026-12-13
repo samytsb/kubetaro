@@ -15,8 +15,11 @@
 //! - `OpenDetail` of another object, `CloseDetail` and the end of the host cancel both;
 //! - `PauseLogs` closes the stream and keeps the session; `ResumeLogs` opens it again
 //!   from the last line received (`sinceTime`, duplicates dropped by the source);
-//! - answers of a cancelled request or stream are ignored (each has its own number).
+//! - answers of a cancelled request or stream are ignored (each has its own number);
+//! - the YAML of a Secret whose full GET was refused (403) is the metadata the host
+//!   already holds ([`held_secret`]), never a second GET.
 
+pub(crate) mod held_secret;
 mod outbox;
 
 use kd_api::detail::{LOG_TAIL_LINES, LogLine, LogState, LogTarget};
@@ -88,9 +91,13 @@ pub(crate) enum YamlOutcome {
     Ready {
         /// The YAML.
         text: YamlText,
-        /// Read in metadata form only (a Secret).
+        /// The metadata of a Secret whose full GET was refused (403), no data.
         metadata_only: bool,
     },
+    /// The full GET of a Secret was refused (403). The engine thread answers with the
+    /// metadata the host already holds ([`held_secret::fallback`]): a second GET would
+    /// be refused by the same RBAC rule (`get secrets`), whatever its `Accept`.
+    SecretForbidden,
     /// The failure.
     Failed {
         /// The code.
@@ -379,6 +386,12 @@ impl DetailHost {
                         key,
                         text,
                         metadata_only,
+                    },
+                    // Not resolved by the engine thread: the key alone.
+                    YamlOutcome::SecretForbidden => Event::YamlReady {
+                        text: held_secret::metadata_yaml(&key, None),
+                        key,
+                        metadata_only: true,
                     },
                     YamlOutcome::Failed { code, params } => Event::YamlFailed { key, code, params },
                 };

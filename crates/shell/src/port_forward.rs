@@ -261,9 +261,7 @@ impl PortForwardHost {
             .ok_or_else(invalid)?;
         let namespace = object.namespace.clone().ok_or_else(invalid)?;
         let probe = ForwardTarget {
-            context: gate
-                .confirmation
-                .map_or_else(|| "context".to_string(), |name| name.context.clone()),
+            context: gate.context.unwrap_or("context").to_string(),
             namespace,
             kind: forward,
             name: object.name.clone(),
@@ -280,13 +278,13 @@ impl PortForwardHost {
             Some(user) if gate.exec.kubectl_found.is_some() => user.to_string(),
             _ => return Err((Code::ProtectedIdentityUnconfirmed, Params::new())),
         };
-        let Some(confirmation) = gate.confirmation else {
+        let Some(context) = gate.context else {
             return Err((Code::ProtectedOffline, Params::new()));
         };
         if !gate.connected {
             return Err((
                 Code::ProtectedOffline,
-                Params::from([(param::CONTEXT.to_string(), confirmation.context.clone())]),
+                Params::from([(param::CONTEXT.to_string(), context.to_string())]),
             ));
         }
         if gate.exec.kubectl_found == Some(false) {
@@ -304,7 +302,7 @@ impl PortForwardHost {
         Ok(Allowed {
             forward,
             kind,
-            context: confirmation.context.clone(),
+            context: context.to_string(),
             identity,
         })
     }
@@ -327,9 +325,7 @@ impl PortForwardHost {
             return Vec::new();
         };
         let same = gate.connected
-            && gate
-                .confirmation
-                .is_some_and(|confirmation| confirmation.context == pending.context)
+            && gate.context == Some(pending.context.as_str())
             && gate.identity.user() == Some(pending.identity.as_str());
         if !same {
             self.pending = None;

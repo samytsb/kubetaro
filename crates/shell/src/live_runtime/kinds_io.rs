@@ -14,13 +14,13 @@ use std::sync::Arc;
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
 use kd_api::resources::{KindList, ResourceKind};
-use kd_api::{Code, ObjectKey, Params};
+use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_core::discovery::{build_kind_list, discover};
 use kd_core::kinds::builtin_kinds;
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
 use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object, run_table};
-use kd_core::yaml::object_yaml_from_json;
+use kd_core::yaml::yaml_tab_from_json;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
@@ -178,26 +178,29 @@ impl Drop for KindTasks {
     }
 }
 
-/// The YAML of an object of the generic browser: the sanitized object of its GET
-/// (a Secret: metadata only), as text.
+/// The YAML of an object of the generic browser: the sanitized object of its GET, as
+/// text. A Secret is read like the one of the engine's detail
+/// ([`super::detail_io::secret_yaml`]: one full GET, the held metadata on a 403; a
+/// key that is not a readable Secret fails, it never falls through to `fetch_object`).
 async fn fetch_yaml(
     transport: &dyn ApiTransport,
     kind: &ResourceKind,
     key: &ObjectKey,
 ) -> YamlOutcome {
+    if key.kind == Kind::Secret || kind.is_secret() {
+        return super::detail_io::secret_yaml(transport, key).await;
+    }
     match fetch_object(transport, kind, key).await {
-        ObjectOutcome::Found(object) => {
-            match object_yaml_from_json(key.kind, &object.to_string()) {
-                Some(text) => YamlOutcome::Ready {
-                    text,
-                    metadata_only: kind.is_secret(),
-                },
-                None => YamlOutcome::Failed {
-                    code: Code::WatchError,
-                    params: Params::new(),
-                },
-            }
-        }
+        ObjectOutcome::Found(object) => match yaml_tab_from_json(key.kind, &object.to_string()) {
+            Some(text) => YamlOutcome::Ready {
+                text,
+                metadata_only: false,
+            },
+            None => YamlOutcome::Failed {
+                code: Code::WatchError,
+                params: Params::new(),
+            },
+        },
         ObjectOutcome::Absent => YamlOutcome::Failed {
             code: Code::DetailNotFound,
             params: params_of([

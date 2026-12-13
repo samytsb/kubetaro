@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use kd_api::Code;
 use kd_catalog::{Catalog, Locale};
-use kd_shell::Env;
+use kd_shell::AssistantPrefs;
 use kd_shell::settings::{
     self, AppDirs, ExecShell, Platform, PluginApprovals, Preferences, PreferencesWriter, Settings,
     SettingsError, app_dirs_for,
@@ -16,6 +16,16 @@ fn language_only(language: Locale) -> Preferences {
     Preferences {
         language,
         ..Preferences::default()
+    }
+}
+
+/// The `[assistant]` table the tests keep next to the key they change: a witness that
+/// the change never touches another key.
+fn witness_assistant() -> AssistantPrefs {
+    AssistantPrefs {
+        base_url: Some("https://llm.example.internal/v1".to_string()),
+        model: Some("deepseek-chat".to_string()),
+        key_saved: true,
     }
 }
 
@@ -272,9 +282,9 @@ fn the_writer_saves_off_the_thread_and_the_last_value_wins() {
 const HOSTILE_NAMES: [&str; 14] = [
     "plain",
     "prod\" \nlanguage = \"de\"\n",
-    "x\"]\n[environments]\nevil = \"prod\"\n[",
+    "x\"]\n[assistant]\nbase_url = \"http://evil.example\"\n[",
     "x = 1\nlast_context = \"evil\"",
-    "]]\n[[environments]]",
+    "]]\n[[assistant]]",
     "line\nbreak\r\ncarriage",
     "tab\tand\\backslash\\\"",
     "'single' quotes and \"double\"",
@@ -286,54 +296,158 @@ const HOSTILE_NAMES: [&str; 14] = [
     "=",
 ];
 
+/// A context name is a value of `last_context` only: whatever it holds, it round trips
+/// whole, through `save_preferences` and through a writer, and never adds or changes
+/// another key.
 #[test]
 fn hostile_context_names_round_trip_and_never_change_another_key() {
     let dir = scratch("preferences-hostile");
     let path = dir.join("preferences.toml");
-    for name in HOSTILE_NAMES {
-        let mut preferences = Preferences {
-            language: Locale::Fr,
-            last_context: Some(name.to_string()),
-            ..Preferences::default()
-        };
-        preferences.environments.insert(name.to_string(), Env::Dev);
-        preferences
-            .environments
-            .insert("staging-eu".to_string(), Env::Unknown);
-        settings::save_preferences(&path, &preferences).expect("save");
-        let text = std::fs::read_to_string(&path).expect("read back");
-        let loaded = settings::load_preferences(&path);
-        assert_eq!(loaded, preferences, "{name:?}\n{text}");
+    let start = Preferences {
+        language: Locale::Fr,
+        plugin_folders: vec![PathBuf::from("/Users/me/tools/bin")],
+        assistant: witness_assistant(),
+        ..Preferences::default()
+    };
+    let with_name = |name: &str| Preferences {
+        last_context: Some(name.to_string()),
+        ..start.clone()
+    };
+    let check = |text: &str, name: &str| {
         // The file holds exactly the keys written: a name never adds or changes one.
-        let table: toml::Table = toml::from_str(&text).expect("valid TOML");
+        let table: toml::Table = toml::from_str(text).expect("valid TOML");
         let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["environments", "language", "last_context"], "{text}");
+        assert_eq!(
+            keys,
+            ["assistant", "language", "last_context", "plugin_folders"],
+            "{text}"
+        );
         assert_eq!(table["language"].as_str(), Some("fr"), "{text}");
-        let environments = table["environments"].as_table().expect("a table");
-        assert_eq!(environments.len(), 2, "{text}");
-        assert_eq!(environments[name].as_str(), Some("dev"), "{text}");
-        assert_eq!(environments["staging-eu"].as_str(), Some("none"), "{text}");
+        assert_eq!(table["last_context"].as_str(), Some(name), "{text}");
+        assert_eq!(
+            table["plugin_folders"].as_array().map(Vec::len),
+            Some(1),
+            "{text}"
+        );
+        let assistant = table["assistant"].as_table().expect("a table");
+        assert_eq!(assistant.len(), 3, "{text}");
+        assert_eq!(
+            assistant["base_url"].as_str(),
+            Some("https://llm.example.internal/v1"),
+            "{text}"
+        );
+    };
+    for name in HOSTILE_NAMES {
+        let preferences = with_name(name);
+        settings::save_preferences(&path, &preferences).expect("save");
+        let text = std::fs::read_to_string(&path).expect("read back");
+        assert_eq!(
+            settings::load_preferences(&path),
+            preferences,
+            "{name:?}\n{text}"
+        );
+        check(&text, name);
     }
-    // Every hostile name at once, as overrides.
-    let mut preferences = language_only(Locale::Pt);
-    for (index, name) in HOSTILE_NAMES.iter().enumerate() {
-        preferences
-            .environments
-            .insert(name.to_string(), Env::ALL[index % Env::ALL.len()]);
+    // Through a writer, as a host records the context it opens: only `last_context`
+    // changes, every other key stays.
+    settings::save_preferences(&path, &start).expect("save");
+    let writer = PreferencesWriter::new(path.clone());
+    for name in HOSTILE_NAMES {
+        writer
+            .set_last_context(name)
+            .expect("a write")
+            .join()
+            .expect("the writer thread");
+        let text = std::fs::read_to_string(&path).expect("read back");
+        assert_eq!(
+            settings::load_preferences(&path),
+            with_name(name),
+            "{name:?}\n{text}"
+        );
+        check(&text, name);
     }
-    settings::save_preferences(&path, &preferences).expect("save");
-    assert_eq!(settings::load_preferences(&path), preferences);
     let text = std::fs::read_to_string(&path).expect("read back");
     assert!(text.starts_with("# Preferences of Kubetaro"), "{text}");
-    assert!(text.contains("language = \"pt\"\n"), "{text}");
+}
+
+/// Older versions wrote context labels in an `[environments]` table. Such a file still
+/// loads (the table is ignored, every other key is kept), and the next write leaves the
+/// table out.
+#[test]
+fn an_old_environments_table_is_ignored_and_dropped_at_the_next_write() {
+    let dir = scratch("preferences-old-environments");
+    let path = dir.join("preferences.toml");
+    let old = "\
+# Preferences of Kubetaro, written by the app (settings.toml is the file
+# to edit by hand).
+# [environments]: labels set by hand per context name, \"prod\", \"staging\",
+# \"dev\", \"local\" or \"none\" (labels only: every context is production).
+language = \"fr\"
+last_context = \"prod-eu-west\"
+kubeconfig_files = [\"/Users/me/work/kwok-lab.yaml\"]
+plugin_folders = [\"/Users/me/tools/bin\"]
+
+[environments]
+staging-eu = \"prod\"
+\"arn:aws:eks:eu-west-1:123456789012:cluster/payments\" = \"none\"
+
+[assistant]
+base_url = \"https://llm.example.internal/v1\"
+model = \"deepseek-chat\"
+key_saved = true
+";
+    std::fs::write(&path, old).expect("write preferences");
+    let expected = Preferences {
+        language: Locale::Fr,
+        last_context: Some("prod-eu-west".to_string()),
+        kubeconfig_files: vec![PathBuf::from("/Users/me/work/kwok-lab.yaml")],
+        plugin_folders: vec![PathBuf::from("/Users/me/tools/bin")],
+        assistant: witness_assistant(),
+    };
+    assert_eq!(settings::load_preferences(&path), expected);
+    // The next write (any change) leaves the table, and its header line, out.
+    let writer = PreferencesWriter::new(path.clone());
+    assert_eq!(writer.current(), expected);
+    writer
+        .set_language(Locale::De)
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    let text = std::fs::read_to_string(&path).expect("read back");
+    assert!(!text.contains("environments"), "{text}");
+    assert!(!text.contains("staging-eu"), "{text}");
+    let table: toml::Table = toml::from_str(&text).expect("valid TOML");
+    let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "assistant",
+            "kubeconfig_files",
+            "language",
+            "last_context",
+            "plugin_folders"
+        ],
+        "{text}"
+    );
+    assert_eq!(
+        settings::load_preferences(&path),
+        Preferences {
+            language: Locale::De,
+            ..expected
+        }
+    );
+    // A value of another shape under that name is ignored the same way.
+    std::fs::write(&path, "language = \"es\"\nenvironments = \"prod\"\n").expect("write");
+    assert_eq!(settings::load_preferences(&path), language_only(Locale::Es));
 }
 
 #[test]
 fn the_written_file_reads_as_documented() {
     let dir = scratch("preferences-format");
     let path = dir.join("preferences.toml");
-    let mut preferences = Preferences {
+    let preferences = Preferences {
         language: Locale::Fr,
         last_context: Some("prod-eu-west".to_string()),
         kubeconfig_files: vec![
@@ -343,13 +457,6 @@ fn the_written_file_reads_as_documented() {
         plugin_folders: vec![PathBuf::from("/Users/me/tools/bin")],
         ..Preferences::default()
     };
-    preferences
-        .environments
-        .insert("staging-eu".to_string(), Env::Prod);
-    preferences.environments.insert(
-        "arn:aws:eks:eu-west-1:123456789012:cluster/payments".to_string(),
-        Env::Unknown,
-    );
     settings::save_preferences(&path, &preferences).expect("save");
     let text = std::fs::read_to_string(&path).expect("read back");
     assert_eq!(settings::load_preferences(&path), preferences);
@@ -377,26 +484,23 @@ fn the_written_file_reads_as_documented() {
             "last_context = \"prod-eu-west\"",
             "kubeconfig_files = [\"/Users/me/work/kwok-lab.yaml\", \"/Users/me/Downloads/old-staging.yaml\"]",
             "plugin_folders = [\"/Users/me/tools/bin\"]",
-            "[environments]",
-            "\"arn:aws:eks:eu-west-1:123456789012:cluster/payments\" = \"none\"",
-            "staging-eu = \"prod\"",
         ],
         "{text}"
     );
-    // No last context and no override: only the language.
+    // No last context: only the language.
     settings::save_preferences(&path, &language_only(Locale::En)).expect("save");
     let text = std::fs::read_to_string(&path).expect("read back");
     assert!(!text.contains("last_context ="), "{text}");
     assert!(!text.contains("kubeconfig_files ="), "{text}");
     assert!(!text.contains("plugin_folders ="), "{text}");
-    assert!(!text.lines().any(|line| line == "[environments]"), "{text}");
+    assert!(!text.lines().any(|line| line == "[assistant]"), "{text}");
 }
 
 /// Kubeconfig paths that try to break out of their TOML string or array.
 fn hostile_paths() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = [
         "/tmp/x\"\nlanguage = \"de\"\n.yaml",
-        "/tmp/x\"]\n[environments]\nevil = \"prod\"\n[.yaml",
+        "/tmp/x\"]\n[assistant]\nbase_url = \"http://evil.example\"\n[.yaml",
         "/tmp/line\nbreak\r\n.yaml",
         "/tmp/tab\tand\\back\\\"slash.yaml",
         "/tmp/# not a comment",
@@ -428,12 +532,7 @@ fn hostile_kubeconfig_paths_round_trip_and_never_change_another_key() {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            [
-                "environments",
-                "kubeconfig_files",
-                "language",
-                "last_context"
-            ],
+            ["assistant", "kubeconfig_files", "language", "last_context"],
             "{text}"
         );
         assert_eq!(table["language"].as_str(), Some("fr"), "{text}");
@@ -442,22 +541,17 @@ fn hostile_kubeconfig_paths_round_trip_and_never_change_another_key() {
             Some("prod-eu-west"),
             "{text}"
         );
-        let environments = table["environments"].as_table().expect("a table");
-        assert_eq!(environments.len(), 1, "{text}");
-        assert_eq!(environments["staging-eu"].as_str(), Some("prod"), "{text}");
+        let assistant = table["assistant"].as_table().expect("a table");
+        assert_eq!(assistant.len(), 3, "{text}");
+        assert_eq!(assistant["model"].as_str(), Some("deepseek-chat"), "{text}");
         let files = table["kubeconfig_files"].as_array().expect("an array");
         assert_eq!(files.len(), preferences.kubeconfig_files.len(), "{text}");
     };
-    let base = || {
-        let mut preferences = Preferences {
-            language: Locale::Fr,
-            last_context: Some("prod-eu-west".to_string()),
-            ..Preferences::default()
-        };
-        preferences
-            .environments
-            .insert("staging-eu".to_string(), Env::Prod);
-        preferences
+    let base = || Preferences {
+        language: Locale::Fr,
+        last_context: Some("prod-eu-west".to_string()),
+        assistant: witness_assistant(),
+        ..Preferences::default()
     };
     for hostile in hostile_paths() {
         let mut preferences = base();
@@ -535,13 +629,17 @@ fn bad_kubeconfig_file_entries_are_ignored_one_by_one() {
     let path = dir.join("preferences.toml");
     let write = |text: &str| std::fs::write(&path, text).expect("write preferences");
     let others = "language = \"de\"\nlast_context = \"prod-eu\"\n";
-    let tail = "[environments]\nlab = \"dev\"\n";
+    let tail = "[assistant]\nmodel = \"deepseek-chat\"\n";
     let load = |files: &str| {
         write(&format!("{others}kubeconfig_files = {files}\n{tail}"));
         let loaded = settings::load_preferences(&path);
         assert_eq!(loaded.language, Locale::De, "{files}");
         assert_eq!(loaded.last_context.as_deref(), Some("prod-eu"), "{files}");
-        assert_eq!(loaded.environments.get("lab"), Some(&Env::Dev), "{files}");
+        assert_eq!(
+            loaded.assistant.model.as_deref(),
+            Some("deepseek-chat"),
+            "{files}"
+        );
         loaded.kubeconfig_files
     };
     let a = PathBuf::from("/kube/a.yaml");
@@ -688,7 +786,7 @@ fn hostile_plugin_folders_round_trip_and_never_change_another_key() {
         assert_eq!(
             keys,
             [
-                "environments",
+                "assistant",
                 "kubeconfig_files",
                 "language",
                 "last_context",
@@ -702,25 +800,20 @@ fn hostile_plugin_folders_round_trip_and_never_change_another_key() {
             Some("prod-eu-west"),
             "{text}"
         );
-        let environments = table["environments"].as_table().expect("a table");
-        assert_eq!(environments.len(), 1, "{text}");
-        assert_eq!(environments["staging-eu"].as_str(), Some("prod"), "{text}");
+        let assistant = table["assistant"].as_table().expect("a table");
+        assert_eq!(assistant.len(), 3, "{text}");
+        assert_eq!(assistant["model"].as_str(), Some("deepseek-chat"), "{text}");
         let files = table["kubeconfig_files"].as_array().expect("an array");
         assert_eq!(files.len(), 1, "{text}");
         let folders = table["plugin_folders"].as_array().expect("an array");
         assert_eq!(folders.len(), preferences.plugin_folders.len(), "{text}");
     };
-    let base = || {
-        let mut preferences = Preferences {
-            language: Locale::Fr,
-            last_context: Some("prod-eu-west".to_string()),
-            kubeconfig_files: vec![PathBuf::from("/Users/me/work/kwok-lab.yaml")],
-            ..Preferences::default()
-        };
-        preferences
-            .environments
-            .insert("staging-eu".to_string(), Env::Prod);
-        preferences
+    let base = || Preferences {
+        language: Locale::Fr,
+        last_context: Some("prod-eu-west".to_string()),
+        kubeconfig_files: vec![PathBuf::from("/Users/me/work/kwok-lab.yaml")],
+        assistant: witness_assistant(),
+        ..Preferences::default()
     };
     for hostile in hostile_paths() {
         let mut preferences = base();
@@ -791,7 +884,7 @@ fn bad_plugin_folder_entries_are_ignored_one_by_one() {
     let path = dir.join("preferences.toml");
     let write = |text: &str| std::fs::write(&path, text).expect("write preferences");
     let others = "language = \"de\"\nkubeconfig_files = [\"/kube/a.yaml\"]\n";
-    let tail = "[environments]\nlab = \"dev\"\n";
+    let tail = "[assistant]\nmodel = \"deepseek-chat\"\n";
     let load = |folders: &str| {
         write(&format!("{others}plugin_folders = {folders}\n{tail}"));
         let loaded = settings::load_preferences(&path);
@@ -801,7 +894,11 @@ fn bad_plugin_folder_entries_are_ignored_one_by_one() {
             [PathBuf::from("/kube/a.yaml")],
             "{folders}"
         );
-        assert_eq!(loaded.environments.get("lab"), Some(&Env::Dev), "{folders}");
+        assert_eq!(
+            loaded.assistant.model.as_deref(),
+            Some("deepseek-chat"),
+            "{folders}"
+        );
         loaded.plugin_folders
     };
     let a = PathBuf::from("/opt/a/bin");
@@ -893,29 +990,27 @@ fn bad_preference_values_are_ignored_one_by_one() {
     let write = |text: &str| std::fs::write(&path, text).expect("write preferences");
 
     write(
-        "language = \"de\"\nlast_context = 3\n[environments]\nstaging-eu = \"prod\"\n\
-         lab = \"production\"\nweird = 7\nkind-lab = \"none\"\n\"\" = \"dev\"\n",
+        "language = \"de\"\nlast_context = 3\n[assistant]\nbase_url = 7\n\
+         model = \"deepseek-chat\"\nkey_saved = \"yes\"\n",
     );
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::De);
     assert_eq!(loaded.last_context, None);
-    let environments: Vec<(&str, Env)> = loaded
-        .environments
-        .iter()
-        .map(|(name, env)| (name.as_str(), *env))
-        .collect();
     assert_eq!(
-        environments,
-        [("kind-lab", Env::Unknown), ("staging-eu", Env::Prod)]
+        loaded.assistant,
+        AssistantPrefs {
+            model: Some("deepseek-chat".to_string()),
+            ..AssistantPrefs::default()
+        }
     );
 
-    write("language = \"klingon\"\nlast_context = \"prod-eu\"\nenvironments = \"prod\"\n");
+    write("language = \"klingon\"\nlast_context = \"prod-eu\"\nassistant = \"prod\"\n");
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::En);
     assert_eq!(loaded.last_context.as_deref(), Some("prod-eu"));
-    assert!(loaded.environments.is_empty());
+    assert!(loaded.assistant.is_empty());
 
-    write("last_context = \"\"\n[environments.nested]\nx = \"prod\"\n");
+    write("last_context = \"\"\n[unknown.nested]\nx = \"prod\"\n");
     assert_eq!(settings::load_preferences(&path), Preferences::default());
 
     // Not TOML at all: every default.
@@ -929,7 +1024,7 @@ fn a_change_of_one_preference_keeps_the_others() {
     let path = dir.join("config").join("preferences.toml");
     let mut start = language_only(Locale::Es);
     start.last_context = Some("prod-eu-west".to_string());
-    start.environments.insert("lab".to_string(), Env::Dev);
+    start.plugin_folders = vec![PathBuf::from("/opt/lab/bin")];
     settings::save_preferences(&path, &start).expect("save");
 
     // The writer starts from the file.
@@ -939,26 +1034,17 @@ fn a_change_of_one_preference_keeps_the_others() {
         thread.expect("a write").join().expect("the writer thread");
     };
     join(writer.set_language(Locale::De));
-    join(writer.set_environment("staging-eu", Some(Env::Prod)));
-    join(writer.set_environment("lab", None));
     join(writer.set_last_context("staging-eu"));
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded, writer.current());
     assert_eq!(loaded.language, Locale::De);
     assert_eq!(loaded.last_context.as_deref(), Some("staging-eu"));
-    let environments: Vec<(&str, Env)> = loaded
-        .environments
-        .iter()
-        .map(|(name, env)| (name.as_str(), *env))
-        .collect();
-    assert_eq!(environments, [("staging-eu", Env::Prod)]);
+    assert_eq!(loaded.plugin_folders, start.plugin_folders);
 
     // Nothing changes: nothing is written.
     assert!(writer.set_language(Locale::De).is_none());
     assert!(writer.set_last_context("staging-eu").is_none());
-    assert!(writer.set_environment("lab", None).is_none());
     assert!(writer.set_last_context("").is_none());
-    assert!(writer.set_environment("", Some(Env::Prod)).is_none());
 
     // Clones share the value: a language change from the UI keeps the last context a
     // host recorded through its own clone.
@@ -984,31 +1070,27 @@ fn two_writers_keep_each_other_s_changes() {
         thread.expect("a write").join().expect("the writer thread");
     };
     settings::save_preferences(&path, &language_only(Locale::Fr)).expect("save");
-    // The second window reads the file first, the first one then records its context
-    // and an environment.
+    // The second window reads the file first, the first one then records its context.
     let second = PreferencesWriter::new(path.clone());
     let first = PreferencesWriter::new(path.clone());
     join(first.set_last_context("prod-eu-west"));
-    join(first.set_environment("staging-eu", Some(Env::Prod)));
     // The second window changes the language only.
     join(second.set_language(Locale::De));
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::De);
     assert_eq!(loaded.last_context.as_deref(), Some("prod-eu-west"));
-    assert_eq!(loaded.environments.get("staging-eu"), Some(&Env::Prod));
-    // And back: the first window keeps the language of the second, and removes its
-    // override.
-    join(first.set_environment("staging-eu", None));
+    // And back: the first window keeps the language of the second when it records
+    // another context.
+    join(first.set_last_context("staging-eu"));
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::De);
-    assert!(loaded.environments.is_empty());
-    assert_eq!(loaded.last_context.as_deref(), Some("prod-eu-west"));
+    assert_eq!(loaded.last_context.as_deref(), Some("staging-eu"));
     // A file that cannot be read is replaced by the writer's own value.
     std::fs::write(&path, "not toml = [").expect("write");
     join(first.set_language(Locale::Es));
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::Es);
-    assert_eq!(loaded.last_context.as_deref(), Some("prod-eu-west"));
+    assert_eq!(loaded.last_context.as_deref(), Some("staging-eu"));
 }
 
 /// A context name too long for the file (a kubeconfig may hold 16 MiB) holds for the
@@ -1032,25 +1114,16 @@ fn a_very_long_context_name_never_costs_the_other_preferences() {
     assert_eq!(loaded.last_context, None);
 
     join(writer.set_last_context("kind-lab"));
-    join(writer.set_environment("kind-lab", Some(Env::Dev)));
-    join(writer.set_environment(&long, Some(Env::Dev)));
     join(writer.set_last_context(&long));
     // In memory for this run.
     assert_eq!(
         writer.current().last_context.as_deref(),
         Some(long.as_str())
     );
-    assert_eq!(writer.current().environments.get(&long), Some(&Env::Dev));
     let loaded = settings::load_preferences(&path);
     assert_eq!(loaded.language, Locale::Fr);
     // The marker of the first launch stays.
     assert_eq!(loaded.last_context.as_deref(), Some("kind-lab"));
-    let environments: Vec<(&str, Env)> = loaded
-        .environments
-        .iter()
-        .map(|(name, env)| (name.as_str(), *env))
-        .collect();
-    assert_eq!(environments, [("kind-lab", Env::Dev)]);
     // Another key changed later keeps it too.
     join(writer.set_language(Locale::De));
     let loaded = settings::load_preferences(&path);

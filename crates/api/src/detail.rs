@@ -7,9 +7,10 @@
 //!   any request to the cluster) and keeps it up to date until
 //!   [`crate::Command::CloseDetail`] or another `OpenDetail`.
 //! - [`crate::Command::RequestYaml`] asks for the read-only YAML of an object: the host
-//!   answers [`crate::Event::YamlReady`] or [`crate::Event::YamlFailed`]. The YAML of a
-//!   Secret comes from a metadata-only read: it never holds a value. The text is never
-//!   stored by the host; the UI keeps it only while the YAML tab is open.
+//!   answers [`crate::Event::YamlReady`] or [`crate::Event::YamlFailed`]. A Secret's
+//!   YAML holds its data in base64 when the account may read it (one full GET), and its
+//!   metadata only after a 403. The text is never stored by the host; the UI keeps it
+//!   only while the YAML tab is open.
 //! - [`crate::Command::StartLogs`] opens a log stream of one container: the host sends
 //!   [`crate::Event::LogState`] changes and [`crate::Event::LogLines`] batches, tagged
 //!   with the session number of that `StartLogs`. `PauseLogs` closes the stream,
@@ -462,10 +463,12 @@ pub struct DetailEvent {
 
 /// The read-only YAML text of an object, ready to show.
 ///
-/// Built by the core from one GET (a metadata-only GET for a Secret): no annotation
-/// outside the allowlist, never `last-applied-configuration` nor `managedFields`, and
-/// every string cleaned by [`crate::text::display_safe`]. It is never stored. Its
-/// `Debug` form shows its length only, so that a log line never carries the text.
+/// Built by the core from one GET: no annotation outside the allowlist, never
+/// `last-applied-configuration` nor `managedFields`, and every string cleaned by
+/// [`crate::text::display_safe`]. A Secret's YAML holds its data in base64 when the
+/// account may read it (one full GET). It is never stored, and never given to the
+/// assistant. Its `Debug` form shows its length only, so that a log line never carries
+/// the text.
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct YamlText(String);

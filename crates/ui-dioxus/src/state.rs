@@ -21,8 +21,9 @@ use std::time::{Duration, Instant};
 pub const SELECTION_CONFIRM_GENERATIONS: u64 = 3;
 
 /// How long a click guard lasts. The second click of a double click lands on what the
-/// first click put under the pointer: the detail it opened, or the chain drawer it
-/// opened over the table. For this long, those clicks do not act there.
+/// first click put under the pointer: the detail it opened, the chain drawer it opened
+/// over the table, or the action button of a confirmation popup just opened. For this
+/// long, those clicks do not act there.
 pub const CLICK_GUARD: Duration = Duration::from_millis(500);
 
 /// The clock of the click guards: the system clock, or a time set by the tests.
@@ -208,20 +209,9 @@ pub struct PickerState {
     pub highlighted_file: Option<std::path::PathBuf>,
     /// The region that gets the focus back when the picker closes.
     pub return_focus: Region,
-    /// The "Set environment" menu of a row, while it is open.
-    pub env_menu: Option<EnvMenu>,
     /// Why the last "Open a kubeconfig file…" was refused: its code and parameters
     /// (the path, never the text of the file).
     pub file_error: Option<(kd_api::Code, kd_api::Params)>,
-}
-
-/// The "Set environment" menu of a row of the picker (⌘E, a right-click or `⋯`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnvMenu {
-    /// The context it sets.
-    pub context: String,
-    /// The keyboard row, an index into [`crate::picker::ENV_CHOICES`].
-    pub cursor: usize,
 }
 
 /// A `Select` the core has not echoed yet.
@@ -497,9 +487,6 @@ pub struct DetailUi {
     /// for [`CLICK_GUARD`] after that ([`UiState::detail_click_guarded`]). `None`
     /// means no guard (a detail built by a fixture).
     pub opened_at: Option<Instant>,
-    /// "Révéler une clé…" of the palette opened it: the first "Révéler…" of its key
-    /// list takes the focus once it is drawn (nothing is revealed).
-    pub focus_reveal: bool,
     /// The "⋯" menu of the main bar is open.
     pub menu: bool,
     /// The "⋯" menu of the actions of the Why tab is open.
@@ -520,7 +507,6 @@ impl DetailUi {
             logs: LogsUi::default(),
             saved_chain: None,
             opened_at: None,
-            focus_reveal: false,
             menu: false,
             why_menu: false,
             copied: false,
@@ -617,6 +603,8 @@ pub struct UiState {
     /// The protected actions: the exec waiting for its detail, the container chooser,
     /// the confirmation field.
     pub protected: crate::protected::ProtectedUi,
+    /// The values of a Secret: the "Copié" note of a copied value.
+    pub secret_values: crate::secret_values::SecretValuesUi,
     /// The port-forwards: the fields of the dialog, the popover of a row of the list.
     pub port_forward: crate::port_forward::PortForwardUi,
     /// The generic table of the open kind.
@@ -800,6 +788,7 @@ impl Default for UiState {
             window: WindowSize::default(),
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
+            secret_values: crate::secret_values::SecretValuesUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),
             kinds: KindsUi::default(),
@@ -935,9 +924,9 @@ impl UiState {
     }
 
     /// When the click guard of the detail ends, while it runs: the detail opened less
-    /// than [`CLICK_GUARD`] ago. Until then its protected buttons ("Révéler…", "Shell",
-    /// "Terminal") ignore clicks and take no pointer event, because the second click of
-    /// the double click that opened the detail lands on them.
+    /// than [`CLICK_GUARD`] ago. Until then its buttons that act at once ("Afficher les
+    /// valeurs", "Shell", "Terminal") ignore clicks and take no pointer event, because
+    /// the second click of the double click that opened the detail lands on them.
     pub fn detail_click_guard_end(&self) -> Option<Instant> {
         let end = self.detail.as_ref()?.opened_at?.checked_add(CLICK_GUARD)?;
         (self.clock.now() < end).then_some(end)

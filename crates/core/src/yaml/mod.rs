@@ -1,25 +1,40 @@
-//! The read-only YAML of the detail view.
+//! The read-only YAML of an object, for two readers.
 //!
-//! [`object_yaml_from_json`] turns one object, as the API server sent it in JSON, into
-//! the text of the YAML tab. The text is built for display only: it is never stored by
-//! the core or the host.
+//! - [`yaml_tab_from_json`] turns one object, as the API server sent it in JSON, into
+//!   the text of the UI's YAML tab. UI YAML tab only: the assistant never calls it.
+//! - [`object_yaml`] is the assistant's view (and the YAML tab's fallback after a 403
+//!   on a Secret, built from the metadata the host holds): a Secret keeps its metadata
+//!   only, and a store's provider is redacted.
 //!
-//! The JSON body is read with the rule of the single metadata sanitizer
+//! The text is built for display only: it is never stored by the core or the host.
+//!
+//! The JSON body of the tab is read with the rule of the single metadata sanitizer
 //! ([`crate::model::wire`]): what the tab never shows is skipped with
 //! [`serde::de::IgnoredAny`] while the body is read, so it is never allocated (an
-//! annotation value outside the allowlist, `managedFields`, everything but the
-//! `metadata` of a Secret, every value under `spec.provider` of a store).
-//! [`object_yaml`] takes an object already read and applies the same cleaning.
+//! annotation value outside the allowlist, `managedFields`, the `stringData` and
+//! `binaryData` of a Secret).
 //!
 //! # What is removed
+//!
+//! For both readers:
 //!
 //! - `metadata.managedFields` (kubectl hides it too);
 //! - every annotation outside [`crate::model::meta::ANNOTATION_ALLOWLIST`], key and
 //!   value, so that `kubectl.kubernetes.io/last-applied-configuration` never shows (it
-//!   may hold a whole Secret);
-//! - for a Secret, everything but `metadata`: the YAML of a Secret comes from a
-//!   metadata-only GET, and even a full object handed here keeps no `data`,
-//!   `stringData` nor `type`;
+//!   may hold a whole Secret).
+//!
+//! For the YAML tab ([`yaml_tab_from_json`]):
+//!
+//! - a Secret keeps `metadata`, `data` (in base64, as `kubectl get secret -o yaml`
+//!   prints it), `type` and `immutable`; `stringData` (write-only: the API never
+//!   returns it) and anything else is skipped. The tab shows what the account may read:
+//!   the host reads a Secret in full only for the tab, and on request.
+//!
+//! For the assistant ([`object_yaml`]):
+//!
+//! - a Secret keeps `metadata` only: no `data`, `stringData` nor `type`, even for a
+//!   full object handed here, and even when the body says `kind: Secret` under another
+//!   [`Kind`];
 //! - for a SecretStore or ClusterSecretStore, every string and number under
 //!   `spec.provider` becomes [`REDACTED`]: the provider configuration may hold literal
 //!   secrets in any field (the `fake` provider's `value` and `valueMap`, the `webhook`
@@ -77,12 +92,15 @@ const METADATA_ORDER: [&str; 6] = [
 /// Spaces per indentation level.
 const INDENT: usize = 2;
 
+/// UI YAML tab only; the assistant uses [`object_yaml`].
+///
 /// The YAML text of the JSON body `json`, an object of `kind` as the API server sent
 /// it; `None` when the body is not valid JSON. What the tab never shows is skipped
-/// while the body is read (see the module documentation).
-pub fn object_yaml_from_json(kind: Kind, json: &str) -> Option<YamlText> {
+/// while the body is read (see the module documentation). A Secret keeps its `data`
+/// in base64, and a store its provider as the server sent it.
+pub fn yaml_tab_from_json(kind: Kind, json: &str) -> Option<YamlText> {
     let object = read_source(kind, json)?;
-    Some(object_yaml(kind, &object))
+    Some(render(kind, &object, Audience::Tab))
 }
 
 /// Reads the JSON body of an object of `kind`, skipping without allocation what the
@@ -108,10 +126,6 @@ enum Rule {
     Metadata,
     /// `metadata.annotations`: the values outside the allowlist are skipped.
     Annotations,
-    /// `spec` of a SecretStore or ClusterSecretStore.
-    StoreSpec,
-    /// Under `spec.provider` of a store: every string and number is [`REDACTED`].
-    Redacted,
 }
 
 impl Rule {
@@ -120,13 +134,15 @@ impl Rule {
     fn child(self, key: &str) -> Option<Rule> {
         match self {
             Rule::Keep => Some(Rule::Keep),
-            // A Secret keeps its metadata only.
-            Rule::Object(Kind::Secret) => (key == "metadata").then_some(Rule::Metadata),
-            Rule::Object(kind) => Some(match key {
+            // A Secret keeps its metadata, its data (base64), its type and whether it
+            // is immutable: never `stringData`, `binaryData` or anything else.
+            Rule::Object(Kind::Secret) => match key {
+                "metadata" => Some(Rule::Metadata),
+                "data" | "type" | "immutable" => Some(Rule::Keep),
+                _ => None,
+            },
+            Rule::Object(_) => Some(match key {
                 "metadata" => Rule::Metadata,
-                "spec" if matches!(kind, Kind::SecretStore | Kind::ClusterSecretStore) => {
-                    Rule::StoreSpec
-                }
                 _ => Rule::Keep,
             }),
             Rule::Metadata => match key {
@@ -135,17 +151,6 @@ impl Rule {
                 _ => Some(Rule::Keep),
             },
             Rule::Annotations => is_allowed_annotation(key).then_some(Rule::Keep),
-            Rule::StoreSpec if key == "provider" => Some(Rule::Redacted),
-            Rule::StoreSpec => Some(Rule::Keep),
-            Rule::Redacted => Some(Rule::Redacted),
-        }
-    }
-
-    /// The rule of the items of a sequence read with `self`.
-    fn item(self) -> Rule {
-        match self {
-            Rule::Redacted => Rule::Redacted,
-            _ => Rule::Keep,
         }
     }
 }
@@ -169,7 +174,6 @@ impl Clean {
     /// A string or a number read with this rule.
     fn scalar(self, value: impl FnOnce() -> Value) -> Value {
         match self.0 {
-            Rule::Redacted => Value::from(REDACTED),
             // Annotations that are not a mapping are not shown.
             Rule::Annotations => Value::Null,
             _ => value(),
@@ -204,7 +208,6 @@ impl<'de> Visitor<'de> for Clean {
     }
 
     fn visit_str<E>(self, text: &str) -> Result<Value, E> {
-        // A redacted string is never copied.
         Ok(self.scalar(|| Value::from(text)))
     }
 
@@ -222,7 +225,7 @@ impl<'de> Visitor<'de> for Clean {
             return Ok(Value::Null);
         }
         let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(Clean(self.0.item()))? {
+        while let Some(item) = seq.next_element_seed(Clean(Rule::Keep))? {
             items.push(item);
         }
         Ok(Value::Array(items))
@@ -245,10 +248,28 @@ impl<'de> Visitor<'de> for Clean {
     }
 }
 
-/// The YAML text of `object`, an object of `kind` as the API server sent it, already
-/// read (prefer [`object_yaml_from_json`], which never allocates what is removed).
+/// The assistant's YAML of `object`, an object of `kind` as the API server sent it,
+/// already read: a Secret keeps its metadata only (also a body whose own `kind` is
+/// `Secret`, whatever `kind` says), and a store's provider is [`REDACTED`]. The YAML
+/// tab's fallback after a 403 on a Secret uses it too (metadata only). Never the full
+/// YAML of the tab: that is [`yaml_tab_from_json`].
 pub fn object_yaml(kind: Kind, object: &Value) -> YamlText {
-    let cleaned = clean_object(kind, object);
+    render(kind, object, Audience::Assistant)
+}
+
+/// Who reads the YAML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Audience {
+    /// The UI's YAML tab: a Secret keeps its data (base64), a store its provider.
+    Tab,
+    /// The assistant (and the tab's metadata fallback): a Secret keeps its metadata
+    /// only, a store's provider is redacted.
+    Assistant,
+}
+
+/// The YAML text of `object` for `audience`.
+fn render(kind: Kind, object: &Value, audience: Audience) -> YamlText {
+    let cleaned = clean_object(kind, object, audience);
     let mut text = String::new();
     match &cleaned {
         Value::Object(map) => write_map(&mut text, map, 0, &TOP_LEVEL_ORDER),
@@ -260,26 +281,41 @@ pub fn object_yaml(kind: Kind, object: &Value) -> YamlText {
     YamlText::new(text)
 }
 
-/// The object without what the YAML tab never shows (see the module documentation).
-fn clean_object(kind: Kind, object: &Value) -> Value {
+/// The fields of a Secret the YAML tab shows besides `apiVersion`, `kind` and
+/// `metadata`.
+const SECRET_TAB_FIELDS: [&str; 3] = ["data", "type", "immutable"];
+
+/// The object without what `audience` never sees (see the module documentation).
+fn clean_object(kind: Kind, object: &Value, audience: Audience) -> Value {
     let Value::Object(map) = object else {
         return Value::Object(Map::new());
     };
-    let mut cleaned = if kind == Kind::Secret {
-        let mut only_metadata = Map::new();
-        only_metadata.insert("apiVersion".to_string(), Value::from("v1"));
-        only_metadata.insert("kind".to_string(), Value::from("Secret"));
+    // A body that says it is a Secret is one, whatever kind it was asked as.
+    let is_secret =
+        kind == Kind::Secret || map.get("kind").and_then(Value::as_str) == Some("Secret");
+    let mut cleaned = if is_secret {
+        let mut secret = Map::new();
+        secret.insert("apiVersion".to_string(), Value::from("v1"));
+        secret.insert("kind".to_string(), Value::from("Secret"));
         if let Some(metadata) = map.get("metadata") {
-            only_metadata.insert("metadata".to_string(), metadata.clone());
+            secret.insert("metadata".to_string(), metadata.clone());
         }
-        only_metadata
+        if audience == Audience::Tab {
+            for field in SECRET_TAB_FIELDS {
+                if let Some(value) = map.get(field) {
+                    secret.insert(field.to_string(), value.clone());
+                }
+            }
+        }
+        secret
     } else {
         map.clone()
     };
     if let Some(Value::Object(metadata)) = cleaned.get_mut("metadata") {
         clean_metadata(metadata);
     }
-    if matches!(kind, Kind::SecretStore | Kind::ClusterSecretStore)
+    if audience == Audience::Assistant
+        && matches!(kind, Kind::SecretStore | Kind::ClusterSecretStore)
         && let Some(provider) = cleaned
             .get_mut("spec")
             .and_then(|spec| spec.get_mut("provider"))
@@ -574,15 +610,14 @@ status:
 
     #[test]
     fn every_store_provider_value_is_redacted() {
+        // The assistant's view: `object_yaml`.
         for (kind, name) in [
             (Kind::SecretStore, "SecretStore"),
             (Kind::ClusterSecretStore, "ClusterSecretStore"),
         ] {
             let store = store_with_witnesses(name);
-            let from_value = object_yaml(kind, &store);
-            let from_json = object_yaml_from_json(kind, &store.to_string());
-            assert_eq!(from_json.as_ref(), Some(&from_value));
-            let text = from_value.as_str();
+            let text = object_yaml(kind, &store);
+            let text = text.as_str();
             for witness in STORE_WITNESSES {
                 assert!(!text.contains(witness), "{witness} in {text}");
             }
@@ -593,12 +628,6 @@ status:
             assert!(text.contains("body: \"[redacted]\""), "{text}");
             assert!(text.contains("insecure: false"), "{text}");
             assert!(text.contains("refreshInterval: 60"), "{text}");
-            // The provider values were never read into the source.
-            let source = read_source(kind, &store.to_string()).unwrap_or_default();
-            let source = source.to_string();
-            for witness in STORE_WITNESSES {
-                assert!(!source.contains(witness), "{witness} in {source}");
-            }
         }
         // Another kind keeps its spec as it is.
         let other = object_yaml(Kind::ConfigMap, &store_with_witnesses("ConfigMap"));
@@ -606,13 +635,127 @@ status:
     }
 
     #[test]
+    fn the_tab_shows_the_data_of_a_secret_and_the_provider_of_a_store() {
+        let value = STANDARD_BASE64_WITNESS;
+        let secret = json!({
+            "kind": "Secret",
+            "apiVersion": "v1",
+            "metadata": {
+                "name": "db-credentials",
+                "namespace": "payments",
+                "resourceVersion": "42",
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"stringData\":{\"token\":\"kd-witness-last-applied\"}}",
+                },
+                "managedFields": [{"manager": "kd-witness-manager", "fieldsV1": {"f:data": {"f:password": {}}}}],
+            },
+            "type": "Opaque",
+            "immutable": true,
+            "data": {"password": value},
+            "stringData": {"token": "kd-witness-string-data"},
+            "binaryData": {"blob": "kd-witness-binary-data"},
+        });
+        let text = yaml_tab_from_json(Kind::Secret, &secret.to_string())
+            .unwrap_or_else(|| YamlText::new(String::new()));
+        let expected = format!(
+            "\
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-credentials
+  namespace: payments
+  resourceVersion: \"42\"
+data:
+  password: {value}
+type: Opaque
+immutable: true
+"
+        );
+        assert_eq!(text.as_str(), expected);
+        for witness in [
+            "kd-witness-last-applied",
+            "kd-witness-manager",
+            "kd-witness-string-data",
+            "kd-witness-binary-data",
+        ] {
+            assert!(!text.as_str().contains(witness), "{witness}");
+        }
+        // What the tab never shows is never read into the source.
+        let source = read_source(Kind::Secret, &secret.to_string()).unwrap_or_default();
+        let source = source.to_string();
+        for witness in [
+            "kd-witness-string-data",
+            "kd-witness-binary-data",
+            "kd-witness-manager",
+        ] {
+            assert!(!source.contains(witness), "{witness} in {source}");
+        }
+        // A store's provider is shown as the server sent it.
+        for (kind, name) in [
+            (Kind::SecretStore, "SecretStore"),
+            (Kind::ClusterSecretStore, "ClusterSecretStore"),
+        ] {
+            let store = store_with_witnesses(name);
+            let text = yaml_tab_from_json(kind, &store.to_string())
+                .unwrap_or_else(|| YamlText::new(String::new()));
+            for witness in STORE_WITNESSES {
+                assert!(text.as_str().contains(witness), "{witness}");
+            }
+            assert!(!text.as_str().contains("[redacted]"));
+        }
+    }
+
+    /// `base64("kd-witness-secret-value")`.
+    const STANDARD_BASE64_WITNESS: &str = "a2Qtd2l0bmVzcy1zZWNyZXQtdmFsdWU=";
+
+    #[test]
+    fn the_assistant_yaml_drops_the_data_of_any_secret_body() {
+        let secret = json!({
+            "kind": "Secret",
+            "apiVersion": "v1",
+            "metadata": {
+                "name": "db",
+                "namespace": "payments",
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"data\":{\"password\":\"kd-witness-last-applied\"}}",
+                },
+            },
+            "type": "Opaque",
+            "data": {"password": STANDARD_BASE64_WITNESS},
+            "stringData": {"password": "kd-witness-string-data"},
+        });
+        // Whatever kind it is handed as, a body that says Secret keeps its metadata.
+        for kind in [
+            Kind::Secret,
+            Kind::ConfigMap,
+            Kind::Pod,
+            Kind::Resource(kd_api::ResourceId::of("", "secrets")),
+        ] {
+            let text = object_yaml(kind, &secret);
+            assert_eq!(
+                text.as_str(),
+                "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\n  namespace: payments\n",
+                "{kind:?}"
+            );
+            for witness in [
+                STANDARD_BASE64_WITNESS,
+                "kd-witness-last-applied",
+                "kd-witness-string-data",
+                "Opaque",
+            ] {
+                assert!(!text.as_str().contains(witness), "{kind:?}: {witness}");
+            }
+        }
+    }
+
+    #[test]
     fn what_the_tab_never_shows_is_skipped_while_reading() {
         let witness = "kd-witness-last-applied";
-        // A metadata-only Secret created with `kubectl apply`: its last applied
-        // configuration holds the whole Secret.
-        let partial = json!({
-            "kind": "PartialObjectMetadata",
-            "apiVersion": "meta.k8s.io/v1",
+        // A Secret created with `kubectl apply`: its last applied configuration holds
+        // the whole Secret.
+        let full = json!({
+            "kind": "Secret",
+            "apiVersion": "v1",
             "metadata": {
                 "name": "db-credentials",
                 "namespace": "payments",
@@ -622,27 +765,35 @@ status:
                 },
                 "managedFields": [{"manager": witness, "fieldsV1": {"f:data": {"f:password": {}}}}],
             },
-            "data": {"password": witness},
+            "data": {"password": STANDARD_BASE64_WITNESS},
+            "stringData": {"password": witness},
+            "binaryData": {"blob": witness},
         });
-        let json = partial.to_string();
+        let json = full.to_string();
         let source = read_source(Kind::Secret, &json).unwrap_or_default();
+        // The data is kept (base64, as sent); stringData, managedFields and the
+        // annotations outside the allowlist are never read.
         assert_eq!(
             source,
-            json!({"metadata": {
-                "name": "db-credentials",
-                "namespace": "payments",
-                "annotations": {"kubernetes.io/description": "credentials"},
-            }})
+            json!({
+                "metadata": {
+                    "name": "db-credentials",
+                    "namespace": "payments",
+                    "annotations": {"kubernetes.io/description": "credentials"},
+                },
+                "data": {"password": STANDARD_BASE64_WITNESS},
+            })
         );
-        let text = object_yaml_from_json(Kind::Secret, &json)
-            .unwrap_or_else(|| YamlText::new(String::new()));
+        let text =
+            yaml_tab_from_json(Kind::Secret, &json).unwrap_or_else(|| YamlText::new(String::new()));
         assert!(!text.as_str().contains(witness));
+        assert!(text.as_str().contains(STANDARD_BASE64_WITNESS));
         assert!(
             text.as_str()
                 .contains("kubernetes.io/description: credentials")
         );
         // The same rule for any other kind.
-        let mut pod = partial.clone();
+        let mut pod = full.clone();
         pod["kind"] = json!("Pod");
         let source = read_source(Kind::Pod, &pod.to_string()).unwrap_or_default();
         let metadata = source.get("metadata").cloned().unwrap_or_default();
@@ -650,12 +801,12 @@ status:
         assert!(metadata.get("managedFields").is_none());
         // Annotations that are not a mapping are not shown.
         let odd = json!({"metadata": {"name": "x", "annotations": witness}});
-        let text = object_yaml_from_json(Kind::Pod, &odd.to_string())
+        let text = yaml_tab_from_json(Kind::Pod, &odd.to_string())
             .unwrap_or_else(|| YamlText::new(String::new()));
         assert_eq!(text.as_str(), "metadata:\n  name: x\n");
         // A body that is not JSON, or JSON followed by something else, is refused.
-        assert!(object_yaml_from_json(Kind::Pod, "{").is_none());
-        assert!(object_yaml_from_json(Kind::Pod, "{} {}").is_none());
+        assert!(yaml_tab_from_json(Kind::Pod, "{").is_none());
+        assert!(yaml_tab_from_json(Kind::Pod, "{} {}").is_none());
     }
 
     #[test]

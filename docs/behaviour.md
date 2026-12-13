@@ -2,9 +2,9 @@
 
 These rules fix how the app behaves where the screens alone do not say it. Code comments
 and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 to L8
-for the live mode, P1 to P6 for the first launch, the context picker, the
-environments of the contexts and the kubeconfig files opened in the app, K1 to K6 for the keyboard, V1 to V7 for the lists, their saved views,
-their tokens and the peek, D1 to D8 for the detail page and its logs, I1 to I7 for the
+for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
+files opened in the app, K1 to K6 for the keyboard, V1 to V7 for the lists, their saved
+views, their tokens and the peek, D1 to D8 for the detail page and its logs, I1 to I7 for the
 Issues screen, C1 to C6 for the cluster assistant. A change to a rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -157,7 +157,8 @@ chaîne y" and "⋯" with "Copier en JSON" (a chain of the core) and
 "Ouvrir un shell s" on the Pod `s` opens from the same place (in the peek, the focused
 node when it is a Pod, the start without a node focused, none on a node that is not a
 Pod and none on an adapter; in the Why tab, the Pod of the detail): the exec flow of
-every entry (its detail, the container chooser, the plugin approval, the typed name),
+every entry (its detail, the container chooser, the plugin approval, the confirmation
+popup),
 disabled with the same reason, given as its tooltip and its accessible description. The menu holds the window keys while it is open (Enter is for
 its focused item, never "Ouvrir"), Escape closes it first, and it closes when the focus
 leaves its region or a press lands elsewhere in the detail (as the "⋯" of D1). `y` copies the chain as Markdown with one writer (`kd_catalog::write_markdown`) over
@@ -361,14 +362,23 @@ the catalog's (a non-breaking space before `:` and `?`).
 **L8. Protected.** Viewing writes nothing to the cluster and edits nothing. The
 actions are the connection answers (approve, reject, cancel, retry), the context
 switch, copying text to the clipboard (a command, the chain in Markdown or JSON, the
-YAML of the detail, the diagnostic report, a revealed value), opening the login URL of
+YAML of the detail, the diagnostic report, a Secret value), opening the login URL of
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
-neither touches a cluster), and three protected actions: "Supprimer…", exec and
-"Révéler la clé X". Each one asks for a typed name that the host checks (exact,
-case-sensitive, paste refused): the object's name for a delete, the cluster's short
-name (the full context name when two contexts share it) for exec and reveal. The main
-bar says so with "Protégé" and its lock (L3); its tooltip reads "Consulter ne change
-rien · supprimer, ouvrir un shell et révéler une clé demandent de taper un nom".
+neither touches a cluster), and two protected actions: "Supprimer…" and exec. Each one
+asks for a confirmation in a popup, on every context alike: the recap of the host
+(context, namespace, object, action, identity), then "Annuler" and the action button
+("Supprimer" in red, "Ouvrir le shell"). Nothing is typed.
+"Annuler" has the focus when the popup opens, and Enter only activates the button that
+has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
+between the two buttons and stay in the popup. The action button ignores every click
+and key for 500 ms after the popup opened, and it sends once: a second press does
+nothing. The host still checks the confirmation: it must answer the request it has
+pending (else "protected.request_stale"), the context and the identity must be the ones
+the popup showed (for a delete, the same object and uid too), and the reasons that
+refuse the action are checked again. The main bar says so with "Protégé" and its lock
+(L3); its tooltip reads "Consulter ne change rien · supprimer et ouvrir un shell
+demandent une confirmation". "Afficher les valeurs" of a Secret (D4) is a read, not a
+protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
@@ -377,29 +387,29 @@ detail (D1), and the last action of an object in the command palette (K2). ⌘�
 outside macOS) asks for the open detail, or else for the selected row of a list; never
 on Problems, the overview, the chain of the peek or the peek's ⋯ menu, never in a text
 field, never while a dialog or a menu is open. Plain ⌫ does nothing, and ⌘⌫ only opens
-the dialog. Without a confirmed identity, or offline, the menu item and the palette row
+the popup. Without a confirmed identity, or offline, the menu item and the palette row
 are dimmed with the reason in their tooltip, and ⌘⌫ gets the same reason as a toast.
-The host resolves the kind and the uid of the object before the dialog opens: an object
+The host resolves the kind and the uid of the object before the popup opens: an object
 whose uid the app does not hold yet is refused with a toast ("L'app ne connaît pas encore
 l'UID de … : rien n'a été envoyé", then "Ouvrez son détail, puis réessayez"; the menu item
 stays enabled), and an object whose name the request cannot carry (a `system:…`
-ClusterRole) is refused before the dialog too; nothing is sent. The dialog is the
-protected one of exec and reveal:
+ClusterRole) is refused before the popup too; nothing is sent. The popup is the
+protected one of exec:
 "Supprimer Pod api-0", a recap (context, namespace for a namespaced object, the object,
 its UID in mono, the action, the identity), then a red box of what deleting it does, in
 this order when it applies: everything the Namespace holds goes with it; every object of
 a CustomResourceDefinition goes with it; "Géré par ReplicaSet … : un nouvel objet sera
 probablement créé à sa place" (its controller); its dependents go too, in the
 background (with the number the app holds when it holds some); and always, last, "Une
-suppression ne s'annule pas". "Tapez api-0 pour confirmer", a field "Nom de l'objet",
-and a red "Supprimer". On the exact name, the host sends one request and nothing before
-it: one `DELETE` on that object's own path, with `propagationPolicy: Background` and the
-uid the dialog showed as precondition, never a collection, never a PUT or a PATCH. Once
-sent it cannot be cancelled: "Suppression de api-0 en cours…", the field, Supprimer and
-Annuler are dimmed and Escape does nothing until the answer, 30 s at most (no answer in
+suppression ne s'annule pas". Then "Annuler", focused, and a red "Supprimer". On
+"Supprimer", the host sends one request and nothing before it: one `DELETE` on that
+object's own path, with `propagationPolicy: Background` and the uid the popup showed as
+precondition, never a collection, never a PUT or a PATCH. Once sent it cannot be
+cancelled: "Suppression de api-0 en cours…", Supprimer and Annuler are dimmed and Escape
+does nothing until the answer, 30 s at most (no answer in
 30 s, a connection lost once the request may have left, or the end of the session is
 "Pas de réponse du cluster … : l'objet a peut-être été supprimé"; there is no retry). Success closes the
-dialog with the toast "Suppression demandée : Pod api-0", and an open detail of that
+popup with the toast "Suppression demandée : Pod api-0", and an open detail of that
 object closes back to its list. A 404 is a toast (the object is gone either way). A 403
 (with its `kubectl auth can-i delete …` command and "Copier la commande"), a 409 (the
 object changed since it was shown: nothing was deleted), any other failure and no
@@ -412,7 +422,7 @@ frozen order its "supprimé" mark); nothing is removed ahead of the watch.
 StatefulSet runs `kubectl port-forward --address=127.0.0.1` as a child process of the
 app, in its own process group, with the resolved environment an exec gets. It writes
 nothing to the cluster, but it opens access from this machine to something in the
-cluster, so it asks first, in a dialog without a typed name: "Redirection de port sur
+cluster, so it asks first, in a dialog: "Redirection de port sur
 <ctx>", "Rediriger un port de cet ordinateur vers Service api.", the recap (context,
 namespace, object, identity), "Port distant" (the declared TCP ports as chips; a
 Service accepts only those) and "Port local" (it follows the remote port until typed
@@ -431,7 +441,7 @@ after a panic.
 "Supprimer ce cache" and "Choisir…" are drawn dimmed and do nothing until the
 features behind them exist.
 
-## P1 to P6: first launch, the context picker, environments and opened files
+## P1 to P6: first launch, the context picker and opened files
 
 **P1. Which context at launch.** `--context <name>` given: that context opens, even
 when the kubeconfig does not list it (its failure says so); an empty or blank name is
@@ -481,8 +491,7 @@ field (focused at open; name and host, case-insensitive), the groups "Récents" 
 before in this app, most recent first, the open context first of all) and "Autres"
 (never opened, by name), the greyed
 contexts last in each group and a group without row not drawn; each row 54 px with its
-environment dot, its mono name, its environment tag (P4), the `current-context` chip
-(the kubeconfig's) and the "ouvert" chip (the app's), its mono host, its auth ("exec ·
+mono name, the `current-context` chip (the kubeconfig's) and the "ouvert" chip (the app's), its mono host, its auth ("exec ·
 aws", "jeton", "certificat client", "oidc · non pris en charge", greyed at 55 %) and
 when it was last opened, by the start of its own last session ("aujourd'hui", "hier",
 "il y a 3 jours" up to 6 days by local calendar day, then the date, "jamais";
@@ -497,20 +506,15 @@ the name in the picker and the palette, a warning icon in the context switcher, 
 name drawn with each hidden or white-space character as a boxed code ("U+202E",
 "U+200B ×64") there and in the confirmation of a switch (a long name keeps its whole
 form in its tooltip, each such character written `\u{202e}`). A label only, never a
-protection (the protected actions ask for the typed name of every context alike);
+protection (the protected actions ask for the same confirmation on every context alike);
 look-alike letters of other scripts (a Cyrillic "а" for a Latin "a") are not detected.
 The footer: "↑ ↓
-naviguer", "↵ ouvrir", "⌘ E définir l'environnement" and "Ouvrir un fichier
-kubeconfig…", the keys only while a row is listed (without a row they do nothing).
-Under the box, the note: environments are labels only, every context is treated as
-production. Empty states: no kubeconfig ("Aucun kubeconfig à
+naviguer", "↵ ouvrir" and "Ouvrir un fichier kubeconfig…", the keys only while a row is
+listed (without a row they do nothing). Empty states: no kubeconfig ("Aucun kubeconfig à
 `~/.kube/config`."), a kubeconfig that cannot be read (its code and path), no context,
 or a filter without match; the file button stays. Keys: ↑ ↓ move across the groups
-(hover too), Enter (or a click) picks (L2), ⌘E (or a right-click, or `⋯` on hover) opens
-the "Définir l'environnement" menu of the row, Escape (or ⌘O) closes the menu first,
-then the picker, but only while a context is open: with none, it cannot close. While the
-menu is open, a click anywhere else, on a row too, only closes the menu. A click on a
-sidebar entry closes a picker that can close and shows that screen. With no context the
+(hover too), Enter (or a click) picks (L2), Escape (or ⌘O) closes the picker, but only
+while a context is open: with none, it cannot close. A click on a sidebar entry closes a picker that can close and shows that screen. With no context the
 field keeps the focus: the language menu gives it back to the field when it closes, and
 a press on the sidebar list (its dimmed entries) or on a greyed row leaves it there. It
 opens at launch (P1), by ⌘O, by a click on the context switcher, and by "Changer de
@@ -528,18 +532,19 @@ opened, nor as the CA or client certificate file of a context: reading one could
 forever; `/dev/null` reads as an empty file), leaves one quiet line under the box (its
 code and path without bidi or control characters, never its text), and writes nothing.
 **The files box.** With at least one file opened in the app, a second, smaller box sits
-under the box, on its edges, before that line and the note: the caption "Fichiers
-kubeconfig ouverts dans l'app", then one 36 px line per file, in the order they were
-opened: a file icon on the dot column, the path (the home folder as `~`, the whole path
+under the box, on its edges, before that line: the caption "Fichiers kubeconfig
+ouverts dans l'app", then one 36 px line per file, in the order they were opened: a
+file icon on the left edge of the names of the rows, the path (the home folder as `~`, the whole path
 in its tooltip; a long path loses its folder to an ellipsis first, never its file name),
 its state ("1 contexte", "3 contextes", "Aucun nouveau
 contexte", "Déjà lu au lancement", "Non lu"; in amber "Fichier introuvable" or "Illisible",
 the message of the code in the tooltip) and "Oublier" on the right edge of the rows.
-Without any, the picker is exactly frame A7. The field keeps the focus: ↓ on the last
+Without any, there is no files box: the picker is frame A7 without its environment
+dots, tags and note. The field keeps the focus: ↓ on the last
 row (or with no row listed) moves the highlight onto the first file (no row is
 highlighted then, the field names the line), ↓ ↑ move between the files, ↑ on the first
-one goes back to the last row; Enter forgets the highlighted file, ⌘E does nothing
-there, Escape, ⌘O, ⌘K and Tab act as on the rows; typing, opening the picker and the
+one goes back to the last row; Enter forgets the highlighted file; Escape, ⌘O, ⌘K and
+Tab act as on the rows; typing, opening the picker and the
 pointer on a row bring the highlight back to the rows; the pointer on a line highlights
 it. The footer then reads "↑ ↓ naviguer · ↵ oublier" ("↑ ↓ naviguer" alone on the file
 of the open context, and when no row is listed but files are). After a forget the
@@ -549,30 +554,13 @@ the rows. The file that adds the context the app has open cannot be forgotten: i
 fichier. Ouvrez un autre contexte pour l'oublier."), and Enter does nothing; once
 another context is open, it can be.
 
-**P4. Environments are labels only.** Each context has an environment, PROD, STAGING,
-DEV, LOCAL or none, guessed from its name split on every non-alphanumeric character
-(`prod`, `prd`, `production` or `prod2` → PROD; `stg`, `stage`, `staging`, `preprod`,
-`uat` → STAGING; `dev`, `development`, `test`, `qa`, `sandbox` → DEV; a name starting with
-`kind-`, `k3d-`, `minikube`, `docker-desktop`, `rancher-desktop`, `orbstack` or
-`colima`, or a server on `127.0.0.1`, `localhost`, `::1` or `host.docker.internal` →
-LOCAL; the safest wins; a substring never matches), never from the cluster. The menu of
-P3 sets it by hand ("Deviner d'après le nom (PROD)", PROD, STAGING, DEV, LOCAL, "Aucun
-environnement"): saved at once in `[environments]` of `preferences.toml`, and the row,
-the context switcher and the palette follow at once. The tag shows next to the context
-name in the switcher, the picker and the palette (PROD red, STAGING amber, DEV and LOCAL
-grey; no tag for none), the row dot red for PROD, amber for STAGING, grey otherwise.
-**Nothing depends on it**: every context is treated as production, and the three
-protected actions keep their typed name for every context, shown in critical text for
-every context; no default, confirmation or protection rule reads the environment.
-
 **P5. What is sent.** Before a pick: nothing reaches any cluster, no exec plugin runs,
 no credential is read beyond parsing the kubeconfig files. Moving in the picker,
-filtering, the ⌘E menu, setting an environment, opening a kubeconfig file and forgetting
-one send nothing to a cluster (local files and memory only); opening a file (once it was
+filtering, opening a kubeconfig file and forgetting one send nothing to a cluster (local files and memory only); opening a file (once it was
 read and accepted) and forgetting one each write `preferences.toml` once, nothing else.
 A pick sends exactly what a launch with `--context <name>` sends. A switch from an open
-context keeps L2 (new host, then the old one stops and kills its plugin). The
-environment never appears in a request. A port-forward request sends one GET of its
+context keeps L2 (new host, then the old one stops and kills its plugin). A
+port-forward request sends one GET of its
 object (the one an open detail sends), for the dialog; what kubectl sends once started
 is kubectl's own traffic, as for an exec. The assistant sends nothing before a pick,
 and no cluster data anywhere before your first question; "Enregistrer et tester" of its
@@ -594,8 +582,8 @@ opened file may use a cluster or user of a launch source and the reverse, like k
 An opened file is **never a source of `current-context`** (its own is ignored), and a row
 it adds never carries the `current-context` chip. Exec plugins get every file read in
 `KUBECONFIG`, and a context of an opened file still needs its own exec approval (the
-approval names the file of its user entry); protected actions still ask for the typed
-name. The sub-line counts the files actually read, each once. **Problems at launch**: an
+approval names the file of its user entry); protected actions still ask for their
+confirmation. The sub-line counts the files actually read, each once. **Problems at launch**: an
 opened file that is missing, unreadable (Desktop, Documents and Downloads may make macOS
 ask once for access; refused, it reads as "Illisible"), not a regular file, too big, not
 YAML or with a name twice never blocks a launch: the other files are read, the launch
@@ -623,7 +611,7 @@ of a capital included, does not; after one second, I, P, E and O are just themse
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes", the start screen. ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list (never on Problems or the overview, never in a text field); it
-only opens the typed confirmation of L8, and plain ⌫ does nothing. `⇧F` asks for a
+only opens the confirmation popup of L8, and plain ⌫ does nothing. `⇧F` asks for a
 port-forward of the same target when it is a Pod, Service, Deployment or StatefulSet
 (L8; it only opens the dialog, and does nothing for another kind). ⌘J opens the
 assistant panel (C1) with the focus in its question field, and closes it again (the focus
@@ -647,7 +635,7 @@ objects of what the app already holds (Pods, Deployments, ExternalSecrets, Secre
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
 tables still loaded), then "Actions sur <nom>" for the highlighted object, then the
 screens whose label matches, "Contextes" (the contexts whose name or host holds the
-query, each with its environment tag, its host and "ouvert" on the open one; all of
+query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts
 (all of them with an empty query) and the actions that need no cluster only. Matching is case-insensitive and ranks the whole name, then its start,
@@ -656,12 +644,13 @@ letters in order with gaps; ties go to the most severe, then by name. An object 
 only the actions of its kind, each the one its button or key runs: Ouvrir (↵, the
 detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod, an ExternalSecret, an
 Application or a Certificate, in its list, R9), Logs (`l`, a Pod),
-Shell (`s`, a Pod; protected), Révéler une clé… (a Secret; protected), Copier la chaîne
+Shell (`s`, a Pod; protected), Afficher les valeurs (a Secret: opens it and shows its
+values; one GET, not protected, D4), Copier la chaîne
 en Markdown (`y`, a Pod or an ExternalSecret: the chain is shown, then copied once it
 is there), Redirection de port… (`⇧F`, a Pod after Shell, a Service, Deployment or
 StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason it is
 dimmed), and last, for every object of a listed kind, Supprimer… (`⌘⌫`, a trash icon,
-"protégée · tapez le nom de l'objet"; protected, L8). ⌘↵ opens the object in the peek (its footer says "ouvrir dans l'aperçu"):
+"protégée · demande une confirmation"; protected, L8). ⌘↵ opens the object in the peek (its footer says "ouvrir dans l'aperçu"):
 its screen, then its row selected once the list holds it, the peek opening as a row
 selection opens it (V4; the filter text, the namespace and the saved view of the list
 are cleared once if they hide it). A Secret has no list from the palette: that list
@@ -692,33 +681,30 @@ back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
 in a text field (the filter of a list, the search of the logs, the palette field, the
-typed confirmation, the picker search, the question field of the assistant): they type.
+picker search, the question field of the assistant): they type.
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
-waiting for its detail, the container chooser, the plugin approval, the typed
-confirmation) or any dialog (the settings of the assistant included), menu or the popover
+waiting for its detail, the container chooser, the plugin approval, the confirmation
+popup) or any dialog (the settings of the assistant included), menu or the popover
 of a port-forward is open, ⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[, ⌘⌫ and `⇧F` do nothing (the lock of the language button); they do not open over the context picker
 either. The palette never runs a protected action itself and never skips a step: its
 Shell starts what `s` starts (the container chooser, the approval of the exec plugin,
-the typed cluster name), disabled with the reason of the Shell button when exec cannot
-run; its "Révéler une clé…" opens the detail of the Secret on its keys and moves the
-focus to the first "Révéler…", and reveals nothing; it is disabled with the reason of
-the "Révéler…" buttons when they are (an identity not confirmed, offline), and its
-"Ouvrir" still opens the Secret. Its "Supprimer…" sends what ⌘⌫ sends (the typed
-object name follows) and is disabled with the same reason as "Révéler une clé…"; so is
-its "Redirection de port…", which sends what `⇧F` sends (the dialog follows).
+the confirmation popup), disabled with the reason of the Shell button when exec cannot
+run. Its "Supprimer…" sends what ⌘⌫ sends (the confirmation popup follows) and is
+disabled with the same reason as ⌘⌫; so is its "Redirection de port…", which sends what
+`⇧F` sends (the dialog follows).
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
 columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet" and "Logs", and the note that the
-protected actions always ask you to type a name, even from the keyboard (the object's
-name to delete it, the cluster name for a shell or a key reveal). "Pourquoi"
+protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
+the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods, External Secrets, Argo CD and cert-manager: the generic
 lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
 chain view of the peek or the Why tab, not in the list); "Objet" has one line per tab,
 each with its key, then "Copier la chaîne `y`", "Retour ⌘[", the shell,
-"Redirection de port… `⇧F`" (not marked protected: the sheet's mark means a typed
-name) and "Supprimer… ⌘⌫" (protected); "Logs" has
+"Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
+confirmation popup of L8) and "Supprimer… ⌘⌫" (protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
 "Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N". "Listes" holds "Ouvrir la page complète ↵", "Fermer l'aperçu
 esc" and "Vues enregistrées 1 … 4", and tags the filter `/` and `⇧R` "pas sur
@@ -841,12 +827,10 @@ cluster-scoped object), then its name in mono. On the right: "Logs `l`" (a Pod, 
 Logs tab), "Shell `s`" (a Pod; protected: the same flow, the same disabled state and
 reason as everywhere; on this bar the reason is the tooltip of Shell and the accessible
 description of its button, not a line of the bar), "⋯" ("Copier
-la chaîne `y`" where a chain applies, "Copier le nom", "Révéler une clé…" on a Secret
-whose keys are known: the key list takes the focus and nothing is revealed;
-"Redirection de port… `⇧F`" on a Pod, Service, Deployment or StatefulSet, which only
+la chaîne `y`" where a chain applies, "Copier le nom", "Redirection de port… `⇧F`" on a Pod, Service, Deployment or StatefulSet, which only
 opens the dialog of L8, dimmed with its reason as tooltip and accessible description
 without a confirmed identity or offline; then, after a separator, last and in critical text, "Supprimer… `⌘⌫`" with a trash icon on every
-object of a listed kind: protected, it only opens the typed confirmation of L8, dimmed
+object of a listed kind: protected, it only opens the confirmation popup of L8, dimmed
 with its reason as tooltip and accessible description without a confirmed identity or
 offline), then the state chips of the main bar when they apply (the
 stale watches, the objects not decoded, the resync, "TLS non vérifié", the connection
@@ -872,7 +856,11 @@ and its age). The Logs tab keeps the name (17 px) and the badge only.
 object fails or the chain the app holds for it has a cause; for an Application or a
 Certificate, when its "Why?" has a cause), "Événements" with their
 count, "Logs" (Pods), "YAML". Overview and Events read what the app already holds;
-YAML GETs the object once while its tab is open; Logs opens its log session the first
+YAML GETs the object once while its tab is open (a Secret in full; on a 403 the
+metadata the app already holds, with no other GET, and the note "Metadata seulement :
+ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values
+were shown, once more when the host hides them because the Secret changed or the
+connection ended (the full text is dropped first)); Logs opens its log session the first
 time; Why asks for the chain of a Pod or an ExternalSecret (`RequestChain`), which
 widens the Secret/ConfigMap watches to the namespaces of the chain. So Why asks only
 when the user picks it (`w`, a click, "Voir la chaîne", "Copier la chaîne" without a
@@ -890,7 +878,7 @@ object, as in the peek (V6); "Conteneurs" (name, image in mono `--text-3`, the s
 the right in its tone, "en attente · CreateContainerConfigError", the last termination,
 the raw message with the names of the objects the app holds as links, V7) or the key
 fields of the kind ("Synchronisation" of an ExternalSecret, the provider of a store, the
-keys of a Secret with "Révéler…" and its protected flow, the fields of a generic kind);
+keys of a Secret with "Afficher les valeurs", the fields of a generic kind);
 "Conditions" (type in mono, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Derniers événements" (the 3 newest, "Tous (n)"
@@ -903,6 +891,24 @@ UI font, names, versions and dates in mono. Right: "Liés", "Propriétés" (the 
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
+
+*Secret values.* The "Clés" section of a Secret (one the engine holds, or one opened
+from the generic Secrets page) has one button in its heading: "Afficher les valeurs".
+One click sends one GET of that Secret; there is no confirmation and no timer. The
+button ignores clicks for 500 ms after the detail opened, so the click that opened it
+cannot show the values. While the host reads, the button says "Lecture des valeurs…".
+Then every key of `data` shows its value in place, sorted by key: UTF-8 text as text,
+any other bytes in base64 with a "base64" tag and a note. Each key has "Copier": on
+macOS the value goes to the clipboard marked concealed and is cleared after 30 s
+("Copié · le presse-papiers sera vidé dans 30 s"); elsewhere it is a plain copy
+("Copié · pensez à vider le presse-papiers"). "Masquer" hides the values. They are
+hidden too when you leave the Secret (another object, no detail; a tab change keeps
+them), when the connection ends, and when its `resourceVersion` changes or it is
+deleted ("Le Secret a changé : valeurs masquées", and the button again). A Secret
+without data says "Ce Secret ne contient aucune valeur". A 403 is a red banner in
+place, with the user, the `kubectl auth can-i get secrets --namespace <ns> --context
+<ctx>` command and "Copier la commande"; offline, the banner says so. The peek pane
+never has the button. The values are never given to the assistant (C3).
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
@@ -928,6 +934,8 @@ state), `RequestYaml` on YAML (one GET of the object), the log session on Logs,
 `RequestChain` on Why when picked (D3), `CloseDetail`. The breadcrumb, the meta line,
 the banner, the related column and the linkified messages read only what the app
 holds. Opening a related object sends what opening it from its list sends.
+"Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
+(the YAML tab once more after such a hide).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why, then a related Secret).
@@ -1200,13 +1208,17 @@ text that looks like a token, a password, a private key or a credential in a URL
 replaced with `[REDACTED]` (a heuristic: a credential that does not look like one can
 pass); a question that lost values says "N valeurs masquées avant l'envoi" under it, a
 read that lost values "N valeurs masquées" on its line. Secret values are never read for
-the assistant, so they cannot be sent. The key goes only in the `Authorization` header of
+the assistant, and the values the app shows you (D4) are never sent; a value you type or
+paste into a question passes only through the heuristic redaction. The key goes only in
+the `Authorization` header of
 those requests.
 
 **C4. Reads and limits.** The assistant reads through the app only, and every read is a
 line in the conversation ("Lu : …", a dot that pulses while it runs, red with its reason
 when it failed). Lists, the issues and the "Why?" chain come from what the app already
-holds (no request); one object is the GET the detail sends (a Secret in metadata form);
+holds (no request); one object is the metadata GET the detail sends (a Secret in
+metadata form, never its values; never the full GET of "Afficher les valeurs" or of the
+YAML tab);
 the events of an object are the Events LIST the detail sends; a Pod log is the last lines
 of one container, read once (at most 200, no follow). Every cluster read is a GET (or that
 LIST), bounded to 30 s. It never writes, never switches context, never starts kubectl and
@@ -1222,11 +1234,12 @@ posez une question plus précise.", "La réponse a été coupée.").
 is a card in the conversation, "Proposé : supprimer <Kind> <name>" (red left border) or
 "Proposé : redirection de port vers <Kind> <name>, port <port>" (accent border), with the
 reason it gave and the line that nothing was done. "Supprimer…" sends exactly what ⌘⌫
-sends for that object (the typed confirmation of L8 follows) and "Ouvrir" opens its
+sends for that object (the confirmation popup of L8 follows, where only you can press
+"Supprimer") and "Ouvrir" opens its
 detail; "Redirection de port…" sends exactly what `⇧F` sends, with the proposed port (the
 dialog follows, where you check the ports and press "Démarrer"). The card's buttons are
-plain buttons: the danger is in the dialog they open. Nothing happens before that dialog
-is confirmed.
+plain buttons: the danger is in the popup or dialog they open. Nothing happens before
+you confirm it there; the assistant never confirms anything.
 
 **C6. Lifetime, Stop, errors and logs.** The conversation lives in memory, for the open
 context only: "Nouvelle conversation" forgets it (a running question stops), a context

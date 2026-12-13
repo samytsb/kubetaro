@@ -654,6 +654,7 @@ mod tests {
                 name: name.to_string(),
             },
             uid: Some(uid.to_string()),
+            resource_version: None,
             cells: cells
                 .iter()
                 .map(|cell| CellValue::Text((*cell).to_string()))

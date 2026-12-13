@@ -56,8 +56,9 @@ fn main() -> ExitCode {
     };
     // The preferences are read once the file logs run, so that a preferences file the
     // app cannot use is logged. One writer for the whole app: the language of the UI,
-    // the last context (first-launch marker), the environments of the live host and the
-    // kubeconfig files opened in the app (read at this launch after the other files).
+    // the last context (first-launch marker), the kubeconfig files opened in the app
+    // (read at this launch after the other files), the plugin folders and the
+    // assistant settings.
     // The file is in the app folders of the live configuration: the folders of the old
     // name when they could not move at this launch. Never recompute it from `HOME`: that
     // would make the new folder while an older build still uses the old one.

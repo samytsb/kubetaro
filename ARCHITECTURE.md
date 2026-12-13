@@ -39,9 +39,9 @@ in the language of the UI that asked: `ProtectedAction::Exec` and
 `ConnectionCommand::RunLoginInTerminal` carry it as a language code (`"en"`, `"fr"`,
 ...), since kd-api does not know kd-catalog. kd-shell also reads and
 writes what is picked in the app (`preferences.toml`, next to `settings.toml`, which the
-app never writes): the language, the context opened last, the environments set by hand,
-the kubeconfig files opened in the app (`kubeconfig_files`, read after the other
-kubeconfig files at each launch, never as a source of the `current-context`; kd-core
+app never writes): the language, the context opened last, the kubeconfig files opened
+in the app (`kubeconfig_files`, read after the other kubeconfig files at each launch,
+never as a source of the `current-context`; kd-core
 reads them as `KubeconfigSources::added`, each on its own) and the plugin folders added
 from the banner of a plugin not found (`plugin_folders`: a live host appends them to its
 copy of `extra_path` at start, and `ConnectionCommand::AddPluginFolder` adds one while
@@ -91,9 +91,10 @@ issues/       the issue list of the Issues screen: phase 1 groups the failing Po
 chain/        relation graph and "Why?" rules: State + start -> ChainDocument
 detail/       the detail view of one object from the State (header, summary, Events,
               containers with the default log container)
-yaml/         the read-only YAML text of one object (annotations outside the allowlist,
-              managedFields, Secret data and store provider values skipped while the
-              JSON is read, display_safe), never stored
+yaml/         the read-only YAML text of one object (annotations outside the allowlist
+              and managedFields skipped while the JSON is read, display_safe), never
+              stored; the YAML tab keeps a Secret's data in base64 and a store's
+              provider, the assistant's `object_yaml` keeps neither
 table/        rows, filter, sort, freeze, immutable views, ESO KPIs and segments
 engine/       wiring, clock, freshness, channels, store batches
 live/         v0.1 contract: ClusterTarget, AuthSpec, ContextSpec, CredentialSource,
@@ -112,10 +113,10 @@ kinds/        the per-kind hooks of the generic browser, one file per sidebar gr
               plus Argo CD and cert-manager
 resources/    the generic browser: `Table` lists, watches and details of any kind, the
               406 fallback, the sanitizer of a full object
-reveal/       "Reveal key X": one full GET of one Secret after confirmation, only
-              data[X] deserialized (other values skipped by IgnoredAny), zeroizing
-              buffers, UTF-8 text or labelled base64, held in a SecretString
-delete/       the delete of one object after its typed name: one DELETE on its own
+secret_values/ "Show values" and the YAML tab of a Secret: one full GET, every data
+               key decoded into SecretString (zeroizing buffers), UTF-8 text or
+               labelled base64; the YAML keeps data in base64
+delete/       the delete of one object after its confirmation: one DELETE on its own
               path with propagationPolicy Background and the uid as precondition,
               30 s, no retry; answers mapped to delete.* codes, only kind and
               message read (a Secret's answer is dropped unread)
@@ -290,15 +291,18 @@ the confirmed identity.
 
 No Secret value, no `last-applied-configuration`, no provider configuration value, no
 template body and no env literal value is ever stored in a core type, a store payload, a
-log, a `Debug` output or the chain JSON. Wire structs declare only kept fields; the core
-never asks for full Secrets (a full object on a metadata watch stops that watch). The
-release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
+log, a `Debug` output or the chain JSON, except the values the user asks to see, which go
+only from `kd_core::secret_values` to the UI's events, never to a core state, the store, a
+log or the assistant. Wire structs declare only kept fields; the core never asks for full
+Secrets on its own: only "Show values" and the YAML tab do (a full object on a metadata
+watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
 
 The only outbound hosts are the API servers of the kubeconfig, the exec plugins (their
 own traffic) and, once the user sets it up, the assistant server. Everything the
 assistant sends goes through `kd_core::assistant::redact` first (a request body takes
-only `Sealed` contents), and the Secrets it reads are metadata only. Its API key lives in
+only `Sealed` contents), and the Secrets it reads are metadata only: it never reaches the
+values the app shows, nor the YAML tab's read. Its API key lives in
 the macOS Keychain, behind the `ApiKeyStore` trait (only `main.rs` builds the Keychain
 store; tests use `MemoryKeyStore`), and never reaches a file, a log, a command, an event
 or a `Debug` output.

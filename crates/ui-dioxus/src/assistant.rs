@@ -12,8 +12,8 @@
 //! The panel is drawn by [`crate::ui::assistant`], its settings dialog by
 //! [`crate::ui::assistant_settings`]. A proposal card only builds the request the "⋯"
 //! menu and the palette build ([`crate::protected::delete_request`],
-//! [`crate::port_forward::request`]): the host answers with its usual dialog, where the
-//! user confirms. Nothing here confirms anything.
+//! [`crate::port_forward::request`]): the host answers with its usual popup or dialog,
+//! where the user confirms. Nothing here confirms anything.
 
 use std::fmt;
 
@@ -403,7 +403,8 @@ pub fn retry(
 }
 
 /// "Supprimer…" of a delete card: exactly the request of the "⋯" menu. The host answers
-/// with the protected dialog, where the object name is typed.
+/// with the confirmation popup, where only the user can press "Supprimer". The card
+/// never confirms.
 pub fn card_delete(ui: &UiState, object: &ObjectKey) -> Vec<Effect> {
     vec![Effect::Send {
         table: ui.active_table(),
@@ -691,6 +692,24 @@ mod tests {
     /// else: no confirmation, no second command.
     #[test]
     fn a_card_sends_only_the_request() {
+        // No code of the assistant confirms anything: the confirmation is the user's
+        // press on the popup's action button (`crate::ui::protected`).
+        let confirm = concat!("Confirm", "ProtectedAction");
+        let confirm_forward = concat!("Confirm", "PortForward");
+        let press = concat!("press", "_action");
+        for (file, source) in [
+            ("assistant.rs", include_str!("assistant.rs")),
+            ("ui/assistant.rs", include_str!("ui/assistant.rs")),
+            (
+                "ui/assistant_settings.rs",
+                include_str!("ui/assistant_settings.rs"),
+            ),
+            ("assistant_text.rs", include_str!("assistant_text.rs")),
+        ] {
+            assert!(!source.contains(confirm), "{file} confirms");
+            assert!(!source.contains(confirm_forward), "{file} confirms");
+            assert!(!source.contains(press), "{file} presses");
+        }
         let ui = UiState::default();
         let table = ui.active_table();
         assert_eq!(

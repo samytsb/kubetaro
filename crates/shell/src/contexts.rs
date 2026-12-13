@@ -11,8 +11,6 @@
 
 use kd_api::UnixMillis;
 
-use crate::environment::Env;
-
 /// One line of the context picker: name (mono), server host, auth type and cache state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextEntry {
@@ -35,12 +33,7 @@ pub struct ContextEntry {
     /// first in the picker). Opened at launch once the first launch is over, when
     /// listed and supported ([`crate::launch`]).
     pub kubeconfig_current: bool,
-    /// The environment label: the override set in the picker, else the guess
-    /// ([`crate::environment`]). A label only: nothing depends on it.
-    pub env: Env,
-    /// `env` is the guess from the name and the server host (no override).
-    pub env_guessed: bool,
-    /// The name to type in the confirmation dialog of a dangerous action: the short
+    /// The short name of the context (the SHORT NAME column of `kd contexts`): the short
     /// cluster name extracted by format (EKS, GKE, eksctl), or the full context name when
     /// the format is unknown or another context has the same short name.
     pub short_name: String,

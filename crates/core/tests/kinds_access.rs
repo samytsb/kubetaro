@@ -144,6 +144,7 @@ fn generic_row(plural: &str, namespace: Option<&str>, name: &str, cells: &[&str]
             name: name.to_string(),
         },
         uid: None,
+        resource_version: None,
         cells: cells
             .iter()
             .map(|text| CellValue::Text((*text).to_string()))

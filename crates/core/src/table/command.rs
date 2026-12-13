@@ -58,7 +58,8 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
         | Command::CancelProtectedAction
-        | Command::HideRevealed
+        | Command::ShowSecretValues { .. }
+        | Command::HideSecretValues
         | Command::OpenKind { .. }
         | Command::CloseKind
         | Command::SetKindNamespace { .. }
@@ -118,7 +119,8 @@ impl<R: TableRow> Table<R> {
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
-            | Command::HideRevealed
+            | Command::ShowSecretValues { .. }
+            | Command::HideSecretValues
             | Command::OpenKind { .. }
             | Command::CloseKind
             | Command::SetKindNamespace { .. }

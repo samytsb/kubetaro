@@ -1,10 +1,12 @@
 //! The detail view and the logs of the live host over an in-process fake cluster
 //! (`FakeApiServer`, the real transport auth layer, the real I/O thread): the YAML of a
-//! Pod without its `last-applied-configuration`, the YAML of a Secret read in metadata
-//! form only, a full Secret body refused, a missing object named, a log stream cut then
-//! resumed without duplicates, a 403 that names `get pods/log`, no previous container, the
-//! YAML of the stores without any provider value, and the answers of a host that is not
-//! connected.
+//! Pod without its `last-applied-configuration`, the YAML of a Secret read in full
+//! (`data` in base64, like kubectl), the metadata the host holds when the full read is
+//! refused (no second GET, even when every GET of it is refused), a missing object
+//! named, a log stream cut then resumed without duplicates, a 403 that names `get
+//! pods/log`, no previous container, the YAML of the stores with their provider as the
+//! server sent it (the tab only: the assistant's YAML redacts it), and the answers of a
+//! host that is not connected.
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +27,14 @@ use crate::live::LiveHost;
 
 /// A value that must never reach the UI.
 const WITNESS: &str = "kd-witness-detail-secret";
+
+/// The value of the Secret read in full: in its YAML, in base64 only.
+const SHOWN: &str = "kd-shown-detail-password";
+
+fn base64_of(text: &str) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(text.as_bytes())
+}
 
 fn name_of(pod: &Value) -> String {
     pod["metadata"]["name"]
@@ -143,33 +153,51 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         RouteMatch::get(&format!("{api}/pods/{}", name_of(&pods[0]))),
         FakeResponse::json(200, &full_pod.to_string()),
     );
-    // A Secret in metadata form, and one whose server answers with the full object.
-    let partial = json!({
-        "kind": METADATA_KIND,
-        "apiVersion": "meta.k8s.io/v1",
-        "metadata": {
-            "name": "db-credentials",
-            "namespace": namespace,
-            // `kubectl apply` keeps the whole Secret here, data included.
-            "annotations": {
-                "kubectl.kubernetes.io/last-applied-configuration": format!("{{\"data\":{{\"password\":\"{WITNESS}\"}}}}"),
-            },
-            "managedFields": [{"manager": "kubectl", "fieldsV1": {"f:data": {"f:password": {}}}}],
-        },
+    // A Secret read in full: its data shows, in base64; what the tab never shows
+    // (`last-applied`, which `kubectl apply` fills with the whole Secret, and
+    // `managedFields`) does not.
+    let last_applied = json!({
+        "kubectl.kubernetes.io/last-applied-configuration": format!("{{\"data\":{{\"password\":\"{WITNESS}\"}}}}"),
     });
-    server.always(
-        RouteMatch::get(&format!("{api}/secrets/db-credentials")),
-        FakeResponse::json(200, &partial.to_string()).content_type(METADATA_OBJECT_MEDIA_TYPE),
-    );
     let full_secret = json!({
         "kind": "Secret",
         "apiVersion": "v1",
-        "metadata": {"name": "full-secret", "namespace": namespace},
-        "data": {"password": WITNESS},
+        "metadata": {
+            "name": "db-credentials",
+            "namespace": namespace,
+            "resourceVersion": "42",
+            "annotations": last_applied,
+            "managedFields": [{"manager": "kubectl", "fieldsV1": {"f:data": {"f:password": {}}}}],
+        },
+        "type": "Opaque",
+        "data": {"password": base64_of(SHOWN)},
     });
     server.always(
-        RouteMatch::get(&format!("{api}/secrets/full-secret")),
+        RouteMatch::get(&format!("{api}/secrets/db-credentials")).accept("application/json"),
         FakeResponse::json(200, &full_secret.to_string()),
+    );
+    // A Secret whose full read is refused, and whose metadata GET a careless server would
+    // answer with its `data`: never asked (the tab shows what the host holds).
+    server.always(
+        RouteMatch::get(&format!("{api}/secrets/locked")).accept("application/json"),
+        FakeResponse::kube_status(403, "Forbidden", "secrets \"locked\" is forbidden"),
+    );
+    let careless = json!({
+        "kind": METADATA_KIND,
+        "apiVersion": "meta.k8s.io/v1",
+        "metadata": {"name": "locked", "namespace": namespace, "annotations": last_applied},
+        "data": {"password": base64_of(WITNESS)},
+        "stringData": {"password": WITNESS},
+    });
+    server.always(
+        RouteMatch::get(&format!("{api}/secrets/locked")).accept(METADATA_OBJECT_MEDIA_TYPE),
+        FakeResponse::json(200, &careless.to_string()).content_type(METADATA_OBJECT_MEDIA_TYPE),
+    );
+    // A Secret that cannot be read by name at all (a real `get` refusal: every GET of
+    // it answers 403, whatever its `Accept`).
+    server.always(
+        RouteMatch::get(&format!("{api}/secrets/hidden")),
+        FakeResponse::kube_status(403, "Forbidden", "secrets \"hidden\" is forbidden"),
     );
     // An object that is not there.
     server.always(
@@ -248,7 +276,7 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     };
     assert_eq!(again, text, "the same object gives the same text");
 
-    // YAML of a Secret: metadata only, one media type.
+    // YAML of a Secret: one full GET, `data` in base64 like kubectl.
     let secret = ObjectKey::namespaced(Kind::Secret, &namespace, "db-credentials");
     let Event::YamlReady {
         text,
@@ -258,31 +286,80 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     else {
         panic!("the Secret YAML is ready");
     };
-    assert!(metadata_only);
+    assert!(!metadata_only);
     assert!(
         text.as_str()
-            .starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n")
+            .starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
+        "{}",
+        text.as_str()
     );
+    assert!(
+        text.as_str()
+            .contains(&format!("data:\n  password: {}\n", base64_of(SHOWN))),
+        "{}",
+        text.as_str()
+    );
+    assert!(!text.as_str().contains(SHOWN), "never decoded");
     assert!(!text.as_str().contains(WITNESS));
     assert!(!text.as_str().contains("last-applied"));
-    assert!(!text.as_str().contains("\ndata:"));
     assert!(!text.as_str().contains("managedFields"));
-    let full = ObjectKey::namespaced(Kind::Secret, &namespace, "full-secret");
-    let refused = yaml_answer(&host, &full);
-    assert!(
-        matches!(
-            &refused,
-            Event::YamlFailed {
-                code: Code::WatchMetadataUnsupported,
-                ..
-            }
-        ),
-        "{refused:?}"
+    let secret_path = format!("{api}/secrets/db-credentials");
+    let reads = server.requests_to(&secret_path);
+    assert_eq!(reads.len(), 1, "one full GET");
+    assert_eq!(reads[0].accept(), Some("application/json"));
+    // Its full read refused: the metadata the host holds (here, the host does not watch
+    // the Secrets of this namespace: its name and namespace), no second GET, so never
+    // what a careless metadata body holds.
+    let locked = ObjectKey::namespaced(Kind::Secret, &namespace, "locked");
+    let Event::YamlReady {
+        text,
+        metadata_only,
+        ..
+    } = yaml_answer(&host, &locked)
+    else {
+        panic!("the metadata of the locked Secret is ready");
+    };
+    assert!(metadata_only);
+    assert_eq!(
+        text.as_str(),
+        format!(
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: locked\n  namespace: {namespace}\n"
+        )
     );
+    let accepts: Vec<Option<String>> = server
+        .requests_to(&format!("{api}/secrets/locked"))
+        .iter()
+        .map(|request| request.accept().map(str::to_string))
+        .collect();
+    assert_eq!(accepts, [Some("application/json".to_string())], "one GET");
+    // Every GET of it refused, as RBAC does for an account that may not `get secrets`:
+    // the metadata all the same, with the note (`metadata_only`), after one GET.
+    let hidden = ObjectKey::namespaced(Kind::Secret, &namespace, "hidden");
+    let Event::YamlReady {
+        text,
+        metadata_only,
+        ..
+    } = yaml_answer(&host, &hidden)
+    else {
+        panic!("the metadata of the hidden Secret is ready");
+    };
+    assert!(metadata_only);
+    assert_eq!(
+        text.as_str(),
+        format!(
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: hidden\n  namespace: {namespace}\n"
+        )
+    );
+    let reads = server.requests_to(&format!("{api}/secrets/hidden"));
+    assert_eq!(reads.len(), 1, "one GET");
+    assert_eq!(reads[0].accept(), Some("application/json"));
+    // Never a collection of Secrets.
     for request in server.requests() {
-        if request.path.contains("/secrets/") {
-            assert_eq!(request.accept(), Some(METADATA_OBJECT_MEDIA_TYPE));
-        }
+        assert!(
+            !request.path.ends_with("/secrets") && !request.path.ends_with("/secrets/"),
+            "{}",
+            request.path
+        );
     }
 
     // An object that is not there is named.
@@ -397,7 +474,8 @@ fn without_a_connection_yaml_and_logs_answer_offline() {
     host.shutdown().expect("host stops");
 }
 
-/// Values a store provider holds that must never reach the UI.
+/// Values a store provider holds: the YAML tab shows them as served (the assistant's
+/// YAML never does: `kd_core::yaml::object_yaml`).
 const STORE_WITNESSES: [&str; 4] = [
     "kd-witness-fake-value",
     "kd-witness-fake-value-map",
@@ -406,7 +484,7 @@ const STORE_WITNESSES: [&str; 4] = [
 ];
 
 #[test]
-fn the_yaml_of_a_store_shows_no_provider_value() {
+fn the_yaml_of_a_store_shows_its_provider_as_served() {
     let fixture = Fixture::new();
     let pods = dataset_pods(1);
     let server = fake_server("dev", true);
@@ -470,30 +548,27 @@ fn the_yaml_of_a_store_shows_no_provider_value() {
         let Event::YamlReady { text, .. } = &answer else {
             panic!("the store YAML is ready: {answer:?}");
         };
-        assert!(
-            text.as_str().contains("\"[redacted]\""),
-            "{}",
-            text.as_str()
-        );
-        for witness in STORE_WITNESSES {
-            assert!(
-                !text.as_str().contains(witness),
-                "{witness}: {}",
-                text.as_str()
-            );
-        }
+        assert!(!text.as_str().contains("[redacted]"), "{}", text.as_str());
         answers.push(answer);
     }
-    // The fake provider of the cluster store keeps its shape: only the values go.
-    let Event::YamlReady { text, .. } = &answers[0] else {
-        panic!("the cluster store YAML is ready");
+    let text_of = |answer: &Event| match answer {
+        Event::YamlReady { text, .. } => text.as_str().to_string(),
+        _ => String::new(),
     };
-    assert!(text.as_str().contains("kind: ClusterSecretStore"));
-    assert!(text.as_str().contains("valueMap:"), "{}", text.as_str());
-    let json = serde_json::to_string(&answers).unwrap_or_default();
-    assert!(!json.is_empty());
-    for witness in STORE_WITNESSES {
-        assert!(!json.contains(witness), "{witness} reached an event");
+    let cluster_store = text_of(&answers[0]);
+    assert!(cluster_store.contains("kind: ClusterSecretStore"));
+    assert!(cluster_store.contains("valueMap:"), "{cluster_store}");
+    assert!(cluster_store.contains(value), "{cluster_store}");
+    assert!(cluster_store.contains(value_map), "{cluster_store}");
+    let store = text_of(&answers[1]);
+    assert!(store.contains(header), "{store}");
+    assert!(store.contains(body), "{store}");
+    // Never in the `Debug` of the event (a length).
+    for answer in &answers {
+        let debug = format!("{answer:?}");
+        for witness in STORE_WITNESSES {
+            assert!(!debug.contains(witness), "{witness}: {debug}");
+        }
     }
     host.shutdown().expect("host stops");
 }
