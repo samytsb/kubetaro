@@ -71,8 +71,9 @@ The UI tests turn on the crate's `fixtures` feature by themselves (a dev-depende
 crate on itself). The default build, release included, and the app of `cargo xtask
 bundle` never contain the fixtures. On macOS the app needs
 nothing more than the root workspace (the Command Line Tools, no `dx` CLI). On Linux it
-needs WebKitGTK 4.1, GTK3 and libxdo (the Dioxus desktop dependencies); the Linux build
-has not been verified yet.
+needs WebKitGTK 4.1, GTK3, libxdo and OpenSSL with their headers (the Dioxus desktop
+dependencies). The release workflow builds the Linux app on Ubuntu 24.04; CI tests on
+macOS only.
 
 Before you open a pull request, run what CI runs ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 

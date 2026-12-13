@@ -2,8 +2,8 @@
 # kd-shell, xtask) and crates/ui-dioxus (the app, its own workspace and Cargo.lock), and a
 # secret scan of the history.
 #
-# macOS only: the Linux build of the app (WebKitGTK 4.1, GTK3, libxdo) is not verified
-# yet, so there is no Linux job.
+# macOS only: the Linux app is built by the release workflow (release.yml), which can be
+# run by hand to check it; its tests do not run on Linux.
 # No job reaches a cluster: the kind integration tests (kind_*) are opt-in with
 # KD_IT_KIND=1, which is never set here, so they skip and pass.
 # The actions are pinned by commit SHA; the comment gives the tag. Dependabot

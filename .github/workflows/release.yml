@@ -153,7 +153,7 @@ jobs:
 
           ### Install on Linux (x86_64)
 
-          The Linux build is new and less tried than the macOS one. It needs WebKitGTK
+          The Linux build is new and not yet tried much on a Linux desktop. It needs WebKitGTK
           4.1 and libxdo (on Debian or Ubuntu: \`sudo apt install libwebkit2gtk-4.1-0
           libxdo3\`) and glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40). The
           assistant cannot keep an API key there yet: it has no Keychain.

@@ -33,14 +33,30 @@ cause. For example:
 
 ## Install
 
-Download `Kubetaro-<version>-macos-arm64.zip` from the
-[latest release](https://github.com/samytsb/kubetaro/releases/latest) (Macs with Apple
-silicon), open it and move `Kubetaro.app` to `~/Applications`. The app is not signed, so
-macOS blocks its first launch: allow it in System Settings > Privacy & Security > Open
-Anyway, or remove the quarantine flag:
+Each [release](https://github.com/samytsb/kubetaro/releases/latest) has an archive for
+macOS; the releases after 0.1.0 also have one for Linux.
+
+**macOS** (Apple silicon): download `Kubetaro-<version>-macos-arm64.zip`, open it and
+move `Kubetaro.app` to `~/Applications`. The app is not signed, so macOS blocks its first
+launch: allow it in System Settings > Privacy & Security > Open Anyway, or remove the
+quarantine flag:
 
 ```sh
 xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app
+```
+
+**Linux** (x86_64): download `Kubetaro-<version>-linux-x86_64.tar.gz`. The Linux build
+is new: it is built for each release, but not yet tried much on a Linux desktop. It needs
+WebKitGTK 4.1, libxdo and glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40). The
+assistant cannot keep an API key there yet, as there is no Keychain.
+
+```sh
+sudo apt install libwebkit2gtk-4.1-0 libxdo3   # Debian, Ubuntu
+tar -xzf Kubetaro-<version>-linux-x86_64.tar.gz
+cd Kubetaro-<version>-linux-x86_64
+install -Dm755 kubetaro ~/.local/bin/kubetaro
+install -Dm644 kubetaro.desktop ~/.local/share/applications/kubetaro.desktop
+install -Dm644 kubetaro.svg ~/.local/share/icons/hicolor/scalable/apps/kubetaro.svg
 ```
 
 To build it yourself instead, see [Build](#build).
@@ -79,12 +95,19 @@ To list them all, run the binary itself:
 
 Your settings (extra kubeconfig files, `extra_path` for exec plugins) go in
 `~/Library/Application Support/kubetaro/settings.toml`, and the logs in
-`~/Library/Logs/kubetaro`.
+`~/Library/Logs/kubetaro`. On Linux they go in `~/.config/kubetaro/settings.toml` and
+`~/.local/state/kubetaro/logs`.
 
 ## Build
 
-You need macOS with the Xcode Command Line Tools (`xcode-select --install`) and Rust
-1.100 or later. The Linux build is not verified yet, and Windows is untested.
+You need Rust 1.100 or later, and:
+
+- on macOS, the Xcode Command Line Tools (`xcode-select --install`);
+- on Linux, WebKitGTK 4.1, GTK 3, libxdo and OpenSSL with their headers (on Debian or
+  Ubuntu: `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev
+  libssl-dev`).
+
+Windows is untested.
 
 Run the app from its own Cargo workspace:
 
