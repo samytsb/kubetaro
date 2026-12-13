@@ -1,16 +1,23 @@
-# Publishes the GitHub release of a vX.Y.Z tag. `cargo xtask release` creates the tag
-# (see CONTRIBUTING.md); pushing it runs this workflow.
+# Builds Kubetaro for macOS and Linux, and publishes the GitHub release of a vX.Y.Z tag.
+# `cargo xtask release` creates the tag (see CONTRIBUTING.md); pushing it runs this
+# workflow.
 #
+# - macOS: Kubetaro.app from `cargo xtask bundle`, zipped, for Apple silicon Macs (the
+#   runner's architecture). It is not signed or notarized.
+# - Linux: the release binary with its .desktop file and icon in a .tar.gz, for x86_64,
+#   built on Ubuntu 24.04 (glibc 2.39). It needs WebKitGTK 4.1 and libxdo at run time.
 # - The notes are the tag's section of CHANGELOG.md (`cargo xtask release-notes`), which
 #   also fails when the tag does not match the version in Cargo.toml.
-# - The asset is Kubetaro.app from `cargo xtask bundle`, zipped, for Apple silicon Macs
-#   (the runner's architecture). It is not signed or notarized.
+# - Run it by hand (Actions > Release > Run workflow) to build both archives without
+#   publishing anything: they stay 7 days as artifacts of the run.
+# The actions are pinned by commit SHA; the comment gives the tag.
 name: Release
 
 on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,10 +26,92 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  release:
-    name: GitHub release
+  macos:
+    name: macOS (Apple silicon)
     runs-on: macos-latest
     timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build Kubetaro.app
+        run: |
+          cargo xtask bundle
+          if [ ! -f target/bundle/Kubetaro.app/Contents/Resources/Kubetaro.icns ]; then
+            echo "::warning::the app has no icon: it keeps the generic one"
+          fi
+      - name: Package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          mkdir dist
+          asset="dist/Kubetaro-$version-macos-$(uname -m).zip"
+          ditto -c -k --keepParent target/bundle/Kubetaro.app "$asset"
+          (cd dist && shasum -a 256 "$(basename "$asset")" > "$(basename "$asset").sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the system libraries (WebKitGTK 4.1, GTK 3, libxdo, OpenSSL)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        working-directory: crates/ui-dioxus
+        run: cargo build --release --locked
+      - name: Package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          name="Kubetaro-$version-linux-$(uname -m)"
+          mkdir -p "dist/$name"
+          install -m 755 crates/ui-dioxus/target/release/kd-dioxus "dist/$name/kubetaro"
+          install -m 644 crates/ui-dioxus/assets/linux/kubetaro.desktop "dist/$name/"
+          install -m 644 crates/ui-dioxus/assets/macos/icon.svg "dist/$name/kubetaro.svg"
+          install -m 644 LICENSE NOTICE "dist/$name/"
+          (cd dist && tar -czf "$name.tar.gz" "$name" && rm -r "$name")
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release
+    # Only for a pushed tag: a run started by hand stops after the builds.
+    if: github.event_name == 'push'
+    needs: [macos, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       # Creates the release and uploads its assets.
       contents: write
@@ -44,34 +133,43 @@ jobs:
           rustup default stable
       - name: Release notes from CHANGELOG.md
         run: cargo xtask release-notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
-      - name: Build Kubetaro.app
-        run: |
-          cargo xtask bundle
-          if [ ! -f target/bundle/Kubetaro.app/Contents/Resources/Kubetaro.icns ]; then
-            echo "::warning::the app has no icon: it keeps the generic one"
-          fi
-      - name: Package
-        run: |
-          asset="Kubetaro-${GITHUB_REF_NAME#v}-macos-$(uname -m).zip"
-          ditto -c -k --keepParent target/bundle/Kubetaro.app "$asset"
-          shasum -a 256 "$asset" > "$asset.sha256"
-          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist/
+          merge-multiple: true
       - name: Install instructions
         run: |
+          version="${GITHUB_REF_NAME#v}"
           cat >> "$RUNNER_TEMP/notes.md" <<EOF
 
-          ### Install
+          ### Install on macOS
 
-          1. Download \`$ASSET\` (Macs with Apple silicon) and open it.
+          1. Download \`Kubetaro-$version-macos-arm64.zip\` (Macs with Apple silicon) and
+             open it.
           2. Move \`Kubetaro.app\` to \`~/Applications\` or \`/Applications\`.
           3. The app is not signed, so macOS blocks its first launch. Allow it in System
              Settings > Privacy & Security > Open Anyway, or remove the quarantine flag:
              \`xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app\`.
+
+          ### Install on Linux (x86_64)
+
+          The Linux build is new and less tried than the macOS one. It needs WebKitGTK
+          4.1 and libxdo (on Debian or Ubuntu: \`sudo apt install libwebkit2gtk-4.1-0
+          libxdo3\`) and glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40). The
+          assistant cannot keep an API key there yet: it has no Keychain.
+
+          \`\`\`sh
+          tar -xzf Kubetaro-$version-linux-x86_64.tar.gz
+          cd Kubetaro-$version-linux-x86_64
+          install -Dm755 kubetaro ~/.local/bin/kubetaro
+          install -Dm644 kubetaro.desktop ~/.local/share/applications/kubetaro.desktop
+          install -Dm644 kubetaro.svg ~/.local/share/icons/hicolor/scalable/apps/kubetaro.svg
+          \`\`\`
           EOF
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256"
+          gh release create "$GITHUB_REF_NAME" dist/*
           --verify-tag --title "Kubetaro ${GITHUB_REF_NAME#v}"
           --notes-file "$RUNNER_TEMP/notes.md"

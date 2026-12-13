@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kubetaro
+Comment=Kubernetes desktop client
+Exec=kubetaro
+Icon=kubetaro
+Terminal=false
+Categories=Development;Network;
