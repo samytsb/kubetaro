@@ -1,4 +1,4 @@
-//! The Issues screen (Triage, frame A1, the start screen): the rules and the words are
+//! The Issues screen (Triage, frame A1): the rules and the words are
 //! in [`crate::issues`].
 //!
 //! - The main bar: "Issues", the tabs Open n, Watching n, Resolved today n ([`tabs`]).
@@ -8,13 +8,16 @@
 //!   "Everything else is healthy" with four stats and their sparklines, then the recent
 //!   Warning Events. Empty states: one sentence with an icon, skeleton rows before the
 //!   first data, a quiet line per refused source.
-//! - The pane (452 px, docked from 1 280 px, a drawer below): the eyebrow, the title,
+//! - The pane (452 px, docked from 1 280 px, over the list below; hidden while the
+//!   detail drawer is open): the eyebrow, the title,
 //!   "Root cause" and "Affected", the shared "Why?" ([`super::why::issue_pane`]), "See
 //!   the full why `w`" for an Application or a Certificate, "Check the permission", and
 //!   the actions row.
 //!
 //! Every list here is keyed by an element (never an `rsx!{}` item). Drawing sends
 //! nothing.
+
+use std::sync::Arc;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
@@ -56,7 +59,7 @@ fn events_kind() -> ResourceId {
 /// (keys `1` to `3`). A click sends nothing.
 pub fn tabs(view: &View) -> Element {
     let catalog = view.catalog();
-    let list = view.data.issues.as_deref();
+    let list = view.data.shown_issues();
     let active = view.ui.issues.tab;
     let label = catalog.text(keys::TABS);
     let items: Vec<Element> = IssueTab::ALL
@@ -81,9 +84,9 @@ pub fn tabs(view: &View) -> Element {
                     title: "{title}",
                     "aria-selected": if on { "true" } else { "false" },
                     onclick: move |_| {
-                        let list = click_view.data.issues.clone();
+                        let list = click_view.data.shown_issues().cloned();
                         click_view.update(move |ui| {
-                            crate::issues::set_tab(ui, tab, list.as_deref());
+                            crate::issues::set_tab(ui, tab, list.as_ref());
                             Vec::new()
                         })
                     },
@@ -109,17 +112,22 @@ pub fn tabs(view: &View) -> Element {
 
 // ---------------------------------------------------------------- the list
 
-/// The Issues screen: the list, the healthy strip, the recent events.
+/// The Issues screen: the filter row (the namespace token of every list and the search
+/// field), the list, the healthy strip, the recent events. The namespaces picked narrow
+/// the list and the recent events; the search narrows the list.
 pub fn issues_screen(view: &View) -> Element {
     let mut handle = view.handles.table;
-    // A screen change asked for the focus before the screen was mounted.
-    let focus_on_mount = view.ui.focus == Region::Table && !view.ui.picker.open;
+    // A screen change asked for the focus before the screen was mounted (not for its
+    // search field).
+    let focus_on_mount = view.ui.focus == Region::Table
+        && !view.ui.table(view.ui.active_table()).filter_focused
+        && !view.ui.picker.open;
     // Back from a detail (⌘[, Escape) or another screen: a new element starts at the
     // top; it scrolls back to where the list was, so the highlighted row shows again.
     let mut scroll = view.handles.issues_scroll;
     let restore_top = *scroll.peek();
     let focus_view = view.clone();
-    let list = view.data.issues.as_deref();
+    let list = view.data.shown_issues();
     let loading = list.is_none_or(|list| list.pods == kd_api::Freshness::Untracked);
     let class = if view.ui.focus == Region::Table {
         "center issues has-focus"
@@ -162,11 +170,12 @@ pub fn issues_screen(view: &View) -> Element {
                         if ui.focus != Region::Table {
                             ui.focus = Region::Table;
                             // The "⋯" of the pane closes when the list takes the focus.
-                            ui.peek.menu = false;
+                            ui.pane.menu = false;
                         }
                         Vec::new()
                     })
             },
+            {super::lists::issues_bar(view)}
             {content}
             {healthy(view)}
             {events(view)}
@@ -233,23 +242,44 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
         IssueTab::Resolved => resolved_more(list),
     };
     let more = (more > 0).then(|| catalog.text_count(keys::MORE, u64::from(more), &[]));
+    // A namespace or a search narrowing a tab the host cut looks among the issues it
+    // sent only: the tab says so (computed once per list, [`crate::issues::HostCut`]).
+    let cut = view.data.issues_cut.tab(tab);
+    let cut_note = cut.map(|sent| catalog.text_count(keys::FILTERED_CUT, u64::from(sent), &[]));
+    // A search that leaves nothing says so, not that all is well; nor does a narrowed
+    // tab the host cut (its issues beyond the cut are not known).
+    let search = view.ui.issues.search.trim();
+    let searching = !search.is_empty();
     let empty = items.is_empty().then(|| {
-        catalog.text(match tab {
+        if searching {
+            return Some(catalog.filter_no_result(search));
+        }
+        if cut.is_some() {
+            return None;
+        }
+        Some(catalog.text(match tab {
             IssueTab::Open => keys::NOTHING_OPEN,
             IssueTab::Watching => keys::NOTHING_WATCHING,
             IssueTab::Resolved => keys::NOTHING_RESOLVED,
-        })
+        }))
     });
     rsx! {
         div { class: "ilist", role: "list", {items.into_iter()} }
-        if let Some(empty) = empty {
+        if let Some(Some(empty)) = empty {
             p { class: "iempty", role: "status",
-                {icons::check_circle(16)}
+                if searching {
+                    {icons::search(16)}
+                } else {
+                    {icons::check_circle(16)}
+                }
                 span { "{empty}" }
             }
         }
         if let Some(more) = more {
             p { class: "imore", "{more}" }
+        }
+        if let Some(note) = cut_note {
+            p { class: "imore", role: "status", "{note}" }
         }
     }
 }
@@ -353,7 +383,13 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let click_view = view.clone();
     let double_view = view.clone();
     let double_issue = issue.clone();
+    let kinds = Arc::clone(&view.frame.kinds);
     let click_issue = issue.clone();
+    // The menu of the row: the actions of its cause (none for an owner the app cannot
+    // open).
+    let menu = crate::issues::row_menu(issue);
+    let more = menu.clone().map(|menu| super::row_menu::button(view, menu));
+    let context_view = view.clone();
     rsx! {
         div {
             key: "{key}",
@@ -364,10 +400,17 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
                 let mut rows = rows;
                 rows.write().insert(mount_key.clone(), event.data());
             },
+            oncontextmenu: move |event: MouseEvent| {
+                if let Some(menu) = menu.clone() {
+                    super::row_menu::open_on_right_click(&context_view, &event, menu);
+                }
+            },
             onclick: move |_| {
                 let id = id.clone();
                 let issue = click_issue.clone();
                 click_view.update(move |ui| {
+                    // A click on another row closes the menu of a row.
+                    ui.row_menu = None;
                     crate::issues::select(ui, id);
                     // Under 1 280 px the drawer opens over the row: its click guard.
                     crate::issues::note_row_click(ui, &issue);
@@ -380,7 +423,8 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
             },
             ondoubleclick: move |_| {
                 let issue = double_issue.clone();
-                double_view.update(move |ui| crate::issues::open_cause(ui, &issue))
+                let kinds = Arc::clone(&kinds);
+                double_view.update(move |ui| crate::issues::open_cause(ui, &issue, &kinds))
             },
             {severity_icon(issue.severity, resolved.is_some())}
             span { class: "title", "{title}" }
@@ -401,6 +445,7 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
                     span { class: "age", "{age}" }
                 }
             }
+            {more}
         }
     }
 }
@@ -530,8 +575,11 @@ fn events(view: &View) -> Element {
         .overview_summary
         .as_deref()
         .map_or(&[], |summary| &summary.warnings.latest);
+    // The events of the namespaces picked for every list (a Node event has none).
+    let namespace = &view.ui.namespace;
     let rows: Vec<Element> = latest
         .iter()
+        .filter(|warning| namespace.allows(warning.namespace.as_deref()))
         .take(crate::issues::EVENTS_SHOWN)
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
@@ -586,8 +634,10 @@ fn event_row(view: &View, index: usize, warning: &OverviewWarning) -> Element {
         &[("count", &catalog.count(u64::from(warning.count)))],
     );
     let age = crate::issues::duration(view.frame.now - warning.at);
-    let target = super::overview::warning_object(view, warning)
-        .map(|key| Target::Detail(key, DetailTab::Events));
+    let target = super::overview::warning_object(view, warning).map(|key| {
+        let list = crate::palette::list_screen(&key, &view.frame.kinds);
+        Target::Detail(key, DetailTab::Events, list)
+    });
     let class = if target.is_some() { "iev pick" } else { "iev" };
     let click_view = view.clone();
     rsx! {
@@ -629,13 +679,14 @@ pub fn pane(view: &View, drawer: bool) -> Element {
         .and_then(|list| crate::issues::find_resolved(list, &issue.id));
     let label = view.catalog().text(keys::PANE);
     let class = if drawer {
-        "peek drawer ipane"
+        "pane over ipane"
     } else {
-        "peek docked ipane"
+        "pane docked ipane"
     };
     let mut handle = view.handles.chain;
     let focus_view = view.clone();
     let double_view = view.clone();
+    let kinds = Arc::clone(&view.frame.kinds);
     let head = pane_head(view, issue, resolved);
     let tail = pane_tail(view, issue);
     rsx! {
@@ -647,7 +698,9 @@ pub fn pane(view: &View, drawer: bool) -> Element {
             onmounted: move |event| handle.set(Some(event.data())),
             // The second half of a double click on the row that just opened the drawer
             // opens the cause of that row (nothing once the guard has passed).
-            ondoubleclick: move |_| double_view.update(crate::issues::drawer_double_click),
+            ondoubleclick: move |_| {
+                double_view.update(|ui| crate::issues::drawer_double_click(ui, &kinds))
+            },
             onfocus: move |_| {
                 focus_view
                     .update(|ui| {
@@ -660,7 +713,7 @@ pub fn pane(view: &View, drawer: bool) -> Element {
                     })
             },
             div { class: "pchain",
-                div { class: "chain inpeek", {super::why::issue_pane(view, head, tail)} }
+                div { class: "chain inpane", {super::why::issue_pane(view, head, tail)} }
             }
         }
     }
@@ -846,11 +899,13 @@ mod tests {
                 if let Some(issues) = data.issues.as_mut() {
                     list(issues);
                 }
+                data.narrow_issues_again();
             });
-            let issues = host.peek().issues.clone();
+            state.with_mut(ui);
+            crate::ui::narrow_issues(&mut state, &mut host, &Catalog::french_utc());
+            let issues = host.peek().shown_issues().cloned();
             state.with_mut(|state| {
-                ui(state);
-                crate::issues::reconcile(state, issues.as_deref());
+                crate::issues::reconcile(state, issues.as_ref());
             });
         });
         dom.mark_dirty(ScopeId::APP);
@@ -890,7 +945,7 @@ mod tests {
             4
         );
         // The pane: eyebrow, title, root cause, affected, the chain, the permission.
-        assert!(html.contains("class=\"peek docked ipane\""));
+        assert!(html.contains("class=\"pane docked ipane\""));
         assert!(html.contains("Critique · depuis 19:06 · 2h 41m"));
         assert!(
             html.contains("<h2 class=\"why-title\">AWS refuse le SecretStore aws-sm-checkout</h2>")
@@ -913,13 +968,74 @@ system:serviceaccount:checkout:eso-reader --context";
         // The actions: Open <cause kind>, Copy chain.
         assert!(html.contains(">Ouvrir le SecretStore<"));
         assert!(html.contains(">Copier la chaîne"));
-        // The sidebar: Issues first, with the open count in critical text.
+        // The sidebar: Issues under the dashboard ("Cluster"), with the open count in
+        // critical text.
         let issues = html.find(">Problèmes</span>").expect("the entry");
         let overview = html
             .find(">Vue d&#39;ensemble</span>")
             .expect("the dashboard");
-        assert!(issues < overview);
+        assert!(overview < issues);
         assert!(html.contains("<span class=\"n bad\">5</span>"));
+    }
+
+    /// The filter row has the search field next to the namespace token; a search
+    /// narrows the rows and the counts of the tabs, and one that leaves nothing says
+    /// so (not that all is well).
+    #[test]
+    fn the_search_field_narrows_the_list() {
+        let mut dom = app();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("placeholder=\"Filtrer par nom, namespace, cause…\""));
+        assert!(html.contains("<span class=\"kbd\">/</span>"));
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| ui.issues.search = "spark".to_string(),
+        );
+        assert_eq!(rows(&html), 1);
+        assert!(html.contains(">Ouverts</span><span class=\"c\">1</span>"));
+        assert!(html.contains("value=\"spark\""));
+        let html = change(&mut dom, |_| {}, |ui| ui.issues.search = "zzz".to_string());
+        assert_eq!(rows(&html), 0);
+        assert!(html.contains("Aucun résultat pour"), "{html}");
+        assert!(html.contains("zzz"));
+        assert!(!html.contains("Rien ne requiert votre attention"));
+    }
+
+    /// A namespace or a search narrowing a tab the host cut looks among the issues it
+    /// sent only: the tab says so, and never shows its all-clear and its check.
+    #[test]
+    fn a_narrowed_tab_the_host_cut_says_so_and_never_shows_its_all_clear() {
+        let mut dom = app();
+        let note = "Seuls les 5 problèmes reçus ont été filtrés";
+        // More open issues than the list holds, nothing narrows: no note.
+        let html = change(&mut dom, |list| list.more_open = 120, |_| {});
+        assert!(!html.contains(note));
+        // A namespace none of the issues received is in.
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| ui.namespace = kd_api::view::NamespaceFilter::one("nowhere"),
+        );
+        assert_eq!(rows(&html), 0);
+        assert!(html.contains(note), "{html}");
+        assert!(!html.contains("Rien ne requiert votre attention"));
+        assert!(!html.contains("class=\"iempty\""), "no all-clear check");
+        // The whole list received (no issue beyond it, every affected object named):
+        // the all-clear is true there.
+        let html = change(
+            &mut dom,
+            |list| {
+                list.more_open = 0;
+                for issue in &mut list.open {
+                    issue.affected.count =
+                        u32::try_from(issue.affected.sample.len()).expect("a short sample");
+                }
+            },
+            |_| {},
+        );
+        assert!(!html.contains(note));
+        assert!(html.contains("Rien ne requiert votre attention"));
     }
 
     /// The list is diffed in place (never drawn again from scratch) when an issue
@@ -1146,9 +1262,10 @@ system:serviceaccount:checkout:eso-reader --context";
 
     /// What the wake loop runs after each wake, at launch on the Issues screen: only
     /// the subscriptions go out (no `OpenDetail`, no chain request); a highlight and a
-    /// tab change send nothing more; leaving the screen unsubscribes, once.
+    /// tab change send nothing more; leaving the screen sends nothing either (the
+    /// subscription lasts the session, for the count of the sidebar).
     #[test]
-    fn the_launch_sends_only_the_subscriptions_and_leaving_unsubscribes() {
+    fn the_launch_sends_only_the_subscriptions_and_leaving_keeps_them() {
         use std::sync::Arc;
         let fixture = Arc::new({
             let mut fixture = fixture::issues_view();
@@ -1172,9 +1289,9 @@ system:serviceaccount:checkout:eso-reader --context";
             let handles = crate::ui::Handles::new();
             let _ = crate::ui::reconcile_issues(state, host);
             crate::ui::request_pending_chain(&source, state, &frame);
-            crate::ui::after_peek(&source, state, &frame, handles);
+            crate::ui::after_drawer(&source, state, &frame, handles);
             crate::ui::subscribe_overview(&source, state, host, &frame);
-            crate::ui::subscribe_issues(&source, state, host, &frame);
+            crate::ui::subscribe_issues(&source, host, &frame);
         };
         let commands = |fixture: &crate::source::Fixture| -> Vec<kd_api::Command> {
             fixture
@@ -1207,7 +1324,7 @@ system:serviceaccount:checkout:eso-reader --context";
             wake(&mut state, &mut host);
         });
         assert_eq!(commands(&fixture).len(), 2);
-        // Leaving: `UnsubscribeIssues`, once.
+        // Leaving: nothing, the subscription stays.
         dom.in_scope(ScopeId::APP, || {
             state.with_mut(|ui| {
                 let _ = crate::keys::go_to(ui, crate::state::Screen::Pods);
@@ -1215,17 +1332,14 @@ system:serviceaccount:checkout:eso-reader --context";
             wake(&mut state, &mut host);
             wake(&mut state, &mut host);
         });
-        assert_eq!(
-            commands(&fixture).last(),
-            Some(&kd_api::Command::UnsubscribeIssues)
-        );
-        assert_eq!(commands(&fixture).len(), 3);
+        assert_eq!(commands(&fixture).len(), 2);
     }
 
-    /// The sidebar counts of Argo CD and cert-manager come from readings the host
-    /// already sends: with them, the launch on the Issues screen and leaving it send
-    /// exactly what they send without them (the two subscriptions, then
-    /// `UnsubscribeIssues`), and the window on Pods shows both counts.
+    /// The sidebar counts of the Applications and the Certificates come from readings
+    /// the host already sends: with them, the launch on the Issues screen and leaving it
+    /// send exactly what they send without them (the two subscriptions, nothing more),
+    /// and the window on Pods shows both counts (on the captions of their folded
+    /// groups), and the count of open issues on the entry of the Issues screen.
     #[test]
     fn the_add_on_counts_send_nothing() {
         use std::sync::Arc;
@@ -1263,9 +1377,9 @@ system:serviceaccount:checkout:eso-reader --context";
                 let handles = crate::ui::Handles::new();
                 let _ = crate::ui::reconcile_issues(state, host);
                 crate::ui::request_pending_chain(&source, state, &frame);
-                crate::ui::after_peek(&source, state, &frame, handles);
+                crate::ui::after_drawer(&source, state, &frame, handles);
                 crate::ui::subscribe_overview(&source, state, host, &frame);
-                crate::ui::subscribe_issues(&source, state, host, &frame);
+                crate::ui::subscribe_issues(&source, host, &frame);
             };
             let commands = || -> Vec<kd_api::Command> {
                 fixture
@@ -1300,18 +1414,31 @@ system:serviceaccount:checkout:eso-reader --context";
                 kd_api::Command::SubscribeIssues,
             ]
         );
-        assert_eq!(all.len(), 3);
-        assert_eq!(all.last(), Some(&kd_api::Command::UnsubscribeIssues));
+        assert_eq!(all, launch, "leaving sends nothing");
         assert!(html.contains("<h1>Pods</h1>"), "on Pods");
+        let list = fixture::issue_list();
+        let tone = if list.counts.critical > 0 {
+            "bad"
+        } else {
+            "warn"
+        };
+        let open = list.counts.open();
+        assert!(open > 0, "the fixture has open issues");
+        assert!(
+            html.contains(&format!(
+                "<span class=\"nl\">Problèmes</span><span class=\"n {tone}\">{open}</span>"
+            )),
+            "the Issues entry shows its count on Pods: {html}"
+        );
         assert!(
             html.contains(
-                "<span class=\"nl\">Argo CD</span><span class=\"n warn\" title=\"1 à surveiller\">1</span>"
+                "<span class=\"nl\">argoproj.io</span><span class=\"n warn\" title=\"1 à surveiller\">1</span>"
             ),
             "{html}"
         );
         assert!(
             html.contains(
-                "<span class=\"nl\">cert-manager</span><span class=\"n warn\" title=\"2 à surveiller\">2</span>"
+                "<span class=\"nl\">cert-manager.io</span><span class=\"n warn\" title=\"2 à surveiller\">2</span>"
             ),
             "{html}"
         );
@@ -1320,11 +1447,11 @@ system:serviceaccount:checkout:eso-reader --context";
         assert_eq!(launch_without, launch);
         assert_eq!(all_without, all);
         assert!(
-            html.contains("<span class=\"nl\">Argo CD</span></"),
+            html.contains("<span class=\"nl\">argoproj.io</span></"),
             "{html}"
         );
         assert!(
-            html.contains("<span class=\"nl\">cert-manager</span></"),
+            html.contains("<span class=\"nl\">cert-manager.io</span></"),
             "{html}"
         );
     }

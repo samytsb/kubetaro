@@ -360,6 +360,31 @@ impl Fixture {
             .collect()
     }
 
+    pub(crate) fn writes(&self) -> Vec<crate::testkit::RecordedWrite> {
+        self.server
+            .requests()
+            .iter()
+            // Every request but a read: the GETs, and the POSTs of the reviews that ask
+            // who the user is or what they may do (they change nothing).
+            .filter(|request| match request.method {
+                http::Method::GET | http::Method::HEAD => false,
+                http::Method::POST => !request.path.ends_with("reviews"),
+                _ => true,
+            })
+            .map(|request| crate::testkit::RecordedWrite {
+                method: request.method.to_string(),
+                path: request.path.clone(),
+                query: request.query.clone(),
+                content_type: request
+                    .headers
+                    .get(http::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string),
+                body: String::from_utf8_lossy(&request.body).into_owned(),
+            })
+            .collect()
+    }
+
     pub(crate) fn unmatched_requests(&self) -> Vec<String> {
         self.server
             .unmatched()
@@ -631,7 +656,9 @@ fn serve_metadata(server: &FakeApiServer, objects: &Objects) {
 
 /// The GET of each Secret by name: in full with `Accept: application/json` ("Afficher les
 /// valeurs", its YAML tab: [`full_secret`]), else in metadata form (the metadata GETs).
-/// The route with `accept` goes first: routes match in order.
+/// The route with `accept` goes first: routes match in order. Its `PATCH` (the dry run
+/// and the edit of the YAML tab) answers 200 with the object as it was: the fake
+/// cluster stores nothing.
 fn serve_secret_objects(server: &FakeApiServer, objects: &Objects) {
     for partial in objects.of_kind(Kind::Secret) {
         let (Some(namespace), Some(name)) = (
@@ -641,9 +668,14 @@ fn serve_secret_objects(server: &FakeApiServer, objects: &Objects) {
             continue;
         };
         let path = format!("/api/v1/namespaces/{namespace}/secrets/{name}");
+        let full = full_secret(&partial).to_string();
         server.always(
             RouteMatch::get(&path).accept("application/json"),
-            FakeResponse::json(200, &full_secret(&partial).to_string()),
+            FakeResponse::json(200, &full),
+        );
+        server.always(
+            RouteMatch::new(http::Method::PATCH, &path),
+            FakeResponse::json(200, &full),
         );
         let mut object = partial.clone();
         object["kind"] = json!("PartialObjectMetadata");
@@ -737,6 +769,7 @@ fn s1_cluster(dataset: &Dataset, user: &str) -> FakeApiServer {
     }
     serve_metadata(&server, &objects);
     serve_secret_objects(&server, &objects);
+    crate::live_runtime::serve_namespaces(&server, objects.namespaces());
     server
 }
 
@@ -826,6 +859,11 @@ fn rbac_cluster(dataset: &Dataset) -> FakeApiServer {
     ] {
         server.always(RouteMatch::get(&path), forbidden(resource, user));
     }
+    // The Namespaces cannot be listed either: the namespace token offers those seen.
+    server.always(
+        RouteMatch::get("/api/v1/namespaces").query("includeObject", "Metadata"),
+        forbidden("namespaces", user),
+    );
     for namespace in objects.namespaces() {
         serve(
             &server,

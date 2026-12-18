@@ -1,11 +1,11 @@
 //! The strings of Argo CD: the sidebar labels of its kinds, the labels of the summary
 //! fields of an Application (`kinds.field.argo_…`, emitted by kd-core), and the texts
-//! of the Argo CD view (`kinds.argo.…`). Sync and health words (`Synced`,
+//! of its table and of its "Why?" (`kinds.argo.…`). Sync and health words (`Synced`,
 //! `OutOfSync`, `Healthy`, `Degraded`…) are Argo CD's and never translated.
 
-/// Keys of the Argo CD view.
+/// Keys of the Applications (their table, their "Why?").
 pub mod keys {
-    /// "Argo CD": the sidebar entry and the page title.
+    /// "Argo CD": the area of an issue (the Issues screen).
     pub const TITLE: &str = "kinds.argo.title";
     /// "Lecture de l'Application…".
     pub const WHY_LOADING: &str = "kinds.argo.why_loading";

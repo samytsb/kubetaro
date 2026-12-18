@@ -3,12 +3,14 @@
 //! what is loaded (engine state, Pod index, rows of the generic tables).
 //!
 //! - "Résumé": metadata (labels, allowlisted annotations, owner), `status.conditions`
-//!   when the object has some, and the fields of the hook of its group (a Secret:
-//!   metadata only, nothing else is read);
-//! - "Événements": the Events listed with `involvedObject.uid`;
-//! - "Relations": the owner chain (owners, then their owners among the loaded rows),
+//!   when the object has some, the fields and the declared ports of the hook of its
+//!   group (a Secret: metadata only, nothing else is read), and the relations (shown
+//!   in "Related"): the owner chain (owners, then their owners among the loaded rows),
 //!   the children (loaded rows and Pods whose owner has this uid), then the relations
 //!   of the hook;
+//! - "Événements": the Events listed with `involvedObject.uid`;
+//! - "Pourquoi": only for an Argo CD Application or a cert-manager Certificate whose
+//!   row fails ([`DetailTab::for_object`]);
 //! - "YAML": the existing YAML request.
 
 use kd_api::detail::{
@@ -84,6 +86,7 @@ pub fn resource_detail_view(
                 conditions: Vec::new(),
                 fields: Vec::new(),
                 relations: Vec::new(),
+                ports: Vec::new(),
                 metadata_only,
                 issuance: None,
             };
@@ -95,11 +98,12 @@ pub fn resource_detail_view(
         }
         ObjectState::Found(object) => {
             let enricher = enricher_for(kind);
-            let (fields, conditions, extra) = if metadata_only {
-                // A Secret: no field and no condition. Its relations (the Pods that use
-                // it, the ExternalSecret that writes it) come from the engine state and
-                // from this metadata-only object, which holds no value.
+            let (fields, conditions, ports, extra) = if metadata_only {
+                // A Secret: no field, no condition and no port. Its relations (the Pods
+                // that use it, the ExternalSecret that writes it) come from the engine
+                // state and from this metadata-only object, which holds no value.
                 (
+                    Vec::new(),
                     Vec::new(),
                     Vec::new(),
                     enricher.relations(kind, object, context),
@@ -108,6 +112,7 @@ pub fn resource_detail_view(
                 (
                     enricher.summary_fields(kind, object),
                     conditions_of(object),
+                    enricher.ports(kind, object),
                     enricher.relations(kind, object, context),
                 )
             };
@@ -121,6 +126,7 @@ pub fn resource_detail_view(
                 conditions,
                 fields,
                 relations,
+                ports,
                 metadata_only,
                 issuance: None,
             };
@@ -131,11 +137,10 @@ pub fn resource_detail_view(
             )
         }
     };
-    let mut tabs = vec![DetailTab::Overview, DetailTab::Events];
-    if key.kind != Kind::Event {
-        tabs.push(DetailTab::Why);
-    }
-    tabs.push(DetailTab::Yaml);
+    // Why only for an Application or a Certificate whose row fails; the relations are
+    // in "Related" of the Overview.
+    let failing = matches!(&summary, DetailSummary::Resource(summary) if summary.severity == Severity::Failing);
+    let tabs = DetailTab::for_object(key.kind, failing);
     DetailView {
         key: key.clone(),
         presence,

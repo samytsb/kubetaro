@@ -2,6 +2,13 @@
 //! fetcher ([`KindFeed`]), the core table rules (filter, sort, freeze, selection)
 //! and the published [`KindView`].
 //!
+//! The namespaces picked for every list ([`KindBrowser::set_namespace`]) limit the rows
+//! of a namespaced kind in memory ([`Table::set_namespace`]), as on the Pods and External
+//! Secrets lists: the rows are usually listed in every namespace, so other namespaces are
+//! a filter change, not a new list. They stay when another kind opens. When the list of
+//! every namespace cannot serve them, the host lists each namespace picked alone and
+//! sends the rows of those tables here as one ([`KindBrowser::open`] with their scope).
+//!
 //! Rows live in memory only: nothing here writes the store.
 
 use std::collections::BTreeMap;
@@ -9,10 +16,9 @@ use std::collections::BTreeMap;
 use kd_api::resources::{
     ColumnDef, GenericRow, KindMode, KindStatus, KindView, KindViewCell, ResourceKind,
 };
-use kd_api::view::TableId;
+use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{CommandMessage, ObjectKey, UnixMillis};
 
-use super::table::namespaces_of;
 use crate::table::{CommandOutcome, PUBLISH_INTERVAL_MS, Table, is_stale_command};
 
 /// What the fetcher of a kind (the live list and watch) sends.
@@ -49,7 +55,10 @@ pub enum KindFeed {
 #[derive(Debug)]
 pub struct KindBrowser {
     kind: Option<ResourceKind>,
-    namespace: Option<String>,
+    /// The namespaces the rows were listed in (empty: every namespace).
+    scope: NamespaceFilter,
+    /// The namespaces picked (empty: every namespace), kept across kinds.
+    namespace: NamespaceFilter,
     columns: Vec<ColumnDef>,
     primary: usize,
     table_format: bool,
@@ -58,7 +67,6 @@ pub struct KindBrowser {
     table: Table<GenericRow>,
     /// Rows of a list in progress, by key.
     buffer: Option<BTreeMap<ObjectKey, GenericRow>>,
-    namespaces: Vec<String>,
     context_gen: u64,
     view_gen: u64,
     rows_changed: bool,
@@ -87,7 +95,8 @@ impl KindBrowser {
     pub fn new() -> Self {
         KindBrowser {
             kind: None,
-            namespace: None,
+            scope: NamespaceFilter::all(),
+            namespace: NamespaceFilter::all(),
             columns: Vec::new(),
             primary: 0,
             table_format: true,
@@ -95,7 +104,6 @@ impl KindBrowser {
             status: KindStatus::Ok,
             table: Table::new(TableId::Resources),
             buffer: None,
-            namespaces: Vec::new(),
             context_gen: 0,
             view_gen: 0,
             rows_changed: true,
@@ -109,9 +117,39 @@ impl KindBrowser {
         self.kind.as_ref()
     }
 
-    /// The namespace picked (`None`: every namespace).
-    pub fn namespace(&self) -> Option<&str> {
-        self.namespace.as_deref()
+    /// The namespaces picked (empty: every namespace), whatever the kind open.
+    pub fn namespace(&self) -> &NamespaceFilter {
+        &self.namespace
+    }
+
+    /// The namespaces the rows were listed in (empty: every namespace).
+    pub fn scope(&self) -> &NamespaceFilter {
+        &self.scope
+    }
+
+    /// Picks the namespaces of every generic table (empty: every namespace). They limit
+    /// the rows of a namespaced kind in memory (a filter change: no new list); a
+    /// cluster-scoped kind ignores them. Returns whether they changed.
+    pub fn set_namespace(&mut self, namespace: NamespaceFilter) -> bool {
+        if self.namespace == namespace {
+            return false;
+        }
+        self.namespace = namespace;
+        if self.table.set_namespace(self.rows_namespace()) {
+            self.rows_changed = true;
+        }
+        self.header_changed = true;
+        true
+    }
+
+    /// The namespaces the rows of the open kind are limited to: those picked, for a
+    /// namespaced kind.
+    fn rows_namespace(&self) -> NamespaceFilter {
+        if self.kind.as_ref().is_some_and(|kind| kind.namespaced) {
+            self.namespace.clone()
+        } else {
+            NamespaceFilter::all()
+        }
     }
 
     /// The columns, primary first.
@@ -133,11 +171,13 @@ impl KindBrowser {
         }
     }
 
-    /// Opens a kind in `namespace`: the rows of the previous kind go away. Opening the
-    /// same kind again keeps everything; the same kind in another namespace keeps its
-    /// filter, its sort and its saved view.
-    pub fn open(&mut self, kind: ResourceKind, namespace: Option<String>) {
-        if self.kind.as_ref().map(|open| open.id) == Some(kind.id) && self.namespace == namespace {
+    /// Opens a kind listed in `scope` (empty: every namespace; else one table per
+    /// namespace, whose rows the host sends as one): the rows of the previous list go
+    /// away. Opening the same list again keeps everything; the same kind listed in
+    /// another scope keeps its filter, its sort and its saved view. The namespaces
+    /// picked stay, and limit the rows of a namespaced kind.
+    pub fn open(&mut self, kind: ResourceKind, scope: NamespaceFilter) {
+        if self.kind.as_ref().map(|open| open.id) == Some(kind.id) && self.scope == scope {
             return;
         }
         let same_kind = self.kind.as_ref().map(|open| open.id) == Some(kind.id);
@@ -147,10 +187,12 @@ impl KindBrowser {
             self.table.view(),
         );
         self.kind = Some(kind);
-        self.namespace = namespace;
+        self.scope = scope;
         self.table = Table::new(TableId::Resources);
+        self.table.set_namespace(self.rows_namespace());
         if same_kind {
-            // Changing the namespace keeps the filter, the sort and the saved view.
+            // Another scope of the same kind keeps the filter, the sort and the saved
+            // view.
             self.table.set_filter(&filter);
             self.table.set_sort(sort);
             self.table.set_view(view);
@@ -160,19 +202,19 @@ impl KindBrowser {
             self.table_format = true;
         }
         self.buffer = None;
-        self.namespaces.clear();
         self.mode = KindMode::Loading { received: 0 };
         self.status = KindStatus::Ok;
         self.rows_changed = true;
         self.header_changed = true;
     }
 
-    /// Closes the table.
+    /// Closes the table; the namespaces picked stay for the next kind.
     pub fn close(&mut self) {
         if self.kind.is_none() {
             return;
         }
         *self = KindBrowser {
+            namespace: std::mem::take(&mut self.namespace),
             context_gen: self.context_gen,
             view_gen: self.view_gen,
             ..KindBrowser::new()
@@ -261,7 +303,6 @@ impl KindBrowser {
             }
             self.rows_changed = true;
         }
-        self.namespaces = namespaces_of(self.table_rows());
         self.mode = mode;
         self.status = KindStatus::Ok;
         self.header_changed = true;
@@ -300,18 +341,17 @@ impl KindBrowser {
         self.table.note_changes(u32::from(self.rows_changed), now);
         let mut table = self.table.snapshot(self.context_gen, self.view_gen);
         table.table = TableId::Resources;
-        if self.namespaces.is_empty() {
-            self.namespaces = namespaces_of(self.table_rows());
-        }
+        // The namespaces of every row (the table counts them row by row: no walk).
+        let namespaces = table.namespaces.clone();
         cell.publish(KindView {
             kind: self.kind.as_ref().map(|kind| kind.id),
-            namespace: self.namespace.clone(),
+            namespace: self.rows_namespace(),
             columns: self.columns.clone(),
             primary_columns: self.primary,
             table_format: self.table_format,
             mode: self.mode.clone(),
             status: self.status.clone(),
-            namespaces: self.namespaces.clone(),
+            namespaces,
             views: self
                 .kind
                 .as_ref()

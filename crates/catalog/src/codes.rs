@@ -258,7 +258,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::ProtectedIdentityUnconfirmed => (&[], &[USER]),
         Code::ProtectedOffline => (&[], &[CONTEXT]),
         // A delete refused before its dialog names the namespace of the object too.
-        Code::ProtectedInvalidTarget => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::ProtectedInvalidTarget | Code::ProtectedUidUnknown => (&[], &[KIND, NAMESPACE, NAME]),
         // The full read of a Secret ("Afficher les valeurs", the YAML tab). `command` is
         // `kubectl auth can-i get secrets --namespace=… --context=…`.
         Code::RevealForbidden => (&[], &[NAMESPACE, NAME, USER, COMMAND]),
@@ -274,6 +274,55 @@ pub fn code_params(code: Code) -> ParamSpec {
         }
         Code::DeleteConflict => (&[], &[KIND, NAMESPACE, NAME, MESSAGE]),
         Code::DeleteFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        // The edit of one object. The draft is never a parameter: a YAML error gives
+        // its `line` and `column` only, a refused field its `json_path`. `command` is
+        // `kubectl auth can-i patch <plural[.group]> --namespace=… --context=…`;
+        // `message` the server's `Status.message` (never for a Secret).
+        Code::EditInvalidYaml => (&[], &[LINE, COLUMN, KIND, NAMESPACE, NAME]),
+        Code::EditIdentityChanged | Code::EditLossyList => {
+            (&[], &[JSON_PATH, KIND, NAMESPACE, NAME])
+        }
+        Code::EditNoChange | Code::EditNotRead | Code::EditNotFound | Code::EditNoAnswer => {
+            (&[], &[KIND, NAMESPACE, NAME])
+        }
+        Code::EditForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
+        Code::EditConflict | Code::EditInvalid => (&[], &[KIND, NAMESPACE, NAME, MESSAGE]),
+        Code::EditFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        // The scale or the restart of one workload, the cordon of a Node (no
+        // namespace), the suspend or the trigger of a CronJob. `command` is `kubectl
+        // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `get
+        // cronjobs.batch` or `create jobs.batch`); `message` the server's
+        // `Status.message`, display-safe and cut at 300 characters.
+        Code::ScaleForbidden
+        | Code::RestartForbidden
+        | Code::CordonForbidden
+        | Code::SuspendForbidden
+        | Code::TriggerForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
+        Code::ScaleNotFound
+        | Code::ScaleNoAnswer
+        | Code::RestartNotFound
+        | Code::RestartNoAnswer
+        | Code::CordonNotFound
+        | Code::CordonNoAnswer
+        | Code::SuspendNotFound
+        | Code::SuspendNoAnswer
+        | Code::TriggerNotFound
+        | Code::TriggerNoAnswer => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::ScaleConflict
+        | Code::ScaleInvalid
+        | Code::RestartConflict
+        | Code::RestartInvalid
+        | Code::CordonConflict
+        | Code::CordonInvalid
+        | Code::SuspendConflict
+        | Code::SuspendInvalid
+        | Code::TriggerConflict
+        | Code::TriggerInvalid => (&[], &[KIND, NAMESPACE, NAME, MESSAGE]),
+        Code::ScaleFailed
+        | Code::RestartFailed
+        | Code::CordonFailed
+        | Code::SuspendFailed
+        | Code::TriggerFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
         // `path` is how the PATH was read (the login shell, the fixed environment).
         Code::PortForwardKubectlNotFound => (&[], &[PATH]),
         Code::PortForwardLimit => (&[], &[COUNT]),
@@ -529,6 +578,8 @@ mod tests {
             param::MESSAGE,
             param::PORT,
             param::SIGNAL,
+            param::LINE,
+            param::COLUMN,
         ];
         for code in Code::ALL {
             let spec = code_params(code);

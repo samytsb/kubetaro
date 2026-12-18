@@ -5,24 +5,31 @@
 //! from this machine to something in the cluster: it is confirmed in a dialog that names
 //! the context, the object and the ports, with a Start button.
 //!
-//! - [`request`] is the one entry point: the "⋯" item of the detail, `⇧F`, the palette
-//!   row, "Relancer…" of an ended row (and later the assistant) send what it builds. It
-//!   never starts anything: the host checks it, reads the object and answers with the
-//!   dialog, or why it cannot run.
+//! - [`request`] is the one entry point: the button of the action bar, `⇧F`, the palette
+//!   row, "Rediriger…" of one declared port (with that remote port), "Relancer…" of an
+//!   ended row and the card of the assistant send what it builds. It never starts
+//!   anything: the host checks it, reads the object and answers with the dialog, or why
+//!   it cannot run.
+//! - [`running_on`]: the forward that runs to one port of an object (its port then shows
+//!   the local URL and "Arrêter" in place of "Rediriger…").
 //! - [`PortForwardData`] (in [`crate::source::HostData`]): the dialog the host sent and
 //!   its verdict.
-//! - [`PortForwardUi`] (in [`crate::state::UiState`]): the two port fields of the dialog
-//!   and the popover of a row of the sidebar list.
+//! - [`PortForwardUi`] (in [`crate::state::UiState`]): the two port fields of the dialog,
+//!   and on the page of the port-forwards the keyboard cursor and the unfolded row
+//!   ([`page_key`]).
 //! - [`start_command`] is the only builder of [`Command::ConfirmPortForward`]: the
 //!   dialog's Start button calls it.
 //!
 //! The forwards themselves are rows of the host status (`status.forwards`, newest
-//! first): the sidebar lists them while there is one.
+//! first): the page of the port-forwards lists them (the "Port-forwards" entry of the
+//! "Network" section of the sidebar, with the number running).
 
 use kd_api::port_forward::{
     ForwardKind, ForwardRequest, ForwardState, PortForward, valid_local, valid_remote,
 };
 use kd_api::{Code, Command, Event, ObjectKey, Params};
+
+use crate::keys::{KeyInput, KeyName, KeyOutcome};
 
 /// The request of a forward of `object`, with the ports to propose: the host answers
 /// with the dialog ([`Event::PortForwardConfirmation`]) or why it cannot run. Nothing
@@ -41,7 +48,7 @@ pub fn offered(object: &ObjectKey) -> bool {
     ForwardKind::of(object.kind).is_some()
 }
 
-/// The most lines of kubectl output the popover of a failed forward shows.
+/// The most lines of kubectl output the unfolded row of a failed forward shows.
 pub const OUTPUT_LINES: usize = 6;
 
 // ------------------------------------------------------------------ what the host said
@@ -111,8 +118,52 @@ impl PortForwardData {
 pub struct PortForwardUi {
     /// The fields of the dialog on screen.
     pub fields: Option<ForwardFields>,
-    /// The row of the sidebar list whose popover is open.
-    pub popover: Option<u64>,
+    /// The row of the page of the port-forwards that is unfolded (its URL, what
+    /// failed, its buttons), by id.
+    pub open: Option<u64>,
+    /// The row of the page under the keyboard cursor, by id (`None`: the first one).
+    pub cursor: Option<u64>,
+    /// The ids of the rows of the page, in order (the host status, newest first).
+    pub rows: Vec<u64>,
+}
+
+impl PortForwardUi {
+    /// The row under the keyboard cursor: the one it was put on while it is listed,
+    /// else the first.
+    pub fn cursor_row(&self) -> Option<u64> {
+        self.cursor
+            .filter(|id| self.rows.contains(id))
+            .or_else(|| self.rows.first().copied())
+    }
+}
+
+/// The keys of the page of the port-forwards while it has the focus: j/k (and the
+/// arrows) move the cursor through the rows, Enter unfolds the row under it (its first
+/// button takes the focus) or folds it. Every other key is the window's.
+pub fn page_key(ui: &mut PortForwardUi, input: &KeyInput) -> KeyOutcome {
+    let down = input.is_char("j") || input.is(&KeyName::ArrowDown);
+    let up = input.is_char("k") || input.is(&KeyName::ArrowUp);
+    if down || up {
+        let Some(current) = ui.cursor_row() else {
+            return KeyOutcome::handled(Vec::new());
+        };
+        let at = ui.rows.iter().position(|id| *id == current).unwrap_or(0);
+        let next = if down {
+            (at + 1).min(ui.rows.len().saturating_sub(1))
+        } else {
+            at.saturating_sub(1)
+        };
+        ui.cursor = ui.rows.get(next).copied();
+        return KeyOutcome::handled(Vec::new());
+    }
+    if input.is(&KeyName::Enter) {
+        if let Some(id) = ui.cursor_row() {
+            ui.cursor = Some(id);
+            ui.open = (ui.open != Some(id)).then_some(id);
+        }
+        return KeyOutcome::handled(Vec::new());
+    }
+    KeyOutcome::ignored()
 }
 
 /// The two port fields of the dialog, as typed.
@@ -220,9 +271,10 @@ pub fn start_command(request: &ForwardRequest, fields: &ForwardFields) -> Option
 }
 
 /// Keeps the UI with what the host said: the fields follow the dialog (a new request
-/// starts them again, a verdict ends the wait), and the popover closes once its row is
-/// gone, or when a dialog shows (this one, or `other_dialog`: one of live mode or of a
-/// protected action, which may arrive while it is open).
+/// starts them again, a verdict ends the wait), the rows of the page follow the
+/// forwards, and the unfolded row folds once it is gone, or when a dialog shows (this
+/// one, or `other_dialog`: one of live mode or of a protected action, which may arrive
+/// while it is open).
 pub fn reconcile(
     ui: &mut PortForwardUi,
     data: &PortForwardData,
@@ -245,13 +297,23 @@ pub fn reconcile(
             }
         }
     }
-    if let Some(id) = ui.popover
-        && (other_dialog
-            || data.dialog.is_some()
-            || !forwards.iter().any(|forward| forward.id == id))
+    ui.rows = forwards.iter().map(|forward| forward.id).collect();
+    if let Some(id) = ui.open
+        && (other_dialog || data.dialog.is_some() || !ui.rows.contains(&id))
     {
-        ui.popover = None;
+        ui.open = None;
     }
+}
+
+/// The newest forward that runs (starting or active) to the remote `port` of `object`.
+pub fn running_on<'a>(
+    forwards: &'a [PortForward],
+    object: &ObjectKey,
+    port: u16,
+) -> Option<&'a PortForward> {
+    forwards.iter().find(|forward| {
+        forward.state.is_running() && forward.remote_port == port && forward.object == *object
+    })
 }
 
 /// How many forwards run (starting or active).
@@ -269,5 +331,45 @@ pub fn state_class(state: &ForwardState) -> &'static str {
         ForwardState::Active => "active",
         ForwardState::Failed { .. } => "failed",
         ForwardState::Stopped => "stopped",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(name: KeyName) -> KeyInput {
+        KeyInput::plain(name)
+    }
+
+    /// On the page of the port-forwards, j/k move the cursor through the rows and stay
+    /// at both ends; Enter unfolds the row under the cursor and folds it again; a row
+    /// that is gone takes the cursor back to the first.
+    #[test]
+    fn the_page_cursor_walks_the_rows_and_enter_unfolds_one() {
+        let mut ui = PortForwardUi {
+            rows: vec![3, 2, 1],
+            ..PortForwardUi::default()
+        };
+        assert_eq!(ui.cursor_row(), Some(3), "the first row before any move");
+        assert!(page_key(&mut ui, &KeyInput::char("j")).handled);
+        assert_eq!(ui.cursor_row(), Some(2));
+        let _ = page_key(&mut ui, &key(KeyName::ArrowDown));
+        let _ = page_key(&mut ui, &KeyInput::char("j"));
+        assert_eq!(ui.cursor_row(), Some(1), "it stays on the last row");
+        let _ = page_key(&mut ui, &KeyInput::char("k"));
+        assert_eq!(ui.cursor_row(), Some(2));
+        let _ = page_key(&mut ui, &key(KeyName::Enter));
+        assert_eq!(ui.open, Some(2));
+        let _ = page_key(&mut ui, &key(KeyName::Enter));
+        assert_eq!(ui.open, None, "Enter again folds it");
+        assert!(!page_key(&mut ui, &KeyInput::char("x")).handled);
+
+        ui.open = Some(2);
+        reconcile(&mut ui, &PortForwardData::default(), &[], false);
+        assert!(ui.rows.is_empty() && ui.open.is_none());
+        assert_eq!(ui.cursor_row(), None);
+        assert!(page_key(&mut ui, &key(KeyName::Enter)).handled);
+        assert_eq!(ui.open, None, "nothing to unfold");
     }
 }

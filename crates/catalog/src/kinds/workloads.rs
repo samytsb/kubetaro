@@ -14,6 +14,7 @@ pub const KEYS: &[&str] = &[
     "kinds.label.apps.statefulsets",
     "kinds.label.apps.daemonsets",
     "kinds.label.apps.replicasets",
+    "kinds.label..replicationcontrollers",
     "kinds.label.batch.jobs",
     "kinds.label.batch.cronjobs",
     // Summary fields.

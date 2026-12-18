@@ -334,16 +334,21 @@ fn r6_the_s4_title_has_no_mono_part() {
     assert!(markdown.starts_with("### Ce Pod est Ready, avec un avertissement\n"));
 }
 
+/// A chain without a track has no lede. In the Why tab of the drawer of its start, it
+/// offers no "Ouvrir" either: the drawer already shows that object.
 #[test]
-fn r6_a_chain_without_track_has_no_lede_and_a_plain_open_button() {
+fn r6_a_chain_without_track_has_no_lede_and_no_open_of_its_own_drawer() {
     let healthy = fixture::healthy_external_secret_chain();
-    let mut ui = fixture::eso_ui();
-    ui.chain.start = Some(healthy.start.clone());
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
+        ..fixture::pod_chain_ui(&healthy.start)
+    };
     let mut fixture = fixture::eso_view();
     fixture.data.chain = Some(Box::new(healthy));
     let html = render(fixture, ui);
+    assert!(html.contains("class=\"why-actions\""));
     assert!(!html.contains("lede-text"));
-    assert!(html.contains("<span class=\"open-label\">Ouvrir</span><span class=\"kbd\">↵</span>"));
+    assert!(!html.contains("open-label"));
 }
 
 #[test]
@@ -356,7 +361,7 @@ fn r6_the_main_bar_title_and_no_key_hint_strip_on_the_lists() {
         "<h1>Pods</h1><span class=\"count\">49{NBSP}870</span>"
     )));
     // Triage: no key-hint strip over a list; the keys are on the buttons (the `/` of
-    // the filter field, the `w` of "See why" in the peek) and in the shortcuts sheet.
+    // the filter field, the `w` of the Why tab of the drawer) and in the shortcuts sheet.
     for html in [&eso, &pods] {
         assert!(!html.contains("class=\"hints\""));
         assert!(!html.contains(">naviguer<"));
@@ -462,11 +467,12 @@ fn the_why_scroller_fades_its_last_24_px_above_the_actions() {
     assert!(!scroller.contains('#'), "no colour literal: {scroller}");
     assert_eq!(kd_ui_dioxus::chain::WHY_FADE, kd_tokens::layout::SPACE_6);
     assert!(APP_CSS.contains("\n.why-scroll > :last-child { margin-bottom: 0; }"));
-    // The detail tab, the peek and the issue pane end their content 24 px above the fade.
+    // The Why tab of the drawer and the issue pane end their content 24 px above the
+    // fade.
     for selector in [
         ".chain.inline .why-scroll",
-        ".pchain > .chain.inpeek .why-scroll",
-        ".ipane .pchain > .chain.inpeek .why-scroll",
+        ".pchain > .chain.inpane .why-scroll",
+        ".ipane .pchain > .chain.inpane .why-scroll",
     ] {
         let rule = css_rule(selector);
         let start = rule.find("padding: ").expect("a padding") + "padding: ".len();
@@ -484,9 +490,9 @@ fn the_why_scroller_fades_its_last_24_px_above_the_actions() {
 
 #[test]
 fn the_long_languages_share_one_label_column_in_a_panel_with_facts() {
-    // German 136 px, Spanish and Portuguese 120 px, only in the detail Why tab with a
-    // facts block (never the 440 px peek, where 136 px wraps a value); the rule of
-    // English and French untouched.
+    // German 136 px, Spanish and Portuguese 120 px, only in the Why tab of the drawer
+    // with a facts block (never the issue pane); the rule of English and French
+    // untouched.
     assert!(APP_CSS.contains(
         "\n.app:lang(de) .chain.inline .why-scroll:has(> .why-kv) { --why-kv-col: 136px; }"
     ));

@@ -13,10 +13,8 @@
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
-use kd_api::detail::DetailTab;
 use kd_api::resources::{RelatedObject, ResourceKind, ResourceSummary};
 
-use crate::keys::open_detail;
 use crate::state::Screen;
 use crate::table::StatusTone;
 use crate::text::display_safe;
@@ -139,16 +137,10 @@ fn object_name(related: &RelatedObject) -> String {
     }
 }
 
-/// Opens the detail of `key` from the detail.
+/// Opens the drawer of `key` from the drawer, over the list of its kind.
 fn open_handler(view: &View, key: ObjectKey) -> impl FnMut(Event<MouseData>) + 'static {
     let click_view = view.clone();
-    move |_| {
-        let key = key.clone();
-        click_view.update(move |ui| {
-            let table = ui.active_table();
-            open_detail(ui, table, key, DetailTab::Overview)
-        })
-    }
+    move |_| super::super::badges::open_in_drawer(&click_view, key.clone())
 }
 
 // ------------------------------------------------------------------ nodes
@@ -196,11 +188,7 @@ fn node_part(view: &View, summary: &ResourceSummary) -> Element {
                     class: class,
                     onclick: move |_| {
                         if let Some(key) = target.clone() {
-                            click_view
-                                .update(move |ui| {
-                                    let table = ui.active_table();
-                                    open_detail(ui, table, key, DetailTab::Overview)
-                                })
+                            super::super::badges::open_in_drawer(&click_view, key);
                         }
                     },
                     span { class: "rel-kind", title: "{label}", "{label}" }

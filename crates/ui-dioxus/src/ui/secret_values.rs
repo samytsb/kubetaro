@@ -1,7 +1,7 @@
 //! The keys of a Secret and their values in the detail ("Afficher les valeurs").
 //!
 //! [`values_part`] is the "Clés" section of the Overview of every Secret detail (one the
-//! engine holds, and the generic detail of the Secrets table); never of the peek pane.
+//! engine holds, and the generic detail of the Secrets table); never of a list.
 //! Its heading has one button: "Afficher les valeurs" (one read, no confirmation),
 //! "Lecture des valeurs…" while the host reads, "Masquer" once the values show. The
 //! state comes from [`crate::secret_values`].

@@ -7,7 +7,9 @@
 //! la commande" copies the command text, "Ajouter un dossier…" opens the folder panel
 //! of the system and adds the folder picked to the folders searched for exec plugins
 //! ([`add_folder_dialog`]), "Choisir un fichier…" opens the file panel of "Ouvrir un
-//! fichier kubeconfig…", then the context picker ([`choose_file_dialog`]). Every other
+//! fichier kubeconfig…", then the context picker ([`choose_file_dialog`]), "Choisir…"
+//! of the namespace cap line opens the popover of the namespace token (the namespaces
+//! picked are watched first, [`crate::lists::open_namespace_menu`]). Every other
 //! button is drawn disabled (rule L8).
 
 use std::path::Path;
@@ -274,7 +276,7 @@ pub fn access(view: &View, table: TableId) -> Element {
 
 /// One access line: "Vue limitée à 3 namespaces (droits)", the refusal, the
 /// `kubectl auth can-i` command to copy and "à demander à un admin"; or the cap line
-/// with "Choisir…" (disabled in v0.1).
+/// with "Choisir…", which opens the popover of the namespace token.
 fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
     let id = access_command_id(index);
     let class = if line.unreadable {
@@ -286,6 +288,7 @@ fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
     let copied = copied_text(view, &id);
     let click_view = view.clone();
     let click_id = id.clone();
+    let choose_view = view.clone();
     rsx! {
         div { key: "{index}", class: class,
             b { "{line.text}" }
@@ -305,7 +308,12 @@ fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
                 span { class: "note", "{note}" }
             }
             if let Some(choose) = &line.choose {
-                button { class: "btn small", r#type: "button", disabled: true, "{choose}" }
+                button {
+                    class: "btn small",
+                    r#type: "button",
+                    onclick: move |_| choose_view.update(crate::lists::open_namespace_menu),
+                    "{choose}"
+                }
             }
             if let Some(copied) = copied {
                 span { class: "copied", role: "status", "{copied}" }

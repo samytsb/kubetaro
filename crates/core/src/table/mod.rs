@@ -2,10 +2,13 @@
 //!
 //! The core owns order, filter and freeze: [`Table::snapshot`] gives the immutable view
 //! the engine publishes in a [`kd_api::ViewCell`]. Rules:
-//! - filter: case-insensitive substring on name, namespace and status (ESO: state), an
-//!   optional namespace ([`Table::set_namespace`]) and a saved view
-//!   ([`Table::set_view`]): a row is shown when it matches all three;
-//! - view counts: the rows of each saved view among those of the namespace and the
+//! - filter: the search of every list ([`kd_api::search`]: terms ANDed over the name,
+//!   the namespace, the status, the cells and the labels, `key=value` for a label; the
+//!   ExternalSecrets also by the translated word of their state, sent with the filter),
+//!   parsed once per filter change; an optional set of namespaces
+//!   ([`Table::set_namespace`]) and a saved view ([`Table::set_view`]): a row is shown
+//!   when it matches all three;
+//! - view counts: the rows of each saved view among those of the namespaces and the
 //!   filter text, kept up to date row by row (a publish never walks the rows for them;
 //!   a filter or namespace change counts them again, as it sorts them again);
 //! - default sort: severity (highest first), then namespace, then name; a sort by a
@@ -40,8 +43,9 @@ mod summary;
 
 use std::collections::BTreeMap;
 
+use kd_api::search::{SearchQuery, ShownWords};
 use kd_api::time::DurationMillis;
-use kd_api::view::{ListView, SectionFreshness, SortSpec, TableId, ViewCounts};
+use kd_api::view::{ListView, NamespaceFilter, SectionFreshness, SortSpec, TableId, ViewCounts};
 use kd_api::{ObjectKey, TableSnapshot, UnixMillis};
 use rpds::VectorSync;
 
@@ -50,7 +54,7 @@ pub use build::{
 };
 pub use command::{CommandOutcome, command_table, is_stale_command};
 pub use rate::{ChangeRate, HIGHLIGHT_MAX_CHANGES_PER_SECOND};
-pub use row::{TableRow, compare_rows, contains_ignoring_case, eso_state_name, is_pending_status};
+pub use row::{TableRow, compare_rows, is_pending_status};
 pub use summary::{eso_kpis, eso_segments};
 
 use frozen::{FrozenView, replacement_selection};
@@ -80,12 +84,15 @@ pub struct Table<R: TableRow> {
     rows: BTreeMap<ObjectKey, R>,
     /// The filter as the UI sent it.
     filter: String,
-    /// The filter lowercased, as the rows match it.
-    lowercase_filter: String,
-    /// The namespace the rows are limited to, `None` for every namespace.
-    namespace: Option<String>,
+    /// The translated words the list shows, sent with the filter
+    /// ([`kd_api::search::ShownWords`]).
+    words: ShownWords,
+    /// The filter parsed, as the rows match it.
+    query: SearchQuery,
+    /// The namespaces the rows are limited to, empty for every namespace.
+    namespace: NamespaceFilter,
     /// Number of rows per namespace (`""` for cluster-scoped rows), for the choices of
-    /// the namespace selector.
+    /// the namespace token (with those of the other lists).
     namespace_counts: BTreeMap<String, u32>,
     /// The saved view the rows are limited to.
     view: ListView,
@@ -109,8 +116,9 @@ impl<R: TableRow> Table<R> {
             table,
             rows: BTreeMap::new(),
             filter: String::new(),
-            lowercase_filter: String::new(),
-            namespace: None,
+            words: ShownWords::default(),
+            query: SearchQuery::default(),
+            namespace: NamespaceFilter::all(),
             namespace_counts: BTreeMap::new(),
             view: ListView::All,
             scope_counts: ViewCounts::default(),
@@ -159,9 +167,9 @@ impl<R: TableRow> Table<R> {
         &self.filter
     }
 
-    /// The namespace the rows are limited to, `None` for every namespace.
-    pub fn namespace(&self) -> Option<&str> {
-        self.namespace.as_deref()
+    /// The namespaces the rows are limited to, empty for every namespace.
+    pub fn namespace(&self) -> &NamespaceFilter {
+        &self.namespace
     }
 
     /// The namespaces that hold rows, sorted (cluster-scoped rows are not counted).
@@ -186,11 +194,7 @@ impl<R: TableRow> Table<R> {
     /// Whether `row` matches the namespace and the filter text (the scope the views are
     /// counted in).
     fn in_scope(&self, row: &R) -> bool {
-        let in_namespace = self
-            .namespace
-            .as_deref()
-            .is_none_or(|namespace| row.key().namespace.as_deref() == Some(namespace));
-        in_namespace && row.matches_filter(&self.lowercase_filter)
+        self.namespace.allows(row.key().namespace.as_deref()) && row.matches_filter(&self.query)
     }
 
     /// Whether `row` is shown: it matches the filter text, the namespace and the view.
@@ -298,20 +302,27 @@ impl<R: TableRow> Table<R> {
 
     /// Sets the filter (reorders). Returns `false` when the text did not change.
     pub fn set_filter(&mut self, text: &str) -> bool {
-        if self.filter == text {
+        self.set_filter_with(text, &ShownWords::default())
+    }
+
+    /// Sets the filter of a list that shows translated `words` (the states of the
+    /// ExternalSecrets, [`kd_api::search::ShownWords`]; reorders). Returns `false` when
+    /// neither the text nor the words changed.
+    pub fn set_filter_with(&mut self, text: &str, words: &ShownWords) -> bool {
+        if self.filter == text && self.words == *words {
             return false;
         }
         self.filter = text.to_string();
-        self.lowercase_filter = text.to_lowercase();
+        self.words = words.clone();
+        self.query = SearchQuery::parse_with(text, words);
         self.recount_views();
         self.rebuild_order();
         true
     }
 
-    /// Limits the rows to one namespace, or shows every namespace again with `None`
-    /// (reorders, like a filter change). Returns `false` when it did not change.
-    pub fn set_namespace(&mut self, namespace: Option<String>) -> bool {
-        let namespace = namespace.filter(|namespace| !namespace.is_empty());
+    /// Limits the rows to some namespaces, or shows every namespace again with an empty
+    /// filter (reorders, like a filter change). Returns `false` when it did not change.
+    pub fn set_namespace(&mut self, namespace: NamespaceFilter) -> bool {
         if self.namespace == namespace {
             return false;
         }
@@ -546,6 +557,7 @@ mod tests {
             last_restart_at: None,
             node: None,
             created_at: 0,
+            labels: Default::default(),
             deleted: false,
         }
     }
@@ -732,6 +744,7 @@ mod tests {
         let command = kd_api::Command::SetFilter {
             table: TableId::ExternalSecrets,
             text: "a".to_string(),
+            words: ShownWords::default(),
         };
         assert_eq!(table.apply_command(&command), CommandOutcome::OtherTable);
         let chain = kd_api::Command::RequestChain { start: key("a") };
@@ -751,11 +764,11 @@ mod tests {
         }
         assert_eq!(table.namespaces(), vec!["data", "payments", "web"]);
 
-        assert!(table.set_namespace(Some("web".to_string())));
-        assert!(!table.set_namespace(Some("web".to_string())));
+        assert!(table.set_namespace(NamespaceFilter::one("web")));
+        assert!(!table.set_namespace(NamespaceFilter::one("web")));
         assert_eq!(names(&mut table), vec!["a", "c"]);
         let view = table.snapshot(1, 2);
-        assert_eq!(view.namespace.as_deref(), Some("web"));
+        assert_eq!(view.namespace, NamespaceFilter::one("web"));
         assert_eq!(view.unfiltered_count, 4);
         assert_eq!(view.namespaces, vec!["data", "payments", "web"]);
 
@@ -773,9 +786,15 @@ mod tests {
         table.remove(&ObjectKey::namespaced(Kind::Pod, "data", "d"));
         assert_eq!(table.namespaces(), vec!["payments", "web"]);
 
-        // An empty namespace is every namespace.
-        assert!(table.set_namespace(Some(String::new())));
-        assert_eq!(table.namespace(), None);
+        // Two namespaces: the rows of both, and the views counted in both.
+        assert!(table.set_namespace(NamespaceFilter::from_names(["web", "payments"])));
+        assert_eq!(names(&mut table).len(), 5);
+        assert!(table.set_namespace(NamespaceFilter::from_names(["web", "data"])));
+        assert_eq!(names(&mut table), vec!["a", "c", "f"]);
+
+        // An empty filter is every namespace.
+        assert!(table.set_namespace(NamespaceFilter::one(String::new())));
+        assert!(table.namespace().is_all());
         assert_eq!(names(&mut table).len(), 5);
     }
 
@@ -827,9 +846,9 @@ mod tests {
         assert_eq!(table.view_counts().get(ListView::Failing), 1);
         assert_eq!(table.view_counts().get(ListView::Pending), 0);
         table.set_filter("");
-        table.set_namespace(Some("elsewhere".to_string()));
+        table.set_namespace(NamespaceFilter::one("elsewhere"));
         assert_eq!(table.view_counts(), ViewCounts::default());
-        table.set_namespace(None);
+        table.set_namespace(NamespaceFilter::all());
         assert_eq!(table.view_counts().get(ListView::All), 3);
 
         // An empty view keeps its tab: no row, the selection cleared.
@@ -867,7 +886,7 @@ mod tests {
         }
         table.snapshot(1, 1);
         table.select(Some(ObjectKey::namespaced(Kind::Pod, "payments", "b")));
-        assert!(table.set_namespace(Some("web".to_string())));
+        assert!(table.set_namespace(NamespaceFilter::one("web")));
         assert_eq!(names(&mut table), vec!["a", "c"]);
         assert!(matches!(selected_name(&table), Some("a" | "c")));
     }

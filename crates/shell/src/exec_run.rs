@@ -4,7 +4,9 @@
 //!
 //! "Lancer dans un terminal" of the connection banner ([`run_login`]) goes the same
 //! way with the login script: the `PATH` of exec plugins and the login command of
-//! aws, gcloud or az, nothing else.
+//! aws, gcloud or az, nothing else. So does "Drainer…" of a Node ([`run_drain`]): the
+//! environment of an exec, then `kubectl --context=<ctx> drain <node>
+//! --ignore-daemonsets --delete-emptydir-data`.
 //!
 //! Where the script goes: `$TMPDIR` on macOS (`<name>.command`, deleted by itself at
 //! launch), `$XDG_RUNTIME_DIR` on Linux (deleted by itself after use), both read from
@@ -19,13 +21,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kd_api::codes::param;
 use kd_api::connection::LoginTerminalOutcome;
 use kd_api::protected::ExecShellChoice;
+use kd_api::text::display_safe;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::Locale;
 use kd_core::auth::{LoginCommand, plugin_path_value, resolve_program};
 use kd_core::exec_script::{
-    DeleteAt, EnvChange, ExecPlan, ExecProgram, ExecScriptError, ExecTarget, LoginPlan,
-    LoginScriptTexts, ScriptTexts, copy_command_line, debug_command_line, identity_vars,
-    kubeconfig_value, kubectl_args, login_script, pre_apprun_changes, script,
+    DeleteAt, DrainPlan, DrainScriptTexts, EnvChange, ExecPlan, ExecProgram, ExecScriptError,
+    ExecTarget, LoginPlan, LoginScriptTexts, ScriptTexts, copy_command_line, debug_command_line,
+    drain_args, drain_copy_line, drain_script, identity_vars, kubeconfig_value, kubectl_args,
+    login_script, pre_apprun_changes, script,
 };
 use kd_core::live::ResolvedEnv;
 use kd_core::port_forward::ForwardCommand;
@@ -294,6 +298,178 @@ pub(crate) fn run_exec(
     )
 }
 
+/// The parameters of `exec.kubectl_not_found` for the drain of `node`: the command to
+/// copy and how the PATH was read.
+pub(crate) fn drain_missing_params(
+    kubeconfig: &[PathBuf],
+    path_source: Option<&str>,
+    context: &str,
+    node: &str,
+) -> Params {
+    let mut params = Params::new();
+    if let Ok(command) = drain_copy_line(kubeconfig, context, node) {
+        params.insert(param::COMMAND.to_string(), command);
+    }
+    if let Some(source) = path_source {
+        params.insert(param::PATH.to_string(), source.to_string());
+    }
+    params
+}
+
+/// "Drainer…" of `node`: the drain script in a terminal, exactly as an exec (the same
+/// environment, the same context and kubeconfig files), or its command on the
+/// clipboard. The app sends nothing to the cluster: kubectl does the drain. The lines
+/// the script prints are in `language`, the language of the UI that asked.
+///
+/// One log line names the drain: `action = "drain"`, the context and the Node
+/// (display-safe), the outcome (`launched`, `copied`, `not_copied` or `refused`) and
+/// its code. Never the script, the command or the kubeconfig files.
+pub(crate) fn run_drain(
+    environment: &ExecEnvironment,
+    node: &ObjectKey,
+    language: Locale,
+    launcher: &dyn TerminalLauncher,
+) -> ExecOutcome {
+    let outcome = drain_in_terminal(environment, node, language, launcher);
+    let (result, code) = match &outcome {
+        ExecOutcome::Launched { .. } => ("launched", None),
+        ExecOutcome::Copied { copied, code, .. } => {
+            (if *copied { "copied" } else { "not_copied" }, Some(*code))
+        }
+        ExecOutcome::Unavailable { code, .. } | ExecOutcome::Failed { code, .. } => {
+            ("refused", Some(*code))
+        }
+    };
+    tracing::info!(
+        action = "drain",
+        context = %display_safe(&environment.context),
+        node = %display_safe(&node.name),
+        outcome = result,
+        code = code.map(Code::as_str),
+        "drain answered"
+    );
+    outcome
+}
+
+/// [`run_drain`] without its log line.
+fn drain_in_terminal(
+    environment: &ExecEnvironment,
+    node: &ObjectKey,
+    language: Locale,
+    launcher: &dyn TerminalLauncher,
+) -> ExecOutcome {
+    let invalid = || ExecOutcome::Unavailable {
+        code: Code::ExecInvalidArgument,
+        params: Params::new(),
+    };
+    let context = environment.context.as_str();
+    if node.namespace.is_some() || context.is_empty() || context.starts_with('-') {
+        return invalid();
+    }
+    let Ok(command_line) = drain_copy_line(&environment.kubeconfig, context, &node.name) else {
+        return invalid();
+    };
+    let changes =
+        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
+    let restored = restored_env(&environment.env, &changes);
+    let Some(kubectl) = find_kubectl(&restored, &environment.settings, environment.platform) else {
+        return ExecOutcome::Unavailable {
+            code: Code::ExecKubectlNotFound,
+            params: drain_missing_params(
+                &environment.kubeconfig,
+                environment.path_source.as_deref(),
+                context,
+                &node.name,
+            ),
+        };
+    };
+    let path = plugin_path_value(&restored, &environment.settings.extra_path);
+    let lookup_env = |name: &str| restored.expose(name).map(str::to_string);
+    let find = |name: &str| resolve_program(name, &restored, &environment.settings.extra_path);
+
+    if environment.platform == Platform::Windows {
+        let Ok(args) = drain_args(context, &node.name) else {
+            return invalid();
+        };
+        // No script on Windows: the words go through `wt.exe` or PowerShell.
+        if !args.iter().all(|word| windows_safe(word)) {
+            return invalid();
+        }
+        let mut argv: Vec<OsString> = vec![kubectl.into_os_string()];
+        argv.extend(args.into_iter().map(OsString::from));
+        let candidates = terminal_candidates(
+            environment.platform,
+            LaunchTarget::Argv(&argv),
+            None,
+            &lookup_env,
+            &find,
+        );
+        return launch_first(
+            Purpose::Drain,
+            candidates,
+            &changes,
+            &command_line,
+            launcher,
+            None,
+        );
+    }
+
+    let place = ScriptPlace::of(environment, &restored);
+    let folder = place.folder.clone();
+    let failed = |folder: &Path| ExecOutcome::Failed {
+        code: Code::ExecScriptFailed,
+        params: script_failed_params(folder),
+    };
+    let catalog_texts = kd_catalog::Catalog::new(language).drain_script_texts(&node.name, context);
+    let texts = DrainScriptTexts {
+        header: catalog_texts.header,
+        press_enter: catalog_texts.press_enter,
+    };
+    let Ok((script_path, mut file)) = create_script_file(&folder, "kd-drain", place.suffix) else {
+        return failed(&folder);
+    };
+    let plan = DrainPlan {
+        kubectl,
+        kubeconfig: environment.kubeconfig.clone(),
+        path,
+        identity: identity_vars(&restored),
+        env_changes: changes.clone(),
+        context: context.to_string(),
+        node: node.name.clone(),
+        script_path: script_path.clone(),
+        delete_at: place.delete_at,
+    };
+    let bytes = match drain_script(&plan, &texts) {
+        Ok(bytes) => bytes,
+        Err(ExecScriptError::InvalidArgument | ExecScriptError::InvalidTemplate) => {
+            drop(file);
+            let _ = std::fs::remove_file(&script_path);
+            return invalid();
+        }
+    };
+    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(&script_path);
+        return failed(&folder);
+    }
+    let candidates = terminal_candidates(
+        environment.platform,
+        LaunchTarget::Script(&script_path),
+        environment.settings.terminal_command.as_deref(),
+        &lookup_env,
+        &find,
+    );
+    launch_first(
+        Purpose::Drain,
+        candidates,
+        &changes,
+        &command_line,
+        launcher,
+        Some(&script_path),
+    )
+}
+
 /// "Lancer dans un terminal": opens the login `command` of the failure on screen in the
 /// system terminal, exactly as an exec opens kubectl. The login script holds the `PATH`
 /// of exec plugins (so that the CLI resolves as the plugin did) and the command, nothing
@@ -423,6 +599,8 @@ enum Purpose {
     Exec,
     /// The login command of a failed connection.
     Login,
+    /// `kubectl drain` of a Node.
+    Drain,
 }
 
 impl Purpose {
@@ -430,6 +608,7 @@ impl Purpose {
         match self {
             Purpose::Exec => "exec",
             Purpose::Login => "login",
+            Purpose::Drain => "drain",
         }
     }
 }

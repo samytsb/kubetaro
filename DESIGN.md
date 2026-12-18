@@ -32,9 +32,9 @@ lighter, white hairlines, one indigo accent, and color only where something is w
 
 The order of the redesign is in the implementation brief (step 1, tokens and the
 window shell; step 2, the command palette and the shortcuts sheet; step 3, the lists
-with their saved views, filter tokens and the peek pane; step 4, the detail page and
-its logs; step 5, the shared "Why?"; step 6, the Issues screen, the start screen; step
-7, the first launch and the context picker; all in this document).
+with their saved views and filter tokens; step 4, the detail drawer and its logs; step 5, the shared "Why?"; step 6, the Issues screen; step 7, the first
+launch and the context picker; all in this document). The app opens on the Overview
+after a context is picked, at launch and after each pick.
 
 ## Colors
 
@@ -45,8 +45,8 @@ CSS names are the custom properties; Rust names the fields of `kd_tokens::Palett
 | CSS | Rust field | Dark (Triage) | Use |
 |---|---|---|---|
 | `--win` | `win` | `#0B0C0E` | the window behind the sidebar (and its foot) |
-| `--app` | `app` | `#111215` | the inset main panel: main bar, pages, docked peek, flat cards |
-| `--raised` | `raised` | `#17181C` | drawers, menus (language, "⋯"), selects |
+| `--app` | `app` | `#111215` | the inset main panel: main bar, pages, docked drawer, flat cards |
+| `--raised` | `raised` | `#17181C` | drawers, menus (language, "⋯", "⋮"), selects |
 | `--pop` | `pop` | `#1B1C21` | dialogs, the palette, popovers, tooltips |
 | `--line`, `--line-strong`, `--line-3` | `line`, `line_strong`, `line_3` | white 6.5 %, 10 %, 16 % | separators and table rows, control rings, the chain rail |
 | `--hover-wash`, `--selection-wash` | `hover_wash`, `selection_wash` | white 3.5 %, 6 % | hover; the selected row or entry (with a 2 px `--accent` bar) |
@@ -127,7 +127,9 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 | `SWITCHER_HEIGHT` | 34 | `NAV_ITEM_HEIGHT` | 28 |
 | `CONTENT_PADDING` | 16 | `SECTION_GAP` | 12 |
 | `TABLE_ROW_HEIGHT` | 34 | `TABLE_HEADER_HEIGHT` | 32 |
-| `FILTER_BAR_HEIGHT` | 44 | `PEEK_WIDTH` | 440 |
+| `FILTER_BAR_HEIGHT` | 44 | `DRAWER_WIDTH` (`--drawer-w`) | 560 |
+| `DRAWER_MIN_WIDTH` (`--drawer-min-w`) | 440 | `DRAWER_MAX_WIDTH` (`--drawer-max-w`) | 960 |
+| `DRAWER_LIST_MIN_WIDTH` | 400 | | |
 | `CONTROL_HEIGHT`, `BUTTON_HEIGHT` | 28 | `KEYCAP_SIZE` | 18 (on white 7 %) |
 | `CONTEXT_PICKER_WIDTH` (`--picker-w`) | 720 | `ICON_BUTTON_SIZE` | 24 |
 | `CONTEXT_PICKER_TOP` (`--picker-top`) | 92 | `CONTEXT_PICKER_ROW_HEIGHT` (`--picker-row-h`) | 54 |
@@ -138,8 +140,10 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 `main_panel_width(window)` and `main_body_height(window)` give the size of the pages
 inside the main panel. Radii: 6 to 8 for controls (`RADIUS_MD`, `RADIUS_LG`), 10 the
 main panel (`RADIUS_PANEL`), 12 dialogs, popovers and menus (`RADIUS_XL`), 4 keycaps and
-tags. Breakpoints: window 1100 x 700 minimum, the peek docked from 1280 px
-(`PEEK_DOCKED_MIN_WIDTH`, `peek_docked`), a drawer below.
+tags. Breakpoints: window 1100 x 700 minimum, the detail drawer docked beside the
+list from 1280 px (`DRAWER_DOCKED_MIN_WIDTH`, `drawer_docked`), over the list below.
+`drawer_width(wanted, window)` keeps a dragged width between the drawer's bounds and
+leaves the list 400 px at least.
 
 ## The window
 
@@ -149,23 +153,34 @@ tags. Breakpoints: window 1100 x 700 minimum, the peek docked from 1280 px
   dialogs; before a first pick it reads "? No context" in `--text-3`),
   **"Search or run…"** with its ⌘K keycap (it opens the command palette; the label fits
 the 216 px row in every language), and
-  the entries: **Issues** (the start screen, its open count in critical text when one
-  is Critical, else in warning text), Overview, **Assistant** (the chat icon and its ⌘J
-  keycap; it opens and closes the assistant panel, active while the panel is open);
-  **Pinned** (Pods, Deployments); **Add-ons** (External
-  Secrets; Argo CD and cert-manager when the cluster serves them); **Resources** (one
-  section per kind category, folded until opened, the kind on screen always listed);
-  **Custom resources**, folded, with the number of its kinds. Entries are 28 px with
-  no gap; group captions 11 px medium `--text-3` (the mockup's 11.5 on the scale). The
-  keyboard cursor walks the entries and the section titles (Enter opens or folds a
-  section). An entry shows its failing count in critical text, or its watch count in
-  warning text (a degraded Deployment is to watch, as in its list), from what the app
-  already reads (Argo CD and cert-manager from their periodic readings); nothing
-  otherwise. Icons are `--text-3`, the active entry `--text` on the selection wash; no
-  icon has a color of its own. Above the foot, only while the host has a port-forward,
-  the **"Port-forwards"** section (see "Port-forwards"); without one the sidebar is
-  unchanged.
-- **Sidebar foot**: the connection ("● Connected" with the user on the line under it,
+  the **tree** (as Lens), one section per kind category in this order: **Cluster**
+  (Overview, the landing view after a context is picked; **Issues**, its open count in
+  critical text when one is Critical, else in warning text; then Nodes, Namespaces,
+  Events, APIServices, FlowSchemas, PriorityLevelConfigs), **Workloads** (Pods
+  first), **Config**, **Network** (its kinds, then **Port-forwards**, the page of the
+  running forwards), **Storage**, **Access control**, and **Custom resources** last
+  (the CRDs, then one caption per API group in mono `--fs-xs` `--text-3`, folded until
+  opened). Each screen has one entry: the ExternalSecrets entry opens the External
+  Secrets view, the Applications and Certificates entries their tables. An entry reads
+  the plural Kubernetes kind, in English; a name too long for the row has a short form
+  (HPAs, CRDs, CSRs, MutatingWebhookConfigs, ValidatingWebhookConfigs,
+  PriorityLevelConfigs). A kind the cluster does not serve, or that the user cannot
+  list, has no entry; a section without entry is left out. Every section
+  starts open; its title (its icon, the category, a chevron on hover) folds it, and the
+  folds last for the session. A folded section or group still lists the entry of the
+  screen shown. Section titles and entries are 28 px with no gap, `--space-2` between
+  two sections; the entries line up under the label of their title (32 px in). The
+  keyboard cursor walks the section titles, the captions of the API groups and the
+  entries shown (Enter opens or folds a section or a group, ← folds, → opens). An entry shows its failing count in critical text, or
+  its watch count in warning text (a degraded Deployment, a NotReady node and a pending
+  claim are to watch), from what the app already reads (the Applications and the
+  Certificates from their periodic readings); Port-forwards the number running in
+  `--text-3`; a folded section or group adds up the counts of the entries it hides;
+  nothing otherwise. Icons are `--text-3`, the active entry `--text` on the selection
+  wash; no icon has a color of its own. No "Pinned", no "Add-ons": one tree.
+- **Sidebar foot**: the **Assistant** entry on top (the chat icon and its ⌘J keycap; it
+  opens and closes the assistant panel, active while the panel is open; not a stop of
+  the keyboard cursor), then the connection ("● Connected" with the user on the line under it,
   in mono, an AWS ARN cut to its resource such as `role/platform-oncall`; or the state
   of the connection with a sync icon and "Cancel" on the line under it; each line ends
   with an ellipsis, whole in the tooltip), a globe button for the language (its
@@ -173,16 +188,18 @@ the 216 px row in every language), and
   "Assistant settings…" and "Diagnostic report…"); the last notice of the host above them.
 - **Main panel** on `--app`, inset by 8 px at the top, right and bottom, radius 10, a
   1 px `--line` ring. Its **main bar** (46 px, a drag area but its controls) is one
-  component for every screen: the title and the object count ("Pods 50 000") on the
-  left, the dashboard's range switch next to them; on the right the stale watches chip
+  component for every screen: the title and the object count ("Pods 50 000"; "120 /
+  50 000" on a list while a filter hides rows, "Shown: 120 of 50 000" in its tooltip)
+  on the left, the dashboard's range switch next to them; on the right the stale watches chip
   (only when there are some), the resync progress and the TLS badge when they apply,
   "Live · HH:MM" (or the connection state), and "Protected" with its lock (its tooltip:
-  "Viewing changes nothing · delete and shell each ask for a confirmation").
+  "Viewing changes nothing · every action asks for a confirmation").
   In a narrow window the title and the informational items give up their width with an
   ellipsis; "Protected" never does. On a list, the saved views follow the count (see "Lists"). The one
-  banner slot sits under it; then the screen, with the peek of its selected row docked
-  on its right from 1280 px or a drawer over it. The assistant panel is a drawer over the
-  right of the screen, above the peek (see "Assistant panel").
+  banner slot sits under it; then the screen, with the detail drawer of a row docked on
+  its right from 1280 px or over it below (see "Detail drawer"). The assistant panel is
+  a drawer over the right of the screen, above the detail drawer (see "Assistant
+  panel").
 - **Dialogs** are centred over the main panel, on `--pop` over the `--scrim`. The
   scrim covers the window but four things stay above it: the traffic-light strip (it
   still drags the window), the context switcher, the language button, and the main
@@ -218,15 +235,47 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
 - **Filter row**, 44 px, a `--line` under it, padding 0 16: the **tokens** (24 px,
   radius 6, a `--line-strong` ring, 12 px; each part 0 7 px apart by a `--line`; the
   name in `--text-3`, the value in `--text`, the chevron or × in `--text-3`): the
-  namespace token "Namespace any ▾" (the native choice over it, a × once a namespace is
-  picked) and the "Status <view> ×" token of a saved view; then the filter field (the
-  search icon, "Filter by name, namespace, status…" in 13 px `--text-3`, the text in
+  namespace token "Namespace any ▾" (the one namespace picked, or "3 namespaces"; a ×
+  once a namespace is picked; one choice for every list, so the same value on Pods,
+  External Secrets, every namespaced kind and Issues) and the "Status <view> ×" token
+  of a saved view; then the filter field (the
+  search icon, "Filter: name, status, app=web…" in 13 px `--text-3`, the text in
   mono 12 px with the accent caret, the `/` keycap right after the placeholder: the
   field is as wide as its placeholder and gives up width with an ellipsis; a halo when
-  focused); on a generic kind the "All columns `c`" toggle (24 px, radius 6, a
-  `--line-strong` ring, 12 px `--text-2`); on the right the frozen-order pill and the
-  sort label ("Sorted by severity", 13 px `--text-3`, `--text-2` on hover, the whole
-  order in its tooltip).
+  focused); then the "Columns `c`" button of every list (24 px, radius 6, a
+  `--line-strong` ring, 12 px `--text-2`; the hover wash while its popover is open); on
+  the right the frozen-order pill and the sort label ("Sorted by severity", 13 px
+  `--text-3`, `--text-2` on hover, the whole order in its tooltip).
+- **Search**: the same rules on every list and on Issues. A term matches the name, the
+  namespace, the status and every column the list can show (shown or hidden), any case;
+  `key=value` matches a label exactly, `key` alone a label key; several terms must all
+  match. Pods and ExternalSecrets carry their labels for it. A translated word a list
+  shows (the state of an ExternalSecret, "En échec") matches as it reads.
+- **Namespace popover**: a click on the namespace token, ⌘⇧N on a list or "Choose…" of
+  the namespace cap line opens it under the token (the token keeps the hover wash): 260
+  px, on `--raised`, radius 12, a `--line-strong` ring and `--popover-shadow`, padding
+  4, the transparent catcher of the menus over the window. On top the search field (the
+  search icon, "Search namespaces" in 13 px `--text-3`, a `--line` under it; it takes
+  the focus), then a listbox (the rows of the choosers, 320 px at most, then it
+  scrolls): "All namespaces" first, then one row per namespace in mono 12 px, those
+  chosen when it opened first. Each row has a 14 px checkbox (a `--line-strong` ring,
+  radius 2; filled with `--btn-bg` and a `--btn-text` check when picked). The keyboard
+  row has the selection wash and the accent bar. ↑ ↓ move, Space toggles, Enter,
+  Escape and ⌘⇧N close (the focus goes back to the filter field when it had it); a
+  click toggles; each toggle applies at once. "No namespace matches" in
+  12 px `--text-3` when the search leaves none. The namespaces offered are those of the
+  cluster when the user may list them, else the context's default namespace and those
+  seen in the rows.
+- **Column chooser**: a click on "Columns" or `c` in the rows opens it under the button
+  (beside an open drawer too; never under a wide drawer, which hides the list),
+  the namespace popover without its search field: "Default columns" first (checked
+  while the list shows its default columns), then the name (checked, in `--text-3`,
+  "Always shown" in its tooltip: it cannot be hidden), then one row per column in table
+  order, each with its checkbox. ↑ ↓ (j k) move, Space toggles, Enter, Escape and `c`
+  close; a click toggles; each toggle applies at once and the other columns take the
+  room. The default columns: every column of the Pods and External Secrets tables, the
+  priority-0 columns of a generic kind (with its namespace when several namespaces
+  show). The choice is kept per list for the session; it is not saved yet.
 - **Table**: header 32 px (12 px medium `--text-3`, padding 0 10, the first cell 18
   from the edge), rows 34 px with a `--line`, cells `--text-2`, names in mono 12 px
   `--text`; the selected row on the selection wash with a 2 px `--accent` bar on its
@@ -237,90 +286,120 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
   while the longest name drawn (up to 30 characters) would be cut, so at 1 100 px the
   Pod names show whole without Node. A generic column is never narrower than its
   header ("Health Status" stays whole); a name after a severity dot leaves room for
-  the dot (one ellipsis, never two).
+  the dot (one ellipsis, never two). The last track of every list is the "⋮" of its
+  rows (36 px: the 24 px icon button, then 12 px so that its dots end where the
+  content of the panel ends); the last column keeps the 10 px padding of the cells.
+- **Row menu** (`ui::row_menu`): "⋮" at the right end of every row of every list (the
+  icon button, `--text-3`; seen on hover, on the selected row and while its menu is
+  open, with the hover wash), a right-click on the row, or ⇧F10 (or the context-menu
+  key) on the selected row opens the menu of that row: the "⋯" menu of the drawer (on
+  `--raised`, radius 8, a `--line-strong` ring and `--popover-shadow`, padding 4, items
+  of 30 px with a 14 px icon in `--text-3`), drawn over the rows under the row (over
+  it near the bottom of the list), its right edge under the "⋮". Its items are the
+  action bar of the object (see "Action bar": the same items, the same disabled
+  reasons as tooltip and accessible description), then "Copy name" (and "Copy chain"
+  on the lists that show a chain), then a `--line` separator and "Delete…" last, its
+  icon and label in `--critical-text`. No keycaps: the keys of the bar act on the
+  selected row, not on the row of the menu. One menu is open at a time in the app;
+  opening it does not select the row. The keyboard item has the hover wash; ↑ ↓ (j k),
+  Home and End move, Enter or Space runs, Escape closes. A click outside closes it.
 
-## Peek pane (frame A2)
+## Detail drawer (frames A2, A3)
 
-The selected row of a list on its right, in the slot the chain panel had: 440 px on
-`--app` with a `--line` on its left, docked from 1280 px; below, a drawer on
-`--raised` with the popover shadow, over the list. Its scrolled part has padding 18 20:
+The detail of one object, every kind (Pods, ExternalSecrets, stores, Secrets and
+ConfigMaps, Argo CD Applications, Certificates, the generic kinds), in one drawer on
+the right of its list. The list stays visible and usable on its left: the main bar
+stays the list's, and j/k in the list move the drawer with the selection. There is no
+other layer: no peek, no full page.
 
-- the eyebrow: the kind icon, "Kind · namespace" in 12 px `--text-3`, the `esc`
-  keycap on the right (a click closes the peek);
-- the name in mono 15 px medium (`--fs-lg`), then the status badge (22 px, radius 6,
-  12 px medium: red text on the critical wash, amber on the warning wash, else
-  `--text-2` on white 5 %, with its dot);
-- the **cause banner** (only from a chain the app already holds): radius 8, a 1 px
-  border of `--critical` at 28 %, the critical wash, padding 10 12, margin 14 0 18; the
-  head "Blocked by <kind> <name>" in medium, a light red (critical text mixed with
-  `--text`), the alert icon in `--critical`; one sentence in 12.5 px `--text-2`; "See
-  why `w`" as a `--link`;
-- sections: a title in 12 px medium `--text-2` with a `--line` rule after it;
-  "Containers" (each in a 1 px `--line` box, radius 8, padding 10 12: the name in mono,
-  the state with its dot, "n restarts" in 12 px `--text-3` on the right, the message in
-  mono 11.5 px `--text-2` with the names of objects the app holds as `--link`
-  underlined at 40 %); "Properties" (one grid: the labels in `--text-3` take 96 px and
-  grow to the longest one, up to 160 px, a longer one with an ellipsis and its
-  tooltip; values in `--text`, names in mono); a Certificate has its expiry badge
-  next to its `Ready` one ("Expires in 4d23h", red under 7 days, as in its row);
-- the actions row at the bottom (padding 12 20, a `--line` above): "Open ↵" primary,
-  "Logs l", "Shell s" (disabled with its reason under the row), "⋯" on the right (a
-  menu on `--raised` with "Copy chain y").
-
-`w` swaps the content for the chain view: a "Back to the peek" ghost button with the
-`w` keycap, then the shared "Why?" (below) of the object: a Pod, an ExternalSecret, an
-Application or a Certificate.
-
-## Detail page (frame A3)
-
-The page of one object in the place of its list (every kind: Pods, ExternalSecrets,
-stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic kinds).
-
-- **Main bar = breadcrumb**: `←` (15 px, `--text-3`, a wash on hover; ⌘[), the list
-  name and the namespace in 13 px `--text-2` (buttons, `--text` on hover), chevrons of
-  13 px in `--text-3`, then the name in mono 12 px medium `--text`. On the right, 8 px
-  apart: "Logs l" (a Pod, off its Logs tab), "Shell s" (the exec button; its reason,
-  when it is disabled, is its tooltip and its accessible description, not a line of the
-  bar), "⋯" (the menu of the peek, opening downward; on a detail of a Pod, Service,
-  Deployment or StatefulSet "Port-forward… ⇧F" comes after the copy items,
-  with the forward icon, in the plain item style (`--text-3` when it is disabled); it
-  ends, after a 1 px `--line` separator, with "Delete… ⌘⌫": the trash icon and the label in
-  `--critical-text`, `--text-3` when it is disabled), the state chips of the main bar
-  and "Protected". Delete stays inside "⋯": never a button on the bar. The crumbs fit in what this group leaves, every chip counted: the
-  namespace crumb gives way first (ellipsis, 24 px at least), then the name is cut in
-  its middle (`detail::fit_crumbs`; the name crumb ends with an ellipsis rather than
-  being cut).
-- **Header**, padding 18 24 0: the name in mono 20 px medium (`--fs-xl`), the status
-  badge of the peek ("CrashLoopBackOff · 38 restarts"), the freshness badge when the
-  source is not live; the meta line 6 px under it, 12.5 px `--text-3` with values in
-  `--text-2` (names in mono 12 px), items 18 px apart. The Logs tab keeps the name at
-  17 px (`--fs-title`) and the badge, padding-top 14.
-- **Tabs**: 36 px, 20 px apart, padding 0 24, a `--line` under the row across the page;
+- **Frame**: `--drawer-w` (560 px) on `--app` with a `--line` on its left, docked
+  beside the list from 1280 px (the list narrows; it slides in with `--dur-panel`);
+  below, it lies over the list on `--raised` with the popover shadow (`z-index` 4). Its
+  left edge (`.drawer-edge`, 4 px, `col-resize`, a `--line-strong` inset line on hover)
+  drags its width between `--drawer-min-w` (440) and `--drawer-max-w` (960), the list
+  keeping 400 px; the width lasts for the session and is never saved. "⤢" (or `z`)
+  gives the drawer the whole main panel and back: the list is not drawn under a wide
+  drawer, and its Overview has its two columns where the drawer docks.
+- **Eyebrow**, padding 12 12 0 24: the kind icon, the kind and its namespace in 12 px
+  `--text-3` ("Pod · payments"; the namespace is a button that sets the namespace of
+  every list, `--text` on hover), then "⤢" and × as icon buttons on the right ("Full
+  width (z)", "Close (esc)").
+- **Header**, padding 4 24 0: the name in mono 20 px medium (`--fs-xl`), the status
+  badge (22 px, radius 6, 12 px medium: red text on the critical wash, amber on the
+  warning wash, else `--text-2` on white 5 %, with its dot; "CrashLoopBackOff · 38
+  restarts"; a Certificate has its expiry badge next to its `Ready` one, "Expires in
+  4d23h", red under 7 days, as in its row), the freshness badge when the source is not
+  live; the meta line 6 px under it, 12.5 px `--text-3` with values in `--text-2`
+  (names in mono 12 px), items 18 px apart. The Logs tab keeps the name at 17 px
+  (`--fs-title`) and the badge, padding-top 14.
+- **Actions row**, padding 12 24 0, 8 px apart, wrapping in the drawer: the action bar
+  of the object (below), then "⋯" on the right (a menu on `--raised`, opening downward:
+  "Copy name", and "Copy chain y" where a chain applies).
+- **Action bar** (`ui::actions`, the same in the menu of a row): the kind's own buttons, then
+  "Edit ⌘E" (the pencil icon; the YAML tab in edit mode) and "Delete… ⌘⌫" on every kind
+  the app lists. A Pod has "Logs l" (off its Logs tab),
+  "Shell s" (the terminal icon) and "Port-forward… ⇧F" (the forward icon); a Service, a
+  Deployment or a StatefulSet "Port-forward…" (its dialog picks the port; each declared
+  port also has its own "Forward…" in the body, see "Overview"). A Deployment, a
+  StatefulSet or a ReplicaSet has "Scale…" (a vertical arrow with a head at each end),
+  and a Deployment, a StatefulSet or a DaemonSet "Restart…" (an arrow turning back on
+  itself), before "Edit". A Node has "Cordon…" (a circle crossed out) or "Uncordon…"
+  (a check in a circle), the one of its state, then "Drain…" (an arrow out to a
+  corner); a CronJob has "Trigger…" (a lightning bolt), then "Suspend…" (two bars) or
+  "Resume…" (a triangle pointing right), the one of its state. None of these has a
+  keycap. A Secret has
+  none: "Show values" stays in its Keys section. Each is a `.btn` with its keycap.
+  "Delete…" is in the danger style of the bar: the plain button face with the trash
+  icon and the label in `--critical-text`, the critical wash on hover; the solid red
+  button stays the confirmation popup's. A disabled button is the dimmed `.btn` (and
+  "Delete…" `--text-3`); its reason is its tooltip and its accessible description, not
+  a line of the bar. "⋯" holds the copies only. An owner of the chain (a name-only
+  reference) has no button.
+- **Tabs**: 36 px, 20 px apart, padding 0 24, a `--line` under the row across the drawer;
   13 px medium `--text-2`, the selected one `--text` with a 2 px `--text` underline
-  (radius 2). Why carries a 7 px `--critical` dot when the object fails; Events its
-  count in 12 px `--text-3`.
-- **Overview**: a grid `1fr` + 330 px (`--detail-side-w`), 28 px apart, padding 16 24;
-  one column under 1280 px. Sections are the peek's (a 12 px medium `--text-2` title
-  and a `--line` rule; "All n" as a `--link` at the end of "Latest events"), 18 px
-  apart. The cause banner is the peek's with the cause sentence as its title, the
-  chain in one line (12.5 px `--text-2`, names in mono) and two `--link` actions with
-  keycaps. Containers: a 1 px `--line` box each, radius 8, padding 10 12: the name in
+  (radius 2). Why is there only while the object fails, and only on a Pod, an
+  ExternalSecret, an Application or a Certificate; it carries a 7 px `--critical` dot.
+  A Why tab the user is on stays until another tab is picked, without its dot once the
+  object recovers. Events carries its count in 12 px `--text-3`.
+- **Overview**: one column in the drawer, padding 16 24: the related objects, the
+  properties and the labels come after the main part. A wide drawer where the drawer
+  docks has a grid `1fr` + 330 px (`--detail-side-w`), 28 px apart. Sections have a
+  12 px medium `--text-2` title and a `--line` rule ("All n" as a `--link` at the end
+  of "Latest events"), 18 px apart. The **cause banner** (only from a chain the app
+  already holds): radius 8, a 1 px border of `--critical` at 28 %, the critical wash,
+  padding 10 12; the cause sentence as its title in medium, a light red (critical text
+  mixed with `--text`), the alert icon in `--critical`; the chain in one line (12.5 px
+  `--text-2`, names in mono) and two `--link` actions with keycaps. Containers: a 1 px `--line` box each, radius 8, padding 10 12: the name in
   mono 12 px, the role tag, the image in mono 11.5 px `--text-3` (ellipsis), the state
   at the right in its tone ("waiting · CreateContainerConfigError"), the restarts in
-  `--text-3`; the message in mono 11.5 px. Conditions: rows of 32 px between `--line`
+  `--text-3`; its ports (rows of `--control-h`, no rule, see Ports); the message in
+  mono 11.5 px. Ports (a Service, the Pod template of a Deployment or a StatefulSet:
+  a section after the key fields; the ports of a container: rows in its box): one row
+  per declared port, rows of 32 px between `--line` rules, `--fs-sm` mono: the
+  container of a template port in `--text-3`, the port as kubectl writes it ("http
+  80→8080/TCP") in `--text`, "nodePort 30080" in `--fs-xs` `--text-3`; at the right of
+  a TCP port the small button "Forward…" (the forward icon, `.btn.small`; dimmed with
+  the reason of the bar's "Port-forward…" as its tooltip; no pointer event for 500 ms
+  after the detail opened), or, while a forward of that port runs, the 7 px dot of its
+  state, its address "127.0.0.1:8080" in mono `--fs-xs` (a `--link` with the external
+  icon once Active, `--text-2` while Starting) and the small "Stop" button (the stop
+  icon). A UDP or SCTP port has no button (kubectl forwards TCP only). The text lines of
+  the ports are not repeated in the key fields. Conditions: rows of 32 px between `--line`
   rules, a grid 150 / 80 / 1fr / 70: the type in mono, the status with its dot, the
   reason and the time in `--text-3`; the message of a condition in its bad state under
   it in 12 px `--text-2`; no section for a kind without conditions. Events: rows of
   32 px, a grid 16 / 130 / 1fr / count / 60 (the count column as wide as the widest
   count of the list in its language, 40 px at least): a warning triangle in `--warning`
-  or a check in `--text-3`, the reason in `--text`, the message in `--text-2` (links as
-  in the peek), ×count and the age in `--text-3`. Related: rows of 30 px, the kind in a
+  or a check in `--text-3`, the reason in `--text`, the message in `--text-2` (the
+  names of objects the app holds as `--link` underlined at 40 %), ×count and the age in
+  `--text-3`. Related: rows of 30 px, the kind in a
   `--text-3` column as wide as the longest kind shown (140 px at most,
   `--rel-kind-w`), the name in mono 12 px `--link`, the state at the right in its
   status color without a dot; when both do not fit, the name is cut in its middle down
   to 18 characters, then the state goes under it, right-aligned, on a second line.
-  Properties as in the peek (only the fields shown nowhere else; no section when none
-  is left); Labels as mono 11 px chips with a `--line-strong` ring, radius 5, only when
+  Properties (one grid: the labels in `--text-3` take 96 px and grow to the longest
+  one, up to 160 px, a longer one with an ellipsis and its tooltip; values in `--text`,
+  names in mono; only the fields shown nowhere else; no section when none is left); Labels as mono 11 px chips with a `--line-strong` ring, radius 5, only when
   there are some. The key fields of a generic kind: names, versions and dates in mono,
   prose in the UI font. The keys of a Secret: the "Keys" section with one small
   button at the right of its title ("Show values", "Reading the values…" disabled,
@@ -334,18 +413,40 @@ stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic 
   wrapped (the other columns on its first line); in "Latest events" a message keeps one
   line, whole in its tooltip. **YAML tab**: the well
   (`--well`, a `--line` ring, radius 8), mono 12.5 px at 1.6, keys in `--link`, line
-  numbers in `--text-3` drawn by CSS counters (not copied). **Why tab**: the shared
-  "Why?" (below) in a column of 640 px at most, or "See the chain w" before the chain
-  of a Pod or an ExternalSecret was asked for; an Application and a Certificate draw it
-  from their detail; the other kinds keep their relations.
+  numbers in `--text-3` drawn by CSS counters (not copied). Its bar: the "Read only" tag,
+  then on the right "Edit" (small, the pencil icon) and "Copy". In edit mode the tag
+  says "Editing" in `--accent` on its 12 % wash, and the right of the bar has "Cancel"
+  and "Check…" (small, primary; "Checking…" and disabled while the cluster checks). The
+  editor is the same well: the line numbers in a 44 px gutter in `--text-3` (one text
+  node, not copied), then the text field in `--text` with an `--accent` caret, no wrap,
+  no spell check, as tall as its lines (the drawer scrolls); a focused field gives the
+  well the accent ring and the focus halo. Why the last check failed sits between the
+  bar and the well: the critical wash with its 2 px `--critical` bar (as the delete
+  consequences), the message in `--critical-text` medium, what to do, the causes of the
+  server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
+  for a 403, "Reload" where a new read helps, and the code on the right in `--text-3`. A
+  draft that changes nothing is a plain note (a faint wash, a `--line-strong` bar). **Why tab** (a failing
+  object only): the shared "Why?" (below) in a column of 640 px at most, or "See the
+  chain w" before the chain of a Pod or an ExternalSecret was asked for; an Application
+  and a Certificate draw it from their detail. The other kinds have no Why tab: their
+  owners, children and other relations are in Related, how each is related in the
+  tooltip of its kind.
 
-## Issues (frame A1, the start screen)
+## Issues (frame A1)
 
 `crates/ui-dioxus/assets/issues.css`, the rules in `docs/behaviour.md` (I1 to I7).
 
 - **Main bar**: "Issues", then the tabs "Open n", "Watching n", "Resolved today n" (the
   saved-view tabs of the lists: 26 px, the active one on white 5 % with a `--line`
   ring, the count in `--text-3`).
+- **Filter row**: the filter row of the lists (44 px, a `--line` under it) with the
+  namespace token and the search field ("Filter by name, namespace, cause…", `/`; the
+  search rules of the lists, on the title, the area, the cause and the objects an issue
+  names; no column chooser); it stays on top while the list scrolls (sticky, on
+  `--app`). The namespaces picked narrow the tabs, their counts and the recent events;
+  the search narrows the tabs and their counts, and a search that leaves nothing says
+  "No results for “x” · Esc to clear"; the sidebar count stays the one of every
+  namespace.
 - **Group headers** (34 px, `--group-h`, class `.igh`: `.ghead` is the sibling fold row
   of the "Why?"): white 1.8 % on the panel, a `--line` under them (no ring), padding 0 16 0 18, a 13 px chevron in `--text-3` (turned while folded), the
   label 13 px medium `--text-2`, the count `--text-3`. With the keyboard cursor on a
@@ -360,10 +461,15 @@ stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic 
   14 px gaps, never shrinking) the chip "N affected" (20 px, radius 10, a
   `--line-strong` ring, 11.5 px medium `--text-2`), the area (108 px, right aligned;
   hidden when the list is under 700 px wide, the pane docked at 1 280 px), the age
-  (52 px, tabular). A resolved row has "cleared at … · lasted …" in place of the area
+  (52 px, tabular), then the "⋮" of the menu of its cause (see "Row menu" under
+  "Lists": none when the cause is an owner the app cannot open; the menu opens under
+  it). A resolved row has "cleared at … · lasted …" in place of the area
   and the age; a narrow list shows "HH:MM · 2h 41m", the full text in its styled
   tooltip (below, right aligned). A group cut from the list ends with "and
-  n more" (12 px `--text-3`, padding 9 18, a `--line` under it).
+  n more" (12 px `--text-3`, padding 9 18, a `--line` under it). A namespace or a
+  search narrowing a tab the host cut ends it with "Only the N issues received were
+  filtered: others may be missing" in the same style, and that tab never shows its
+  all-clear line or check.
 - **Healthy strip** (padding 22 18 6): a check in `--good` and "Everything else is
   healthy" in `--text-2` medium; four stats in one strip (radius 8, a `--line` ring and
   `--line` between them, the hover wash on the ones that open a list): the label 12 px
@@ -396,9 +502,10 @@ stores, Secrets and ConfigMaps, Argo CD Applications, Certificates, the generic 
 One component for every object (`ui::why`, its model `why_chain`): the chain of the
 core (a Pod, an ExternalSecret), an Argo CD Application, a cert-manager Certificate, and
 the one node of a cause the chain does not cover (a Deployment, a Node, a claim; an
-Application or a Certificate before its detail is read). It is the chain view of the
-peek (440 px, the drawer under 1280 px), the Why tab of the detail and the pane of the
-Issues screen (under the issue's own header); padding 14 20 in the peek.
+Application or a Certificate before its detail is read). It is the Why tab of the
+detail drawer and the pane of the Issues screen (under the issue's own header; padding
+14 20 there). In the Why tab of a drawer, it never offers to open the object of that
+drawer.
 
 - **Scroll and its end**: one scroller above the actions row. Its last 24 px fade (an
   opacity mask over the content only: the actions row, "Copied" and the menu stay
@@ -473,7 +580,8 @@ Issues screen (under the issue's own header); padding 14 20 in the peek.
   a second row before the search gets under 260 px), the toggles with a 22 x 13 switch
   (white 14 %, the accent and a white knob when on): Timestamps (a clock), Wrap and
   Follow as their icon and switch (the label in the tooltip); Paused (a pause icon and
-  its label, on while the stream is paused); the download icon button. At 1440 px the
+  its label, on while the stream is paused); the download icon button. In a drawer of
+  the default width the toggles take the second row; in a wide drawer at 1440 px the
   row holds in the five languages with a full buffer (counts of four digits), the
   search text keeping at least 120 px.
 - **State line**: only for what needs words (connecting, waiting, paused, cut, the
@@ -556,9 +664,10 @@ scrolling under it when the list is long. Frame A7's environment dots and tags, 
   with the rows, so the line its `aria-activedescendant` names is announced.
 - Under the box (and the files box): the refusal of the last file opened in 12 px
   `--warning-text` (its code and path).
-- **Before a first pick** the sidebar shows "? No context", Issues and Overview at 35 %
-  opacity and inert, nothing else (no search row); its foot "● Not connected" (a grey
-  dot), the `?` keycap (the shortcuts sheet) and the language button.
+- **Before a first pick** the sidebar shows "? No context", Overview and Issues at 35 %
+  opacity and inert, nothing else (no search row, no section title); its foot "● Not
+  connected" (a grey dot), the `?` keycap (the shortcuts sheet) and the language
+  button (no Assistant entry).
 
 ## Command palette (⌘K)
 
@@ -570,8 +679,9 @@ the language button and the main bar ("Protected") stay above the scrim.
 
 - **Field row**, 54 px, a `--line` under it: the search icon (`--text-3`), the query at
   15 px (`--fs-lg`) with the accent caret, and on the right two chips (20 px, radius
-  10, a `--line-strong` ring, 11 px medium `--text-2`): the context and the namespace
-  scope of the list shown ("All namespaces").
+  10, a `--line-strong` ring, 11 px medium `--text-2`): the context and the namespaces
+  picked for every list as the token says them ("All namespaces", also on a screen
+  without the token).
 - **Groups**: a heading in 12 px medium `--text-3` (10 px above, 4 below), then rows of
   38 px with a 6 px side margin and radius 8: the icon in `--text-3` (`--text` on the
   highlighted row), the name (mono 12 px for an object, the matched chars in `--link`),
@@ -580,16 +690,24 @@ the language button and the main bar ("Protected") stay above the scrim.
   `--warning-text`, else `--text-2`) and the keycaps; the highlighted row has the
   selection wash and, after its own keycaps, the ↵ keycap: only that row shows ↵ (the
   row Enter runs), and a disabled one shows none. An action of an object shows the key
-  that runs it in its list (`w`, `l`, `s`, `y`, `⌘⌫`; "Open" has none of its own), a
+  that runs it in its list (`w`, `l`, `s`, `y`, `⌘E`, `⌘⌫`; "Open" has none of its own), a
   protected one the lock and "protected · asks for a confirmation" ("Delete…", last of the
   actions of an object, with the trash icon);
+  "Edit" (the pencil icon, protected) comes right before "Delete…", and "Scale…",
+  "Restart…", "Cordon…" or "Uncordon…", "Drain…", "Trigger…" and "Suspend…" or
+  "Resume…" (their bar icons, protected, no keycaps) right before "Edit";
   "Port-forward…" (a Pod after Shell, a Service, Deployment or StatefulSet after its
-  other actions, before Delete…) has the forward icon, the `⇧F` keycaps, no lock, and
+  other actions, before Edit) has the forward icon, the `⇧F` keycaps, no lock, and
   "local port on 127.0.0.1" as its secondary text; a row that cannot run (Shell,
-  Port-forward… or Delete… while the identity is not confirmed) keeps its
+  Port-forward…, Edit or Delete… while the identity is not confirmed) keeps its
   place, its name in `--text-3` and the reason as its secondary text. Once a context is
   open, "Actions" has two more rows: "Assistant" (the chat icon, "Ask about this
   context", ⌘ J) and "Assistant settings…" (the gear icon).
+- **Go to**: every entry of the sidebar, in its order (each kind the user can list
+  included), with its count and its G keys. With an empty query only the suggested
+  ones show (Overview, Issues, Pods, Deployments, External Secrets, Applications and
+  Certificates when served, Port-forwards while one exists); a query finds any of them
+  by name ("Services").
 - **Footer**, 40 px, a `--line` above it, 12 px `--text-3`: ↑ ↓ move, ↵ open, ⇥ actions
   and ⌘ ↵ show in list (these two only when an object is listed), and on the right
   "All shortcuts", a button that opens the sheet.
@@ -605,10 +723,11 @@ Frame A5. A panel of 860 px, 70 px from the top of the window and centred on it,
 `--pop`, radius 12, padding 18 / 22 / 16, over the same scrim. Header: the keyboard
 icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the right.
 Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
-line); "Lists" and "Why"; "Object" (one line
-per tab, "Copy chain y", "Back ⌘[", the shell, "Port-forward… ⇧F" (not tagged: the
-tag means the confirmation popup of the protected actions), "Delete… ⌘⌫" tagged
-protected) and "Logs" (search, follow,
+line); "Lists" (with "Open details ↵", "Close details esc", "Full width and back
+z" and "Open the row menu ⇧F10 or ≣") and "Why"; "Object" (one line
+per tab, the Why line tagged "when it fails", "Copy chain y", "Back ⌘[", the shell, "Port-forward… ⇧F" (not tagged: the
+tag means the confirmation popup of the protected actions), "Edit ⌘E" and "Delete… ⌘⌫"
+tagged protected) and "Logs" (search, follow,
 "Errors only ⇧E").
 A group title in 11 px semibold `--text-3`, uppercase, 0.02 em tracking ("Why" has
 a line under it in 11 px `--text-3` saying where its keys work); a line of at least
@@ -622,11 +741,13 @@ The sheet is drawn from one table and lists only keys that work.
 
 ## Protected dialog
 
-The confirmation of exec and delete is one popup, 560 px wide, 12 %
-from the top of the main panel, on `--pop` over the scrim: the title "Protected action
-on <context>" in 15 px semibold, the action line, a recap (`dl`, labels in 12 px
-`--text-3`, values in mono), then "Cancel" and the action button on the right: "Open
-the shell" in the primary style, "Delete" in the danger style. Nothing is
+The confirmation of exec, delete, edit, scale, restart, cordon, suspend, trigger and
+drain is one popup, 560 px wide, 12 % from the top of the main panel, on `--pop` over
+the scrim: the title "Protected action on <context>" in 15 px semibold, the action
+line, a recap (`dl`, labels in 12 px `--text-3`, values in mono), then "Cancel" and the
+action button on the right: "Open the shell", "Apply", "Scale", "Restart", "Cordon",
+"Uncordon", "Suspend", "Resume" and "Create the Job" in the primary style, "Delete" and
+"Drain in a terminal" in the danger style. Nothing is
 typed. The action line, the recap values and the notes wrap anywhere, so a long name
 with no hyphen (a dotted CRD name, up to 253 characters) stays inside the 560 px.
 
@@ -648,13 +769,54 @@ pointer event (`.guarded`) and ignores Enter and Space; once pressed it is disab
 - **The danger button**: "Delete" on `--critical`, its text `--on-critical`, a
   `--critical` ring; hover mixes in a little `--on-critical`, focus adds the focus halo,
   disabled is the dimmed `.btn` (`--text-3` on a faint wash). It is used by the delete
-  button only. Once sent, "Cancel" is disabled too: a delete cannot be called back.
+  and drain buttons of this popup only ("Delete…" of the action bar only opens it, in
+  the quieter danger style of the bar). Once sent, "Cancel" is disabled too: a delete cannot be
+  called back.
 
-A failed delete is the exec banner (a critical banner with its 2 px bar): the code
-message, its action and code, "Cluster answer: …" in `--text-2` mono, and for a 403 the
-`kubectl auth can-i delete` command with "Copy command". A delete refused because the
-app does not hold the object's uid yet is a toast: the reason, then what to do ("Open
-its detail, then try again") on its own line in `--text-2`.
+An edit adds a UID row and an "Object version" row (the resourceVersion read) to the
+recap, then "Changes": a list in the well (a `--line` ring, `--radius-md`, 200 px high
+at most, then it scrolls), one item per changed path: the path in mono 11 px `--text`,
+then the value before, "→" in `--text-3` and the value after, in mono 11 px
+`--text-2` ("—" for none). A value of a Secret (under `data` or `stringData`) is never
+shown: "hidden value" in the UI font, italic, `--text-3`, in its place. Past the list,
+"+3 more changes" in the note style. Once sent, "Cancel" is disabled and a line says
+the change is under way; a refused or failed edit closes the popup and shows why in the
+editor, the draft kept.
+
+A scale adds a UID row and "Replicas 3 → 5" to the recap (mono, "→" in `--text-3`, "—"
+when the app holds no count). The notes the app holds about it sit under the recap in
+a warning well (`--warning-wash` with a 2 px `--warning` bar on its left,
+`--radius-md`, one line per note in 12 px `--text`): an HPA that manages its replicas,
+Argo CD that tracks it. A restart adds a UID row and one line in a plain well
+(`--well`, a `--line` ring): its Pods are replaced as its update strategy says. Before
+the popup, "Scale…" opens a small dialog in the frame of the port-forward dialog: the
+title "Scale Deployment api", the recap (context, namespace, object), one "Replicas"
+field (mono, prefilled, focused) with "Currently: 3 · A number from 0 to 1000" as its
+helper, then "Cancel" and "Continue…" (primary, the dimmed `.btn` while the count is
+not valid). Enter continues, Escape closes.
+
+A cordon, an uncordon, a suspend, a resume and a trigger add a UID row (no Namespace
+row for a Node) and one line in the plain well: what the action does. A suspend adds
+the Argo CD note in the warning well when Argo CD tracks the CronJob. A trigger adds a
+"New Job" row (mono) with the name of the Job it creates. A drain adds a "Command" row
+with `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` (mono,
+selectable), no Namespace row, and one line in the plain well (kubectl cordons the
+Node and evicts its Pods; emptyDir data is lost); like exec, "Cancel" stays enabled
+once sent, until the terminal opens.
+
+"Discard your changes?" asks before a changed draft is left (another object, another
+tab, the drawer closed): a small dialog with the object named, "Discard" (`.btn`) then
+"Keep editing" (primary, focused). Escape keeps the draft.
+
+A failed delete or write (scale, restart, cordon, suspend, trigger), and a refused or
+failed edit whose editor went, is the exec banner
+(a critical banner with its 2 px bar): the code message, its action and code (an edit
+shows no action line: it speaks of the editor), "Cluster answer: …" in `--text-2` mono,
+the causes of the server (the field in mono `--text`, the message in `--text-2`), and
+for a 403 the `kubectl auth can-i` command with "Copy command". A delete or a write
+refused because the app does not hold the object's uid yet is a toast: the
+reason, then what to do ("Open its detail, then try again") on its own line in
+`--text-2`.
 
 ## Port-forwards
 
@@ -675,11 +837,18 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
 │ This computer will reach Service api of prod-eu-1 at                │
 │ http://127.0.0.1:8080.                                              │
 │ Nothing changes in the cluster. kubectl port-forward listens on     │
-│ 127.0.0.1 only, and you can stop it at any time from the sidebar.   │
+│ 127.0.0.1 only, and you can stop it at any time from the            │
+│ Port-forwards page.                                                 │
 └─────────────────────────────────────────────────────────────────────┘
 (verdict)                                              [Cancel] [Start]
 ```
 
+- **Entry points**: "Port-forward… ⇧F" on the action bar (the dialog proposes the
+  first declared port), and "Forward…" on each declared TCP port of the detail (the
+  Ports section of a Service, a Deployment or a StatefulSet, the ports of a Pod
+  container: see "Detail drawer"), which proposes that port. A port whose forward runs
+  shows its address and "Stop" there instead, as its row on the Port-forwards page
+  does.
 - **Dialog**: the frame of the protected dialog (560 px, 12 % from the top, the same
   scrim and inert window; the remote port field takes the focus; the language button
   stays usable). The recap has one row per line, its values in the column of the inputs
@@ -694,35 +863,36 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   primary button, never the danger one; disabled (a port missing or invalid) it is the
   dimmed `.btn`, as every disabled primary button; while it waits for the host it keeps
   the focus. A refused Start shows its reason as the verdict in `--critical-text`.
-- **Sidebar section**: a 1 px `--line` above it, the caption ("Port-forwards", 11 px
-  `--text-3`) with the number running, then rows of 38 px (`--radius-md`, the hover
-  wash; the row whose popover is open has the selection wash, its button included),
-  four visible before the list scrolls. Line 1: the 7 px dot (Starting `--warning`,
-  Active `--good`, Failed `--critical`, Stopped `--text-3`) and the full URL in mono
-  `--fs-xs` `--text` (it fits the 216 px row); line 2: "Service api → 80" in `--fs-xs`
-  `--text-3` with an ellipsis, then the English state word when it is not Active
-  (Starting `--warning-text`, Failed `--critical-text`, Stopped `--text-3`). On the
-  right the icon button: a square (Stop) while it runs, a cross (Remove) once it ended.
-  The rows follow the entries in the keyboard cursor of the sidebar (the focus ring of
-  `.nav.cursor`); Enter opens the popover of the row.
-- **Popover**: 320 px, to the right of the sidebar, its bottom on the section's, on
-  `--pop` with a `--line` border, `--radius-lg` and `--popover-shadow`: the dot, the
-  state word, the URL in mono (selectable) and the copy icon button (Copy URL);
-  "Service payments/api · port 80"; for a failure its reason in `--critical-text`,
-  "kubectl output" and the last sanitized lines in a `--well` box (mono `--fs-xs`, 6
-  lines high, wrapped anywhere, opened on its last line); then two small buttons on one
-  line: Open in browser (the external icon) and Stop while Active, Stop while Starting,
-  Start again… and Remove once ended. Its first button takes the focus and Tab cycles
-  through its buttons; Escape or a click outside closes it, and a dialog that opens
-  closes it.
+- **Page** ("Network" → "Port-forwards"; its main bar titles it with the number of
+  forwards): one row per forward, newest first, on the main panel with its usual
+  padding; without one, a line in `--text-3` says how to start one (⇧F on a Service,
+  a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
+  hover wash; the unfolded row has the selection wash, its panel included): the 7 px
+  dot (Starting `--warning`, Active `--good`, Failed `--critical`, Stopped `--text-3`),
+  the full URL in mono `--fs-sm` `--text`, "Service api → 80" in `--fs-sm` `--text-3`
+  with an ellipsis, then the English state word when it is not Active (Starting
+  `--warning-text`, Failed `--critical-text`, Stopped `--text-3`). On the right the icon
+  button: a square (Stop) while it runs, a cross (Remove) once it ended. j/k move the
+  keyboard cursor over the rows (the focus ring, as on a list row); Enter or a click
+  unfolds the row.
+- **Unfolded row**: under its line, in the row: the state word, the URL in mono
+  (selectable) and the copy icon button (Copy URL); "Service payments/api · port 80";
+  for a failure its reason in `--critical-text`, "kubectl output" and the last
+  sanitized lines in a `--well` box (mono `--fs-xs`, 6 lines high, wrapped anywhere,
+  opened on its last line); then two small buttons on one line: Open in browser (the
+  external icon) and Stop while Active, Stop while Starting, Start again… and Remove
+  once ended. Its first button takes the focus and Tab cycles through its buttons;
+  while it is unfolded the window shortcuts wait; Escape, Enter on the row, ⌘1…⌘4 or
+  a dialog that opens fold it.
 
 ## Assistant panel
 
 The cluster assistant reads and proposes; it never acts. Its panel (⌘J) is a drawer in
-the peek's family, and its proposals are cards whose buttons open the usual dialogs.
+the detail drawer's family, and its proposals are cards whose buttons open the usual
+dialogs.
 
 ```
-┌──────────────────────────────── 440 px (--peek-w) ──┐
+┌──────────────────────────── 440 px (--drawer-min-w) ─┐
 │ [chat] Assistant · prod-eu-1        ⚙   ⊕   ✕  esc │  .as-head, --mainbar-h
 ├─────────────────────────────────────────────────────┤
 │ ↗ Sent to https://llm.example.internal/v1: your     │  .as-notice: --well, --fs-xs
@@ -750,8 +920,8 @@ the peek's family, and its proposals are cards whose buttons open the usual dial
 └─────────────────────────────────────────────────────┘
 ```
 
-- **Frame**: the last child of the columns, `position: absolute` at the right, the peek's
-  440 px (`--peek-w`), `z-index` 5 (above the peek drawer's 4), on `--raised` with a 1 px
+- **Frame**: the last child of the columns, `position: absolute` at the right, 440 px
+  (`--drawer-min-w`), `z-index` 5 (above the detail drawer's 4), on `--raised` with a 1 px
   `--line` on its left and `--popover-shadow`; it slides in with `--dur-panel` and
   `--ease-out` (none under reduce motion). It is not modal, and inert with the rest under
   a dialog. The header is the main bar's height: the chat icon, "Assistant" in `--fs-md`
@@ -819,10 +989,13 @@ Reduce motion zeroes every `--dur-*` (`css_root`) and turns smooth scrolling off
 
 Every clickable thing has `cursor: pointer` and a hover state within one frame:
 sidebar entries and section titles, the context switcher, the search row, table
-headers and rows (a click selects and opens the peek; a double click or a click on the
-name opens the detail), the saved-view tabs, the tokens (the namespace token opens its
-choice, a × removes its filter), the sort label (back to the default sort), the links
-of the peek, chain nodes (a click focuses, a double click opens), tabs, buttons, chips.
+headers and rows (a click selects the row and opens its drawer, the focus staying on
+the list; a double click or a click on the name opens the drawer with the focus; a
+right-click or "⋮" opens the menu of the row), the saved-view
+tabs, the tokens (the namespace token opens its
+popover, a × removes its filter), the sort label (back to the default sort), the links
+of the drawer, chain nodes (a click focuses, a double click opens), the left edge of the
+drawer (a drag resizes it), tabs, buttons, chips.
 Charts show a crosshair or a lit bar and a tooltip drawn in the page, by CSS hover only
 (chart kit, `crates/ui-dioxus/src/ui/charts`).
 

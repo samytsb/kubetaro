@@ -41,8 +41,8 @@ use kd_ui_dioxus::protected::fixture::{
 };
 use kd_ui_dioxus::protected::{
     ConfirmButton, ProtectedData, ProtectedKey, ProtectedModal, action_guarded, cancel_commands,
-    chooser_for, delete_in_flight, exec_click, exec_request, modal_key, open_pending_exec,
-    press_action, reconcile_popup,
+    chooser_for, exec_click, exec_request, modal_key, open_pending_exec, press_action,
+    reconcile_popup, write_in_flight,
 };
 use kd_ui_dioxus::secret_values::show_click;
 use kd_ui_dioxus::source::{Fixture, Source};
@@ -327,12 +327,15 @@ fn press_in(
             chain_shown: false,
             logs: Default::default(),
             known_chain: false,
+            edit_block: exec_block.clone(),
             exec_block,
             dialog_open,
             current_context: None,
             palette: &[],
             kind_views: &[],
             issues: None,
+            namespace_token: false,
+            kinds: &kd_api::resources::KindList::default(),
         },
     )
 }
@@ -654,7 +657,7 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
         "<span id=\"{reason_id}\" class=\"protected-reason vh\">{unconfirmed_reason}</span>"
     )));
     assert!(html.contains(&format!(
-        "<span class=\"dexec\" title=\"{unconfirmed_reason}\">"
+        "<span class=\"dact\" title=\"{unconfirmed_reason}\">"
     )));
 
     // The chain of a Pod: "Open a shell s" of the "⋯" menu of the "Why?" (where the
@@ -663,7 +666,9 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     let chain = s1_pod_chain();
     let start = chain.start.clone();
     let mut ui = pod_chain_ui(&start);
-    ui.peek.menu = true;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.why_menu = true;
+    }
     let html = render(unconfirmed(screen_two_with_chain(chain)), ui);
     let shell = catalog.text(kd_catalog::why::keys::OPEN_SHELL);
     let tag = button_tag(&html, &shell);
@@ -693,11 +698,17 @@ fn an_unconfirmed_identity_disables_exec() {
     let shell = catalog().text(keys::EXEC_ACTION);
     assert!(button_tag(&html, &shell).contains("disabled"));
     // Reading the values of a Secret is not a protected action: the account's rights
-    // decide, and the host says why when it cannot read.
+    // decide, and the host says why when it cannot read. Only its "Supprimer…" (the
+    // action bar) is disabled with the reason.
     let html = render(unconfirmed(secret_fixture()), secret_ui());
-    assert!(!html.contains(&reason));
     let show = catalog().text(keys::SECRET_VALUES_SHOW);
     assert!(!button_tag(&html, &show).contains("disabled"));
+    let delete = catalog().text(keys::DELETE_ACTION);
+    assert!(button_tag(&html, &delete).contains("disabled"));
+    let id = kd_ui_dioxus::ui::actions::DETAIL_DELETE_REASON_ID;
+    assert!(html.contains(&format!(
+        "<span id=\"{id}\" class=\"protected-reason vh\">{reason}</span>"
+    )));
 }
 
 // ------------------------------------------------------------------ click guard
@@ -957,7 +968,7 @@ fn command_backspace_only_asks_and_a_sent_delete_cannot_be_cancelled() {
         press_action(&mut ui, &data),
         Some(Command::ConfirmProtectedAction { request: 6 })
     );
-    assert!(delete_in_flight(&ui.protected, &data));
+    assert!(write_in_flight(&ui.protected, &data));
     assert!(cancel_commands(&ui.protected, &data).is_empty());
     assert_eq!(press_action(&mut ui, &data), None);
     let mut fixture = live_fixture(pod_detail());

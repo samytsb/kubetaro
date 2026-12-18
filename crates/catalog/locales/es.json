@@ -420,6 +420,52 @@
     "El servidor rechaza las credenciales (401) en {context}",
     "El servidor rechaza las credenciales (401)"
   ],
+  "code.cordon.conflict.action": [
+    "Ábrelo de nuevo para ver el objeto actual antes de reintentar"
+  ],
+  "code.cordon.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se mostró: no se cambió nada",
+    "{kind} {name} cambió desde que se mostró: no se cambió nada",
+    "El objeto cambió desde que se mostró: no se cambió nada"
+  ],
+  "code.cordon.failed.message": [
+    "Falló el acordonamiento o desacordonamiento de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló el acordonamiento o desacordonamiento de {kind} {name} (HTTP {status})",
+    "Falló el acordonamiento o desacordonamiento (HTTP {status})",
+    "Falló el acordonamiento o desacordonamiento"
+  ],
+  "code.cordon.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i patch"
+  ],
+  "code.cordon.forbidden.message": [
+    "Acordonamiento o desacordonamiento denegado (403): {kind} {namespace}/{name} para {user}",
+    "Acordonamiento o desacordonamiento denegado (403): {kind} {name} para {user}",
+    "Acordonamiento o desacordonamiento denegado (403): {kind} {namespace}/{name}",
+    "Acordonamiento o desacordonamiento denegado (403): {kind} {name}",
+    "Acordonamiento o desacordonamiento denegado (403)"
+  ],
+  "code.cordon.invalid.action": [
+    "Consulta las causas que dio el clúster"
+  ],
+  "code.cordon.invalid.message": [
+    "El clúster rechazó el cambio de {kind} {namespace}/{name}: no se cambió nada",
+    "El clúster rechazó el cambio de {kind} {name}: no se cambió nada",
+    "El clúster rechazó el cambio: no se cambió nada"
+  ],
+  "code.cordon.no_answer.action": [
+    "Abre el Node de nuevo para ver su estado antes de reintentar"
+  ],
+  "code.cordon.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster: puede que el cambio se haya aplicado"
+  ],
+  "code.cordon.not_found.message": [
+    "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
+    "{kind} {name} ya no existe (404): no se cambió nada",
+    "El objeto ya no existe (404): no se cambió nada"
+  ],
   "code.decode.invalid_json.message": [
     "JSON no válido en {json_path}",
     "JSON no válido"
@@ -554,6 +600,85 @@
   ],
   "code.edge.writes.message": [
     "escribe"
+  ],
+  "code.edit.conflict.action": [
+    "Tu borrador se conserva: vuelve a cargar el YAML para ver el objeto actual y edítalo de nuevo"
+  ],
+  "code.edit.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se leyó: no se cambió nada",
+    "{kind} {name} cambió desde que se leyó: no se cambió nada",
+    "El objeto cambió desde que se leyó: no se cambió nada"
+  ],
+  "code.edit.failed.message": [
+    "Falló la edición de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló la edición de {kind} {name} (HTTP {status})",
+    "Falló la edición (HTTP {status})",
+    "Falló la edición"
+  ],
+  "code.edit.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i patch"
+  ],
+  "code.edit.forbidden.message": [
+    "Edición denegada (403): {kind} {namespace}/{name} para {user}",
+    "Edición denegada (403): {kind} {name} para {user}",
+    "Edición denegada (403): {kind} {namespace}/{name}",
+    "Edición denegada (403): {kind} {name}",
+    "Edición denegada (403)"
+  ],
+  "code.edit.identity_changed.action": [
+    "Restaura el valor leído o vuelve a cargar el YAML"
+  ],
+  "code.edit.identity_changed.message": [
+    "El borrador cambia {json_path}: una edición conserva apiVersion, kind, name, namespace, uid y resourceVersion. No se envió nada",
+    "El borrador cambia la identidad o la versión del objeto: no se envió nada"
+  ],
+  "code.edit.invalid.action": [
+    "Corrige los campos que indica y vuelve a verificar"
+  ],
+  "code.edit.invalid.message": [
+    "El clúster rechazó el cambio de {kind} {namespace}/{name}: no se cambió nada",
+    "El clúster rechazó el cambio de {kind} {name}: no se cambió nada",
+    "El clúster rechazó el cambio: no se cambió nada"
+  ],
+  "code.edit.invalid_yaml.action": [
+    "Corrige el borrador y vuelve a verificarlo"
+  ],
+  "code.edit.invalid_yaml.message": [
+    "El borrador no es YAML válido (línea {line}, columna {column}): no se envió nada",
+    "El borrador no es YAML válido (línea {line}): no se envió nada",
+    "El borrador no es un objeto YAML válido: no se envió nada"
+  ],
+  "code.edit.lossy_list.action": [
+    "Cambia este campo con kubectl"
+  ],
+  "code.edit.lossy_list.message": [
+    "{json_path} contiene caracteres que la pestaña YAML no puede mostrar: la edición escribiría la copia limpia. No se envió nada",
+    "Un campo modificado contiene caracteres que la pestaña YAML no puede mostrar: no se envió nada"
+  ],
+  "code.edit.no_answer.action": [
+    "Vuelve a cargar el YAML antes de reintentar"
+  ],
+  "code.edit.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster: puede que el cambio se haya aplicado"
+  ],
+  "code.edit.no_change.message": [
+    "No cambió nada: no se envió nada"
+  ],
+  "code.edit.not_found.message": [
+    "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
+    "{kind} {name} ya no existe (404): no se cambió nada",
+    "El objeto ya no existe (404): no se cambió nada"
+  ],
+  "code.edit.not_read.action": [
+    "Vuelve a abrir su pestaña YAML y luego edítalo"
+  ],
+  "code.edit.not_read.message": [
+    "El YAML de {kind} {namespace}/{name} no está cargado: no se envió nada",
+    "El YAML de {kind} {name} no está cargado: no se envió nada",
+    "El YAML de este objeto no está cargado: no se envió nada"
   ],
   "code.exec.invalid_argument.message": [
     "Argumento rechazado: contiene un salto de línea o un carácter nulo"
@@ -715,6 +840,14 @@
   "code.protected.request_stale.message": [
     "Esta solicitud ya no está pendiente: vuelve a iniciar la acción"
   ],
+  "code.protected.uid_unknown.action": [
+    "Abre su detalle y vuelve a intentarlo"
+  ],
+  "code.protected.uid_unknown.message": [
+    "La app aún no conoce el UID de {kind} {namespace}/{name}: no se envió nada",
+    "La app aún no conoce el UID de {kind} {name}: no se envió nada",
+    "La app aún no conoce el UID de este objeto: no se envió nada"
+  ],
   "code.rbac.forbidden.action": [
     "Comprueba los permisos con kubectl auth can-i"
   ],
@@ -859,6 +992,52 @@
   "code.reason.synced.message": [
     "Sincronizado"
   ],
+  "code.restart.conflict.action": [
+    "Ábrelo de nuevo para ver el objeto actual antes de reintentar"
+  ],
+  "code.restart.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se mostró: no se cambió nada",
+    "{kind} {name} cambió desde que se mostró: no se cambió nada",
+    "El objeto cambió desde que se mostró: no se cambió nada"
+  ],
+  "code.restart.failed.message": [
+    "Falló el reinicio de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló el reinicio de {kind} {name} (HTTP {status})",
+    "Falló el reinicio (HTTP {status})",
+    "Falló el reinicio"
+  ],
+  "code.restart.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i patch"
+  ],
+  "code.restart.forbidden.message": [
+    "Reinicio denegado (403): {kind} {namespace}/{name} para {user}",
+    "Reinicio denegado (403): {kind} {name} para {user}",
+    "Reinicio denegado (403): {kind} {namespace}/{name}",
+    "Reinicio denegado (403): {kind} {name}",
+    "Reinicio denegado (403)"
+  ],
+  "code.restart.invalid.action": [
+    "Consulta las causas que dio el clúster"
+  ],
+  "code.restart.invalid.message": [
+    "El clúster rechazó el reinicio de {kind} {namespace}/{name}: no se cambió nada",
+    "El clúster rechazó el reinicio de {kind} {name}: no se cambió nada",
+    "El clúster rechazó el reinicio: no se cambió nada"
+  ],
+  "code.restart.no_answer.action": [
+    "Comprueba sus Pods antes de reintentar"
+  ],
+  "code.restart.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el reinicio se haya iniciado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el reinicio se haya iniciado",
+    "Sin respuesta del clúster: puede que el reinicio se haya iniciado"
+  ],
+  "code.restart.not_found.message": [
+    "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
+    "{kind} {name} ya no existe (404): no se cambió nada",
+    "El objeto ya no existe (404): no se cambió nada"
+  ],
   "code.reveal.forbidden.action": [
     "Comprueba los permisos: {command}",
     "Comprueba los permisos con kubectl auth can-i get secrets"
@@ -977,6 +1156,52 @@
   "code.rule.store_per_entry_untracked.message": [
     "Una entrada usa su propio sourceRef: no tiene seguimiento"
   ],
+  "code.scale.conflict.action": [
+    "Ábrelo de nuevo para ver el objeto actual antes de reintentar"
+  ],
+  "code.scale.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se mostró: no se cambió nada",
+    "{kind} {name} cambió desde que se mostró: no se cambió nada",
+    "El objeto cambió desde que se mostró: no se cambió nada"
+  ],
+  "code.scale.failed.message": [
+    "Falló el escalado de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló el escalado de {kind} {name} (HTTP {status})",
+    "Falló el escalado (HTTP {status})",
+    "Falló el escalado"
+  ],
+  "code.scale.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i patch"
+  ],
+  "code.scale.forbidden.message": [
+    "Escalado denegado (403): {kind} {namespace}/{name} para {user}",
+    "Escalado denegado (403): {kind} {name} para {user}",
+    "Escalado denegado (403): {kind} {namespace}/{name}",
+    "Escalado denegado (403): {kind} {name}",
+    "Escalado denegado (403)"
+  ],
+  "code.scale.invalid.action": [
+    "Consulta las causas que dio el clúster"
+  ],
+  "code.scale.invalid.message": [
+    "El clúster rechazó el escalado de {kind} {namespace}/{name}: no se cambió nada",
+    "El clúster rechazó el escalado de {kind} {name}: no se cambió nada",
+    "El clúster rechazó el escalado: no se cambió nada"
+  ],
+  "code.scale.no_answer.action": [
+    "Comprueba sus réplicas antes de reintentar"
+  ],
+  "code.scale.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el escalado se haya aplicado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el escalado se haya aplicado",
+    "Sin respuesta del clúster: puede que el escalado se haya aplicado"
+  ],
+  "code.scale.not_found.message": [
+    "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
+    "{kind} {name} ya no existe (404): no se cambió nada",
+    "El objeto ya no existe (404): no se cambió nada"
+  ],
   "code.store.corrupt_rebuilt.message": [
     "Base de datos dañada, reconstruida ({at}); copia guardada en {path}",
     "Base de datos dañada, reconstruida; copia guardada en {path}",
@@ -1020,6 +1245,98 @@
   "code.store.schema_newer.message": [
     "La caché viene de una versión más reciente (esquema {from_version}, esta versión lee el {to_version}): modo en memoria",
     "La caché viene de una versión más reciente: modo en memoria"
+  ],
+  "code.suspend.conflict.action": [
+    "Ábrelo de nuevo para ver el objeto actual antes de reintentar"
+  ],
+  "code.suspend.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se mostró: no se cambió nada",
+    "{kind} {name} cambió desde que se mostró: no se cambió nada",
+    "El objeto cambió desde que se mostró: no se cambió nada"
+  ],
+  "code.suspend.failed.message": [
+    "Falló la suspensión o reanudación de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló la suspensión o reanudación de {kind} {name} (HTTP {status})",
+    "Falló la suspensión o reanudación (HTTP {status})",
+    "Falló la suspensión o reanudación"
+  ],
+  "code.suspend.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i patch"
+  ],
+  "code.suspend.forbidden.message": [
+    "Suspensión o reanudación denegada (403): {kind} {namespace}/{name} para {user}",
+    "Suspensión o reanudación denegada (403): {kind} {name} para {user}",
+    "Suspensión o reanudación denegada (403): {kind} {namespace}/{name}",
+    "Suspensión o reanudación denegada (403): {kind} {name}",
+    "Suspensión o reanudación denegada (403)"
+  ],
+  "code.suspend.invalid.action": [
+    "Consulta las causas que dio el clúster"
+  ],
+  "code.suspend.invalid.message": [
+    "El clúster rechazó el cambio de {kind} {namespace}/{name}: no se cambió nada",
+    "El clúster rechazó el cambio de {kind} {name}: no se cambió nada",
+    "El clúster rechazó el cambio: no se cambió nada"
+  ],
+  "code.suspend.no_answer.action": [
+    "Abre el CronJob de nuevo para ver su estado antes de reintentar"
+  ],
+  "code.suspend.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el cambio se haya aplicado",
+    "Sin respuesta del clúster: puede que el cambio se haya aplicado"
+  ],
+  "code.suspend.not_found.message": [
+    "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
+    "{kind} {name} ya no existe (404): no se cambió nada",
+    "El objeto ya no existe (404): no se cambió nada"
+  ],
+  "code.trigger.conflict.action": [
+    "Ábrelo de nuevo antes de reintentar"
+  ],
+  "code.trigger.conflict.message": [
+    "{kind} {namespace}/{name} cambió desde que se mostró, o ya existe un Job con ese nombre: no se creó nada",
+    "{kind} {name} cambió desde que se mostró, o ya existe un Job con ese nombre: no se creó nada",
+    "El objeto cambió desde que se mostró, o ya existe un Job con ese nombre: no se creó nada"
+  ],
+  "code.trigger.failed.message": [
+    "Falló la ejecución de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló la ejecución de {kind} {name} (HTTP {status})",
+    "Falló la ejecución (HTTP {status})",
+    "Falló la ejecución"
+  ],
+  "code.trigger.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i create jobs"
+  ],
+  "code.trigger.forbidden.message": [
+    "Ejecución denegada (403): {kind} {namespace}/{name} para {user}",
+    "Ejecución denegada (403): {kind} {name} para {user}",
+    "Ejecución denegada (403): {kind} {namespace}/{name}",
+    "Ejecución denegada (403): {kind} {name}",
+    "Ejecución denegada (403)"
+  ],
+  "code.trigger.invalid.action": [
+    "Consulta las causas que dio el clúster"
+  ],
+  "code.trigger.invalid.message": [
+    "El clúster rechazó el Job de {kind} {namespace}/{name}: no se creó nada",
+    "El clúster rechazó el Job de {kind} {name}: no se creó nada",
+    "El clúster rechazó el Job: no se creó nada"
+  ],
+  "code.trigger.no_answer.action": [
+    "Comprueba sus Jobs antes de reintentar"
+  ],
+  "code.trigger.no_answer.message": [
+    "Sin respuesta del clúster para {kind} {namespace}/{name}: puede que el Job se haya creado",
+    "Sin respuesta del clúster para {kind} {name}: puede que el Job se haya creado",
+    "Sin respuesta del clúster: puede que el Job se haya creado"
+  ],
+  "code.trigger.not_found.message": [
+    "{kind} {namespace}/{name} o su namespace ya no existe (404): no se creó nada",
+    "{kind} {name} o su namespace ya no existe (404): no se creó nada",
+    "El objeto ya no existe (404): no se creó nada"
   ],
   "code.watch.clock_jump.message": [
     "Salto de reloj o reactivación detectados: datos posiblemente desactualizados"
@@ -1093,15 +1410,40 @@
   "condition.true": "sí",
   "condition.unknown": "desconocido",
   "confirm.action": "Acción",
+  "confirm.changes": "Cambios",
+  "confirm.command": "Comando",
   "confirm.context": "Contexto",
+  "confirm.cordon_object": "Acordonar {kind} {name}",
+  "confirm.cordon_submit": "Acordonar",
   "confirm.delete_object": "Eliminar {kind} {name}",
   "confirm.delete_submit": "Eliminar",
+  "confirm.drain_object": "Drenar {kind} {name}",
+  "confirm.drain_submit": "Drenar en una terminal",
+  "confirm.edit_object": "Editar {kind} {name}",
+  "confirm.edit_submit": "Aplicar",
   "confirm.exec_submit": "Abrir el shell",
   "confirm.identity": "Identidad",
+  "confirm.job": "Nuevo Job",
+  "confirm.masked": "valor oculto",
+  "confirm.more_changes.one": "+{count} cambio más",
+  "confirm.more_changes.other": "+{count} cambios más",
   "confirm.namespace": "Namespace",
   "confirm.object": "Objeto",
+  "confirm.resource_version": "Versión del objeto",
+  "confirm.restart_object": "Reiniciar {kind} {name}",
+  "confirm.restart_submit": "Reiniciar",
+  "confirm.resume_object": "Reanudar {kind} {name}",
+  "confirm.resume_submit": "Reanudar",
+  "confirm.scale_object": "Escalar {kind} {name}",
+  "confirm.scale_submit": "Escalar",
+  "confirm.suspend_object": "Suspender {kind} {name}",
+  "confirm.suspend_submit": "Suspender",
   "confirm.title": "Acción protegida en {context}",
+  "confirm.trigger_object": "Ejecutar ahora {kind} {name}",
+  "confirm.trigger_submit": "Crear el Job",
   "confirm.uid": "UID",
+  "confirm.uncordon_object": "Desacordonar {kind} {name}",
+  "confirm.uncordon_submit": "Desacordonar",
   "connection.awaiting_approval": "El plugin {plugin} espera tu aprobación ({context})",
   "connection.connected": "Conectado a {context}",
   "connection.connecting": "Conectando a {context}…",
@@ -1166,6 +1508,10 @@
   "context.switch_confirm": "Abrir",
   "context.switch_title": "¿Cambiar de contexto?",
   "context.title": "Contextos",
+  "cordon.action": "Acordonar…",
+  "cordon.applied": "Acordonado: {kind} {name}",
+  "cordon.effect": "No se coloca ningún Pod nuevo en este Node. Sus Pods siguen en marcha.",
+  "cordon.waiting": "Acordonando {name}…",
   "delete.action": "Eliminar…",
   "delete.consequence.definition": "Todos los objetos {kind} del clúster se eliminan con esta definición",
   "delete.consequence.dependents": "Sus objetos dependientes también se eliminan, en segundo plano",
@@ -1179,7 +1525,6 @@
   "delete.waiting": "Eliminando {name}…",
   "detail.all_events": "Todos ({count})",
   "detail.annotations": "Anotaciones",
-  "detail.back": "Volver (⌘[)",
   "detail.chain_this": "este {kind}",
   "detail.chain_this_elided": "este {kind}",
   "detail.conditions": "Condiciones",
@@ -1189,8 +1534,14 @@
   "detail.data_keys": "Claves escritas",
   "detail.deleted": "{name} eliminado ({time})",
   "detail.deleting": "Eliminación solicitada ({time})",
+  "detail.drawer.close": "Cerrar el detalle",
+  "detail.drawer.narrow": "Volver junto a la lista",
+  "detail.drawer.resize": "Arrastrar para cambiar el ancho del detalle",
+  "detail.drawer.wide": "Ancho completo",
   "detail.event_count.one": "{count} vez",
   "detail.event_count.other": "{count} veces",
+  "detail.field.last_sync": "Última sincronización",
+  "detail.field.ready": "Listos",
   "detail.keys": "Claves",
   "detail.keys_none": "sin claves",
   "detail.keys_unknown": "claves desconocidas",
@@ -1199,11 +1550,13 @@
   "detail.last_terminated": "Última terminación: {reason} (código {exit_code}), {time}",
   "detail.last_terminated_undated": "Última terminación: {reason} (código {exit_code})",
   "detail.latest_events": "Últimos eventos",
+  "detail.link_title": "Abrir {object}",
   "detail.menu.copy_name": "Copiar el nombre",
   "detail.meta.created": "Creado hace {age}",
   "detail.meta.in": "{kind} en {namespace}",
   "detail.meta.keys.one": "{count} clave",
   "detail.meta.keys.other": "{count} claves",
+  "detail.more": "Más acciones",
   "detail.no_conditions": "Sin condiciones",
   "detail.no_events": "Sin eventos",
   "detail.no_main_store": "un store por entrada",
@@ -1212,6 +1565,7 @@
   "detail.not_found_state": "Objeto no encontrado en el estado actual",
   "detail.not_scheduled": "sin planificar",
   "detail.phase": "Fase",
+  "detail.properties": "Propiedades",
   "detail.provider": "Proveedor",
   "detail.refresh_every": "cada {duration}",
   "detail.refresh_interval": "Intervalo de sincronización",
@@ -1237,6 +1591,21 @@
   "diagnostic.copy": "Copiar informe",
   "diagnostic.note": "Para adjuntar al notificar un problema. No contiene valores de Secrets, tokens, nombres de namespaces, objetos o usuarios, ni direcciones de servidores: el contexto y los plugins desconocidos aparecen con seudónimos. Revísalo antes de compartirlo.",
   "diagnostic.title": "Informe de diagnóstico",
+  "drain.action": "Drenar…",
+  "drain.effect": "kubectl acordona el Node y después desaloja sus Pods. Los Pods de DaemonSets se quedan. Los datos emptyDir de los Pods desalojados se pierden.",
+  "drain.launched": "Drenaje abierto en {terminal}",
+  "drain.script.header": "Drenaje del Node {node} · contexto {context}",
+  "edit.action": "Editar",
+  "edit.applied": "Cambio aplicado: {kind} {name}",
+  "edit.check": "Comprobar…",
+  "edit.checking": "Comprobando…",
+  "edit.leave_body": "Borrador no aplicado para {kind} {name}: se perderá.",
+  "edit.leave_discard": "Descartar",
+  "edit.leave_keep": "Seguir editando",
+  "edit.leave_title": "¿Descartar los cambios?",
+  "edit.reload": "Recargar",
+  "edit.tag": "Edición",
+  "edit.waiting": "Aplicando el cambio a {name}…",
   "empty.filter_no_result": "Sin resultados para «{text}» · Esc para borrar",
   "empty.limited_view.one": "Limitado a {count} namespace (permisos)",
   "empty.limited_view.other": "Limitado a {count} namespaces (permisos)",
@@ -1297,6 +1666,9 @@
   "issues.affected.other": "{count} afectados",
   "issues.all_events": "Todos los eventos",
   "issues.cleared_at": "resuelta a las {time}",
+  "issues.filter_placeholder": "Filtrar por nombre, namespace, causa…",
+  "issues.filtered_cut.one": "Solo se filtró {count} incidencia recibida: pueden faltar otras",
+  "issues.filtered_cut.other": "Solo se filtraron las {count} incidencias recibidas: pueden faltar otras",
   "issues.full_why": "Ver el porqué completo",
   "issues.healthy": "Todo lo demás está bien",
   "issues.lasted": "duró {duration}",
@@ -1389,7 +1761,6 @@
   "kinds.access.subject_namespace": "Namespace",
   "kinds.access.subjects": "Sujetos",
   "kinds.access.verbs": "Verbos",
-  "kinds.all_columns": "Todas las columnas",
   "kinds.all_namespaces": "Todos los namespaces",
   "kinds.argo.title": "Argo CD",
   "kinds.argo.why_fine": "Sincronizada y saludable: nada que señalar.",
@@ -1397,7 +1768,7 @@
   "kinds.argo.why_more.one": "+{count} recurso más con diferencias",
   "kinds.argo.why_more.other": "+{count} recursos más con diferencias",
   "kinds.argo.why_source": "De dónde viene",
-  "kinds.category.access": "Acceso",
+  "kinds.category.access": "Control de acceso",
   "kinds.category.cluster": "Clúster",
   "kinds.category.config": "Configuración",
   "kinds.category.custom": "Recursos personalizados",
@@ -1640,7 +2011,11 @@
   "kinds.field.volume_source": "Origen del volumen",
   "kinds.forbidden": "Vista limitada: {verb} denegado en {resource}",
   "kinds.forbidden_command": "kubectl auth can-i {verb} {resource}",
+  "kinds.forbidden_command_every_namespace": "kubectl auth can-i {verb} {resource} --all-namespaces",
+  "kinds.forbidden_command_namespace": "kubectl auth can-i {verb} {resource} --namespace {namespace}",
+  "kinds.forbidden_every_namespace": "Vista limitada: {verb} denegado en {resource} en todos los namespaces. Elija un namespace para listarlo allí.",
   "kinds.label..configmaps": "ConfigMaps",
+  "kinds.label..endpoints": "Endpoints",
   "kinds.label..events": "Eventos",
   "kinds.label..limitranges": "LimitRanges",
   "kinds.label..namespaces": "Namespaces",
@@ -1648,13 +2023,17 @@
   "kinds.label..persistentvolumeclaims": "PersistentVolumeClaims",
   "kinds.label..persistentvolumes": "PersistentVolumes",
   "kinds.label..pods": "Pods",
+  "kinds.label..replicationcontrollers": "ReplicationControllers",
   "kinds.label..resourcequotas": "ResourceQuotas",
   "kinds.label..secrets": "Secrets",
   "kinds.label..serviceaccounts": "ServiceAccounts",
   "kinds.label..services": "Services",
   "kinds.label.acme.cert-manager.io.challenges": "Challenges",
   "kinds.label.acme.cert-manager.io.orders": "Orders",
+  "kinds.label.admissionregistration.k8s.io.mutatingwebhookconfigurations": "MutatingWebhookConfigs",
+  "kinds.label.admissionregistration.k8s.io.validatingwebhookconfigurations": "ValidatingWebhookConfigs",
   "kinds.label.apiextensions.k8s.io.customresourcedefinitions": "CRD",
+  "kinds.label.apiregistration.k8s.io.apiservices": "APIServices",
   "kinds.label.apps.daemonsets": "DaemonSets",
   "kinds.label.apps.deployments": "Deployments",
   "kinds.label.apps.replicasets": "ReplicaSets",
@@ -1669,19 +2048,26 @@
   "kinds.label.cert-manager.io.certificates": "Certificates",
   "kinds.label.cert-manager.io.clusterissuers": "ClusterIssuers",
   "kinds.label.cert-manager.io.issuers": "Issuers",
+  "kinds.label.certificates.k8s.io.certificatesigningrequests": "CSR",
+  "kinds.label.coordination.k8s.io.leases": "Leases",
   "kinds.label.discovery.k8s.io.endpointslices": "EndpointSlices",
+  "kinds.label.flowcontrol.apiserver.k8s.io.flowschemas": "FlowSchemas",
+  "kinds.label.flowcontrol.apiserver.k8s.io.prioritylevelconfigurations": "PriorityLevelConfigs",
   "kinds.label.networking.k8s.io.ingressclasses": "IngressClasses",
   "kinds.label.networking.k8s.io.ingresses": "Ingresses",
   "kinds.label.networking.k8s.io.networkpolicies": "NetworkPolicies",
+  "kinds.label.node.k8s.io.runtimeclasses": "RuntimeClasses",
   "kinds.label.policy.poddisruptionbudgets": "PodDisruptionBudgets",
   "kinds.label.rbac.authorization.k8s.io.clusterrolebindings": "ClusterRoleBindings",
   "kinds.label.rbac.authorization.k8s.io.clusterroles": "ClusterRoles",
   "kinds.label.rbac.authorization.k8s.io.rolebindings": "RoleBindings",
   "kinds.label.rbac.authorization.k8s.io.roles": "Roles",
   "kinds.label.scheduling.k8s.io.priorityclasses": "PriorityClasses",
+  "kinds.label.storage.k8s.io.csidrivers": "CSIDrivers",
+  "kinds.label.storage.k8s.io.csinodes": "CSINodes",
   "kinds.label.storage.k8s.io.storageclasses": "StorageClasses",
+  "kinds.label.storage.k8s.io.volumeattachments": "VolumeAttachments",
   "kinds.loading": "Cargando… {count} filas",
-  "kinds.main_columns": "Columnas principales",
   "kinds.network.endpoints": "Endpoints: {ready} listos de {total}",
   "kinds.network.endpoints_more": "Al menos {count} Pods seleccionados (lista truncada).",
   "kinds.network.endpoints_none": "Ningún Pod coincide con el selector: el Service no tiene endpoints.",
@@ -1740,7 +2126,6 @@
   "kinds.relation.storage_class": "Clase de almacenamiento",
   "kinds.relation.tls_secret": "Secret TLS (solo el nombre)",
   "kinds.relation.uses": "Usa",
-  "kinds.relations.empty": "Sin relaciones conocidas",
   "kinds.snapshot": "Instantánea de {count} filas ({time}): con más de {limit} filas, la tabla no se actualiza en vivo.",
   "kinds.snapshot_truncated": "La lista se detiene en {count} filas.",
   "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim en las tablas cargadas",
@@ -1777,10 +2162,21 @@
   "kinds.workloads.state.unknown": "Estado desconocido",
   "kinds.workloads.update.done": "Todos los Pods están actualizados",
   "kinds.workloads.update.running": "Actualización en curso",
+  "list.columns": "Columnas",
+  "list.columns.always": "Siempre visible",
+  "list.columns.default": "Columnas por defecto",
+  "list.columns.title": "Elegir las columnas (c)",
+  "list.count.filtered": "{shown} / {total}",
+  "list.count.filtered_title": "Mostrados: {shown} de {total}",
+  "list.row_menu": "Acciones sobre {name}",
   "list.token.any": "todos",
-  "list.token.choose_namespace": "Elegir un namespace (⌘⇧N)",
+  "list.token.choose_namespace": "Elegir namespaces (⌘⇧N)",
   "list.token.namespace": "Namespace",
+  "list.token.namespaces.one": "{count} namespace",
+  "list.token.namespaces.other": "{count} namespaces",
+  "list.token.no_namespace": "Ningún namespace coincide",
   "list.token.remove": "Quitar el filtro {filter}",
+  "list.token.search_namespaces": "Buscar un namespace",
   "list.token.status": "Estado",
   "list.view.all": "Todos",
   "list.view.degraded": "Degradadas",
@@ -1972,7 +2368,7 @@
   "palette.group.namespaces": "Namespace de {list}",
   "palette.group.resources": "Recursos",
   "palette.hint.actions": "acciones",
-  "palette.hint.open_in_peek": "abrir en la vista previa",
+  "palette.hint.show_in_list": "ver en la lista",
   "palette.indexing": "Leyendo lo que la app tiene en memoria…",
   "palette.language": "Idioma…",
   "palette.namespace_placeholder": "Filtrar los namespaces…",
@@ -1982,28 +2378,13 @@
   "palette.protected": "protegida · pide una confirmación",
   "palette.switch_context": "Cambiar de contexto…",
   "palette.switch_namespace": "Cambiar de namespace…",
-  "peek.back": "Volver a la vista previa",
-  "peek.blocked_by": "Bloqueado por {cause}",
-  "peek.close": "Cerrar la vista previa",
-  "peek.field.created": "Creado",
-  "peek.field.failing_since": "Con errores desde",
-  "peek.field.last_sync": "Última sincronización",
-  "peek.field.node": "Nodo",
-  "peek.field.owner": "Propietario",
-  "peek.field.phase": "Fase",
-  "peek.field.ready": "Listos",
-  "peek.field.store": "Store",
-  "peek.label": "Vista previa",
-  "peek.link_title": "Abrir {object}",
-  "peek.loading": "Leyendo el objeto…",
-  "peek.more": "Más acciones",
-  "peek.properties": "Propiedades",
-  "peek.see_why": "Ver por qué",
-  "peek.time_ago": "{time} · hace {age}",
   "port_forward.action": "Redirección de puerto…",
-  "port_forward.calm": "Nada cambia en el clúster. kubectl port-forward solo escucha en 127.0.0.1 y puede detenerlo en cualquier momento desde la barra lateral.",
+  "port_forward.calm": "Nada cambia en el clúster. kubectl port-forward solo escucha en 127.0.0.1 y puede detenerlo en cualquier momento desde la página Redirecciones de puerto.",
   "port_forward.copy_url": "Copiar URL",
   "port_forward.declared": "Declarados:",
+  "port_forward.empty": "Ninguna redirección de puerto. Inicie una desde un Service, un Pod, un Deployment o un StatefulSet (⇧F).",
+  "port_forward.forward": "Redirigir…",
+  "port_forward.forward_port": "Redirigir el puerto {port}…",
   "port_forward.local_hint": "En 127.0.0.1, de 1024 a 65535",
   "port_forward.local_port": "Puerto local",
   "port_forward.no_declared": "Ningún puerto declarado: escriba el puerto del contenedor.",
@@ -2011,6 +2392,7 @@
   "port_forward.open": "Abrir en el navegador",
   "port_forward.output": "Salida de kubectl",
   "port_forward.palette_hint": "puerto local en 127.0.0.1",
+  "port_forward.ports": "Puertos",
   "port_forward.reach": "Este equipo tendrá acceso a {kind} {name} de {context} en {url}.",
   "port_forward.remote_port": "Puerto remoto",
   "port_forward.remove": "Quitar",
@@ -2019,13 +2401,41 @@
   "port_forward.section": "Redirecciones de puerto",
   "port_forward.start": "Iniciar",
   "port_forward.stop": "Detener",
+  "port_forward.stop_port": "Detener la redirección del puerto {port}",
   "port_forward.stopped_on_switch.one": "{count} redirección de puerto de {context} detenida",
   "port_forward.stopped_on_switch.other": "{count} redirecciones de puerto de {context} detenidas",
   "port_forward.target": "{kind} {name} · puerto {port}",
   "port_forward.title": "Redirección de puerto en {context}",
+  "protected.action.cordon": "Poner spec.unschedulable a true (kubectl cordon)",
   "protected.action.delete": "Eliminar",
+  "protected.action.drain": "Ejecutar kubectl drain en una terminal",
+  "protected.action.edit": "Editar",
   "protected.action.exec": "Abrir un shell {shell} en el contenedor {container}",
+  "protected.action.restart": "Reiniciar los Pods (rollout restart)",
+  "protected.action.resume": "Poner spec.suspend a false",
+  "protected.action.scale": "Escalar a {replicas}",
+  "protected.action.suspend": "Poner spec.suspend a true",
+  "protected.action.trigger": "Crear ahora un Job desde su plantilla (kubectl create job --from)",
+  "protected.action.uncordon": "Poner spec.unschedulable a false (kubectl uncordon)",
   "relogin.command": "Comando para volver a ejecutar: {command}",
+  "restart.action": "Reiniciar…",
+  "restart.applied": "Reinicio solicitado: {kind} {name}",
+  "restart.rollout": "Sus Pods se sustituyen según su estrategia de actualización.",
+  "restart.waiting": "Reiniciando {name}…",
+  "resume.action": "Reanudar…",
+  "resume.applied": "Reanudado: {kind} {name}",
+  "resume.effect": "Las ejecuciones programadas vuelven a empezar en la próxima hora de su programación.",
+  "resume.waiting": "Reanudando {name}…",
+  "scale.action": "Escalar…",
+  "scale.applied": "Escalado solicitado: {kind} {name} a {replicas}",
+  "scale.bounds": "Un número de 0 a {max}",
+  "scale.continue": "Continuar…",
+  "scale.current": "Ahora: {replicas}",
+  "scale.note_argo": "Argo CD sigue este objeto: una sincronización puede deshacer este cambio.",
+  "scale.note_argo_app": "Argo CD sigue este objeto (Application {application}): una sincronización puede deshacer este cambio.",
+  "scale.note_autoscaler": "El HorizontalPodAutoscaler {name} gestiona sus réplicas: puede volver a cambiarlas.",
+  "scale.replicas": "Réplicas",
+  "scale.waiting": "Escalando {name}…",
   "secret_values.base64": "base64",
   "secret_values.base64_note": "base64: el valor no es texto UTF-8",
   "secret_values.changed": "El Secret cambió: sus valores están ocultos",
@@ -2038,7 +2448,8 @@
   "shortcuts.anywhere": "En todas partes",
   "shortcuts.back": "Atrás",
   "shortcuts.close": "cerrar",
-  "shortcuts.close_peek": "Cerrar la vista previa",
+  "shortcuts.close_drawer": "Cerrar el detalle",
+  "shortcuts.columns": "Elegir las columnas",
   "shortcuts.copy_chain": "Copiar la cadena",
   "shortcuts.errors_only": "Solo errores",
   "shortcuts.filter": "Filtrar",
@@ -2049,11 +2460,12 @@
   "shortcuts.move": "Moverse",
   "shortcuts.note": "Las acciones protegidas siempre piden una confirmación, incluso desde el teclado: Cancelar tiene el foco, e Intro por sí sola nunca confirma.",
   "shortcuts.object": "Objeto",
-  "shortcuts.open": "Abrir a página completa",
+  "shortcuts.open": "Abrir el detalle",
   "shortcuts.or": "o",
   "shortcuts.protected": "protegido",
   "shortcuts.regions": "Zona siguiente / anterior",
   "shortcuts.resort": "Reordenar una lista congelada",
+  "shortcuts.row_menu": "Abrir el menú de la fila",
   "shortcuts.saved_views": "Vistas guardadas",
   "shortcuts.search": "Buscar o ejecutar",
   "shortcuts.search_logs": "Buscar, siguiente, anterior",
@@ -2064,9 +2476,10 @@
   "shortcuts.tabs": "Pestaña anterior / siguiente",
   "shortcuts.then": "luego",
   "shortcuts.title": "Atajos de teclado",
+  "shortcuts.when_failing": "cuando falla",
   "shortcuts.why": "Por qué",
-  "shortcuts.why_where": "En Pods, External Secrets, Argo CD y cert-manager",
-  "sidebar.addons": "Complementos",
+  "shortcuts.why_where": "En Pods y External Secrets, y en el detalle de una Application o de un Certificate",
+  "shortcuts.wide_drawer": "Ancho completo y volver",
   "sidebar.connected": "Conectado",
   "sidebar.diagnostic": "Informe de diagnóstico…",
   "sidebar.failing": "Con errores: {count}",
@@ -2074,22 +2487,25 @@
   "sidebar.more": "Más",
   "sidebar.no_context": "Sin contexto",
   "sidebar.not_connected": "No conectado",
-  "sidebar.pinned": "Fijados",
-  "sidebar.resources": "Recursos",
   "sidebar.search": "Buscar o ejecutar…",
   "status.live": "en vivo",
-  "status.protected": "Consultar no cambia nada · eliminar y abrir un shell piden una confirmación",
+  "status.protected": "Consultar no cambia nada · cada acción pide una confirmación",
   "status.stale_watches": "watches desactualizados ({count})",
   "status.undecoded.one": "{count} sin decodificar",
   "status.undecoded.other": "{count} sin decodificar",
   "status.watched.one": "{count} objeto observado",
   "status.watched.other": "{count} objetos observados",
+  "suspend.action": "Suspender…",
+  "suspend.applied": "Suspendido: {kind} {name}",
+  "suspend.effect": "No empieza ninguna ejecución programada. Los Jobs ya en marcha continúan.",
+  "suspend.waiting": "Suspendiendo {name}…",
   "table.cell_empty": "—",
   "table.cell_in": "en {duration}",
   "table.empty_namespace": "Nada en el namespace {namespace}",
+  "table.empty_namespaces": "Nada en los namespaces elegidos",
   "table.external_secret_count.one": "{count} ExternalSecret",
   "table.external_secret_count.other": "{count} ExternalSecrets",
-  "table.filter_placeholder": "Filtrar por nombre, namespace, estado…",
+  "table.filter_placeholder": "Filtrar: nombre, estado, app=web…",
   "table.loading": "Cargando {kind} · {progress}",
   "table.never": "nunca",
   "table.pending_updates.one": "{count} actualización · R para reordenar",
@@ -2101,6 +2517,14 @@
   "table.sort_default": "Orden: gravedad, namespace, nombre",
   "table.sort_default_short": "Orden: gravedad",
   "toast.copied": "Copiado al portapapeles",
+  "trigger.action": "Ejecutar ahora…",
+  "trigger.applied": "Job {job} creado desde {kind} {name}",
+  "trigger.effect": "El Job empieza ahora, fuera de la programación. La política de concurrencia del CronJob no se aplica.",
+  "trigger.waiting": "Creando el Job {job}…",
+  "uncordon.action": "Desacordonar…",
+  "uncordon.applied": "Desacordonado: {kind} {name}",
+  "uncordon.effect": "Se pueden volver a colocar Pods nuevos en este Node.",
+  "uncordon.waiting": "Desacordonando {name}…",
   "why.affected": "Afectados",
   "why.argo.also_reports": "Argo CD también informa {condition}",
   "why.argo.app.one": "{count} recurso gestionado no está sincronizado o no está sano",

@@ -1,6 +1,7 @@
-# Filter cases on eso.state.yaml: name, namespace and State. The State is
-# matched through its catalog-free name (failing, late, synced, unknown); the store is
-# not part of the filter.
+# Filter cases on eso.state.yaml: name, namespace, State, store and labels, terms
+# ANDed. The State is matched through its catalog-free name (failing, late, synced,
+# unknown), and through the word the table shows when the UI sends its words with the
+# filter (`words`, French here: "En échec", "En retard", "Synchronisé", "Inconnu").
 cases:
   - filter: ""
     expected: [ops/broken-token, payments/db, billing/stripe, ops/nightly, payments/custom-interval,
@@ -19,5 +20,30 @@ cases:
     expected: [billing/stripe, billing/new-one, billing/invoices]
   - filter: token
     expected: [ops/broken-token, payments/cache-token]
+  # The store.
   - filter: vault
+    expected: [ops/broken-token, payments/db, payments/custom-interval, billing/new-one,
+               billing/invoices, payments/api-keys, payments/cache-token]
+  - filter: vault billing
+    expected: [billing/new-one, billing/invoices]
+  # Labels.
+  - filter: team=checkout
+    expected: [payments/db]
+  - filter: team
+    expected: [ops/broken-token, payments/db]
+  # The French word shown for the state, in any case, with the words of the UI.
+  - filter: échec
+    words: [{name: failing, shown: En échec}, {name: late, shown: En retard},
+            {name: synced, shown: Synchronisé}, {name: unknown, shown: Inconnu}]
+    expected: [ops/broken-token, payments/db]
+  - filter: RETARD
+    words: [{name: failing, shown: En échec}, {name: late, shown: En retard},
+            {name: synced, shown: Synchronisé}, {name: unknown, shown: Inconnu}]
+    expected: [billing/stripe, ops/nightly, payments/custom-interval]
+  - filter: synchronisé payments
+    words: [{name: failing, shown: En échec}, {name: late, shown: En retard},
+            {name: synced, shown: Synchronisé}, {name: unknown, shown: Inconnu}]
+    expected: [payments/api-keys, payments/cache-token]
+  # Without the words, the French word is unknown.
+  - filter: échec
     expected: []

@@ -1,6 +1,6 @@
 //! The "Why?" of an object as one model, without a webview: what the shared component
-//! ([`crate::ui::why`]) draws in the peek (`w`), the ESO drawer and the Why tab of the
-//! detail, whatever the object.
+//! ([`crate::ui::why`]) draws in the Why tab of the detail drawer and in the issue pane,
+//! whatever the object.
 //!
 //! Three adapters fill the same [`WhyChain`]:
 //! - [`document_chain`]: the chain the core computed ([`ChainDocument`]: a Pod, an

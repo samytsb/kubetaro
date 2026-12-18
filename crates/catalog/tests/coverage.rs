@@ -749,6 +749,93 @@ fn protected_actions_read_as_the_plan() {
         catalog.protected_action(&exec),
         "Ouvrir un shell bash dans le conteneur app"
     );
+    let deployment = ObjectKey::namespaced(
+        Kind::Resource(kd_api::ResourceId::of("apps", "deployments")),
+        "payments",
+        "api",
+    );
+    assert_eq!(
+        catalog.protected_action(&ProtectedAction::Scale {
+            object: deployment.clone(),
+            replicas: 5,
+        }),
+        "Mettre à l'échelle à 5"
+    );
+    assert_eq!(
+        catalog.protected_action(&ProtectedAction::Restart { object: deployment }),
+        "Redémarrer les Pods (rollout restart)"
+    );
+    // A cordon and a suspend name the value they set; a trigger and a drain what runs.
+    let node = ObjectKey::cluster(
+        Kind::Resource(kd_api::ResourceId::of("", "nodes")),
+        "worker-1",
+    );
+    let cron_job = ObjectKey::namespaced(
+        Kind::Resource(kd_api::ResourceId::of("batch", "cronjobs")),
+        "payments",
+        "backup",
+    );
+    for (action, text) in [
+        (
+            ProtectedAction::Cordon {
+                object: node.clone(),
+                unschedulable: true,
+            },
+            "Mettre spec.unschedulable à true (kubectl cordon)",
+        ),
+        (
+            ProtectedAction::Cordon {
+                object: node.clone(),
+                unschedulable: false,
+            },
+            "Mettre spec.unschedulable à false (kubectl uncordon)",
+        ),
+        (
+            ProtectedAction::Suspend {
+                object: cron_job.clone(),
+                suspend: true,
+            },
+            "Mettre spec.suspend à true",
+        ),
+        (
+            ProtectedAction::Suspend {
+                object: cron_job.clone(),
+                suspend: false,
+            },
+            "Mettre spec.suspend à false",
+        ),
+        (
+            ProtectedAction::Trigger {
+                object: cron_job.clone(),
+            },
+            "Créer maintenant un Job depuis son modèle (kubectl create job --from)",
+        ),
+        (
+            ProtectedAction::Drain {
+                object: node,
+                language: "fr".to_string(),
+            },
+            "Lancer kubectl drain dans un terminal",
+        ),
+    ] {
+        assert_eq!(catalog.protected_action(&action), text);
+    }
+    // A cordon of a Node (no namespace) names the Node alone; the drain script its
+    // context as it is.
+    let mut node_params = Params::new();
+    node_params.insert("kind".to_string(), "Node".to_string());
+    node_params.insert("name".to_string(), "worker-1".to_string());
+    node_params.insert("user".to_string(), "jane".to_string());
+    assert_eq!(
+        catalog.message(Code::CordonForbidden, &node_params, NOW),
+        "Cordonnage ou décordonnage de Node worker-1 refusé (403) pour jane"
+    );
+    let texts = catalog.drain_script_texts("worker-1", "prod: eu");
+    assert_eq!(
+        texts.header,
+        "Drainage du Node worker-1 · contexte prod: eu"
+    );
+    assert_eq!(texts.press_enter, "Appuyez sur Entrée pour fermer");
     let mut forbidden = Params::new();
     forbidden.insert("namespace".to_string(), "payments".to_string());
     forbidden.insert("name".to_string(), "db".to_string());

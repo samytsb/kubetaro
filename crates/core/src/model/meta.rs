@@ -17,6 +17,9 @@ pub const ANNOTATION_ALLOWLIST: &[&str] = &[
     // `"true"` on the default StorageClass (the "Stockage" group reads it).
     "storageclass.kubernetes.io/is-default-class",
     "storageclass.beta.kubernetes.io/is-default-class",
+    // `<application>:<group>/<kind>:<namespace>/<name>` on an object Argo CD applied:
+    // the popup of a scale says that a sync may revert it.
+    "argocd.argoproj.io/tracking-id",
 ];
 
 /// Whether the value of this annotation may be kept.

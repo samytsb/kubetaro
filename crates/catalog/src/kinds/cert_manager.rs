@@ -1,12 +1,12 @@
 //! The strings of cert-manager: the sidebar labels of its kinds, the labels of the
 //! summary fields of a Certificate and of an issuer (`kinds.field.cert_…`, emitted by
-//! kd-core), and the texts of the cert-manager view (`kinds.cert.…`). The states of
+//! kd-core), and the texts of their table and of their "Why?" (`kinds.cert.…`). The states of
 //! cert-manager (`True`, `False`, `Expired`, `valid`…) are its own and never
 //! translated.
 
-/// Keys of the cert-manager view.
+/// Keys of the Certificates (their table, their "Why?").
 pub mod keys {
-    /// "cert-manager": the sidebar entry and the page title.
+    /// "cert-manager": the area of an issue (the Issues screen).
     pub const TITLE: &str = "kinds.cert.title";
     /// "Prêt".
     pub const READY_TRUE: &str = "kinds.cert.ready_true";

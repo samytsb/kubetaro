@@ -388,6 +388,7 @@ fn table_commands_go_through_the_channel() {
         body: Command::SetFilter {
             table: TableId::Pods,
             text: "payments".to_string(),
+            words: Default::default(),
         },
     };
     handles.commands.send(filter).expect("engine alive");
@@ -406,6 +407,7 @@ fn table_commands_go_through_the_channel() {
         body: Command::SetFilter {
             table: TableId::Pods,
             text: String::new(),
+            words: Default::default(),
         },
     };
     assert_eq!(

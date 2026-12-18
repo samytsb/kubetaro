@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use kd_api::rows::{PodRow, ReadyCount, Severity};
-use kd_api::view::TableSnapshot;
+use kd_api::view::{NamespaceFilter, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
 use kd_tokens::{APP_THEME, FontFile};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::open_picker;
+use kd_ui_dioxus::lists::NamespaceMenu;
 use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::UiState;
@@ -115,23 +116,24 @@ fn other_columns_width(html: &str) -> f64 {
         .sum()
 }
 
-/// The chain view of the peek of a page, from its opening tag to the end of the page.
+/// The Why tab of the drawer of a page, from its opening tag to the end of the page.
 fn chain_panel(html: &str) -> &str {
-    let start = html.find("class=\"chain inpeek").expect("a chain view");
+    let start = html.find("class=\"chain inline").expect("a chain view");
     &html[start..]
 }
 
 #[test]
 fn screen_two_shows_the_pods_table_like_the_reference() {
-    let html = render(fixture::screen_two(), UiState::default(), "screen-2");
+    let mut fixture = fixture::screen_two();
+    fixture::serve_external_secrets(&mut fixture);
+    let html = render(fixture, UiState::default(), "screen-2");
 
-    // Sidebar: Pods and External Secrets with their failing count only (critical
-    // text, what it counts in its tooltip); no count without data (the dashboard
-    // summary of the Pods is not in this fixture).
-    assert!(html.contains("Pods"));
-    assert!(html.contains("External Secrets"));
+    // Sidebar: Pods, and the failing count of the ExternalSecrets only (critical text,
+    // what it counts in its tooltip) on the caption of their folded group; no count
+    // without data (the dashboard summary of the Pods is not in this fixture).
+    assert!(html.contains("<span class=\"nl\">Pods</span>"));
     assert!(html.contains(&format!(
-        "<span class=\"n bad\" title=\"En échec{NBSP}: 1\">1</span>"
+        "<span class=\"nl\">external-secrets.io</span><span class=\"n bad\" title=\"En échec{NBSP}: 1\">1</span>"
     )));
     assert!(
         !html.contains("<span class=\"n\">64<"),
@@ -160,10 +162,14 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
             "{view}"
         );
     }
-    // Filter row: the namespace token, the filter with its keycap, the frozen pill,
-    // the sort label; no key-hint strip, no row count repeated.
+    // Filter row: the namespace token, the filter with its keycap, "Colonnes c", the
+    // frozen pill, the sort label; no key-hint strip, no row count repeated.
     assert!(html.contains("<span class=\"k\">Namespace</span><span class=\"v\">tous</span>"));
-    assert!(html.contains("placeholder=\"Filtrer par nom, namespace, statut…\""));
+    assert!(html.contains(&format!(
+        "placeholder=\"Filtrer{NBSP}: nom, statut, app=web…\""
+    )));
+    assert!(html.contains("title=\"Choisir les colonnes (c)\""));
+    assert!(html.contains("Colonnes<span class=\"kbd\">c</span>"));
     assert!(html.contains(&format!("Tri{NBSP}: gravité, namespace, nom")));
     assert!(html.contains("14 mises à jour · R pour réordonner"));
     assert!(!html.contains("class=\"hints\""));
@@ -251,15 +257,74 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         html.contains("title=\"watches périmées (1) · Pods/batch · possiblement périmé (09:09)\"")
     );
     assert!(html.contains(">watches périmées (1)<"));
-    assert!(html.contains(
-        "title=\"Consulter ne change rien · supprimer et ouvrir un shell demandent une confirmation\""
-    ));
+    assert!(
+        html.contains(
+            "title=\"Consulter ne change rien · chaque action demande une confirmation\""
+        )
+    );
     assert!(html.contains(&format!("49{NBSP}934 objets surveillés")));
 
     // The context switcher, closed.
     assert!(html.contains("class=\"ctx\""));
     assert!(html.contains("aria-expanded=\"false\""));
     assert!(!html.contains("popover"));
+}
+
+/// The column chooser of the Pods: the columns hidden there leave the header and the
+/// rows (their room goes to the others), the name stays; its popover lists the name
+/// (always shown) and every column with its checkbox.
+#[test]
+fn the_column_chooser_hides_columns_of_the_pods_table() {
+    use kd_ui_dioxus::columns::{ColumnId, columns};
+    use kd_ui_dioxus::state::Screen;
+    let mut ui = UiState::default();
+    let pods = columns(Screen::Pods, &kd_api::resources::KindView::closed(), false);
+    for column in &pods {
+        if matches!(
+            column.id,
+            ColumnId::Fixed(kd_api::view::SortColumn::Node | kd_api::view::SortColumn::Restarts)
+        ) {
+            ui.columns.toggle(Screen::Pods, column);
+        }
+    }
+    ui.columns.menu = Some(2);
+    let html = render(fixture::screen_two(), ui, "pods-columns");
+    let table = &html[html.find("class=\"table\"").expect("the table")..];
+    assert!(!table.contains("title=\"Nœud\""));
+    assert!(!table.contains("title=\"Redémarrages\""));
+    assert!(!table.contains("ip-10-0-12-41"), "no Node cell");
+    for header in ["Nom", "Namespace", "Ready", "Statut", "Âge"] {
+        assert!(
+            table.contains(&format!("title=\"{header}\">{header}<")),
+            "{header}"
+        );
+    }
+    // Five columns: the name, then four widths, then the track of the "⋮" of the rows.
+    let thead = &table[table.find("grid-template-columns:").expect("a template")..];
+    let template = &thead[..thead.find(['"', ';']).expect("its end")];
+    assert_eq!(
+        template
+            .split_whitespace()
+            .filter(|track| track.ends_with("px"))
+            .count(),
+        5
+    );
+    assert!(template.ends_with(" 36px"), "{template}");
+    // The popover: "Colonnes par défaut" unchecked, the name always shown, Node off.
+    let menu = &html[html
+        .find("class=\"ns-menu cols-menu\"")
+        .expect("the chooser")..];
+    assert!(menu.contains("Colonnes par défaut"));
+    assert!(menu.contains("title=\"Toujours affichée\""));
+    let row = |label: &str| -> &str {
+        let at = menu.find(&format!(">{label}</span>")).expect("a row");
+        &menu[menu[..at].rfind("<li").expect("its item")..at]
+    };
+    assert!(row("Nom").contains("aria-selected=\"true\""));
+    assert!(row("Nom").contains("aria-disabled=\"true\""));
+    assert!(row("Nœud").contains("aria-selected=\"false\""));
+    assert!(row("Statut").contains("aria-selected=\"true\""));
+    assert!(row("Colonnes par défaut").contains("aria-selected=\"false\""));
 }
 
 #[test]
@@ -523,7 +588,7 @@ fn look_alike_contexts_are_marked_in_the_picker() {
         "<span class=\"cn\" title=\"prod-eu-west\"><span>prod-eu-west</span></span><span class=\"chip twin\""
     ));
     assert!(!html.contains('\u{202e}'));
-    // The boxes have their own class: the "esc" keycap of the peek keeps its look.
+    // The boxes have their own class: an "esc" keycap keeps its look.
     assert!(APP_CSS.contains("\n.hidden-char {") && !APP_CSS.contains("\n.esc {"));
     // The other rows are drawn as without the twin.
     for name in [
@@ -569,8 +634,12 @@ fn an_empty_table_shows_why() {
     assert!(html.contains(&format!(
         "Aucun résultat pour «{NBSP}zzzz{NBSP}» · Échap pour effacer"
     )));
-    // The count is in the main bar only (the views count the scope).
-    assert!(!html.contains(&format!("0 sur 49{NBSP}870")));
+    // The count is in the main bar only: the rows shown over the total while the
+    // filter hides rows, the whole sentence in its tooltip (the views count the scope).
+    assert!(html.contains(&format!(
+        "<span class=\"count\" title=\"Affichés{NBSP}: 0 sur 49{NBSP}870\">0 / 49{NBSP}870</span>"
+    )));
+    assert_eq!(html.matches(&format!("0 sur 49{NBSP}870")).count(), 1);
 
     // A saved view without a row keeps its tab and says so.
     let mut fixture = fixture::screen_two();
@@ -609,6 +678,7 @@ fn hostile_cluster_text_is_escaped_everywhere() {
             last_restart_at: None,
             node: Some((*text).to_string()),
             created_at: fixture::NOW,
+            labels: Default::default(),
             deleted: false,
         });
     }
@@ -658,52 +728,102 @@ fn no_catalog_key_leaks_into_the_page() {
 
 #[test]
 fn pods_is_pinned_and_the_tables_pick_a_namespace() {
-    // Pods is the first pinned entry, under the dashboard.
+    // Pods is the first entry of "Workloads", under "Cluster" (the dashboard).
     let html = render(fixture::screen_two(), UiState::default(), "namespace-all");
-    let pinned = html.find(">Épinglés<").expect("the Pinned group");
-    let pods = html[pinned..]
+    let workloads = html.find(">Workloads<").expect("the Workloads section");
+    let pods = html[workloads..]
         .find("<span class=\"nl\">Pods<")
-        .map(|at| pinned + at)
+        .map(|at| workloads + at)
         .expect("Pods entry");
     let entry = &html[html[..pods].rfind("<div").unwrap_or(0)..pods];
-    assert!(entry.contains("class=\"nav active cursor\""), "{entry}");
-    assert!(html.find(">Modules<").is_some_and(|addons| addons > pods));
-    // The namespace token ("Namespace tous ▾"), its choice over it, no ×.
+    assert!(
+        entry.contains("class=\"nav kind active cursor\""),
+        "{entry}"
+    );
+    assert!(
+        html.find(">Vue d&#39;ensemble<")
+            .is_some_and(|overview| overview < workloads)
+    );
+    // The namespace token ("Namespace tous ▾"), its popover closed, no ×.
     assert!(html.contains("class=\"tok ns\""));
-    assert!(html.contains("class=\"tok-select\""));
-    assert!(html.contains(">Tous les namespaces<"));
+    assert!(html.contains("class=\"tok-open\""));
+    assert!(html.contains("aria-expanded=\"false\""));
+    assert!(!html.contains("class=\"ns-menu\""));
     assert!(!html.contains("Retirer le filtre Namespace"));
 
-    // One namespace picked: the token shows it, with its × (nothing filters the list
-    // without showing).
-    let mut fixture = fixture::screen_two();
-    let mut pods = (*fixture.pods).clone();
-    pods.namespace = Some("payments".to_string());
-    pods.namespaces = vec!["batch".to_string(), "payments".to_string()];
-    fixture.pods = pods.into();
-    let html = render(fixture, UiState::default(), "namespace-payments");
-    assert!(html.contains(">batch<"));
+    // Namespaces picked (those of every list): the token shows the one picked, or how
+    // many, with its × (nothing filters the list without showing); its popover lists
+    // "Tous les namespaces", then those chosen, then the others, each with its box.
+    let picked = |names: &[&str], open: bool| UiState {
+        namespace: NamespaceFilter::from_names(names.iter().copied()),
+        namespace_menu: open.then(|| NamespaceMenu {
+            first: names.iter().map(|name| (*name).to_string()).collect(),
+            ..NamespaceMenu::default()
+        }),
+        ..UiState::default()
+    };
+    let seen = |names: &[&str]| {
+        let mut fixture = fixture::screen_two();
+        let mut pods = (*fixture.pods).clone();
+        pods.namespace = NamespaceFilter::from_names(names.iter().copied());
+        pods.namespaces = vec!["batch".to_string(), "payments".to_string()];
+        fixture.pods = pods.into();
+        fixture
+    };
+    let html = render(
+        seen(&["payments"]),
+        picked(&["payments"], false),
+        "namespace-payments",
+    );
     assert!(html.contains("class=\"tok ns set\""));
     assert!(html.contains("<span class=\"v\">payments</span>"));
     assert!(html.contains("title=\"Retirer le filtre Namespace payments\""));
+    let html = render(
+        seen(&["payments"]),
+        picked(&["payments"], true),
+        "namespace-menu",
+    );
+    assert!(html.contains("aria-expanded=\"true\""));
+    let menu = &html[html.find("class=\"ns-menu\"").expect("the popover")..];
+    let all = menu.find(">Tous les namespaces<").expect("every namespace");
+    let chosen = menu.find(">payments<").expect("the namespace chosen");
+    let other = menu.find(">batch<").expect("another namespace seen");
+    assert!(
+        all < chosen && chosen < other,
+        "the namespaces chosen first"
+    );
+    assert!(menu.contains("placeholder=\"Rechercher un namespace\""));
+    assert_eq!(menu.matches("class=\"box on\"").count(), 1);
 
-    // A namespace without row says so.
-    let mut fixture = fixture::screen_two();
-    let mut pods = TableSnapshot::empty(kd_api::view::TableId::Pods);
-    pods.namespace = Some("gone".to_string());
-    pods.unfiltered_count = 12;
-    fixture.pods = pods.into();
-    fixture.status.phase = HostPhase::Live;
-    fixture.status.lists.clear();
-    let html = render(fixture, UiState::default(), "namespace-empty");
+    // Two namespaces: "2 namespaces".
+    let two = ["batch", "payments"];
+    let html = render(seen(&two), picked(&two, false), "namespace-two");
+    assert!(html.contains("<span class=\"v\">2 namespaces</span>"));
+    assert!(html.contains("title=\"Retirer le filtre Namespace 2 namespaces\""));
+
+    // Namespaces without row say so.
+    let empty = |names: &[&str]| {
+        let mut fixture = fixture::screen_two();
+        let mut pods = TableSnapshot::empty(kd_api::view::TableId::Pods);
+        pods.namespace = NamespaceFilter::from_names(names.iter().copied());
+        pods.unfiltered_count = 12;
+        fixture.pods = pods.into();
+        fixture.status.phase = HostPhase::Live;
+        fixture.status.lists.clear();
+        fixture
+    };
+    let html = render(empty(&["gone"]), picked(&["gone"], true), "namespace-empty");
     assert!(html.contains("Rien dans le namespace gone"));
     assert!(
         html.contains(">gone<"),
         "the picked namespace stays a choice"
     );
+    let gone = ["gone", "old"];
+    let html = render(empty(&gone), picked(&gone, false), "namespaces-empty");
+    assert!(html.contains("Rien dans les namespaces choisis"));
 }
 
-/// The fixture of the Argo CD view: Applications served, their table open with a
+/// The fixture of the Applications table: Applications served, their table open with a
 /// degraded, an out-of-sync and a healthy one.
 fn argo_fixture() -> Fixture {
     use kd_api::resources::argo;
@@ -784,15 +904,25 @@ fn argo_fixture() -> Fixture {
     fixture
 }
 
+/// The screen of the Applications of Argo CD: the generic table of their kind.
+fn applications_screen() -> kd_ui_dioxus::state::Screen {
+    kd_ui_dioxus::state::Screen::Kind(kd_api::resources::argo::applications())
+}
+
+/// The screen of the Certificates of cert-manager: the generic table of their kind.
+fn certificates_screen() -> kd_ui_dioxus::state::Screen {
+    kd_ui_dioxus::state::Screen::Kind(kd_api::resources::cert_manager::certificates())
+}
+
 #[test]
-fn the_argo_view_counts_and_tones_the_applications() {
+fn the_applications_table_counts_and_tones_the_applications() {
     let ui = UiState {
-        screen: kd_ui_dioxus::state::Screen::Argo,
+        screen: applications_screen(),
         ..UiState::default()
     };
     let html = render(argo_fixture(), ui, "argo");
     for text in [
-        "<h1>Argo CD</h1><span class=\"count\">3</span>",
+        "<h1>Applications</h1><span class=\"count\">3</span>",
         // The saved views and their counts, in the main bar.
         "<span class=\"n\">Tous</span>",
         "<span class=\"n\">Dégradées</span><span class=\"c\">1</span>",
@@ -806,21 +936,22 @@ fn the_argo_view_counts_and_tones_the_applications() {
     // No KPI tiles, no band: the views count.
     assert!(!html.contains("card kpis") && !html.contains(">Synchronisation<"));
     assert!(
-        html.contains("class=\"nav active\""),
-        "Argo CD entry active"
+        html.contains("class=\"nav kind active\""),
+        "the Applications entry active, its group open"
     );
+    assert!(html.contains("<span class=\"nl\">argoproj.io</span>"));
 }
 
-/// The Argo CD entry while its view is open: the periodic reading when there is a
-/// Ready one (even while open: one source), else the rows of the view.
+/// The Applications entry while their table is open: the periodic reading when there
+/// is a Ready one (even while open: one source), else the rows of the table.
 #[test]
-fn the_open_argo_view_counts_from_the_reading_first() {
+fn the_open_applications_table_counts_from_the_reading_first() {
     use kd_api::overview::{ApplicationCounts, Reading};
     let argo_ui = || UiState {
-        screen: kd_ui_dioxus::state::Screen::Argo,
+        screen: applications_screen(),
         ..UiState::default()
     };
-    let entry = "<span class=\"nl\">Argo CD</span>";
+    let entry = "<span class=\"nl\">Applications</span>";
     let with = |applications: Option<Reading<ApplicationCounts>>| {
         let mut fixture = argo_fixture();
         if let Some(applications) = applications {
@@ -858,36 +989,50 @@ fn the_open_argo_view_counts_from_the_reading_first() {
     )));
 }
 
-/// The sidebar of the Issues screen with Argo CD and cert-manager served and their
-/// periodic readings: both add-on counts with their views closed (Argo CD 1 and
-/// cert-manager 2 to watch), External Secrets failing, Pods as before.
+/// The sidebar of the Issues screen with Applications and Certificates served and their
+/// periodic readings: their counts with their tables closed (Applications 1 and
+/// Certificates 2 to watch), on the captions of their folded groups, then on their
+/// entries once the groups open; Pods as before.
 #[test]
-fn the_add_on_counts_show_from_the_readings() {
-    let mut fixture = fixture::issues_view();
-    fixture::serve_add_ons(&mut fixture);
-    let now = fixture.now;
-    fixture::overview_data(&mut fixture.data, now, kd_api::OverviewRange::Day);
-    let summary = fixture
-        .data
-        .overview_summary
-        .as_deref_mut()
-        .expect("a summary");
-    fixture::add_on_readings(summary, now);
-    let failing_pods = summary.pods.counts.failing();
+fn the_application_and_certificate_counts_show_from_the_readings() {
+    let served = || {
+        let mut fixture = fixture::issues_view();
+        fixture::serve_add_ons(&mut fixture);
+        let now = fixture.now;
+        fixture::overview_data(&mut fixture.data, now, kd_api::OverviewRange::Day);
+        let summary = fixture
+            .data
+            .overview_summary
+            .as_deref_mut()
+            .expect("a summary");
+        fixture::add_on_readings(summary, now);
+        let failing_pods = summary.pods.counts.failing();
+        (fixture, failing_pods)
+    };
+    let (fixture, failing_pods) = served();
     let html = render(fixture, fixture::issues_ui(), "sidebar-add-on-counts");
     for text in [
-        "<span class=\"nl\">Argo CD</span><span class=\"n warn\" title=\"1 à surveiller\">1</span>"
+        "<span class=\"nl\">argoproj.io</span><span class=\"n warn\" title=\"1 à surveiller\">1</span>"
             .to_string(),
-        "<span class=\"nl\">cert-manager</span><span class=\"n warn\" title=\"2 à surveiller\">2</span>"
+        "<span class=\"nl\">cert-manager.io</span><span class=\"n warn\" title=\"2 à surveiller\">2</span>"
             .to_string(),
-        "<span class=\"nl\">External Secrets</span><span class=\"n bad\"".to_string(),
         format!("<span class=\"nl\">Pods</span><span class=\"n bad\" title=\"En échec{NBSP}: {failing_pods}\">"),
     ] {
         assert!(html.contains(&text), "{text} missing");
     }
+    let mut ui = fixture::issues_ui();
+    ui.kinds.open_groups.insert("argoproj.io".to_string());
+    ui.kinds.open_groups.insert("cert-manager.io".to_string());
+    let html = render(served().0, ui, "sidebar-add-on-counts-open");
+    for text in [
+        "<span class=\"nl\">Applications</span><span class=\"n warn\" title=\"1 à surveiller\">1</span>",
+        "<span class=\"nl\">Certificates</span><span class=\"n warn\" title=\"2 à surveiller\">2</span>",
+    ] {
+        assert!(html.contains(text), "{text} missing");
+    }
 }
 
-/// The fixture of the cert-manager view: Certificates served, their table open with
+/// The fixture of the Certificates table: Certificates served, their table open with
 /// an expired, an urgent, a renewing and a ready one.
 fn cert_manager_fixture() -> Fixture {
     use kd_api::resources::cert_manager;
@@ -973,14 +1118,14 @@ fn cert_manager_fixture() -> Fixture {
 }
 
 #[test]
-fn the_cert_manager_view_counts_expiries_and_tones_the_certificates() {
+fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     let ui = UiState {
-        screen: kd_ui_dioxus::state::Screen::CertManager,
+        screen: certificates_screen(),
         ..UiState::default()
     };
     let html = render(cert_manager_fixture(), ui, "cert-manager");
     for text in [
-        "<h1>cert-manager</h1><span class=\"count\">4</span>",
+        "<h1>Certificates</h1><span class=\"count\">4</span>",
         "<span class=\"n\">Pas prêts</span><span class=\"c\">1</span>",
         "<span class=\"n\">Expirent bientôt</span><span class=\"c\">2</span>",
         "dans 5d",
@@ -992,13 +1137,13 @@ fn the_cert_manager_view_counts_expiries_and_tones_the_certificates() {
     }
     assert!(!html.contains("card kpis") && !html.contains(">Par émetteur<"));
     assert!(
-        html.contains("class=\"nav active\""),
-        "cert-manager entry active"
+        html.contains("class=\"nav kind active\""),
+        "the Certificates entry active"
     );
 }
 
 #[test]
-fn the_why_panel_of_a_certificate_draws_its_issuance_chain() {
+fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     use kd_api::Freshness;
     use kd_api::detail::{
         DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
@@ -1064,6 +1209,7 @@ fn the_why_panel_of_a_certificate_draws_its_issuance_chain() {
                 },
             ],
             relations: Vec::new(),
+            ports: Vec::new(),
             metadata_only: false,
             issuance: issuance.map(Box::new),
         })
@@ -1084,16 +1230,10 @@ fn the_why_panel_of_a_certificate_draws_its_issuance_chain() {
         tabs: vec![DetailTab::Overview],
         computed_at: now,
     };
-    let mut ui = UiState {
-        screen: kd_ui_dioxus::state::Screen::CertManager,
-        ..UiState::default()
-    };
-    // The chain view (`w`) of the peek of the Certificate: the shared "Why?", read from
-    // its summary and its issuance chain.
-    ui.why.key = Some(key.clone());
-    ui.peek.open = true;
-    ui.peek.key = Some(key.clone());
-    ui.chain.open = true;
+    // The Why tab of the detail of the Certificate: the shared "Why?", read from its
+    // summary and its issuance chain.
+    let mut ui = fixture::detail_ui(key.clone(), DetailTab::Why);
+    ui.screen = certificates_screen();
     fixture.data.detail = Some(Box::new(detail(Some(chain.clone()))));
     let html = render(fixture, ui.clone(), "cert-manager-chain");
     for text in [
@@ -1131,13 +1271,13 @@ fn the_why_panel_of_a_certificate_draws_its_issuance_chain() {
     let cause = html.find(">web/shop-tls-4-2771503842-1<").unwrap();
     let start = html.find(">web/shop-tls<").unwrap();
     assert!(cause < start);
-    // The same peek in German (its labels the longest of the five languages).
+    // The same tab in German (its labels the longest of the five languages).
     let mut german = cert_manager_fixture();
     german.data.detail = Some(Box::new(detail(Some(chain.clone()))));
     let catalog = Catalog::french_utc().with_locale(kd_catalog::Locale::De);
     let html = render_in(german, ui.clone(), "cert-manager-chain-de", catalog);
     assert!(html.contains("class=\"app\" lang=\"de\""));
-    assert!(chain_panel(&html).contains("<dt>Grundursache</dt>"));
+    assert!(html.contains("<dt>Grundursache</dt>"));
     // Still reading the tables, and a refused list.
     let mut fixture = cert_manager_fixture();
     let loading = IssuanceChain {
@@ -1248,7 +1388,9 @@ fn the_external_secrets_screen_renders_its_table() {
         screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
         ..UiState::default()
     };
-    let html = render(fixture::screen_two(), ui, "external-secrets");
+    let mut fixture = fixture::screen_two();
+    fixture::serve_external_secrets(&mut fixture);
+    let html = render(fixture, ui, "external-secrets");
     for text in [
         ">External Secrets<",
         "<h1>External Secrets</h1><span class=\"count\">64</span>",
@@ -1262,21 +1404,18 @@ fn the_external_secrets_screen_renders_its_table() {
     ] {
         assert!(html.contains(text), "{text} missing");
     }
-    assert!(html.contains("nav active"));
+    assert!(
+        html.contains("class=\"nav kind active\""),
+        "its entry, its group open"
+    );
 }
 
 // ------------------------------------------------------------------ ESO view, screens 3 + 4
 
-/// The UI state of the S1 chain: the Pods table with the chain of the start Pod.
+/// The UI state of the S1 chain: the Pods list with the drawer of the start Pod on its
+/// Why tab.
 fn s1_pod_ui() -> UiState {
-    let mut ui = UiState::default();
-    ui.chain.open = true;
-    ui.chain.start = Some(fixture::s1_pod_chain().start);
-    ui.chain.request_sent = true;
-    // The chain view of the peek of the Pod.
-    ui.peek.open = true;
-    ui.peek.key = Some(fixture::s1_pod_chain().start);
-    ui
+    fixture::pod_chain_ui(&fixture::s1_pod_chain().start)
 }
 
 /// The ESO fixture with another chain.
@@ -1289,7 +1428,7 @@ fn eso_with_chain(chain: kd_api::chain::ChainDocument) -> Fixture {
 #[test]
 fn the_four_screens_render() {
     // Screen 1 (the picker, the whole main panel), screen 2 (Pods table), screens 3 + 4
-    // (ESO view with the chain panel on the failing ExternalSecret).
+    // (ESO view with the drawer of the failing ExternalSecret on its Why tab).
     let fixture = fixture::screen_two();
     let ui = picker_open(&fixture);
     let screen_one = render(fixture, ui, "four-1");
@@ -1300,8 +1439,8 @@ fn the_four_screens_render() {
     for part in [
         "class=\"vtabs\"",
         "class=\"fbar\"",
-        "peek docked",
-        "chain inpeek",
+        "drawer docked",
+        "chain inline",
     ] {
         assert!(eso.contains(part), "{part} missing from the ESO view");
     }
@@ -1310,8 +1449,8 @@ fn the_four_screens_render() {
 #[test]
 fn the_eso_view_follows_the_mockup_order() {
     // Triage, frame A2: the main bar (title, count, saved views), the filter row, the
-    // table, then the peek of the selected ExternalSecret (here its chain view). No
-    // KPI tiles, no chart band, no key-hint strip, no count repeated in the filter row.
+    // table, then the drawer of the selected ExternalSecret (here its Why tab). No KPI
+    // tiles, no chart band, no key-hint strip, no count repeated in the filter row.
     let html = render(fixture::eso_view(), fixture::eso_ui(), "eso-order");
     let order = [
         ">External Secrets</h1>",
@@ -1321,8 +1460,8 @@ fn the_eso_view_follows_the_mockup_order() {
         ">En retard<",
         "class=\"fbar\"",
         "class=\"table\"",
-        "class=\"peek docked\"",
-        "class=\"chain inpeek\"",
+        "class=\"drawer docked\"",
+        "class=\"chain inline\"",
     ];
     let mut last = 0;
     for part in order {
@@ -1331,7 +1470,7 @@ fn the_eso_view_follows_the_mockup_order() {
             .unwrap_or_else(|| panic!("{part} missing or out of order"));
         last += at;
     }
-    assert!(html.contains("class=\"cols with-peek\""));
+    assert!(html.contains("class=\"cols with-drawer\""));
     for gone in [
         "card kpis",
         "class=\"band",
@@ -1348,9 +1487,9 @@ fn the_eso_view_follows_the_mockup_order() {
 fn the_eso_chain_panel_follows_ds2() {
     let html = render(fixture::eso_view(), fixture::eso_ui(), "eso-chain");
     for text in [
-        // The chain view of the peek, named by the catalog: the shared "Why?", its
+        // The Why tab of the drawer, named by the catalog: the shared "Why?", its
         // header (the eyebrow, the cause as its headline, the root cause), its trace.
-        "aria-label=\"Aperçu\"",
+        "aria-label=\"Détail\"",
         "class=\"why-title\"",
         "<span class=\"sev crit\" aria-hidden=\"true\">!</span><span>Critique · depuis 18:31</span>",
         "<dt>Cause racine</dt><dd class=\"mono\">SecretStore checkout/aws-sm-checkout</dd>",
@@ -1373,8 +1512,6 @@ fn the_eso_chain_panel_follows_ds2() {
     // Out of scope: no fixes, no toast.
     assert_out_of_scope_actions_absent(&html);
     assert_copy_offered(&html);
-    // The chain view of the peek: its way back to the content (`w`).
-    assert!(html.contains(">Retour à l&#39;aperçu<"));
     // Cause on top, start at the bottom.
     let cause = html.find(">checkout/aws-sm-checkout<").unwrap();
     let start = html.find("class=\"tag start\">Départ<").unwrap();
@@ -1454,14 +1591,12 @@ fn the_s1_pod_chain_matches_the_reference_frame() {
     assert!(open < copy);
     assert!(html[copy..].contains("aria-haspopup=\"menu\""));
     assert!(!html.contains(">Ouvrir un shell"));
-    // The chain view of the peek goes back to its content (`w` or Escape).
-    assert!(html.contains(">Retour à l&#39;aperçu<"));
     // Arrows: up, down, up (from the referencing object to the referenced one).
     assert_eq!(count(&html, "M8 13V3"), 2);
     assert_eq!(count(&html, "M8 3v10"), 1);
     // The group is folded: only the start Pod is drawn.
     assert!(!html.contains("checkout-api-7f9c4d-m4q7r</div>"));
-    assert!(html.contains("class=\"cols with-peek\""));
+    assert!(html.contains("class=\"cols with-drawer\""));
     // The start node holds the keyboard focus ring.
     let selected = html.find(" sel\"").unwrap();
     assert!(html[selected..].contains("class=\"tag start\">Départ · +2 Pods<"));
@@ -1477,7 +1612,9 @@ fn the_more_menu_of_the_why_holds_json_and_the_shell() {
     fixture.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
     fixture.data.chain = Some(Box::new(fixture::s1_pod_chain()));
     let mut ui = s1_pod_ui();
-    ui.peek.menu = true;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.why_menu = true;
+    }
     let html = render(fixture, ui, "chain-s1-menu");
     let menu = html
         .find("class=\"pmenu\" role=\"menu\"")
@@ -1496,7 +1633,9 @@ fn the_more_menu_of_the_why_holds_json_and_the_shell() {
     assert!(html.contains("aria-expanded=\"true\""));
     // A chain from an ExternalSecret has no Pod to open a shell in.
     let mut ui = fixture::eso_ui();
-    ui.peek.menu = true;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.why_menu = true;
+    }
     let html = render(fixture::eso_view(), ui, "eso-chain-menu");
     assert!(html.contains(">Copier en JSON</button>"));
     assert!(!html.contains(">Ouvrir un shell"));
@@ -1507,7 +1646,9 @@ fn a_copied_chain_says_so_under_its_buttons() {
     let mut fixture = fixture::screen_two();
     fixture.data.chain = Some(Box::new(fixture::s1_pod_chain()));
     let mut ui = s1_pod_ui();
-    ui.chain.copied = Some(kd_ui_dioxus::chain::CopyFormat::Markdown);
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.copied = true;
+    }
     let html = render(fixture, ui, "chain-s1-copied");
     let note = html
         .find("<span class=\"copied\" role=\"status\">Copié dans le presse-papiers</span>")
@@ -1538,42 +1679,38 @@ fn an_expanded_group_and_the_other_leads_open() {
 }
 
 #[test]
-fn the_chain_panel_is_a_drawer_on_narrow_windows() {
+fn the_drawer_lies_over_the_list_on_narrow_windows() {
     let mut ui = fixture::eso_ui();
     ui.window.width = 1_200.0;
     let html = render(fixture::eso_view(), ui.clone(), "eso-drawer");
-    assert!(html.contains("class=\"peek drawer\""));
+    assert!(html.contains("<aside class=\"drawer over\""));
     assert!(html.contains("class=\"cols\""));
-    // The drawer closes with its `esc` keycap, named by the catalog.
-    assert!(
-        html.contains("aria-label=\"Retour à l&#39;aperçu\"")
-            || html.contains(">Retour à l&#39;aperçu<")
-    );
-
-    // Its content shows the `esc` keycap that closes it.
-    ui.chain.open = false;
-    let html = render(fixture::eso_view(), ui.clone(), "eso-drawer-content");
-    assert!(html.contains("class=\"peek drawer\""));
-    assert!(html.contains("aria-label=\"Fermer l&#39;aperçu\""));
+    assert!(html.contains("class=\"chain inline\""));
+    // It closes with its ×, named by the catalog.
+    assert!(html.contains("aria-label=\"Fermer le détail\""));
     // Closed, the drawer is gone.
-    ui.peek.open = false;
+    ui.detail = None;
     let html = render(fixture::eso_view(), ui, "eso-drawer-closed");
-    assert!(!html.contains("class=\"peek"));
+    assert!(!html.contains("class=\"drawer"));
     assert!(!html.contains("class=\"chain"));
 }
 
 #[test]
-fn the_chain_panel_states() {
-    // Nothing selected.
+fn the_why_tab_states() {
+    // Not asked for yet: the tab offers to ask, nothing to copy.
     let mut ui = fixture::eso_ui();
     ui.chain.start = None;
     let html = render(fixture::eso_view(), ui, "chain-empty");
-    assert!(html.contains(">Sélectionne un objet pour voir pourquoi il échoue<"));
+    assert!(html.contains("class=\"why-ask\""));
+    assert!(html.contains(">Voir la chaîne<"));
     assert!(!html.contains(">Copier la chaîne<"), "nothing to copy");
 
     // Asked for, not arrived (the received chain is for another object).
-    let mut ui = fixture::eso_ui();
-    ui.chain.start = Some(ObjectKey::namespaced(Kind::ExternalSecret, "web", "other"));
+    let other = ObjectKey::namespaced(Kind::ExternalSecret, "web", "other");
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
+        ..fixture::pod_chain_ui(&other)
+    };
     let html = render(fixture::eso_view(), ui, "chain-computing");
     assert!(html.contains(">Calcul de la chaîne…<"));
     assert!(!html.contains(">Cause racine<"));
@@ -1581,8 +1718,10 @@ fn the_chain_panel_states() {
 
     // Healthy.
     let healthy = fixture::healthy_external_secret_chain();
-    let mut ui = fixture::eso_ui();
-    ui.chain.start = Some(healthy.start.clone());
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
+        ..fixture::pod_chain_ui(&healthy.start)
+    };
     let html = render(eso_with_chain(healthy), ui, "chain-healthy");
     assert!(html.contains(">Aucune anomalie dans les objets suivis<"));
     assert!(!html.contains(">Cause racine<"));
@@ -1671,8 +1810,11 @@ fn hostile_chain_and_external_secret_text_is_escaped() {
     }
     fixture.external_secrets = table.into();
     fixture.data.chain = Some(Box::new(chain.clone()));
-    let mut ui = fixture::eso_ui();
-    ui.chain.start = Some(chain.start.clone());
+    // The drawer of the start on its Why tab.
+    let mut ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
+        ..fixture::pod_chain_ui(&chain.start)
+    };
     ui.chain.expanded_groups.insert(0);
     ui.chain.other_leads_open = true;
     let html = render(fixture, ui, "chain-injection");
@@ -1780,8 +1922,11 @@ fn the_live_host_feeds_the_eso_view_and_the_s1_chain() {
     assert_eq!(fixture.external_secrets.table, TableId::ExternalSecrets);
     live.shutdown().unwrap();
 
-    let mut ui = fixture::eso_ui();
-    ui.chain.start = Some(start.clone());
+    // The drawer of the ExternalSecret of the story, on its Why tab.
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::ExternalSecrets,
+        ..fixture::pod_chain_ui(&start)
+    };
     let html = render(fixture, ui, "eso-live");
     assert!(html.contains("class=\"why-title\""));
     assert!(html.contains(&format!(
@@ -1866,21 +2011,21 @@ fn the_more_menu_opens_a_diagnostic_report_without_names() {
 
 #[test]
 fn a_certificate_badge_reads_its_ready_state() {
-    // The peek of a Certificate: its `Ready` condition as a state ("Prêt", "Pas prêt"),
-    // never the column name and the raw cell ("Ready True").
+    // The drawer of a Certificate: its `Ready` condition as a state ("Prêt", "Pas
+    // prêt"), never the column name and the raw cell ("Ready True").
     for (name, word, tone) in [("shop-tls", "Prêt", "ok"), ("admin-tls", "Pas prêt", "bad")] {
         let key = ObjectKey::namespaced(
             Kind::Resource(kd_api::resources::cert_manager::certificates()),
             "web",
             name,
         );
-        let mut ui = UiState {
-            screen: kd_ui_dioxus::state::Screen::CertManager,
-            ..UiState::default()
+        let ui = UiState {
+            screen: certificates_screen(),
+            ..fixture::detail_ui(key.clone(), kd_api::detail::DetailTab::Overview)
         };
-        ui.peek.open = true;
-        ui.peek.key = Some(key);
-        let html = render(cert_manager_fixture(), ui, "cert-manager-peek");
+        let mut fixture = cert_manager_fixture();
+        fixture.data.detail = Some(Box::new(fixture::resource_detail(key, Vec::new(), None)));
+        let html = render(fixture, ui, "cert-manager-drawer");
         assert!(
             html.contains(&format!(
                 "<span class=\"pbadge {tone}\"><i></i>{word}</span>"
@@ -1894,7 +2039,8 @@ fn a_certificate_badge_reads_its_ready_state() {
 /// The delete pages (spec "Delete a resource", section 14): the dialog of a bare Pod,
 /// of a Pod managed by a ReplicaSet and of a Namespace (French, and German for the
 /// last two), the banners of a refused (403) and of a conflicting (409) delete, and the
-/// "⋯" menu of a Pod detail ending with "Supprimer…".
+/// "Supprimer…" button of the action bar of a Pod detail (its "⋯" menu holds the copies
+/// only).
 #[test]
 fn the_delete_pages_render() {
     use kd_api::Code;
@@ -1957,6 +2103,7 @@ fn the_delete_pages_render() {
             params,
             command,
             manual: false,
+            causes: Vec::new(),
         }));
         fixture
     };
@@ -2032,6 +2179,8 @@ fn the_delete_pages_render() {
     );
     assert!(html.contains("<span class=\"toast-action\">Ouvrez son détail, puis réessayez</span>"));
 
+    // "Supprimer…" is a button of the action bar of the detail, in the danger style of
+    // the bar; the "⋯" menu holds the copies only.
     let mut ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview);
     if let Some(detail) = ui.detail.as_mut() {
         detail.menu = true;
@@ -2039,18 +2188,29 @@ fn the_delete_pages_render() {
     let html = render(
         live_fixture(fixture::pod_detail()),
         ui,
-        "detail-more-menu-delete",
+        "detail-action-bar-delete",
     );
-    assert!(html.contains("<div class=\"pmenu-sep\" role=\"separator\">"));
-    assert!(html.contains("class=\"pmenu-item danger\""));
-    assert!(html.contains(">Supprimer…"));
+    let delete = html.find(">Supprimer…").expect("the Delete button");
+    let button = &html[html[..delete].rfind("<button").expect("its tag")..delete];
+    assert!(button.contains("class=\"btn delete\""), "{button}");
+    assert!(html[delete..].starts_with(">Supprimer…<span class=\"kbd\">⌘⌫</span>"));
+    let menu = &html[html
+        .find("class=\"pmenu\" role=\"menu\"")
+        .expect("the menu")..];
+    let menu = &menu[..menu.find("</div>").expect("its end")];
+    assert!(menu.contains(">Copier le nom<") && menu.contains(">Copier la chaîne<"));
+    assert!(
+        !menu.contains("Supprimer") && !menu.contains("Redirection"),
+        "{menu}"
+    );
 }
 
 /// The port-forward pages (spec "Port-forward", section 15): the dialog of a Service
-/// over the Pods page (French and German), the sidebar list with an active, a starting
-/// and a failed forward, the popover of the failed one open (French and German), the
-/// "⋯" menu of a Pod detail with "Redirection de port…" before the separator, and the
-/// shortcuts sheet with its eleventh "Objet" line.
+/// over the Pods page (French and German), the page of the port-forwards ("Network" →
+/// "Redirections de port") with an active, a starting and a failed forward, the failed
+/// one unfolded (French and German), the
+/// action bar of the drawer of a Pod with "Redirection de port…" between Shell and
+/// "Supprimer…", and the shortcuts sheet with its eleventh "Objet" line.
 #[test]
 fn the_port_forward_pages_render() {
     use kd_api::Code;
@@ -2147,12 +2307,17 @@ fn the_port_forward_pages_render() {
             },
         ];
         let mut ui = UiState::default();
-        ui.port_forward.popover = Some(1);
+        ui.show_screen(kd_ui_dioxus::state::Screen::PortForwards);
+        ui.port_forward.open = Some(1);
         (fixture, ui)
     };
     let (fixture, ui) = list();
     let html = render(fixture, ui, "port-forward-list");
-    assert!(html.contains(">Redirections de port<"));
+    assert!(html.contains("<h1>Redirections de port</h1><span class=\"count\">3</span>"));
+    assert!(
+        html.contains("class=\"nav kind active\""),
+        "its entry in Network"
+    );
     let urls: Vec<usize> = ["8080", "5432", "9090"]
         .iter()
         .map(|port| {
@@ -2161,37 +2326,81 @@ fn the_port_forward_pages_render() {
         })
         .collect();
     assert!(urls[0] < urls[1] && urls[1] < urls[2], "newest first");
-    assert!(html.contains("class=\"pf-pop\""));
+    assert!(html.contains("class=\"pf-panel\""));
     assert!(html.contains(">Sortie de kubectl<") && html.contains(">Relancer…<"));
     assert!(html.contains("kubectl a perdu la connexion à la cible"));
     let (fixture, ui) = list();
     let html = render_in(fixture, ui, "port-forward-list-de", german());
     assert!(html.contains(">Portweiterleitungen<") && html.contains(">Erneut starten…<"));
-    // The popover of the active row, opened from the keyboard cursor of the sidebar.
+    // The active row unfolded from the keyboard cursor of the page.
     let (fixture, mut ui) = list();
-    ui.port_forward.popover = Some(3);
-    ui.focus = kd_ui_dioxus::state::Region::Sidebar;
-    ui.sidebar_cursor = kd_ui_dioxus::state::SidebarStop::Forward(3);
+    ui.port_forward.open = Some(3);
+    ui.port_forward.cursor = Some(3);
+    ui.focus = kd_ui_dioxus::state::Region::Table;
     let html = render(fixture, ui, "port-forward-list-active");
     assert!(html.contains(">Ouvrir dans le navigateur<") && html.contains(">Arrêter<"));
     assert!(html.contains("aria-label=\"Copier l&#39;URL\""));
     assert!(html.contains("class=\"pf-row open cursor\""));
 
-    let mut ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview);
-    if let Some(detail) = ui.detail.as_mut() {
-        detail.menu = true;
-    }
+    // The action bar of the drawer of a Pod: Logs, Shell, "Redirection de port…" (⇧F),
+    // then "Supprimer…", then "⋯", each with its label and its key.
+    let ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview);
     let html = render(
         live_fixture(fixture::pod_detail()),
         ui,
-        "detail-more-menu-forward",
+        "detail-action-bar-forward",
     );
-    let forward = html.find(">Redirection de port…").expect("the ⋯ item");
-    let separator = html
-        .find("<div class=\"pmenu-sep\" role=\"separator\">")
-        .expect("the separator");
-    assert!(forward < separator, "before the separator and Supprimer…");
-    assert!(html.contains(">⇧F<"));
+    let bar = &html[html
+        .find("class=\"dactions\"")
+        .expect("the action row of the drawer")..];
+    let at = |needle: &str| bar.find(needle).unwrap_or_else(|| panic!("{needle}"));
+    let shell = at(">Shell<");
+    let forward = at(">Redirection de port…<span class=\"kbd\">⇧F</span>");
+    let delete = at(">Supprimer…<span class=\"kbd\">⌘⌫</span>");
+    let more = at("aria-label=\"Plus d&#39;actions\"");
+    assert!(shell < forward && forward < delete && delete < more);
+
+    // The "Ports" section of a Service: "Rediriger…" on each TCP port, nothing on a UDP
+    // port, the address and "Arrêter" on the port whose forward runs.
+    let service = resource("", "services", "api");
+    let port = |name: &str, number: u16, target: &str, protocol: &str| kd_api::detail::PortView {
+        name: Some(name.to_string()),
+        port: number,
+        target_port: Some(target.to_string()),
+        protocol: protocol.to_string(),
+        node_port: None,
+        container: None,
+    };
+    let mut detail = fixture::resource_detail(service.clone(), Vec::new(), None);
+    if let kd_api::detail::DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.ports = vec![
+            kd_api::detail::PortView {
+                node_port: Some(30080),
+                ..port("http", 80, "8080", "TCP")
+            },
+            port("https", 443, "8443", "TCP"),
+            port("dns", 53, "53", "UDP"),
+        ];
+    }
+    let mut fixture = live_fixture(detail);
+    fixture.status.forwards = vec![PortForward {
+        id: 4,
+        object: service.clone(),
+        kind: ForwardKind::Service,
+        local_port: 8080,
+        remote_port: 80,
+        state: ForwardState::Active,
+    }];
+    let html = render(
+        fixture,
+        fixture::detail_ui(service, DetailTab::Overview),
+        "detail-service-ports",
+    );
+    let ports = &html[html
+        .find("class=\"dsec ports-part\"")
+        .expect("the Ports section")..];
+    assert!(ports.contains(">127.0.0.1:8080<") && ports.contains(">Arrêter<"));
+    assert_eq!(count(ports, ">Rediriger…<"), 1);
 
     let ui = UiState {
         shortcuts_open: true,
@@ -2311,9 +2520,15 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     };
 
     // Set up and empty: the notice, the title, the read-only note, three questions (the
-    // first names the Pod of the peek).
+    // first names the Pod of the drawer).
     let mut ui = open();
-    ui.peek.open = true;
+    kd_ui_dioxus::keys::open_drawer(
+        &mut ui,
+        kd_api::view::TableId::Pods,
+        fixture::screen_two_pods().selected.expect("a selected Pod"),
+        kd_api::detail::DetailTab::Overview,
+        false,
+    );
     let html = render_with(
         fixture::screen_two(),
         ui,

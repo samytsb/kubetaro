@@ -320,8 +320,8 @@ pub fn toggle(ui: &mut UiState) -> Vec<Effect> {
 pub struct AskPlace {
     /// No context is open (the first pick is not done): nothing can be asked.
     pub no_context: bool,
-    /// The object the user looks at (the open detail, else the peek), sent as the
-    /// focus of the question.
+    /// The object the user looks at (the one of the open drawer), sent as the focus of
+    /// the question.
     pub focus: Option<ObjectKey>,
 }
 

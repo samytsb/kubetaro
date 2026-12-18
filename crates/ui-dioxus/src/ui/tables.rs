@@ -7,7 +7,7 @@
 //! two spacer elements that give the scroll area its full height. Filter, saved view,
 //! sort, freeze and reorder are computed by the core; the UI sends commands and shows
 //! the published result. The columns are as wide as what they hold (the rows drawn);
-//! a narrower table (the peek docked next to it) gives up columns by priority before it
+//! a narrower table (the drawer docked next to it) gives up columns by priority before it
 //! cuts a value, and cuts the names last ([`crate::table::fit_columns`]).
 
 use std::rc::Rc;
@@ -22,14 +22,16 @@ use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
 use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
 
-use super::{View, focus_table, icons};
-use crate::keys::{Effect, note_row_click, open_detail, select_row};
+use super::{View, focus_table, icons, row_menu};
+use crate::keys::{Effect, note_row_click, open_detail};
+use crate::row_menu::RowMenu;
 use crate::source::Frame;
-use crate::state::Region;
+use crate::state::{Region, Screen};
 use crate::table::{
     ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want, cell_width,
-    fit_columns, header_width, list_key, list_totals, mono_width, name_chars_in, name_want,
-    next_sort, pod_status_tone, row_window, sort_arrow, status_width,
+    columns_width, fit_columns_hiding, header_width, list_key, list_totals, mono_width,
+    name_chars_in, name_want, next_sort, pod_status_tone, row_window, sort_arrow, status_width,
+    with_row_menu,
 };
 use crate::text::{display_safe, middle_truncate};
 
@@ -39,6 +41,8 @@ pub trait TableKind: 'static {
     type Row: HasKey + Clone + 'static;
     /// The table.
     const TABLE: TableId;
+    /// The screen of the list (its column chooser, [`crate::columns`]).
+    const SCREEN: Screen;
     /// The kind of its rows.
     const KIND: Kind;
     /// Its columns, in display order.
@@ -102,6 +106,7 @@ pub struct PodsTable;
 impl TableKind for PodsTable {
     type Row = PodRow;
     const TABLE: TableId = TableId::Pods;
+    const SCREEN: Screen = Screen::Pods;
     const KIND: Kind = Kind::Pod;
     const COLUMNS: &'static [SortColumn] = &PODS_COLUMNS;
     const COUNT_KEY: &'static str = keys::TABLE_POD_COUNT;
@@ -147,7 +152,7 @@ impl TableKind for PodsTable {
 
     fn cells(view: &View, row: &PodRow, fit: &Fit, name_chars: usize, open: OpenRow) -> Element {
         let catalog = view.catalog();
-        let node_shown = fit.shown.get(5).copied().unwrap_or(true);
+        let shown = |index: usize| fit.shown.get(index).copied().unwrap_or(true);
         let name = display_safe(&row.key.name).into_owned();
         let short = middle_truncate(&name, name_chars).into_owned();
         let namespace = display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned();
@@ -168,19 +173,29 @@ impl TableKind for PodsTable {
         let age = catalog.age(row.created_at, view.frame.now);
         rsx! {
             {name_cell(&name, &short, open)}
-            div { class: "cell", span { "{namespace}" } }
-            div { class: ready_class, "{ready}" }
-            div { class: "cell",
-                span { class: tone,
-                    i {}
-                    span { "{status}" }
+            if shown(1) {
+                div { class: "cell", span { "{namespace}" } }
+            }
+            if shown(2) {
+                div { class: ready_class, "{ready}" }
+            }
+            if shown(3) {
+                div { class: "cell",
+                    span { class: tone,
+                        i {}
+                        span { "{status}" }
+                    }
                 }
             }
-            div { class: "cell num", "{restarts}" }
-            if node_shown {
+            if shown(4) {
+                div { class: "cell num", "{restarts}" }
+            }
+            if shown(5) {
                 div { class: "cell mono", span { "{node}" } }
             }
-            div { class: "cell num", "{age}" }
+            if shown(6) {
+                div { class: "cell num", "{age}" }
+            }
         }
     }
 }
@@ -191,6 +206,7 @@ pub struct ExternalSecretsTable;
 impl TableKind for ExternalSecretsTable {
     type Row = ExternalSecretRow;
     const TABLE: TableId = TableId::ExternalSecrets;
+    const SCREEN: Screen = Screen::ExternalSecrets;
     const KIND: Kind = Kind::ExternalSecret;
     const COLUMNS: &'static [SortColumn] = &EXTERNAL_SECRETS_COLUMNS;
     const COUNT_KEY: &'static str = keys::TABLE_EXTERNAL_SECRET_COUNT;
@@ -240,7 +256,6 @@ impl TableKind for ExternalSecretsTable {
     ) -> Element {
         let catalog = view.catalog();
         let shown = |index: usize| fit.shown.get(index).copied().unwrap_or(true);
-        let (store_shown, history_shown) = (shown(2), shown(5));
         let name = display_safe(&row.key.name).into_owned();
         let short = middle_truncate(&name, name_chars).into_owned();
         let namespace = display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned();
@@ -250,18 +265,24 @@ impl TableKind for ExternalSecretsTable {
         let last_success = catalog.last_success(row.last_success_at, view.frame.now);
         rsx! {
             {name_cell(&name, &short, open)}
-            div { class: "cell", span { "{namespace}" } }
-            if store_shown {
+            if shown(1) {
+                div { class: "cell", span { "{namespace}" } }
+            }
+            if shown(2) {
                 div { class: "cell", span { "{store}" } }
             }
-            div { class: "cell",
-                span { class: tone,
-                    i {}
-                    span { "{state}" }
+            if shown(3) {
+                div { class: "cell",
+                    span { class: tone,
+                        i {}
+                        span { "{state}" }
+                    }
                 }
             }
-            div { class: "cell num", "{last_success}" }
-            if history_shown {
+            if shown(4) {
+                div { class: "cell num", "{last_success}" }
+            }
+            if shown(5) {
                 {super::eso_history::history_cell(view, &row.key)}
             }
         }
@@ -396,8 +417,6 @@ pub fn filter_row<T: TableKind>(view: &View) -> Element {
         super::lists::FilterRow {
             table: T::TABLE,
             namespaced: true,
-            namespace: snapshot.namespace.clone(),
-            namespaces: snapshot.namespaces.clone(),
             view: snapshot.view,
             // "Tri : gravité" under the default sort (the whole order in its
             // tooltip), "Tri : nom ↑" otherwise (from the catalog).
@@ -405,7 +424,6 @@ pub fn filter_row<T: TableKind>(view: &View) -> Element {
             sort_title: catalog.sort_label(snapshot.sort),
             sort: snapshot.sort,
             pending,
-            extra: None,
         },
     )
 }
@@ -422,6 +440,9 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let fit = fit::<T>(view, &snapshot, window.start, window.len);
     let name_chars = name_chars_in(fit.first_width);
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
+    // The row of the open menu, among the rows drawn.
+    let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
+    let mut menu_index = None;
     let stale = StaleScopes::from_sections(&snapshot.sections);
     let now = Instant::now();
     let mut wash = view.wash.borrow_mut();
@@ -431,6 +452,9 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         .enumerate()
         .map(|(offset, row)| {
             let index = window.start + offset;
+            if menu_key == Some(row.key()) {
+                menu_index = Some(index);
+            }
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(row.key()),
                 stale: stale.contains(row.key().namespace.as_deref()),
@@ -442,6 +466,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         .collect();
     wash.end_frame();
     drop(wash);
+    let menu = row_menu::table_menu(view, T::TABLE, menu_index);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| empty_text::<T>(view));
@@ -479,6 +504,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
                         span { class: "label", title: "{label}", "{label}" }
                     }
                 }
+                div { class: "th static", "aria-hidden": "true" }
             }
             div {
                 class: "table-scroll",
@@ -535,13 +561,15 @@ pub fn table<T: TableKind>(view: &View) -> Element {
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
             }
+            {menu}
         }
     }
 }
 
-/// The columns laid out for the rows drawn (`len` rows from `start`): each as wide as
-/// its header and its values, never narrower than it was for the same list (its rows,
-/// sort, view, filter, namespace, width and language) while it scrolls.
+/// The columns laid out for the rows drawn (`len` rows from `start`), without those the
+/// user hid ([`crate::columns`]): each as wide as its header and its values, never
+/// narrower than it was for the same list (its rows, columns, sort, view, filter,
+/// namespace, width and language) while it scrolls.
 fn fit<T: TableKind>(
     view: &View,
     snapshot: &TableSnapshot<T::Row>,
@@ -573,9 +601,14 @@ fn fit<T: TableKind>(
     for row in snapshot.window(start, len) {
         T::measure(view, row, &mut wants);
     }
-    let width = view.ui.table_width(T::TABLE);
+    // The "⋮" of the rows takes its track at the end.
+    let width = columns_width(view.ui.table_width(T::TABLE));
+    // The columns hidden by hand ([`crate::columns`]): the others share their room.
+    let columns = crate::columns::columns(T::SCREEN, &view.frame.kind_view, false);
+    let hidden = view.ui.columns.hidden(T::SCREEN, &columns);
     let list = list_key((
         T::TABLE,
+        &hidden,
         snapshot.context_gen,
         sort,
         snapshot.view,
@@ -586,7 +619,14 @@ fn fit<T: TableKind>(
     ));
     let mut memory = view.handles.columns;
     let wants = memory.write().remember(T::TABLE, list, wants);
-    fit_columns(T::TRACKS, &wants, T::GIVES, T::EARLY_GIVES, width)
+    with_row_menu(fit_columns_hiding(
+        T::TRACKS,
+        &wants,
+        T::GIVES,
+        T::EARLY_GIVES,
+        width,
+        &hidden,
+    ))
 }
 
 /// How a row is drawn.
@@ -638,6 +678,13 @@ fn row_element<T: TableKind>(
     });
     let double_click = Rc::clone(&open);
     let template = fit.template.clone();
+    let menu = RowMenu {
+        chain: T::SCREEN.has_chain(),
+        ..RowMenu::new(key.clone(), T::TABLE)
+    };
+    let context_menu = menu.clone();
+    let context_view = view.clone();
+    let more = row_menu::button(view, menu);
     rsx! {
         div {
             key: "{dom_key}",
@@ -646,15 +693,23 @@ fn row_element<T: TableKind>(
             title: deleted_title,
             grid_template_columns: "{template}",
             "aria-selected": aria_selected,
+            oncontextmenu: move |event: MouseEvent| {
+                row_menu::open_on_right_click(&context_view, &event, context_menu.clone())
+            },
             onclick: move |_| {
                 let key = key.clone();
                 let snapshot = Arc::clone(&click_snapshot);
                 click_view
                     .update(move |ui| {
                         let table = snapshot.table;
-                        // The peek opens on the row (a drawer under 1 280 px, where the
-                        // second click of a double click lands).
-                        let mut effects = select_row(ui, snapshot.as_ref(), index, key.clone());
+                        // The drawer opens on the row, or follows it (over the list under
+                        // 1 280 px, where the second click of a double click lands).
+                        let mut effects = crate::drawer::click_row(
+                            ui,
+                            snapshot.as_ref(),
+                            index,
+                            key.clone(),
+                        );
                         note_row_click(ui, table, key);
                         effects.extend(focus_table(ui));
                         effects
@@ -662,6 +717,7 @@ fn row_element<T: TableKind>(
             },
             ondoubleclick: move |_| double_click(),
             {T::cells(view, row, fit, name_chars, open)}
+            {more}
         }
     }
 }
@@ -733,9 +789,8 @@ fn empty_text<T: TableKind>(view: &View) -> String {
     if let Some(text) = super::lists::empty_view_text(view, snapshot.view) {
         return text;
     }
-    if let Some(namespace) = &snapshot.namespace {
-        let namespace = display_safe(namespace);
-        return catalog.text_with(keys::TABLE_EMPTY_NAMESPACE, &[("namespace", &namespace)]);
+    if let Some(text) = super::lists::empty_namespace_text(catalog, &snapshot.namespace) {
+        return text;
     }
     catalog.text(T::EMPTY_KEY)
 }

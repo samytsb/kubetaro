@@ -446,6 +446,7 @@ fn a_start_with_no_context_runs_nothing_and_sends_nothing() {
     let filter = Command::SetFilter {
         table: TableId::Pods,
         text: "api".to_string(),
+        words: Default::default(),
     };
     assert_eq!(host.send(generation, filter), Err(HostError::Stopped));
     // A host that is not live refuses the protected actions too: no Secret values, no

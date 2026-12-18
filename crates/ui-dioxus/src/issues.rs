@@ -1,4 +1,4 @@
-//! The Issues screen (Triage, frame A1, the start screen), without drawing: what the UI
+//! The Issues screen (Triage, frame A1), without drawing: what the UI
 //! owns about it (the tab, the highlighted issue, the folded groups, the pane), its
 //! keyboard, the subscription, the words of a row (title sentence, area, age, "N
 //! affected"), the stats of the healthy strip, and the "Check the permission" command.
@@ -7,16 +7,27 @@
 //! # Data
 //!
 //! The issue list comes from the host ([`kd_api::IssueList`], `Event::IssuesUpdated`),
-//! computed from what it already holds; the UI subscribes while the screen is shown
-//! ([`subscription`]) and unsubscribes when it is left. The healthy strip and the recent
-//! events read the dashboard summary and series (the overview subscription of the
-//! session).
+//! computed from what it already holds; the UI subscribes once a context is open, for
+//! the session ([`subscription`]), so that the sidebar entry shows the count of open
+//! issues on every screen. The healthy strip and the recent events read the dashboard
+//! summary and series (the overview subscription of the session).
+//!
+//! # Namespace and search
+//!
+//! The namespaces picked for every list narrow the screen ([`in_namespace`]): an issue
+//! stays when its cause or one of the affected objects it names is in one of them.
+//! Its search field (`/`, the rules of every list, [`kd_api::search`]) narrows it too
+//! ([`narrowed`]): an issue stays when each term is in its title, its area, the kind,
+//! state, name or namespace of its cause, or the name or namespace of an affected object
+//! it names (an issue has no labels: a `key=value` term leaves none). Both are applied
+//! once per new list or change, not at each render. The tabs count what stays; the
+//! sidebar entry keeps the count of every namespace.
 //!
 //! # What is sent
 //!
-//! - Showing the screen sends `SubscribeIssues` (and the overview subscription of the
-//!   session, once); leaving it sends `UnsubscribeIssues`, and `CloseDetail` when `w`
-//!   asked for the detail of an Application or a Certificate.
+//! - `SubscribeIssues` once per context (with the overview subscription of the session),
+//!   whatever the screen; leaving the screen sends `CloseDetail` when `w` asked for the
+//!   detail of an Application or a Certificate.
 //! - Moving the highlight (j/k, the arrows, a click), the tabs (`1` to `3`), folding a
 //!   group: nothing. The pane draws from the list (the chain the core computed from its
 //!   cached state is in it).
@@ -29,10 +40,12 @@
 //!
 //! - j/k, the arrows, Home and End move through the group headers and the rows; ← folds
 //!   the group, → unfolds it, Enter on a header folds or unfolds it;
-//! - `1` to `3`: Open, Watching, Resolved today;
+//! - `1` to `3`: Open, Watching, Resolved today; `/` the search field (Escape clears
+//!   it, Enter keeps it; both give the focus back to the list);
 //! - Enter (or `d`): the detail of the cause; `w`: the full "Why?" of an Application or
 //!   a Certificate (or the pane, for another cause); `y`: "Copy chain"; Escape closes
-//!   the drawer (and gives the focus back to the list).
+//!   a detail drawer opened over the list (`s`, the row menu), else the pane drawn as
+//!   a drawer (the focus goes back to the list).
 //! - In the pane: the chain keys ([`crate::keys`]), `w`, `y`, Escape back to the list.
 
 use std::collections::BTreeSet;
@@ -43,14 +56,15 @@ use kd_api::issues::{
     ResolvedIssue,
 };
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewSummary, Reading};
-use kd_api::resources::{KindCategory, argo, cert_manager};
-use kd_api::view::{ListView, TableId};
+use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
+use kd_api::search::{SearchQuery, Searchable};
+use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::{Command, Freshness, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 
 use crate::chain::{ChainFocus, CopyFormat};
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region, open_detail};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::state::{Region, Screen, UiState};
 
 const MINUTE: i64 = 60_000;
@@ -135,8 +149,8 @@ pub enum Stop {
     Issue(IssueId),
 }
 
-/// What the UI owns about the Issues screen. The pane uses the slot of the peek
-/// ([`Region::Chain`], `ui.peek.open` for the drawer, `ui.peek.menu` for its "⋯").
+/// What the UI owns about the Issues screen. The pane uses the slot of the detail
+/// drawer ([`Region::Chain`], `ui.pane.open` over the list, `ui.pane.menu` for its "⋯").
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct IssuesUi {
     /// The tab shown.
@@ -169,6 +183,10 @@ pub struct IssuesUi {
     /// The issues of the tab in drawing order at the last [`reconcile`] (folded groups
     /// included): where the highlight goes when its issue leaves the tab.
     pub order: Vec<IssueId>,
+    /// The text of the search field (`/`): it narrows the list ([`narrowed`]). The
+    /// field has the focus when the table of the screen (the Pods one, whose generation
+    /// the subscription carries) has `filter_focused`, as the filter of a list.
+    pub search: String,
 }
 
 impl IssuesUi {
@@ -184,6 +202,175 @@ impl IssuesUi {
 }
 
 // ---------------------------------------------------------------- the list
+
+/// Whether `issue` belongs to one of `namespace`: its cause is in it, or one of the
+/// affected objects it names (a Node or a store of the whole cluster shows in the
+/// namespaces of the objects it breaks).
+fn in_the_namespace(issue: &Issue, namespace: &NamespaceFilter) -> bool {
+    let picked = |key: &ObjectKey| {
+        key.namespace
+            .as_deref()
+            .is_some_and(|name| namespace.contains(name))
+    };
+    picked(&issue.cause.key) || issue.affected.sample.iter().any(picked)
+}
+
+/// What a search of the Issues screen reads of an issue ([`kd_api::search`]): the
+/// words of its row and of its cause.
+struct SearchedIssue<'a> {
+    issue: &'a Issue,
+    title: String,
+    area: String,
+}
+
+impl Searchable for SearchedIssue<'_> {
+    fn any_text(&self, found: &mut dyn FnMut(&str) -> bool) -> bool {
+        let cause = &self.issue.cause;
+        let key = |key: &ObjectKey, found: &mut dyn FnMut(&str) -> bool| {
+            found(&key.name) || key.namespace.as_deref().is_some_and(&mut *found)
+        };
+        found(&self.title)
+            || found(&self.area)
+            || found(&cause.kind)
+            || cause.state.as_deref().is_some_and(&mut *found)
+            || key(&cause.key, found)
+            || self
+                .issue
+                .affected
+                .sample
+                .iter()
+                .any(|sample| key(sample, found))
+    }
+}
+
+/// Whether `issue` holds every term of `query` (the words of its row in `catalog`, the
+/// title as at `now`).
+fn matches_search(catalog: &Catalog, issue: &Issue, query: &SearchQuery, now: UnixMillis) -> bool {
+    query.is_empty()
+        || query.matches(&SearchedIssue {
+            issue,
+            title: title(catalog, issue, now),
+            area: area(catalog, issue.area),
+        })
+}
+
+/// The issues of `list` in `namespace` (the namespaces picked for every list, not
+/// empty), in the same order, counted again. The host sends a list cut to its first
+/// issues: the issues of the namespaces beyond that cut are not known, so no "and n
+/// more" shows.
+pub fn in_namespace(list: &IssueList, namespace: &NamespaceFilter) -> IssueList {
+    keep(list, |issue| in_the_namespace(issue, namespace))
+}
+
+/// The issues of `list` in `namespace` (empty: every namespace) that hold the terms of
+/// `search` ([`kd_api::search`]; the titles in the language of `catalog`, as at the
+/// time of the list), in the same order, counted again, without "and n more" (as
+/// [`in_namespace`]).
+pub fn narrowed(
+    list: &IssueList,
+    namespace: &NamespaceFilter,
+    search: &str,
+    catalog: &Catalog,
+) -> IssueList {
+    let query = SearchQuery::parse(search);
+    keep(list, |issue| {
+        (namespace.is_all() || in_the_namespace(issue, namespace))
+            && matches_search(catalog, issue, &query, list.at)
+    })
+}
+
+/// The issues of `list` that `stays` keeps, in the same order, counted again.
+fn keep(list: &IssueList, stays: impl Fn(&Issue) -> bool) -> IssueList {
+    let open: Vec<Issue> = list
+        .open
+        .iter()
+        .filter(|issue| stays(issue))
+        .cloned()
+        .collect();
+    let watching: Vec<Issue> = list
+        .watching
+        .iter()
+        .filter(|issue| stays(issue))
+        .cloned()
+        .collect();
+    let resolved: Vec<ResolvedIssue> = list
+        .resolved
+        .iter()
+        .filter(|resolved| stays(&resolved.issue))
+        .cloned()
+        .collect();
+    let count = |issues: usize| u32::try_from(issues).unwrap_or(u32::MAX);
+    let of = |severity: IssueSeverity| {
+        count(
+            open.iter()
+                .filter(|issue| issue.severity == severity)
+                .count(),
+        )
+    };
+    IssueList {
+        at: list.at,
+        pods: list.pods.clone(),
+        counts: kd_api::issues::IssueCounts {
+            critical: of(IssueSeverity::Critical),
+            needs_attention: of(IssueSeverity::NeedsAttention),
+            watching: count(watching.len()),
+            resolved: count(resolved.len()),
+        },
+        open,
+        more_open: 0,
+        watching,
+        more_watching: 0,
+        resolved,
+        resolved_since: list.resolved_since,
+        unreadable: list.unreadable.clone(),
+    }
+}
+
+/// What the host cut from each tab of its issue list: it sends at most
+/// [`kd_api::issues::ISSUES_MAX_OPEN`] open issues, 50 watched, 50 resolved, and names
+/// at most 20 affected objects per issue. For a tab it cut, how many issues it sent: a
+/// namespace or a search looks among them only ([`narrowed`]), so the Issues screen
+/// says so and never shows its all-clear there. `None`: the tab is whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostCut {
+    /// The Open tab.
+    pub open: Option<u32>,
+    /// The Watching tab.
+    pub watching: Option<u32>,
+    /// The Resolved today tab.
+    pub resolved: Option<u32>,
+}
+
+impl HostCut {
+    /// The cut of `list`, read once per list or narrowing (not per render): a tab with
+    /// issues beyond the list ("and n more"), or with an issue that names only a sample
+    /// of its affected objects.
+    pub fn of(list: &IssueList) -> HostCut {
+        let sampled = |issue: &&Issue| {
+            usize::try_from(issue.affected.count).unwrap_or(usize::MAX)
+                > issue.affected.sample.len()
+        };
+        let cut = |more: bool, tab: IssueTab| {
+            let issues = tab_issues(list, tab);
+            (more || issues.iter().any(sampled))
+                .then(|| u32::try_from(issues.len()).unwrap_or(u32::MAX))
+        };
+        HostCut {
+            open: cut(list.more_open > 0, IssueTab::Open),
+            watching: cut(list.more_watching > 0, IssueTab::Watching),
+            resolved: cut(resolved_more(list) > 0, IssueTab::Resolved),
+        }
+    }
+
+    /// The cut of `tab`: how many issues the host sent there, when it cut it.
+    pub fn tab(self, tab: IssueTab) -> Option<u32> {
+        match tab {
+            IssueTab::Open => self.open,
+            IssueTab::Watching => self.watching,
+            IssueTab::Resolved => self.resolved,
+        }
+    }
+}
 
 /// The issues of `tab`, in list order (a resolved issue as it was last seen).
 pub fn tab_issues(list: &IssueList, tab: IssueTab) -> Vec<&Issue> {
@@ -389,9 +576,9 @@ pub fn select(ui: &mut UiState, id: IssueId) {
     if ui.issues.selected.as_ref() != Some(&id) {
         ui.issues.selected = Some(id);
         ui.issues.reset_pane();
-        ui.peek.menu = false;
+        ui.pane.menu = false;
     }
-    ui.peek.open = true;
+    ui.pane.open = true;
 }
 
 /// Shows `tab` (a click on its tab, `1` to `3`): its first issue is highlighted. Sends
@@ -405,7 +592,7 @@ pub fn set_tab(ui: &mut UiState, tab: IssueTab, list: Option<&IssueList>) {
     ui.issues.selected = None;
     ui.issues.order.clear();
     ui.issues.reset_pane();
-    ui.peek.menu = false;
+    ui.pane.menu = false;
     let _ = reconcile(ui, list);
 }
 
@@ -431,27 +618,47 @@ pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
 
 /// A double click in the issue drawer: while the click guard of the row runs, it opens
 /// the cause of that row, as the row's own double click does (nothing for an owner
-/// kind the app cannot open, nothing once the guard has passed).
-pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
-    let owner = ui
-        .drawer_click_origin()
-        .is_some_and(|origin| origin.key.kind == Kind::Owner);
-    if owner {
-        ui.chain.row_click = None;
+/// kind the app cannot open, nothing once the guard has passed). `kinds`: the kinds the
+/// cluster serves (the cause shows in its own list).
+pub fn drawer_double_click(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
+    let Some(origin) = ui.drawer_click_origin().cloned() else {
+        return Vec::new();
+    };
+    ui.row_click = None;
+    if origin.key.kind == Kind::Owner {
         return Vec::new();
     }
-    crate::keys::drawer_double_click(ui)
+    let list = crate::palette::list_screen(&origin.key, kinds);
+    crate::drawer::open_object(ui, list, origin.key, DetailTab::Overview)
 }
 
-/// Opens the detail of the cause of `issue`, as from its list (`OpenDetail`); nothing
+/// Opens the cause of `issue` in its drawer, over its own list when it has one
+/// ([`crate::drawer::open_object`]; `kinds`: the kinds the cluster serves); nothing
 /// for an owner kind the app cannot open.
-pub fn open_cause(ui: &mut UiState, issue: &Issue) -> Vec<Effect> {
+pub fn open_cause(ui: &mut UiState, issue: &Issue, kinds: &KindList) -> Vec<Effect> {
     let key = issue.cause.key.clone();
     if key.kind == Kind::Owner {
         return Vec::new();
     }
-    let table = table_of(&key);
-    open_detail(ui, table, key, DetailTab::Overview)
+    let list = crate::palette::list_screen(&key, kinds);
+    crate::drawer::open_object(ui, list, key, DetailTab::Overview)
+}
+
+/// The menu of the row of `issue` ([`crate::row_menu`]): the actions of its cause, and
+/// "Copier la chaîne" when its pane shows the chain of that cause. `None` for an owner
+/// kind the app cannot open (no API path).
+pub fn row_menu(issue: &Issue) -> Option<crate::row_menu::RowMenu> {
+    let key = issue.cause.key.clone();
+    if key.kind == Kind::Owner {
+        return None;
+    }
+    let chain = crate::keys::has_chain(&key)
+        && issue.chain.as_ref().is_some_and(|chain| chain.start == key);
+    Some(crate::row_menu::RowMenu {
+        issue: Some(issue.id.clone()),
+        chain,
+        ..crate::row_menu::RowMenu::new(key.clone(), table_of(&key))
+    })
 }
 
 /// The table whose generation a command about `key` carries.
@@ -512,20 +719,14 @@ pub fn close_why(ui: &mut UiState) -> Vec<Effect> {
     }]
 }
 
-/// The subscription to send for `screen` (`SubscribeIssues` once per context
-/// generation while the Issues screen is shown, `UnsubscribeIssues` once it is left),
-/// with what was sent then. `sent` is the context generation of the last
-/// `SubscribeIssues` still in force.
-pub fn subscription(
-    sent: Option<u64>,
-    context_gen: u64,
-    screen: Screen,
-) -> Option<(Command, Option<u64>)> {
-    match (screen == Screen::Issues, sent) {
-        (true, Some(generation)) if generation == context_gen => None,
-        (true, _) => Some((Command::SubscribeIssues, Some(context_gen))),
-        (false, Some(_)) => Some((Command::UnsubscribeIssues, None)),
-        (false, None) => None,
+/// The subscription to send (`SubscribeIssues` once per context generation, whatever
+/// the screen: it lasts the session, as the dashboard's, so that the sidebar entry of
+/// the Issues screen shows its count on every screen), with what was sent then. `sent`
+/// is the context generation of the last `SubscribeIssues` still in force.
+pub fn subscription(sent: Option<u64>, context_gen: u64) -> Option<(Command, Option<u64>)> {
+    match sent {
+        Some(generation) if generation == context_gen => None,
+        _ => Some((Command::SubscribeIssues, Some(context_gen))),
     }
 }
 
@@ -578,7 +779,18 @@ fn tab_key(input: &KeyInput) -> Option<Option<IssueTab>> {
 
 /// Keys while the list has the focus (see the module documentation).
 pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
+    // A detail drawer opened over the list (`s` or the row menu on an issue) closes
+    // first on Escape, as on the other lists: the focus goes back to where it was
+    // opened from, and the pane of the issue shows again.
+    if input.is(&KeyName::Escape) && ui.detail.is_some() {
+        return KeyOutcome::handled(crate::keys::close_detail(ui));
+    }
     let list = cx.issues;
+    if input.is_char("/") {
+        let table = ui.active_table();
+        ui.table_mut(table).filter_focused = true;
+        return KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Filter)]);
+    }
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, list);
@@ -640,7 +852,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
             return KeyOutcome::handled(Vec::new());
         }
         return match shown(Some(list), &ui.issues).cloned() {
-            Some(issue) => KeyOutcome::handled(open_cause(ui, &issue)),
+            Some(issue) => KeyOutcome::handled(open_cause(ui, &issue, cx.kinds)),
             None => KeyOutcome::ignored(),
         };
     }
@@ -654,8 +866,8 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(vec![Effect::CopyChain(CopyFormat::Markdown)]);
     }
     if input.is(&KeyName::Escape) {
-        if ui.peek.open && !ui.chain_docked() {
-            return KeyOutcome::handled(crate::peek::close(ui));
+        if ui.pane.open && !ui.drawer_docked() {
+            return KeyOutcome::handled(close_pane(ui));
         }
         if ui.issues.header.take().is_some() {
             return KeyOutcome::handled(Vec::new());
@@ -679,26 +891,36 @@ fn w_key(ui: &mut UiState, list: &IssueList) -> Vec<Effect> {
             ui.issues.cursor = None;
             return Vec::new();
         }
-        ui.peek.open = true;
+        ui.pane.open = true;
         return ask_why(ui, cause);
     }
-    ui.peek.open = true;
-    if ui.peek_visible() && ui.focus != Region::Chain {
+    ui.pane.open = true;
+    if ui.pane_visible() && ui.focus != Region::Chain {
         return focus_region(ui, Region::Chain);
     }
     Vec::new()
+}
+
+/// Escape in the pane, or in the list over which it lies as a drawer: the drawer
+/// closes, the issue stays highlighted and the list takes the focus.
+pub fn close_pane(ui: &mut UiState) -> Vec<Effect> {
+    ui.pane.open = false;
+    ui.pane.menu = false;
+    ui.row_click = None;
+    ui.chain_copy_pending = None;
+    focus_region(ui, Region::Table)
 }
 
 /// Keys while the pane has the focus: Escape gives the focus back to the list (and
 /// closes the drawer), `w` and the tabs as in the list, then the chain keys.
 pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
     if input.is(&KeyName::Escape) {
-        return KeyOutcome::handled(crate::peek::close(ui));
+        return KeyOutcome::handled(close_pane(ui));
     }
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, cx.issues);
-            if !ui.peek_visible() {
+            if !ui.pane_visible() {
                 return KeyOutcome::handled(focus_region(ui, Region::Table));
             }
         }
@@ -1221,7 +1443,7 @@ pub struct Denial {
 }
 
 /// An RFC 1123 DNS label (a namespace, a service account name).
-fn is_label(text: &str) -> bool {
+pub(crate) fn is_label(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 63
         && text

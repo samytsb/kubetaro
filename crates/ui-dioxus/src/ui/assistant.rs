@@ -1,5 +1,5 @@
-//! The assistant panel (⌘J): a drawer over the right of the main panel, above the peek,
-//! non-modal (the page stays usable on its left).
+//! The assistant panel (⌘J): a drawer over the right of the main panel, above the detail
+//! drawer, non-modal (the page stays usable on its left).
 //!
 //! From top to bottom: the header (the context, settings, new conversation, close), the
 //! one sentence of where the data goes ([`crate::assistant`]: always shown while the
@@ -13,7 +13,6 @@
 use dioxus::prelude::*;
 use kd_api::assistant::{Proposal, ToolRead, ToolState, TurnEnd};
 use kd_api::detail::DetailTab;
-use kd_api::view::TableId;
 use kd_api::{Code, Event, ObjectKey, Params};
 use kd_catalog::keys;
 use kd_shell::assistant::{AssistantPrefs, check_base_url, is_configured};
@@ -23,8 +22,7 @@ use crate::assistant::{
     AskPlace, AssistantMessage, ComposerKey, MessageBody, MessageKey, card_delete, card_forward,
 };
 use crate::assistant_text::{Block, Span, blocks};
-use crate::keys::{Effect, FocusTarget, KeyInput, open_detail};
-use crate::source::Frame;
+use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::state::UiState;
 use crate::text::display_safe;
 
@@ -50,28 +48,16 @@ pub fn prefs(view: &View) -> AssistantPrefs {
         .unwrap_or_default()
 }
 
-/// The object the user looks at: the open detail, else the peek.
-fn focus_object(ui: &UiState, frame: &Frame) -> Option<ObjectKey> {
-    if let Some(detail) = &ui.detail {
-        return Some(detail.key.clone());
-    }
-    if !ui.peek_visible() {
-        return None;
-    }
-    let table = ui.active_table();
-    let published = match table {
-        TableId::Pods => frame.pods.selected.as_ref(),
-        TableId::ExternalSecrets => frame.external_secrets.selected.as_ref(),
-        TableId::Resources => frame.kind_view.table.selected.as_ref(),
-    };
-    crate::peek::object(ui, table, published)
+/// The object the user looks at: the one of the open drawer.
+fn focus_object(ui: &UiState) -> Option<ObjectKey> {
+    ui.detail.as_ref().map(|detail| detail.key.clone())
 }
 
 /// What a question sends besides its text, from the state now.
 fn ask_place(view: &View) -> AskPlace {
     AskPlace {
         no_context: view.frame.no_context(),
-        focus: focus_object(&view.state.peek(), &view.frame),
+        focus: focus_object(&view.state.peek()),
     }
 }
 
@@ -367,7 +353,7 @@ fn empty_state(view: &View) -> Element {
     });
     let title = catalog.text_with(keys::ASSISTANT_EMPTY_TITLE, &[("context", &context)]);
     let note = catalog.text(keys::ASSISTANT_READ_ONLY_NOTE);
-    let first = match focus_object(&view.ui, &view.frame) {
+    let first = match focus_object(&view.ui) {
         Some(object) => catalog.text_with(
             keys::ASSISTANT_SUGGEST_FOCUS,
             &[(
@@ -769,12 +755,10 @@ fn card(view: &View, key: &str, proposal: &Proposal) -> Element {
     }
 }
 
-/// "Ouvrir" of a card: the detail of the object, as the peek's "Ouvrir" opens it.
+/// "Ouvrir" of a card: the drawer of the object, over its list.
 fn open_object(view: &View, object: ObjectKey) {
-    view.update(move |ui| {
-        let table = ui.active_table();
-        open_detail(ui, table, object, DetailTab::Overview)
-    });
+    let list = crate::palette::list_screen(&object, &view.frame.kinds);
+    view.update(move |ui| crate::drawer::open_object(ui, list, object, DetailTab::Overview));
 }
 
 /// The codes whose end note offers the settings dialog.

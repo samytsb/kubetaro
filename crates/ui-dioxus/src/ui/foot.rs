@@ -1,6 +1,10 @@
-//! The foot of the sidebar (Triage): the connection and the identity, the language
-//! button and the "⋯" menu; above them, the last notice of the host, when there is one.
+//! The foot of the sidebar (Triage): the entry of the assistant panel, the connection
+//! and the identity, the language button and the "⋯" menu; between the entry and the
+//! connection, the last notice of the host, when there is one.
 //!
+//! - The assistant entry: the chat icon, "Assistant" and its ⌘J keycap. A click opens
+//!   the assistant panel, or closes it; it looks selected while the panel is open. The
+//!   keyboard reaches it with ⌘J (not a stop of the sidebar cursor).
 //! - Connection (rule L3): "Connected" with a green dot, the identity on the line under
 //!   it (the confirmed user in mono, an AWS ARN cut to its resource, or "identité non
 //!   confirmée"); while the host starts, connects or waits for a login, its state
@@ -37,6 +41,9 @@ pub fn render(view: &View) -> Element {
         .map(|(code, params)| view.catalog().message(*code, params, view.frame.now));
     rsx! {
         div { class: "foot",
+            if !view.frame.no_context() {
+                {assistant_entry(view, inert)}
+            }
             if let Some(notice) = notice {
                 p { class: "notice", "inert": inert, title: "{notice}", "{notice}" }
             }
@@ -50,6 +57,28 @@ pub fn render(view: &View) -> Element {
                     {more_button(view, inert)}
                 }
             }
+        }
+    }
+}
+
+/// The entry of the assistant panel (⌘J): a click opens it, or closes it. It looks
+/// selected while the panel is open.
+fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
+    let label = view.catalog().text(keys::ASSISTANT_TITLE);
+    let class = if view.ui.assistant.open {
+        "nav assistant active"
+    } else {
+        "nav assistant"
+    };
+    let click_view = view.clone();
+    rsx! {
+        div {
+            class: class,
+            "inert": inert,
+            onclick: move |_| click_view.update(crate::assistant::toggle),
+            {icons::chat(15)}
+            span { class: "nl", "{label}" }
+            span { class: "kbd", "⌘J" }
         }
     }
 }
@@ -400,6 +429,7 @@ fn toggle_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> 
     ui.more_menu = !ui.more_menu;
     if ui.more_menu {
         ui.language_menu.open = false;
+        ui.row_menu = None;
     }
     Vec::new()
 }

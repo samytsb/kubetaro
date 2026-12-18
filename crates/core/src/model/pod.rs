@@ -1,7 +1,8 @@
 //! The compact Pod.
 //!
 //! A Pod is reduced at deserialization to the fields below. Never kept: env literal
-//! `value`s, the rest of the spec, image names, probes, annotations outside the allowlist.
+//! `value`s, the rest of the spec, probes, annotations outside the allowlist. Kept for
+//! the detail: the image and the declared ports of each container.
 
 use kd_api::UnixMillis;
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,21 @@ pub struct ContainerSpec {
     pub env_from: Vec<EnvFromRef>,
     /// `image` (`nginx:1.27`), for the groups of the generic browser.
     pub image: Option<Sym>,
+    /// `ports[]`, in spec order (the Forward buttons of the detail).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<ContainerPort>,
+}
+
+/// One `ports[]` entry of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContainerPort {
+    /// `name` (`http`).
+    pub name: Option<Sym>,
+    /// `containerPort` (1 to 65535).
+    pub port: u16,
+    /// `protocol` (`TCP` when absent).
+    pub protocol: Option<Sym>,
 }
 
 impl ContainerSpec {

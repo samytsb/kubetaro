@@ -1,25 +1,36 @@
 //! The protected actions in the UI, as plain data.
 //!
-//! Two actions ask for a confirmation: exec (`s`, like k9s) and delete ("Supprimer…",
-//! ⌘⌫). The host decides everything (kd-api `protected`): the UI asks
-//! ([`Command::RequestProtectedAction`]), shows the popup the host sends, and sends its
-//! action button ([`Command::ConfirmProtectedAction`]). The values of a Secret are not
-//! a protected action: "Afficher les valeurs" reads them with no popup
-//! ([`crate::secret_values`]).
+//! These actions ask for a confirmation: exec (`s`, like k9s), delete ("Supprimer…",
+//! ⌘⌫), edit ("Vérifier…" of the editor of the YAML tab, [`crate::edit`]), scale
+//! ("Mettre à l'échelle…": a small dialog with the number of replicas first,
+//! [`ScaleDialog`]), restart ("Redémarrer…"), cordon and uncordon of a Node
+//! ("Cordonner…", "Décordonner…"), drain of a Node ("Drainer…": `kubectl drain` in a
+//! terminal, like an exec), trigger of a CronJob ("Déclencher…": a Job now), suspend
+//! and resume of a CronJob ("Suspendre…", "Reprendre…"). The host decides everything (kd-api
+//! `protected`): the UI asks
+//! ([`Command::RequestProtectedAction`], [`Command::ReviewEdit`]), shows the popup the
+//! host sends, and sends its action button ([`Command::ConfirmProtectedAction`]). The
+//! values of a Secret are not a protected action: "Afficher les valeurs" reads them
+//! with no popup ([`crate::secret_values`]).
 //!
 //! The popup ([`ConfirmPopup`]) is safe from the keyboard: "Annuler" has the focus when
 //! it opens, Enter only activates the button that has the focus (Enter right after ⌘⌫
 //! cancels), Escape cancels, Tab and Shift+Tab move between its two buttons. Its action
 //! button ignores every activation for [`CLICK_GUARD`] after the popup opened, and
-//! after it was pressed once ([`press_action`]). A delete sent cannot be cancelled: its
-//! popup stays, "Annuler" disabled, until the host answers.
+//! after it was pressed once ([`press_action`]). A delete, an edit or a write (scale,
+//! restart, cordon, suspend, trigger) sent cannot be cancelled: its popup stays,
+//! "Annuler" disabled, until the host answers.
 //!
 //! What lives where:
 //! - [`ProtectedUi`] (in [`crate::state::UiState`]): what the UI owns: the exec waiting
-//!   for the detail of its Pod, the container chooser, the confirmation popup (when it
-//!   opened, its focused button, its action sent).
+//!   for the detail of its Pod, the container chooser, the scale dialog, the
+//!   confirmation popup (when it opened, its focused button, its action sent).
 //! - [`ProtectedData`] (in [`crate::source::HostData`]): what the host said: the popup,
-//!   the reasons an action is unavailable, the toast or banner of an exec or a delete.
+//!   the reasons an action is unavailable, the toast or banner of an exec, a drain, a
+//!   delete or a write, the answer of an edit (taken by its editor,
+//!   [`crate::edit::reconcile`]; with no editor left, the banner of a failed write,
+//!   [`ProtectedData::edit_not_shown`]), the Job a trigger created (opened by the next
+//!   wake-up, [`open_triggered_job`]).
 
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
@@ -28,9 +39,13 @@ use std::time::Instant;
 
 use kd_api::codes::param;
 use kd_api::connection::{ConnectionState, LoginTerminalOutcome};
-use kd_api::detail::{DetailSummary, DetailView};
-use kd_api::protected::{ConfirmationRequest, ExecShellChoice, ProtectedAction};
-use kd_api::{Code, Command, Event, ObjectKey, Params, UnixMillis};
+use kd_api::detail::{DetailSummary, DetailTab, DetailView};
+use kd_api::edit::EditCause;
+use kd_api::protected::{
+    ConfirmationRequest, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
+};
+use kd_api::resources::ResourceId;
+use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis};
 
 use kd_catalog::Locale;
 
@@ -54,8 +69,45 @@ pub struct ProtectedUi {
     pub exec_pending: Option<ObjectKey>,
     /// The container chooser of an exec.
     pub chooser: Option<ContainerChooser>,
+    /// The dialog of a scale: the number of replicas, before the popup of the host.
+    pub scale: Option<ScaleDialog>,
     /// The confirmation popup.
     pub popup: ConfirmPopup,
+}
+
+/// The dialog of "Mettre à l'échelle…": one number field, prefilled with the replicas
+/// the app holds for the workload (its detail, else its row). Enter (or "Continuer…")
+/// asks the host for the popup "3 → 5"; Escape closes it. Nothing is sent before the
+/// button of that popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScaleDialog {
+    /// The workload (a Deployment, a StatefulSet, a ReplicaSet).
+    pub object: ObjectKey,
+    /// The text of the field.
+    pub value: String,
+    /// The replicas the app holds for it, once known.
+    pub current: Option<u32>,
+    /// The user typed in the field: it is no longer prefilled.
+    pub typed: bool,
+}
+
+impl ScaleDialog {
+    /// The replicas typed, when the text is a number from 0 to [`MAX_REPLICAS`].
+    pub fn replicas(&self) -> Option<u32> {
+        parse_replicas(&self.value)
+    }
+}
+
+/// `text` as a number of replicas: digits only (spaces around allowed), from 0 to
+/// [`MAX_REPLICAS`].
+pub fn parse_replicas(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>()
+        .ok()
+        .filter(|replicas| *replicas <= MAX_REPLICAS)
 }
 
 /// A button of the confirmation popup.
@@ -140,6 +192,61 @@ pub enum Toast {
         /// The name of the object.
         name: String,
     },
+    /// "Modification appliquée : Deployment api".
+    EditApplied {
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the object.
+        name: String,
+    },
+    /// "Mise à l'échelle demandée : Deployment api à 5".
+    Scaled {
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the workload.
+        name: String,
+        /// The replicas asked for.
+        replicas: u32,
+    },
+    /// "Redémarrage demandé : Deployment api".
+    Restarted {
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the workload.
+        name: String,
+    },
+    /// "Cordonné : Node worker-1" (or "Décordonné : …").
+    Cordoned {
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the Node.
+        name: String,
+        /// Cordoned (`true`) or uncordoned.
+        unschedulable: bool,
+    },
+    /// "Suspendu : CronJob backup" (or "Repris : …").
+    Suspended {
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the CronJob.
+        name: String,
+        /// Suspended (`true`) or resumed.
+        suspend: bool,
+    },
+    /// "Job backup-manual-tq6nvk créé depuis CronJob backup".
+    Triggered {
+        /// The name of the Job created.
+        job: String,
+        /// The Kubernetes kind.
+        kind: String,
+        /// The name of the CronJob.
+        name: String,
+    },
+    /// "Drainage ouvert dans Terminal".
+    DrainLaunched {
+        /// The terminal.
+        terminal: String,
+    },
     /// "2 redirections de port de prod arrêtées": a context switch stopped the
     /// port-forwards of the previous context.
     ForwardsStopped {
@@ -151,7 +258,8 @@ pub enum Toast {
 }
 
 /// The banner of an exec that did not open a terminal: what failed and the command to
-/// run by hand. Also the banner of a failed delete.
+/// run by hand. Also the banner of a failed delete or write (scale, restart, cordon,
+/// suspend, trigger).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecBanner {
     /// Why.
@@ -163,6 +271,8 @@ pub struct ExecBanner {
     /// No terminal opened and the command is not on the clipboard: the UI offers to
     /// copy it.
     pub manual: bool,
+    /// The causes the server gave for a refused write (400, 422).
+    pub causes: Vec<EditCause>,
 }
 
 /// What the UI shows after an action: a toast for a while, or a banner until closed.
@@ -179,6 +289,40 @@ pub enum ProtectedNotice {
     Banner(ExecBanner),
 }
 
+/// What the host answered about an edit, for the editor of its object
+/// ([`crate::edit::reconcile`] takes it).
+#[derive(Debug, Clone, PartialEq)]
+pub enum EditAnswer {
+    /// The draft was refused before its popup (`edit.no_change`, `edit.invalid_yaml`, a
+    /// refused dry run…), or its `PATCH` failed (`edit.conflict`, `edit.forbidden`…):
+    /// the editor shows why and keeps the draft.
+    Refused {
+        /// The object.
+        object: ObjectKey,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+        /// The causes the server gave (field and reason; no message for a Secret).
+        causes: Vec<EditCause>,
+    },
+    /// The API server accepted the `PATCH`: the editor closes and the YAML is read
+    /// again.
+    Applied {
+        /// The object.
+        object: ObjectKey,
+    },
+}
+
+impl EditAnswer {
+    /// The object the answer is about.
+    pub fn object(&self) -> &ObjectKey {
+        match self {
+            EditAnswer::Refused { object, .. } | EditAnswer::Applied { object } => object,
+        }
+    }
+}
+
 /// What the host said about the protected actions.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProtectedData {
@@ -191,11 +335,22 @@ pub struct ProtectedData {
     /// The object whose delete the host accepted: its detail, if open, goes back to its
     /// list (taken by the next wake-up).
     pub deleted: Option<ObjectKey>,
+    /// The CronJob a trigger came from and the Job the host created: the drawer, if it
+    /// still shows the CronJob, opens the Job (taken by the next wake-up,
+    /// [`open_triggered_job`]).
+    pub triggered: Option<(ObjectKey, ObjectKey)>,
+    /// The last answer about an edit, until its editor takes it.
+    pub edit_answer: Option<EditAnswer>,
+    /// How many answers of the host about a protected action arrived: a check of an
+    /// edit under way ends at the next one ([`crate::edit::EditUi::checking`]).
+    pub answers: u64,
 }
 
 impl ProtectedData {
-    /// Folds one event of the host. Other events are ignored.
+    /// Folds one event of the host about a protected action (each one counts in
+    /// [`ProtectedData::answers`]). Other events are ignored.
     pub fn apply(&mut self, event: Event) {
+        self.answers += 1;
         match event {
             Event::ConfirmationRequired { request } => {
                 self.confirmation = Some(request);
@@ -212,7 +367,12 @@ impl ProtectedData {
             } => self.refused(action, code, params),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
-                self.toast(Toast::Launched { terminal });
+                // A drain answers with the exec events: its "pod" is the Node.
+                if is_node(pod.kind) {
+                    self.toast(Toast::DrainLaunched { terminal });
+                } else {
+                    self.toast(Toast::Launched { terminal });
+                }
             }
             Event::ExecCopied {
                 pod,
@@ -230,6 +390,7 @@ impl ProtectedData {
                         params: Params::new(),
                         command: Some(command),
                         manual: true,
+                        causes: Vec::new(),
                     }));
                 }
             }
@@ -262,6 +423,102 @@ impl ProtectedData {
                     self.toast(Toast::Reason { code, params });
                 } else {
                     self.notice = Some(ProtectedNotice::Banner(exec_banner(code, params)));
+                }
+            }
+            // The editor of the object shows why, the draft kept: no toast. With no
+            // editor to take it, it becomes the banner ([`Self::edit_not_shown`]).
+            Event::EditRejected {
+                object,
+                code,
+                params,
+                causes,
+            }
+            | Event::EditFailed {
+                object,
+                code,
+                params,
+                causes,
+                ..
+            } => {
+                self.close_dialog_of(&object);
+                self.edit_answer = Some(EditAnswer::Refused {
+                    object,
+                    code,
+                    params,
+                    causes,
+                });
+            }
+            Event::EditApplied { object, kind_name } => {
+                self.close_dialog_of(&object);
+                self.toast(Toast::EditApplied {
+                    kind: kind_name,
+                    name: object.name.clone(),
+                });
+                self.edit_answer = Some(EditAnswer::Applied { object });
+            }
+            Event::WriteApplied {
+                action,
+                kind_name,
+                job,
+            } => {
+                self.close_dialog_of(action.object());
+                let name = action.object().name.clone();
+                let toast = match &action {
+                    ProtectedAction::Scale { replicas, .. } => Toast::Scaled {
+                        kind: kind_name,
+                        name,
+                        replicas: *replicas,
+                    },
+                    ProtectedAction::Cordon { unschedulable, .. } => Toast::Cordoned {
+                        kind: kind_name,
+                        name,
+                        unschedulable: *unschedulable,
+                    },
+                    ProtectedAction::Suspend { suspend, .. } => Toast::Suspended {
+                        kind: kind_name,
+                        name,
+                        suspend: *suspend,
+                    },
+                    ProtectedAction::Trigger { object } => {
+                        let job = job.unwrap_or_default();
+                        if let (Some(namespace), false) = (&object.namespace, job.is_empty()) {
+                            self.triggered = Some((object.clone(), job_key(namespace, &job)));
+                        }
+                        Toast::Triggered {
+                            job,
+                            kind: kind_name,
+                            name,
+                        }
+                    }
+                    _ => Toast::Restarted {
+                        kind: kind_name,
+                        name,
+                    },
+                };
+                self.toast(toast);
+            }
+            Event::WriteFailed {
+                action,
+                code,
+                params,
+                causes,
+                ..
+            } => {
+                self.close_dialog_of(action.object());
+                if matches!(
+                    code,
+                    Code::ScaleNotFound
+                        | Code::RestartNotFound
+                        | Code::CordonNotFound
+                        | Code::SuspendNotFound
+                        | Code::TriggerNotFound
+                ) {
+                    // The object is gone: nothing to do but know it.
+                    self.toast(Toast::Reason { code, params });
+                } else {
+                    let mut banner = exec_banner(code, params);
+                    banner.causes = causes;
+                    self.notice = Some(ProtectedNotice::Banner(banner));
                 }
             }
             _ => {}
@@ -300,7 +557,7 @@ impl ProtectedData {
                 params: params.clone(),
             });
         }
-        if code == Code::DeleteUidUnknown {
+        if matches!(code, Code::DeleteUidUnknown | Code::ProtectedUidUnknown) {
             return;
         }
         self.unavailable = Some(Unavailable {
@@ -328,6 +585,31 @@ impl ProtectedData {
         });
     }
 
+    /// An answer about an edit that no editor took ([`crate::edit::reconcile`]): its
+    /// editor went (the object deleted, its read failed, the YAML tab left), or it is
+    /// about another object. A refused check or a failed `PATCH` is then the banner of a
+    /// failed write: the code, what the cluster answered, its causes, and the
+    /// `kubectl auth can-i` command of a 403 to copy. A 404 is a toast (the object is
+    /// gone either way). An applied edit already has its toast.
+    pub fn edit_not_shown(&mut self, answer: Option<EditAnswer>) {
+        let Some(EditAnswer::Refused {
+            code,
+            params,
+            causes,
+            ..
+        }) = answer
+        else {
+            return;
+        };
+        if code == Code::EditNotFound {
+            self.toast(Toast::Reason { code, params });
+        } else {
+            let mut banner = exec_banner(code, params);
+            banner.causes = causes;
+            self.notice = Some(ProtectedNotice::Banner(banner));
+        }
+    }
+
     /// Shows `code` as a toast (an action the UI knows is unavailable, such as `s`
     /// while the identity is not confirmed).
     pub fn show_reason(&mut self, code: Code, params: Params) {
@@ -349,6 +631,7 @@ impl ProtectedData {
                     params: Params::new(),
                     command: Some(command),
                     manual: true,
+                    causes: Vec::new(),
                 }));
             }
             LoginTerminalOutcome::Failed { code, params } => {
@@ -366,6 +649,7 @@ impl ProtectedData {
                 params,
                 command: None,
                 manual: false,
+                causes: Vec::new(),
             }));
         } else {
             self.toast(Toast::Reason { code, params });
@@ -389,8 +673,9 @@ impl ProtectedData {
     }
 }
 
-/// The banner of an exec or delete failure: the command of `exec.kubectl_not_found`,
-/// or the `kubectl auth can-i delete` command of a refused delete, is in its parameters.
+/// The banner of an exec, drain, delete or write failure: the command of
+/// `exec.kubectl_not_found`, or the `kubectl auth can-i` command of a refused delete or
+/// write, is in its parameters.
 fn exec_banner(code: Code, params: Params) -> ExecBanner {
     let command = params.get(param::COMMAND).cloned();
     ExecBanner {
@@ -398,6 +683,7 @@ fn exec_banner(code: Code, params: Params) -> ExecBanner {
         params,
         command,
         manual: false,
+        causes: Vec::new(),
     }
 }
 
@@ -410,20 +696,34 @@ pub enum ActionKind {
     Exec,
     /// "Supprimer…" (⌘⌫).
     Delete,
+    /// "Éditer" (⌘E): the editor of the YAML tab, then "Vérifier…".
+    Edit,
     /// "Redirection de port…" (`⇧F`).
     PortForward,
+    /// "Mettre à l'échelle…": its dialog, then the popup of the host.
+    Scale,
+    /// "Redémarrer…": the popup of the host.
+    Restart,
+    /// "Cordonner…" or "Décordonner…": the popup of the host.
+    Cordon,
+    /// "Suspendre…" or "Reprendre…": the popup of the host.
+    Suspend,
+    /// "Déclencher…": the popup of the host.
+    Trigger,
+    /// "Drainer…": the popup of the host, then kubectl in a terminal.
+    Drain,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,
-/// and for a delete or a port-forward no connection. `None`: enabled.
+/// and for any action but the exec and the drain (kubectl talks to the cluster) no
+/// connection. `None`: enabled.
 pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
     let connection = &frame.status.connection;
     if !connection.identity.is_confirmed() {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
-    if matches!(kind, ActionKind::Delete | ActionKind::PortForward)
-        && connection.state != ConnectionState::Connected
-    {
+    let runs_kubectl = matches!(kind, ActionKind::Exec | ActionKind::Drain);
+    if !runs_kubectl && connection.state != ConnectionState::Connected {
         let context = frame.context_name().unwrap_or_default().to_string();
         let params = Params::from([(param::CONTEXT.to_string(), context)]);
         return Some((Code::ProtectedOffline, params));
@@ -441,6 +741,25 @@ pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Optio
         ProtectedAction::Exec { pod: refused, .. } if refused == pod => {
             Some((unavailable.code, unavailable.params.clone()))
         }
+        _ => None,
+    }
+}
+
+/// Why the drain of `node` is disabled: [`block_reason`] (not offline: kubectl talks
+/// to the cluster), or the host refused it (kubectl missing, a name read as an option).
+pub fn drain_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    node: &ObjectKey,
+) -> Option<(Code, Params)> {
+    if let Some(reason) = block_reason(frame, ActionKind::Drain) {
+        return Some(reason);
+    }
+    let unavailable = data.unavailable.as_ref()?;
+    match &unavailable.action {
+        ProtectedAction::Drain {
+            object: refused, ..
+        } if refused == node => Some((unavailable.code, unavailable.params.clone())),
         _ => None,
     }
 }
@@ -463,6 +782,68 @@ pub fn delete_block(
     }
 }
 
+/// Why the edit of `object` is disabled: [`block_reason`], or the host refused it (the
+/// same gate on the action bar, the menu of a row, the palette, ⌘E and "Vérifier…").
+pub fn edit_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    object: &ObjectKey,
+) -> Option<(Code, Params)> {
+    if let Some(reason) = block_reason(frame, ActionKind::Edit) {
+        return Some(reason);
+    }
+    let unavailable = data.unavailable.as_ref()?;
+    match &unavailable.action {
+        ProtectedAction::Edit { object: refused } if refused == object => {
+            Some((unavailable.code, unavailable.params.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Why the write `kind` of `object` (a scale, a restart, a cordon or an uncordon, a
+/// suspend or a resume, a trigger) is disabled: [`block_reason`], or the host refused
+/// it (the same gate on the action bar, the menu of a row and the palette). Any other
+/// `kind` is not gated here.
+pub fn write_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    object: &ObjectKey,
+    kind: ActionKind,
+) -> Option<(Code, Params)> {
+    if let Some(reason) = block_reason(frame, kind) {
+        return Some(reason);
+    }
+    let unavailable = data.unavailable.as_ref()?;
+    match (&unavailable.action, kind) {
+        (
+            ProtectedAction::Scale {
+                object: refused, ..
+            },
+            ActionKind::Scale,
+        )
+        | (ProtectedAction::Restart { object: refused }, ActionKind::Restart)
+        | (
+            ProtectedAction::Cordon {
+                object: refused, ..
+            },
+            ActionKind::Cordon,
+        )
+        | (
+            ProtectedAction::Suspend {
+                object: refused, ..
+            },
+            ActionKind::Suspend,
+        )
+        | (ProtectedAction::Trigger { object: refused }, ActionKind::Trigger)
+            if refused == object =>
+        {
+            Some((unavailable.code, unavailable.params.clone()))
+        }
+        _ => None,
+    }
+}
+
 /// Drops a refusal about an object the detail no longer shows.
 pub fn forget_on_navigation(ui: &UiState, data: &mut ProtectedData) {
     let open = ui.detail.as_ref().map(|detail| &detail.key);
@@ -475,21 +856,25 @@ pub fn forget_on_navigation(ui: &UiState, data: &mut ProtectedData) {
     }
 }
 
-/// Whether a delete was confirmed and waits for the host: it cannot be cancelled any
-/// more ("Annuler" disabled, Escape held).
-pub fn delete_in_flight(ui: &ProtectedUi, data: &ProtectedData) -> bool {
+/// Whether a delete, an edit or a write (scale, restart, cordon, suspend, trigger) was
+/// confirmed and waits for the host: it cannot be cancelled any more ("Annuler"
+/// disabled, Escape held).
+pub fn write_in_flight(ui: &ProtectedUi, data: &ProtectedData) -> bool {
     data.confirmation.as_ref().is_some_and(|pending| {
-        matches!(pending.action, ProtectedAction::Delete { .. })
+        (matches!(
+            pending.action,
+            ProtectedAction::Delete { .. } | ProtectedAction::Edit { .. }
+        ) || pending.action.is_write())
             && ui.popup.sent
             && ui.popup.request == Some(pending.request)
     })
 }
 
 /// What "Annuler", Escape or Enter on "Annuler" sends while a popup is open: the
-/// cancel. Nothing for a delete already sent: it cannot be cancelled, the popup waits
-/// for the host.
+/// cancel. Nothing for a delete, an edit or a write already sent: it cannot be
+/// cancelled, the popup waits for the host.
 pub fn cancel_commands(ui: &ProtectedUi, data: &ProtectedData) -> Vec<Command> {
-    if data.confirmation.is_none() || delete_in_flight(ui, data) {
+    if data.confirmation.is_none() || write_in_flight(ui, data) {
         return Vec::new();
     }
     vec![Command::CancelProtectedAction]
@@ -622,6 +1007,178 @@ pub fn delete_request(object: &ObjectKey) -> Command {
     }
 }
 
+/// The request of "Redémarrer…" of `object`: the host answers with its confirmation
+/// popup or why it cannot run. Nothing is restarted before "Redémarrer" of that popup.
+pub fn restart_request(object: &ObjectKey) -> Command {
+    Command::RequestProtectedAction {
+        action: ProtectedAction::Restart {
+            object: object.clone(),
+        },
+    }
+}
+
+/// The request of "Cordonner…" (`unschedulable`) or "Décordonner…" of the Node `node`:
+/// the host answers with its confirmation popup or why it cannot run. Nothing is sent
+/// before "Cordonner" or "Décordonner" of that popup.
+pub fn cordon_request(node: &ObjectKey, unschedulable: bool) -> Command {
+    Command::RequestProtectedAction {
+        action: ProtectedAction::Cordon {
+            object: node.clone(),
+            unschedulable,
+        },
+    }
+}
+
+/// The request of "Suspendre…" (`suspend`) or "Reprendre…" of the CronJob `cron_job`:
+/// the host answers with its confirmation popup or why it cannot run. Nothing is sent
+/// before "Suspendre" or "Reprendre" of that popup.
+pub fn suspend_request(cron_job: &ObjectKey, suspend: bool) -> Command {
+    Command::RequestProtectedAction {
+        action: ProtectedAction::Suspend {
+            object: cron_job.clone(),
+            suspend,
+        },
+    }
+}
+
+/// The request of "Déclencher…" of the CronJob `cron_job`: the host answers with its
+/// confirmation popup (the name of the Job) or why it cannot run. No Job is created
+/// before "Créer le Job" of that popup.
+pub fn trigger_request(cron_job: &ObjectKey) -> Command {
+    Command::RequestProtectedAction {
+        action: ProtectedAction::Trigger {
+            object: cron_job.clone(),
+        },
+    }
+}
+
+/// The request of "Drainer…" of the Node `node`: the host answers with its confirmation
+/// popup or why it cannot run. No terminal opens before "Drainer dans un terminal" of
+/// that popup; its script prints its lines in `language`, the language the UI shows.
+pub fn drain_request(node: &ObjectKey, language: Locale) -> Command {
+    Command::RequestProtectedAction {
+        action: ProtectedAction::Drain {
+            object: node.clone(),
+            language: language.code().to_string(),
+        },
+    }
+}
+
+/// The key of the Job `job` of `namespace` (a trigger created it).
+fn job_key(namespace: &str, job: &str) -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("batch", "jobs")),
+        namespace,
+        job,
+    )
+}
+
+/// The host created the Job of a trigger: when the drawer still shows its CronJob, the
+/// drawer opens the Job (Escape goes back to the CronJob). Taken once; nothing else
+/// moves. The editor of the YAML of the CronJob, if open, stays with its draft: the
+/// toast names the Job (this move skips the question "Abandonner les modifications ?").
+pub fn open_triggered_job(ui: &mut UiState, data: &mut ProtectedData) -> Vec<Effect> {
+    let Some((cron_job, job)) = data.triggered.take() else {
+        return Vec::new();
+    };
+    if ui.detail.as_ref().map(|detail| &detail.key) != Some(&cron_job)
+        || crate::edit::editor(ui).is_some()
+    {
+        return Vec::new();
+    }
+    crate::keys::open_drawer(ui, TableId::Resources, job, DetailTab::Overview, false)
+}
+
+/// "Mettre à l'échelle…" of `object`: its dialog opens, empty until the replicas the app
+/// holds are known ([`prefill_scale`]). Nothing is sent.
+pub fn open_scale(ui: &mut UiState, object: &ObjectKey) -> Vec<Effect> {
+    ui.protected.scale = Some(ScaleDialog {
+        object: object.clone(),
+        value: String::new(),
+        current: None,
+        typed: false,
+    });
+    Vec::new()
+}
+
+/// The label of the `spec.replicas` field of the summary of a workload (the hook of
+/// kd-core names its fields by their catalog key).
+const DESIRED_FIELD: &str = "kinds.field.desired";
+
+/// The replicas the app holds for `object`: the `spec.replicas` of its detail, else its
+/// row of the generic list shown (`Desired` of a ReplicaSet, the total of `Ready`
+/// "2/3" of a Deployment or a StatefulSet). No request is made for it.
+pub fn held_replicas(
+    frame: &Frame,
+    detail: Option<&DetailView>,
+    object: &ObjectKey,
+) -> Option<u32> {
+    let from_detail =
+        detail
+            .filter(|detail| &detail.key == object)
+            .and_then(|detail| match &detail.summary {
+                DetailSummary::Resource(summary) => summary
+                    .fields
+                    .iter()
+                    .find(|field| field.label == DESIRED_FIELD)
+                    .and_then(|field| field.value.trim().parse().ok()),
+                _ => None,
+            });
+    from_detail.or_else(|| {
+        let view = &frame.kind_view;
+        let row = view.table.rows.iter().find(|row| &row.key == object)?;
+        match row.cell_named(&view.columns, "Desired") {
+            Some(kd_api::resources::CellValue::Integer(desired)) => u32::try_from(*desired).ok(),
+            _ => match row.cell_named(&view.columns, "Ready") {
+                Some(kd_api::resources::CellValue::Text(ready)) => {
+                    let (_, total) = ready.split_once('/')?;
+                    total.trim().parse().ok()
+                }
+                _ => None,
+            },
+        }
+    })
+}
+
+/// Keeps the scale dialog with the replicas the app holds (`held`): the field is
+/// prefilled with them until the user types.
+pub fn prefill_scale(ui: &mut ProtectedUi, held: Option<u32>) {
+    let Some(dialog) = ui.scale.as_mut() else {
+        return;
+    };
+    if held.is_none() || dialog.current == held {
+        return;
+    }
+    dialog.current = held;
+    if !dialog.typed
+        && let Some(replicas) = held
+    {
+        dialog.value = replicas.to_string();
+    }
+}
+
+/// The text of the field of the scale dialog changed.
+pub fn type_scale(ui: &mut ProtectedUi, text: String) {
+    if let Some(dialog) = ui.scale.as_mut() {
+        dialog.value = text;
+        dialog.typed = true;
+    }
+}
+
+/// Enter or "Continuer…" in the scale dialog: the request of the scale to the replicas
+/// typed (the host answers with its popup "3 → 5", or why it cannot run), and the
+/// dialog closes. `None` (the dialog stays) while the field is not a number from 0 to
+/// [`MAX_REPLICAS`].
+pub fn submit_scale(ui: &mut ProtectedUi) -> Option<Command> {
+    let dialog = ui.scale.as_ref()?;
+    let replicas = dialog.replicas()?;
+    let object = dialog.object.clone();
+    ui.scale = None;
+    Some(Command::RequestProtectedAction {
+        action: ProtectedAction::Scale { object, replicas },
+    })
+}
+
 /// "Shell" or "Terminal" clicked: starts an exec into `pod`
 /// ([`crate::keys::start_exec`]), unless a click guard runs: the click is the second
 /// half of the double click that opened the detail, or the chain drawer.
@@ -640,14 +1197,20 @@ pub fn exec_click(ui: &mut UiState, pod: ObjectKey) -> Vec<Effect> {
 pub enum ProtectedModal {
     /// The container chooser of an exec.
     Chooser(ContainerChooser),
+    /// The dialog of a scale.
+    Scale(ScaleDialog),
     /// The confirmation popup of the host.
     Confirm(Box<ConfirmationRequest>),
 }
 
-/// The protected dialog to show: the confirmation popup comes over the chooser.
+/// The protected dialog to show: the confirmation popup comes over the scale dialog
+/// and the chooser.
 pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
     if let Some(request) = &data.confirmation {
         return Some(ProtectedModal::Confirm(request.clone()));
+    }
+    if let Some(dialog) = &ui.protected.scale {
+        return Some(ProtectedModal::Scale(dialog.clone()));
     }
     ui.protected.chooser.clone().map(ProtectedModal::Chooser)
 }
@@ -666,11 +1229,14 @@ pub enum ProtectedKey {
     Focus(ConfirmButton),
     /// Enter in the chooser: ask for the exec into the selected container.
     Choose,
+    /// Enter in the scale dialog: ask for the popup of the scale ([`submit_scale`]).
+    Submit,
     /// j/k or the arrows in the chooser.
     Move(isize),
     /// The key is the dialog's (prevent the window shortcut and the default action).
     Hold,
-    /// The key keeps its default action (Space on a focused button, Tab in the chooser).
+    /// The key keeps its default action (Space on a focused button, Tab in the chooser,
+    /// every key but Enter and Escape in the scale dialog: its field types them).
     Pass,
 }
 
@@ -711,6 +1277,10 @@ pub fn modal_key(
         (ProtectedModal::Chooser(_), KeyName::Char(text)) if text == "k" => ProtectedKey::Move(-1),
         (ProtectedModal::Chooser(_), KeyName::Tab) => ProtectedKey::Pass,
         (ProtectedModal::Chooser(_), _) => ProtectedKey::Hold,
+        // A held Enter never sends twice: the dialog closes at the first.
+        (ProtectedModal::Scale(_), KeyName::Enter) if input.repeat => ProtectedKey::Hold,
+        (ProtectedModal::Scale(_), KeyName::Enter) => ProtectedKey::Submit,
+        (ProtectedModal::Scale(_), _) => ProtectedKey::Pass,
     }
 }
 
@@ -820,5 +1390,279 @@ mod tests {
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(2));
         move_chooser(&mut ui, -5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(0));
+    }
+
+    #[test]
+    fn the_replicas_typed_are_a_number_from_zero_to_the_maximum() {
+        assert_eq!(parse_replicas("0"), Some(0));
+        assert_eq!(parse_replicas(" 5 "), Some(5));
+        assert_eq!(parse_replicas("1000"), Some(MAX_REPLICAS));
+        for refused in [
+            "",
+            " ",
+            "1001",
+            "-1",
+            "+3",
+            "3.0",
+            "2e3",
+            "trois",
+            "99999999999",
+        ] {
+            assert_eq!(parse_replicas(refused), None, "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn the_scale_dialog_starts_from_the_replicas_held_until_the_user_types() {
+        let deployment = fixture::deployment();
+        // The replicas of the detail first, then the row of the list shown.
+        let fields = |desired: &str| {
+            vec![kd_api::resources::SummaryField {
+                label: DESIRED_FIELD.to_string(),
+                value: desired.to_string(),
+            }]
+        };
+        let detail = crate::fixture::resource_detail(deployment.clone(), fields("4"), None);
+        let frame = crate::source::Source::fixture(crate::fixture::screen_two()).frame();
+        assert_eq!(held_replicas(&frame, Some(&detail), &deployment), Some(4));
+        let other = crate::fixture::resource_detail(
+            ObjectKey::namespaced(deployment.kind, "payments", "web"),
+            fields("9"),
+            None,
+        );
+        assert_eq!(held_replicas(&frame, Some(&other), &deployment), None);
+        let mut held = crate::fixture::screen_two();
+        let mut view = kd_api::resources::KindView::closed();
+        view.columns = vec![kd_api::resources::ColumnDef {
+            name: "Ready".to_string(),
+            column_type: kd_api::resources::ColumnType::String,
+            format: String::new(),
+            priority: 0,
+        }];
+        view.table
+            .rows
+            .push_back_mut(kd_api::resources::GenericRow {
+                key: deployment.clone(),
+                uid: None,
+                resource_version: None,
+                cells: vec![kd_api::resources::CellValue::Text("2/3".to_string())],
+                primary_cells: 1,
+                created_at: None,
+                severity: kd_api::rows::Severity::Healthy,
+                marks: Default::default(),
+                labels: Vec::new(),
+                owners: Vec::new(),
+                deleted: false,
+            });
+        held.kind_view = std::sync::Arc::new(view);
+        let frame = crate::source::Source::fixture(held).frame();
+        assert_eq!(held_replicas(&frame, None, &deployment), Some(3));
+
+        let mut ui = UiState::default();
+        assert!(
+            open_scale(&mut ui, &deployment).is_empty(),
+            "nothing is sent"
+        );
+        prefill_scale(&mut ui.protected, None);
+        assert_eq!(
+            ui.protected.scale.as_ref().map(|d| d.value.as_str()),
+            Some("")
+        );
+        prefill_scale(&mut ui.protected, Some(3));
+        let dialog = ui.protected.scale.clone().expect("the dialog");
+        assert_eq!((dialog.value.as_str(), dialog.current), ("3", Some(3)));
+        // Once the user typed, a new count only changes "Actuellement".
+        type_scale(&mut ui.protected, "5".to_string());
+        prefill_scale(&mut ui.protected, Some(4));
+        let dialog = ui.protected.scale.clone().expect("the dialog");
+        assert_eq!((dialog.value.as_str(), dialog.current), ("5", Some(4)));
+    }
+
+    #[test]
+    fn enter_asks_the_host_for_the_popup_only_with_a_valid_count() {
+        let deployment = fixture::deployment();
+        let mut ui = UiState::default();
+        let _ = open_scale(&mut ui, &deployment);
+        let dialog = ui.protected.scale.clone().expect("the dialog");
+        let modal = ProtectedModal::Scale(dialog);
+        let key = |input: KeyInput| modal_key(&modal, None, &input);
+        assert_eq!(key(KeyInput::plain(KeyName::Enter)), ProtectedKey::Submit);
+        assert_eq!(key(KeyInput::plain(KeyName::Escape)), ProtectedKey::Cancel);
+        assert_eq!(
+            key(KeyInput {
+                repeat: true,
+                ..KeyInput::plain(KeyName::Enter)
+            }),
+            ProtectedKey::Hold
+        );
+        // The field types every other key, the shortcuts of the window are off.
+        assert_eq!(key(KeyInput::char("5")), ProtectedKey::Pass);
+        assert_eq!(key(KeyInput::plain(KeyName::Backspace)), ProtectedKey::Pass);
+
+        for refused in ["", "1001", "abc"] {
+            type_scale(&mut ui.protected, refused.to_string());
+            assert_eq!(submit_scale(&mut ui.protected), None, "{refused:?}");
+            assert!(ui.protected.scale.is_some(), "the dialog stays");
+        }
+        type_scale(&mut ui.protected, "0".to_string());
+        assert_eq!(
+            submit_scale(&mut ui.protected),
+            Some(Command::RequestProtectedAction {
+                action: ProtectedAction::Scale {
+                    object: deployment,
+                    replicas: 0,
+                },
+            })
+        );
+        assert!(ui.protected.scale.is_none(), "the dialog closes");
+    }
+
+    #[test]
+    fn the_answers_of_a_scale_or_a_restart_become_a_toast_or_a_banner() {
+        let deployment = fixture::deployment();
+        let scale = ProtectedAction::Scale {
+            object: deployment.clone(),
+            replicas: 5,
+        };
+        let mut data = ProtectedData::default();
+        data.apply(Event::ConfirmationRequired {
+            request: Box::new(fixture::scale_confirmation(7, Some(3), 5, Vec::new())),
+        });
+        data.apply(Event::WriteApplied {
+            action: scale.clone(),
+            kind_name: "Deployment".to_string(),
+            job: None,
+        });
+        assert!(data.confirmation.is_none(), "the popup closes");
+        assert!(matches!(
+            &data.notice,
+            Some(ProtectedNotice::Toast {
+                toast: Toast::Scaled { replicas: 5, .. },
+                ..
+            })
+        ));
+        data.apply(Event::WriteApplied {
+            action: ProtectedAction::Restart {
+                object: deployment.clone(),
+            },
+            kind_name: "Deployment".to_string(),
+            job: None,
+        });
+        assert!(matches!(
+            &data.notice,
+            Some(ProtectedNotice::Toast {
+                toast: Toast::Restarted { .. },
+                ..
+            })
+        ));
+        // A refused scale: the banner, with the causes of the server.
+        let cause = EditCause {
+            field: Some("spec.replicas".to_string()),
+            reason: Some("FieldValueInvalid".to_string()),
+            message: Some("must be greater than or equal to 0".to_string()),
+        };
+        data.apply(Event::WriteFailed {
+            action: scale.clone(),
+            kind_name: "Deployment".to_string(),
+            code: Code::ScaleInvalid,
+            params: Params::new(),
+            causes: vec![cause.clone()],
+        });
+        let Some(ProtectedNotice::Banner(banner)) = &data.notice else {
+            panic!("a banner: {:?}", data.notice);
+        };
+        assert_eq!(banner.code, Code::ScaleInvalid);
+        assert_eq!(banner.causes, vec![cause]);
+        // Gone: a toast.
+        data.apply(Event::WriteFailed {
+            action: scale,
+            kind_name: "Deployment".to_string(),
+            code: Code::ScaleNotFound,
+            params: Params::new(),
+            causes: Vec::new(),
+        });
+        assert!(matches!(
+            &data.notice,
+            Some(ProtectedNotice::Toast {
+                toast: Toast::Reason {
+                    code: Code::ScaleNotFound,
+                    ..
+                },
+                ..
+            })
+        ));
+        // An unknown uid disables nothing: the detail brings it.
+        data.apply(Event::ActionUnavailable {
+            action: ProtectedAction::Restart { object: deployment },
+            code: Code::ProtectedUidUnknown,
+            params: Params::new(),
+        });
+        assert_eq!(data.unavailable, None);
+    }
+
+    /// A trigger answered: the toast names the Job, and the drawer of its CronJob, if
+    /// still open, opens the Job (once); another drawer stays.
+    #[test]
+    fn a_created_job_opens_from_the_drawer_of_its_cron_job() {
+        use crate::protected::fixture::{TRIGGERED_JOB, cron_job};
+        let applied = || Event::WriteApplied {
+            action: ProtectedAction::Trigger { object: cron_job() },
+            kind_name: "CronJob".to_string(),
+            job: Some(TRIGGERED_JOB.to_string()),
+        };
+        let job = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("batch", "jobs")),
+            "payments",
+            TRIGGERED_JOB,
+        );
+        let mut data = ProtectedData::default();
+        data.apply(applied());
+        assert!(matches!(
+            &data.notice,
+            Some(ProtectedNotice::Toast {
+                toast: Toast::Triggered { job, .. },
+                ..
+            }) if job == TRIGGERED_JOB
+        ));
+        let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
+        let effects = open_triggered_job(&mut ui, &mut data);
+        assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&job));
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Send {
+                command: Command::OpenDetail { key },
+                ..
+            } if key == &job
+        )));
+        assert!(data.triggered.is_none(), "taken once");
+        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        // The drawer shows another object: nothing moves.
+        let mut data = ProtectedData::default();
+        data.apply(applied());
+        let other = crate::protected::fixture::node();
+        let mut ui = crate::fixture::detail_ui(other.clone(), DetailTab::Overview);
+        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&other));
+        // The YAML of the CronJob is being edited: the editor and its draft stay (only
+        // the toast names the Job; the question "Abandonner les modifications ?" is
+        // never skipped).
+        let mut data = ProtectedData::default();
+        data.apply(applied());
+        let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
+        let _ = crate::edit::start(&mut ui, TableId::Resources, cron_job());
+        assert!(crate::edit::editor(&ui).is_some());
+        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert_eq!(
+            ui.detail.as_ref().map(|detail| &detail.key),
+            Some(&cron_job())
+        );
+        assert!(crate::edit::editor(&ui).is_some(), "the editor stays");
+        assert!(matches!(
+            &data.notice,
+            Some(ProtectedNotice::Toast {
+                toast: Toast::Triggered { .. },
+                ..
+            })
+        ));
     }
 }

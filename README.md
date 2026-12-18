@@ -14,13 +14,37 @@ cause. For example:
 - **Screens.** Issues lists the problems the app detects (failing Pods, External
   Secrets and their stores, Deployments, Nodes, volume claims, Argo CD Applications,
   cert-manager Certificates) and merges those that share a root cause. Every kind has a list
-  (Pods, External Secrets, Argo CD Applications, cert-manager Certificates…) with a peek
-  pane, and a detail page with the "Why?" chain, events, logs and YAML. ⌘K opens the
-  command palette and `?` lists the keyboard shortcuts.
+  (Pods, External Secrets, Argo CD Applications, cert-manager Certificates…). A click on
+  a row, or Enter, opens its details in a drawer on the right, as in Lens: events, logs,
+  YAML and, for an object that fails, the "Why?" chain. The list stays usable beside it,
+  and j/k move the drawer from row to row. Escape closes it; `z` gives it the whole
+  main panel (the list hides) and back; drag its left edge to resize it. After you pick a context, the app
+  opens on the cluster Overview. The drawer shows the actions of the object on one bar:
+  Edit and Delete on every kind, and Logs, Shell, Port-forward, Scale (a Deployment,
+  StatefulSet or ReplicaSet), Restart (a Deployment, StatefulSet or DaemonSet),
+  Cordon or Uncordon and Drain (a Node), Trigger and Suspend or Resume (a CronJob)
+  where they apply. Drain runs `kubectl drain` in your terminal; Trigger creates a Job
+  from the CronJob's template now.
+  Edit (⌘E) turns the YAML tab into an editor: "Check…" asks the cluster for a dry
+  run, then a dialog lists the changed fields before "Apply" sends the change. Leaving
+  a changed draft asks first. Each row has the same actions in its menu:
+  "⋮" at its end, a right-click, or ⇧F10. In the detail of a Service, a Deployment, a
+  StatefulSet or a Pod, each declared TCP port has its own Forward button; the running
+  forwards have their page under Network. The sidebar is one tree, as in Lens: the kinds
+  the cluster serves and you may list, by section. That includes the less common
+  built-in kinds: Endpoints, ReplicationControllers, Leases, RuntimeClasses, the
+  admission webhooks, APIServices, CSRs, the CSI kinds, VolumeAttachments, FlowSchemas
+  and PriorityLevelConfigurations. Every list and Issues share one
+  search (`/`): it matches the name, the namespace, the status, any column, and labels
+  (`app=web`); `c` picks the columns of a list. ⌘K opens the command palette, which
+  goes to any of them by name, and `?` lists the keyboard shortcuts.
 - **Reads first.** Secrets are listed and watched as metadata only. Their values are read
   only when you press "Show values" on a Secret, or open its YAML tab: one GET of that
-  Secret, like `kubectl get secret`, and only if your account may read it. Delete and
-  shell ask for confirmation in a dialog first, on every context. The assistant never
+  Secret, like `kubectl get secret`, and only if your account may read it. Delete, edit,
+  scale, restart, cordon, drain, trigger, suspend and shell ask for confirmation in a
+  dialog first, on every context; a
+  scale dialog shows "3 → 5" and warns when an autoscaler or Argo CD may set it back;
+  an edit dialog never shows a Secret value. The assistant never
   receives Secret values.
 - **Exec plugins** of your kubeconfig (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`…)
   run only after you approve them.

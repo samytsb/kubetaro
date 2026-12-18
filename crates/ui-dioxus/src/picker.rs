@@ -727,11 +727,14 @@ mod tests {
                     logs: Default::default(),
                     known_chain: false,
                     exec_block: None,
+                    edit_block: None,
                     dialog_open: false,
                     current_context: None,
                     palette: &[],
                     kind_views: &[],
                     issues: None,
+                    namespace_token: false,
+                    kinds: &kd_api::resources::KindList::default(),
                 },
             )
         };
@@ -813,11 +816,14 @@ mod tests {
                     logs: Default::default(),
                     known_chain: false,
                     exec_block: None,
+                    edit_block: None,
                     dialog_open: false,
                     current_context: None,
                     palette: &[],
                     kind_views: &[],
                     issues: None,
+                    namespace_token: false,
+                    kinds: &kd_api::resources::KindList::default(),
                 },
             )
         };

@@ -21,10 +21,10 @@
 //!   search): they type;
 //! - while a protected flow (the exec waiting for its detail, the container chooser,
 //!   the confirmation) or a dialog (live mode, the diagnostic preview, a menu of the
-//!   sidebar foot) is open, ⌘K, `?`, ⌘O, ⌘⇧N, the G keys and ⌘[ do nothing (the lock
-//!   of the language button); over the context picker only ⌘O (it closes) and, while
-//!   no context is open, ⌘K (the palette over it) act;
-//! - Cmd+0 shows the Issues screen (the start screen) from anywhere; on it, the list
+//!   sidebar foot or of a row, a popover of the filter row) is open, ⌘K, `?`, ⌘O, ⌘⇧N, the G keys
+//!   and ⌘[ do nothing (the lock of the language button); over the context picker
+//!   only ⌘O (it closes) and, while no context is open, ⌘K (the palette over it) act;
+//! - Cmd+0 shows the Issues screen from anywhere; on it, the list
 //!   takes j/k and the arrows (headers and rows), ← and → (fold), `1` to `3` (tabs),
 //!   Enter (the cause), `w`, `y`, and the pane the chain keys, see [`crate::issues`];
 //!   on the dashboard, the content region takes `1` `2` `3` (range), j/k and the
@@ -37,42 +37,53 @@
 //! - while the context picker is open, it gets every key ([`crate::picker`]): ↑ ↓
 //!   move, Enter opens the highlighted context, Escape and ⌘O close it when a context
 //!   is open (with none open, it cannot close);
-//! - a selection (a click, j/k) opens the peek pane on the selected row
-//!   ([`crate::peek`]): docked from 1 280 px, a drawer below; `w` swaps its content for
-//!   the "Why?" chain of the row (and back); selecting an ExternalSecret asks for its
-//!   chain, as the docked panel did, so the chain view follows it there; each screen
-//!   keeps its own chain, so the ESO view never shows the chain of a Pod; showing a
-//!   screen closes the peek;
+//! - a click on a row opens the detail drawer on it ([`crate::drawer`]): docked beside
+//!   the list from 1 280 px, over it below; the focus stays on the list. While the
+//!   drawer is open, j/k move the selection and the drawer follows (a generic kind
+//!   asks the cluster once the selection rests); `z` (or "⤢") gives it the whole
+//!   main panel and back; selecting an ExternalSecret asks for its chain (its cause
+//!   banner reads it); each screen keeps its own chain; showing a screen closes the
+//!   drawer;
 //! - `1` to `4` show the n-th saved view of the list ([`crate::lists`]), but in a text
 //!   field; a list with fewer views takes the key and does nothing;
-//! - Escape in the table leaves the chain view of the peek first, then closes the
-//!   peek, then clears the filter;
-//! - Enter or `d` on the selected row opens its detail view, `l` on a Pod
-//!   opens it on the Logs tab; Escape closes the detail and gives the focus back to the
-//!   row (or to the chain it was opened from). In the detail, the arrows Left and Right
-//!   move between the tabs; `o` (or `d`), `w`, `e`, `l` and `v` show the Overview, Why,
-//!   Events, Logs and YAML tabs; `y` copies the chain of a Pod or an ExternalSecret
-//!   from every tab (at once when the app holds it, else once the Why tab showed it);
+//! - `c` in the rows of a list opens its column chooser ([`crate::columns`]), which
+//!   keeps the keys while it is open (↑ ↓, Space, Enter, Escape, `c`);
+//! - ⇧F10 or the context-menu key in the rows of a list (or of Issues) opens the menu
+//!   of the selected row ([`crate::row_menu`]), which keeps the keys while it is open
+//!   (↑ ↓, Home, End, Enter, Space, Escape, Tab, ⇧F10) and holds the command shortcuts;
+//! - Escape in the table closes the drawer first, then clears the filter;
+//! - Enter, `d` or a double click on the selected row opens the drawer with the focus
+//!   in it, `l` on a Pod opens it on the Logs tab, `w` on a Pod or an ExternalSecret on
+//!   its Why tab; Escape closes the drawer and gives the focus back to the list (or to
+//!   the issue pane it was opened from). In the drawer, j/k on the Overview and Events
+//!   tabs move the selection of the list as in the list, the arrows Left and Right
+//!   move between the tabs; `o` (or `d`), `w`, `e`, `l` and `v` show the Overview, Why
+//!   (only while the object fails, [`crate::state::DetailUi::tabs`]), Events, Logs and
+//!   YAML tabs; `y` copies the chain of a Pod or an ExternalSecret from every tab (at
+//!   once when the app holds it, else once it arrived: through the Why tab when the
+//!   object fails);
 //!   in the Logs tab, j/k and the page keys scroll (scrolling up stops following the
 //!   end, End follows it again), `/` focuses the search of the logs, `n` and `N` go to
 //!   the next and previous match (Enter and Shift+Enter in the search field), Escape in
 //!   the field clears it, `⇧E` shows the errors only (and every line again); while the
 //!   container selector has the focus, every key but Escape goes to it (its
 //!   type-ahead), `s` included; in the Why tab the chain keys apply;
-//! - in the peek (Cmd+3, Tab), j/k move the selection of the list, Enter opens the
-//!   full detail, `l` its logs (a Pod), `w` the chain view, Escape closes the peek and
-//!   gives the focus back to the row; in its chain view, j/k and the arrows move
+//! - in a chain (the Why tab of the drawer, the issue pane), j/k and the arrows move
 //!   between the nodes, then the "Autres pistes (n)" header and, when it is open, its
 //!   rows (rule R2); every move scrolls the new focus into view at the nearest edge
 //!   (rule R3). Enter on the header opens or folds it; on a node, Enter is "Ouvrir":
-//!   the detail view of that object. `y` is "Copier la chaîne" in Markdown (the JSON
-//!   form has its button only), also in the Why tab of the detail. Escape or `w`
-//!   goes back to the content of the peek;
+//!   the drawer of that object, over its own list. `y` is "Copier la chaîne" in
+//!   Markdown (the JSON form has its button only);
 //! - `s` (like k9s) opens a shell: on the selected Pod row, in the detail of a
 //!   Pod, on a Pod node of the chain. The detail of the Pod opens, then the container
 //!   chooser (on the default container), then the confirmation of the host
 //!   ([`crate::protected`]). While the identity is not confirmed, `s` only says why
-//!   exec is disabled.
+//!   exec is disabled;
+//! - ⌘E opens the YAML tab of the open drawer or the selected row in edit mode
+//!   ([`crate::edit`]); while the edit is disabled it only says why. While the text
+//!   field of the editor has the focus every key types (Escape gives the focus back to
+//!   the drawer, Tab goes to the next region); the chords still work, and a change that
+//!   would leave a changed draft asks first.
 //!
 //! The reducer is pure: [`handle_key`] changes a [`UiState`] and returns [`Effect`]s,
 //! which the UI then runs (send a command, move the DOM focus, scroll a row into view).
@@ -82,6 +93,7 @@ use kd_api::detail::DetailTab;
 use kd_api::view::{HasKey, ListView, TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
 
+use crate::actions::ObjectAction;
 use crate::chain::{ChainFocus, CopyFormat};
 use crate::logs::{LINE_HEIGHT, LevelFilter, LogBuffer, LogsNav};
 use crate::state::{
@@ -118,6 +130,10 @@ pub enum KeyName {
     /// Backspace (⌫): with the command modifier, "Supprimer…" (⌘⌫, Ctrl+⌫ outside
     /// macOS); alone it does nothing.
     Backspace,
+    /// F10: with Shift, the menu of the selected row ([`crate::row_menu`]).
+    F10,
+    /// The context-menu key: the menu of the selected row ([`crate::row_menu`]).
+    ContextMenu,
     /// A modifier pressed alone (Shift, ⌘, Ctrl, Alt, Caps Lock): never a shortcut.
     Modifier,
     /// Any other key.
@@ -220,6 +236,8 @@ fn key_name(key: &Key) -> KeyName {
         Key::PageUp => KeyName::PageUp,
         Key::PageDown => KeyName::PageDown,
         Key::Backspace => KeyName::Backspace,
+        Key::F10 => KeyName::F10,
+        Key::ContextMenu => KeyName::ContextMenu,
         Key::Shift
         | Key::Control
         | Key::Alt
@@ -260,7 +278,7 @@ pub enum FocusTarget {
     Filter,
     /// The search field of the context picker.
     PickerSearch,
-    /// The chain panel.
+    /// The issue pane of the Issues screen.
     Chain,
     /// The detail view.
     Detail,
@@ -276,6 +294,8 @@ pub enum FocusTarget {
     Sheet,
     /// The composer of the assistant panel (⌘J), or "Configurer…" while it is not set up.
     Composer,
+    /// The text field of the editor of the YAML tab ([`crate::edit`]).
+    Editor,
 }
 
 impl FocusTarget {
@@ -309,13 +329,16 @@ pub enum Effect {
         /// The row index in the published view.
         index: usize,
     },
-    /// Scroll the chain panel so that this item is visible, at the nearest edge
+    /// Scroll the chain shown so that this item is visible, at the nearest edge
     /// (rule R3).
     RevealChainItem(ChainFocus),
     /// Scroll the log lines to this offset, in pixels.
     ScrollLogs(f64),
     /// Copy the text of the YAML tab (the element of its own id).
     CopyYaml,
+    /// Read the YAML of this object again ("Recharger" of the editor): the text shown
+    /// goes, and `RequestYaml` is sent.
+    ReloadYaml(ObjectKey),
     /// "Copier la chaîne": copy the chain shown in this form, then say so next to the
     /// buttons.
     CopyChain(CopyFormat),
@@ -330,6 +353,12 @@ pub enum Effect {
     /// Save the language picked in the language menu (off the UI thread; a failure is
     /// only logged).
     SaveLanguage(kd_catalog::Locale),
+    /// Save the namespaces picked for every list, for the context open (off the UI
+    /// thread, in `preferences.toml` only; a failure is only logged).
+    SaveNamespaces(kd_api::view::NamespaceFilter),
+    /// Scroll the popover of the namespace token so that its row `index` is visible
+    /// (nearest edge).
+    RevealNamespaceRow(usize),
     /// Tell the host the palette is open (`true`, its index is kept up to date) or
     /// closed (`false`). Nothing is sent to the cluster.
     PaletteIndex(bool),
@@ -369,6 +398,9 @@ pub enum Effect {
     /// Scroll the conversation of the assistant panel to its end (a question was
     /// asked: the list follows its end again).
     FollowAssistant,
+    /// "Copier le nom" of the menu of a row: copy this name of an object (a name, never
+    /// a value), as the "⋯" menu of the detail copies it.
+    CopyName(String),
 }
 
 /// The result of a key.
@@ -448,14 +480,14 @@ pub struct KeyContext<'a> {
     /// The lines of the files box of the picker, in order
     /// ([`crate::picker::file_keys`]); empty while the picker is closed.
     pub picker_files: &'a [crate::picker::FileKey],
-    /// What the keyboard moves through in the chain panel, top to bottom
+    /// What the keyboard moves through in the chain shown, top to bottom
     /// ([`crate::chain::focus_order`]).
     pub chain_focus: &'a [ChainFocus],
     /// What Enter opens on each node of the chain shown
     /// ([`crate::why_chain::node_objects`]: the node on a chain of the core, the cause
     /// on the "Why?" of an Application or a Certificate).
     pub chain_objects: &'a [(ChainFocus, ObjectKey)],
-    /// A chain is shown (the chain view of the peek, the Why tab), a quiet one too:
+    /// A chain is shown (the Why tab of the drawer, the issue pane), a quiet one too:
     /// `y` copies it.
     pub chain_shown: bool,
     /// The logs shown in the Logs tab of the detail.
@@ -466,6 +498,10 @@ pub struct KeyContext<'a> {
     /// Why exec is disabled right now (an identity not confirmed,
     /// [`crate::protected::block_reason`]); `None`: `s` starts an exec.
     pub exec_block: Option<(kd_api::Code, kd_api::Params)>,
+    /// Why the edit of the object ⌘E targets is disabled right now (an identity not
+    /// confirmed, no connection, a refusal of the host for that object:
+    /// [`crate::protected::edit_block`]); `None`: ⌘E opens the editor.
+    pub edit_block: Option<(kd_api::Code, kd_api::Params)>,
     /// A dialog the reducer does not hold is open (a dialog of live mode, the
     /// confirmation of a protected action): the window shortcuts are locked.
     pub dialog_open: bool,
@@ -481,6 +517,13 @@ pub struct KeyContext<'a> {
     /// The issue list of the Issues screen (the last `IssuesUpdated`), `None` before it
     /// arrives or elsewhere.
     pub issues: Option<&'a kd_api::IssueList>,
+    /// The screen shown draws the namespace token
+    /// ([`crate::lists::shows_namespace_token`]): ⌘⇧N opens its popover there, the
+    /// namespace mode of the palette elsewhere.
+    pub namespace_token: bool,
+    /// The kinds the cluster serves: an object opened from a chain shows its own list
+    /// first ([`crate::palette::list_screen`]).
+    pub kinds: &'a kd_api::resources::KindList,
 }
 
 /// Applies one key press.
@@ -501,17 +544,17 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if ui.picker.open {
         return crate::picker::picker_key(ui, input, cx);
     }
-    // The popover of a port-forward closes on Escape wherever the focus went.
-    if input.is(&KeyName::Escape) && ui.port_forward.popover.take().is_some() {
+    // The unfolded row of the port-forwards closes on Escape wherever the focus went.
+    if input.is(&KeyName::Escape) && ui.port_forward.open.take().is_some() {
         return KeyOutcome::handled(Vec::new());
     }
-    // An open "⋯" menu (of the detail or of the peek) closes on Escape wherever the
-    // focus went, as a dialog keeps its keys: the window shortcuts it holds come back.
+    // An open "⋯" menu (of the drawer or of the issue pane) closes on Escape wherever
+    // the focus went, as a dialog keeps its keys: the window shortcuts it holds come back.
     // In the detail, its own keys close it (the search of the logs keeps its focus).
     if input.is(&KeyName::Escape) && ui.focus != Region::Detail && close_menus(ui) {
         return KeyOutcome::handled(Vec::new());
     }
-    // The assistant panel closes on Escape before the peek, the detail or a filter:
+    // The assistant panel closes on Escape before the drawer or a filter:
     // the focus goes back to its region (the composer closes it itself).
     if input.is(&KeyName::Escape) && ui.assistant.open && !shortcuts_locked(ui, cx) {
         return KeyOutcome::handled(crate::assistant::close(ui));
@@ -536,7 +579,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             Some(region) if ui.available_regions().contains(&region) => {
                 KeyOutcome::handled(focus_region_and_reveal(ui, region, cx.chain_focus))
             }
-            // Cmd+3 with no chain panel: nothing to focus, but the key is ours.
+            // Cmd+3 with no issue pane: nothing to focus, but the key is ours.
             Some(_) => KeyOutcome::handled(Vec::new()),
             None => KeyOutcome::ignored(),
         };
@@ -577,24 +620,25 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         };
         return KeyOutcome::handled(effects);
     }
-    // ⇧F: "Redirection de port…" of the open detail or the selected row (a Pod, Service,
-    // Deployment or StatefulSet). It only asks the host, which answers with the dialog
-    // (or a toast): nothing starts before its Start.
+    // ⇧F: "Redirection de port…" of the open drawer or the selected row (a
+    // Pod, Service, Deployment or StatefulSet). It only asks the host, which answers
+    // with the dialog (or a toast): nothing starts before its Start.
+    let shared = |action: ObjectAction| {
+        action_target(ui, cx, action)
+            .and_then(|object| crate::actions::command(&object, action, ui.language))
+    };
     if input.is_char("F") && input.shift && !in_text_field(ui) {
         if shortcuts_locked(ui, cx) {
             return KeyOutcome::handled(Vec::new());
         }
-        if let Some(object) = delete_target(ui, cx).filter(crate::port_forward::offered) {
-            return KeyOutcome::handled(vec![Effect::Send {
-                table,
-                command: crate::port_forward::request(&object, None, None),
-            }]);
+        if let Some(command) = shared(ObjectAction::PortForward) {
+            return KeyOutcome::handled(vec![Effect::Send { table, command }]);
         }
     }
-    // ⌘⌫: "Supprimer…" of the open detail or the selected row. It only asks the host,
-    // which answers with its confirmation popup: nothing is deleted before "Supprimer"
-    // of that popup ("Annuler" has the focus, so Enter right after ⌘⌫ cancels). A text
-    // field keeps it (its own editing), a dialog or a menu holds it.
+    // ⌘⌫: "Supprimer…" of the open drawer or the selected row. It only asks
+    // the host, which answers with its confirmation popup: nothing is deleted before
+    // "Supprimer" of that popup ("Annuler" has the focus, so Enter right after ⌘⌫
+    // cancels). A text field keeps it (its own editing), a dialog or a menu holds it.
     if input.command
         && input.key == KeyName::Backspace
         && !input.shift
@@ -604,20 +648,67 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         if shortcuts_locked(ui, cx) {
             return KeyOutcome::handled(Vec::new());
         }
-        if let Some(object) = delete_target(ui, cx) {
-            return KeyOutcome::handled(vec![Effect::Send {
-                table,
-                command: crate::protected::delete_request(&object),
-            }]);
+        if let Some(command) = shared(ObjectAction::Delete) {
+            return KeyOutcome::handled(vec![Effect::Send { table, command }]);
+        }
+    }
+    // ⌘E: "Éditer" of the open drawer or the selected row: its YAML tab in edit mode.
+    // Nothing is sent to the cluster before "Vérifier…" of the editor, then the
+    // confirmation popup of the host. A text field keeps it, a dialog or a menu holds it;
+    // while the edit is disabled it only says why (as `s`).
+    if input.command
+        && !input.shift
+        && !input.alt
+        && input.key == KeyName::Char("e".to_string())
+        && !in_text_field(ui)
+    {
+        if shortcuts_locked(ui, cx) {
+            return KeyOutcome::handled(Vec::new());
+        }
+        if let Some(object) = action_target(ui, cx, ObjectAction::Edit) {
+            let effects = match &cx.edit_block {
+                Some((code, params)) => vec![Effect::ProtectedReason {
+                    code: *code,
+                    params: params.clone(),
+                }],
+                None => crate::edit::start(ui, table, object),
+            };
+            return KeyOutcome::handled(effects);
+        }
+    }
+    // ⇧F10 or the context-menu key: the menu of the selected row (on the Issues screen,
+    // of the cause of the issue highlighted), as "⋮" and a right-click open it.
+    if crate::row_menu::is_menu_key(input) && ui.focus == Region::Table && !in_text_field(ui) {
+        if shortcuts_locked(ui, cx) {
+            return KeyOutcome::handled(Vec::new());
+        }
+        if let Some(menu) = row_menu_target(ui, cx) {
+            // The selected row comes into view (the wheel may have scrolled it away):
+            // the menu is drawn at its row.
+            let reveal = menu
+                .issue
+                .is_none()
+                .then(|| cx.table.index_of(&menu.key))
+                .flatten()
+                .map(|index| Effect::RevealRow {
+                    table: menu.table,
+                    index,
+                });
+            let mut effects = crate::row_menu::open(ui, menu);
+            effects.extend(reveal);
+            return KeyOutcome::handled(effects);
         }
     }
     match ui.focus {
         Region::Sidebar => sidebar_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Overview => crate::overview::overview_key(ui, input),
         Region::Table if ui.screen == Screen::Issues => crate::issues::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::PortForwards => {
+            crate::port_forward::page_key(&mut ui.port_forward, input)
+        }
         Region::Table => table_key(ui, input, cx),
-        Region::Chain if ui.screen == Screen::Issues => crate::issues::pane_key(ui, input, cx),
-        Region::Chain => peek_key(ui, input, cx),
+        // The issue pane is the one region 3.
+        Region::Chain => crate::issues::pane_key(ui, input, cx),
         Region::Detail => detail_key(ui, input, cx),
     }
 }
@@ -668,6 +759,7 @@ impl Chord {
     fn run(self, ui: &mut UiState, cx: &KeyContext<'_>) -> Vec<Effect> {
         match self {
             Chord::Palette => crate::palette::open_palette(ui, crate::palette::PaletteMode::Search),
+            Chord::Namespaces if cx.namespace_token => crate::lists::open_namespace_menu(ui),
             Chord::Namespaces => {
                 crate::palette::open_palette(ui, crate::palette::PaletteMode::Namespace)
             }
@@ -676,6 +768,11 @@ impl Chord {
             Chord::Assistant => crate::assistant::toggle(ui),
         }
     }
+}
+
+/// Whether `input` is ⌘⇧N (Ctrl+Shift+N outside macOS), the namespaces of the list.
+pub fn is_namespace_chord(input: &KeyInput) -> bool {
+    matches!(Chord::of(input), Some(Chord::Namespaces))
 }
 
 /// Whether `input` is a command shortcut of the window: ⌘K, ⌘O, ⌘⇧N, ⌘[, ⌘J, ⌘0 to ⌘9 (Ctrl
@@ -687,18 +784,21 @@ pub fn is_window_chord(input: &KeyInput) -> bool {
 
 /// Whether the window shortcuts (⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[) are locked: a
 /// protected flow is under way (the exec waiting for its detail, the container
-/// chooser, a confirmation), or a dialog, a menu or the popover of a port-forward is
-/// open. The same lock as the language button of the sidebar foot.
+/// chooser, a confirmation), or a dialog, a menu or the unfolded row of a port-forward
+/// is open. The same lock as the language button of the sidebar foot.
 pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
     cx.dialog_open
         || ui.protected.exec_pending.is_some()
         || ui.protected.chooser.is_some()
-        || ui.port_forward.popover.is_some()
+        || ui.port_forward.open.is_some()
         || ui.diagnostic.is_some()
         || ui.assistant.settings.is_some()
         || ui.language_menu.open
+        || ui.namespace_menu.is_some()
+        || ui.columns.menu.is_some()
         || ui.more_menu
-        || ui.peek.menu
+        || ui.pane.menu
+        || ui.row_menu.is_some()
         || ui
             .detail
             .as_ref()
@@ -707,9 +807,9 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
 }
 
 /// Whether the focus is in a text field the reducer knows of: the filter of the list,
-/// the search of the logs or its container selector, the composer of the assistant
-/// (their keys type). The palette, the picker and the confirmation keep their keys
-/// before this is asked.
+/// the search of the logs or its container selector, the editor of the YAML tab, the
+/// composer of the assistant (their keys type). The palette, the picker and the
+/// confirmation keep their keys before this is asked.
 pub fn in_text_field(ui: &UiState) -> bool {
     if ui.assistant.focused {
         return true;
@@ -717,11 +817,7 @@ pub fn in_text_field(ui: &UiState) -> bool {
     if ui.focus == Region::Table && ui.table(ui.active_table()).filter_focused {
         return true;
     }
-    ui.focus == Region::Detail
-        && ui.detail.as_ref().is_some_and(|detail| {
-            detail.tab == DetailTab::Logs
-                && (detail.logs.search.focused || detail.logs.container_focused)
-        })
+    ui.focus == Region::Detail && ui.detail.as_ref().is_some_and(DetailUi::typing)
 }
 
 /// G then I, P, E or O within [`crate::state::GO_WINDOW`]: Issues, Pods, External
@@ -791,12 +887,18 @@ pub fn go_back(ui: &mut UiState) -> Vec<Effect> {
         return Vec::new();
     };
     let mut effects = Vec::new();
-    if ui.screen != target.screen || (ui.detail.is_some() && target.detail.is_none()) {
+    if ui.screen != target.screen {
         effects.extend(go_to(ui, target.screen));
     }
-    if let Some(key) = target.detail {
-        let table = ui.active_table();
-        effects.extend(open_detail(ui, table, key, DetailTab::Overview));
+    match target.detail {
+        Some(key) => {
+            // The row of the drawer is selected again in its list.
+            let list = ui.screen.has_table().then_some(ui.screen);
+            effects.extend(crate::drawer::show_list_of(ui, list, &key));
+            let table = ui.active_table();
+            effects.extend(open_detail(ui, table, key, DetailTab::Overview));
+        }
+        None => effects.extend(close_detail(ui)),
     }
     ui.history = history;
     effects
@@ -804,13 +906,15 @@ pub fn go_back(ui: &mut UiState) -> Vec<Effect> {
 
 /// Moves the focus to `region`.
 pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
-    if region == Region::Chain && !ui.peek_visible() {
+    if region == Region::Chain && !ui.pane_visible() {
         return Vec::new();
     }
     // A "⋯" menu closes when the focus leaves its region (Tab, ⌘1…⌘4, a click on the
     // sidebar): it never holds the window shortcuts from a region the user left. So
-    // does the popover of a port-forward, whatever the region.
-    ui.port_forward.popover = None;
+    // does the unfolded row of a port-forward, whatever the region, and the menu of a
+    // row.
+    ui.port_forward.open = None;
+    ui.row_menu = None;
     if region != Region::Detail
         && let Some(detail) = ui.detail.as_mut()
     {
@@ -821,7 +925,7 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     if !matches!(region, Region::Table | Region::Chain)
         || (ui.screen == Screen::Issues && region == Region::Table)
     {
-        ui.peek.menu = false;
+        ui.pane.menu = false;
     }
     ui.focus = region;
     let table = ui.active_table();
@@ -832,12 +936,22 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::of_region(region))]
 }
 
-/// [`focus_region`] from the keyboard: entering the chain panel also scrolls its
-/// keyboard cursor into view (rule R3) when the panel gets the focus.
+/// [`focus_region`] from the keyboard: entering a chain (the issue pane, the Why tab of
+/// the drawer) also scrolls its keyboard cursor into view (rule R3) when it gets the
+/// focus.
 fn focus_region_and_reveal(ui: &mut UiState, region: Region, order: &[ChainFocus]) -> Vec<Effect> {
     let mut effects = focus_region(ui, region);
-    if ui.focus == Region::Chain
-        && region == Region::Chain
+    let on_why = ui
+        .detail
+        .as_ref()
+        .is_some_and(|detail| detail.tab == DetailTab::Why);
+    let chain = match region {
+        Region::Chain => true,
+        Region::Detail => on_why,
+        Region::Sidebar | Region::Table => false,
+    };
+    if ui.focus == region
+        && chain
         && let Some(item) = crate::chain::focused_item(chain_cursor(ui), order)
     {
         effects.push(Effect::RevealChainItem(item));
@@ -845,8 +959,8 @@ fn focus_region_and_reveal(ui: &mut UiState, region: Region, order: &[ChainFocus
     effects
 }
 
-/// Closes the "⋯" menus of the detail and of the peek, and the popover of a
-/// port-forward; whether one was open.
+/// Closes the "⋯" menus of the drawer and of the issue pane, the menu of a row and the
+/// unfolded row of a port-forward; whether one was open.
 fn close_menus(ui: &mut UiState) -> bool {
     let detail = ui.detail.as_mut().is_some_and(|detail| {
         let open = detail.menu || detail.why_menu;
@@ -854,9 +968,10 @@ fn close_menus(ui: &mut UiState) -> bool {
         detail.why_menu = false;
         open
     });
-    let peek = std::mem::replace(&mut ui.peek.menu, false);
-    let popover = ui.port_forward.popover.take().is_some();
-    detail || peek || popover
+    let pane = std::mem::replace(&mut ui.pane.menu, false);
+    let forward = ui.port_forward.open.take().is_some();
+    let row = ui.row_menu.take().is_some();
+    detail || pane || forward || row
 }
 
 /// The next (or previous) open region in Tab order, wrapping around.
@@ -875,8 +990,13 @@ fn next_region(ui: &UiState, forward: bool) -> Region {
     regions[next]
 }
 
-/// Keys while the filter field has the focus.
+/// Keys while the filter field has the focus (on the Issues screen, its search field).
 fn filter_key(ui: &mut UiState, input: &KeyInput, table: TableId) -> KeyOutcome {
+    if input.is(&KeyName::Escape) && ui.screen == Screen::Issues {
+        ui.table_mut(table).filter_focused = false;
+        ui.issues.search.clear();
+        return KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Table)]);
+    }
     if input.is(&KeyName::Escape) {
         let state = ui.table_mut(table);
         state.filter_focused = false;
@@ -897,8 +1017,8 @@ fn filter_key(ui: &mut UiState, input: &KeyInput, table: TableId) -> KeyOutcome 
 }
 
 /// Keys while the sidebar has the focus. `1` to `4` show a saved view of the list on
-/// screen, as from the list (its tabs are in the main bar; not under a detail, which
-/// hides them).
+/// screen, as from the list (its tabs are in the main bar; not under a wide drawer,
+/// which hides them).
 fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
     if ui.screen == Screen::Issues
         && ui.detail.is_none()
@@ -910,7 +1030,7 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         return KeyOutcome::handled(Vec::new());
     }
     if ui.screen != Screen::Overview
-        && ui.detail.is_none()
+        && !ui.list_covered()
         && let Some(index) = crate::lists::digit(input)
     {
         let views = crate::lists::views(ui.screen, cx.kind_views);
@@ -918,14 +1038,14 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
     }
     if input.is_char("j") || input.is(&KeyName::ArrowDown) {
-        ui.sidebar_cursor = ui.kinds.step(ui.sidebar_cursor, true);
+        ui.sidebar_cursor = ui.kinds.step(&ui.sidebar_cursor, true);
         return KeyOutcome::handled(Vec::new());
     }
     if input.is_char("k") || input.is(&KeyName::ArrowUp) {
-        ui.sidebar_cursor = ui.kinds.step(ui.sidebar_cursor, false);
+        ui.sidebar_cursor = ui.kinds.step(&ui.sidebar_cursor, false);
         return KeyOutcome::handled(Vec::new());
     }
-    match ui.sidebar_cursor {
+    match ui.sidebar_cursor.clone() {
         SidebarStop::Screen(screen) if input.is(&KeyName::Enter) => {
             let mut effects = show_screen(ui, screen);
             effects.extend(focus_region(ui, Region::Table));
@@ -934,14 +1054,7 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         // A section title: Enter opens or folds it, → opens it, ← folds it; the
         // cursor stays on the title (j then walks into its kinds).
         SidebarStop::Section(category) => {
-            let folded = ui.kinds.folded.contains(&category);
-            let fold = if input.is(&KeyName::Enter) {
-                !folded
-            } else if input.is(&KeyName::ArrowRight) {
-                false
-            } else if input.is(&KeyName::ArrowLeft) {
-                true
-            } else {
+            let Some(fold) = fold_key(input, ui.kinds.folded.contains(&category)) else {
                 return KeyOutcome::ignored();
             };
             if fold {
@@ -951,18 +1064,39 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
             }
             KeyOutcome::handled(Vec::new())
         }
-        // A row of the port-forwards: Enter opens its popover, whose first button
-        // takes the focus (its other buttons are a Tab away).
-        SidebarStop::Forward(id) if input.is(&KeyName::Enter) => {
-            ui.port_forward.popover = Some(id);
+        // The caption of a custom resource group: the same keys open or fold it, as a
+        // click on it does.
+        SidebarStop::Group(group) => {
+            let Some(fold) = fold_key(input, !ui.kinds.open_groups.contains(&group)) else {
+                return KeyOutcome::ignored();
+            };
+            if fold {
+                ui.kinds.open_groups.remove(&group);
+            } else {
+                ui.kinds.open_groups.insert(group);
+            }
             KeyOutcome::handled(Vec::new())
         }
-        SidebarStop::Screen(_) | SidebarStop::Forward(_) => KeyOutcome::ignored(),
+        SidebarStop::Screen(_) => KeyOutcome::ignored(),
     }
 }
 
-/// Shows `screen` (sidebar): an open detail view closes first, so that the table of
-/// the screen is shown. A generic kind opens its table (`OpenKind`); leaving it closes
+/// What a key does on a sidebar title or group caption that is `folded`: Enter folds or
+/// opens it, → opens it, ← folds it (`Some(true)`: fold); any other key, nothing.
+fn fold_key(input: &KeyInput, folded: bool) -> Option<bool> {
+    if input.is(&KeyName::Enter) {
+        Some(!folded)
+    } else if input.is(&KeyName::ArrowRight) {
+        Some(false)
+    } else if input.is(&KeyName::ArrowLeft) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Shows `screen` (sidebar): an open drawer closes first (it belongs to the list it
+/// was opened on). A generic kind opens its table (`OpenKind`); leaving it closes
 /// the table (`CloseKind`, its watch stops a little later).
 pub fn show_screen(ui: &mut UiState, screen: Screen) -> Vec<Effect> {
     let before = ui.place();
@@ -970,31 +1104,22 @@ pub fn show_screen(ui: &mut UiState, screen: Screen) -> Vec<Effect> {
     // A copy of a chain asked from the palette waits for the screen it was asked on.
     ui.chain_copy_pending = None;
     let previous = ui.screen;
-    let leaving_why = previous.has_why() && screen != previous;
     let leaving_issues = previous == Screen::Issues && screen != previous;
     if ui.detail.is_some() {
-        // Leaving the Argo CD or cert-manager view: the `CloseDetail` of the detail
-        // stops the detail of its "Why?" too, nothing is asked again. So does leaving
-        // the Issues screen for the detail its `w` asked for.
-        if leaving_why {
-            ui.why.key = None;
-        }
+        // Leaving the Issues screen: the `CloseDetail` of the detail stops the detail
+        // its `w` asked for too, nothing is asked again.
         if leaving_issues {
             ui.issues.why = None;
             ui.issues.detail_sent = None;
         }
         effects = close_detail(ui);
     }
-    if leaving_why {
-        effects.extend(crate::why::close_why(ui));
-    }
     if leaving_issues {
         effects.extend(crate::issues::close_why(ui));
     }
     ui.show_screen(screen);
-    // The generic tables, the Argo CD view (the table of Applications) and the
-    // cert-manager view (the table of Certificates) open their kind; leaving them for
-    // another screen closes it.
+    // The generic tables open their kind; leaving them for another screen closes it.
+    // The namespaces picked for every list stay: the host keeps them for the next kind.
     match (previous.kind(), screen.kind()) {
         (_, Some(kind)) if previous != screen => {
             ui.resources = crate::state::TableUi {
@@ -1018,37 +1143,80 @@ pub fn show_screen(ui: &mut UiState, screen: Screen) -> Vec<Effect> {
     effects
 }
 
-/// The object ⌘⌫ asks to delete: the object of the open detail (not while a field of
-/// its Logs tab is typed in), otherwise the selected row of the list shown. Never the
-/// sidebar, the Issues or dashboard rows (not objects), the chain or the peek, and never
-/// an owner (no group, version or plural).
-pub fn delete_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
-    let object = match ui.focus {
+/// The object ⌘⌫ asks to delete and `⇧F` to forward: the object of the drawer when it
+/// has the focus (not while a field of its Logs tab is typed in), otherwise the
+/// selected row of the list shown. Never the sidebar, the Issues or dashboard rows (not
+/// objects), the issue pane (its nodes are other objects).
+pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
+    match ui.focus {
         Region::Detail => {
             let detail = ui.detail.as_ref()?;
-            let typing = detail.tab == DetailTab::Logs
-                && (detail.logs.search.focused || detail.logs.container_focused);
-            (!typing).then(|| detail.key.clone())
+            (!detail.typing()).then(|| detail.key.clone())
         }
-        Region::Table if matches!(ui.screen, Screen::Overview | Screen::Issues) => None,
-        Region::Table if ui.detail.is_none() => {
+        Region::Table | Region::Chain
+            if matches!(
+                ui.screen,
+                Screen::Overview | Screen::Issues | Screen::PortForwards
+            ) =>
+        {
+            None
+        }
+        Region::Table => {
             let table = cx.table.table_id();
             ui.table(table)
                 .displayed_selection(cx.table.published_selection())
         }
-        Region::Sidebar | Region::Table | Region::Chain => None,
+        Region::Sidebar | Region::Chain => None,
+    }
+}
+
+/// The object of [`object_target`] when its kind has `action` ([`crate::actions::has`]:
+/// never an owner, which has no API path; a port-forward only on a Pod, Service,
+/// Deployment or StatefulSet).
+pub fn action_target(ui: &UiState, cx: &KeyContext<'_>, action: ObjectAction) -> Option<ObjectKey> {
+    object_target(ui, cx).filter(|key| crate::actions::has(key, action))
+}
+
+/// The menu ⇧F10 opens, with its cursor on the first item: the menu of the selected
+/// row of the list shown, or, on the Issues screen, of the cause of the issue
+/// highlighted (not a group header, not an owner the app cannot open). `None` on the
+/// dashboard, the page of the port-forwards, or with no row selected.
+fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu::RowMenu> {
+    if ui.list_covered() {
+        return None;
+    }
+    let mut menu = match ui.screen {
+        Screen::Overview | Screen::PortForwards => return None,
+        Screen::Issues => {
+            if ui.issues.header.is_some() {
+                return None;
+            }
+            let issue = crate::issues::shown(cx.issues, &ui.issues)?;
+            crate::issues::row_menu(issue)?
+        }
+        _ => {
+            let table = cx.table.table_id();
+            let key = ui
+                .table(table)
+                .displayed_selection(cx.table.published_selection())?;
+            crate::row_menu::RowMenu {
+                chain: ui.screen.has_chain(),
+                ..crate::row_menu::RowMenu::new(key, table)
+            }
+        }
     };
-    object.filter(|key| key.kind != Kind::Owner)
+    menu.cursor = Some(0);
+    Some(menu)
 }
 
 /// The Pod `s` opens a shell in (like k9s): the selected row of the Pods
-/// table, the Pod of the detail, or a Pod node of the chain panel (the focused node,
-/// else the starting point). `None` elsewhere: `s` does nothing.
+/// table, the Pod of the drawer, or a Pod node of the chain of the issue pane (the
+/// focused node, else the starting point). `None` elsewhere: `s` does nothing.
 fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
     let pod = match ui.focus {
         Region::Sidebar => None,
-        // The dashboard has no row.
-        Region::Table if ui.screen == Screen::Overview => None,
+        // The dashboard and the page of the port-forwards have no row.
+        Region::Table if matches!(ui.screen, Screen::Overview | Screen::PortForwards) => None,
         // The Issues screen: the Pod of the chain of the issue highlighted (its start).
         Region::Table if ui.screen == Screen::Issues => chain_exec_target(
             None,
@@ -1068,21 +1236,11 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
         Region::Table => None,
         Region::Detail => {
             let detail = ui.detail.as_ref()?;
-            // A form control of the Logs tab takes the typed letters.
-            let typing = detail.tab == DetailTab::Logs
-                && (detail.logs.search.focused || detail.logs.container_focused);
-            (!typing).then(|| detail.key.clone())
+            // A form control of the Logs tab, or the editor of the YAML tab, takes the
+            // typed letters.
+            (!detail.typing()).then(|| detail.key.clone())
         }
-        Region::Chain if ui.chain_visible() => chain_exec_target(
-            ui.chain.cursor,
-            cx.chain_focus,
-            cx.chain_objects,
-            ui.chain.start.as_ref(),
-        ),
-        // The content of the peek: its object.
-        Region::Chain => {
-            crate::peek::object(ui, cx.table.table_id(), cx.table.published_selection())
-        }
+        Region::Chain => None,
     };
     pod.filter(|key| key.kind == Kind::Pod)
 }
@@ -1096,8 +1254,8 @@ fn issue_chain_start(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
         .map(|chain| chain.start.clone())
 }
 
-/// The Pod `s` opens a shell in from the chain of the core shown in the peek, and the
-/// one its "Open a shell" offers: the focused node when it is a Pod (none when it is
+/// The Pod `s` opens a shell in from the chain of the core shown in the issue pane, and
+/// the one its "Open a shell" offers: the focused node when it is a Pod (none when it is
 /// not); with the cursor on a group header, on "Autres pistes", or not moved yet, the
 /// start when it is a Pod.
 pub fn chain_exec_target(
@@ -1145,29 +1303,25 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
             command: Command::Reorder { table },
         }]);
     }
-    if input.is_char("c") && table == TableId::Resources {
-        // "Toutes les colonnes" / "Colonnes principales" of the generic table.
-        ui.kinds.all_columns = !ui.kinds.all_columns;
-        return KeyOutcome::handled(Vec::new());
+    if input.is_char("c") {
+        // The column chooser of the list ("Colonnes").
+        return KeyOutcome::handled(crate::columns::open_menu(ui));
     }
     if let Some(index) = crate::lists::digit(input) {
         let views = crate::lists::views(ui.screen, cx.kind_views);
         return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
     }
-    if input.is_char("w") && crate::peek::has_chain_view(ui.screen) {
-        // The chain of the selected row, in the peek (and back to its content).
-        let selected = ui
-            .table(table)
-            .displayed_selection(view.published_selection());
-        return match selected {
-            Some(key) => KeyOutcome::handled(crate::peek::toggle_chain(ui, table, key)),
-            None => KeyOutcome::ignored(),
-        };
+    if input.is_char("z") && ui.detail.is_some() {
+        return KeyOutcome::handled(crate::drawer::toggle_wide(ui));
     }
+    // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
+    // ExternalSecret: the lists with a chain).
     let detail_tab = if input.is(&KeyName::Enter) || input.is_char("d") {
         Some(DetailTab::Overview)
     } else if input.is_char("l") && table == TableId::Pods {
         Some(DetailTab::Logs)
+    } else if input.is_char("w") && ui.screen.has_chain() {
+        Some(DetailTab::Why)
     } else {
         None
     };
@@ -1181,13 +1335,10 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         };
     }
     if input.is(&KeyName::Escape) {
-        // The chain view of the peek goes back to its content first, then the peek
-        // closes (the row stays selected); the filter is cleared only without a peek.
-        if ui.peek_visible() && ui.chain.open {
-            return KeyOutcome::handled(crate::peek::back_to_content(ui));
-        }
-        if ui.peek_visible() {
-            return KeyOutcome::handled(crate::peek::close(ui));
+        // The drawer closes first (the row stays selected); the filter is cleared only
+        // without a drawer.
+        if ui.detail.is_some() {
+            return KeyOutcome::handled(close_detail(ui));
         }
         let state = ui.table_mut(table);
         if state.filter_draft.is_empty() {
@@ -1220,50 +1371,6 @@ fn step_of(input: &KeyInput, viewport_height: f64) -> Option<Step> {
         Some(Step::Last)
     } else {
         None
-    }
-}
-
-/// Keys while the peek has the focus: its chain view takes the chain keys; its content
-/// takes j/k (the selection of the list moves, the focus stays), Enter (the full
-/// detail), `l` (the logs of a Pod), `w` (the chain view), `1` to `4` (the views) and
-/// Escape (closes it, the focus goes back to the row).
-fn peek_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
-    let table = cx.table.table_id();
-    if ui.chain_visible() || ui.why_visible() {
-        if input.is(&KeyName::Escape) || input.is_char("w") {
-            return KeyOutcome::handled(crate::peek::back_to_content(ui));
-        }
-        // The same keys on the chain of the core and on the "Why?" of an Application
-        // or a Certificate: moving through it sends nothing.
-        return chain_move_key(ui, input, cx);
-    }
-    if input.is(&KeyName::Escape) {
-        return KeyOutcome::handled(crate::peek::close(ui));
-    }
-    if let Some(index) = crate::lists::digit(input) {
-        let views = crate::lists::views(ui.screen, cx.kind_views);
-        return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
-    }
-    let object = crate::peek::object(ui, table, cx.table.published_selection());
-    let Some(object) = object else {
-        return KeyOutcome::ignored();
-    };
-    if input.is_char("w") && crate::peek::has_chain_view(ui.screen) {
-        return KeyOutcome::handled(crate::peek::toggle_chain(ui, table, object));
-    }
-    let tab = if input.is(&KeyName::Enter) || input.is_char("d") {
-        Some(DetailTab::Overview)
-    } else if input.is_char("l") && object.kind == Kind::Pod {
-        Some(DetailTab::Logs)
-    } else {
-        None
-    };
-    if let Some(tab) = tab {
-        return KeyOutcome::handled(open_detail(ui, table, object, tab));
-    }
-    match step_of(input, ui.table(table).viewport_height) {
-        Some(step) => KeyOutcome::handled(move_selection(ui, cx.table, step)),
-        None => KeyOutcome::ignored(),
     }
 }
 
@@ -1310,8 +1417,9 @@ fn move_selection(ui: &mut UiState, view: &dyn NavTable, step: Step) -> Vec<Effe
 }
 
 /// Selects row `index` (whose key is `key`) of `view`: the selection shows at once, the
-/// `Select` command goes to the core, which freezes the order, and the peek opens on
-/// the row (or follows it).
+/// `Select` command goes to the core, which freezes the order, and an open drawer
+/// follows the row ([`crate::drawer::follow`]: a generic kind once the selection
+/// rests).
 pub fn select_row(
     ui: &mut UiState,
     view: &dyn NavTable,
@@ -1333,35 +1441,23 @@ pub fn select_row(
         },
         Effect::RevealRow { table, index },
     ];
-    // From the ESO table, the chain follows the selected ExternalSecret, as the docked
-    // panel asked for it: the chain view of the peek follows it too.
+    // From the ESO table, the chain follows the selected ExternalSecret: the cause
+    // banner of its drawer reads it.
     if table == TableId::ExternalSecrets {
         effects.extend(request_chain(ui, table, key.clone()));
     }
-    crate::peek::follow(ui, &key);
+    effects.extend(crate::drawer::follow(ui, table, &key, true));
     effects
 }
 
-/// Opens the peek on `start` with its chain view and asks the core for its chain (the
-/// command carries the generation of `table`, the view the object was picked from).
-/// Asking again for the chain already shown sends nothing and keeps the expanded
-/// groups.
-pub fn open_chain(ui: &mut UiState, table: TableId, start: ObjectKey) -> Vec<Effect> {
-    let effects = request_chain(ui, table, start.clone());
-    crate::peek::follow(ui, &start);
-    ui.chain.open = true;
-    effects
-}
-
-/// Asks the core for the chain of `start` without showing it: the chain view of the
-/// peek shows it (`w`), the cause banner reads it. Asking again for the chain already
-/// shown sends nothing and keeps the expanded groups.
+/// Asks the core for the chain of `start` without showing it: the Why tab shows it, the
+/// cause banner reads it. Asking again for the chain already asked for sends nothing
+/// and keeps the expanded groups.
 pub fn request_chain(ui: &mut UiState, table: TableId, start: ObjectKey) -> Vec<Effect> {
     if ui.chain.start.as_ref() == Some(&start) && ui.chain.request_sent {
         return Vec::new();
     }
     ui.chain = ChainUi {
-        open: ui.chain.open,
         start: Some(start.clone()),
         request_sent: true,
         ..ChainUi::default()
@@ -1372,27 +1468,21 @@ pub fn request_chain(ui: &mut UiState, table: TableId, start: ObjectKey) -> Vec<
     }]
 }
 
-/// Leaves the chain view of the peek (its back button, Escape, `w`): the content of
-/// the peek shows again.
-pub fn close_chain(ui: &mut UiState) -> Vec<Effect> {
-    ui.chain_copy_pending = None;
-    crate::peek::back_to_content(ui)
-}
-
-/// A click on a row of a list (`ui::tables`, the generic table): the peek opens on it,
-/// in a drawer over the table under 1 280 px. The second click of a double click on the
-/// row then lands in that drawer, so the row and the time are kept for the drawer's
-/// click guard ([`UiState::drawer_click_origin`], [`chain_click`],
+/// A click on a row of a list (`ui::tables`, the generic table, the Issues list): a
+/// drawer opens on it, over the list under 1 280 px. The second click of a double click
+/// on the row then lands in that drawer, so the row and the time are kept for the
+/// drawer's click guard ([`UiState::drawer_click_origin`], [`chain_click`],
 /// [`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, table: TableId, key: ObjectKey) {
     let at = ui.clock.now();
-    ui.chain.row_click = (!ui.chain_docked()).then_some(RowClick { table, key, at });
+    ui.row_click = (!ui.drawer_docked()).then_some(RowClick { table, key, at });
 }
 
-/// A click in the chain panel (a node, a group, "Autres pistes", "Ouvrir", "Copier la
-/// chaîne", "Copier en JSON", the close button): ignored while the drawer's click guard
-/// runs, since it is the second click of a double click on the row that opened the
-/// drawer ([`UiState::drawer_click_origin`]). Otherwise `click` runs.
+/// A click in a drawer over the list (a node of a chain, a group, "Autres pistes",
+/// "Ouvrir", "Copier la chaîne", a link of a message, its close button): ignored while
+/// the drawer's click guard runs, since it is the second click of a double click on the
+/// row that opened the drawer ([`UiState::drawer_click_origin`]). Otherwise `click`
+/// runs.
 pub fn chain_click(
     ui: &mut UiState,
     click: impl FnOnce(&mut UiState) -> Vec<Effect>,
@@ -1403,29 +1493,29 @@ pub fn chain_click(
     click(ui)
 }
 
-/// A double click in the chain drawer. While its click guard runs, the double click
-/// started on the row whose click opened the drawer: it opens the detail of that row,
-/// as the row's own double click does (Escape goes back to the row). Otherwise it does
-/// nothing here (a node opens its own detail).
+/// A double click in a drawer over the list. While its click guard runs, the double
+/// click started on the row whose click opened the drawer: the drawer of that row takes
+/// the focus, as the row's own double click does (Escape goes back to the list).
+/// Otherwise it does nothing here.
 pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
     let Some(origin) = ui.drawer_click_origin().cloned() else {
         return Vec::new();
     };
-    ui.chain.row_click = None;
+    ui.row_click = None;
     ui.focus = Region::Table;
     open_detail(ui, origin.table, origin.key, DetailTab::Overview)
 }
 
 /// The object whose "Why?" is read from its summary (an Application, a Certificate)
-/// when the chain keys apply to it: the Why tab of its detail, or the chain view of its
-/// peek. `None`: the keys apply to the chain of the core ([`crate::state::ChainUi`]).
+/// when the chain keys apply to it: the Why tab of its detail, or the pane of the
+/// Issues screen. `None`: the keys apply to the chain of the core
+/// ([`crate::state::ChainUi`]).
 pub fn summary_target(ui: &UiState) -> Option<ObjectKey> {
     match &ui.detail {
         Some(detail) => matches!(detail.key.kind, Kind::Resource(_)).then(|| detail.key.clone()),
         // The full "Why?" of the cause of an issue (`w` on an Application or a
         // Certificate).
         None if ui.screen == Screen::Issues => ui.issues.why.clone(),
-        None if ui.why_visible() => ui.why.key.clone(),
         None => None,
     }
 }
@@ -1492,15 +1582,16 @@ pub(crate) fn chain_move_key(
         // focus (the webview presses it), never "Ouvrir".
         let menu_open = match &ui.detail {
             Some(detail) => detail.why_menu,
-            None => ui.peek.menu,
+            None => ui.pane.menu,
         };
         if menu_open {
             return KeyOutcome::ignored();
         }
         // Enter opens or folds "Autres pistes" and sibling groups (the cursor is on the
-        // header, which stays drawn); on a node it is "Ouvrir": the detail view of what
+        // header, which stays drawn); on a node it is "Ouvrir": the drawer of what
         // [`KeyContext::chain_objects`] names (the node on a chain of the core, the
-        // cause on an adapter, as "Open <kind> ↵"), never of the detail shown.
+        // cause on an adapter, as "Open <kind> ↵"), over its own list, never of the
+        // object shown.
         let mut effects = Vec::new();
         match focused {
             Some(ChainFocus::OtherLeads) if issue_chain(ui) => {
@@ -1527,8 +1618,8 @@ pub(crate) fn chain_move_key(
                     .map(|(_, key)| key.clone())
                     .filter(|key| Some(key) != shown);
                 if let Some(key) = object {
-                    let table = ui.active_table();
-                    effects = open_detail(ui, table, key, DetailTab::Overview);
+                    let list = crate::palette::list_screen(&key, cx.kinds);
+                    effects = crate::drawer::open_object(ui, list, key, DetailTab::Overview);
                 }
             }
             _ => {}
@@ -1546,21 +1637,52 @@ pub(crate) fn chain_move_key(
     KeyOutcome::handled(vec![Effect::RevealChainItem(next)])
 }
 
-/// Opens the detail view of `key` on `tab`: `OpenDetail` goes to the core
-/// (tagged with the generation of `table`), the detail takes the focus and the place
-/// of the table. Opening another object from the detail (its Why tab, its related
-/// objects, a link of a message) keeps where Escape goes back to.
+/// Opens the detail drawer of `key` on `tab` with the focus in it ([`open_drawer`]).
 pub fn open_detail(
     ui: &mut UiState,
     table: TableId,
     key: ObjectKey,
     tab: DetailTab,
 ) -> Vec<Effect> {
+    open_drawer(ui, table, key, tab, true)
+}
+
+/// Opens the detail drawer of `key` on `tab`: `OpenDetail` goes to the core (tagged
+/// with the generation of `table`), the drawer shows on the right of the list (the
+/// list stays), with the focus when `focus` (Enter, a double click, a link) or not (a
+/// click on a row). The drawer already on `key` only shows `tab` (and sends the
+/// `OpenDetail` a move of the selection left waiting). Opening another object from the
+/// drawer keeps where Escape goes back to, and its width. A caller that asks for the Why
+/// tab saw the object fail: the detail starts with [`DetailUi::failing`] (a kind
+/// without a Why tab opens on its Overview).
+pub fn open_drawer(
+    ui: &mut UiState,
+    table: TableId,
+    key: ObjectKey,
+    tab: DetailTab,
+    focus: bool,
+) -> Vec<Effect> {
+    if ui.detail.as_ref().is_some_and(|detail| detail.key == key) {
+        let mut effects = crate::drawer::send_due_now(ui);
+        if focus {
+            effects.extend(focus_region(ui, Region::Detail));
+        }
+        let shown = ui.detail.as_ref().map(|detail| detail.tab);
+        if shown != Some(tab) {
+            if tab == DetailTab::Why
+                && let Some(detail) = ui.detail.as_mut()
+            {
+                detail.failing = true;
+            }
+            effects.extend(select_tab(ui, table, tab));
+        }
+        return effects;
+    }
     let before = ui.place();
-    let (return_focus, saved_chain) = match ui.detail.take() {
-        Some(previous) => (previous.return_focus, previous.saved_chain),
-        None if ui.focus == Region::Chain => (Region::Chain, None),
-        None => (Region::Table, None),
+    let (return_focus, saved_chain, wide) = match ui.detail.take() {
+        Some(previous) => (previous.return_focus, previous.saved_chain, previous.wide),
+        None if ui.focus == Region::Chain => (Region::Chain, None, false),
+        None => (Region::Table, None, false),
     };
     let tabs = DetailTab::for_kind(key.kind);
     let tab = if tabs.contains(&tab) {
@@ -1568,28 +1690,29 @@ pub fn open_detail(
     } else {
         DetailTab::Overview
     };
-    // The panel goes away: so does its "Copié" note.
+    let failing = tab == DetailTab::Why;
+    // The "Copié" note of the chain goes with its object.
     ui.chain.copied = None;
-    ui.peek.menu = false;
-    // The detail asks the core for its object itself; the peek asks again for its own
-    // once the detail closes.
-    ui.peek.detail_sent = None;
+    ui.pane.menu = false;
+    ui.row_menu = None;
     let mut detail = DetailUi::new(key.clone(), DetailTab::Overview, return_focus);
     detail.saved_chain = saved_chain;
-    // The second click of a double click lands on the detail: its protected buttons
+    detail.failing = failing;
+    detail.wide = wide;
+    // The second click of a double click lands on the drawer: its protected buttons
     // ignore clicks for a moment (`UiState::detail_click_guarded`).
     detail.opened_at = Some(ui.clock.now());
     ui.detail = Some(detail);
-    let active = ui.active_table();
-    ui.table_mut(active).filter_focused = false;
-    ui.focus = Region::Detail;
-    let mut effects = vec![
-        Effect::Send {
-            table,
-            command: Command::OpenDetail { key },
-        },
-        Effect::Focus(FocusTarget::Detail),
-    ];
+    let mut effects = vec![Effect::Send {
+        table,
+        command: Command::OpenDetail { key },
+    }];
+    if focus {
+        let active = ui.active_table();
+        ui.table_mut(active).filter_focused = false;
+        ui.focus = Region::Detail;
+        effects.push(Effect::Focus(FocusTarget::Detail));
+    }
     effects.extend(select_tab(ui, table, tab));
     ui.note_navigation(before);
     effects
@@ -1613,8 +1736,8 @@ pub fn browse_tab(ui: &mut UiState, table: TableId, tab: DetailTab) -> Vec<Effec
 }
 
 /// Whether the chain of the object of the detail was asked for (the Why tab shows it;
-/// otherwise it offers to ask). A generic kind has no chain: its relations come with
-/// its detail.
+/// otherwise it offers to ask). An Application or a Certificate has no chain: its
+/// "Why?" comes with its detail.
 pub fn why_requested(ui: &UiState) -> bool {
     ui.detail.as_ref().is_some_and(|detail| {
         matches!(detail.key.kind, Kind::Resource(_))
@@ -1623,13 +1746,27 @@ pub fn why_requested(ui: &UiState) -> bool {
 }
 
 /// Asks for the chain of the object of the detail for its Why tab (`w`, Enter or "See
-/// the chain" on the tab): the chain panel as it was is kept to be put back when the
-/// detail closes. Asking again for the chain already asked for sends nothing.
+/// the chain" on the tab): the chain of the list as it was is kept to be put back when
+/// the detail closes. Asking again for the chain already asked for sends nothing.
 pub fn request_why(ui: &mut UiState, table: TableId) -> Vec<Effect> {
+    let shown = ui
+        .detail
+        .as_ref()
+        .is_some_and(|detail| detail.tabs().contains(&DetailTab::Why));
+    if !shown {
+        return Vec::new();
+    }
+    request_detail_chain(ui, table)
+}
+
+/// Asks for the chain of the object of the detail (a Pod, an ExternalSecret), its Why
+/// tab shown or not ("Copier la chaîne" of an object that does not fail): the chain
+/// panel as it was is kept to be put back when the detail closes.
+fn request_detail_chain(ui: &mut UiState, table: TableId) -> Vec<Effect> {
     let Some(detail) = ui.detail.as_mut() else {
         return Vec::new();
     };
-    if matches!(detail.key.kind, Kind::Resource(_)) || !detail.tabs().contains(&DetailTab::Why) {
+    if !has_chain(&detail.key) {
         return Vec::new();
     }
     let key = detail.key.clone();
@@ -1673,7 +1810,7 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
         DetailTab::Logs if detail.logs.container.is_none() => {
             detail.logs.start_pending = true;
         }
-        // The relations of a generic kind come with its detail: no chain.
+        // The "Why?" of an Application or a Certificate comes with its detail: no chain.
         DetailTab::Why if ask_chain && !matches!(key.kind, Kind::Resource(_)) => {
             effects.extend(request_why(ui, table));
         }
@@ -1682,10 +1819,10 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
     effects
 }
 
-/// Closes the detail view (Escape): `CloseDetail` goes to the core (it stops the YAML
-/// request and the log session), the chain panel comes back as it was (asked for
-/// again when the Why tab replaced it) and the focus goes back to where the
-/// detail was opened from.
+/// Closes the detail drawer (Escape, its ×): `CloseDetail` goes to the core (it stops
+/// the YAML request and the log session), the chain of the screen comes back as it was
+/// (asked for again when the Why tab replaced it) and the focus goes back to where the
+/// drawer was opened from (the list).
 pub fn close_detail(ui: &mut UiState) -> Vec<Effect> {
     let Some(detail) = ui.detail.take() else {
         return Vec::new();
@@ -1697,27 +1834,14 @@ pub fn close_detail(ui: &mut UiState) -> Vec<Effect> {
         ui.chain = saved;
         ui.chain.request_sent = same && sent;
     }
-    // The peek under the detail shows again and asks for its detail again.
-    ui.peek.detail_sent = None;
+    ui.row_click = None;
     let mut effects = vec![Effect::Send {
         table,
         command: Command::CloseDetail,
     }];
-    // So does the "Why?" of an Application or a Certificate under it when the detail
-    // closed was another object (its cause, opened from it): the app holds one detail,
-    // and the "Why?" reads that of its own object. Only a "Why?" on screen again asks:
-    // the object of a "Why?" the user left (another row selected since) is not read.
-    if ui.why_visible()
-        && let Some(key) = ui.why.key.clone()
-        && key != detail.key
-    {
-        effects.push(Effect::Send {
-            table: TableId::Resources,
-            command: Command::OpenDetail { key },
-        });
-    }
-    // The same for the full "Why?" of the issue pane (`w` on an Application or a
-    // Certificate) under a detail of another object, while the pane still shows it.
+    // So does the full "Why?" of the issue pane (`w` on an Application or a
+    // Certificate) under a detail of another object, while the pane still shows it: the
+    // app holds one detail, and the "Why?" reads that of its own object.
     // Otherwise the host holds no detail any more (this one replaced it, then closed):
     // nothing is asked, and leaving the screen has nothing to close.
     if ui.screen == Screen::Issues
@@ -1754,7 +1878,7 @@ fn next_tab(detail: &DetailUi, forward: bool) -> DetailTab {
     tabs.get(next).copied().unwrap_or(detail.tab)
 }
 
-/// Keys while the detail view has the focus.
+/// Keys while the drawer has the focus.
 fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
     let Some(detail) = ui.detail.as_ref() else {
         return KeyOutcome::ignored();
@@ -1771,6 +1895,15 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         }
         return KeyOutcome::handled(effects);
     }
+    // The text field of the editor types every key; Escape gives the focus back to the
+    // drawer (a second Escape closes it, asking first for a changed draft).
+    if tab == DetailTab::Yaml && detail.typing() {
+        if !input.is(&KeyName::Escape) {
+            return KeyOutcome::ignored();
+        }
+        crate::edit::focused(ui, false);
+        return KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Detail)]);
+    }
     if tab == DetailTab::Logs && detail.logs.search.focused {
         return log_search_key(ui, input, cx.logs);
     }
@@ -1780,6 +1913,9 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     }
     if input.is(&KeyName::Escape) {
         return KeyOutcome::handled(close_detail(ui));
+    }
+    if input.is_char("z") {
+        return KeyOutcome::handled(crate::drawer::toggle_wide(ui));
     }
     // The arrows pass over the tabs without asking for the chain ([`browse_tab`]).
     let arrow = if input.is(&KeyName::ArrowRight) {
@@ -1829,6 +1965,28 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     match tab {
         DetailTab::Logs => logs_key(ui, input, cx.logs),
         DetailTab::Why => chain_move_key(ui, input, cx),
+        // j/k move the selection of the list under a drawer that shows one of its rows,
+        // as in the list (the drawer follows); the arrows and the page keys scroll. The
+        // list must be on screen: on Issues, the dashboard or the port-forwards
+        // `cx.table` is the hidden Pods list, and the drawer must not walk it. (The
+        // kind of the key does not say which list: the generic table of the
+        // ExternalSecrets holds ExternalSecret keys too.)
+        DetailTab::Overview | DetailTab::Events
+            if (input.is_char("j") || input.is_char("k"))
+                && !ui.list_covered()
+                && ui.screen.has_table()
+                && ui
+                    .detail
+                    .as_ref()
+                    .is_some_and(|detail| cx.table.index_of(&detail.key).is_some()) =>
+        {
+            let step = if input.is_char("j") {
+                Step::By(1)
+            } else {
+                Step::By(-1)
+            };
+            KeyOutcome::handled(move_selection(ui, cx.table, step))
+        }
         _ => KeyOutcome::ignored(),
     }
 }
@@ -1841,7 +1999,9 @@ pub fn has_chain(key: &ObjectKey) -> bool {
 
 /// "Copier la chaîne" of the detail (`y`, the cause banner, the "⋯" menu): the chain
 /// the app already holds for the object is copied at once (`known`); otherwise the Why
-/// tab opens, which asks for it as `w` does, and it is copied once it is shown.
+/// tab of an object that fails opens, which asks for it as `w` does, and the chain of
+/// an object that does not fail is asked for on the tab shown; it is copied once it is
+/// there.
 pub fn copy_detail_chain(ui: &mut UiState, known: bool) -> Vec<Effect> {
     let Some(detail) = ui.detail.as_mut() else {
         return Vec::new();
@@ -1854,8 +2014,13 @@ pub fn copy_detail_chain(ui: &mut UiState, known: bool) -> Vec<Effect> {
         return vec![Effect::CopyDetailChain];
     }
     let key = detail.key.clone();
+    let why = detail.tabs().contains(&DetailTab::Why);
     let table = ui.active_table();
-    let mut effects = select_tab(ui, table, DetailTab::Why);
+    let mut effects = if why {
+        select_tab(ui, table, DetailTab::Why)
+    } else {
+        request_detail_chain(ui, table)
+    };
     ui.chain_copy_pending = Some(key);
     effects.push(Effect::Focus(FocusTarget::Detail));
     effects
@@ -1870,50 +2035,22 @@ pub fn close_detail_menu(ui: &mut UiState) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::Detail)]
 }
 
-/// The ← of the breadcrumb: ⌘[ (the last place of the history); with no place to go
-/// back to, the detail closes onto its list.
-pub fn crumb_back(ui: &mut UiState) -> Vec<Effect> {
-    let effects = go_back(ui);
-    if effects.is_empty() && ui.detail.is_some() {
-        return close_detail(ui);
-    }
-    effects
-}
-
-/// The kind crumb of the breadcrumb: the list of the object (`screen`), its row
-/// selected and its peek open. When that list is under the detail with the object
-/// selected, the detail only closes; otherwise the list shows and selects the row once
-/// it holds it, as "open in peek" of the palette does.
-pub fn crumb_list(ui: &mut UiState, screen: Screen, selected: Option<&ObjectKey>) -> Vec<Effect> {
-    let Some(key) = ui.detail.as_ref().map(|detail| detail.key.clone()) else {
-        return Vec::new();
-    };
-    let table = screen.table();
-    let shown = ui.table(table).displayed_selection(selected);
-    if ui.screen == screen && shown.as_ref() == Some(&key) {
-        return close_detail(ui);
-    }
-    crate::palette::show_in_list(ui, key, screen)
-}
-
-/// The namespace crumb of the breadcrumb: the list of the object (`screen`) with its
-/// namespace token set to `namespace`, as the token itself sets it.
-pub fn crumb_namespace(ui: &mut UiState, screen: Screen, namespace: String) -> Vec<Effect> {
+/// The namespace of the eyebrow of the drawer: the list of the object (`screen`) with
+/// the namespace of every list set to `namespace`, as the token itself sets it
+/// ([`crate::lists::set_namespace`]). The drawer stays over its own list.
+pub fn drawer_namespace(ui: &mut UiState, screen: Screen, namespace: String) -> Vec<Effect> {
     if ui.detail.is_none() {
         return Vec::new();
     }
-    let mut effects = go_to(ui, screen);
-    let table = screen.table();
-    let command = match table {
-        TableId::Resources => Command::SetKindNamespace {
-            namespace: Some(namespace),
-        },
-        _ => Command::SetNamespace {
-            table,
-            namespace: Some(namespace),
-        },
+    let mut effects = if ui.screen == screen {
+        Vec::new()
+    } else {
+        go_to(ui, screen)
     };
-    effects.push(Effect::Send { table, command });
+    effects.extend(crate::lists::set_namespace(
+        ui,
+        kd_api::view::NamespaceFilter::one(namespace),
+    ));
     effects
 }
 
@@ -2201,12 +2338,15 @@ fn log_search_key(ui: &mut UiState, input: &KeyInput, nav: LogsNav<'_>) -> KeyOu
     KeyOutcome::ignored()
 }
 
+/// The filter of `table` cleared (`text` empty) or set to a text with no translated
+/// word ([`crate::lists::filter_command`] adds those of a typed text).
 fn set_filter(table: TableId, text: &str) -> Effect {
     Effect::Send {
         table,
         command: Command::SetFilter {
             table,
             text: text.to_string(),
+            words: Default::default(),
         },
     }
 }

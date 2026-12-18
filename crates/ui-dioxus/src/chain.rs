@@ -241,7 +241,7 @@ pub fn edge_between(
     Some((index, edge.from == lower))
 }
 
-/// What the keyboard focus of the chain panel can be on (rules R2 and R3 of
+/// What the keyboard focus of a chain shown can be on (rules R2 and R3 of
 /// `docs/behaviour.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChainFocus {
@@ -461,6 +461,25 @@ pub fn copy_text(
         CopyFormat::Markdown => catalog.chain_markdown(document, context, now),
         CopyFormat::Json => kd_catalog::chain_json(document),
     }
+}
+
+/// The chain the app already holds for `object` (the last chain the core sent, when it
+/// starts there): the cause banner, the Why dot and `y` read only this one.
+pub fn known_chain<'a>(
+    chain: Option<&'a ChainDocument>,
+    object: &kd_api::ObjectKey,
+) -> Option<&'a ChainDocument> {
+    chain.filter(|document| &document.start == object)
+}
+
+/// The cause of a known chain that found an anomaly: the first node of its main track.
+pub fn cause(document: &ChainDocument) -> Option<&ChainNode> {
+    if document.outcome != kd_api::chain::ChainOutcome::Anomaly {
+        return None;
+    }
+    let track = main_track(document)?;
+    let first = *track.nodes.first()?;
+    node(document, first).filter(|cause| cause.object != document.start)
 }
 
 #[cfg(test)]

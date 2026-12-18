@@ -86,6 +86,7 @@ pub fn build_kind_list(resources: &[DiscoveredResource], now: UnixMillis) -> Kin
         kinds,
         discovered_at: Some(now),
         failure: None,
+        namespaces: None,
     }
 }
 

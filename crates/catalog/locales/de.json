@@ -420,6 +420,52 @@
     "Der Server lehnt die Anmeldedaten auf {context} ab (401)",
     "Der Server lehnt die Anmeldedaten ab (401)"
   ],
+  "code.cordon.conflict.action": [
+    "Öffnen Sie es erneut, um das aktuelle Objekt zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.cordon.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "{kind} {name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "Das Objekt hat sich seit der Anzeige geändert: nichts wurde geändert"
+  ],
+  "code.cordon.failed.message": [
+    "Absperren oder Freigeben von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Absperren oder Freigeben von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Absperren oder Freigeben fehlgeschlagen (HTTP {status})",
+    "Absperren oder Freigeben fehlgeschlagen"
+  ],
+  "code.cordon.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i patch prüfen"
+  ],
+  "code.cordon.forbidden.message": [
+    "Absperren oder Freigeben verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Absperren oder Freigeben verweigert (403): {kind} {name} für {user}",
+    "Absperren oder Freigeben verweigert (403): {kind} {namespace}/{name}",
+    "Absperren oder Freigeben verweigert (403): {kind} {name}",
+    "Absperren oder Freigeben verweigert (403)"
+  ],
+  "code.cordon.invalid.action": [
+    "Siehe die Gründe, die der Cluster angibt"
+  ],
+  "code.cordon.invalid.message": [
+    "Der Cluster hat die Änderung von {kind} {namespace}/{name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung von {kind} {name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung abgelehnt: nichts wurde geändert"
+  ],
+  "code.cordon.no_answer.action": [
+    "Öffnen Sie den Node erneut, um seinen Zustand zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.cordon.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters für {kind} {name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters: die Änderung wurde möglicherweise angewendet"
+  ],
+  "code.cordon.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
+    "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
   "code.decode.invalid_json.message": [
     "Ungültiges JSON bei {json_path}",
     "Ungültiges JSON"
@@ -554,6 +600,85 @@
   ],
   "code.edge.writes.message": [
     "schreibt"
+  ],
+  "code.edit.conflict.action": [
+    "Ihr Entwurf bleibt erhalten: laden Sie das YAML neu, um das aktuelle Objekt zu sehen, und bearbeiten Sie es erneut"
+  ],
+  "code.edit.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit dem Lesen geändert: nichts wurde geändert",
+    "{kind} {name} hat sich seit dem Lesen geändert: nichts wurde geändert",
+    "Das Objekt hat sich seit dem Lesen geändert: nichts wurde geändert"
+  ],
+  "code.edit.failed.message": [
+    "Bearbeitung von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Bearbeitung von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Bearbeitung fehlgeschlagen (HTTP {status})",
+    "Bearbeitung fehlgeschlagen"
+  ],
+  "code.edit.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i patch prüfen"
+  ],
+  "code.edit.forbidden.message": [
+    "Bearbeitung verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Bearbeitung verweigert (403): {kind} {name} für {user}",
+    "Bearbeitung verweigert (403): {kind} {namespace}/{name}",
+    "Bearbeitung verweigert (403): {kind} {name}",
+    "Bearbeitung verweigert (403)"
+  ],
+  "code.edit.identity_changed.action": [
+    "Stellen Sie den gelesenen Wert wieder her oder laden Sie das YAML neu"
+  ],
+  "code.edit.identity_changed.message": [
+    "Der Entwurf ändert {json_path}: eine Bearbeitung behält apiVersion, kind, name, namespace, uid und resourceVersion. Nichts wurde gesendet",
+    "Der Entwurf ändert die Identität oder die Version des Objekts: nichts wurde gesendet"
+  ],
+  "code.edit.invalid.action": [
+    "Korrigieren Sie die genannten Felder und prüfen Sie erneut"
+  ],
+  "code.edit.invalid.message": [
+    "Der Cluster hat die Änderung von {kind} {namespace}/{name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung von {kind} {name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung abgelehnt: nichts wurde geändert"
+  ],
+  "code.edit.invalid_yaml.action": [
+    "Korrigieren Sie den Entwurf und prüfen Sie ihn erneut"
+  ],
+  "code.edit.invalid_yaml.message": [
+    "Der Entwurf ist kein gültiges YAML (Zeile {line}, Spalte {column}): nichts wurde gesendet",
+    "Der Entwurf ist kein gültiges YAML (Zeile {line}): nichts wurde gesendet",
+    "Der Entwurf ist kein gültiges YAML-Objekt: nichts wurde gesendet"
+  ],
+  "code.edit.lossy_list.action": [
+    "Ändern Sie dieses Feld mit kubectl"
+  ],
+  "code.edit.lossy_list.message": [
+    "{json_path} enthält Zeichen, die der YAML-Tab nicht anzeigen kann: die Bearbeitung würde die bereinigte Kopie schreiben. Nichts wurde gesendet",
+    "Ein geändertes Feld enthält Zeichen, die der YAML-Tab nicht anzeigen kann: nichts wurde gesendet"
+  ],
+  "code.edit.no_answer.action": [
+    "Laden Sie das YAML neu, bevor Sie es noch einmal versuchen"
+  ],
+  "code.edit.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters für {kind} {name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters: die Änderung wurde möglicherweise angewendet"
+  ],
+  "code.edit.no_change.message": [
+    "Nichts geändert: nichts wurde gesendet"
+  ],
+  "code.edit.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
+    "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
+  "code.edit.not_read.action": [
+    "Öffnen Sie seinen YAML-Tab erneut und bearbeiten Sie es dann"
+  ],
+  "code.edit.not_read.message": [
+    "Das YAML von {kind} {namespace}/{name} ist nicht geladen: nichts wurde gesendet",
+    "Das YAML von {kind} {name} ist nicht geladen: nichts wurde gesendet",
+    "Das YAML dieses Objekts ist nicht geladen: nichts wurde gesendet"
   ],
   "code.exec.invalid_argument.message": [
     "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen"
@@ -715,6 +840,14 @@
   "code.protected.request_stale.message": [
     "Diese Anfrage ist nicht mehr offen: Starten Sie die Aktion erneut"
   ],
+  "code.protected.uid_unknown.action": [
+    "Öffnen Sie seine Detailansicht und versuchen Sie es erneut"
+  ],
+  "code.protected.uid_unknown.message": [
+    "Die App kennt die UID von {kind} {namespace}/{name} noch nicht: nichts wurde gesendet",
+    "Die App kennt die UID von {kind} {name} noch nicht: nichts wurde gesendet",
+    "Die App kennt die UID dieses Objekts noch nicht: nichts wurde gesendet"
+  ],
   "code.rbac.forbidden.action": [
     "Berechtigungen mit kubectl auth can-i prüfen"
   ],
@@ -859,6 +992,52 @@
   "code.reason.synced.message": [
     "Synchronisiert"
   ],
+  "code.restart.conflict.action": [
+    "Öffnen Sie es erneut, um das aktuelle Objekt zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.restart.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "{kind} {name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "Das Objekt hat sich seit der Anzeige geändert: nichts wurde geändert"
+  ],
+  "code.restart.failed.message": [
+    "Neustart von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Neustart von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Neustart fehlgeschlagen (HTTP {status})",
+    "Neustart fehlgeschlagen"
+  ],
+  "code.restart.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i patch prüfen"
+  ],
+  "code.restart.forbidden.message": [
+    "Neustart verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Neustart verweigert (403): {kind} {name} für {user}",
+    "Neustart verweigert (403): {kind} {namespace}/{name}",
+    "Neustart verweigert (403): {kind} {name}",
+    "Neustart verweigert (403)"
+  ],
+  "code.restart.invalid.action": [
+    "Siehe die Gründe, die der Cluster angibt"
+  ],
+  "code.restart.invalid.message": [
+    "Der Cluster hat den Neustart von {kind} {namespace}/{name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat den Neustart von {kind} {name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat den Neustart abgelehnt: nichts wurde geändert"
+  ],
+  "code.restart.no_answer.action": [
+    "Prüfen Sie die Pods, bevor Sie es noch einmal versuchen"
+  ],
+  "code.restart.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: der Neustart wurde möglicherweise gestartet",
+    "Keine Antwort des Clusters für {kind} {name}: der Neustart wurde möglicherweise gestartet",
+    "Keine Antwort des Clusters: der Neustart wurde möglicherweise gestartet"
+  ],
+  "code.restart.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
+    "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
   "code.reveal.forbidden.action": [
     "Berechtigungen prüfen: {command}",
     "Berechtigungen mit kubectl auth can-i get secrets prüfen"
@@ -977,6 +1156,52 @@
   "code.rule.store_per_entry_untracked.message": [
     "Ein Eintrag nutzt einen eigenen sourceRef: Er wird nicht überwacht"
   ],
+  "code.scale.conflict.action": [
+    "Öffnen Sie es erneut, um das aktuelle Objekt zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.scale.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "{kind} {name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "Das Objekt hat sich seit der Anzeige geändert: nichts wurde geändert"
+  ],
+  "code.scale.failed.message": [
+    "Skalierung von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Skalierung von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Skalierung fehlgeschlagen (HTTP {status})",
+    "Skalierung fehlgeschlagen"
+  ],
+  "code.scale.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i patch prüfen"
+  ],
+  "code.scale.forbidden.message": [
+    "Skalierung verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Skalierung verweigert (403): {kind} {name} für {user}",
+    "Skalierung verweigert (403): {kind} {namespace}/{name}",
+    "Skalierung verweigert (403): {kind} {name}",
+    "Skalierung verweigert (403)"
+  ],
+  "code.scale.invalid.action": [
+    "Siehe die Gründe, die der Cluster angibt"
+  ],
+  "code.scale.invalid.message": [
+    "Der Cluster hat die Skalierung von {kind} {namespace}/{name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Skalierung von {kind} {name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Skalierung abgelehnt: nichts wurde geändert"
+  ],
+  "code.scale.no_answer.action": [
+    "Prüfen Sie die Replikas, bevor Sie es noch einmal versuchen"
+  ],
+  "code.scale.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: die Skalierung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters für {kind} {name}: die Skalierung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters: die Skalierung wurde möglicherweise angewendet"
+  ],
+  "code.scale.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
+    "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
   "code.store.corrupt_rebuilt.message": [
     "Datenbank beschädigt, um {at} neu aufgebaut; Kopie in {path} aufbewahrt",
     "Datenbank beschädigt, neu aufgebaut; Kopie in {path} aufbewahrt",
@@ -1020,6 +1245,98 @@
   "code.store.schema_newer.message": [
     "Der Cache stammt von einer neueren Version (Schema {from_version}, diese Version liest {to_version}): In-Memory-Modus",
     "Der Cache stammt von einer neueren Version: In-Memory-Modus"
+  ],
+  "code.suspend.conflict.action": [
+    "Öffnen Sie es erneut, um das aktuelle Objekt zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.suspend.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "{kind} {name} hat sich seit der Anzeige geändert: nichts wurde geändert",
+    "Das Objekt hat sich seit der Anzeige geändert: nichts wurde geändert"
+  ],
+  "code.suspend.failed.message": [
+    "Aussetzen oder Fortsetzen von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Aussetzen oder Fortsetzen von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Aussetzen oder Fortsetzen fehlgeschlagen (HTTP {status})",
+    "Aussetzen oder Fortsetzen fehlgeschlagen"
+  ],
+  "code.suspend.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i patch prüfen"
+  ],
+  "code.suspend.forbidden.message": [
+    "Aussetzen oder Fortsetzen verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Aussetzen oder Fortsetzen verweigert (403): {kind} {name} für {user}",
+    "Aussetzen oder Fortsetzen verweigert (403): {kind} {namespace}/{name}",
+    "Aussetzen oder Fortsetzen verweigert (403): {kind} {name}",
+    "Aussetzen oder Fortsetzen verweigert (403)"
+  ],
+  "code.suspend.invalid.action": [
+    "Siehe die Gründe, die der Cluster angibt"
+  ],
+  "code.suspend.invalid.message": [
+    "Der Cluster hat die Änderung von {kind} {namespace}/{name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung von {kind} {name} abgelehnt: nichts wurde geändert",
+    "Der Cluster hat die Änderung abgelehnt: nichts wurde geändert"
+  ],
+  "code.suspend.no_answer.action": [
+    "Öffnen Sie den CronJob erneut, um seinen Zustand zu sehen, bevor Sie es noch einmal versuchen"
+  ],
+  "code.suspend.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters für {kind} {name}: die Änderung wurde möglicherweise angewendet",
+    "Keine Antwort des Clusters: die Änderung wurde möglicherweise angewendet"
+  ],
+  "code.suspend.not_found.message": [
+    "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
+    "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
+    "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
+  "code.trigger.conflict.action": [
+    "Öffnen Sie es erneut, bevor Sie es noch einmal versuchen"
+  ],
+  "code.trigger.conflict.message": [
+    "{kind} {namespace}/{name} hat sich seit der Anzeige geändert, oder ein Job dieses Namens existiert: nichts wurde erstellt",
+    "{kind} {name} hat sich seit der Anzeige geändert, oder ein Job dieses Namens existiert: nichts wurde erstellt",
+    "Das Objekt hat sich seit der Anzeige geändert, oder ein Job dieses Namens existiert: nichts wurde erstellt"
+  ],
+  "code.trigger.failed.message": [
+    "Ausführen von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Ausführen von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Ausführen fehlgeschlagen (HTTP {status})",
+    "Ausführen fehlgeschlagen"
+  ],
+  "code.trigger.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i create jobs prüfen"
+  ],
+  "code.trigger.forbidden.message": [
+    "Ausführen verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Ausführen verweigert (403): {kind} {name} für {user}",
+    "Ausführen verweigert (403): {kind} {namespace}/{name}",
+    "Ausführen verweigert (403): {kind} {name}",
+    "Ausführen verweigert (403)"
+  ],
+  "code.trigger.invalid.action": [
+    "Siehe die Gründe, die der Cluster angibt"
+  ],
+  "code.trigger.invalid.message": [
+    "Der Cluster hat den Job von {kind} {namespace}/{name} abgelehnt: nichts wurde erstellt",
+    "Der Cluster hat den Job von {kind} {name} abgelehnt: nichts wurde erstellt",
+    "Der Cluster hat den Job abgelehnt: nichts wurde erstellt"
+  ],
+  "code.trigger.no_answer.action": [
+    "Prüfen Sie die Jobs, bevor Sie es noch einmal versuchen"
+  ],
+  "code.trigger.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: der Job wurde möglicherweise erstellt",
+    "Keine Antwort des Clusters für {kind} {name}: der Job wurde möglicherweise erstellt",
+    "Keine Antwort des Clusters: der Job wurde möglicherweise erstellt"
+  ],
+  "code.trigger.not_found.message": [
+    "{kind} {namespace}/{name} oder sein Namespace existiert nicht mehr (404): nichts wurde erstellt",
+    "{kind} {name} oder sein Namespace existiert nicht mehr (404): nichts wurde erstellt",
+    "Das Objekt existiert nicht mehr (404): nichts wurde erstellt"
   ],
   "code.watch.clock_jump.message": [
     "Zeitsprung oder Aufwachen aus dem Ruhezustand erkannt: Daten möglicherweise veraltet"
@@ -1093,15 +1410,40 @@
   "condition.true": "ja",
   "condition.unknown": "unbekannt",
   "confirm.action": "Aktion",
+  "confirm.changes": "Änderungen",
+  "confirm.command": "Befehl",
   "confirm.context": "Kontext",
+  "confirm.cordon_object": "{kind} {name} absperren",
+  "confirm.cordon_submit": "Absperren",
   "confirm.delete_object": "{kind} {name} löschen",
   "confirm.delete_submit": "Löschen",
+  "confirm.drain_object": "{kind} {name} entleeren",
+  "confirm.drain_submit": "In einem Terminal entleeren",
+  "confirm.edit_object": "{kind} {name} bearbeiten",
+  "confirm.edit_submit": "Anwenden",
   "confirm.exec_submit": "Shell öffnen",
   "confirm.identity": "Identität",
+  "confirm.job": "Neuer Job",
+  "confirm.masked": "Wert verborgen",
+  "confirm.more_changes.one": "+{count} weitere Änderung",
+  "confirm.more_changes.other": "+{count} weitere Änderungen",
   "confirm.namespace": "Namespace",
   "confirm.object": "Objekt",
+  "confirm.resource_version": "Objektversion",
+  "confirm.restart_object": "{kind} {name} neu starten",
+  "confirm.restart_submit": "Neu starten",
+  "confirm.resume_object": "{kind} {name} fortsetzen",
+  "confirm.resume_submit": "Fortsetzen",
+  "confirm.scale_object": "{kind} {name} skalieren",
+  "confirm.scale_submit": "Skalieren",
+  "confirm.suspend_object": "{kind} {name} aussetzen",
+  "confirm.suspend_submit": "Aussetzen",
   "confirm.title": "Geschützte Aktion auf {context}",
+  "confirm.trigger_object": "{kind} {name} jetzt ausführen",
+  "confirm.trigger_submit": "Job erstellen",
   "confirm.uid": "UID",
+  "confirm.uncordon_object": "{kind} {name} freigeben",
+  "confirm.uncordon_submit": "Freigeben",
   "connection.awaiting_approval": "Plugin {plugin} wartet auf Ihre Genehmigung ({context})",
   "connection.connected": "Verbunden mit {context}",
   "connection.connecting": "Verbinde mit {context}…",
@@ -1166,6 +1508,10 @@
   "context.switch_confirm": "Öffnen",
   "context.switch_title": "Kontext wechseln?",
   "context.title": "Kontexte",
+  "cordon.action": "Absperren…",
+  "cordon.applied": "Abgesperrt: {kind} {name}",
+  "cordon.effect": "Auf diesem Node werden keine neuen Pods mehr platziert. Seine Pods laufen weiter.",
+  "cordon.waiting": "{name} wird abgesperrt…",
   "delete.action": "Löschen…",
   "delete.consequence.definition": "Alle {kind}-Objekte im Cluster werden mit dieser Definition gelöscht",
   "delete.consequence.dependents": "Seine abhängigen Objekte werden ebenfalls gelöscht, im Hintergrund",
@@ -1179,7 +1525,6 @@
   "delete.waiting": "{name} wird gelöscht…",
   "detail.all_events": "Alle {count}",
   "detail.annotations": "Annotationen",
-  "detail.back": "Zurück (⌘[)",
   "detail.chain_this": "dieser {kind}",
   "detail.chain_this_elided": "dieser {kind}",
   "detail.conditions": "Bedingungen",
@@ -1189,8 +1534,14 @@
   "detail.data_keys": "Geschriebene Schlüssel",
   "detail.deleted": "{name} gelöscht um {time}",
   "detail.deleting": "Löschung angefordert um {time}",
+  "detail.drawer.close": "Details schließen",
+  "detail.drawer.narrow": "Zurück neben die Liste",
+  "detail.drawer.resize": "Ziehen, um die Breite der Details zu ändern",
+  "detail.drawer.wide": "Volle Breite",
   "detail.event_count.one": "{count}-mal",
   "detail.event_count.other": "{count}-mal",
+  "detail.field.last_sync": "Letzter Sync",
+  "detail.field.ready": "Bereit",
   "detail.keys": "Schlüssel",
   "detail.keys_none": "keine Schlüssel",
   "detail.keys_unknown": "Schlüssel unbekannt",
@@ -1199,11 +1550,13 @@
   "detail.last_terminated": "Zuletzt beendet: {reason} (Code {exit_code}) um {time}",
   "detail.last_terminated_undated": "Zuletzt beendet: {reason} (Code {exit_code})",
   "detail.latest_events": "Neueste Ereignisse",
+  "detail.link_title": "{object} öffnen",
   "detail.menu.copy_name": "Namen kopieren",
   "detail.meta.created": "Erstellt vor {age}",
   "detail.meta.in": "{kind} in {namespace}",
   "detail.meta.keys.one": "{count} Schlüssel",
   "detail.meta.keys.other": "{count} Schlüssel",
+  "detail.more": "Weitere Aktionen",
   "detail.no_conditions": "Keine Bedingungen",
   "detail.no_events": "Keine Ereignisse",
   "detail.no_main_store": "ein Store pro Eintrag",
@@ -1212,6 +1565,7 @@
   "detail.not_found_state": "Objekt im aktuellen Stand nicht gefunden",
   "detail.not_scheduled": "nicht eingeplant",
   "detail.phase": "Phase",
+  "detail.properties": "Eigenschaften",
   "detail.provider": "Provider",
   "detail.refresh_every": "alle {duration}",
   "detail.refresh_interval": "Sync-Intervall",
@@ -1237,6 +1591,21 @@
   "diagnostic.copy": "Bericht kopieren",
   "diagnostic.note": "Zum Anhängen an eine Problemmeldung. Der Bericht enthält keine Secret-Werte, keine Tokens, keine Namen von Namespaces, Objekten oder Benutzern und keine Serveradressen: Kontext und unbekannte Plugins erscheinen darin als Pseudonyme. Prüfen Sie ihn, bevor Sie ihn teilen.",
   "diagnostic.title": "Diagnosebericht",
+  "drain.action": "Entleeren…",
+  "drain.effect": "kubectl sperrt den Node ab und verdrängt dann seine Pods. Pods von DaemonSets bleiben. Die emptyDir-Daten der verdrängten Pods gehen verloren.",
+  "drain.launched": "Entleeren in {terminal} geöffnet",
+  "drain.script.header": "Entleeren von Node {node} · Kontext {context}",
+  "edit.action": "Bearbeiten",
+  "edit.applied": "Änderung angewendet: {kind} {name}",
+  "edit.check": "Prüfen…",
+  "edit.checking": "Wird geprüft…",
+  "edit.leave_body": "Entwurf für {kind} {name} nicht angewendet: er geht verloren.",
+  "edit.leave_discard": "Verwerfen",
+  "edit.leave_keep": "Weiter bearbeiten",
+  "edit.leave_title": "Änderungen verwerfen?",
+  "edit.reload": "Neu laden",
+  "edit.tag": "Bearbeitung",
+  "edit.waiting": "Änderung an {name} wird angewendet…",
   "empty.filter_no_result": "Keine Ergebnisse für „{text}“ · Esc zum Löschen",
   "empty.limited_view.one": "Auf {count} Namespace beschränkt (Berechtigungen)",
   "empty.limited_view.other": "Auf {count} Namespaces beschränkt (Berechtigungen)",
@@ -1297,6 +1666,9 @@
   "issues.affected.other": "{count} betroffen",
   "issues.all_events": "Alle Ereignisse",
   "issues.cleared_at": "gelöst um {time}",
+  "issues.filter_placeholder": "Nach Name, Namespace, Ursache filtern…",
+  "issues.filtered_cut.one": "Nur {count} empfangenes Problem wurde gefiltert: andere können fehlen",
+  "issues.filtered_cut.other": "Nur die {count} empfangenen Probleme wurden gefiltert: andere können fehlen",
   "issues.full_why": "Vollständiges Warum anzeigen",
   "issues.healthy": "Alles andere ist in Ordnung",
   "issues.lasted": "dauerte {duration}",
@@ -1389,7 +1761,6 @@
   "kinds.access.subject_namespace": "Namespace",
   "kinds.access.subjects": "Subjekte",
   "kinds.access.verbs": "Verben",
-  "kinds.all_columns": "Alle Spalten",
   "kinds.all_namespaces": "Alle Namespaces",
   "kinds.argo.title": "Argo CD",
   "kinds.argo.why_fine": "Synchron und gesund: nichts zu melden.",
@@ -1397,7 +1768,7 @@
   "kinds.argo.why_more.one": "+{count} weitere abweichende Ressource",
   "kinds.argo.why_more.other": "+{count} weitere abweichende Ressourcen",
   "kinds.argo.why_source": "Herkunft",
-  "kinds.category.access": "Zugriff",
+  "kinds.category.access": "Zugriffskontrolle",
   "kinds.category.cluster": "Cluster",
   "kinds.category.config": "Konfiguration",
   "kinds.category.custom": "Benutzerdefinierte Ressourcen",
@@ -1640,7 +2011,11 @@
   "kinds.field.volume_source": "Volume-Quelle",
   "kinds.forbidden": "Eingeschränkte Ansicht: {verb} auf {resource} verweigert",
   "kinds.forbidden_command": "kubectl auth can-i {verb} {resource}",
+  "kinds.forbidden_command_every_namespace": "kubectl auth can-i {verb} {resource} --all-namespaces",
+  "kinds.forbidden_command_namespace": "kubectl auth can-i {verb} {resource} --namespace {namespace}",
+  "kinds.forbidden_every_namespace": "Eingeschränkte Ansicht: {verb} auf {resource} in allen Namespaces verweigert. Wählen Sie einen Namespace, um dort aufzulisten.",
   "kinds.label..configmaps": "ConfigMaps",
+  "kinds.label..endpoints": "Endpoints",
   "kinds.label..events": "Ereignisse",
   "kinds.label..limitranges": "LimitRanges",
   "kinds.label..namespaces": "Namespaces",
@@ -1648,13 +2023,17 @@
   "kinds.label..persistentvolumeclaims": "PersistentVolumeClaims",
   "kinds.label..persistentvolumes": "PersistentVolumes",
   "kinds.label..pods": "Pods",
+  "kinds.label..replicationcontrollers": "ReplicationControllers",
   "kinds.label..resourcequotas": "ResourceQuotas",
   "kinds.label..secrets": "Secrets",
   "kinds.label..serviceaccounts": "ServiceAccounts",
   "kinds.label..services": "Services",
   "kinds.label.acme.cert-manager.io.challenges": "Challenges",
   "kinds.label.acme.cert-manager.io.orders": "Orders",
+  "kinds.label.admissionregistration.k8s.io.mutatingwebhookconfigurations": "MutatingWebhookConfigs",
+  "kinds.label.admissionregistration.k8s.io.validatingwebhookconfigurations": "ValidatingWebhookConfigs",
   "kinds.label.apiextensions.k8s.io.customresourcedefinitions": "CRDs",
+  "kinds.label.apiregistration.k8s.io.apiservices": "APIServices",
   "kinds.label.apps.daemonsets": "DaemonSets",
   "kinds.label.apps.deployments": "Deployments",
   "kinds.label.apps.replicasets": "ReplicaSets",
@@ -1669,19 +2048,26 @@
   "kinds.label.cert-manager.io.certificates": "Certificates",
   "kinds.label.cert-manager.io.clusterissuers": "ClusterIssuers",
   "kinds.label.cert-manager.io.issuers": "Issuers",
+  "kinds.label.certificates.k8s.io.certificatesigningrequests": "CSRs",
+  "kinds.label.coordination.k8s.io.leases": "Leases",
   "kinds.label.discovery.k8s.io.endpointslices": "EndpointSlices",
+  "kinds.label.flowcontrol.apiserver.k8s.io.flowschemas": "FlowSchemas",
+  "kinds.label.flowcontrol.apiserver.k8s.io.prioritylevelconfigurations": "PriorityLevelConfigs",
   "kinds.label.networking.k8s.io.ingressclasses": "IngressClasses",
   "kinds.label.networking.k8s.io.ingresses": "Ingresses",
   "kinds.label.networking.k8s.io.networkpolicies": "NetworkPolicies",
+  "kinds.label.node.k8s.io.runtimeclasses": "RuntimeClasses",
   "kinds.label.policy.poddisruptionbudgets": "PodDisruptionBudgets",
   "kinds.label.rbac.authorization.k8s.io.clusterrolebindings": "ClusterRoleBindings",
   "kinds.label.rbac.authorization.k8s.io.clusterroles": "ClusterRoles",
   "kinds.label.rbac.authorization.k8s.io.rolebindings": "RoleBindings",
   "kinds.label.rbac.authorization.k8s.io.roles": "Roles",
   "kinds.label.scheduling.k8s.io.priorityclasses": "PriorityClasses",
+  "kinds.label.storage.k8s.io.csidrivers": "CSIDrivers",
+  "kinds.label.storage.k8s.io.csinodes": "CSINodes",
   "kinds.label.storage.k8s.io.storageclasses": "StorageClasses",
+  "kinds.label.storage.k8s.io.volumeattachments": "VolumeAttachments",
   "kinds.loading": "Wird geladen… {count} Zeilen",
-  "kinds.main_columns": "Hauptspalten",
   "kinds.network.endpoints": "Endpoints: {ready} von {total} bereit",
   "kinds.network.endpoints_more": "Mindestens {count} Pods ausgewählt (Liste gekürzt).",
   "kinds.network.endpoints_none": "Kein Pod passt zum Selektor: Der Service hat keinen Endpoint.",
@@ -1740,7 +2126,6 @@
   "kinds.relation.storage_class": "Speicherklasse",
   "kinds.relation.tls_secret": "TLS-Secret (nur Name)",
   "kinds.relation.uses": "Verwendet",
-  "kinds.relations.empty": "Keine bekannten Beziehungen",
   "kinds.snapshot": "Snapshot mit {count} Zeilen von {time}: Über {limit} Zeilen wird die Tabelle nicht live aktualisiert.",
   "kinds.snapshot_truncated": "Die Liste endet nach {count} Zeilen.",
   "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim in den geladenen Tabellen",
@@ -1777,10 +2162,21 @@
   "kinds.workloads.state.unknown": "Status unbekannt",
   "kinds.workloads.update.done": "Alle Pods sind aktuell",
   "kinds.workloads.update.running": "Aktualisierung läuft",
+  "list.columns": "Spalten",
+  "list.columns.always": "Immer sichtbar",
+  "list.columns.default": "Standardspalten",
+  "list.columns.title": "Spalten wählen (c)",
+  "list.count.filtered": "{shown} / {total}",
+  "list.count.filtered_title": "Angezeigt: {shown} von {total}",
+  "list.row_menu": "Aktionen für {name}",
   "list.token.any": "alle",
-  "list.token.choose_namespace": "Namespace wählen (⌘⇧N)",
+  "list.token.choose_namespace": "Namespaces wählen (⌘⇧N)",
   "list.token.namespace": "Namespace",
+  "list.token.namespaces.one": "{count} Namespace",
+  "list.token.namespaces.other": "{count} Namespaces",
+  "list.token.no_namespace": "Kein Namespace passt",
   "list.token.remove": "Filter {filter} entfernen",
+  "list.token.search_namespaces": "Namespaces durchsuchen",
   "list.token.status": "Status",
   "list.view.all": "Alle",
   "list.view.degraded": "Beeinträchtigt",
@@ -1972,7 +2368,7 @@
   "palette.group.namespaces": "Namespace von {list}",
   "palette.group.resources": "Ressourcen",
   "palette.hint.actions": "Aktionen",
-  "palette.hint.open_in_peek": "in der Vorschau öffnen",
+  "palette.hint.show_in_list": "in der Liste zeigen",
   "palette.indexing": "Lese, was die App im Speicher hat…",
   "palette.language": "Sprache…",
   "palette.namespace_placeholder": "Namespaces filtern…",
@@ -1982,28 +2378,13 @@
   "palette.protected": "geschützt · verlangt eine Bestätigung",
   "palette.switch_context": "Kontext wechseln…",
   "palette.switch_namespace": "Namespace wechseln…",
-  "peek.back": "Zurück zur Vorschau",
-  "peek.blocked_by": "Blockiert durch {cause}",
-  "peek.close": "Vorschau schließen",
-  "peek.field.created": "Erstellt",
-  "peek.field.failing_since": "Fehlerhaft seit",
-  "peek.field.last_sync": "Letzter Sync",
-  "peek.field.node": "Node",
-  "peek.field.owner": "Besitzer",
-  "peek.field.phase": "Phase",
-  "peek.field.ready": "Bereit",
-  "peek.field.store": "Store",
-  "peek.label": "Vorschau",
-  "peek.link_title": "{object} öffnen",
-  "peek.loading": "Objekt wird gelesen…",
-  "peek.more": "Weitere Aktionen",
-  "peek.properties": "Eigenschaften",
-  "peek.see_why": "Warum ansehen",
-  "peek.time_ago": "{time} · vor {age}",
   "port_forward.action": "Portweiterleitung…",
-  "port_forward.calm": "Im Cluster ändert sich nichts. kubectl port-forward lauscht nur auf 127.0.0.1, und Sie können es jederzeit in der Seitenleiste beenden.",
+  "port_forward.calm": "Im Cluster ändert sich nichts. kubectl port-forward lauscht nur auf 127.0.0.1, und Sie können es jederzeit auf der Seite Portweiterleitungen beenden.",
   "port_forward.copy_url": "URL kopieren",
   "port_forward.declared": "Deklariert:",
+  "port_forward.empty": "Keine Portweiterleitung. Starten Sie eine von einem Service, einem Pod, einem Deployment oder einem StatefulSet aus (⇧F).",
+  "port_forward.forward": "Weiterleiten…",
+  "port_forward.forward_port": "Port {port} weiterleiten…",
   "port_forward.local_hint": "Auf 127.0.0.1, von 1024 bis 65535",
   "port_forward.local_port": "Lokaler Port",
   "port_forward.no_declared": "Kein Port deklariert: Geben Sie den Port des Containers ein.",
@@ -2011,6 +2392,7 @@
   "port_forward.open": "Im Browser öffnen",
   "port_forward.output": "Ausgabe von kubectl",
   "port_forward.palette_hint": "lokaler Port auf 127.0.0.1",
+  "port_forward.ports": "Ports",
   "port_forward.reach": "Dieser Computer erreicht {kind} {name} von {context} unter {url}.",
   "port_forward.remote_port": "Entfernter Port",
   "port_forward.remove": "Entfernen",
@@ -2019,13 +2401,41 @@
   "port_forward.section": "Portweiterleitungen",
   "port_forward.start": "Starten",
   "port_forward.stop": "Beenden",
+  "port_forward.stop_port": "Weiterleitung von Port {port} beenden",
   "port_forward.stopped_on_switch.one": "{count} Portweiterleitung von {context} beendet",
   "port_forward.stopped_on_switch.other": "{count} Portweiterleitungen von {context} beendet",
   "port_forward.target": "{kind} {name} · Port {port}",
   "port_forward.title": "Portweiterleitung auf {context}",
+  "protected.action.cordon": "spec.unschedulable auf true setzen (kubectl cordon)",
   "protected.action.delete": "Löschen",
+  "protected.action.drain": "kubectl drain in einem Terminal ausführen",
+  "protected.action.edit": "Bearbeiten",
   "protected.action.exec": "Shell {shell} im Container {container} öffnen",
+  "protected.action.restart": "Pods neu starten (rollout restart)",
+  "protected.action.resume": "spec.suspend auf false setzen",
+  "protected.action.scale": "Skalieren auf {replicas}",
+  "protected.action.suspend": "spec.suspend auf true setzen",
+  "protected.action.trigger": "Jetzt einen Job aus seiner Vorlage erstellen (kubectl create job --from)",
+  "protected.action.uncordon": "spec.unschedulable auf false setzen (kubectl uncordon)",
   "relogin.command": "Erneut ausführen: {command}",
+  "restart.action": "Neu starten…",
+  "restart.applied": "Neustart angefordert: {kind} {name}",
+  "restart.rollout": "Die Pods werden gemäß der Update-Strategie ersetzt.",
+  "restart.waiting": "{name} wird neu gestartet…",
+  "resume.action": "Fortsetzen…",
+  "resume.applied": "Fortgesetzt: {kind} {name}",
+  "resume.effect": "Geplante Ausführungen starten wieder zum nächsten Zeitpunkt seines Zeitplans.",
+  "resume.waiting": "{name} wird fortgesetzt…",
+  "scale.action": "Skalieren…",
+  "scale.applied": "Skalierung angefordert: {kind} {name} auf {replicas}",
+  "scale.bounds": "Eine Zahl von 0 bis {max}",
+  "scale.continue": "Weiter…",
+  "scale.current": "Aktuell: {replicas}",
+  "scale.note_argo": "Argo CD verfolgt dieses Objekt: eine Synchronisierung kann diese Änderung rückgängig machen.",
+  "scale.note_argo_app": "Argo CD verfolgt dieses Objekt (Application {application}): eine Synchronisierung kann diese Änderung rückgängig machen.",
+  "scale.note_autoscaler": "Der HorizontalPodAutoscaler {name} verwaltet die Replikas: er kann sie zurücksetzen.",
+  "scale.replicas": "Replikas",
+  "scale.waiting": "{name} wird skaliert…",
   "secret_values.base64": "base64",
   "secret_values.base64_note": "base64: Der Wert ist kein UTF-8-Text",
   "secret_values.changed": "Das Secret hat sich geändert: Werte ausgeblendet",
@@ -2038,7 +2448,8 @@
   "shortcuts.anywhere": "Überall",
   "shortcuts.back": "Zurück",
   "shortcuts.close": "schließen",
-  "shortcuts.close_peek": "Vorschau schließen",
+  "shortcuts.close_drawer": "Details schließen",
+  "shortcuts.columns": "Spalten wählen",
   "shortcuts.copy_chain": "Kette kopieren",
   "shortcuts.errors_only": "Nur Fehler",
   "shortcuts.filter": "Filtern",
@@ -2049,11 +2460,12 @@
   "shortcuts.move": "Bewegen",
   "shortcuts.note": "Geschützte Aktionen verlangen immer eine Bestätigung, auch über die Tastatur: Abbrechen hat den Fokus, und die Eingabetaste allein bestätigt nie.",
   "shortcuts.object": "Objekt",
-  "shortcuts.open": "Ganze Seite öffnen",
+  "shortcuts.open": "Details öffnen",
   "shortcuts.or": "oder",
   "shortcuts.protected": "geschützt",
   "shortcuts.regions": "Nächster / vorheriger Bereich",
   "shortcuts.resort": "Eingefrorene Liste neu sortieren",
+  "shortcuts.row_menu": "Zeilenmenü öffnen",
   "shortcuts.saved_views": "Gespeicherte Ansichten",
   "shortcuts.search": "Suchen oder starten",
   "shortcuts.search_logs": "Suchen, nächster, vorheriger",
@@ -2064,9 +2476,10 @@
   "shortcuts.tabs": "Vorheriger / nächster Tab",
   "shortcuts.then": "dann",
   "shortcuts.title": "Tastenkürzel",
+  "shortcuts.when_failing": "wenn es fehlschlägt",
   "shortcuts.why": "Warum",
-  "shortcuts.why_where": "Bei Pods, External Secrets, Argo CD und cert-manager",
-  "sidebar.addons": "Add-ons",
+  "shortcuts.why_where": "Bei Pods und External Secrets, und im Detail einer Application oder eines Certificate",
+  "shortcuts.wide_drawer": "Volle Breite und zurück",
   "sidebar.connected": "Verbunden",
   "sidebar.diagnostic": "Diagnosebericht…",
   "sidebar.failing": "Fehlerhaft: {count}",
@@ -2074,22 +2487,25 @@
   "sidebar.more": "Mehr",
   "sidebar.no_context": "Kein Kontext",
   "sidebar.not_connected": "Nicht verbunden",
-  "sidebar.pinned": "Angeheftet",
-  "sidebar.resources": "Ressourcen",
   "sidebar.search": "Suchen oder starten…",
   "status.live": "live",
-  "status.protected": "Ansehen ändert nichts · Löschen und Shell öffnen verlangen eine Bestätigung",
+  "status.protected": "Ansehen ändert nichts · jede Aktion verlangt eine Bestätigung",
   "status.stale_watches": "veraltete Watches ({count})",
   "status.undecoded.one": "{count} nicht dekodiert",
   "status.undecoded.other": "{count} nicht dekodiert",
   "status.watched.one": "{count} Objekt überwacht",
   "status.watched.other": "{count} Objekte überwacht",
+  "suspend.action": "Aussetzen…",
+  "suspend.applied": "Ausgesetzt: {kind} {name}",
+  "suspend.effect": "Keine geplante Ausführung startet. Laufende Jobs laufen weiter.",
+  "suspend.waiting": "{name} wird ausgesetzt…",
   "table.cell_empty": "—",
   "table.cell_in": "in {duration}",
   "table.empty_namespace": "Nichts im Namespace {namespace}",
+  "table.empty_namespaces": "Nichts in den gewählten Namespaces",
   "table.external_secret_count.one": "{count} ExternalSecret",
   "table.external_secret_count.other": "{count} ExternalSecrets",
-  "table.filter_placeholder": "Nach Name, Namespace, Status filtern…",
+  "table.filter_placeholder": "Filtern: Name, Status, app=web…",
   "table.loading": "Lade {kind} · {progress}",
   "table.never": "nie",
   "table.pending_updates.one": "{count} Aktualisierung · R zum Neusortieren",
@@ -2101,6 +2517,14 @@
   "table.sort_default": "Sortiert nach Schweregrad, Namespace, Name",
   "table.sort_default_short": "Nach Schweregrad",
   "toast.copied": "In die Zwischenablage kopiert",
+  "trigger.action": "Jetzt ausführen…",
+  "trigger.applied": "Job {job} aus {kind} {name} erstellt",
+  "trigger.effect": "Der Job startet jetzt, außerhalb des Zeitplans. Die Nebenläufigkeitsregel des CronJobs gilt nicht.",
+  "trigger.waiting": "Job {job} wird erstellt…",
+  "uncordon.action": "Freigeben…",
+  "uncordon.applied": "Freigegeben: {kind} {name}",
+  "uncordon.effect": "Auf diesem Node können wieder neue Pods platziert werden.",
+  "uncordon.waiting": "{name} wird freigegeben…",
   "why.affected": "Betroffen",
   "why.argo.also_reports": "Argo CD meldet außerdem {condition}",
   "why.argo.app.one": "{count} verwaltete Ressource ist nicht synchron oder nicht gesund",

@@ -1,6 +1,6 @@
 //! The strings of the list screens (Triage): the saved-view tabs of the main bar, the
-//! filter tokens of the filter row, and the peek pane that a selected row opens on the
-//! right of its list.
+//! filter tokens of the filter row, and the keys of the detail drawer that a row opens
+//! on the right of its list.
 //!
 //! Their texts are in the locale files ([`crate::tables`]): a UI asks
 //! [`crate::Catalog::text`] for these keys like for any other. Kubernetes words (kinds,
@@ -44,54 +44,52 @@ pub mod keys {
     pub const TOKEN_NAMESPACE: &str = "list.token.namespace";
     /// "any": the value of the namespace token on every namespace.
     pub const TOKEN_ANY: &str = "list.token.any";
+    /// "{count} namespaces" (counted): the value of the namespace token when several
+    /// namespaces are picked.
+    pub const TOKEN_NAMESPACES: &str = "list.token.namespaces";
+    /// "Search namespaces": the search field of the popover of the namespace token.
+    pub const TOKEN_SEARCH_NAMESPACES: &str = "list.token.search_namespaces";
+    /// "No namespace matches": the popover of the namespace token when its search
+    /// leaves no namespace.
+    pub const TOKEN_NO_NAMESPACE: &str = "list.token.no_namespace";
     /// "Status": the name of the token of a saved view.
     pub const TOKEN_STATUS: &str = "list.token.status";
     /// "Remove the filter {filter}": the title of the × of a token.
     pub const TOKEN_REMOVE: &str = "list.token.remove";
-    /// "Choose a namespace": the title of the namespace token.
+    /// "Choose namespaces (⌘⇧N)": the title of the namespace token.
     pub const TOKEN_CHOOSE_NAMESPACE: &str = "list.token.choose_namespace";
 
-    /// "Preview": the accessible name of the peek pane.
-    pub const PEEK: &str = "peek.label";
-    /// "Close the preview": the title of the Escape keycap of the peek.
-    pub const PEEK_CLOSE: &str = "peek.close";
-    /// "Blocked by {cause}": the head of the cause banner.
-    pub const PEEK_BLOCKED_BY: &str = "peek.blocked_by";
-    /// "See why": the link of the cause banner (`w`).
-    pub const PEEK_SEE_WHY: &str = "peek.see_why";
-    /// "Properties": the section of the fields of the object.
-    pub const PEEK_PROPERTIES: &str = "peek.properties";
-    /// "More actions": the "⋯" button of the peek.
-    pub const PEEK_MORE: &str = "peek.more";
-    /// "Back to the preview": the button of the chain view of the peek (`w` or Esc).
-    pub const PEEK_BACK: &str = "peek.back";
-    /// "Node", "Owner", "Created"... the labels of the properties of a Pod.
-    pub const PEEK_NODE: &str = "peek.field.node";
-    /// "Owner".
-    pub const PEEK_OWNER: &str = "peek.field.owner";
-    /// "Created".
-    pub const PEEK_CREATED: &str = "peek.field.created";
-    /// "Phase".
-    pub const PEEK_PHASE: &str = "peek.field.phase";
-    /// "Ready".
-    pub const PEEK_READY: &str = "peek.field.ready";
-    /// "Store".
-    pub const PEEK_STORE: &str = "peek.field.store";
-    /// "Last sync".
-    pub const PEEK_LAST_SYNC: &str = "peek.field.last_sync";
-    /// "Failing since".
-    pub const PEEK_FAILING_SINCE: &str = "peek.field.failing_since";
-    /// "{time} · {age} ago": a creation time and its age.
-    pub const PEEK_TIME_AGO: &str = "peek.time_ago";
-    /// "Open {object}": the title of a linkified object name in a raw message.
-    pub const PEEK_LINK_TITLE: &str = "peek.link_title";
-    /// "Reading the object…": the properties before the core sent them.
-    pub const PEEK_LOADING: &str = "peek.loading";
+    /// "{shown} / {total}": the count of the main bar when a filter hides rows.
+    pub const COUNT_FILTERED: &str = "list.count.filtered";
+    /// "Shown: {shown} of {total}": the tooltip of that count.
+    pub const COUNT_FILTERED_TITLE: &str = "list.count.filtered_title";
+
+    /// "Columns": the button of the column chooser, and the name of its list.
+    pub const COLUMNS: &str = "list.columns";
+    /// "Choose the columns (c)": the tooltip of that button.
+    pub const COLUMNS_TITLE: &str = "list.columns.title";
+    /// "Default columns": the first row of the chooser (back to the columns of the
+    /// list).
+    pub const COLUMNS_DEFAULT: &str = "list.columns.default";
+    /// "Always shown": the tooltip of the name row of the chooser (it cannot be
+    /// hidden).
+    pub const COLUMNS_ALWAYS: &str = "list.columns.always";
+
+    /// "Actions on {name}": the "⋮" button at the right end of a row of a list, and the
+    /// name of the menu it opens (the actions of the object of the row).
+    pub const ROW_MENU: &str = "list.row_menu";
 
     /// "Saved views": a line of the shortcuts sheet (`1` to `4`).
     pub const SHORTCUTS_VIEWS: &str = "shortcuts.saved_views";
-    /// "Close the preview": a line of the shortcuts sheet (Esc).
-    pub const SHORTCUTS_CLOSE_PEEK: &str = "shortcuts.close_peek";
+    /// "Close details": a line of the shortcuts sheet (Esc, the detail drawer open).
+    pub const SHORTCUTS_CLOSE_DRAWER: &str = "shortcuts.close_drawer";
+    /// "Full width and back": a line of the shortcuts sheet (`z`, the detail drawer
+    /// open).
+    pub const SHORTCUTS_WIDE_DRAWER: &str = "shortcuts.wide_drawer";
+    /// "Choose the columns": a line of the shortcuts sheet (`c`).
+    pub const SHORTCUTS_COLUMNS: &str = "shortcuts.columns";
+    /// "Open the row menu": a line of the shortcuts sheet (⇧F10, the context-menu key).
+    pub const SHORTCUTS_ROW_MENU: &str = "shortcuts.row_menu";
 }
 
 /// Every key of [`keys`] (counted keys without their `.one` / `.other` suffix).
@@ -113,29 +111,24 @@ pub const ALL_KEYS: &[&str] = &[
     keys::VIEW_TITLE,
     keys::TOKEN_NAMESPACE,
     keys::TOKEN_ANY,
+    keys::TOKEN_NAMESPACES,
+    keys::TOKEN_SEARCH_NAMESPACES,
+    keys::TOKEN_NO_NAMESPACE,
     keys::TOKEN_STATUS,
     keys::TOKEN_REMOVE,
     keys::TOKEN_CHOOSE_NAMESPACE,
-    keys::PEEK,
-    keys::PEEK_CLOSE,
-    keys::PEEK_BLOCKED_BY,
-    keys::PEEK_SEE_WHY,
-    keys::PEEK_PROPERTIES,
-    keys::PEEK_MORE,
-    keys::PEEK_BACK,
-    keys::PEEK_NODE,
-    keys::PEEK_OWNER,
-    keys::PEEK_CREATED,
-    keys::PEEK_PHASE,
-    keys::PEEK_READY,
-    keys::PEEK_STORE,
-    keys::PEEK_LAST_SYNC,
-    keys::PEEK_FAILING_SINCE,
-    keys::PEEK_TIME_AGO,
-    keys::PEEK_LINK_TITLE,
-    keys::PEEK_LOADING,
+    keys::COUNT_FILTERED,
+    keys::COUNT_FILTERED_TITLE,
+    keys::COLUMNS,
+    keys::COLUMNS_TITLE,
+    keys::COLUMNS_DEFAULT,
+    keys::COLUMNS_ALWAYS,
+    keys::ROW_MENU,
     keys::SHORTCUTS_VIEWS,
-    keys::SHORTCUTS_CLOSE_PEEK,
+    keys::SHORTCUTS_CLOSE_DRAWER,
+    keys::SHORTCUTS_WIDE_DRAWER,
+    keys::SHORTCUTS_COLUMNS,
+    keys::SHORTCUTS_ROW_MENU,
 ];
 
 /// The catalog key of the label of a saved view.

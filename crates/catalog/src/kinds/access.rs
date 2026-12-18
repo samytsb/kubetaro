@@ -41,6 +41,7 @@ pub const KEYS: &[&str] = &[
     "kinds.label.rbac.authorization.k8s.io.clusterroles",
     "kinds.label.rbac.authorization.k8s.io.rolebindings",
     "kinds.label.rbac.authorization.k8s.io.clusterrolebindings",
+    "kinds.label.certificates.k8s.io.certificatesigningrequests",
     "kinds.field.sa_image_pull_secrets",
     "kinds.field.sa_automount_token",
     "kinds.field.sa_token_secrets",

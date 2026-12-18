@@ -59,7 +59,7 @@ form-action 'none'";
 /// The hand-written stylesheet of the app (layout and components). Colors, sizes and
 /// durations are `var(--...)` from [`kd_tokens::css_root`].
 /// The dashboard has its own file (`assets/overview.css`), appended, then the lists
-/// (`assets/lists.css`: the saved-view tabs, the filter row, the table and the peek),
+/// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`).
 pub const APP_CSS: &str = concat!(

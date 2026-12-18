@@ -19,9 +19,9 @@ use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab,
     DetailView, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS,
-    MetadataView, OwnerView, PodReference, PodSummary, StoreSummary,
+    MetadataView, OwnerView, PodReference, PodSummary, PortView, StoreSummary,
 };
-use kd_api::rows::StoreRefRow;
+use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
 use kd_api::{Kind, ObjectKey, UnixMillis};
 
 use crate::model::condition::{Condition, ConditionStatus, find_condition};
@@ -39,6 +39,7 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         DetailPresence::NotFound
     };
     let (meta, status, summary) = found.unwrap_or((None, DetailStatus::None, DetailSummary::Empty));
+    let tabs = DetailTab::for_object(key.kind, fails(&status));
     DetailView {
         key: key.clone(),
         presence,
@@ -52,8 +53,18 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         metadata: meta.map(metadata_view).unwrap_or_default(),
         summary,
         events: state.events_for(key).into_iter().map(event_view).collect(),
-        tabs: DetailTab::for_kind(key.kind),
+        tabs,
         computed_at: now,
+    }
+}
+
+/// Whether the status says the object fails: a failing Pod, an ExternalSecret whose
+/// `Ready` is false. Its Why tab shows only then ([`DetailTab::for_object`]).
+fn fails(status: &DetailStatus) -> bool {
+    match status {
+        DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
+        DetailStatus::ExternalSecret { state } => *state == EsoSyncState::Failing,
+        _ => false,
     }
 }
 
@@ -377,6 +388,21 @@ fn container_view(
         previous_by_default: restart_count > 0 && waiting,
         state,
         image: spec.image.as_ref().map(|image| image.to_string()),
+        ports: spec
+            .ports
+            .iter()
+            .map(|port| PortView {
+                name: port.name.as_ref().map(|name| name.to_string()),
+                port: port.port,
+                target_port: None,
+                protocol: port
+                    .protocol
+                    .as_ref()
+                    .map_or_else(|| "TCP".to_string(), |protocol| protocol.to_string()),
+                node_port: None,
+                container: None,
+            })
+            .collect(),
     }
 }
 
@@ -583,6 +609,41 @@ mod tests {
     }
 
     #[test]
+    fn container_ports_reach_the_view_with_tcp_as_the_default_protocol() {
+        use crate::model::pod::ContainerPort;
+        let mut pod = pod("api-0");
+        let mut app = spec("app");
+        app.ports = vec![
+            ContainerPort {
+                name: Some(Sym::new("http")),
+                port: 8080,
+                protocol: None,
+            },
+            ContainerPort {
+                name: None,
+                port: 5353,
+                protocol: Some(Sym::new("UDP")),
+            },
+        ];
+        pod.containers = vec![app];
+        let views = container_views(&pod);
+        let ports = &views[0].ports;
+        assert_eq!(ports.len(), 2);
+        assert_eq!(
+            (
+                ports[0].name.as_deref(),
+                ports[0].port,
+                ports[0].protocol.as_str()
+            ),
+            (Some("http"), 8080, "TCP")
+        );
+        assert!(ports[0].forwardable());
+        assert_eq!((ports[1].port, ports[1].protocol.as_str()), (5353, "UDP"));
+        assert!(!ports[1].forwardable());
+        assert!(ports.iter().all(|port| port.container.is_none()));
+    }
+
+    #[test]
     fn a_running_init_container_or_a_ready_pod_choose_their_default() {
         let mut pod = pod("api-1");
         pod.init_containers = vec![spec("init-config")];
@@ -656,6 +717,21 @@ mod tests {
             })
         );
         assert_eq!(view.computed_at, 9_000);
+        // A Pod whose container runs: no Why tab (it shows only while the object fails).
+        let mut web = pod("web-0");
+        web.containers = vec![spec("app")];
+        web.container_statuses = vec![self::status("app", true, 0, ContainerState::Running)];
+        let key = state.upsert_pod(web);
+        let view = detail_view(&state, &key, 9_000);
+        assert_eq!(
+            view.tabs,
+            [
+                DetailTab::Overview,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
+        );
     }
 
     #[test]

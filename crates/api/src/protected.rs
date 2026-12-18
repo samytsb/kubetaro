@@ -1,25 +1,41 @@
-//! Protected actions: exec into a container, and the delete of one object.
+//! Protected actions: exec into a container, the delete of one object, the edit of one
+//! object, the scale and the restart of one workload, the cordon (or uncordon) and the
+//! drain of one Node, and the suspend (or resume) and the trigger of one CronJob.
 //!
 //! # What the UI sends and receives
 //!
 //! 1. The UI sends [`crate::Command::RequestProtectedAction`] with a
 //!    [`ProtectedAction`]: `s` (exec, like k9s) on a Pod and one of its containers,
-//!    with the language of the UI (for the lines the exec script prints), or
-//!    "Supprimer…" (⌘⌫) on one object.
+//!    with the language of the UI (for the lines the exec script prints),
+//!    "Supprimer…" (⌘⌫) on one object, "Mettre à l'échelle…" on a Deployment, a
+//!    StatefulSet or a ReplicaSet (with the replicas typed in its dialog),
+//!    "Redémarrer…" on a Deployment, a StatefulSet or a DaemonSet, "Cordonner…" or
+//!    "Décordonner…" and "Drainer…" on a Node, "Suspendre…" or "Reprendre…" and
+//!    "Déclencher…" on a CronJob. An edit is asked with
+//!    [`crate::Command::ReviewEdit`] instead, which carries the draft: see
+//!    [`crate::edit`] (a `RequestProtectedAction` of an edit is answered with
+//!    `protected.invalid_target`).
 //! 2. The host answers either [`crate::Event::ConfirmationRequired`] with a
 //!    [`ConfirmationRequest`] (the popup: context, namespace, object, action and the
 //!    confirmed identity; for a delete, the real kind, the uid and the consequences in
-//!    [`ConfirmationRequest::delete`]), or [`crate::Event::ActionUnavailable`] with
-//!    the reason to show on the disabled action: `protected.identity_unconfirmed`,
+//!    [`ConfirmationRequest::delete`]; for an edit, the real kind, the uid, the
+//!    resourceVersion and the changed paths in [`ConfirmationRequest::edit`]; for a
+//!    scale, a restart, a cordon, a suspend or a trigger, the real kind, the uid, the
+//!    replicas now, the name of the Job a trigger creates and the notes in
+//!    [`ConfirmationRequest::write`]), or [`crate::Event::ActionUnavailable`] with the
+//!    reason to show on the disabled action: `protected.identity_unconfirmed`,
 //!    `protected.offline`, `protected.invalid_target`, `exec.kubectl_not_found` (with
-//!    the command to copy), `delete.uid_unknown`.
+//!    the command to copy), `delete.uid_unknown`, `protected.uid_unknown`.
 //! 3. The user confirms in the popup with its action button ("Supprimer", "Ouvrir le
-//!    shell"; "Annuler" has the focus, so Enter alone never confirms): the UI sends
-//!    [`crate::Command::ConfirmProtectedAction`] with the request number, or
+//!    shell", "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordonner",
+//!    "Décordonner", "Suspendre", "Reprendre", "Déclencher", "Drainer"; "Annuler" has
+//!    the focus, so Enter alone never confirms): the
+//!    UI sends [`crate::Command::ConfirmProtectedAction`] with the request number, or
 //!    [`crate::Command::CancelProtectedAction`]. The host runs the action only if the
 //!    request is the pending one and nothing changed since the popup showed it (the
-//!    same context and identity; for a delete the same object and uid), and if the
-//!    action may still run. A request that is no longer pending is answered with
+//!    same context and identity; for a delete, an edit, a scale, a restart, a cordon, a
+//!    suspend or a trigger the same object and uid), and
+//!    if the action may still run. A request that is no longer pending is answered with
 //!    [`crate::Event::ConfirmationRejected`] (`protected.request_stale`, the popup
 //!    closes). A context, identity or object that changed since the popup showed it
 //!    is answered with [`crate::Event::ActionUnavailable`] carrying
@@ -37,24 +53,164 @@
 //!      or [`crate::Event::DeleteFailed`] (`delete.forbidden` with the `kubectl auth
 //!      can-i delete` command, `delete.not_found`, `delete.conflict`: the uid shown is
 //!      no longer the object's, `delete.failed`, `delete.no_answer`, a transport code).
-//!      A delete sent cannot be cancelled.
+//!      A delete sent cannot be cancelled;
+//!    - edit: [`crate::Event::EditApplied`] (the API server accepted the one `PATCH`)
+//!      or [`crate::Event::EditFailed`] (see [`crate::edit`]). An edit sent cannot be
+//!      cancelled;
+//!    - scale, restart, cordon and suspend: [`crate::Event::WriteApplied`] (the API
+//!      server accepted the one `PATCH`) or [`crate::Event::WriteFailed`] (`scale.*`,
+//!      `restart.*`, `cordon.*` or `suspend.*`: `forbidden` with the `kubectl auth can-i
+//!      patch` command, `not_found`, `conflict`: the uid shown is no longer the
+//!      object's, `invalid` with the causes, `failed`, `no_answer`; `protected.offline`,
+//!      a transport code). None can be cancelled once sent;
+//!    - trigger: [`crate::Event::WriteApplied`] with the name of the Job created (the
+//!      API server accepted its one `POST`) or [`crate::Event::WriteFailed`]
+//!      (`trigger.*`, the same reasons; `conflict` also when a Job of that name
+//!      exists). It cannot be cancelled once sent;
+//!    - drain: the events of an exec ([`crate::Event::ExecLaunched`] and the others),
+//!      whose `pod` is the Node and whose `container` is empty: the drain runs
+//!      `kubectl drain` in the system terminal, the app sends nothing to the cluster.
 //!
 //! The values of a Secret are not a protected action: see [`crate::secret_values`].
 
 use serde::{Deserialize, Serialize};
 
+use crate::edit::EditFacts;
 use crate::key::{Kind, ObjectKey};
+use crate::resources::ResourceId;
+
+/// The most replicas "Mettre à l'échelle…" accepts: a guard against a typo (the popup
+/// still shows the change, "3 → 5", before anything is sent).
+pub const MAX_REPLICAS: u32 = 1_000;
+
+/// The API group of the workloads a scale or a restart targets.
+const APPS_GROUP: &str = "apps";
+
+/// The plurals of the kinds "Mettre à l'échelle…" targets.
+const SCALABLE: [&str; 3] = ["deployments", "statefulsets", "replicasets"];
+
+/// The plurals of the kinds "Redémarrer…" targets.
+const RESTARTABLE: [&str; 3] = ["deployments", "statefulsets", "daemonsets"];
+
+/// The options of the `kubectl drain <node>` that "Drainer…" runs in a terminal, after
+/// the name of the Node: the Pods of a DaemonSet stay (their controller would put them
+/// back), and the Pods with an `emptyDir` volume are evicted (its data is lost).
+pub const DRAIN_FLAGS: [&str; 2] = ["--ignore-daemonsets", "--delete-emptydir-data"];
+
+/// The group and the plural of the Nodes ("Cordonner…", "Drainer…").
+const NODES: (&str, &str) = ("", "nodes");
+
+/// The group and the plural of the CronJobs ("Suspendre…", "Déclencher…").
+const CRON_JOBS: (&str, &str) = ("batch", "cronjobs");
+
+/// Whether `kind` is one of the `apps` kinds of `plurals`.
+fn apps_kind(kind: Kind, plurals: &[&str]) -> bool {
+    match kind {
+        Kind::Resource(id) => plurals
+            .iter()
+            .any(|plural| id == ResourceId::of(APPS_GROUP, plural)),
+        _ => false,
+    }
+}
+
+/// Whether objects of `kind` can be scaled: a Deployment, a StatefulSet or a ReplicaSet.
+pub fn scalable(kind: Kind) -> bool {
+    apps_kind(kind, &SCALABLE)
+}
+
+/// Whether objects of `kind` can be restarted: a Deployment, a StatefulSet or a
+/// DaemonSet.
+pub fn restartable(kind: Kind) -> bool {
+    apps_kind(kind, &RESTARTABLE)
+}
+
+/// Whether `kind` is the Node of the core group: it can be cordoned, uncordoned and
+/// drained.
+pub fn is_node(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(NODES.0, NODES.1))
+}
+
+/// Whether `kind` is the CronJob of `batch`: it can be suspended, resumed and
+/// triggered.
+pub fn is_cron_job(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(CRON_JOBS.0, CRON_JOBS.1))
+}
 
 /// A dangerous action of v0.1: it always asks for a confirmation in a popup.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ProtectedAction {
+    /// Edit one object from its YAML tab ("Vérifier…", then "Appliquer"): asked with
+    /// [`crate::Command::ReviewEdit`] (it carries the draft), then once confirmed in
+    /// the popup, one JSON merge `PATCH` of that object carrying the uid and the
+    /// resourceVersion of the object read. See [`crate::edit`].
+    Edit {
+        /// The object.
+        object: ObjectKey,
+    },
     /// Delete one object ("Supprimer…", ⌘⌫): once confirmed in the popup, one
     /// `DELETE` of that object on its own path, with `propagationPolicy: Background`
     /// and the uid the popup showed as precondition.
     Delete {
         /// The object.
         object: ObjectKey,
+    },
+    /// Scale one workload ("Mettre à l'échelle…": a Deployment, a StatefulSet or a
+    /// ReplicaSet): once confirmed in the popup, one JSON merge `PATCH` of that object
+    /// setting `spec.replicas` to `replicas`, carrying the uid the popup showed.
+    Scale {
+        /// The workload.
+        object: ObjectKey,
+        /// The replicas wanted, 0 to [`MAX_REPLICAS`].
+        replicas: u32,
+    },
+    /// Restart the Pods of one workload ("Redémarrer…": a Deployment, a StatefulSet or
+    /// a DaemonSet), as `kubectl rollout restart` does: once confirmed in the popup, one
+    /// JSON merge `PATCH` of that object setting the
+    /// `kubectl.kubernetes.io/restartedAt` annotation of its Pod template to the time
+    /// of the host (RFC 3339), carrying the uid the popup showed.
+    Restart {
+        /// The workload.
+        object: ObjectKey,
+    },
+    /// Cordon one Node ("Cordonner…", `unschedulable` true: no new Pod is placed on it)
+    /// or uncordon it ("Décordonner…", false): once confirmed in the popup, one JSON
+    /// merge `PATCH` of that Node setting `spec.unschedulable`, carrying the uid the
+    /// popup showed.
+    Cordon {
+        /// The Node.
+        object: ObjectKey,
+        /// The value of `spec.unschedulable` to set.
+        unschedulable: bool,
+    },
+    /// Suspend one CronJob ("Suspendre…", `suspend` true: no scheduled run starts) or
+    /// resume it ("Reprendre…", false): once confirmed in the popup, one JSON merge
+    /// `PATCH` of that CronJob setting `spec.suspend`, carrying the uid the popup showed.
+    Suspend {
+        /// The CronJob.
+        object: ObjectKey,
+        /// The value of `spec.suspend` to set.
+        suspend: bool,
+    },
+    /// Run one CronJob now ("Déclencher…"), as `kubectl create job --from=cronjob/…`:
+    /// once confirmed in the popup, one read of the CronJob (its uid must still be the
+    /// one shown), then one `POST` of a Job built from its `spec.jobTemplate`, named as
+    /// the popup showed, with an ownerReference to the CronJob.
+    Trigger {
+        /// The CronJob.
+        object: ObjectKey,
+    },
+    /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
+    /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
+    /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
+    /// files of the app. The app sends nothing to the cluster itself.
+    Drain {
+        /// The Node.
+        object: ObjectKey,
+        /// The language of the lines the drain script prints, as for an exec (empty or
+        /// unknown: English).
+        #[serde(default)]
+        language: String,
     },
     /// Open a shell in a container, in the system terminal (`s`).
     Exec {
@@ -76,11 +232,19 @@ pub enum ProtectedAction {
 }
 
 impl ProtectedAction {
-    /// The object the action is about (the Pod, the object to delete).
+    /// The object the action is about (the Pod, the object to delete, edit, scale,
+    /// restart, cordon, drain, suspend or trigger).
     pub fn object(&self) -> &ObjectKey {
         match self {
             ProtectedAction::Exec { pod, .. } => pod,
-            ProtectedAction::Delete { object } => object,
+            ProtectedAction::Delete { object }
+            | ProtectedAction::Edit { object }
+            | ProtectedAction::Scale { object, .. }
+            | ProtectedAction::Restart { object }
+            | ProtectedAction::Cordon { object, .. }
+            | ProtectedAction::Suspend { object, .. }
+            | ProtectedAction::Trigger { object }
+            | ProtectedAction::Drain { object, .. } => object,
         }
     }
 
@@ -90,17 +254,49 @@ impl ProtectedAction {
     }
 
     /// Whether the action targets the kind it needs (a Pod for an exec, any object but
-    /// an owner known by its name only for a delete) and has a non-empty container or
-    /// object name.
+    /// an owner known by its name only for a delete or an edit, a namespaced
+    /// [`scalable`] or [`restartable`] workload for a scale or a restart, a Node with no
+    /// namespace for a cordon or a drain, a namespaced CronJob for a suspend or a
+    /// trigger) and has a non-empty container or object name; a scale asks for at most
+    /// [`MAX_REPLICAS`].
     pub fn has_valid_target(&self) -> bool {
         match self {
             ProtectedAction::Exec { pod, container, .. } => {
                 pod.kind == Kind::Pod && pod.namespace.is_some() && !container.is_empty()
             }
-            ProtectedAction::Delete { object } => {
+            ProtectedAction::Delete { object } | ProtectedAction::Edit { object } => {
                 object.kind != Kind::Owner && !object.name.is_empty()
             }
+            ProtectedAction::Scale { object, replicas } => {
+                scalable(object.kind)
+                    && object.namespace.is_some()
+                    && !object.name.is_empty()
+                    && *replicas <= MAX_REPLICAS
+            }
+            ProtectedAction::Restart { object } => {
+                restartable(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
+            ProtectedAction::Cordon { object, .. } | ProtectedAction::Drain { object, .. } => {
+                is_node(object.kind) && object.namespace.is_none() && !object.name.is_empty()
+            }
+            ProtectedAction::Suspend { object, .. } | ProtectedAction::Trigger { object } => {
+                is_cron_job(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
         }
+    }
+
+    /// Whether the action is a scale, a restart, a cordon, a suspend or a trigger: one
+    /// simple write of one object whose target the host resolves from what it holds
+    /// ([`ConfirmationRequest::write`]).
+    pub fn is_write(&self) -> bool {
+        matches!(
+            self,
+            ProtectedAction::Scale { .. }
+                | ProtectedAction::Restart { .. }
+                | ProtectedAction::Cordon { .. }
+                | ProtectedAction::Suspend { .. }
+                | ProtectedAction::Trigger { .. }
+        )
     }
 }
 
@@ -122,7 +318,9 @@ pub enum ExecShellChoice {
 
 /// What the confirmation popup shows: the context, the namespace, the object and the
 /// action, and the confirmed identity (for a delete, the real kind, the uid and the
-/// consequences too).
+/// consequences too; for an edit, the real kind, the uid, the resourceVersion and the
+/// changed paths; for a scale, a restart, a cordon, a suspend or a trigger, the real
+/// kind, the uid, the replicas now, the Job a trigger creates and the notes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmationRequest {
     /// Number of the request: send it back in
@@ -132,7 +330,7 @@ pub struct ConfirmationRequest {
     pub context: String,
     /// The namespace of the object.
     pub namespace: Option<String>,
-    /// The object (the Pod, the object to delete).
+    /// The object (the Pod, the object to delete or edit).
     pub object: ObjectKey,
     /// The action.
     pub action: ProtectedAction,
@@ -143,6 +341,64 @@ pub struct ConfirmationRequest {
     /// unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete: Option<DeleteFacts>,
+    /// What the popup of an edit adds: the real kind name, the uid and the
+    /// resourceVersion the patch carries, and the changed paths (masked under `data`
+    /// and `stringData` of a Secret). `None` for an exec or a delete (their JSON form
+    /// is unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<EditFacts>,
+    /// What the popup of a scale, a restart, a cordon, a suspend or a trigger adds: the
+    /// real kind name, the uid the write carries, the replicas the object asks for now
+    /// (a scale: "3 → 5"), the name of the Job a trigger creates, and what may undo the
+    /// change. `None` for the other actions (their JSON form is unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<WriteFacts>,
+}
+
+/// What the popup of a scale, a restart, a cordon, a suspend or a trigger shows besides
+/// the common recap. Everything comes from what the app already holds (the name of the
+/// Job from the clock of the host): no request is sent to fill it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WriteFacts {
+    /// The real Kubernetes kind name (`Deployment`).
+    pub kind_name: String,
+    /// The uid the popup showed: a patch carries it, so a newer object of the same
+    /// name is never changed (a merge patch has no uid precondition: the API server
+    /// refuses the uid as an immutable field, 422 on `metadata.uid`, which the host
+    /// reports as the conflict of the action); a trigger checks it on the CronJob it
+    /// reads, and its Job names it as owner.
+    pub uid: String,
+    /// The replicas the object asks for now (`spec.replicas`), for a scale, when the
+    /// app holds them (its open detail, the row of its list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicas: Option<u32>,
+    /// The name of the Job a trigger creates (`<cronjob>-manual-<suffix>`), fixed when
+    /// the popup opens: the `POST` sends this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    /// What may undo the change, in display order (a scale, a suspend or a resume).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<WriteNote>,
+}
+
+/// Something the popup of a scale (or a suspend) warns about: it may set the value
+/// back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "note", rename_all = "snake_case")]
+pub enum WriteNote {
+    /// A HorizontalPodAutoscaler the app holds targets the object: it sets the replicas
+    /// itself.
+    Autoscaler {
+        /// The name of the HorizontalPodAutoscaler.
+        name: String,
+    },
+    /// Argo CD tracks the object (its `argocd.argoproj.io/tracking-id` annotation or
+    /// its `argocd.argoproj.io/instance` label): a sync may revert the change.
+    ArgoCd {
+        /// The Application, when the annotation or the label names it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        application: Option<String>,
+    },
 }
 
 /// What the popup of a delete shows besides the common recap.
@@ -240,9 +496,230 @@ mod tests {
             ObjectKey::namespaced(Kind::Pod, "payments", ""),
         ] {
             assert!(
-                !ProtectedAction::Delete { object: invalid }.has_valid_target(),
+                !ProtectedAction::Delete {
+                    object: invalid.clone()
+                }
+                .has_valid_target(),
                 "an owner known by its name only, or no name"
             );
+            assert!(
+                !ProtectedAction::Edit { object: invalid }.has_valid_target(),
+                "an owner known by its name only, or no name"
+            );
+        }
+        let deployment = ObjectKey::namespaced(
+            Kind::Resource(crate::ResourceId::of("apps", "deployments")),
+            "payments",
+            "api",
+        );
+        let edit = ProtectedAction::Edit {
+            object: deployment.clone(),
+        };
+        assert_eq!(edit.object(), &deployment);
+        assert_eq!(edit.namespace(), Some("payments"));
+        assert!(edit.has_valid_target());
+        let json = serde_json::to_string(&edit).unwrap_or_default();
+        assert!(json.contains(r#""action":"edit""#), "{json}");
+    }
+
+    #[test]
+    fn scale_and_restart_target_their_workload_kinds_only() {
+        let apps = |plural: &str, name: &str| {
+            ObjectKey::namespaced(
+                Kind::Resource(ResourceId::of("apps", plural)),
+                "payments",
+                name,
+            )
+        };
+        let deployment = apps("deployments", "api");
+        let scale = ProtectedAction::Scale {
+            object: deployment.clone(),
+            replicas: 5,
+        };
+        assert_eq!(scale.object(), &deployment);
+        assert!(scale.has_valid_target() && scale.is_write());
+        let json = serde_json::to_string(&scale).unwrap_or_default();
+        assert_eq!(
+            json,
+            format!(
+                r#"{{"action":"scale","object":{},"replicas":5}}"#,
+                serde_json::to_string(&deployment).unwrap_or_default()
+            )
+        );
+        assert_eq!(
+            serde_json::from_str::<ProtectedAction>(&json).ok(),
+            Some(scale)
+        );
+        let restart = ProtectedAction::Restart {
+            object: deployment.clone(),
+        };
+        assert!(restart.has_valid_target() && restart.is_write());
+        let json = serde_json::to_string(&restart).unwrap_or_default();
+        assert!(json.contains(r#""action":"restart""#), "{json}");
+        assert!(!ProtectedAction::Delete { object: deployment }.is_write());
+
+        // Scale: Deployment, StatefulSet, ReplicaSet; 0 to MAX_REPLICAS.
+        for (plural, scales, restarts) in [
+            ("deployments", true, true),
+            ("statefulsets", true, true),
+            ("replicasets", true, false),
+            ("daemonsets", false, true),
+            ("controllerrevisions", false, false),
+        ] {
+            let object = apps(plural, "web");
+            assert_eq!(scalable(object.kind), scales, "{plural}");
+            assert_eq!(restartable(object.kind), restarts, "{plural}");
+            for replicas in [0, MAX_REPLICAS] {
+                let action = ProtectedAction::Scale {
+                    object: object.clone(),
+                    replicas,
+                };
+                assert_eq!(action.has_valid_target(), scales, "{plural} {replicas}");
+            }
+            assert_eq!(
+                ProtectedAction::Restart { object }.has_valid_target(),
+                restarts,
+                "{plural}"
+            );
+        }
+        let too_many = ProtectedAction::Scale {
+            object: apps("deployments", "api"),
+            replicas: MAX_REPLICAS + 1,
+        };
+        assert!(!too_many.has_valid_target());
+        // Another group with the same plural, an engine kind, no name, no namespace.
+        for object in [
+            ObjectKey::namespaced(
+                Kind::Resource(ResourceId::of("example.com", "deployments")),
+                "payments",
+                "api",
+            ),
+            ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+            apps("deployments", ""),
+            ObjectKey::cluster(Kind::Resource(ResourceId::of("apps", "deployments")), "api"),
+        ] {
+            assert!(
+                !ProtectedAction::Scale {
+                    object: object.clone(),
+                    replicas: 1,
+                }
+                .has_valid_target(),
+                "{object:?}"
+            );
+            assert!(
+                !ProtectedAction::Restart {
+                    object: object.clone()
+                }
+                .has_valid_target(),
+                "{object:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cordon_drain_suspend_and_trigger_target_their_kinds_only() {
+        let node = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1");
+        let cron_job = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("batch", "cronjobs")),
+            "payments",
+            "backup",
+        );
+        assert!(is_node(node.kind) && !is_node(cron_job.kind));
+        assert!(is_cron_job(cron_job.kind) && !is_cron_job(node.kind));
+        let cordon = ProtectedAction::Cordon {
+            object: node.clone(),
+            unschedulable: true,
+        };
+        let drain = ProtectedAction::Drain {
+            object: node.clone(),
+            language: "fr".to_string(),
+        };
+        let suspend = ProtectedAction::Suspend {
+            object: cron_job.clone(),
+            suspend: false,
+        };
+        let trigger = ProtectedAction::Trigger {
+            object: cron_job.clone(),
+        };
+        for (action, object, write) in [
+            (&cordon, &node, true),
+            (&drain, &node, false),
+            (&suspend, &cron_job, true),
+            (&trigger, &cron_job, true),
+        ] {
+            assert_eq!(action.object(), object);
+            assert!(action.has_valid_target(), "{action:?}");
+            assert_eq!(action.is_write(), write, "{action:?}");
+            let json = serde_json::to_string(action).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<ProtectedAction>(&json).ok().as_ref(),
+                Some(action),
+                "{json}"
+            );
+        }
+        assert_eq!(
+            serde_json::to_string(&cordon).unwrap_or_default(),
+            format!(
+                r#"{{"action":"cordon","object":{},"unschedulable":true}}"#,
+                serde_json::to_string(&node).unwrap_or_default()
+            )
+        );
+        let json = serde_json::to_string(&suspend).unwrap_or_default();
+        assert!(json.contains(r#""action":"suspend""#) && json.contains(r#""suspend":false"#));
+        // A drain sent without its language reads as English, as an exec.
+        let bare = format!(
+            r#"{{"action":"drain","object":{}}}"#,
+            serde_json::to_string(&node).unwrap_or_default()
+        );
+        assert!(matches!(
+            serde_json::from_str::<ProtectedAction>(&bare),
+            Ok(ProtectedAction::Drain { language, .. }) if language.is_empty()
+        ));
+
+        // A Node is cluster-scoped and a CronJob namespaced; another kind, another
+        // group or no name is refused.
+        let namespaced_node = ObjectKey::namespaced(node.kind, "payments", "worker-1");
+        let cluster_cron_job = ObjectKey::cluster(cron_job.kind, "backup");
+        let other_group = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("example.com", "cronjobs")),
+            "payments",
+            "backup",
+        );
+        for object in [
+            namespaced_node,
+            ObjectKey::cluster(node.kind, ""),
+            cron_job.clone(),
+        ] {
+            for action in [
+                ProtectedAction::Cordon {
+                    object: object.clone(),
+                    unschedulable: false,
+                },
+                ProtectedAction::Drain {
+                    object: object.clone(),
+                    language: String::new(),
+                },
+            ] {
+                assert!(!action.has_valid_target(), "{action:?}");
+            }
+        }
+        for object in [
+            cluster_cron_job,
+            other_group,
+            ObjectKey::namespaced(cron_job.kind, "payments", ""),
+            node,
+        ] {
+            for action in [
+                ProtectedAction::Suspend {
+                    object: object.clone(),
+                    suspend: true,
+                },
+                ProtectedAction::Trigger {
+                    object: object.clone(),
+                },
+            ] {
+                assert!(!action.has_valid_target(), "{action:?}");
+            }
         }
     }
 }

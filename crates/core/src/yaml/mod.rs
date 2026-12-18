@@ -2,6 +2,8 @@
 //!
 //! - [`yaml_tab_from_json`] turns one object, as the API server sent it in JSON, into
 //!   the text of the UI's YAML tab. UI YAML tab only: the assistant never calls it.
+//!   [`yaml_tab_with_base`] gives the same text and the [`EditBase`] the host keeps to
+//!   check an edit of that text ([`crate::edit`]).
 //! - [`object_yaml`] is the assistant's view (and the YAML tab's fallback after a 403
 //!   on a Secret, built from the metadata the host holds): a Secret keeps its metadata
 //!   only, and a store's provider is redacted.
@@ -50,7 +52,8 @@
 //! `data`, `status`), the metadata with its name and namespace first; other keys come
 //! in alphabetical order. The same object always gives the same text.
 //!
-//! Depends only on [`crate::model`] (the annotation allowlist) and `kd-api`.
+//! Depends only on [`crate::model`] (the annotation allowlist), [`crate::edit`] (the
+//! type of its base) and `kd-api`.
 
 use std::fmt;
 
@@ -60,6 +63,7 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
+use crate::edit::EditBase;
 use crate::model::meta::is_allowed_annotation;
 use crate::model::text::REDACTED;
 
@@ -101,6 +105,31 @@ const INDENT: usize = 2;
 pub fn yaml_tab_from_json(kind: Kind, json: &str) -> Option<YamlText> {
     let object = read_source(kind, json)?;
     Some(render(kind, &object, Audience::Tab))
+}
+
+/// UI YAML tab only, like [`yaml_tab_from_json`]: the same text, and the object it
+/// shows as it was read (the strings before [`display_safe`]), which the host keeps to
+/// check an edit of that text ([`crate::edit::plan_edit`]). The base never leaves the
+/// host.
+pub fn yaml_tab_with_base(kind: Kind, json: &str) -> Option<(YamlText, EditBase)> {
+    let object = read_source(kind, json)?;
+    let shown = clean_object(kind, &object, Audience::Tab);
+    let text = tab_text(&shown);
+    Some((text, EditBase::new(kind, shown)))
+}
+
+/// The YAML text of an object already cleaned for its reader (for an [`EditBase`]: the
+/// text its YAML tab showed).
+pub(crate) fn tab_text(object: &Value) -> YamlText {
+    let mut text = String::new();
+    match object {
+        Value::Object(map) => write_map(&mut text, map, 0, &TOP_LEVEL_ORDER),
+        other => {
+            text.push_str(&scalar(other));
+            text.push('\n');
+        }
+    }
+    YamlText::new(text)
 }
 
 /// Reads the JSON body of an object of `kind`, skipping without allocation what the
@@ -269,16 +298,7 @@ enum Audience {
 
 /// The YAML text of `object` for `audience`.
 fn render(kind: Kind, object: &Value, audience: Audience) -> YamlText {
-    let cleaned = clean_object(kind, object, audience);
-    let mut text = String::new();
-    match &cleaned {
-        Value::Object(map) => write_map(&mut text, map, 0, &TOP_LEVEL_ORDER),
-        other => {
-            text.push_str(&scalar(other));
-            text.push('\n');
-        }
-    }
-    YamlText::new(text)
+    tab_text(&clean_object(kind, object, audience))
 }
 
 /// The fields of a Secret the YAML tab shows besides `apiVersion`, `kind` and

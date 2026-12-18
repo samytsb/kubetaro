@@ -2,36 +2,41 @@
 //!
 //! # Rows
 //!
-//! With an empty query: "Aller à" (the screens of the sidebar that hold a list or the
-//! dashboard) and "Actions" (change the context, the namespace, open a kubeconfig file,
-//! the diagnostic report, the language, the shortcuts sheet). With a query:
-//! "Ressources" (the best [`RESOURCE_LIMIT`] objects of the host index,
+//! With an empty query: "Aller à" (the suggested screens: the dashboard, Issues, Pods,
+//! Deployments, the External Secrets view, Applications and Certificates when served,
+//! the port-forwards) and "Actions" (change the context, the namespace, open a
+//! kubeconfig file, the diagnostic report, the language, the shortcuts sheet). With a
+//! query: "Ressources" (the best [`RESOURCE_LIMIT`] objects of the host index,
 //! [`crate::matcher`]), "Actions sur <name>" for the highlighted object, the screens
-//! whose label matches, "Contextes" (the contexts whose name or host matches, every
+//! whose label matches (every entry of the sidebar: each kind the user can list), "Contextes" (the contexts whose name or host matches, every
 //! context when the query matches "Changer de contexte…": Enter opens one through the
 //! pick of the context picker, rule L2), then the actions whose label matches. Before
 //! a context is open (no-context start), only the contexts (all of them with an empty
 //! query) and the actions that need no cluster are listed. In
-//! namespace mode (⌘⇧N, "Changer de namespace…"): "Tous les namespaces" and the
-//! namespaces the selector of the list shown offers, filtered by the query; a screen
-//! without that selector says so instead ([`NamespaceTarget`]).
+//! namespace mode ("Changer de namespace…", ⌘⇧N where no namespace token shows; on a
+//! list ⌘⇧N opens the popover of its token): "Tous les namespaces" and the namespaces
+//! the namespace token offers, filtered by the query; picking one sets that namespace
+//! alone for every list ([`crate::lists::set_namespace`]); a screen without the token
+//! says so instead ([`NamespaceTarget`]).
 //!
 //! # Actions
 //!
-//! An object has only the actions of its kind, and each calls what the button or key
-//! of the window calls: "Ouvrir" ([`crate::keys::open_detail`], Enter), "Pourquoi ça
-//! échoue ?" (`w`: [`crate::keys::open_chain`] for a Pod or an ExternalSecret,
-//! [`crate::why::ask_why`] for an Argo CD Application or a Certificate, in its list),
+//! An object has only the actions of its kind (the model of the action bar,
+//! [`crate::actions`], with "Ouvrir" and "Pourquoi" added), and each calls what the
+//! button or key of the window calls: "Ouvrir" (the detail drawer over its own list,
+//! [`crate::drawer::open_object`], Enter; a Secret over the screen shown), "Pourquoi ça échoue ?" (only for an object
+//! whose severity in the index is failing; `w`: the Why tab of its drawer),
 //! "Logs" (`l`, a Pod), "Shell" (`s`, a Pod: [`crate::keys::start_exec`], so the
 //! container chooser, the plugin approval and the confirmation popup all follow; the
 //! row is disabled with the reason of the Shell button when exec cannot run), "Afficher
 //! les valeurs" (a Secret: its detail opens on its Overview, then its values are read
 //! once, as its button does; never disabled: a read that cannot run says why in the
-//! detail), "Copier la chaîne en Markdown" (`y`: the chain is
-//! shown, then copied once it is there). ⌘↵ shows the object in its list
-//! ([`show_in_list`]): its screen, its row selected once the list shows it (the side
-//! panel opens as a row selection opens it). A Secret has no list from the palette: it
-//! would list the Secrets of every namespace (rule S1/ENG-24).
+//! detail), "Éditer" (⌘E: the drawer on its YAML tab in edit mode, [`crate::edit`];
+//! disabled with the reason of the Éditer button), "Copier la chaîne en Markdown" (`y`:
+//! the drawer asks for the chain, which is copied once it is there). ⌘↵ shows the object in its list ([`show_in_list`]):
+//! its screen, its row selected once the list shows it. A Secret and an Event show in their
+//! generic tables, as their sidebar entries open them (the Secrets table reads the
+//! metadata only, never a value); an owner placeholder has no list.
 //!
 //! # Keys
 //!
@@ -49,13 +54,15 @@
 //! Pure: the reducer is tested without a webview.
 
 use kd_api::detail::DetailTab;
+use kd_api::rows::Severity;
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_shell::palette::PaletteIndex;
 
+use crate::drawer::{open_object, show_list_of};
 use crate::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, focus_region, go_to,
-    open_chain, open_detail, open_picker, select_row, start_exec,
+    open_picker, select_row, start_exec,
 };
 use crate::matcher::{self, Found};
 use crate::state::{Region, Screen, ShowPending, UiState};
@@ -140,6 +147,17 @@ pub enum RowAction {
     CopyChain(ObjectKey),
     /// "Redirection de port…": the request of `⇧F` (the host answers with the dialog).
     PortForward(ObjectKey),
+    /// "Mettre à l'échelle…": the drawer of the workload and the dialog of its replicas.
+    Scale(ObjectKey),
+    /// "Redémarrer…": the request of the restart (the host answers with its confirmation
+    /// popup).
+    Restart(ObjectKey),
+    /// "Cordonner…", "Décordonner…", "Drainer…", "Déclencher…", "Suspendre…" or
+    /// "Reprendre…": the request of the action (the host answers with its confirmation
+    /// popup), as its button on the action bar.
+    Ask(ObjectKey, crate::actions::ObjectAction),
+    /// "Éditer": the YAML tab of the object in edit mode, as ⌘E.
+    Edit(ObjectKey),
     /// "Supprimer…": the request of ⌘⌫ (the host answers with its confirmation popup).
     Delete(ObjectKey),
     /// A screen.
@@ -166,6 +184,27 @@ pub enum RowAction {
     Namespace(Option<String>),
 }
 
+impl RowAction {
+    /// The action of the shared model this row stands for ([`crate::actions`]), for an
+    /// action of an object.
+    pub fn object_action(&self) -> Option<crate::actions::ObjectAction> {
+        use crate::actions::ObjectAction;
+        match self {
+            RowAction::Logs(_) => Some(ObjectAction::Logs),
+            RowAction::Shell(_) => Some(ObjectAction::Shell),
+            RowAction::PortForward(_) => Some(ObjectAction::PortForward),
+            RowAction::Scale(_) => Some(ObjectAction::Scale),
+            RowAction::Restart(_) => Some(ObjectAction::Restart),
+            RowAction::Ask(_, action) => Some(*action),
+            RowAction::ShowValues(_) => Some(ObjectAction::ShowValues),
+            RowAction::Edit(_) => Some(ObjectAction::Edit),
+            RowAction::Delete(_) => Some(ObjectAction::Delete),
+            RowAction::CopyChain(_) => Some(ObjectAction::CopyChain),
+            _ => None,
+        }
+    }
+}
+
 /// What a row is, whatever its place: its group and its action (an object row and the
 /// "Ouvrir" of the same object differ by their group).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -187,8 +226,8 @@ pub struct PaletteRow {
     pub object: Option<ObjectKey>,
     /// The position of an object row among the objects found.
     pub found: Option<usize>,
-    /// The list screen of the object, `None` when it has none from the palette (a
-    /// Secret).
+    /// The list screen of the object, `None` when it has none from the palette (an
+    /// owner placeholder, a kind the sidebar does not offer).
     pub list: Option<Screen>,
     /// Why the row cannot run, with the reason of the button it stands for.
     pub disabled: Option<(Code, Params)>,
@@ -227,6 +266,9 @@ pub struct GoToItem {
     pub screen: Screen,
     /// Its label.
     pub label: String,
+    /// It is listed with an empty query too (the other screens wait for a query that
+    /// matches their label).
+    pub suggested: bool,
 }
 
 /// An action of "Actions", with its label in the language shown.
@@ -250,12 +292,17 @@ pub struct ContextItem {
 /// Where the namespace mode sets the namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamespaceTarget {
-    /// The screen shown has no namespace selector (the dashboard, a detail, a kind
-    /// without namespaces).
+    /// The screen shown has no namespace token (the dashboard, the port-forwards, a
+    /// detail, a kind without namespaces).
     None,
-    /// The selector of the list shown offers these namespaces.
+    /// The namespace token offers these namespaces (the same on every list).
     List(Vec<String>),
 }
+
+/// Why an action of an object is disabled, `None` when it is enabled
+/// ([`crate::actions::block`]).
+pub type ActionBlock<'a> =
+    dyn Fn(&ObjectKey, crate::actions::ObjectAction) -> Option<(Code, Params)> + 'a;
 
 /// What the rows are built from (the UI gathers it from the frame and the catalog).
 pub struct RowSources<'a> {
@@ -271,11 +318,13 @@ pub struct RowSources<'a> {
     pub namespaces: &'a NamespaceTarget,
     /// The list screen of an object ([`list_screen`]).
     pub list_of: &'a dyn Fn(&ObjectKey) -> Option<Screen>,
-    /// Why the exec of a Pod cannot run ([`crate::protected::exec_block`]).
-    pub exec_block: &'a dyn Fn(&ObjectKey) -> Option<(Code, Params)>,
-    /// The block of the actions that act on the cluster: delete and port-forward
-    /// ([`crate::protected::block_reason`]: an identity not confirmed, offline).
-    pub cluster_block: Option<(Code, Params)>,
+    /// Why an action of an object is disabled: the gate of the button it stands for
+    /// on the action bar of the drawer ([`crate::actions::block`]), a refusal of the host for
+    /// this object included. Asked only for an action that has a gate.
+    pub block: &'a ActionBlock<'a>,
+    /// The state the app holds of an object ([`crate::actions::state_of`]): it picks
+    /// "Cordonner…" or "Décordonner…", "Suspendre…" or "Reprendre…".
+    pub state: &'a dyn Fn(&ObjectKey) -> crate::actions::ObjectState,
     /// The contexts of the kubeconfig, in order.
     pub contexts: &'a [ContextItem],
     /// List every context with an empty query (no context open yet).
@@ -314,14 +363,14 @@ pub fn rows(ui: &PaletteUi, sources: &RowSources<'_>) -> Vec<PaletteRow> {
             .or_else(|| objects().next());
         if let Some(entry) = highlighted {
             let list = (sources.list_of)(&entry.key);
-            for action in object_actions(&entry.key, list) {
-                let disabled = match &action {
-                    RowAction::Shell(pod) => (sources.exec_block)(pod),
-                    RowAction::Delete(_) | RowAction::PortForward(_) => {
-                        sources.cluster_block.clone()
-                    }
-                    _ => None,
-                };
+            let failing = entry.severity == Severity::Failing;
+            let state = (sources.state)(&entry.key);
+            for action in object_actions_in(&entry.key, list, failing, state) {
+                // The gate of the shared model: the reason of the button it stands for.
+                let disabled = action
+                    .object_action()
+                    .filter(|action| action.gate().is_some())
+                    .and_then(|action| (sources.block)(&entry.key, action));
                 rows.push(PaletteRow {
                     group: Group::ActionsOn,
                     action,
@@ -336,7 +385,14 @@ pub fn rows(ui: &PaletteUi, sources: &RowSources<'_>) -> Vec<PaletteRow> {
     let matches = |label: &str| {
         query.is_empty() || matcher::rank(&matcher::normalize(label), &query).is_some()
     };
-    for item in sources.go_to.iter().filter(|item| matches(&item.label)) {
+    let go_to = sources.go_to.iter().filter(|item| {
+        if query.is_empty() {
+            item.suggested
+        } else {
+            matches(&item.label)
+        }
+    });
+    for item in go_to {
         rows.push(PaletteRow::plain(Group::GoTo, RowAction::GoTo(item.screen)));
     }
     for name in context_matches(&query, sources) {
@@ -410,58 +466,73 @@ fn namespace_rows(query: &str, target: &NamespaceTarget) -> Vec<PaletteRow> {
     rows
 }
 
-/// The actions of an object, in order: only those its kind has. "Redirection de
-/// port…" comes after Shell for a Pod, after the others for a Service, Deployment or
-/// StatefulSet, and always before Delete.
-pub fn object_actions(key: &ObjectKey, list: Option<Screen>) -> Vec<RowAction> {
+/// The actions of an object, in order: "Ouvrir", "Pourquoi ça échoue ?" when it fails
+/// (`failing`: its severity in the index) and its kind has a "Why?" (a Pod or an
+/// ExternalSecret in its list, an Application or a Certificate in its detail), then the
+/// actions of its kind from the shared model ([`crate::actions::of`]: Logs, Shell,
+/// "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Cordonner…" and
+/// "Drainer…" of a Node, "Déclencher…" and "Suspendre…" of a CronJob, "Afficher les
+/// valeurs", "Éditer", "Copier la chaîne"), and "Supprimer…" last. "Copier le nom" is
+/// not a row: the palette has the name in its field already.
+pub fn object_actions(key: &ObjectKey, list: Option<Screen>, failing: bool) -> Vec<RowAction> {
+    object_actions_in(key, list, failing, crate::actions::ObjectState::default())
+}
+
+/// The actions of an object in `state` ([`object_actions`]; "Décordonner…" for a
+/// cordoned Node, "Reprendre…" for a suspended CronJob).
+pub fn object_actions_in(
+    key: &ObjectKey,
+    list: Option<Screen>,
+    failing: bool,
+    state: crate::actions::ObjectState,
+) -> Vec<RowAction> {
+    use crate::actions::ObjectAction;
     let mut actions = vec![RowAction::Open(key.clone())];
-    match key.kind {
-        Kind::Pod => {
-            actions.push(RowAction::Why(key.clone()));
-            actions.push(RowAction::Logs(key.clone()));
-            actions.push(RowAction::Shell(key.clone()));
-            actions.push(RowAction::PortForward(key.clone()));
-            actions.push(RowAction::CopyChain(key.clone()));
-        }
-        Kind::ExternalSecret => {
-            actions.push(RowAction::Why(key.clone()));
-            actions.push(RowAction::CopyChain(key.clone()));
-        }
-        Kind::Secret => actions.push(RowAction::ShowValues(key.clone())),
-        // An Argo CD Application or a Certificate: the "Pourquoi ?" panel of its view.
-        Kind::Resource(_) if list.is_some_and(Screen::has_why) => {
-            actions.push(RowAction::Why(key.clone()));
-        }
-        _ => {}
+    let why = failing
+        && match key.kind {
+            Kind::Pod | Kind::ExternalSecret => list.is_some(),
+            kind => DetailTab::has_why(kind),
+        };
+    if why {
+        actions.push(RowAction::Why(key.clone()));
     }
-    if key.kind != Kind::Pod && crate::port_forward::offered(key) {
-        actions.push(RowAction::PortForward(key.clone()));
+    let model = crate::actions::of_in(key, state);
+    for action in &model {
+        let row = match action {
+            ObjectAction::Logs => RowAction::Logs(key.clone()),
+            ObjectAction::Shell => RowAction::Shell(key.clone()),
+            ObjectAction::PortForward => RowAction::PortForward(key.clone()),
+            ObjectAction::Scale => RowAction::Scale(key.clone()),
+            ObjectAction::Restart => RowAction::Restart(key.clone()),
+            ObjectAction::Cordon
+            | ObjectAction::Uncordon
+            | ObjectAction::Drain
+            | ObjectAction::Trigger
+            | ObjectAction::Suspend
+            | ObjectAction::Resume => RowAction::Ask(key.clone(), *action),
+            ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
+            ObjectAction::Edit => RowAction::Edit(key.clone()),
+            ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),
+            ObjectAction::Delete | ObjectAction::CopyName => continue,
+        };
+        actions.push(row);
     }
-    // Every object the app lists can be deleted (an owner has no API path); last.
-    if key.kind != Kind::Owner {
+    if model.contains(&ObjectAction::Delete) {
         actions.push(RowAction::Delete(key.clone()));
     }
     actions
 }
 
-/// The list screen of an object, from the kinds the cluster serves: Pods, the
-/// External Secrets view, the Argo CD and cert-manager views, the generic table of its
-/// kind. `None` for a Secret (its list would read the Secrets of every namespace) and
-/// for a kind the sidebar does not offer.
+/// The list screen of an object, from the kinds the cluster serves: the screen of its
+/// sidebar entry (Pods, the External Secrets view, the generic table of its kind; a
+/// Secret its generic table, which reads the metadata only). `None` for an owner
+/// placeholder and for a kind the sidebar does not offer.
 pub fn list_screen(key: &ObjectKey, kinds: &kd_api::resources::KindList) -> Option<Screen> {
     match key.kind {
         Kind::Pod => Some(Screen::Pods),
         Kind::ExternalSecret => Some(Screen::ExternalSecrets),
-        Kind::Secret | Kind::Event | Kind::Owner => None,
-        Kind::Resource(id) => {
-            if Screen::Argo.kind() == Some(id) {
-                Some(Screen::Argo)
-            } else if Screen::CertManager.kind() == Some(id) {
-                Some(Screen::CertManager)
-            } else {
-                kinds.get(id).map(|kind| Screen::Kind(kind.id))
-            }
-        }
+        Kind::Owner => None,
+        Kind::Resource(id) => kinds.get(id).map(|kind| Screen::Kind(kind.id)),
         other => kinds
             .by_kind(other)
             .filter(|kind| !kind.dedicated_page)
@@ -521,8 +592,9 @@ pub fn open_palette(ui: &mut UiState, mode: PaletteMode) -> Vec<Effect> {
     ]
 }
 
-/// Closes the palette without moving the focus (an action moves it).
-fn close_quietly(ui: &mut UiState) -> Vec<Effect> {
+/// Closes the palette without moving the focus (an action moves it; so does
+/// "Continuer l'édition", [`crate::edit::hold_leave`]).
+pub(crate) fn close_quietly(ui: &mut UiState) -> Vec<Effect> {
     ui.palette.open = false;
     ui.palette.query.clear();
     ui.palette.highlighted = None;
@@ -653,7 +725,7 @@ pub fn palette_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> K
 }
 
 /// ⌘↵ on a row: its object is shown in its list (nothing for a row without object or
-/// an object without list, a Secret).
+/// an object without list, an owner placeholder).
 fn show_row_in_list(ui: &mut UiState, row: &PaletteRow) -> Vec<Effect> {
     let (Some(key), Some(screen)) = (row.object.clone(), row.list) else {
         return Vec::new();
@@ -687,36 +759,66 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
     }
     let table = ui.active_table();
     let acted = match row.action.clone() {
-        RowAction::Open(key) => open_detail(ui, table, key, DetailTab::Overview),
-        RowAction::Logs(key) => open_detail(ui, table, key, DetailTab::Logs),
-        RowAction::Shell(pod) => start_exec(ui, table, pod),
+        RowAction::Open(key) => open_object(ui, row.list, key, DetailTab::Overview),
+        RowAction::Logs(key) => open_object(ui, row.list, key, DetailTab::Logs),
+        RowAction::Shell(pod) => {
+            let mut acted = show_list_of(ui, row.list, &pod);
+            let table = ui.active_table();
+            acted.extend(start_exec(ui, table, pod));
+            acted
+        }
         RowAction::ShowValues(secret) => {
-            // The detail first: the host reads only the Secret open in the detail.
+            // The drawer first: the host reads only the Secret open in the drawer.
             let command = crate::secret_values::show(&secret);
-            let mut acted = open_detail(ui, table, secret, DetailTab::Overview);
+            let mut acted = open_object(ui, row.list, secret, DetailTab::Overview);
+            let table = ui.active_table();
             acted.push(Effect::Send { table, command });
             acted
         }
-        RowAction::Why(key) => match row.list {
-            Some(screen) => why(ui, key, screen),
-            None => Vec::new(),
-        },
+        RowAction::Why(key) => open_object(ui, row.list, key, DetailTab::Why),
+        // The drawer asks for the chain (its Why tab), copied once it is there.
         RowAction::CopyChain(key) => match row.list {
-            Some(screen) => {
-                let acted = why(ui, key.clone(), screen);
-                ui.chain_copy_pending = Some(key);
+            Some(_) => {
+                let mut acted = open_object(ui, row.list, key, DetailTab::Overview);
+                acted.extend(crate::keys::copy_detail_chain(ui, false));
                 acted
             }
             None => Vec::new(),
         },
-        RowAction::PortForward(key) => vec![Effect::Send {
+        RowAction::PortForward(key) => shared(
             table,
-            command: crate::port_forward::request(&key, None, None),
-        }],
-        RowAction::Delete(key) => vec![Effect::Send {
+            &key,
+            crate::actions::ObjectAction::PortForward,
+            ui.language,
+        ),
+        RowAction::Restart(key) => shared(
             table,
-            command: crate::protected::delete_request(&key),
-        }],
+            &key,
+            crate::actions::ObjectAction::Restart,
+            ui.language,
+        ),
+        RowAction::Ask(key, action) => shared(table, &key, action, ui.language),
+        RowAction::Delete(key) => shared(
+            table,
+            &key,
+            crate::actions::ObjectAction::Delete,
+            ui.language,
+        ),
+        // The drawer over its list (its detail brings the replicas the dialog starts
+        // from), then the dialog.
+        RowAction::Scale(key) => {
+            let mut acted = open_object(ui, row.list, key.clone(), DetailTab::Overview);
+            acted.extend(crate::protected::open_scale(ui, &key));
+            acted
+        }
+        // The drawer over its list, its YAML tab in edit mode (a Secret over the screen
+        // shown, as "Ouvrir").
+        RowAction::Edit(key) => {
+            let mut acted = open_object(ui, row.list, key.clone(), DetailTab::Yaml);
+            let table = crate::drawer::table_of(&key);
+            acted.extend(crate::edit::start(ui, table, key));
+            acted
+        }
         RowAction::GoTo(screen) => go_to(ui, screen),
         RowAction::SwitchContext => open_picker(ui, current_context.map(str::to_string)),
         RowAction::OpenContext(name) => vec![Effect::PickContext(name)],
@@ -750,24 +852,23 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
     effects
 }
 
-/// "Pourquoi ça échoue ?": the object in its list, and its chain (a Pod, an
-/// ExternalSecret) or its "Pourquoi ?" panel (an Application, a Certificate), as `w`
-/// on its row.
-fn why(ui: &mut UiState, key: ObjectKey, screen: Screen) -> Vec<Effect> {
-    let mut effects = show_in_list(ui, key.clone(), screen);
-    if screen.has_why() {
-        effects.extend(crate::why::ask_why(ui, key.clone()));
-        crate::peek::follow(ui, &key);
-        ui.chain.open = true;
-    } else {
-        effects.extend(open_chain(ui, screen.table(), key));
-    }
-    effects
+/// The request of an action of the shared model that asks the host
+/// ([`crate::actions::command`]): the port-forward dialog, the popup of a restart, a
+/// cordon, a drain (its script in `language`), a trigger, a suspend or a delete.
+fn shared(
+    table: TableId,
+    key: &ObjectKey,
+    action: crate::actions::ObjectAction,
+    language: kd_catalog::Locale,
+) -> Vec<Effect> {
+    crate::actions::command(key, action, language)
+        .map(|command| vec![Effect::Send { table, command }])
+        .unwrap_or_default()
 }
 
-/// Shows `key` in its list `screen` (⌘↵, "open in peek"): the screen as its sidebar
-/// entry shows it, then its row is selected once the list holds it, and the selection
-/// opens the peek on it ([`resolve_show_pending`]).
+/// Shows `key` in its list `screen` (⌘↵, "Voir dans la liste"): the screen as its
+/// sidebar entry shows it, then its row is selected once the list holds it
+/// ([`resolve_show_pending`]).
 pub fn show_in_list(ui: &mut UiState, key: ObjectKey, screen: Screen) -> Vec<Effect> {
     let effects = go_to(ui, screen);
     ui.show_pending = Some(ShowPending {
@@ -779,16 +880,21 @@ pub fn show_in_list(ui: &mut UiState, key: ObjectKey, screen: Screen) -> Vec<Eff
     effects
 }
 
-/// Selects the row of a pending "Voir dans la liste" once `view`, the list shown,
-/// holds it: the peek opens on it as a selection opens it. `filtered`: the list hides
-/// some rows (a filter text, a namespace or a saved view); they are cleared once, so
-/// that the row can show. Dropped after
-/// [`crate::state::SHOW_PENDING_TIMEOUT`], or once another screen or a detail is shown.
+/// Selects the row of a pending "Voir dans la liste" (or of an object opened in its
+/// drawer from elsewhere) once `view`, the list shown, holds it. `filtered`: the list
+/// hides some rows (a filter text, a namespace or a saved view); they are cleared once,
+/// so that the row can show, unless the pending selection says not to. Dropped after
+/// [`crate::state::SHOW_PENDING_TIMEOUT`], or once another screen or the drawer of
+/// another object is shown.
 pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: bool) -> Vec<Effect> {
     let Some(pending) = ui.show_pending.clone() else {
         return Vec::new();
     };
-    if ui.screen != pending.screen || ui.detail.is_some() {
+    let other_drawer = ui
+        .detail
+        .as_ref()
+        .is_some_and(|detail| detail.key != pending.key);
+    if ui.screen != pending.screen || other_drawer {
         ui.show_pending = None;
         return Vec::new();
     }
@@ -813,43 +919,35 @@ pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: boo
     }
     ui.table_mut(table).filter_draft.clear();
     let mut effects = crate::lists::set_view(ui, table, kd_api::view::ListView::All);
-    let namespace = match table {
-        TableId::Resources => Command::SetKindNamespace { namespace: None },
-        _ => Command::SetNamespace {
+    effects.push(Effect::Send {
+        table,
+        command: Command::SetFilter {
             table,
-            namespace: None,
+            text: String::new(),
+            words: Default::default(),
         },
-    };
-    effects.extend([
-        Effect::Send {
-            table,
-            command: Command::SetFilter {
-                table,
-                text: String::new(),
-            },
-        },
-        Effect::Send {
-            table,
-            command: namespace,
-        },
-    ]);
+    });
+    // The namespace is the one of every list: "Tous les namespaces" on all of them.
+    effects.extend(crate::lists::set_namespace(
+        ui,
+        kd_api::view::NamespaceFilter::all(),
+    ));
     effects
 }
 
-/// Sets the namespace of the list shown, as its own namespace selector does.
+/// Sets the namespace of every list from the list shown (that one namespace alone, or
+/// every namespace), as the popover of its namespace token does
+/// ([`crate::lists::set_namespace`]); nothing on a screen without that token.
 fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
-    if ui.detail.is_some() {
+    if ui.list_covered() {
         return Vec::new();
     }
-    let table = ui.active_table();
-    let command = match ui.screen {
-        Screen::Issues | Screen::Overview => return Vec::new(),
-        Screen::Pods | Screen::ExternalSecrets => Command::SetNamespace { table, namespace },
-        Screen::Argo | Screen::CertManager | Screen::Kind(_) => {
-            Command::SetKindNamespace { namespace }
-        }
-    };
-    let mut effects = vec![Effect::Send { table, command }];
+    match ui.screen {
+        Screen::Overview | Screen::PortForwards => return Vec::new(),
+        Screen::Issues | Screen::Pods | Screen::ExternalSecrets | Screen::Kind(_) => {}
+    }
+    let namespace = kd_api::view::NamespaceFilter::from_names(namespace);
+    let mut effects = crate::lists::set_namespace(ui, namespace);
     if ui.focus != Region::Table {
         effects.extend(focus_region(ui, Region::Table));
     }
@@ -908,8 +1006,10 @@ mod tests {
                 Kind::ExternalSecret => Some(Screen::ExternalSecrets),
                 _ => None,
             },
-            exec_block: &|_: &ObjectKey| Some((Code::ProtectedIdentityUnconfirmed, Params::new())),
-            cluster_block: Some((Code::ProtectedIdentityUnconfirmed, Params::new())),
+            block: &|_: &ObjectKey, _: crate::actions::ObjectAction| {
+                Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
+            },
+            state: &|_: &ObjectKey| crate::actions::ObjectState::default(),
             contexts: &[],
             all_contexts: false,
         }
@@ -984,6 +1084,7 @@ mod tests {
         let go_to = vec![GoToItem {
             screen: Screen::ExternalSecrets,
             label: "External Secrets".to_string(),
+            suggested: true,
         }];
         let actions = vec![ActionItem {
             action: RowAction::Diagnostic,
@@ -997,7 +1098,7 @@ mod tests {
         let source = sources(&index, &found, &go_to, &actions, &namespaces);
         let shown = rows(&ui, &source);
         let groups: Vec<Group> = shown.iter().map(|row| row.group).collect();
-        // The failing ExternalSecret first, its actions (Open, Why, Copy, Delete),
+        // The failing ExternalSecret first, its actions (Open, Why, Edit, Copy, Delete),
         // nothing else matches "db".
         assert_eq!(
             groups,
@@ -1009,6 +1110,7 @@ mod tests {
                 Group::ActionsOn,
                 Group::ActionsOn,
                 Group::ActionsOn,
+                Group::ActionsOn,
             ]
         );
         assert_eq!(
@@ -1016,8 +1118,9 @@ mod tests {
             Some(Kind::ExternalSecret)
         );
         assert!(matches!(shown[4].action, RowAction::Why(_)));
-        // The Pod highlighted: Open, Why, Logs, Shell (disabled with its reason),
-        // Port-forward, Copy, then Delete, last.
+        // The healthy Pod highlighted: Open, Logs, Shell (disabled with its reason),
+        // Port-forward, Edit (disabled with the same reason), Copy, then Delete, last.
+        // No "Pourquoi": it does not fail.
         ui.resource = Some(ObjectKey::namespaced(Kind::Pod, "payments", "db-proxy-0"));
         let shown = rows(&ui, &source);
         let actions: Vec<&RowAction> = shown
@@ -1026,18 +1129,38 @@ mod tests {
             .map(|row| &row.action)
             .collect();
         assert_eq!(actions.len(), 7);
-        assert!(matches!(actions[6], RowAction::Delete(_)));
-        let shell = shown
-            .iter()
-            .find(|row| matches!(row.action, RowAction::Shell(_)))
-            .expect("a Shell row");
-        assert_eq!(
-            shell.disabled,
-            Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
+        assert!(matches!(actions[1], RowAction::Logs(_)));
+        assert!(matches!(actions[4], RowAction::Edit(_)));
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, RowAction::Why(_)))
         );
-        // A Secret: Open, "Afficher les valeurs" and "Supprimer…" only, and no list (no
-        // ⌘↵). The delete is disabled with the reason of ⌘⌫; reading the values never
-        // is (a read that cannot run says why in the detail).
+        assert!(matches!(actions[6], RowAction::Delete(_)));
+        // The same Pod failing: "Pourquoi" right after "Ouvrir".
+        let failing = object_actions(
+            &ObjectKey::namespaced(Kind::Pod, "payments", "db-proxy-0"),
+            Some(Screen::Pods),
+            true,
+        );
+        assert!(matches!(failing[1], RowAction::Why(_)));
+        assert_eq!(failing.len(), 8);
+        // Shell and Edit: disabled with the reason of their buttons.
+        let gated: Vec<&PaletteRow> = shown
+            .iter()
+            .filter(|row| matches!(row.action, RowAction::Shell(_) | RowAction::Edit(_)))
+            .collect();
+        assert_eq!(gated.len(), 2);
+        for row in gated {
+            assert_eq!(
+                row.disabled,
+                Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
+            );
+        }
+        // A Secret: Open, "Afficher les valeurs", "Éditer" and "Supprimer…" only, and no
+        // list (no ⌘↵). The edit and the delete are disabled with the reason of ⌘E and
+        // ⌘⌫; reading the values never is (a read that cannot run says why in the
+        // detail).
         ui.resource = Some(ObjectKey::namespaced(
             Kind::Secret,
             "payments",
@@ -1048,13 +1171,16 @@ mod tests {
             .iter()
             .filter(|row| row.group == Group::ActionsOn)
             .collect();
-        assert_eq!(secret_rows.len(), 3);
+        assert_eq!(secret_rows.len(), 4);
         assert!(matches!(secret_rows[1].action, RowAction::ShowValues(_)));
-        assert!(matches!(secret_rows[2].action, RowAction::Delete(_)));
-        assert_eq!(
-            secret_rows[2].disabled,
-            Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
-        );
+        assert!(matches!(secret_rows[2].action, RowAction::Edit(_)));
+        assert!(matches!(secret_rows[3].action, RowAction::Delete(_)));
+        for row in &secret_rows[2..] {
+            assert_eq!(
+                row.disabled,
+                Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
+            );
+        }
         assert_eq!(secret_rows[1].list, None);
         assert_eq!(
             secret_rows[1].disabled, None,
@@ -1072,6 +1198,223 @@ mod tests {
                 .map(|key| key.kind),
             Some(Kind::ExternalSecret)
         );
+    }
+
+    /// A row of "Actions sur …" is disabled by the gate of its action for its object,
+    /// as the button it stands for: a refusal of the host for the delete of this Pod
+    /// disables its "Supprimer…" only.
+    #[test]
+    fn an_action_row_takes_the_gate_of_its_object_and_action() {
+        use crate::actions::ObjectAction;
+        let index = index();
+        let found = matcher::best(&index.entries, "db", RESOURCE_LIMIT);
+        let namespaces = NamespaceTarget::None;
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "db-proxy-0");
+        let refused = (Code::RbacForbidden, Params::new());
+        let block = |key: &ObjectKey, action: ObjectAction| {
+            (key == &pod && action == ObjectAction::Delete).then(|| refused.clone())
+        };
+        let source = RowSources {
+            block: &block,
+            ..sources(&index, &found, &[], &[], &namespaces)
+        };
+        let ui = PaletteUi {
+            query: "db".to_string(),
+            resource: Some(pod.clone()),
+            ..PaletteUi::default()
+        };
+        let shown = rows(&ui, &source);
+        let disabled = |wanted: fn(&RowAction) -> bool| {
+            shown
+                .iter()
+                .find(|row| row.group == Group::ActionsOn && wanted(&row.action))
+                .map(|row| row.disabled.clone())
+                .expect("the row")
+        };
+        assert_eq!(
+            disabled(|action| matches!(action, RowAction::Delete(_))),
+            Some(refused.clone())
+        );
+        assert_eq!(
+            disabled(|action| matches!(action, RowAction::Shell(_))),
+            None
+        );
+        assert_eq!(
+            disabled(|action| matches!(action, RowAction::PortForward(_))),
+            None
+        );
+    }
+
+    /// A Deployment has "Mettre à l'échelle…" and "Redémarrer…" before "Éditer", with
+    /// "Supprimer…" last; the scale opens its drawer and its dialog (nothing sent), the
+    /// restart only asks the host.
+    #[test]
+    fn a_workload_has_its_scale_and_restart_rows() {
+        let id = kd_api::resources::ResourceId::of("apps", "deployments");
+        let deployment = ObjectKey::namespaced(Kind::Resource(id), "payments", "api");
+        let list = Some(Screen::Kind(id));
+        let actions = object_actions(&deployment, list, false);
+        let at = |wanted: fn(&RowAction) -> bool| {
+            actions
+                .iter()
+                .position(wanted)
+                .expect("the row of the action")
+        };
+        let scale = at(|action| matches!(action, RowAction::Scale(_)));
+        let restart = at(|action| matches!(action, RowAction::Restart(_)));
+        let edit = at(|action| matches!(action, RowAction::Edit(_)));
+        assert!(scale < restart && restart < edit);
+        assert!(matches!(actions.last(), Some(RowAction::Delete(_))));
+        let daemon_set = ObjectKey::namespaced(
+            Kind::Resource(kd_api::resources::ResourceId::of("apps", "daemonsets")),
+            "payments",
+            "agent",
+        );
+        let actions = object_actions(&daemon_set, None, false);
+        assert!(actions.contains(&RowAction::Restart(daemon_set.clone())));
+        assert!(!actions.contains(&RowAction::Scale(daemon_set)));
+
+        let row = |action: RowAction| PaletteRow {
+            group: Group::ActionsOn,
+            action,
+            object: Some(deployment.clone()),
+            found: None,
+            list,
+            disabled: None,
+        };
+        let mut ui = UiState::default();
+        let effects = run_row(&mut ui, &row(RowAction::Scale(deployment.clone())), None);
+        assert!(
+            !effects.iter().any(|effect| matches!(
+                effect,
+                Effect::Send {
+                    command: Command::RequestProtectedAction { .. },
+                    ..
+                }
+            )),
+            "{effects:?}"
+        );
+        assert_eq!(
+            ui.detail.as_ref().map(|detail| &detail.key),
+            Some(&deployment)
+        );
+        assert_eq!(
+            ui.protected.scale.as_ref().map(|dialog| &dialog.object),
+            Some(&deployment)
+        );
+        let mut ui = UiState::default();
+        let effects = run_row(&mut ui, &row(RowAction::Restart(deployment.clone())), None);
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Send {
+                command: Command::RequestProtectedAction {
+                    action: kd_api::protected::ProtectedAction::Restart { object }
+                },
+                ..
+            } if object == &deployment
+        )));
+        // A disabled row does nothing.
+        let mut ui = UiState::default();
+        let disabled = PaletteRow {
+            disabled: Some((Code::ProtectedOffline, Params::new())),
+            ..row(RowAction::Scale(deployment.clone()))
+        };
+        assert!(run_row(&mut ui, &disabled, None).is_empty());
+        assert!(ui.protected.scale.is_none());
+    }
+
+    /// A Node has "Cordonner…" (or "Décordonner…" in the state held) and "Drainer…", a
+    /// CronJob "Déclencher…" and "Suspendre…" (or "Reprendre…"), before "Éditer"; each
+    /// only asks the host, the drain in the language of the UI.
+    #[test]
+    fn a_node_and_a_cron_job_have_the_rows_of_their_state() {
+        use crate::actions::{ObjectAction, ObjectState};
+        use kd_api::resources::ResourceId;
+        let node = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1");
+        let cron_job = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("batch", "cronjobs")),
+            "payments",
+            "backup",
+        );
+        let ask = |key: &ObjectKey, action| RowAction::Ask(key.clone(), action);
+        let cordoned = ObjectState {
+            cordoned: true,
+            suspended: false,
+        };
+        assert_eq!(
+            object_actions(&node, None, false),
+            vec![
+                RowAction::Open(node.clone()),
+                ask(&node, ObjectAction::Cordon),
+                ask(&node, ObjectAction::Drain),
+                RowAction::Edit(node.clone()),
+                RowAction::Delete(node.clone()),
+            ]
+        );
+        assert_eq!(
+            object_actions_in(&node, None, false, cordoned)[1],
+            ask(&node, ObjectAction::Uncordon)
+        );
+        let suspended = ObjectState {
+            cordoned: false,
+            suspended: true,
+        };
+        assert_eq!(
+            object_actions_in(&cron_job, None, false, suspended),
+            vec![
+                RowAction::Open(cron_job.clone()),
+                ask(&cron_job, ObjectAction::Trigger),
+                ask(&cron_job, ObjectAction::Resume),
+                RowAction::Edit(cron_job.clone()),
+                RowAction::Delete(cron_job.clone()),
+            ]
+        );
+        // Run: the request of the host only (its popup comes before anything is sent).
+        let row = |action: RowAction| PaletteRow {
+            group: Group::ActionsOn,
+            action,
+            object: None,
+            found: None,
+            list: None,
+            disabled: None,
+        };
+        let mut ui = UiState {
+            language: kd_catalog::Locale::Fr,
+            ..UiState::default()
+        };
+        let table = ui.active_table();
+        let effects = run_row(&mut ui, &row(ask(&node, ObjectAction::Drain)), None);
+        let sent: Vec<&Command> = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Send { command, .. } => Some(command),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            vec![&Command::RequestProtectedAction {
+                action: kd_api::protected::ProtectedAction::Drain {
+                    object: node.clone(),
+                    language: "fr".to_string(),
+                },
+            }]
+        );
+        let effects = run_row(&mut ui, &row(ask(&cron_job, ObjectAction::Trigger)), None);
+        assert!(effects.contains(&Effect::Send {
+            table,
+            command: Command::RequestProtectedAction {
+                action: kd_api::protected::ProtectedAction::Trigger {
+                    object: cron_job.clone()
+                },
+            },
+        }));
+        // Disabled: nothing.
+        let disabled = PaletteRow {
+            disabled: Some((Code::ProtectedOffline, Params::new())),
+            ..row(ask(&node, ObjectAction::Cordon))
+        };
+        assert!(run_row(&mut ui, &disabled, None).is_empty());
     }
 
     /// The highlight stays on its object and its action when the index is rebuilt and
@@ -1101,8 +1444,7 @@ mod tests {
         let shown_for = |state: &UiState, index: &PaletteIndex| {
             let found = matcher::best(&index.entries, "api", RESOURCE_LIMIT);
             let source = RowSources {
-                exec_block: &|_: &ObjectKey| None,
-                cluster_block: None,
+                block: &|_: &ObjectKey, _: crate::actions::ObjectAction| None,
                 ..sources(index, &found, &[], &[], &namespaces)
             };
             rows(&state.palette, &source)
@@ -1146,6 +1488,48 @@ mod tests {
         );
     }
 
+    /// A Secret and an Event show in the generic table of their kind, as their sidebar
+    /// entries open them (the Secrets table reads the metadata only); a kind the
+    /// discovery does not serve has no list.
+    #[test]
+    fn secrets_and_events_have_their_generic_tables() {
+        use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
+        let kind = |plural: &str, kind: Kind, category| {
+            let id = ResourceId::of("", plural);
+            ResourceKind {
+                id,
+                kind,
+                name: plural.to_string(),
+                group: String::new(),
+                version: "v1".to_string(),
+                plural: plural.to_string(),
+                namespaced: true,
+                can_list: true,
+                can_watch: true,
+                category,
+                dedicated_page: false,
+            }
+        };
+        let kinds = KindList {
+            kinds: vec![
+                kind("secrets", Kind::Secret, KindCategory::Config),
+                kind("events", Kind::Event, KindCategory::Cluster),
+            ],
+            ..KindList::default()
+        };
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "db-credentials");
+        let event = ObjectKey::namespaced(Kind::Event, "payments", "api.1");
+        assert_eq!(
+            list_screen(&secret, &kinds),
+            Some(Screen::Kind(ResourceId::of("", "secrets")))
+        );
+        assert_eq!(
+            list_screen(&event, &kinds),
+            Some(Screen::Kind(ResourceId::of("", "events")))
+        );
+        assert_eq!(list_screen(&secret, &KindList::default()), None);
+    }
+
     #[test]
     fn an_empty_query_lists_the_screens_and_the_actions() {
         let index = index();
@@ -1153,10 +1537,17 @@ mod tests {
             GoToItem {
                 screen: Screen::Overview,
                 label: "Overview".to_string(),
+                suggested: true,
             },
             GoToItem {
                 screen: Screen::Pods,
                 label: "Pods".to_string(),
+                suggested: true,
+            },
+            GoToItem {
+                screen: Screen::Kind(kd_api::resources::ResourceId::of("", "podtemplates")),
+                label: "PodTemplates".to_string(),
+                suggested: false,
             },
         ];
         let actions = vec![ActionItem {
@@ -1174,14 +1565,22 @@ mod tests {
                 &RowAction::SwitchContext,
             ]
         );
-        // "pod" keeps the screen whose label matches.
+        // "pod" keeps the screens whose label matches, the one not suggested too.
         let ui = PaletteUi {
             query: "pod".to_string(),
             ..PaletteUi::default()
         };
         let shown = rows(&ui, &source);
-        assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].action, RowAction::GoTo(Screen::Pods));
+        assert_eq!(
+            shown.iter().map(|row| &row.action).collect::<Vec<_>>(),
+            [
+                &RowAction::GoTo(Screen::Pods),
+                &RowAction::GoTo(Screen::Kind(kd_api::resources::ResourceId::of(
+                    "",
+                    "podtemplates"
+                ))),
+            ]
+        );
     }
 
     #[test]

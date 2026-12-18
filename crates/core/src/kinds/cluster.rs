@@ -1,5 +1,6 @@
-//! The "Cluster" group of the generic browser: Nodes, Namespaces, Events and
-//! CustomResourceDefinitions.
+//! The "Cluster" group of the generic browser: Nodes, Namespaces, Events,
+//! CustomResourceDefinitions (the UI draws their entry first in "Custom resources"),
+//! then APIServices, FlowSchemas and PriorityLevelConfigurations.
 //!
 //! - Nodes: severity from the `Status` cell (`NotReady` failing, cordoned a warning),
 //!   the node summary (status, roles from the labels, kubelet version, addresses,
@@ -12,6 +13,9 @@
 //!   message, count and last seen; the summary of the Event and its involved object.
 //! - CustomResourceDefinitions: group, kind, plural, versions and scope, and the
 //!   loaded objects of the custom kind.
+//! - APIServices, FlowSchemas and PriorityLevelConfigurations have the default hooks:
+//!   the columns of the server (a FlowSchema shows `MissingPL` before its age, see
+//!   [`FLOW_SCHEMA_COLUMNS`]), no severity, no summary line of their own.
 
 use std::collections::BTreeMap;
 
@@ -37,10 +41,32 @@ const KINDS: &[KindRef] = &[
         "customresourcedefinitions",
         "CustomResourceDefinition",
     ),
+    KindRef::cluster("apiregistration.k8s.io", "v1", "apiservices", "APIService"),
+    KindRef::cluster(FLOW_CONTROL_GROUP, "v1", "flowschemas", "FlowSchema"),
+    KindRef::cluster(
+        FLOW_CONTROL_GROUP,
+        "v1",
+        "prioritylevelconfigurations",
+        "PriorityLevelConfiguration",
+    ),
 ];
 
 /// The API group of CustomResourceDefinitions.
 const CRD_GROUP: &str = "apiextensions.k8s.io";
+
+/// The API group of the API Priority and Fairness kinds.
+const FLOW_CONTROL_GROUP: &str = "flowcontrol.apiserver.k8s.io";
+
+/// The columns of a FlowSchema shown by default, in order: its priority level and
+/// precedence, then `MissingPL` (a reference to a missing level) before the age.
+pub const FLOW_SCHEMA_COLUMNS: &[&str] = &[
+    "Name",
+    "PriorityLevel",
+    "MatchingPrecedence",
+    "DistinguisherMethod",
+    "MissingPL",
+    "Age",
+];
 
 /// Catalog keys of the summary fields and relation labels of the group (their French
 /// text is in `kd_catalog`, file `kinds/cluster.rs`).
@@ -210,6 +236,9 @@ impl KindEnricher for ClusterKinds {
             }
             Some(ClusterKind::Event) => {
                 Some(&["Type", "Reason", "Object", "Message", "Count", "Last Seen"])
+            }
+            None if kind.group == FLOW_CONTROL_GROUP && kind.plural == "flowschemas" => {
+                Some(FLOW_SCHEMA_COLUMNS)
             }
             _ => None,
         }

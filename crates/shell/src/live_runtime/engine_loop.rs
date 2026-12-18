@@ -21,7 +21,9 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::eviction::PartitionClaim;
 use super::store_check::StoreCheck;
-use super::{ConnectionUpdate, EngineInput, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews};
+use super::{
+    ConnectionUpdate, EngineInput, Interest, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews,
+};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::detail::{DetailAction, DetailHost, DetailInput, detail_host_handles};
@@ -108,8 +110,8 @@ pub(crate) struct EngineLoop {
     connection: ConnectionStatus,
     lists: Vec<ListTrack>,
     errors: VecDeque<RecentError>,
-    /// The table commands that must survive an engine rebuild (filter, sort,
-    /// selection per table) and the requested chain.
+    /// The table commands that must survive an engine rebuild (filter, namespace,
+    /// sort, view, selection per table) and the requested chain.
     sticky: BTreeMap<(u8, u8), Command>,
     chain: Option<ObjectKey>,
     /// The overview subscription, replayed on the next engine.
@@ -119,7 +121,10 @@ pub(crate) struct EngineLoop {
     issues: bool,
     /// Namespaces of the selected Pod and of the chain start.
     selected_namespaces: BTreeSet<String>,
-    interest: BTreeSet<String>,
+    /// The namespaces picked for every list (the last `SetNamespace` of the Pods
+    /// table): watched first when a cluster-wide watch is refused.
+    picked_namespaces: BTreeSet<String>,
+    interest: Interest,
     last_interest_at: Option<UnixMillis>,
     wake: WakeDetector,
     last_status: Option<HostStatus>,
@@ -193,7 +198,8 @@ impl EngineLoop {
             overview: None,
             issues: false,
             selected_namespaces: BTreeSet::new(),
-            interest: BTreeSet::new(),
+            picked_namespaces: BTreeSet::new(),
+            interest: Interest::default(),
             last_interest_at: None,
             wake: WakeDetector::new(system_now(), Instant::now()),
             last_status: None,
@@ -384,6 +390,26 @@ impl EngineLoop {
                     )),
                     _ => None,
                 };
+                // An edit review plans its draft against the object its YAML tab
+                // showed (kept by the detail host, never by the UI).
+                let edit = match &message.body {
+                    Command::ReviewEdit { object, draft } => Some(super::edit_target::resolve(
+                        &self.kinds,
+                        self.detail.edit_base(object),
+                        object,
+                        draft,
+                    )),
+                    _ => None,
+                };
+                // A scale, a restart, a cordon, a suspend or a trigger resolves its
+                // target first: its kind, the uid and the replicas its popup shows, the
+                // name of the Job of a trigger, its notes (from what the app holds).
+                let write = match &message.body {
+                    Command::RequestProtectedAction { action } if action.is_write() => Some(
+                        super::write_target::resolve(&self.kinds, action, system_now()),
+                    ),
+                    _ => None,
+                };
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
@@ -395,6 +421,8 @@ impl EngineLoop {
                         settings: Some(&self.settings),
                     },
                     delete: delete.as_ref(),
+                    edit: edit.as_ref(),
+                    write: write.as_ref(),
                 };
                 let tasks = self.protected.handle(&message.body, &gate);
                 self.dispatch_protected(tasks);
@@ -414,6 +442,8 @@ impl EngineLoop {
                         settings: Some(&self.settings),
                     },
                     delete: None,
+                    edit: None,
+                    write: None,
                 };
                 for task in self.forwards.handle(&message.body, &gate, &self.kinds) {
                     let _ = self.io.send(IoCommand::PortForward(task));
@@ -524,18 +554,29 @@ impl EngineLoop {
                 self.sticky
                     .insert((table_index(*table), 0), message.body.clone());
             }
-            Command::SetSort { table, .. } => {
+            // The namespaces picked for every list (the token of the UI stays on them);
+            // a kind watched namespace by namespace watches them first.
+            Command::SetNamespace { table, namespace } => {
                 self.sticky
                     .insert((table_index(*table), 1), message.body.clone());
+                if *table == TableId::Pods {
+                    self.picked_namespaces = namespace.iter().map(str::to_string).collect();
+                    self.last_interest_at = None;
+                }
             }
-            Command::SetView { table, .. } => {
+            Command::SetSort { table, .. } => {
                 self.sticky
                     .insert((table_index(*table), 2), message.body.clone());
             }
-            Command::Select { table, key } => {
-                // After the view (2): a replayed selection must be shown to apply.
+            Command::SetView { table, .. } => {
                 self.sticky
                     .insert((table_index(*table), 3), message.body.clone());
+            }
+            Command::Select { table, key } => {
+                // After the namespace (1) and the view (3): a replayed selection must
+                // be shown to apply.
+                self.sticky
+                    .insert((table_index(*table), 4), message.body.clone());
                 if *table == TableId::Pods {
                     self.selected_namespaces.clear();
                     if let Some(namespace) = key.as_ref().and_then(|key| key.namespace.clone()) {
@@ -846,14 +887,18 @@ impl EngineLoop {
             return;
         }
         self.last_interest_at = Some(now);
-        let mut interest: BTreeSet<String> = self
+        let mut namespaces: BTreeSet<String> = self
             .engine
             .state()
             .external_secrets
             .keys()
             .filter_map(|key| key.namespace.clone())
             .collect();
-        interest.extend(self.selected_namespaces.iter().cloned());
+        namespaces.extend(self.selected_namespaces.iter().cloned());
+        let interest = Interest {
+            namespaces,
+            picked: self.picked_namespaces.clone(),
+        };
         if interest != self.interest {
             self.interest = interest.clone();
             let _ = self.io.send(IoCommand::Interest(interest));

@@ -178,6 +178,50 @@ fn deployment_and_job_summaries_read_the_object() {
     );
 }
 
+/// The ports of the containers of the template of a Deployment or a StatefulSet, each
+/// with its container; a DaemonSet (which a forward cannot target) gives none.
+#[test]
+fn deployment_and_stateful_set_template_ports_name_their_container() {
+    let template = json!({"spec": {"containers": [
+        {"name": "web", "ports": [
+            {"name": "http", "containerPort": 8080},
+            {"name": "syslog", "containerPort": 514, "protocol": "UDP"}
+        ]},
+        {"name": "metrics", "ports": [{"containerPort": 9090, "protocol": "TCP"}]},
+        {"name": "no-ports"}
+    ]}});
+    let object = json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "spec": {"template": template}
+    });
+    for plural in ["deployments", "statefulsets"] {
+        let ports = WorkloadKinds.ports(&kind(plural), &object);
+        let read: Vec<String> = ports
+            .iter()
+            .map(|port| {
+                format!(
+                    "{} {} {}/{} {}",
+                    port.container.as_deref().unwrap_or("-"),
+                    port.name.as_deref().unwrap_or("-"),
+                    port.port,
+                    port.protocol,
+                    if port.forwardable() { "forward" } else { "-" }
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                "web http 8080/TCP forward",
+                "web syslog 514/UDP -",
+                "metrics - 9090/TCP forward",
+            ],
+            "{plural}"
+        );
+    }
+    assert!(WorkloadKinds.ports(&kind("daemonsets"), &object).is_empty());
+}
+
 fn pod(name: &str, owner_kind: &str, owner: &str, uid_number: u32) -> serde_json::Value {
     json!({
         "meta": {
@@ -211,6 +255,7 @@ fn a_deployment_finds_its_replica_sets_and_pods_and_template_references() {
         kinds: builtin_kinds(),
         discovered_at: None,
         failure: None,
+        namespaces: None,
     };
     let context = RelationContext {
         state: &state,

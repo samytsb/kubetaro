@@ -3,7 +3,8 @@
 
 use kd_api::resources::{CellValue, ColumnType, KindMode, KindViewCell, ResourceId};
 use kd_api::rows::Severity;
-use kd_api::view::{SortColumn, SortDirection, SortSpec, TableId};
+use kd_api::search::SearchQuery;
+use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId};
 use kd_api::{Command, CommandMessage, Generation, Kind};
 
 use super::*;
@@ -150,7 +151,7 @@ fn the_406_fallback_shows_name_and_age_from_metadata() {
 }
 
 #[test]
-fn cells_sort_by_their_type_and_the_filter_reads_primary_cells_only() {
+fn cells_sort_by_their_type_and_the_search_reads_every_cell_and_the_labels() {
     let (converter, page) = converter_with_page();
     let rows = converter.rows(&page);
     let (web, api) = (&rows[0], &rows[1]);
@@ -158,10 +159,19 @@ fn cells_sort_by_their_type_and_the_filter_reads_primary_cells_only() {
     assert!(web.compare_by(api, SortColumn::Cell(2)).is_gt());
     // Age: api is younger, so its age is smaller.
     assert!(api.compare_by(web, SortColumn::Cell(3)).is_lt());
-    assert!(web.matches_filter("2/3"));
-    // "Containers" is of priority 1: not filtered.
-    assert!(!web.matches_filter("nginx"));
-    assert!(web.matches_filter("shop"));
+    let matches = |row: &kd_api::resources::GenericRow, text: &str| {
+        row.matches_filter(&SearchQuery::parse(text))
+    };
+    assert!(matches(web, "2/3"));
+    // "Containers" is of priority 1: hidden by default, searched all the same.
+    assert!(matches(web, "NGINX"));
+    assert!(matches(web, "shop"));
+    // The labels: `key=value` exactly, a key alone; every term must match.
+    assert!(matches(web, "app=web shop"));
+    assert!(matches(web, "app"));
+    assert!(!matches(web, "app=we"));
+    assert!(!matches(api, "app=web"));
+    assert!(!matches(web, "shop nginx api"));
 }
 
 #[test]
@@ -170,7 +180,7 @@ fn the_browser_lists_then_watches_and_publishes() {
     let cell = KindViewCell::default();
     let mut browser = KindBrowser::new();
     browser.set_context_gen(1);
-    browser.open(deployments(), None);
+    browser.open(deployments(), NamespaceFilter::all());
     browser.apply(KindFeed::ListStarted);
     browser.apply(KindFeed::Columns {
         columns: converter.columns().to_vec(),
@@ -222,13 +232,14 @@ fn the_browser_lists_then_watches_and_publishes() {
     assert_eq!(cell.load().table.row_count(), 1);
 }
 
-/// Picking another namespace of the same kind keeps its filter, its sort and its saved
-/// view (the tab the UI shows stays true); another kind starts on "All".
+/// Listing the same kind in another scope (its namespace alone, after a refusal) keeps
+/// its filter, its sort and its saved view (the tab the UI shows stays true); another
+/// kind starts on "All".
 #[test]
 fn another_namespace_of_the_same_kind_keeps_the_saved_view() {
     let mut browser = KindBrowser::new();
     browser.set_context_gen(1);
-    browser.open(deployments(), None);
+    browser.open(deployments(), NamespaceFilter::all());
     let set_view = CommandMessage {
         generation: Generation {
             context_gen: 1,
@@ -243,7 +254,7 @@ fn another_namespace_of_the_same_kind_keeps_the_saved_view() {
     let cell = KindViewCell::default();
     browser.publish(&cell, 1_000, true);
     assert_eq!(cell.load().table.view, kd_api::view::ListView::Unavailable);
-    browser.open(deployments(), Some("shop".to_string()));
+    browser.open(deployments(), NamespaceFilter::one("shop"));
     browser.publish(&cell, 2_000, true);
     assert_eq!(
         cell.load().table.view,
@@ -254,9 +265,78 @@ fn another_namespace_of_the_same_kind_keeps_the_saved_view() {
         &KindRef::namespaced("", "v1", "services", "Service"),
         kd_api::resources::KindCategory::Network,
     );
-    browser.open(services, None);
+    browser.open(services, NamespaceFilter::all());
     browser.publish(&cell, 3_000, true);
     assert_eq!(cell.load().table.view, kd_api::view::ListView::All);
+}
+
+/// The namespace picked limits the rows of a namespaced kind in memory, as on the Pods
+/// list: the view and its table say it (palette "show in list" reads the table), the
+/// choices keep every namespace listed, and it stays when another kind opens (a
+/// cluster-scoped kind ignores it) or the table closes.
+#[test]
+fn the_namespace_picked_filters_in_memory_and_stays_across_kinds() {
+    let (converter, page) = converter_with_page();
+    let mut rows = converter.rows(&page);
+    rows[1].key.namespace = Some("web".to_string());
+    let cell = KindViewCell::default();
+    let mut browser = KindBrowser::new();
+    browser.set_context_gen(1);
+    browser.open(deployments(), NamespaceFilter::all());
+    browser.apply(KindFeed::ListStarted);
+    browser.apply(KindFeed::Columns {
+        columns: converter.columns().to_vec(),
+        primary: converter.primary_columns(),
+        table_format: true,
+    });
+    browser.apply(KindFeed::Rows(rows));
+    browser.apply(KindFeed::ListDone {
+        mode: KindMode::Watching,
+    });
+    let web = NamespaceFilter::one("web");
+    assert!(browser.set_namespace(web.clone()));
+    assert!(!browser.set_namespace(web.clone()), "unchanged");
+    assert!(browser.scope().is_all(), "still listed in every namespace");
+    browser.publish(&cell, 1_000, true);
+    let view = cell.load();
+    assert_eq!(view.namespace, web);
+    assert_eq!(view.table.namespace, web);
+    assert_eq!(view.table.unfiltered_count, 2);
+    let names: Vec<&str> = view
+        .table
+        .rows
+        .iter()
+        .map(|row| row.key.name.as_str())
+        .collect();
+    assert_eq!(names, ["api"]);
+    assert_eq!(view.namespaces, ["shop".to_string(), "web".to_string()]);
+
+    let services = resource_kind(
+        &KindRef::namespaced("", "v1", "services", "Service"),
+        kd_api::resources::KindCategory::Network,
+    );
+    browser.open(services.clone(), NamespaceFilter::all());
+    browser.publish(&cell, 2_000, true);
+    assert_eq!(browser.namespace(), &web);
+    assert_eq!(cell.load().namespace, web);
+    assert_eq!(cell.load().table.namespace, web);
+
+    let nodes = resource_kind(
+        &KindRef::cluster("", "v1", "nodes", "Node"),
+        kd_api::resources::KindCategory::Cluster,
+    );
+    browser.open(nodes, NamespaceFilter::all());
+    browser.publish(&cell, 3_000, true);
+    assert!(cell.load().namespace.is_all(), "a cluster-scoped kind");
+    assert!(cell.load().table.namespace.is_all());
+
+    browser.close();
+    browser.open(services, NamespaceFilter::all());
+    browser.publish(&cell, 4_000, true);
+    assert_eq!(cell.load().namespace, web);
+    browser.set_namespace(NamespaceFilter::all());
+    browser.publish(&cell, 5_000, true);
+    assert!(cell.load().namespace.is_all());
 }
 
 fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_api::ObjectKey {
@@ -359,4 +439,162 @@ fn certificates_read_their_expiry_from_status() {
     let other = parse_table(CERTIFICATES_TABLE.as_bytes()).expect("table");
     assert_eq!(other.columns.expect("columns").len(), 6);
     assert_eq!(other.rows[0].cells.len(), 6);
+}
+
+/// The built-in kinds the sidebar lists since the hidden kinds were added read like any
+/// kind of the generic browser: one LIST page in `Table` form with the metadata of each
+/// row, then one WATCH from its version, both with the one `Table` media type and no
+/// body; nothing else reaches the cluster. A CertificateSigningRequest (cluster-scoped)
+/// shows its condition right after its name, a Lease (namespaced) the columns of the
+/// server.
+#[tokio::test(start_paused = true)]
+async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
+    use std::sync::Arc;
+
+    use crate::live::ApiTransport;
+    use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+
+    let columns_of = |names: &[&str]| -> Vec<serde_json::Value> {
+        names
+            .iter()
+            .map(|name| serde_json::json!({"name": name, "type": "string", "priority": 0}))
+            .collect()
+    };
+    // The columns of the servers, in their order.
+    let csr_columns = columns_of(&[
+        "Name",
+        "Age",
+        "SignerName",
+        "Requestor",
+        "RequestedDuration",
+        "Condition",
+    ]);
+    let lease_columns = columns_of(&["Name", "Holder", "Age"]);
+    let csr_table = serde_json::json!({
+        "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "300"},
+        "columnDefinitions": csr_columns,
+        "rows": [{"cells": ["csr-7x2", "5m", "kubernetes.io/kube-apiserver-client-kubelet",
+                "system:node:worker-1", "<none>", "Approved,Issued"],
+            "object": {"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
+                "metadata": {"name": "csr-7x2", "uid": "u-csr",
+                    "creationTimestamp": "2026-12-17T10:00:00Z"}}}]
+    });
+    let lease_table = serde_json::json!({
+        "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "41"},
+        "columnDefinitions": lease_columns,
+        "rows": [{"cells": ["worker-1", "worker-1", "10d"],
+            "object": {"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
+                "metadata": {"name": "worker-1", "namespace": "kube-node-lease", "uid": "u-lease",
+                    "creationTimestamp": "2026-12-07T10:00:00Z"}}}]
+    });
+    let cases = [
+        (
+            "certificatesigningrequests",
+            "/apis/certificates.k8s.io/v1/certificatesigningrequests",
+            csr_table,
+            "300",
+            vec![
+                "Name",
+                "Condition",
+                "SignerName",
+                "Requestor",
+                "RequestedDuration",
+                "Age",
+            ],
+            None,
+        ),
+        (
+            "leases",
+            "/apis/coordination.k8s.io/v1/leases",
+            lease_table,
+            "41",
+            vec!["Name", "Holder", "Age"],
+            Some("kube-node-lease"),
+        ),
+    ];
+    for (plural, path, table, version, expected, namespace) in cases {
+        let kind = crate::kinds::builtin_kinds()
+            .into_iter()
+            .find(|kind| kind.plural == plural)
+            .expect("a kind of a group file");
+        let server = FakeApiServer::new();
+        server.on(
+            RouteMatch::get(path).query("limit", "500"),
+            FakeResponse::json(200, &table.to_string()),
+        );
+        server.on(
+            RouteMatch::get(path).query("watch", "true"),
+            FakeResponse::watch().then_hang(),
+        );
+        let transport: Arc<dyn ApiTransport> = Arc::new(server.clone());
+        let (sender, mut feeds) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(run_table(
+            transport,
+            kind,
+            None,
+            move |feed| {
+                let _ = sender.send(feed);
+            },
+            Arc::new(tokio::sync::Notify::new()),
+        ));
+        let mut shown = Vec::new();
+        let mut rows = Vec::new();
+        loop {
+            match feeds.recv().await.expect("a feed") {
+                KindFeed::Columns {
+                    columns, primary, ..
+                } => {
+                    shown = columns[..primary]
+                        .iter()
+                        .map(|column| column.name.clone())
+                        .collect();
+                }
+                KindFeed::Rows(page) => rows.extend(page),
+                KindFeed::ListDone { mode } => {
+                    assert_eq!(mode, KindMode::Watching, "{plural}");
+                    break;
+                }
+                KindFeed::ListStarted => {}
+                other => panic!("{plural}: {other:?}"),
+            }
+        }
+        // The watch starts from the version of the list.
+        for _ in 0..100 {
+            if server.requests().len() >= 2 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        task.abort();
+        assert_eq!(shown, expected, "{plural}");
+        assert_eq!(rows.len(), 1, "{plural}");
+        assert_eq!(rows[0].key.namespace.as_deref(), namespace, "{plural}");
+        let requests = server.requests();
+        assert_eq!(requests.len(), 2, "{plural}: {requests:?}");
+        for request in &requests {
+            assert_eq!(request.method, http::Method::GET, "{plural}");
+            assert_eq!(request.path, path);
+            assert_eq!(request.accept(), Some(TABLE_MEDIA_TYPE), "{plural}");
+            assert_eq!(
+                request.headers.get_all(http::header::ACCEPT).iter().count(),
+                1
+            );
+            assert!(request.headers.get(http::header::CONTENT_TYPE).is_none());
+            assert!(request.body.is_empty(), "{plural}");
+        }
+        assert_eq!(
+            requests[0].query.as_deref(),
+            Some("limit=500&includeObject=Metadata"),
+            "{plural}"
+        );
+        assert_eq!(
+            requests[1].query,
+            Some(format!(
+                "watch=true&timeoutSeconds=300&allowWatchBookmarks=true\
+                 &resourceVersion={version}&includeObject=Metadata"
+            )),
+            "{plural}"
+        );
+        assert!(server.unmatched().is_empty(), "{plural}");
+    }
 }

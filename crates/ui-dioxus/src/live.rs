@@ -12,8 +12,9 @@
 //! [`kd_api::ConnectionCommand::AddPluginFolder`], the path only); a plugin found there
 //! still asks for its approval before it runs. "Choisir un fichier…" opens the file
 //! panel of "Ouvrir un fichier kubeconfig…", then the context picker: nothing is sent
-//! before a pick. The buttons of v0.1 whose feature does not exist yet ("Supprimer ce
-//! cache", "Choisir…") are drawn disabled.
+//! before a pick. "Choisir…" of the namespace cap line opens the popover of the
+//! namespace token. The buttons of v0.1 whose feature does not exist yet ("Supprimer ce
+//! cache") are drawn disabled.
 //!
 //! Text from the cluster, the kubeconfig or a plugin (names, paths, stderr lines, the
 //! URL and the device code) goes through [`display_safe`] before it is shown.
@@ -23,7 +24,7 @@ use kd_api::codes::param;
 use kd_api::connection::{
     AccessLimitReason, ConnectionFailure, ConnectionState, IdentityStatus, PluginApprovalRequest,
 };
-use kd_api::{Code, ConnectionCommand, Kind, Params, UnixMillis};
+use kd_api::{Code, ConnectionCommand, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::{ContextEntry, HostPhase};
 
@@ -250,7 +251,8 @@ pub struct AccessLine {
     pub command: Option<String>,
     /// "à demander à un admin".
     pub note: Option<String>,
-    /// "Choisir…" (the namespaces of the cap): disabled in v0.1.
+    /// "Choisir…" (the namespaces of the cap): opens the popover of the namespace token;
+    /// the namespaces picked there are watched first.
     pub choose: Option<String>,
     /// The type cannot be read at all.
     pub unreadable: bool,
@@ -261,8 +263,11 @@ pub struct AccessLine {
 pub enum Modal {
     /// "Lancer le plugin d'authentification ?" (rule L4).
     Approval(PluginApprovalRequest),
-    /// Another context was picked while a dialog or a chain was open.
+    /// Another context was picked while a dialog, a chain or a changed draft was open.
     ConfirmSwitch(String),
+    /// "Abandonner les modifications ?": a change would leave the changed draft of the
+    /// editor of this object ([`crate::edit::hold_leave`]).
+    LeaveEdit(ObjectKey),
 }
 
 /// The context of `name` in the list.
@@ -275,6 +280,9 @@ pub fn context_named<'a>(contexts: &'a [ContextEntry], name: &str) -> Option<&'a
 pub fn modal(ui: &UiState, frame: &Frame) -> Option<Modal> {
     if let Some(name) = &ui.live.confirm_switch {
         return Some(Modal::ConfirmSwitch(name.clone()));
+    }
+    if let Some(object) = crate::edit::leaving(ui) {
+        return Some(Modal::LeaveEdit(object.clone()));
     }
     // The context switcher stays usable over a pending approval: the user may pick
     // another context instead (then confirmed). The open picker comes first.
@@ -322,6 +330,9 @@ pub enum ModalKey {
     KeepContext,
     /// Enter on the switch confirmation: open the context.
     Open(String),
+    /// Escape on "Abandonner les modifications ?": the draft stays
+    /// ([`crate::edit::keep_editing`]).
+    KeepEditing,
     /// Enter on the approval dialog: nothing, so that a plugin never runs on a stray
     /// key ("Approuver" is a click only).
     Hold,
@@ -339,6 +350,7 @@ pub fn modal_key(modal: &Modal, input: &KeyInput) -> ModalKey {
         (Modal::Approval(_), KeyName::Enter) => ModalKey::Hold,
         (Modal::ConfirmSwitch(_), KeyName::Escape) => ModalKey::KeepContext,
         (Modal::ConfirmSwitch(name), KeyName::Enter) => ModalKey::Open(name.clone()),
+        (Modal::LeaveEdit(_), KeyName::Escape) => ModalKey::KeepEditing,
         _ => ModalKey::Pass,
     }
 }
@@ -355,7 +367,8 @@ pub enum ContextChoice {
 }
 
 /// Picks `context` in the picker (Enter or a click): closes the picker, then opens the
-/// context, or asks first when a dialog is open or a chain is shown.
+/// context, or asks first when a dialog is open, a chain is shown or the editor of the
+/// YAML tab holds a changed draft (the confirmation says it will be lost).
 pub fn choose_context(
     ui: &mut UiState,
     context: Option<&ContextEntry>,
@@ -367,7 +380,7 @@ pub fn choose_context(
     if context.current || !context.auth.is_supported() {
         return ContextChoice::Stay;
     }
-    if dialog_open || ui.chain_shown() {
+    if dialog_open || ui.chain_shown() || crate::edit::changed(ui) {
         ui.live.confirm_switch = Some(context.name.clone());
         return ContextChoice::Confirm(context.name.clone());
     }
@@ -1142,6 +1155,7 @@ mod tests {
                 params: Params::new(),
                 command: Some("az login".to_string()),
                 manual: true,
+                causes: Vec::new(),
             }))
         );
         let failed = apply(LoginTerminalOutcome::Failed {
@@ -1435,11 +1449,10 @@ mod tests {
         );
         assert_eq!(ui.live.confirm_switch, Some(name.clone()));
 
-        // A chain on screen (the chain view of the peek) asks too.
-        let mut ui = UiState::default();
-        ui.chain.open = true;
-        ui.peek.open = true;
-        ui.chain.start = Some(kd_shell::stories::multi_track_pod());
+        // A chain on screen (the Why tab of a drawer) asks too.
+        let pod = kd_shell::stories::multi_track_pod();
+        let mut ui = crate::fixture::detail_ui(pod.clone(), kd_api::detail::DetailTab::Why);
+        ui.chain.start = Some(pod);
         assert_eq!(
             choose_context(&mut ui, other, false),
             ContextChoice::Confirm(name)

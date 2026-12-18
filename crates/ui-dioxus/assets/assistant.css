@@ -1,11 +1,11 @@
 
 /* ---------- Assistant panel (⌘J) ---------- */
-/* A drawer over the right of the main panel, above the peek drawer (z-index 4), in the
-   peek's family: the same width, surface and shadow. Non-modal: the page stays usable on
+/* A drawer over the right of the main panel, above the detail drawer (z-index 4), in
+   its family: its narrowest width, its surface and shadow. Non-modal: the page stays usable on
    its left. Sizes that are not tokens: the 6 px dot, the 3 px card border, the 160 px
    field, the 24 px follow threshold (in Rust). */
 .as-panel {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--peek-w);
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--drawer-min-w);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   background: var(--raised); border-left: var(--border) solid var(--line); box-shadow: var(--popover-shadow);
   animation: drawer-in var(--dur-panel) var(--ease-out);

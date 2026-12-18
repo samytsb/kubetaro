@@ -6,8 +6,8 @@
 //! - single letters and `?` type in text fields (the filter, the log search, the
 //!   palette field);
 //! - ⌘[ goes back one place of a bounded history; `e` and `v` show the Events and
-//!   YAML tabs; ⌘O opens the context picker; ⌘⇧N lists the namespaces of the list
-//!   shown and sets them as its own selector does;
+//!   YAML tabs; ⌘O opens the context picker; ⌘⇧N lists the namespaces of every list
+//!   and sets the one of every list as the namespace token does;
 //! - every window shortcut is locked during a protected flow and under a dialog;
 //! - safety: the Shell of the palette is the exec of `s` (same detail, chooser and
 //!   request, which the host answers with its confirmation popup); "Afficher les
@@ -26,10 +26,11 @@ use dioxus::prelude::*;
 use dioxus::prelude::{Code as KeyCode, Key, Modifiers};
 use kd_api::detail::DetailTab;
 use kd_api::rows::{EsoSyncState, ExternalSecretRow, Severity, StoreRefRow};
-use kd_api::view::TableId;
+use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
+use kd_ui_dioxus::actions::ObjectAction;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two_pods};
 use kd_ui_dioxus::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key, open_detail,
@@ -40,7 +41,7 @@ use kd_ui_dioxus::palette::{
     RowAction, RowId, RowSources, cursor, highlight, resolve_show_pending, rows,
 };
 use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, secret_fixture, secret_key};
-use kd_ui_dioxus::protected::{exec_request, open_pending_exec};
+use kd_ui_dioxus::protected::{ActionKind, exec_request, open_pending_exec};
 use kd_ui_dioxus::source::Source;
 use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -129,14 +130,17 @@ fn palette_rows_blocked(
         GoToItem {
             screen: Screen::Overview,
             label: "Overview".to_string(),
+            suggested: true,
         },
         GoToItem {
             screen: Screen::Pods,
             label: "Pods".to_string(),
+            suggested: true,
         },
         GoToItem {
             screen: Screen::ExternalSecrets,
             label: "External Secrets".to_string(),
+            suggested: true,
         },
     ];
     let actions = vec![
@@ -153,7 +157,10 @@ fn palette_rows_blocked(
             label: "Keyboard shortcuts".to_string(),
         },
     ];
-    let block = move |_: &ObjectKey| exec_block.clone();
+    let block = move |_: &ObjectKey, action: ObjectAction| match action.gate() {
+        Some(ActionKind::Exec) => exec_block.clone(),
+        _ => cluster_block.clone(),
+    };
     rows(
         &ui.palette,
         &RowSources {
@@ -163,8 +170,8 @@ fn palette_rows_blocked(
             actions: &actions,
             namespaces,
             list_of: &list_of,
-            exec_block: &block,
-            cluster_block,
+            block: &block,
+            state: &|_: &ObjectKey| kd_ui_dioxus::actions::ObjectState::default(),
             contexts: &[],
             all_contexts: false,
         },
@@ -195,11 +202,14 @@ fn press_with(ui: &mut UiState, input: KeyInput, around: &Around) -> KeyOutcome 
             logs: Default::default(),
             known_chain: false,
             exec_block: around.exec_block.clone(),
+            edit_block: None,
             dialog_open: around.dialog_open,
             current_context: around.current_context,
             palette: &around.rows,
             kind_views: &[],
             issues: None,
+            namespace_token: false,
+            kinds: &kd_api::resources::KindList::default(),
         },
     )
 }
@@ -331,7 +341,7 @@ fn question_mark_opens_the_sheet_and_escape_or_question_mark_closes_it() {
     assert!(outcome.handled && ui.shortcuts_open);
     assert_eq!(outcome.effects, vec![Effect::Focus(FocusTarget::Sheet)]);
     // The sheet keeps the keys: j does not move the sidebar.
-    let cursor = ui.sidebar_cursor;
+    let cursor = ui.sidebar_cursor.clone();
     assert!(press(&mut ui, KeyInput::char("j")).handled);
     assert_eq!(ui.sidebar_cursor, cursor);
     let outcome = press(&mut ui, KeyInput::char("?"));
@@ -706,7 +716,7 @@ fn cmd_o_opens_the_context_picker_on_the_current_context() {
 }
 
 #[test]
-fn cmd_shift_n_lists_the_namespaces_and_sets_one_as_the_selector_of_the_list_does() {
+fn cmd_shift_n_lists_the_namespaces_and_sets_the_one_of_every_list() {
     let namespaces = NamespaceTarget::List(vec!["payments".to_string(), "web".to_string()]);
     let mut ui = UiState::default();
     let outcome = press(&mut ui, command_shift("N"));
@@ -715,30 +725,56 @@ fn cmd_shift_n_lists_the_namespaces_and_sets_one_as_the_selector_of_the_list_doe
     press_palette(&mut ui, key(KeyName::ArrowDown), &namespaces);
     let outcome = press_palette(&mut ui, key(KeyName::Enter), &namespaces);
     assert!(!ui.palette.open);
+    // One namespace for every list: one command per table of the host, as the token.
+    let payments = NamespaceFilter::one("payments");
     assert_eq!(
         sent(&outcome.effects),
-        vec![Command::SetNamespace {
-            table: TableId::Pods,
-            namespace: Some("payments".to_string()),
-        }]
+        vec![
+            Command::SetNamespace {
+                table: TableId::Pods,
+                namespace: payments.clone(),
+            },
+            Command::SetNamespace {
+                table: TableId::ExternalSecrets,
+                namespace: payments.clone(),
+            },
+            Command::SetKindNamespace {
+                namespace: payments.clone(),
+            },
+        ]
     );
+    assert_eq!(ui.namespace, payments);
     assert_eq!(
         outcome.effects.last(),
         Some(&Effect::Focus(FocusTarget::Table))
     );
 
-    // "Tous les namespaces" on a generic table: its own selector's command.
+    // "Tous les namespaces" from a generic table: every list again.
     let deployments = kd_api::resources::ResourceId::of("apps", "deployments");
     let mut ui = UiState {
         screen: Screen::Kind(deployments),
+        namespace: payments,
         ..UiState::default()
     };
     press(&mut ui, command_shift("n"));
     let outcome = press_palette(&mut ui, key(KeyName::Enter), &namespaces);
     assert_eq!(
         sent(&outcome.effects),
-        vec![Command::SetKindNamespace { namespace: None }]
+        vec![
+            Command::SetNamespace {
+                table: TableId::Pods,
+                namespace: NamespaceFilter::all(),
+            },
+            Command::SetNamespace {
+                table: TableId::ExternalSecrets,
+                namespace: NamespaceFilter::all(),
+            },
+            Command::SetKindNamespace {
+                namespace: NamespaceFilter::all()
+            },
+        ]
     );
+    assert!(ui.namespace.is_all());
 
     // "Changer de namespace…" from the search switches the mode.
     let mut ui = UiState::default();
@@ -750,7 +786,7 @@ fn cmd_shift_n_lists_the_namespaces_and_sets_one_as_the_selector_of_the_list_doe
     assert!(ui.palette.open);
     assert_eq!(ui.palette.mode, PaletteMode::Namespace);
 
-    // A screen without a namespace selector: no row, Enter does nothing (the palette
+    // A screen without the namespace token: no row, Enter does nothing (the palette
     // says why).
     let mut ui = UiState {
         screen: Screen::Overview,
@@ -883,8 +919,8 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     press_palette(&mut ui, shift_tab, &none);
     assert_eq!(cursor(&ui.palette, &shown), 1);
 
-    // ⌘↵ on the ExternalSecret ("open in peek"): its list, the row selected once the
-    // list holds it, and the peek open on it.
+    // ⌘↵ on the ExternalSecret ("voir dans la liste"): its list, the row selected once
+    // the list holds it (↵ opens its drawer).
     press_palette(&mut ui, key(KeyName::ArrowUp), &none);
     let cmd_enter = KeyInput {
         command: true,
@@ -905,6 +941,7 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     assert!(sent(&effects).contains(&Command::SetFilter {
         table: TableId::ExternalSecrets,
         text: String::new(),
+        words: Default::default(),
     }));
     assert!(
         resolve_show_pending(&mut ui, &view, true).is_empty(),
@@ -921,6 +958,7 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
         severity: Severity::Failing,
         last_success_at: None,
         failing_since: None,
+        labels: Default::default(),
         deleted: false,
     });
     let effects = resolve_show_pending(&mut ui, &view, false);
@@ -933,9 +971,11 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     assert!(commands.contains(&Command::RequestChain {
         start: external_secret.clone()
     }));
-    assert!(ui.peek_visible(), "the peek opens on the row");
-    assert_eq!(ui.peek.key, Some(external_secret));
-    assert!(!ui.chain.open, "on its content, not its chain");
+    assert_eq!(
+        ui.external_secrets.displayed_selection(None),
+        Some(external_secret)
+    );
+    assert!(ui.detail.is_none(), "the row is selected: no drawer opens");
 
     // A Secret has no list from the palette: ⌘↵ does nothing.
     let mut ui = UiState::default();
@@ -1201,6 +1241,101 @@ fn change(dom: &mut VirtualDom, change: impl FnOnce(&mut UiState)) -> String {
     dom.mark_dirty(ScopeId::APP);
     let _ = dom.render_immediate_to_vec();
     dioxus_ssr::render(dom)
+}
+
+/// A kind of a discovery, served with `can_list`.
+fn served_kind(
+    plural: &str,
+    name: &str,
+    category: kd_api::resources::KindCategory,
+    can_list: bool,
+) -> kd_api::resources::ResourceKind {
+    let id = kd_api::resources::ResourceId::of("", plural);
+    kd_api::resources::ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: String::new(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: true,
+        can_list,
+        can_watch: can_list,
+        category,
+        dedicated_page: false,
+    }
+}
+
+/// "Aller à" reaches every kind the user can list, as the sidebar does: "Services" is
+/// found by its name and Enter shows its table; an empty query keeps to the suggested
+/// screens; a kind the user cannot list is never offered.
+#[test]
+fn go_to_finds_every_listable_kind_by_its_name() {
+    use kd_api::resources::{KindCategory, KindList};
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    fixture.kinds = std::sync::Arc::new(KindList {
+        kinds: vec![
+            served_kind("services", "Service", KindCategory::Network, true),
+            served_kind("configmaps", "ConfigMap", KindCategory::Config, false),
+        ],
+        ..KindList::default()
+    });
+    let mut initial = UiState::default();
+    kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    let _ = dom.rebuild_to_vec();
+    let palette = |html: &str| -> String {
+        html.split("class=\"palette\"")
+            .nth(1)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let empty = palette(&dioxus_ssr::render(&dom));
+    assert!(empty.contains(">Pods<"), "{empty}");
+    assert!(!empty.contains(">Services<"), "not suggested: {empty}");
+
+    let html = palette(&change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "Services".to_string())
+    }));
+    let row = html
+        .split("role=\"option\"")
+        .find(|row| row.contains(">Services<"))
+        .unwrap_or_else(|| panic!("Services in {html}"));
+    assert!(
+        row.contains("aria-selected=\"true\""),
+        "the only row: {html}"
+    );
+    let html = palette(&change(&mut dom, |ui| {
+        kd_ui_dioxus::palette::set_query(ui, "ConfigMaps".to_string())
+    }));
+    assert!(!html.contains(">ConfigMaps<"), "{html}");
+
+    // Enter on the row shows the table of Services.
+    let services = kd_api::resources::ResourceId::of("", "services");
+    let mut ui = UiState::default();
+    kd_ui_dioxus::palette::open_palette(&mut ui, PaletteMode::Search);
+    kd_ui_dioxus::palette::set_query(&mut ui, "Services".to_string());
+    let around = Around {
+        rows: vec![PaletteRow {
+            group: Group::GoTo,
+            action: RowAction::GoTo(Screen::Kind(services)),
+            object: None,
+            list: None,
+            disabled: None,
+            found: None,
+        }],
+        ..Around::default()
+    };
+    press_with(&mut ui, key(KeyName::Enter), &around);
+    assert_eq!(ui.screen, Screen::Kind(services));
+    assert!(!ui.palette.open);
 }
 
 /// The result list of the palette diffs in place while the query changes, the

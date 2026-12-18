@@ -1,13 +1,17 @@
-//! The protected actions on screen: the container chooser and the confirmation popup,
-//! the exec buttons ("Terminal" on a Pod node of the chain, "Shell" in the detail of a
-//! Pod), the exec banner and the toast.
+//! The protected actions on screen: the container chooser, the scale dialog and the
+//! confirmation popup, "Ouvrir un shell" of the "⋯" menu of the "Why?", the exec banner
+//! and the toast. The buttons of the action bar ("Shell", "Mettre à l'échelle…",
+//! "Redémarrer…", "Cordonner…", "Drainer…", "Déclencher…", "Suspendre…", "Éditer",
+//! "Supprimer…") are drawn by [`super::actions`]; the editor of an edit by
+//! [`super::edit`].
 //!
 //! The rules come from [`crate::protected`]; this module draws them and wires the
 //! buttons. Everything the host must decide goes to it as a command: the UI asks, shows
 //! the popup of the host, and sends its action button once.
 //!
-//! The buttons of a detail that act at once ("Shell", "Terminal", "Afficher les
-//! valeurs" of [`super::secret_values`]) ignore clicks, and take no pointer event, for
+//! The buttons of a detail that act at once (the action bar: "Shell", "Redirection de
+//! port…", "Éditer", "Supprimer…"; "Afficher les valeurs" of [`super::secret_values`]) ignore
+//! clicks, and take no pointer event, for
 //! [`crate::state::CLICK_GUARD`] after the detail opened: the second click of the double
 //! click that opened it lands on them. The action button of the popup does the same for
 //! as long after the popup opened, Enter included.
@@ -18,7 +22,11 @@ use std::time::Instant;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
-use kd_api::protected::{ConfirmationRequest, DeleteConsequence, ProtectedAction};
+use kd_api::edit::{EditChangeKind, EditFacts};
+use kd_api::protected::{
+    ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
+    WriteNote,
+};
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
 use kd_catalog::keys;
@@ -28,9 +36,9 @@ use crate::clipboard;
 use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::protected::{
     ConfirmButton, ContainerChooser, ExecBanner, ProtectedKey, ProtectedModal, ProtectedNotice,
-    Toast, action_guarded, cancel_commands, delete_in_flight, exec_block, exec_click,
-    forget_on_navigation, modal, modal_key, move_chooser, open_pending_exec, popup_guard_end,
-    press_action, reconcile_popup,
+    ScaleDialog, Toast, action_guarded, cancel_commands, exec_block, exec_click,
+    forget_on_navigation, held_replicas, modal, modal_key, move_chooser, open_pending_exec,
+    popup_guard_end, prefill_scale, press_action, reconcile_popup, write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -46,24 +54,39 @@ pub(crate) fn send(source: &Source, frame: &Frame, command: Command) {
 }
 
 /// After any change of the UI state or of the host data: opens the container chooser
-/// of an exec once the detail of its Pod is there, keeps the state of the confirmation
+/// of an exec once the detail of its Pod is there, prefills the scale dialog with the
+/// replicas the app holds (until the user types), keeps the state of the confirmation
 /// popup with its request (a new popup opens now, "Annuler" focused) and the port
-/// fields with their dialog (and the popover of the port-forwards with its row; a
-/// dialog that shows closes it), drops the values of a Secret the detail no longer
-/// shows (telling the host), and asks again for the YAML of a Secret that changed while
-/// its YAML tab is open.
+/// fields with their dialog (and the unfolded row of the page of the port-forwards
+/// with its row; a dialog that shows folds it), drops the values of a Secret the detail no longer
+/// shows (telling the host), asks again for the YAML of a Secret that changed while
+/// its YAML tab is open, and keeps the editor of the YAML tab with the YAML read and
+/// the answers of the host ([`crate::edit::reconcile`]: an applied edit reads the YAML
+/// again; an editor that went during its check cancels it).
+///
+/// Returns where the focus goes when the text field of the editor had it and went:
+/// the caller moves it ([`super::focus`]).
 pub fn after_change(
     source: &Source,
     state: &mut Signal<UiState>,
     data: &mut Signal<HostData>,
     frame: &Frame,
-) {
+) -> Option<FocusTarget> {
     let mut next = state.peek().clone();
     let mut protected = data.peek().protected.clone();
     let mut values = data.peek().secret_values.clone();
     let mut yaml_dropped = data.peek().yaml_dropped.clone();
     let detail = data.peek().detail.clone();
     open_pending_exec(&mut next, detail.as_deref());
+    if let Some(object) = next
+        .protected
+        .scale
+        .as_ref()
+        .map(|dialog| dialog.object.clone())
+    {
+        let held = held_replicas(frame, detail.as_deref(), &object);
+        prefill_scale(&mut next.protected, held);
+    }
     let now = next.clock.now();
     reconcile_popup(&mut next.protected, &protected, now);
     let other_dialog =
@@ -77,17 +100,29 @@ pub fn after_change(
     forget_on_navigation(&next, &mut protected);
     let tell_host = crate::secret_values::forget_elsewhere(&mut next, &mut values);
     let yaml_again = crate::secret_values::yaml_again(&next, &mut yaml_dropped);
+    let reconciled = crate::edit::reconcile(
+        &mut next,
+        &mut protected,
+        data.peek().yaml.as_deref(),
+        values.as_ref(),
+    );
+    let edited = reconciled.applied;
     let changed = {
         let current = data.peek();
         protected != current.protected
             || values != current.secret_values
             || yaml_dropped != current.yaml_dropped
+            || edited.is_some()
     };
     if changed {
         data.with_mut(|data| {
             data.protected = protected;
             data.secret_values = values;
             data.yaml_dropped = yaml_dropped;
+            // The edit was applied: the YAML shown is the object before it.
+            if edited.is_some() {
+                data.yaml = None;
+            }
         });
     }
     if next != *state.peek() {
@@ -96,11 +131,26 @@ pub fn after_change(
     if tell_host {
         send(source, frame, crate::secret_values::hide());
     }
-    if let Some(command) = yaml_again {
+    let mut commands: Vec<Command> = yaml_again.into_iter().collect();
+    if let Some(key) = edited {
+        let command = Command::RequestYaml { key };
+        // One read, even when the Secret edited also changed while its values showed.
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+    // The editor went during its check: the host forgets it, its popup never opens.
+    if reconciled.cancel {
+        commands.push(Command::CancelProtectedAction);
+    }
+    for command in commands {
         // The YAML tab of the detail: the generation of the table under it.
         let table = state.peek().active_table();
         let _ = source.send(frame.generation_for(table), command);
     }
+    reconciled
+        .refocus
+        .then(|| FocusTarget::of_region(state.peek().focus))
 }
 
 /// Whether a protected dialog or the port-forward dialog is on screen (the window
@@ -133,10 +183,10 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
         ProtectedKey::Focus(button) => {
             event.prevent_default();
             // A disabled button cannot take the focus: the action once sent, "Annuler"
-            // of a delete under way.
+            // of a delete or an edit under way.
             let usable = match button {
                 ConfirmButton::Action => !ui.protected.popup.sent,
-                ConfirmButton::Cancel => !delete_in_flight(&ui.protected, &data),
+                ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
             };
             if usable {
                 view.update(|ui| {
@@ -152,6 +202,10 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
                 choose(view, chooser.cursor);
             }
         }
+        ProtectedKey::Submit => {
+            event.prevent_default();
+            submit_scale(view);
+        }
         ProtectedKey::Move(step) => {
             event.prevent_default();
             view.update(|ui| {
@@ -165,9 +219,10 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
     true
 }
 
-/// "Annuler" or Escape: the chooser closes, or the confirmation is cancelled. The focus
-/// goes back to the region it was in. A delete already sent cannot be cancelled: nothing
-/// happens until the host answers.
+/// "Annuler" or Escape: the chooser or the scale dialog closes, or the confirmation is
+/// cancelled. The focus goes back to the region it was in. A delete, an edit, a scale
+/// or a restart already sent cannot be cancelled: nothing happens until the host
+/// answers.
 pub fn cancel(view: &View) {
     let pending = view.host_data.peek().protected.confirmation.clone();
     if pending.is_some() {
@@ -186,7 +241,25 @@ pub fn cancel(view: &View) {
     }
     view.update(|ui| {
         ui.protected.chooser = None;
+        ui.protected.scale = None;
         ui.protected.popup = crate::protected::ConfirmPopup::default();
+        vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
+    });
+}
+
+/// Enter or "Continuer…" of the scale dialog: the host is asked for the popup of the
+/// scale to the replicas typed (or says why it cannot run), and the dialog closes. The
+/// focus goes back to the region it was in, as on "Annuler": the field that had it is
+/// gone, and a refusal is a toast with no popup to take it. Nothing while the field is
+/// not a number from 0 to the maximum.
+pub fn submit_scale(view: &View) {
+    let mut next = view.state.peek().protected.clone();
+    let Some(command) = crate::protected::submit_scale(&mut next) else {
+        return;
+    };
+    send(&view.app.source, &view.frame, command);
+    view.update(move |ui| {
+        ui.protected.scale = next.scale;
         vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
     });
 }
@@ -261,12 +334,6 @@ pub fn choose(view: &View, index: usize) {
     });
 }
 
-/// Starts an exec into `pod` from a button ("Terminal", "Shell"), unless the click
-/// guard of a detail just opened runs ([`exec_click`]).
-fn start_exec_from_button(view: &View, pod: ObjectKey) {
-    view.update(move |ui| exec_click(ui, pod));
-}
-
 /// The class of a button of the detail that acts at once: while the click guard of the
 /// detail runs, `guarded` takes its pointer events away
 /// ([`UiState::detail_click_guarded`]).
@@ -281,11 +348,14 @@ pub(crate) fn guarded_class(view: &View, class: &'static str) -> String {
 /// The protected buttons of a detail just opened, and the action button of a popup just
 /// opened, take no pointer event while their guard runs. Wakes the UI once when the
 /// first guard ends, so that they are drawn again without `guarded` (the clock thread
-/// wakes it only once a second). `scheduled` holds the end already asked for.
+/// wakes it only once a second); and when the drawer that followed the selection of a
+/// generic list may ask for its object ([`crate::drawer::due_end`]). `scheduled` holds
+/// the end already asked for.
 pub fn wake_after_click_guard(view: &View, mut scheduled: CopyValue<Option<Instant>>) {
     let ends = [
         view.ui.detail_click_guard_end(),
         popup_guard_end(&view.ui, &view.data.protected),
+        crate::drawer::due_end(&view.ui),
     ];
     let Some(end) = ends.into_iter().flatten().min() else {
         return;
@@ -341,6 +411,7 @@ pub fn dialogs(view: &View) -> Element {
     }
     match modal(&view.ui, &view.data.protected) {
         Some(ProtectedModal::Confirm(request)) => confirm_dialog(view, &request),
+        Some(ProtectedModal::Scale(dialog)) => scale_dialog(view, &dialog),
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
         None => rsx! {},
     }
@@ -364,42 +435,113 @@ fn object_text(object: &ObjectKey) -> (String, String) {
 ///
 /// A delete names its object instead: "Supprimer Pod api-0", its UID in the recap, what
 /// deleting it does (fixed lines, the last one always: it cannot be undone), and
-/// "Supprimer" in the danger style. Once sent it cannot be cancelled: "Annuler" is
-/// disabled until the host answers.
+/// "Supprimer" in the danger style. An edit too: "Modifier Deployment api", its UID and
+/// the version read in the recap, then the changed paths with their values before and
+/// after (a value of a Secret masked; "+n autres changements" past the list), and
+/// "Appliquer". A scale and a restart name their workload too: "Mettre à l'échelle
+/// Deployment api" with "Réplicas 3 → 5" in the recap and the notes the app holds (an
+/// HPA that manages it, Argo CD that tracks it), "Redémarrer Deployment api" with what
+/// a restart does. A cordon, a suspend and a trigger name their object the same way,
+/// with what they do (and, for a suspend, Argo CD that tracks it); a trigger also
+/// names the Job it creates ("Nouveau Job"). Once sent none can be cancelled:
+/// "Annuler" is disabled until the host answers. A drain names its Node ("Drainer Node
+/// worker-1"), the command its terminal runs ("Commande"), what it does, and
+/// "Drainer dans un terminal" in the danger style.
 ///
 /// The action button takes no pointer event (`guarded`) and ignores every activation
 /// while its guard runs ([`action_guarded`]), and is disabled once pressed.
 fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let catalog = view.catalog();
     let facts = request.delete.as_ref();
+    let edit = request.edit.as_ref();
+    let write = request.write.as_ref();
+    // A delete, an edit or a write names its object: its real kind, its uid.
+    let named = facts
+        .map(|facts| (&facts.kind_name, &facts.uid))
+        .or(edit.map(|edit| (&edit.kind_name, &edit.uid)))
+        .or(write.map(|write| (&write.kind_name, &write.uid)));
     let context = display_safe(&request.context).into_owned();
     let title = catalog.text_with(keys::CONFIRM_TITLE, &[("context", &context)]);
     let action = display_safe(&catalog.protected_action(&request.action)).into_owned();
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
-    // A cluster-scoped object of a delete has no namespace line.
-    let namespace = match (&request.namespace, facts) {
+    let drain = matches!(request.action, ProtectedAction::Drain { .. });
+    // A cluster-scoped object of a delete, an edit, a write or a drain has no namespace
+    // line.
+    let namespace = match (&request.namespace, named) {
         (Some(namespace), _) => Some(display_safe(namespace).into_owned()),
         (None, Some(_)) => None,
-        (None, None) => Some(empty),
+        (None, None) if drain => None,
+        (None, None) => Some(empty.clone()),
     };
-    let (kind, object) = match facts {
+    let (kind, object) = match named {
         // The recap names the real kind, never "Resource".
-        Some(facts) => (
-            display_safe(&facts.kind_name).into_owned(),
+        Some((kind_name, _)) => (
+            display_safe(kind_name).into_owned(),
             super::detail::qualified(&request.object),
         ),
+        // A drain targets a Node only (the host checks it).
+        None if drain => (NODE.to_string(), super::detail::qualified(&request.object)),
         None => object_text(&request.object),
     };
     let object_name = display_safe(&request.object.name).into_owned();
-    let action_line = match facts {
-        Some(_) => catalog.text_with(
-            keys::CONFIRM_DELETE_OBJECT,
-            &[("kind", &kind), ("name", &object_name)],
-        ),
-        None => action.clone(),
+    let named_line = |key: &str| catalog.text_with(key, &[("kind", &kind), ("name", &object_name)]);
+    let action_line = match (&request.action, facts, edit, write) {
+        (_, Some(_), _, _) => named_line(keys::CONFIRM_DELETE_OBJECT),
+        (_, None, Some(_), _) => named_line(keys::CONFIRM_EDIT_OBJECT),
+        (ProtectedAction::Scale { .. }, None, None, Some(_)) => {
+            named_line(keys::CONFIRM_SCALE_OBJECT)
+        }
+        (ProtectedAction::Restart { .. }, None, None, Some(_)) => {
+            named_line(keys::CONFIRM_RESTART_OBJECT)
+        }
+        (ProtectedAction::Cordon { unschedulable, .. }, None, None, Some(_)) => {
+            named_line(if *unschedulable {
+                keys::CONFIRM_CORDON_OBJECT
+            } else {
+                keys::CONFIRM_UNCORDON_OBJECT
+            })
+        }
+        (ProtectedAction::Suspend { suspend, .. }, None, None, Some(_)) => {
+            named_line(if *suspend {
+                keys::CONFIRM_SUSPEND_OBJECT
+            } else {
+                keys::CONFIRM_RESUME_OBJECT
+            })
+        }
+        (ProtectedAction::Trigger { .. }, None, None, Some(_)) => {
+            named_line(keys::CONFIRM_TRIGGER_OBJECT)
+        }
+        (ProtectedAction::Drain { .. }, ..) => named_line(keys::CONFIRM_DRAIN_OBJECT),
+        _ => action.clone(),
     };
-    let uid = facts.map(|facts| display_safe(&facts.uid).into_owned());
+    // A trigger: the name of the Job it creates.
+    let job = write
+        .and_then(|write| write.job.as_deref())
+        .map(|job| display_safe(job).into_owned());
+    // A drain: the command its terminal runs.
+    let command = drain.then(|| {
+        let node = display_safe(&request.object.name).into_owned();
+        format!("kubectl drain {node} {}", DRAIN_FLAGS.join(" "))
+    });
+    // A scale: the replicas held, then those asked for ("3 → 5"; "—" when not held).
+    let replicas = match (&request.action, write) {
+        (ProtectedAction::Scale { replicas, .. }, Some(write)) => Some((
+            write
+                .replicas
+                .map_or_else(|| empty.clone(), |held| held.to_string()),
+            replicas.to_string(),
+        )),
+        _ => None,
+    };
+    let notes = match write {
+        Some(write) => Some(write_notes(view, &request.action, write)),
+        None if drain => Some(effect_note(catalog.text(keys::DRAIN_EFFECT))),
+        None => None,
+    };
+    let uid = named.map(|(_, uid)| display_safe(uid).into_owned());
+    let version = edit.map(|edit| display_safe(&edit.resource_version).into_owned());
     let consequences = facts.map(|facts| delete_consequences(view, &facts.consequences));
+    let changes = edit.map(|edit| edit_changes(view, edit));
     let identity = display_safe(&request.identity).into_owned();
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
@@ -407,6 +549,34 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Delete { .. } if sent => {
             Some(catalog.text_with(keys::DELETE_WAITING, &[("name", &object_name)]))
         }
+        ProtectedAction::Edit { .. } if sent => {
+            Some(catalog.text_with(keys::EDIT_WAITING, &[("name", &object_name)]))
+        }
+        ProtectedAction::Scale { .. } if sent => {
+            Some(catalog.text_with(keys::SCALE_WAITING, &[("name", &object_name)]))
+        }
+        ProtectedAction::Restart { .. } if sent => {
+            Some(catalog.text_with(keys::RESTART_WAITING, &[("name", &object_name)]))
+        }
+        ProtectedAction::Cordon { unschedulable, .. } if sent => Some(catalog.text_with(
+            if *unschedulable {
+                keys::CORDON_WAITING
+            } else {
+                keys::UNCORDON_WAITING
+            },
+            &[("name", &object_name)],
+        )),
+        ProtectedAction::Suspend { suspend, .. } if sent => Some(catalog.text_with(
+            if *suspend {
+                keys::SUSPEND_WAITING
+            } else {
+                keys::RESUME_WAITING
+            },
+            &[("name", &object_name)],
+        )),
+        ProtectedAction::Trigger { .. } if sent => job
+            .as_ref()
+            .map(|job| catalog.text_with(keys::TRIGGER_WAITING, &[("job", job)])),
         _ => None,
     };
     let labels = [
@@ -416,10 +586,38 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         catalog.text(keys::CONFIRM_ACTION),
         catalog.text(keys::CONFIRM_IDENTITY),
         catalog.text(keys::CONFIRM_UID),
+        catalog.text(keys::CONFIRM_RESOURCE_VERSION),
+        catalog.text(keys::SCALE_REPLICAS),
+        catalog.text(keys::CONFIRM_JOB),
+        catalog.text(keys::CONFIRM_COMMAND),
     ];
     let (action_label, action_class) = match &request.action {
         ProtectedAction::Delete { .. } => (catalog.text(keys::CONFIRM_DELETE_SUBMIT), "btn danger"),
         ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
+        ProtectedAction::Edit { .. } => (catalog.text(keys::CONFIRM_EDIT_SUBMIT), "btn primary"),
+        ProtectedAction::Scale { .. } => (catalog.text(keys::CONFIRM_SCALE_SUBMIT), "btn primary"),
+        ProtectedAction::Restart { .. } => {
+            (catalog.text(keys::CONFIRM_RESTART_SUBMIT), "btn primary")
+        }
+        ProtectedAction::Cordon {
+            unschedulable: true,
+            ..
+        } => (catalog.text(keys::CONFIRM_CORDON_SUBMIT), "btn primary"),
+        ProtectedAction::Cordon {
+            unschedulable: false,
+            ..
+        } => (catalog.text(keys::CONFIRM_UNCORDON_SUBMIT), "btn primary"),
+        ProtectedAction::Suspend { suspend: true, .. } => {
+            (catalog.text(keys::CONFIRM_SUSPEND_SUBMIT), "btn primary")
+        }
+        ProtectedAction::Suspend { suspend: false, .. } => {
+            (catalog.text(keys::CONFIRM_RESUME_SUBMIT), "btn primary")
+        }
+        ProtectedAction::Trigger { .. } => {
+            (catalog.text(keys::CONFIRM_TRIGGER_SUBMIT), "btn primary")
+        }
+        // It evicts the Pods of the Node: the danger style, like a delete.
+        ProtectedAction::Drain { .. } => (catalog.text(keys::CONFIRM_DRAIN_SUBMIT), "btn danger"),
     };
     let action_class = if action_guarded(&view.ui, &view.data.protected) {
         format!("{action_class} guarded")
@@ -430,8 +628,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         cancel_label: catalog.text(keys::ACTION_CANCEL),
         action_label,
         action_class,
-        // A delete sent cannot be cancelled: the popup waits for the host.
-        can_cancel: !(sent && facts.is_some()),
+        // A delete, an edit or a write sent cannot be cancelled: the popup waits for the
+        // host.
+        can_cancel: !(sent && named.is_some()),
         sent,
     };
     rsx! {
@@ -467,6 +666,34 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                         dd { code { "{uid}" } }
                     }
                 }
+                if let Some(version) = version {
+                    div { class: "recap-row",
+                        dt { "{labels[6]}" }
+                        dd { code { "{version}" } }
+                    }
+                }
+                if let Some((before, after)) = replicas {
+                    div { class: "recap-row",
+                        dt { "{labels[7]}" }
+                        dd { class: "replicas",
+                            code { class: "before", "{before}" }
+                            span { class: "arrow", " → " }
+                            code { class: "after", "{after}" }
+                        }
+                    }
+                }
+                if let Some(job) = job {
+                    div { class: "recap-row",
+                        dt { "{labels[8]}" }
+                        dd { code { "{job}" } }
+                    }
+                }
+                if let Some(command) = command {
+                    div { class: "recap-row",
+                        dt { "{labels[9]}" }
+                        dd { code { class: "selectable", "{command}" } }
+                    }
+                }
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -477,6 +704,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 }
             }
             {consequences}
+            {changes}
+            {notes}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
             }
@@ -546,6 +775,275 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                 onblur: move |_| popup_blurred(state, ConfirmButton::Action),
                 onclick: move |_| press(&press_view),
                 "{action_label}"
+            }
+        }
+    }
+}
+
+/// The Kubernetes kind of the object of a drain (never translated).
+const NODE: &str = "Node";
+
+/// One plain line under the recap: what the action does.
+fn effect_note(line: String) -> Element {
+    rsx! {
+        div { class: "write-notes plain",
+            p { "{line}" }
+        }
+    }
+}
+
+/// What the popup of a write adds under the recap, from what the app already holds (no
+/// request): what a restart, a cordon, an uncordon, a suspend, a resume or a trigger
+/// does, in a plain line; then, for a scale, an HPA that manages its replicas, and for
+/// a scale or a suspend, Argo CD that tracks it (each may set the value back), in the
+/// warning well. Nothing for a scale without a note.
+fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Element {
+    let catalog = view.catalog();
+    let effect = match action {
+        ProtectedAction::Restart { .. } => Some(keys::RESTART_ROLLOUT),
+        ProtectedAction::Cordon {
+            unschedulable: true,
+            ..
+        } => Some(keys::CORDON_EFFECT),
+        ProtectedAction::Cordon {
+            unschedulable: false,
+            ..
+        } => Some(keys::UNCORDON_EFFECT),
+        ProtectedAction::Suspend { suspend: true, .. } => Some(keys::SUSPEND_EFFECT),
+        ProtectedAction::Suspend { suspend: false, .. } => Some(keys::RESUME_EFFECT),
+        ProtectedAction::Trigger { .. } => Some(keys::TRIGGER_EFFECT),
+        _ => None,
+    }
+    .map(|key| effect_note(catalog.text(key)));
+    let lines: Vec<(usize, String)> = write
+        .notes
+        .iter()
+        .map(|note| match note {
+            WriteNote::Autoscaler { name } => {
+                let name = display_safe(name).into_owned();
+                catalog.text_with(keys::SCALE_NOTE_AUTOSCALER, &[("name", &name)])
+            }
+            WriteNote::ArgoCd {
+                application: Some(application),
+            } => {
+                let application = display_safe(application).into_owned();
+                catalog.text_with(keys::SCALE_NOTE_ARGO_APP, &[("application", &application)])
+            }
+            WriteNote::ArgoCd { application: None } => catalog.text(keys::SCALE_NOTE_ARGO),
+        })
+        .enumerate()
+        .collect();
+    if lines.is_empty() {
+        return rsx! {
+            {effect}
+        };
+    }
+    rsx! {
+        {effect}
+        div { class: "write-notes", role: "note",
+            for (index , line) in lines {
+                p { key: "{index}", "{line}" }
+            }
+        }
+    }
+}
+
+/// The dialog of "Mettre à l'échelle…": the workload, its replicas now when the app
+/// holds them, one number field (prefilled with them, focused), the bounds, then
+/// "Annuler" and "Continuer…" (disabled while the field is not a number from 0 to the
+/// maximum). Enter continues, Escape closes. "Continuer…" only asks the host for the
+/// popup "3 → 5": nothing is sent to the cluster before its button.
+fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
+    let catalog = view.catalog();
+    let kind = super::kinds::kind_name(view, dialog.object.kind);
+    let name = display_safe(&dialog.object.name).into_owned();
+    let title = catalog.text_with(
+        keys::CONFIRM_SCALE_OBJECT,
+        &[("kind", &kind), ("name", &name)],
+    );
+    let context = view
+        .frame
+        .context_name()
+        .map(|context| display_safe(context).into_owned())
+        .unwrap_or_default();
+    let namespace = dialog
+        .object
+        .namespace
+        .as_deref()
+        .map(|namespace| display_safe(namespace).into_owned());
+    let labels = [
+        catalog.text(keys::CONFIRM_CONTEXT),
+        catalog.text(keys::CONFIRM_NAMESPACE),
+        catalog.text(keys::CONFIRM_OBJECT),
+    ];
+    let field_label = catalog.text(keys::SCALE_REPLICAS);
+    let current = dialog.current.map(|replicas| {
+        catalog.text_with(keys::SCALE_CURRENT, &[("replicas", &replicas.to_string())])
+    });
+    let bounds = catalog.text_with(keys::SCALE_BOUNDS, &[("max", &MAX_REPLICAS.to_string())]);
+    let cancel_label = catalog.text(keys::ACTION_CANCEL);
+    let continue_label = catalog.text(keys::SCALE_CONTINUE);
+    let ready = dialog.replicas().is_some();
+    let value = dialog.value.clone();
+    let max_length = MAX_REPLICAS.to_string().len().to_string();
+    let input_view = view.clone();
+    let cancel_view = view.clone();
+    let submit_view = view.clone();
+    rsx! {
+        div { class: "modal-scrim", "aria-hidden": "true" }
+        div {
+            class: "dialog protected-confirm port-forward scale",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "{title}",
+            h2 { "{title}" }
+            dl { class: "recap",
+                div { class: "recap-row",
+                    dt { "{labels[0]}" }
+                    dd { code { "{context}" } }
+                }
+                if let Some(namespace) = namespace {
+                    div { class: "recap-row",
+                        dt { "{labels[1]}" }
+                        dd { code { "{namespace}" } }
+                    }
+                }
+                div { class: "recap-row",
+                    dt { "{labels[2]}" }
+                    dd {
+                        "{kind} "
+                        code { "{name}" }
+                    }
+                }
+            }
+            div { class: "pf-fields",
+                div { class: "pf-field",
+                    label { r#for: SCALE_FIELD_ID, "{field_label}" }
+                    input {
+                        id: SCALE_FIELD_ID,
+                        r#type: "text",
+                        inputmode: "numeric",
+                        maxlength: "{max_length}",
+                        spellcheck: "false",
+                        autocomplete: "off",
+                        value: "{value}",
+                        "aria-describedby": SCALE_BOUNDS_ID,
+                        onmounted: move |event| {
+                            let element = event.data();
+                            spawn(async move {
+                                let _ = element.set_focus(true).await;
+                            });
+                        },
+                        oninput: move |event| {
+                            let text = event.value();
+                            input_view.update(move |ui| {
+                                crate::protected::type_scale(&mut ui.protected, text);
+                                Vec::new()
+                            });
+                        },
+                    }
+                    span { class: "pf-help", id: SCALE_BOUNDS_ID,
+                        if let Some(current) = current {
+                            "{current} · {bounds}"
+                        } else {
+                            "{bounds}"
+                        }
+                    }
+                }
+            }
+            div { class: "dialog-actions",
+                button {
+                    class: "btn",
+                    r#type: "button",
+                    onclick: move |_| cancel(&cancel_view),
+                    "{cancel_label}"
+                }
+                button {
+                    class: "btn primary",
+                    r#type: "button",
+                    disabled: !ready,
+                    onclick: move |_| submit_scale(&submit_view),
+                    "{continue_label}"
+                }
+            }
+        }
+    }
+}
+
+/// The id of the field of the scale dialog.
+const SCALE_FIELD_ID: &str = "kd-scale-replicas";
+
+/// The id of the bounds under the field of the scale dialog (its description).
+const SCALE_BOUNDS_ID: &str = "kd-scale-bounds";
+
+/// One changed path of the popup of an edit, as drawn.
+struct ChangeRow {
+    index: usize,
+    path: String,
+    before: String,
+    after: String,
+    /// The value is one of a Secret: "valeur masquée" in place of both.
+    masked: bool,
+}
+
+/// The changed paths of an edit, in the order of the object: the path in mono, then its
+/// value before and after (compact JSON, cut by the host; "—" for none). A value under
+/// `data` or `stringData` of a Secret is never shown: "valeur masquée" in its place. The
+/// changes past the list are counted ("+3 autres changements").
+fn edit_changes(view: &View, edit: &EditFacts) -> Element {
+    let catalog = view.catalog();
+    let heading = catalog.text(keys::CONFIRM_CHANGES);
+    let masked = catalog.text(keys::CONFIRM_MASKED);
+    let empty = catalog.text(keys::TABLE_CELL_EMPTY);
+    // A value that is not there (the "before" of an added path, the "after" of a
+    // removed one) is "—", masked or not.
+    let value = |value: &Option<String>, absent: bool, hidden: bool| -> String {
+        match value {
+            _ if absent => empty.clone(),
+            _ if hidden => masked.clone(),
+            Some(value) => display_safe(value).into_owned(),
+            None => empty.clone(),
+        }
+    };
+    let rows: Vec<ChangeRow> = edit
+        .changes
+        .iter()
+        .enumerate()
+        .map(|(index, change)| ChangeRow {
+            index,
+            path: display_safe(&change.path).into_owned(),
+            before: value(
+                &change.before,
+                change.kind == EditChangeKind::Added,
+                change.masked,
+            ),
+            after: value(
+                &change.after,
+                change.kind == EditChangeKind::Removed,
+                change.masked,
+            ),
+            masked: change.masked,
+        })
+        .collect();
+    let more = (edit.more > 0)
+        .then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(edit.more), &[]));
+    rsx! {
+        div { class: "edit-changes",
+            p { class: "edit-changes-title", "{heading}" }
+            ul {
+                for row in rows {
+                    li { key: "{row.index}", class: "edit-change",
+                        code { class: "path", "{row.path}" }
+                        span { class: if row.masked { "values masked" } else { "values" },
+                            span { class: "before", "{row.before}" }
+                            span { class: "arrow", "aria-hidden": "true", "→" }
+                            span { class: "after", "{row.after}" }
+                        }
+                    }
+                }
+            }
+            if let Some(more) = more {
+                p { class: "note", "{more}" }
             }
         }
     }
@@ -693,69 +1191,9 @@ fn chooser_row(view: &View, index: usize, name: String, selected: bool) -> Eleme
 
 // ------------------------------------------------------------------ exec buttons
 
-/// The exec button of a Pod ("Terminal" in the chain, "Shell" in the detail), with its
-/// keycap `s`; disabled with the reason when exec cannot run (an identity not
-/// confirmed).
-pub fn exec_button(view: &View, pod: &ObjectKey, label_key: &str) -> Element {
-    let label = view.catalog().text(label_key);
-    let block = exec_block(&view.frame, &view.data.protected, pod)
-        .map(|(code, params)| reason_text(view, code, &params));
-    let click_view = view.clone();
-    let target = pod.clone();
-    let disabled = block.is_some();
-    let class = guarded_class(view, "btn exec");
-    rsx! {
-        button {
-            class: "{class}",
-            r#type: "button",
-            disabled: disabled,
-            onclick: move |_| start_exec_from_button(&click_view, target.clone()),
-            {icons::terminal(14)}
-            "{label}"
-            span { class: "kbd", "s" }
-        }
-        if let Some(reason) = block {
-            span { class: "protected-reason", "{reason}" }
-        }
-    }
-}
-
 /// The id of the hidden reason of the Shell button of the detail bar (its accessible
-/// description).
+/// description). The bar itself is drawn by [`super::actions`].
 pub const DETAIL_EXEC_REASON_ID: &str = "detail-exec-reason";
-
-/// "Shell s" of the detail bar (frame A3): the same button, the same flow and the same
-/// disabled state as [`exec_button`]; its reason, when it is disabled, is its tooltip
-/// and its accessible description (a hidden element it points to), not a line of the
-/// bar.
-pub fn exec_button_in_bar(view: &View, pod: &ObjectKey, label_key: &str) -> Element {
-    let label = view.catalog().text(label_key);
-    let block = exec_block(&view.frame, &view.data.protected, pod)
-        .map(|(code, params)| reason_text(view, code, &params));
-    let click_view = view.clone();
-    let target = pod.clone();
-    let disabled = block.is_some();
-    let class = guarded_class(view, "btn exec");
-    let described = block.as_ref().map(|_| DETAIL_EXEC_REASON_ID);
-    let title = block.clone();
-    rsx! {
-        span { class: "dexec", title: title,
-            button {
-                class: "{class}",
-                r#type: "button",
-                disabled: disabled,
-                "aria-describedby": described,
-                onclick: move |_| start_exec_from_button(&click_view, target.clone()),
-                {icons::terminal(14)}
-                "{label}"
-                span { class: "kbd", "s" }
-            }
-            if let Some(reason) = block {
-                span { id: DETAIL_EXEC_REASON_ID, class: "protected-reason vh", "{reason}" }
-            }
-        }
-    }
-}
 
 /// The id of the hidden reason of "Open a shell" in the "⋯" menu of the "Why?" (its
 /// accessible description).
@@ -788,7 +1226,7 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
                     let pod = target.clone();
                     click_view
                         .update(move |ui| {
-                            ui.peek.menu = false;
+                            ui.pane.menu = false;
                             if let Some(detail) = ui.detail.as_mut() {
                                 detail.why_menu = false;
                             }
@@ -810,7 +1248,8 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
 
 /// The exec banner in the one banner slot, until "Fermer": no terminal opened (the
 /// command to copy), kubectl not found (the command and how the PATH was read), the
-/// script could not be written.
+/// script could not be written; also a failed delete or write, and a refused or failed
+/// edit whose editor went (its message, the cluster's causes, the 403 command).
 pub fn banner(view: &View) -> Option<Element> {
     let Some(ProtectedNotice::Banner(banner)) = &view.data.protected.notice else {
         return None;
@@ -830,11 +1269,14 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         // A refused delete shows its `kubectl auth can-i` command once, in its own line
         // with "Copier la commande": the action line takes its variant without it.
         let mut action_params = banner.params.clone();
-        if banner.code.family() == kd_api::codes::CodeFamily::Delete && banner.command.is_some() {
+        if names_object(banner.code) && banner.command.is_some() {
             action_params.remove(kd_api::codes::param::COMMAND);
         }
+        // The action line of an edit speaks of its editor ("Le brouillon est gardé…"):
+        // the banner shows an edit only when its editor went.
         let detail = catalog
             .action(banner.code, &action_params, now)
+            .filter(|_| banner.code.family() != kd_api::codes::CodeFamily::Edit)
             .map(|action| display_safe(&action).into_owned());
         (reason_text(view, banner.code, &banner.params), detail)
     };
@@ -842,15 +1284,22 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         .command
         .as_deref()
         .map(|command| display_safe(command).into_owned());
-    // A failed delete: what the cluster answered (made display-safe by the host).
+    // A failed delete or write: what the cluster answered (made display-safe
+    // by the host), and the causes it gave.
     let server_message = banner
         .params
         .get(kd_api::codes::param::MESSAGE)
-        .filter(|_| banner.code.family() == kd_api::codes::CodeFamily::Delete)
+        .filter(|_| names_object(banner.code))
         .map(|message| {
             let message = display_safe(message).into_owned();
             catalog.text_parts(keys::DELETE_SERVER_MESSAGE, "message", &message)
         });
+    let causes: Vec<(usize, Option<String>, String)> = banner
+        .causes
+        .iter()
+        .enumerate()
+        .map(|(index, cause)| super::edit::cause_line(index, cause))
+        .collect();
     let code_text = banner.code.as_str();
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let close_label = catalog.text(keys::ACTION_CLOSE);
@@ -872,6 +1321,18 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                         "{message.before}"
                         code { "{message.mono}" }
                         "{message.after}"
+                    }
+                }
+                if !causes.is_empty() {
+                    ul { class: "banner-causes",
+                        for (index , field , text) in causes {
+                            li { key: "{index}",
+                                if let Some(field) = field {
+                                    code { "{field}" }
+                                }
+                                span { "{text}" }
+                            }
+                        }
                     }
                 }
                 if let Some(command) = &command {
@@ -906,8 +1367,27 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     }
 }
 
-/// The toast of the last action: "Shell ouvert dans Terminal", "Commande copiée", or
-/// why an action did not run. A delete refused or answered with a toast, and a plugin
+/// Whether a code is about one object of a delete or a write (an edit whose editor
+/// went included): its banner shows what the cluster answered, and its
+/// `kubectl auth can-i` command once.
+fn names_object(code: Code) -> bool {
+    use kd_api::codes::CodeFamily;
+    matches!(
+        code.family(),
+        CodeFamily::Delete
+            | CodeFamily::Edit
+            | CodeFamily::Scale
+            | CodeFamily::Restart
+            | CodeFamily::Cordon
+            | CodeFamily::Suspend
+            | CodeFamily::Trigger
+    )
+}
+
+/// The toast of the last action: "Shell ouvert dans Terminal", "Drainage ouvert dans
+/// Terminal", "Commande copiée", what a write did ("Cordonné : Node worker-1", "Job
+/// backup-manual-tq6nvk créé depuis CronJob backup"…), or why an action did not run. A
+/// delete or a write refused or answered with a toast (an unknown uid), and a plugin
 /// folder refused ("Ajouter un dossier…"), also say what to do when the code has an
 /// action line ("Ouvrez son détail, puis réessayez").
 pub fn toast(view: &View) -> Element {
@@ -917,10 +1397,12 @@ pub fn toast(view: &View) -> Element {
     let catalog = view.catalog();
     let action = match toast {
         Toast::Reason { code, params }
-            if code.family() == kd_api::codes::CodeFamily::Delete
+            if names_object(*code)
                 || matches!(
                     code,
-                    Code::AuthPluginFolderInvalid | Code::AuthPluginTooManyFolders
+                    Code::AuthPluginFolderInvalid
+                        | Code::AuthPluginTooManyFolders
+                        | Code::ProtectedUidUnknown
                 ) =>
         {
             catalog
@@ -940,6 +1422,73 @@ pub fn toast(view: &View) -> Element {
             let kind = display_safe(kind).into_owned();
             let name = display_safe(name).into_owned();
             catalog.text_with(keys::DELETE_REQUESTED, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::EditApplied { kind, name } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(keys::EDIT_APPLIED, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Scaled {
+            kind,
+            name,
+            replicas,
+        } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(
+                keys::SCALE_APPLIED,
+                &[
+                    ("kind", &kind),
+                    ("name", &name),
+                    ("replicas", &replicas.to_string()),
+                ],
+            )
+        }
+        Toast::Restarted { kind, name } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(keys::RESTART_APPLIED, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Cordoned {
+            kind,
+            name,
+            unschedulable,
+        } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            let key = if *unschedulable {
+                keys::CORDON_APPLIED
+            } else {
+                keys::UNCORDON_APPLIED
+            };
+            catalog.text_with(key, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Suspended {
+            kind,
+            name,
+            suspend,
+        } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            let key = if *suspend {
+                keys::SUSPEND_APPLIED
+            } else {
+                keys::RESUME_APPLIED
+            };
+            catalog.text_with(key, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Triggered { job, kind, name } => {
+            let job = display_safe(job).into_owned();
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(
+                keys::TRIGGER_APPLIED,
+                &[("job", &job), ("kind", &kind), ("name", &name)],
+            )
+        }
+        Toast::DrainLaunched { terminal } => {
+            let terminal = display_safe(terminal).into_owned();
+            catalog.text_with(keys::DRAIN_LAUNCHED, &[("terminal", &terminal)])
         }
         Toast::ForwardsStopped { count, context } => {
             let context = display_safe(context).into_owned();

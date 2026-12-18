@@ -27,6 +27,10 @@ pub struct FilterCases {
 pub struct FilterCase {
     /// Filter text, as the UI sends it.
     pub filter: String,
+    /// The translated words sent with it (the states of the ExternalSecrets in the
+    /// language of the UI); none when left out.
+    #[serde(default)]
+    pub words: kd_api::search::ShownWords,
     /// `namespace/name` of the rows shown.
     pub expected: Vec<String>,
 }

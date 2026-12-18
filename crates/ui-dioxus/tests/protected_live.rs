@@ -12,6 +12,10 @@
 //!   opened, so the command comes back for the UI to copy (`ExecCopied`, `copied:
 //!   false`). A fake `kubectl` is put on the PATH of the host so that the exec can be
 //!   built; it is never run.
+//! - Edit: the editor of the YAML tab of the S1 Secret, one value changed: nothing is
+//!   sent while the user types; "Vérifier…" sends one dry-run `PATCH` (its exact query,
+//!   content type and body), the popup shows the changed path with its value masked;
+//!   "Appliquer" sends the one `PATCH`, the editor closes and the toast says so.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -470,4 +474,167 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     assert!(html.contains("id=\"kd-exec-command\""));
     host.shutdown().expect("the host stops");
     drop(cluster);
+}
+
+/// The draft of the editor once its "Vérifier…" ran: the command it sends.
+fn checked(ui: &mut UiState, data: &HostData) -> Command {
+    let effects = kd_ui_dioxus::edit::check(ui, data.protected.answers);
+    match effects.as_slice() {
+        [kd_ui_dioxus::keys::Effect::Send { command, .. }] => command.clone(),
+        other => panic!("one command: {other:?}"),
+    }
+}
+
+#[test]
+fn an_edit_sends_one_dry_run_on_check_then_one_patch_on_appliquer() {
+    let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let secret = s1_secret();
+    let mut data = HostData::default();
+    open_detail(host, &mut data, &secret);
+
+    // "Éditer": the YAML tab in edit mode; the editor starts from the YAML read.
+    let mut ui = detail_ui(secret.clone(), DetailTab::Overview);
+    let _ = kd_ui_dioxus::edit::start(&mut ui, kd_api::view::TableId::Resources, secret.clone());
+    send(
+        host,
+        Command::RequestYaml {
+            key: secret.clone(),
+        },
+    );
+    assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
+    assert_eq!(
+        kd_ui_dioxus::edit::reconcile(
+            &mut ui,
+            &mut data.protected,
+            data.yaml.as_deref(),
+            data.secret_values.as_ref()
+        ),
+        kd_ui_dioxus::edit::Reconciled::default()
+    );
+    let base = kd_ui_dioxus::edit::editor(&ui)
+        .and_then(|edit| edit.base.clone())
+        .expect("the editor holds the read");
+    let text = base.as_str().to_string();
+    // The first key of `data`, and its value (base64) as the tab shows it.
+    let line = text
+        .split("\ndata:\n")
+        .nth(1)
+        .and_then(|rest| rest.lines().next())
+        .expect("a key under data");
+    let (key, old) = line.trim().split_once(": ").expect("key: value");
+    let new = base64(b"kd-witness-edit-draft");
+    let draft = text.replacen(old, &new, 1);
+    kd_ui_dioxus::edit::input(&mut ui, draft);
+    assert!(kd_ui_dioxus::edit::changed(&ui));
+    assert!(live.cluster.writes().is_empty(), "nothing before Vérifier…");
+
+    // "Vérifier…": one dry run, then the popup with the changed path, its value masked.
+    let review = checked(&mut ui, &data);
+    assert!(matches!(review, Command::ReviewEdit { .. }));
+    let deadline = Instant::now() + STEP;
+    loop {
+        data.protected.unavailable = None;
+        send(host, review.clone());
+        let answered = fold_until(host, &mut data, |data| {
+            data.protected.confirmation.is_some()
+                || data.protected.unavailable.is_some()
+                || data.protected.edit_answer.is_some()
+        });
+        assert!(answered, "the host answers the check");
+        if data.protected.confirmation.is_some() {
+            break;
+        }
+        assert_eq!(data.protected.edit_answer, None, "the draft is not refused");
+        assert!(Instant::now() < deadline, "the identity is never confirmed");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = kd_ui_dioxus::edit::reconcile(
+        &mut ui,
+        &mut data.protected,
+        data.yaml.as_deref(),
+        data.secret_values.as_ref(),
+    );
+    assert_eq!(
+        kd_ui_dioxus::edit::editor(&ui).and_then(|edit| edit.checking),
+        None,
+        "the check is over"
+    );
+    let confirmation = data.protected.confirmation.clone().expect("the popup");
+    let facts = confirmation.edit.clone().expect("the changes of the edit");
+    let path = format!(
+        "/api/v1/namespaces/{}/secrets/{}",
+        kd_shell::stories::S1_NAMESPACE,
+        secret.name
+    );
+    let body = format!(
+        "{{\"data\":{{\"{key}\":\"{new}\"}},\"metadata\":{{\"resourceVersion\":\"{}\",\"uid\":\"{}\"}}}}",
+        facts.resource_version, facts.uid
+    );
+    let write = |query: &str| kd_shell::testkit::RecordedWrite {
+        method: "PATCH".to_string(),
+        path: path.clone(),
+        query: Some(query.to_string()),
+        content_type: Some("application/merge-patch+json".to_string()),
+        body: body.clone(),
+    };
+    let dry_run = write("dryRun=All&fieldValidation=Strict");
+    assert_eq!(live.cluster.writes(), vec![dry_run.clone()]);
+    assert_eq!(facts.resource_version, "1");
+    // The popup (the editor under it shows the draft the user typed).
+    let html = render(host, &data, ui.clone());
+    let popup = &html[html.find("protected-confirm").expect("the popup")..];
+    assert!(
+        popup.contains(&format!("<code class=\"path\">data.{key}</code>")),
+        "{popup}"
+    );
+    let masked = Catalog::french_utc().text(keys::CONFIRM_MASKED);
+    assert!(popup.contains(&format!("<span class=\"before\">{masked}</span>")));
+    assert!(!popup.contains(old), "not the value read");
+    assert!(!popup.contains(&new), "nor the new one");
+    assert!(
+        !html.contains("kd-witness-"),
+        "no value in clear in the page"
+    );
+    assert!(popup.contains(">Appliquer</button>"));
+
+    // "Appliquer": the one PATCH, then the editor closes and the YAML is read again.
+    let command = press_after_guard(&mut ui, &data);
+    assert_eq!(
+        command,
+        Command::ConfirmProtectedAction {
+            request: confirmation.request
+        }
+    );
+    send(host, command);
+    assert!(fold_until(host, &mut data, |data| data
+        .protected
+        .edit_answer
+        .is_some()));
+    assert_eq!(
+        kd_ui_dioxus::edit::reconcile(
+            &mut ui,
+            &mut data.protected,
+            data.yaml.as_deref(),
+            data.secret_values.as_ref()
+        )
+        .applied,
+        Some(secret.clone()),
+        "applied: read again"
+    );
+    assert!(kd_ui_dioxus::edit::editor(&ui).is_none());
+    assert_eq!(
+        live.cluster.writes(),
+        vec![dry_run, write("fieldValidation=Strict")],
+        "one dry run, one PATCH, nothing else"
+    );
+    let html = render(host, &data, ui);
+    let applied = Catalog::french_utc().text_with(
+        keys::EDIT_APPLIED,
+        &[("kind", "Secret"), ("name", &secret.name)],
+    );
+    assert!(html.contains(&applied), "{applied}");
+    assert!(live.cluster.unmatched_requests().is_empty());
+    live.shutdown().expect("the live host stops");
 }

@@ -342,9 +342,12 @@ async fn the_yaml_of_a_secret_holds_its_data_in_base64_like_kubectl() {
         !debug.contains("kd-witness") && !debug.contains(&encoded),
         "{debug}"
     );
-    let SecretYamlOutcome::Ready(text) = outcome else {
+    let SecretYamlOutcome::Ready(text, base) = outcome else {
         panic!("{debug}");
     };
+    // The base the host keeps for an edit is the Secret read, never in `Debug`.
+    assert!(base.is_secret());
+    assert_eq!(format!("{base:?}"), "EditBase(Secret)");
     let text = text.as_str();
     assert!(
         text.starts_with(

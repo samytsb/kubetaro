@@ -253,6 +253,9 @@ fn set_key_saved(writer: &PreferencesWriter, key_saved: bool) {
 /// The code of the assistant never names a protected or port-forward command: it can
 /// only produce [`Event::AssistantProposal`], so it can neither ask for a popup nor
 /// confirm one (rule C5; the UI card sends the request, the user presses the button).
+/// Nor can it prepare or send an edit (`ReviewEdit`, its draft, its `PATCH`), a scale,
+/// a restart, a cordon or a suspend (their `PATCH`), a trigger (its Job `POST`) or a
+/// drain (its kubectl script in a terminal).
 #[test]
 fn no_assistant_code_asks_for_or_confirms_an_action() {
     let sources = [
@@ -286,6 +289,15 @@ fn no_assistant_code_asks_for_or_confirms_an_action() {
         for command in [
             "RequestProtectedAction",
             "ConfirmProtectedAction",
+            "ReviewEdit",
+            "EditDraft",
+            "send_edit",
+            "send_workload",
+            "WorkloadChange",
+            "send_trigger",
+            "TriggerRequest",
+            "run_drain",
+            "drain_script",
             "RequestPortForward",
             "ConfirmPortForward",
             "ProtectedHost",
@@ -366,6 +378,10 @@ fn no_assistant_code_names_a_secret_value_path() {
             "read_secret_values",
             "read_secret_yaml",
             "yaml_tab_from_json",
+            "yaml_tab_with_base",
+            "EditBase",
+            "plan_edit",
+            "kd_core::edit",
             "DetailHost",
             "DetailInput",
             "YamlReady",
@@ -388,6 +404,8 @@ fn no_assistant_code_names_a_secret_value_path() {
             "secret_values",
             "YamlText",
             "YamlReady",
+            "EditBase",
+            "yaml_tab_with_base",
         ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }
@@ -867,10 +885,10 @@ fn values_cluster(full_on_metadata: bool) -> kd_core::live::fake::FakeApiServer 
         "v1",
         &[],
     );
-    // The generic Secrets page: every namespace, then `web`.
-    metadata_list("/api/v1/secrets", &[]);
+    // The generic Secrets page lists every namespace (metadata only); the namespace
+    // `web` picked limits its rows in memory.
     metadata_list(
-        "/api/v1/namespaces/web/secrets",
+        "/api/v1/secrets",
         &[careless_metadata("web", "token", TOKEN_UID, KIND_WITNESS)],
     );
     server.always(
@@ -1107,13 +1125,13 @@ fn no_secret_value_reaches_the_assistant_even_after_the_ui_showed_it() {
     send(
         &host,
         Command::SetKindNamespace {
-            namespace: Some("web".to_string()),
+            namespace: kd_api::NamespaceFilter::one("web"),
         },
     );
     let deadline = Instant::now() + STEP;
     loop {
         let view = host.kind_view().load();
-        if view.namespace.as_deref() == Some("web")
+        if view.namespace.single() == Some("web")
             && view
                 .table
                 .window(0, view.table.row_count())

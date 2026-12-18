@@ -280,8 +280,25 @@ pub const NAME_PADDING_LEFT: f64 = 18.0;
 /// The side padding of the other cells of a list (`.center.list .cell`, lists.css).
 pub const CELL_PADDING: f64 = 10.0;
 
-/// The right padding of the last cell of a row (`--content-pad`).
-pub const LAST_PADDING_RIGHT: f64 = layout::CONTENT_PADDING as f64;
+/// The last track of every list: the "⋮" of the menu of the row
+/// ([`crate::row_menu`]), an icon button (`--icon-button`) and `--space-3` on its right,
+/// so that its dots end where the content of the panel ends (`.rmenu`, lists.css). The
+/// last column keeps the padding of the other cells on its right; the columns share
+/// the width of the table less this track ([`columns_width`]).
+pub const ROW_MENU_WIDTH: f64 = (layout::ICON_BUTTON_SIZE + layout::SPACE_3) as f64;
+
+/// The width the columns of a list `table_width` px wide share: the "⋮" track
+/// ([`ROW_MENU_WIDTH`]) takes the rest.
+pub fn columns_width(table_width: f64) -> f64 {
+    (table_width - ROW_MENU_WIDTH).max(0.0)
+}
+
+/// Adds the "⋮" track of the rows ([`ROW_MENU_WIDTH`]) after the columns of `fit`, laid
+/// out in [`columns_width`].
+pub fn with_row_menu(mut fit: Fit) -> Fit {
+    fit.template.push_str(&format!(" {ROW_MENU_WIDTH}px"));
+    fit
+}
 
 /// Font size of the plain cells (the UI font), in pixels.
 pub const CELL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_MD as f64;
@@ -427,20 +444,15 @@ pub fn name_want(names: impl Iterator<Item = usize>) -> f64 {
     crate::text::mono_text_width(chars + 1, MONO_CELL_FONT_SIZE) + 0.5
 }
 
-/// The padding of the column at `index` (the first has the room of the selection bar,
-/// the last that of the panel edge).
-fn padding(index: usize, last: bool) -> f64 {
+/// The padding of the column at `index` (the first has the room of the selection bar;
+/// the "⋮" track after the last one holds the panel edge, [`ROW_MENU_WIDTH`]).
+fn padding(index: usize) -> f64 {
     let left = if index == 0 {
         NAME_PADDING_LEFT
     } else {
         CELL_PADDING
     };
-    let right = if last {
-        LAST_PADDING_RIGHT
-    } else {
-        CELL_PADDING
-    };
-    left + right
+    left + CELL_PADDING
 }
 
 /// The wanted and the narrowest width of each column shown, padding included (0 for
@@ -453,14 +465,13 @@ fn bounds(
     shown: &[bool],
     short: &[bool],
 ) -> (Vec<f64>, Vec<f64>) {
-    let last = (0..tracks.len()).rev().find(|index| shown[*index]);
     let mut wanted = vec![0.0; tracks.len()];
     let mut floors = vec![0.0; tracks.len()];
     for (index, track) in tracks.iter().enumerate() {
         if !shown[index] {
             continue;
         }
-        let pad = padding(index, Some(index) == last);
+        let pad = padding(index);
         let want = wants.get(index).copied().unwrap_or_default();
         let header = pad
             + if short[index] {
@@ -493,7 +504,23 @@ pub fn fit_columns(
     early: usize,
     width: f64,
 ) -> Fit {
-    let mut shown = vec![true; tracks.len()];
+    fit_columns_hiding(tracks, wants, gives, early, width, &[])
+}
+
+/// [`fit_columns`] without the columns `hidden` marks (the column chooser of the list,
+/// [`crate::columns`]; the first column is never hidden): they take no room, and a step
+/// of `gives` that drops one of them frees nothing.
+pub fn fit_columns_hiding(
+    tracks: &[Track],
+    wants: &[Want],
+    gives: &[Give],
+    early: usize,
+    width: f64,
+    hidden: &[bool],
+) -> Fit {
+    let mut shown: Vec<bool> = (0..tracks.len())
+        .map(|index| index == 0 || !hidden.get(index).copied().unwrap_or(false))
+        .collect();
     let mut short = vec![false; tracks.len()];
     for (step, give) in gives.iter().enumerate() {
         let (wanted, floors) = bounds(tracks, wants, &shown, &short);
@@ -782,10 +809,11 @@ mod tests {
             .all(|(width, wanted)| *width >= wanted - 0.01)
     }
 
-    /// The main panel of a 1 440 px window is 1 194 px wide; the peek takes 440 px of
-    /// it; at 1 280 px the panel is 1 034 px. A 1 100 px window has no docked peek.
+    /// The main panel of a 1 440 px window is 1 194 px wide; the drawer at its narrowest
+    /// takes 440 px of it; at 1 280 px the panel is 1 034 px. A 1 100 px window has no
+    /// docked drawer.
     const WIDE: f64 = 1194.0;
-    const WIDE_PEEK: f64 = 1194.0 - 440.0;
+    const WIDE_DRAWER: f64 = 1194.0 - 440.0;
     const DOCKED_SMALL: f64 = 1280.0 - 246.0 - 440.0;
     const NARROW: f64 = 1100.0 - 246.0;
 
@@ -830,7 +858,7 @@ mod tests {
     #[test]
     fn a_long_header_stays_whole_when_there_is_room() {
         let neustarts = header_width("Neustarts", false) + 2.0 * CELL_PADDING;
-        for width in [WIDE, WIDE_PEEK, NARROW] {
+        for width in [WIDE, WIDE_DRAWER, NARROW] {
             let wants = pod_wants("Neustarts", 27, "CrashLoopBackOff");
             let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
             assert!(!fit.short[4], "{width}");
@@ -865,7 +893,7 @@ mod tests {
             &wants,
             &[Give::Drop(4), Give::Drop(3)],
             0,
-            WIDE_PEEK,
+            WIDE_DRAWER,
         );
         assert!(fit.shown.iter().all(|shown| *shown));
         assert!(nothing_cut(&tracks, &wants, &fit));
@@ -874,32 +902,32 @@ mod tests {
         assert!(name_chars_in(fit.first_width) >= 30, "the names show whole");
     }
 
-    /// The peek takes 440 px: the Pods list gives up Node first, then the text of the
+    /// The drawer takes 440 px: the Pods list gives up Node first, then the text of the
     /// Restarts header, before a value is cut; then the columns with the most room over
     /// their narrowest width give it, and the name is cut last.
     #[test]
     fn short_of_room_the_gives_apply_first_and_the_name_is_cut_last() {
         assert_eq!(
-            name_chars_in(name_want([26, 44, 24].into_iter()) + padding(0, false)),
+            name_chars_in(name_want([26, 44, 24].into_iter()) + padding(0)),
             NAME_TARGET_CHARS,
             "capped"
         );
         // The names of frame A2 ("exporter-w2jwc67lwt-229lh"...): 27 characters at most.
         let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
-        let with_peek = fit_columns(
+        let with_drawer = fit_columns(
             &PODS_TRACKS,
             &wants,
             &PODS_GIVES,
             PODS_EARLY_GIVES,
-            WIDE_PEEK,
+            WIDE_DRAWER,
         );
-        assert!(!with_peek.shown[5], "Node goes first");
+        assert!(!with_drawer.shown[5], "Node goes first");
         assert!(
-            with_peek.shown[4] && !with_peek.short[4],
+            with_drawer.shown[4] && !with_drawer.short[4],
             "one step is enough"
         );
-        assert!(nothing_cut(&PODS_TRACKS, &wants, &with_peek));
-        // Longer names and statuses at 1 280 px with the peek: both steps, then cuts.
+        assert!(nothing_cut(&PODS_TRACKS, &wants, &with_drawer));
+        // Longer names and statuses at 1 280 px with the drawer: both steps, then cuts.
         let wants = pod_wants("Neustarts", 30, "CreateContainerConfigError");
         let docked_small = fit_columns(
             &PODS_TRACKS,
@@ -951,7 +979,7 @@ mod tests {
             "never under the floors"
         );
         assert_eq!(widths, floors);
-        // The ExternalSecrets list at 1 280 px with the peek: the 24 h column goes
+        // The ExternalSecrets list at 1 280 px with the drawer: the 24 h column goes
         // first; Store stays while the narrowest widths fit (a value is cut instead).
         let eso_names = eso_wants(15);
         let eso = fit_columns(
@@ -1001,14 +1029,14 @@ mod tests {
         assert!(short_names.shown.iter().all(|shown| *shown));
         assert!(nothing_cut(&PODS_TRACKS, &short, &short_names));
         // Steps past `early` only make the narrowest widths fit: the ExternalSecrets
-        // list with the peek at 1 440 px keeps every column for its names of 15
+        // list with the drawer at 1 440 px keeps every column for its names of 15
         // characters; for names of 30 the 24 h strip goes, Store stays.
         let eso = fit_columns(
             &ESO_TRACKS,
             &eso_wants(15),
             &ESO_GIVES,
             ESO_EARLY_GIVES,
-            WIDE_PEEK,
+            WIDE_DRAWER,
         );
         assert!(
             eso.shown.iter().all(|shown| *shown),
@@ -1021,14 +1049,14 @@ mod tests {
             &eso_long,
             &ESO_GIVES,
             ESO_EARLY_GIVES,
-            WIDE_PEEK,
+            WIDE_DRAWER,
         );
         assert!(!eso.shown[5] && eso.shown[2]);
     }
 
     /// The widths come from the rows drawn, but never shrink while the same list
     /// scrolls: a long value scrolled away keeps its room; another list (here, the
-    /// table narrower: the peek opened) starts again from what it draws.
+    /// table narrower: the drawer opened) starts again from what it draws.
     #[test]
     fn widths_do_not_shrink_while_the_same_list_scrolls() {
         let mut memory = ColumnMemory::default();
@@ -1050,7 +1078,7 @@ mod tests {
         // Another table keeps its own; the same table on another list starts again.
         let eso = memory.remember(TableId::ExternalSecrets, 7, eso_wants(12));
         assert_eq!(eso, eso_wants(12));
-        let narrower = list_key((TableId::Pods, 1_u64, WIDE_PEEK.to_bits()));
+        let narrower = list_key((TableId::Pods, 1_u64, WIDE_DRAWER.to_bits()));
         assert_ne!(narrower, list);
         assert_eq!(
             memory.remember(TableId::Pods, narrower, below.clone()),

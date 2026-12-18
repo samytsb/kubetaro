@@ -75,7 +75,8 @@ pub struct WirePodSpec {
     pub service_account_name: Option<String>,
 }
 
-/// The kept part of a container: its name, its `restartPolicy` and its references.
+/// The kept part of a container: its name, its `restartPolicy`, its references, its
+/// image and its ports.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainer {
@@ -92,6 +93,21 @@ pub struct WireContainer {
     pub env_from: Vec<WireEnvFromSource>,
     /// `image`.
     pub image: Option<String>,
+    /// `ports`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub ports: Vec<WireContainerPort>,
+}
+
+/// One `ports` entry of a container. `hostPort` and `hostIP` are skipped.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WireContainerPort {
+    /// `name`.
+    pub name: Option<String>,
+    /// `containerPort` (an int32 for the API server; read wide, checked at conversion).
+    pub container_port: Option<i64>,
+    /// `protocol`.
+    pub protocol: Option<String>,
 }
 
 /// One `env` entry.

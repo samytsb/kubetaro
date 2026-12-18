@@ -678,6 +678,7 @@ mod tests {
             last_restart_at: None,
             node: None,
             created_at: 0,
+            labels: Default::default(),
             deleted: false,
         };
         let mut sampler = Sampler::new(START);

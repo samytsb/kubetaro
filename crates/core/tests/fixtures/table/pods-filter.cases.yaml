@@ -1,6 +1,7 @@
-# Filter cases on pods.state.yaml: case-insensitive
-# substring on name, namespace and Status. `expected` lists namespace/name in display
-# order (default sort).
+# Filter cases on pods.state.yaml: the search of every list (kd_api::search), terms
+# ANDed, each a case-insensitive substring of the name, the namespace, the Status, the
+# node, the ready count or the restarts, or a label. `expected` lists namespace/name in
+# display order (default sort).
 cases:
   - filter: ""
     expected: [default/web-7f9, payments/api-0, lab/legacy-0, payments/api-1, staging/gateway-0,
@@ -20,9 +21,34 @@ cases:
     expected: [default/web-7f9]
   - filter: RUNNING
     expected: [payments/api-1, kube-system/coredns-abc, payments/worker-1, staging/api-0]
-  # Name, a part shared by several Pods.
+  # Name, a part shared by several Pods, and the node kwok-node-0.
   - filter: "-0"
-    expected: [payments/api-0, lab/legacy-0, staging/gateway-0, staging/api-0]
+    expected: [payments/api-0, lab/legacy-0, payments/api-1, staging/gateway-0,
+               kube-system/coredns-abc, staging/api-0]
+  # Node.
+  - filter: KWOK-NODE-1
+    expected: [default/web-7f9, batch/report-29, payments/worker-1, staging/api-0]
+  # Restarts (api-1 restarted 5 times) and the ready count.
+  - filter: "5"
+    expected: [payments/api-1]
+  - filter: 2/2
+    expected: [kube-system/coredns-abc]
+  # Every term must match.
+  - filter: " api  PAY "
+    expected: [payments/api-0, payments/api-1]
+  - filter: api nothing
+    expected: []
+  # Labels: key=value exactly, a key alone; never a part of a key or a value.
+  - filter: app=API
+    expected: [payments/api-0, staging/api-0]
+  - filter: app=api tier=backend
+    expected: [payments/api-0]
+  - filter: tier
+    expected: [payments/api-0]
+  - filter: app=ap
+    expected: []
+  - filter: backend
+    expected: []
   # Unicode: lower case, upper case, no accent folding, no match.
   - filter: échec
     expected: [lab/legacy-0]

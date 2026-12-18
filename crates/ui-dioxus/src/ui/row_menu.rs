@@ -1,0 +1,310 @@
+//! The menu of a row ([`crate::row_menu`]): the "⋮" at the right end of a row (seen on
+//! hover, on the selected row, on the row whose menu is open and on keyboard focus), a
+//! right-click on the row, and the menu itself. Its items are those of the action bar
+//! of the object ([`crate::actions`]), with the same disabled reasons: a disabled item
+//! says its reason in its tooltip and its accessible description. The copies follow,
+//! then "Supprimer…" after a separator, in the danger style. In a table the menu is
+//! drawn over the rows, under the row (over it near the bottom of the list), its right
+//! edge under the "⋮"; on the Issues screen, under the "⋮" of the row.
+
+use dioxus::prelude::*;
+use kd_api::ObjectKey;
+use kd_api::view::TableId;
+use kd_catalog::lists::keys as list_keys;
+use kd_tokens::layout;
+
+use super::{View, icons};
+use crate::actions::{ObjectAction, Surface};
+use crate::keys::NavTable;
+use crate::row_menu::RowMenu;
+use crate::source::Frame;
+use crate::table::ROW_HEIGHT;
+use crate::text::display_safe;
+
+/// The id of the open menu (the "⋮" of its row controls it).
+pub const MENU_ID: &str = "row-menu";
+
+/// The id of the hidden name "Copier le nom" copies where the webview copies.
+pub const NAME_ELEMENT_ID: &str = "row-menu-name";
+
+/// The id of the hidden reason of "Shell" in the menu.
+pub const EXEC_REASON_ID: &str = "row-menu-exec-reason";
+
+/// The id of the hidden reason of "Redirection de port…" in the menu.
+pub const FORWARD_REASON_ID: &str = "row-menu-forward-reason";
+
+/// The id of the hidden reason of "Supprimer…" in the menu.
+pub const DELETE_REASON_ID: &str = "row-menu-delete-reason";
+
+/// The id of the hidden reason of "Mettre à l'échelle…" in the menu of a row.
+pub const SCALE_REASON_ID: &str = "row-menu-scale-reason";
+
+/// The id of the hidden reason of "Redémarrer…" in the menu of a row.
+pub const RESTART_REASON_ID: &str = "row-menu-restart-reason";
+
+/// The id of the hidden reason of "Éditer" in the menu of a row.
+pub const EDIT_REASON_ID: &str = "row-menu-edit-reason";
+
+/// The id of the hidden reason of "Cordonner…" or "Décordonner…" in the menu of a row.
+pub const CORDON_REASON_ID: &str = "row-menu-cordon-reason";
+
+/// The id of the hidden reason of "Drainer…" in the menu of a row.
+pub const DRAIN_REASON_ID: &str = "row-menu-drain-reason";
+
+/// The id of the hidden reason of "Déclencher…" in the menu of a row.
+pub const TRIGGER_REASON_ID: &str = "row-menu-trigger-reason";
+
+/// The id of the hidden reason of "Suspendre…" or "Reprendre…" in the menu of a row.
+pub const SUSPEND_REASON_ID: &str = "row-menu-suspend-reason";
+
+/// The height of an item (`.pmenu-item`, lists.css).
+const ITEM_HEIGHT: f64 = 30.0;
+
+/// The room of the separator before "Supprimer…": its line and its margins
+/// (`.pmenu-sep`, app.css).
+const SEPARATOR_HEIGHT: f64 = (layout::BORDER_WIDTH + 2.0 * layout::SPACE_1) as f64;
+
+/// The padding of the menu, above its first item and under its last (`.pmenu`).
+const PADDING: f64 = layout::SPACE_1 as f64;
+
+/// The gap between the row and its menu.
+const GAP: f64 = layout::SPACE_1 as f64;
+
+/// The list a row of `table` belongs to, for "Copier la chaîne" (it selects the row).
+pub(super) fn nav_table(frame: &Frame, table: TableId) -> &dyn NavTable {
+    match table {
+        TableId::Pods => frame.pods.as_ref(),
+        TableId::ExternalSecrets => frame.external_secrets.as_ref(),
+        TableId::Resources => &frame.kind_view.table,
+    }
+}
+
+/// "Actions sur {name}": the name of the "⋮" of the row of `key` and of its menu.
+fn label(view: &View, key: &ObjectKey) -> String {
+    let name = display_safe(&key.name);
+    view.catalog()
+        .text_with(list_keys::ROW_MENU, &[("name", name.as_ref())])
+}
+
+/// The "⋮" at the end of the row of `menu`: a click opens its menu, or closes it. Its
+/// clicks never reach the row (no selection, no detail). The open menu of an issue is
+/// drawn under it.
+pub(super) fn button(view: &View, menu: RowMenu) -> Element {
+    let open = view
+        .ui
+        .row_menu
+        .as_ref()
+        .filter(|open| open.key == menu.key && open.issue == menu.issue);
+    let in_row = open
+        .filter(|open| open.issue.is_some())
+        .map(|open| issue_menu(view, open));
+    let open = open.is_some();
+    let label = label(view, &menu.key);
+    let click_view = view.clone();
+    rsx! {
+        div {
+            class: if open { "rmenu open" } else { "rmenu" },
+            onclick: move |event: MouseEvent| event.stop_propagation(),
+            ondoubleclick: move |event: MouseEvent| event.stop_propagation(),
+            button {
+                class: "icon-btn",
+                r#type: "button",
+                tabindex: "-1",
+                title: "{label}",
+                "aria-label": "{label}",
+                "aria-haspopup": "menu",
+                "aria-expanded": if open { "true" } else { "false" },
+                "aria-controls": if open { Some(MENU_ID) } else { None },
+                onclick: move |event: MouseEvent| {
+                    event.stop_propagation();
+                    let menu = menu.clone();
+                    click_view.update(move |ui| crate::row_menu::toggle(ui, menu));
+                },
+                {icons::more_vertical(16)}
+            }
+            {in_row}
+        }
+    }
+}
+
+/// A right-click on a row: its menu opens (the menu of the webview never shows).
+pub(super) fn open_on_right_click(view: &View, event: &MouseEvent, menu: RowMenu) {
+    event.prevent_default();
+    event.stop_propagation();
+    view.update(move |ui| crate::row_menu::open(ui, menu));
+}
+
+/// The open menu of a row of `table`, over the rows, when its row is drawn at `index`
+/// (an index of the list: the window of the rows is known, no search). A click outside
+/// closes it. Nothing when no menu of that table is open, or its row is not drawn.
+pub(super) fn table_menu(view: &View, table: TableId, index: Option<usize>) -> Element {
+    let Some(menu) = view
+        .ui
+        .row_menu
+        .as_ref()
+        .filter(|menu| menu.table == table && menu.issue.is_none())
+    else {
+        return rsx! {};
+    };
+    let catcher = catcher(view);
+    let Some(index) = index else {
+        return catcher;
+    };
+    let items = crate::row_menu::items(&menu.key, menu.chain);
+    let separator = items.contains(&ObjectAction::Delete) && items.len() > 1;
+    let height = 2.0 * PADDING
+        + ITEM_HEIGHT * items.len() as f64
+        + if separator { SEPARATOR_HEIGHT } else { 0.0 };
+    let table_ui = view.ui.table(table);
+    let header = f64::from(layout::TABLE_HEADER_HEIGHT);
+    let row_top = header + index as f64 * ROW_HEIGHT - table_ui.scroll_top;
+    let row_bottom = row_top + ROW_HEIGHT;
+    let room_below = header + table_ui.viewport_height - row_bottom;
+    let top = if room_below >= height + GAP || row_top - header < height + GAP {
+        row_bottom + GAP
+    } else {
+        row_top - GAP - height
+    }
+    .max(0.0);
+    let list = menu_list(view, menu, Some(top));
+    rsx! {
+        {catcher}
+        {list}
+    }
+}
+
+/// The open menu of the row of an issue, under its "⋮"; a click outside closes it.
+fn issue_menu(view: &View, menu: &RowMenu) -> Element {
+    let list = menu_list(view, menu, None);
+    let catcher = catcher(view);
+    rsx! {
+        {catcher}
+        {list}
+    }
+}
+
+/// The click catcher of the open menu: a click (or a right-click) outside closes it.
+fn catcher(view: &View) -> Element {
+    let click_view = view.clone();
+    let context_view = view.clone();
+    rsx! {
+        div {
+            class: "menu-catcher",
+            onclick: move |event: MouseEvent| {
+                event.stop_propagation();
+                click_view.update(crate::row_menu::close);
+            },
+            oncontextmenu: move |event: MouseEvent| {
+                event.prevent_default();
+                event.stop_propagation();
+                context_view.update(crate::row_menu::close);
+            },
+        }
+    }
+}
+
+/// The items of the menu: the actions of the bar of the object, the copies, then
+/// "Supprimer…" after a separator; the item under the keyboard cursor highlighted.
+/// `top`: its place over the rows of a table, in px from the top of the table.
+fn menu_list(view: &View, menu: &RowMenu, top: Option<f64>) -> Element {
+    let label = label(view, &menu.key);
+    let gated = crate::row_menu::gated(&view.frame, &view.data.protected, menu);
+    let separator = gated.len() > 1;
+    let mut items: Vec<Element> = Vec::new();
+    let mut delete: Option<Element> = None;
+    for (position, (action, block)) in gated.into_iter().enumerate() {
+        let reason = block.map(|(code, params)| super::protected::reason_text(view, code, &params));
+        let item = item(view, menu, position, action, reason);
+        if action == ObjectAction::Delete {
+            delete = Some(item);
+        } else {
+            items.push(item);
+        }
+    }
+    let active = menu.cursor.map(item_id);
+    let name = display_safe(&menu.key.name).into_owned();
+    let top = top.map(|top| format!("{top}px"));
+    rsx! {
+        div {
+            id: MENU_ID,
+            class: "pmenu rowmenu",
+            role: "menu",
+            top: top,
+            "aria-label": "{label}",
+            "aria-activedescendant": active,
+            onmousedown: move |event: MouseEvent| event.prevent_default(),
+            {items.into_iter()}
+            if let Some(delete) = delete {
+                if separator {
+                    div { class: "pmenu-sep", role: "separator" }
+                }
+                {delete}
+            }
+            span { id: NAME_ELEMENT_ID, class: "vh", "aria-hidden": "true", "{name}" }
+        }
+    }
+}
+
+/// The id of the item at `position`, for `aria-activedescendant`.
+fn item_id(position: usize) -> String {
+    format!("row-menu-item-{position}")
+}
+
+/// One item: its icon and label; disabled with `reason`, its tooltip and accessible
+/// description. A click runs what the button of the bar runs.
+fn item(
+    view: &View,
+    menu: &RowMenu,
+    position: usize,
+    action: ObjectAction,
+    reason: Option<String>,
+) -> Element {
+    let text = super::actions::label(view, action);
+    let icon = super::actions::icon_of(action).map_or_else(|| icons::copy(14), |icon| icon(14));
+    let mut class = String::from("pmenu-item");
+    if action == ObjectAction::Delete {
+        class.push_str(" danger");
+    }
+    if menu.cursor == Some(position) {
+        class.push_str(" on");
+    }
+    let disabled = reason.is_some();
+    let reason_id = super::actions::reason_id(Surface::Row, action);
+    let described = reason.as_ref().map(|_| reason_id);
+    let id = item_id(position);
+    let click_view = view.clone();
+    let table = menu.table;
+    let title = reason.clone();
+    rsx! {
+        span { key: "{id}", class: "pmenu-exec", title: title,
+            button {
+                id: "{id}",
+                class: "{class}",
+                r#type: "button",
+                role: "menuitem",
+                tabindex: "-1",
+                disabled: disabled,
+                "aria-describedby": described,
+                onclick: move |event: MouseEvent| {
+                    event.stop_propagation();
+                    let list = nav_table(&click_view.frame, table);
+                    click_view.update(|ui| crate::row_menu::run(ui, action, list));
+                },
+                {icon}
+                span { "{text}" }
+            }
+            if let Some(reason) = reason {
+                span { id: reason_id, class: "protected-reason vh", "{reason}" }
+            }
+        }
+    }
+}
+
+/// "Copier le nom" of the menu of a row: the name of the object (never a value).
+pub(super) fn copy_name(name: &str) {
+    if crate::clipboard::COPIES_IN_WEBVIEW {
+        super::banner::copy_element_text(NAME_ELEMENT_ID);
+    } else {
+        let _ = crate::clipboard::copy_text(name);
+    }
+}

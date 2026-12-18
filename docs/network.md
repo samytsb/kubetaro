@@ -63,8 +63,12 @@ was tried.
   counts come from those watches. ConfigMaps are watched, metadata only, in the same
   namespaces. The app sends no GET of a single Secret or ConfigMap unless you open it.
   The one cluster-wide read of Secrets is yours: opening the generic Secrets page lists
-  and watches their metadata in every namespace, in `Table` form, until you pick a
-  namespace.
+  and watches their metadata in every namespace, in `Table` form. Opening one Secret
+  from elsewhere (a chain, a related object, a link, an issue, the palette, the
+  assistant) does not open that page: its drawer opens over the screen shown and GETs
+  that Secret alone, in metadata form. A namespace picked
+  only filters those rows in the app; only when that list is refused (403) or too big
+  to watch does the app list each namespace picked instead, still metadata only.
 - **These reads are visible to your cluster's administrators.** `list`, `watch` and `get`
   requests on Secrets appear in the API server audit logs, like those of any other
   client, also when only metadata is requested. The requests the app sends itself (to
@@ -76,8 +80,10 @@ The app sends these requests for as long as a context is connected, on any scree
 
 - **Core watches.** LIST and WATCH of:
   - Pods, ExternalSecrets and SecretStores (cluster-wide, or per namespace when that is
-    refused). A refused cluster-wide watch is tried again every 30 to 60 s while the
-    per-namespace watches run (after a lost connection, first up to four times within
+    refused: the context's namespace, then the namespaces picked for every list, then
+    the other namespaces the app needs, within the namespace cap). A refused
+    cluster-wide watch is tried again every 30 to 60 s while the per-namespace watches
+    run (after a lost connection, first up to four times within
     about 15 s); once it lists, they stop. Each refused try is a 403 in the API server
     audit log;
   - ClusterSecretStores;
@@ -86,6 +92,12 @@ The app sends these requests for as long as a context is connected, on any scree
     namespace, and the refused watch is tried again the same way.
 - **Secret and ConfigMap metadata.** LIST and WATCH of their **metadata**, never their
   values, in the namespaces listed above.
+- **Namespaces.** When discovery lists them, LIST and WATCH of the Namespaces in
+  `Table` form (metadata only), cluster-wide, as a page of the generic browser does
+  (above 5 000 rows a snapshot, not watched). The namespace token offers their names.
+  While that list is refused (403), the token offers the namespaces the app already
+  sees, and the list is tried again every 60 s for as long as the context is
+  connected. Each refused try is a 403 in the API server audit log.
 - **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every
   15 s. The first pass over the twelve kinds goes one second apart, right after
   connecting.
@@ -126,11 +138,18 @@ The app sends these requests for as long as a context is connected, on any scree
 ## What you start yourself
 
 - **A page of the generic browser.** It lists that kind in `Table` form across every
-  namespace until you pick one: pages of 500, then a WATCH below 5 000 rows. It keeps
-  running 30 s after you leave the page. That includes the generic **Secrets** page,
-  which lists and watches Secret **metadata** cluster-wide, never their values.
+  namespace: pages of 500, then a WATCH below 5 000 rows. The namespaces picked for
+  every list filter its rows in the app, with no new request. When the list of every
+  namespace is refused (403) or above 5 000 rows (a snapshot), the app lists each
+  namespace picked instead, one list per namespace, the same way. It keeps running 30 s after you leave
+  the page. That includes the generic **Secrets** page, which lists and watches Secret
+  **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
-  Events. The Logs tab streams the logs of a Pod.
+  Events. The Logs tab streams the logs of a Pod. Opened from elsewhere (a chain, a
+  related object, a link, an issue, the palette, the dashboard, the assistant), the
+  object shows over its own list, so the app also lists and watches that kind as its
+  page does (above), unless that page is already shown. A Secret is the exception: it
+  opens over the screen shown, so no list of Secrets starts.
 - **"Show values" and the YAML tab of a Secret.** Each sends one `GET` of that one
   Secret in full. These are the only full Secret reads, and nothing asks for them but
   you. There is no confirmation dialog: your account's rights decide.
@@ -138,9 +157,69 @@ The app sends these requests for as long as a context is connected, on any scree
   kubectl's, not the app's.
 - **Delete.** After you press "Delete" in its confirmation dialog, the app sends one
   `DELETE` of that object, with `propagationPolicy: Background` and its `uid` as
-  precondition. It is the only write the app ever sends: never on a collection, and
-  never a PUT or a PATCH. The answer to the `DELETE` of a Secret holds its data; the app
-  drops it unread.
+  precondition. Never on a collection. The answer to the `DELETE` of a Secret holds its
+  data; the app drops it unread.
+- **Edit.** When you check an edited YAML tab, the app compares your draft with the
+  object it read for the tab. A draft that changes nothing sends nothing. Otherwise it
+  sends one `PATCH` of that object with `dryRun=All&fieldValidation=Strict`: the API
+  server checks the change and changes nothing. Only after you press "Apply" in its
+  confirmation dialog does it send the one real `PATCH`, with
+  `fieldValidation=Strict`. Both are JSON merge patches
+  (`application/merge-patch+json`) that carry only the changed fields, plus the
+  `metadata.uid` and `metadata.resourceVersion` of the object read: the server refuses
+  the change (409) when the object changed since. The answer to a `PATCH` holds the
+  object (a Secret's data); the app drops it unread. Once the change is applied, the
+  YAML tab sends one GET of the object again; "Reload" in the editor does the same.
+  Typing in the editor sends nothing.
+- **Scale.** "Scale…" on a Deployment, StatefulSet or ReplicaSet opens a small dialog
+  with the number of replicas. It sends nothing: the count it starts from is the one
+  the app already holds (the detail or the row). Only after you press "Scale" in its
+  confirmation dialog does the app send one JSON merge `PATCH`
+  (`application/merge-patch+json`) of that object, with no query:
+  `{"metadata":{"uid":"…"},"spec":{"replicas":5}}`. The uid makes the server refuse
+  the change when the object was replaced since: the uid is an immutable field, so the
+  server answers 422 on `metadata.uid`, and the app says the object changed. The same
+  holds for a restart, a cordon and a suspend. No resourceVersion: a scale applies to
+  the current object. The answer holds the object; the app drops it unread.
+- **Restart.** "Restart…" on a Deployment, StatefulSet or DaemonSet sends, after you
+  press "Restart" in its confirmation dialog, one JSON merge `PATCH` of that object, as
+  `kubectl rollout restart` does:
+  `{"metadata":{"uid":"…"},"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-17T09:33:20Z"}}}}}`.
+  The time is the clock of your machine, when the request leaves. The controller then
+  replaces the Pods as its update strategy says.
+- **Cordon and uncordon.** "Cordon…" or "Uncordon…" on a Node (the one that applies)
+  sends, after you press "Cordon" or "Uncordon" in its confirmation dialog, one JSON
+  merge `PATCH` of that Node (`/api/v1/nodes/<name>`), with no query, as `kubectl
+  cordon` does: `{"metadata":{"uid":"…"},"spec":{"unschedulable":true}}` (`false` to
+  uncordon). No resourceVersion.
+- **Suspend and resume.** "Suspend…" or "Resume…" on a CronJob sends, after you press
+  "Suspend" or "Resume" in its confirmation dialog, one JSON merge `PATCH` of that
+  CronJob: `{"metadata":{"uid":"…"},"spec":{"suspend":true}}` (`false` to resume). No
+  resourceVersion.
+- **Trigger.** "Trigger…" on a CronJob opens a dialog that names the Job it will
+  create, `<cronjob>-manual-<suffix>` (63 characters at most; the suffix comes from the
+  clock of your machine). It sends nothing. Only after you press "Create the Job" does
+  the app send two requests, as `kubectl create job --from=cronjob/<name>` does:
+  - one `GET` of the CronJob (`/apis/batch/v1/namespaces/<ns>/cronjobs/<name>`), to
+    copy its Job template as the server has it; its uid must still be the one the
+    dialog showed, or nothing more is sent;
+  - one `POST` of the Job (`/apis/batch/v1/namespaces/<ns>/jobs`, no query,
+    `application/json`): `apiVersion` `batch/v1`, `kind` `Job`, the name the dialog
+    showed, the labels and annotations of the template plus
+    `cronjob.kubernetes.io/instantiate: manual`, one ownerReference to the CronJob
+    (`batch/v1`, `CronJob`, its name and uid, `controller: true`), and the `spec` of
+    the template unchanged.
+
+  Neither body is kept or logged; the answers are dropped unread.
+- **Drain.** "Drain…" on a Node opens a confirmation dialog with the command. After you
+  press "Drain in a terminal", the app opens your system terminal on
+  `kubectl --context=<context> drain <node> --ignore-daemonsets --delete-emptydir-data`,
+  with the kubeconfig files of the app, as for exec. The app itself sends nothing:
+  kubectl cordons the Node and evicts its Pods.
+- **The only writes** the app ever sends are these `DELETE`, `PATCH` and `POST`
+  requests: never a PUT, a strategic merge or apply patch, a `scale` subresource, an
+  eviction, or a request on a collection (the `POST` of a Job is the creation of that
+  one Job).
 - **Port-forward.** "Port-forward…" (`⇧F` on a Pod, Service, Deployment or
   StatefulSet) sends one GET of that object for its dialog.
   - After "Start", the app runs `kubectl port-forward --address=127.0.0.1` as a child
@@ -150,6 +229,8 @@ The app sends these requests for as long as a context is connected, on any scree
   of the objects, events and Pod logs it reads. Each is read once, with no watch and no
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
+  - it never proposes, prepares, checks or sends an edit, a scale, a restart, a cordon,
+    a suspend, a trigger or a drain;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine
@@ -157,7 +238,8 @@ The app sends these requests for as long as a context is connected, on any scree
 - **System helpers:**
   - the clipboard tool: `pbcopy`, `wl-copy`/`xclip`/`xsel` or `clip.exe`;
   - `open -R`, to show a log file in Finder;
-  - your terminal emulator, opened through `open -a` on macOS, for exec and login;
+  - your terminal emulator, opened through `open -a` on macOS, for exec, drain and
+    login;
   - the app itself, restarted after a crash of its core.
 - **Your login shell** (`$SHELL -il`, 3 s at most), to read the environment exec
   plugins get, as a terminal would see it. Only variable names and the PATH are ever

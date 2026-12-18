@@ -3,8 +3,8 @@
 These rules fix how the app behaves where the screens alone do not say it. Code comments
 and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 to L8
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
-files opened in the app, K1 to K6 for the keyboard, V1 to V7 for the lists, their saved
-views, their tokens and the peek, D1 to D8 for the detail page and its logs, I1 to I7 for the
+files opened in the app, K1 to K6 for the keyboard, V1 to V9 for the lists, their saved
+views, their tokens, the detail drawer, their search, their columns and the menu of a row, D1 to D8 for the detail and its logs, I1 to I7 for the
 Issues screen, C1 to C6 for the cluster assistant. A change to a rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -40,13 +40,14 @@ font (small, tertiary) and its `ns/name` in mono, and the tag "piste probable" w
 track is only probable. The header and the rows are part of the keyboard order of the
 panel (R3); Enter on a row does nothing.
 
-**R3. Keyboard focus in the chain** (the chain view of the peek and the Why tab of
-the detail, every adapter of R9). The keyboard order is the nodes and group headers of
+**R3. Keyboard focus in the chain** (the Why tab of the detail drawer and the pane of
+the Issues screen, every adapter of R9). The keyboard order is the nodes and group headers of
 the trace, top to bottom, each once, then "Autres pistes (n)" and,
 unfolded, its rows. j or ↓ and k or ↑ step through it, Home and End jump to its ends.
 The focused item is always scrolled into view, to the nearest edge (no scroll when it is
 already visible), without animation under "Reduce motion"; this holds for every one of
-these keys, even at an end, and when the panel is entered from the keyboard (Tab, ⌘3).
+these keys, even at an end, and when the chain is entered from the keyboard (Tab, ⌘3
+for the issue pane, ⌘4 for the drawer on its Why tab).
 Enter on a group header folds or unfolds it, as on "Autres pistes". Folding a group
 while the cursor is on one of its hidden members moves the cursor to the header. A click
 on a group header moves the cursor there too. Enter on a node of a chain of the core
@@ -87,8 +88,8 @@ the app opens in the language last picked in the app, else in English.
 while the order is frozen and at least one update is pending: "0 mise à jour" is never
 drawn.
 
-**R9. One "Why?" for every object.** The chain view of the peek (`w`, the ESO drawer
-included) and the Why tab of the detail draw one component (`ui::why`) from one model
+**R9. One "Why?" for every object.** The Why tab of the detail drawer (`w`) and the
+pane of the Issues screen draw one component (`ui::why`) from one model
 (`why_chain`), filled by one of three adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
@@ -154,9 +155,9 @@ cause banner), the root cause object in mono and how many objects are under it. 
 actions are one row: "Ouvrir <kind> ↵" (not in the Why tab of the object it would
 open; without its ↵ on a quiet "Why?", where no node takes the cursor), "Copier la
 chaîne y" and "⋯" with "Copier en JSON" (a chain of the core) and
-"Ouvrir un shell s" on the Pod `s` opens from the same place (in the peek, the focused
-node when it is a Pod, the start without a node focused, none on a node that is not a
-Pod and none on an adapter; in the Why tab, the Pod of the detail): the exec flow of
+"Ouvrir un shell s" on the Pod `s` opens from the same place (in the issue pane, the
+focused node when it is a Pod, the start without a node focused, none on a node that is
+not a Pod and none on an adapter; in the Why tab, the Pod of the drawer): the exec flow of
 every entry (its detail, the container chooser, the plugin approval, the confirmation
 popup),
 disabled with the same reason, given as its tooltip and its accessible description. The menu holds the window keys while it is open (Enter is for
@@ -173,8 +174,10 @@ its backticks; in the copy of an adapter, every cluster value that is not a plai
 its key names. `y` copies a quiet "Why?" too. Drawing the
 component, moving through it, unfolding a group, copying it or switching the tabs sends
 nothing: the chain of a Pod or an ExternalSecret is asked for only by `w`, Enter, a
-click on the Why tab or "Voir la chaîne" (D3); the detail of an Application or a
-Certificate only by a click on its row and `w` (V5) or by opening its detail. On an
+click on the Why tab, "Voir la chaîne" or "Copier la chaîne" (D3); the detail of an Application or a
+Certificate only by opening its detail (or the palette's "Pourquoi ça échoue ?") and by
+a click on its row (which opens its drawer), or j/k once the selection rests while
+its drawer is open (V5); never by `w` in their table (`w` on an issue of the Issues screen asks for it, I7). On an
 adapter, "Ouvrir <kind> ↵" and Enter open the cause (one `OpenDetail`); a double click
 on one of its nodes opens nothing. The app holds one detail: when a detail opened over
 the "Why?" of an Application or a Certificate (its cause) closes and that "Why?" is on
@@ -206,14 +209,17 @@ a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
 the last context before its start returns (P1). When a dialog (plugin approval) or the
-chain of an object is on screen (the chain view of a peek), a confirmation comes first:
+chain of an object is on screen (the Why tab of a drawer), a confirmation comes first:
 the context name and server in mono, its auth type and when it was last opened as in
 the picker, "Ouvrir" (Enter) and "Annuler" (Escape). The new host starts before the old
 one stops (which kills its plugin); if it cannot start, the old one is kept (or, before
-a first pick, the picker) and the sidebar foot says why. The screens, the peek and its
-chain, and the dialogs start over, and the filter texts and the saved views of the Pods
-and External Secrets lists are sent again to the new host (a generic table opens its
-kind again on "All"). A context of the command palette (K2) is picked the same way.
+a first pick, the picker) and the sidebar foot says why. The new context opens on
+"Vue d'ensemble", the landing view, as at launch; the drawer and its chain and the
+dialogs start over (the width dragged for the drawer stays); the filter texts and the saved views of the Pods and
+External Secrets lists are sent again to the new host (a generic table opens its kind
+again on "All"), with the namespaces picked the last time this context was open (V3;
+every namespace when none were). A context of the command
+palette (K2) is picked the same way.
 
 **L3. Sidebar foot and main bar.** The foot of the sidebar shows the connection state,
 with the plugin, the URL or the code: "Lecture du kubeconfig de <ctx>…", "Connexion à
@@ -238,28 +244,28 @@ these items end with an ellipsis (whole in their tooltip) before "Protégé" los
 any width. The main bar stays above the scrim of a dialog, at full contrast (inert
 like the rest of the main panel).
 
-Above the foot, "Redirections de port" lists the port-forwards of the context (L8), on
-every page, only while there is one (without any, the sidebar is unchanged): a 1 px
-line, the caption with the number running, then one 38 px row per forward, newest
-first, four visible before the list scrolls. A row shows a dot (Starting amber, Active
-green, Failed red, Stopped grey), the full `http://127.0.0.1:<port>` in mono, then
-"<Kind> <name> → <remote port>" and the state word in English when it is not Active; its
-button is "Arrêter" (a square) while it runs and "Retirer" (a cross) once it ended; the
-list reads changes out (`aria-live`). The rows follow the entries in the keyboard
-cursor of the sidebar (j/k). A click on the row, or Enter on it, opens its popover to the
-right of the sidebar: the state, the URL (selectable) and "Copier l'URL" (the copy icon),
-"Service payments/api · port 80", for a failure its reason and "Sortie de kubectl" (the
-last sanitized lines, opened on the last one), then "Ouvrir dans le navigateur" (only
-while Active: the system browser opens `http://127.0.0.1:<port>`, the only link it
-builds) and "Arrêter" while it runs, or "Relancer…" (the same request again, the dialog
+"Redirections de port", the last entry of "Network" in the sidebar, opens the page of
+the port-forwards of the context (L8); the entry shows the number running. The main
+bar titles it with the number of forwards; without one, the page says how to start one
+(`⇧F` on a Service, a Pod, a Deployment or a StatefulSet). One row per forward, newest
+first: a dot (Starting amber, Active green, Failed red, Stopped grey), the full
+`http://127.0.0.1:<port>` in mono, then "<Kind> <name> → <remote port>" and the state
+word in English when it is not Active; its button is "Arrêter" (a square) while it runs
+and "Retirer" (a cross) once it ended; the list reads changes out (`aria-live`). j/k
+move the keyboard cursor over the rows. A click on the row, or Enter on it, unfolds it:
+the state, the URL (selectable) and "Copier l'URL" (the copy icon), "Service
+payments/api · port 80", for a failure its reason and "Sortie de kubectl" (the last
+sanitized lines, opened on the last one), then "Ouvrir dans le navigateur" (only while
+Active: the system browser opens `http://127.0.0.1:<port>`, the only link it builds)
+and "Arrêter" while it runs, or "Relancer…" (the same request again, the dialog
 included) and "Retirer". Its first button takes the focus and Tab (⇧Tab) goes round its
-buttons; every other key is held. Escape, a click outside, leaving the region (⌘1…⌘4)
-or a dialog that shows closes it, and the focus goes back to its region; it is gone
+buttons; every other key is held. Escape, Enter on the row, leaving the region
+(⌘1…⌘4) or a dialog that shows folds it, and the focus goes back to its row; it is gone
 with its row.
 
-Under "Vue d'ensemble", the sidebar has an "Assistant" entry with its ⌘J keycap: a
-click opens or closes the assistant panel (C1), and the entry is marked while the panel
-is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
+At the top of the sidebar foot, once a context is open, an "Assistant" entry with its
+⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
+while the panel is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
 de diagnostic…"; it opens on the first, and ↑ ↓ move between the two.
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
@@ -348,7 +354,9 @@ Above a table, not in the banner, one line shows per access limit of its kinds (
 Pods table: Pods; the ESO view: ExternalSecrets, SecretStores, ClusterSecretStores,
 Secrets): "Vue limitée à N namespaces (droits)" with the refusal, the `kubectl auth
 can-i` command in mono, "Copier la commande" and "à demander à un admin"; "N namespaces
-sur M (plafond)" with "Choisir…" (disabled); or an unreadable kind with its refusal and
+sur M (plafond)" with "Choisir…", which opens the namespace popover of the list (V3):
+the namespaces picked there are watched first, right after the context's default
+namespace; or an unreadable kind with its refusal and
 "non lisible : droits insuffisants". A refused cluster-wide watch is tried again every
 30 to 60 s (after a lost connection, first a few times within about 15 s: a restarting
 API server refuses for a moment). Once it lists, the line goes and the kind is read
@@ -364,34 +372,41 @@ actions are the connection answers (approve, reject, cancel, retry), the context
 switch, copying text to the clipboard (a command, the chain in Markdown or JSON, the
 YAML of the detail, the diagnostic report, a Secret value), opening the login URL of
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
-neither touches a cluster), and two protected actions: "Supprimer…" and exec. Each one
-asks for a confirmation in a popup, on every context alike: the recap of the host
-(context, namespace, object, action, identity), then "Annuler" and the action button
-("Supprimer" in red, "Ouvrir le shell"). Nothing is typed.
+neither touches a cluster), and the protected actions: "Supprimer…", "Éditer",
+"Mettre à l'échelle…", "Redémarrer…", "Cordonner…" or "Décordonner…", "Drainer…",
+"Déclencher…", "Suspendre…" or "Reprendre…", and exec. Each one asks for a confirmation
+in a popup, on every context alike: the recap of the host (context, namespace, object,
+action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
+un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordonner",
+"Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Ouvrir le shell"). Nothing is
+typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
 between the two buttons and stay in the popup. The action button ignores every click
 and key for 500 ms after the popup opened, and it sends once: a second press does
 nothing. The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
-the popup showed (for a delete, the same object and uid too), and the reasons that
-refuse the action are checked again. The main bar says so with "Protégé" and its lock
-(L3); its tooltip reads "Consulter ne change rien · supprimer et ouvrir un shell
-demandent une confirmation". "Afficher les valeurs" of a Secret (D4) is a read, not a
+the popup showed (for a delete, the same object and uid too; for an edit, the same
+object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend or a
+trigger, the same object and uid, for a scale the same count, and for a trigger the
+same Job name), and the reasons that refuse the action are checked again. The main bar says so with "Protégé" and its lock (L3); its tooltip reads
+"Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
+scale, restart, cordon, suspend, trigger, drain and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
-that are not a listed kind cannot. "Supprimer…" is the last item of the ⋯ menu of a
-detail (D1), and the last action of an object in the command palette (K2). ⌘⌫ (Ctrl+⌫
-outside macOS) asks for the open detail, or else for the selected row of a list; never
-on Problems, the overview, the chain of the peek or the peek's ⋯ menu, never in a text
-field, never while a dialog or a menu is open. Plain ⌫ does nothing, and ⌘⌫ only opens
-the popup. Without a confirmed identity, or offline, the menu item and the palette row
-are dimmed with the reason in their tooltip, and ⌘⌫ gets the same reason as a toast.
+that are not a listed kind cannot. "Supprimer…" is a button of the action bar of the
+detail drawer (D1), last of the buttons of the object, and the last action of an
+object in the command palette (K2). ⌘⌫ (Ctrl+⌫ outside macOS) asks for the object of
+the drawer when the drawer has the focus, or else for the selected row of a list; never
+on Problems or the overview, never in a text field, never while a dialog or a menu is open. Plain ⌫ does
+nothing, and ⌘⌫ only opens the popup. Without a confirmed identity, or offline, the
+button and the palette row are dimmed with the reason in their tooltip, and ⌘⌫ gets the
+same reason as a toast.
 The host resolves the kind and the uid of the object before the popup opens: an object
 whose uid the app does not hold yet is refused with a toast ("L'app ne connaît pas encore
-l'UID de … : rien n'a été envoyé", then "Ouvrez son détail, puis réessayez"; the menu item
+l'UID de … : rien n'a été envoyé", then "Ouvrez son détail, puis réessayez"; the button
 stays enabled), and an object whose name the request cannot carry (a `system:…`
 ClusterRole) is refused before the popup too; nothing is sent. The popup is the
 protected one of exec:
@@ -418,6 +433,155 @@ cluster said why. The object then goes away through the watch: with finalizers i
 a while (the Pods list shows "Terminating", a generic table the server's columns, a
 frozen order its "supprimé" mark); nothing is removed ahead of the watch.
 
+*Edit (the host side).* Every kind with a YAML tab can be edited; the server decides
+what may change. When the host answers a YAML tab, it keeps the object it read for that
+tab (on its engine thread, never in the UI, the store or a log), until the next read of
+the tab, another object or the detail closes. A check of an edited draft
+(`ReviewEdit`) is planned against it, and refused with nothing sent when the draft is
+not one valid YAML mapping (its line and column only), changes `apiVersion`, `kind`,
+the name, the namespace, the uid or the resourceVersion (the path), changes nothing
+("Rien n'a changé : rien n'a été envoyé"), would rewrite a value (a string, a list), or a
+key, that the tab showed cleaned of control characters ("Modifier ce champ avec
+kubectl"), is over 3 MiB, or when
+the tab was not read. Otherwise the host sends one `PATCH` with `dryRun=All`: nothing
+changes, and a refusal comes back to the editor (a 403 with its `kubectl auth can-i
+patch …` command, a 400 or 422 with the server's causes; the draft stays). When the dry
+run passes, the protected popup opens with the object, its uid and resourceVersion, and
+the changed paths (path, before, after; under `data` and `stringData` of a Secret the
+values are masked). On "Appliquer" the host sends one JSON merge `PATCH` with the
+changed fields, the uid and the resourceVersion read, `fieldValidation=Strict`, and
+nothing else; it cannot be cancelled. A 409 means the object changed since it was read:
+nothing changed and the draft stays. No answer in 30 s, or a connection lost once the
+request may have left, is "la modification a peut-être été appliquée". One log line per
+request: the object, the status and the code, never the draft or the patch. The
+assistant never prepares, checks or sends an edit.
+
+*Edit (the editor).* "Éditer" is a button of the action bar of the drawer, before
+"Supprimer…", an item of the menu of a row and a row of the palette for every listed
+kind, and ⌘E (Ctrl+E outside macOS) on the object of the drawer or the selected row
+(never in a text field, never under a dialog or a menu). The same gate as the other
+protected actions disables all of them, with the same reason (identity not confirmed,
+offline, a target the host refused); ⌘E then shows the reason as a toast. It opens
+the drawer on the YAML tab in edit mode: the bar says "Édition", with "Annuler" and
+"Vérifier…", and the YAML read becomes a mono text field with its line numbers (no
+wrap, no spell check). The tab of a Secret the account may not read in full holds its
+metadata only: "Éditer" is disabled there, with the note that says why. Nothing is sent
+while the user types, and the single-letter keys, ⌘E and ⌘⌫ type in the field; Escape
+gives the focus back to the drawer. "Vérifier…" sends the draft to the host (the check
+above) and says "Vérification…" until it answers; a draft equal to the YAML read says
+"Rien n'a changé : rien n'a été envoyé" and sends nothing. A refusal (the dry run, a
+draft the host cannot plan) shows over the text field with the draft kept: the
+message, what to do, the causes of the server with their fields, for a 403 the
+`kubectl auth can-i patch …` command with "Copier la commande", and "Recharger" when a
+new read helps (a 409, a read the host no longer holds, a changed identity field, no
+answer). "Recharger" reads the YAML again and starts again from it (the draft goes).
+The popup of an edit says "Modifier Secret api-token", adds the object version to the
+recap, then "Changements": each path with its value before and after, "valeur masquée"
+for a value of a Secret, and "+n autres changements" past the list. Once "Appliquer" is
+pressed, "Modification de api-token en cours…" until the answer. Success closes the
+editor with the toast "Modification appliquée : Secret api-token" and the tab reads
+the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
+why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
+Leaving a changed draft (another object, another tab, the drawer closed, a key that
+moves away) asks first: "Abandonner les modifications ?" names the object, with
+"Abandonner" and "Continuer l'édition" (focused; Escape too). A context switch asks in
+its own confirmation, which says the draft will be lost. The draft goes without a
+question only when the app must drop it: the object was deleted, the read of the tab
+failed or holds the metadata only, or the context changed. When the YAML read goes (a
+Secret that changed while its values were shown, the end of the connection), a changed
+draft stays, with why over the text field ("L'objet a changé depuis sa lecture : rien
+n'a été modifié" when the Secret changed) and "Recharger". An answer of the host whose editor went (the
+object deleted, the read failed) is never silent: it shows as the banner of a failed
+write (its causes, the `kubectl auth can-i` command of a 403), a 404 as a toast. The
+draft lives in the webview only, never in the store, a log or the assistant.
+
+*Scale and restart.* "Mettre à l'échelle…" is on a Deployment, a StatefulSet or a
+ReplicaSet (of `apps`); "Redémarrer…" on a Deployment, a StatefulSet or a DaemonSet.
+Both are buttons of the action bar of the drawer, before "Éditer", items of the menu of
+a row and rows of the palette ("protégée · demande une confirmation"), with the gate of
+the other protected actions (identity not confirmed, offline, a target the host
+refused) and the same reason everywhere. They have no key. "Mettre à l'échelle…" first
+opens a small dialog: "Mettre à l'échelle Deployment api", the recap (context,
+namespace, object), a "Réplicas" field prefilled with the count the app holds (the
+detail, else the row of the list: no request; empty until it knows it), "Actuellement :
+3 · Un nombre de 0 à 1000", then "Annuler" and "Continuer…". Enter continues, Escape
+closes; "Continuer…" is dimmed while the field is not a number from 0 to 1 000. It only
+asks the host for the popup. "Redémarrer…" asks for it at once. The host resolves the
+kind, the uid (the detail, else the row; an unknown uid is the toast "Ouvrez son
+détail, puis réessayez", nothing sent) and the count, and refuses an invalid target
+before the popup. The popup of a scale says "Mettre à l'échelle Deployment api", shows
+its UID and "Réplicas 3 → 5" ("—" when the app holds no count), then the notes it
+holds, in an amber well: an HorizontalPodAutoscaler whose target is this object (when
+its list runs) ("Le
+HorizontalPodAutoscaler … gère ses réplicas : il peut les remettre à sa valeur"), and
+Argo CD when its tracking annotation or instance label is on the object ("Argo CD suit
+cet objet (Application shop) : une synchronisation peut annuler ce changement"). The
+popup of a restart says "Redémarrer Deployment api", its UID, and that its Pods are
+replaced as its update strategy says. On the button, the host sends one JSON merge
+`PATCH` with the uid read and nothing else: `spec.replicas` for a scale, the
+`kubectl.kubernetes.io/restartedAt` annotation of the Pod template (the time of the
+machine, RFC 3339) for a restart, never a resourceVersion. Once sent it cannot be
+cancelled ("Mise à l'échelle de api en cours…"). Success is the toast "Mise à l'échelle
+demandée : Deployment api à 5" or "Redémarrage demandé : Deployment api"; the list and
+the detail follow through the watch. A 404 is a toast. A 403 (with its `kubectl auth
+can-i patch …` command), a conflict (the object was replaced: the server refuses the
+uid as immutable with a 422 on `metadata.uid`, or answers 409; nothing changed), a 400
+or 422 (with the causes of the server), any other failure and no answer in 30 s are a
+banner. One log line per request: the action, the object, the count, the status and
+the code. The assistant never proposes, prepares or sends a scale or a restart.
+
+*Cordon, drain, trigger and suspend.* A Node has "Cordonner…" or "Décordonner…" (the
+one that applies: the "SchedulingDisabled" of its detail, else the `Status` of its
+row), then "Drainer…". A CronJob (of `batch`) has "Déclencher…", then "Suspendre…" or
+"Reprendre…" (its `spec.suspend`: the detail, else the `Suspend` column of its row).
+When the app holds neither, a Node counts as schedulable and a CronJob as running.
+They are buttons of the action bar of the drawer, before "Éditer", items of the menu
+of a row and rows of the palette, with the gate of the other protected actions and the
+same reason everywhere; they have no key. Each asks the host for its popup at once; the
+host resolves the kind and the uid as for a scale (an unknown uid is the toast "Ouvrez
+son détail, puis réessayez", nothing sent).
+- The popup of a cordon says "Cordonner Node worker-1", its UID (no namespace line),
+  and that no new Pod is placed on it while its Pods keep running ("Décordonner…": that
+  new Pods can be placed again). Its button sends one JSON merge `PATCH` of
+  `spec.unschedulable` (`true`, or `false`) with the uid.
+- The popup of a suspend says "Suspendre CronJob backup", its UID, that no scheduled
+  run starts while running Jobs go on ("Reprendre…": that runs start again at the next
+  time of its schedule), and the Argo CD note when it tracks the CronJob. Its button
+  sends one JSON merge `PATCH` of `spec.suspend` with the uid.
+- The popup of a trigger says "Déclencher CronJob backup", its UID, "Nouveau Job
+  backup-manual-<suffix>" (the suffix comes from the clock of the machine when the
+  popup opens; the name is cut to 63 characters), and that the Job starts now, outside
+  the schedule and its concurrency policy. "Créer le Job" makes the host read the
+  CronJob once (its uid must still be the one shown: else 409, nothing created) and
+  post one Job: its template unchanged, its labels and annotations,
+  `cronjob.kubernetes.io/instantiate: manual`, and an ownerReference to the CronJob.
+  The toast says "Job backup-manual-… créé depuis CronJob backup"; when the drawer
+  still shows the CronJob, it opens the new Job (Escape goes back), unless the YAML of
+  the CronJob is being edited: the editor and its draft stay.
+- The popup of a drain says "Drainer Node worker-1" (no namespace line), the command
+  "kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data", and that
+  kubectl cordons the Node and evicts its Pods (DaemonSet Pods stay, emptyDir data is
+  lost), with "Drainer dans un terminal" in red. Like exec, it needs no connection of
+  the app and waits for the lookup of kubectl. Its button opens the system terminal on
+  a script (the same environment, context and kubeconfig files as exec) that prints
+  "Drainage du Node worker-1 · contexte <ctx>", runs kubectl, then "Appuyez sur Entrée
+  pour fermer". The toast says "Drainage ouvert dans Terminal"; without a terminal the
+  command goes to the clipboard, as for exec. The app sends nothing to the cluster for
+  it.
+
+A sent cordon, suspend or trigger cannot be cancelled ("Cordonnage de worker-1 en
+cours…", "Création du Job … en cours…"). Their answers are those of a scale: a toast
+on success ("Cordonné : Node worker-1", "Suspendu : CronJob backup"), a toast for a
+404, a banner for a 403 (with its `kubectl auth can-i` command: `patch nodes`,
+`patch cronjobs.batch`, `get cronjobs.batch` or `create jobs.batch`), a conflict (as
+for a scale: the object was replaced), a 400 or 422 (with the causes of the server),
+any other failure and no answer in 30 s (for a trigger, 30 s for each of its two
+requests). One log line per write: the action (`cordon`, `uncordon`, `suspend`,
+`resume`, `trigger`), the object, the Job of a trigger, the status and the code, never
+a body. A drain has its own line (`drain answered`): the context, the Node, and
+whether the terminal opened or the command was copied (or why not), never the script
+or the command. The assistant never proposes, prepares or sends any of them.
+
 *Port-forward.* "Redirection de port…" (`⇧F`) on a Pod, Service, Deployment or
 StatefulSet runs `kubectl port-forward --address=127.0.0.1` as a child process of the
 app, in its own process group, with the resolved environment an exec gets. It writes
@@ -429,8 +593,16 @@ Service accepts only those) and "Port local" (it follows the remote port until t
 in; on 127.0.0.1, 1024 to 65535), what it reaches ("Cet ordinateur aura accès à Service
 api de <ctx> sur http://127.0.0.1:8080.") and that nothing changes in the cluster, then
 "Annuler" and "Démarrer". Nothing runs before Démarrer: the request only reads the
-object once. It is refused while the identity is unconfirmed or offline (the ⋯ item and
-the palette row are dimmed with the reason, `⇧F` gets it as a toast), and kubectl
+object once. It is reached from a button of the action bar of the detail drawer (D1),
+the palette row, `⇧F` (on the object of the drawer when it has the focus, or the
+selected row), and "Rediriger…" on each declared TCP port
+in the detail (D4: the "Ports" section of a Service, a Deployment or a StatefulSet, the
+ports of a container of a Pod), whose dialog proposes that remote port. A port whose
+forward runs shows its address ("127.0.0.1:8080", a link to it once Active) and
+"Arrêter" in place of "Rediriger…"; a UDP or SCTP port has no button (kubectl
+forwards TCP only). It is refused while the identity is unconfirmed or offline (the
+buttons and the palette row are dimmed with the reason, `⇧F` gets it as a toast), and
+kubectl
 missing is a banner with what to do. A forward is "Starting", then "Active" only after
 kubectl's "Forwarding from 127.0.0.1:<port>" line; an exit, a lost connection or no
 such line within 30 s make it "Failed", with no automatic reconnection. At most 20 rows
@@ -601,23 +773,26 @@ host. The diagnostic report never names an opened file. `settings.toml`
 
 **K1. Window keys.** ⌘K opens the command palette and ⌘K or Escape closes it; `?`
 opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context picker
-(P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the palette on the
-namespaces of the list shown (K3); `1` to `4` show the saved views of the list shown
-(V2), from the list, the peek or the sidebar (not in a text field, not under a detail);
+(P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
+popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
+(V2), from the list or the sidebar (not in a text field, not under a wide drawer);
 G then I, P, E or O within one second shows "Problèmes" (the Issues screen, I1), Pods,
 the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
 of a capital included, does not; after one second, I, P, E and O are just themselves
-again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes", the start screen. ⌘⌫
+again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list (never on Problems or the overview, never in a text field); it
-only opens the confirmation popup of L8, and plain ⌫ does nothing. `⇧F` asks for a
+only opens the confirmation popup of L8, and plain ⌫ does nothing. ⌘E (Ctrl+E outside
+macOS) opens the YAML tab of the same target in edit mode (L8); nothing is sent before
+its "Vérifier…" and the popup. `⇧F` asks for a
 port-forward of the same target when it is a Pod, Service, Deployment or StatefulSet
 (L8; it only opens the dialog, and does nothing for another kind). ⌘J opens the
 assistant panel (C1) with the focus in its question field, and closes it again (the focus
 goes back to the region it came from). In the detail, `o` (or `d`)
-shows "Vue d'ensemble", `w` "Pourquoi", `e` "Événements", `l` "Logs" and `v` "YAML";
-the arrows move to the next tab without asking for the chain (D3). Escape keeps its
+shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
+there otherwise, D3), `e` "Événements", `l` "Logs" and `v` "YAML"; the arrows move to
+the next tab without asking for the chain (D3). Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
 macOS); ⌘1 to ⌘4 the physical key, as before; ⌘[ is the produced `[` whatever Alt and
 Shift (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US layout).
@@ -625,8 +800,9 @@ Shift (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US 
 **K2. Command palette.** 680 px wide, 104 px from the top of the window and centred on
 it, over the scrim of the dialogs (the traffic-light strip, the context switcher, the
 language button and the main bar with "Protégé" stay above it). With an empty
-query it lists "Aller à" (Problèmes, Vue d'ensemble, Pods, Deployments, External
-Secrets, Argo CD and cert-manager when served, with their counts and G keys) and "Actions" (Changer de
+query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Pods,
+Deployments, External Secrets, Applications and Certificates when served, Redirections
+de port while one exists, with their counts and G keys) and "Actions" (Changer de
 contexte… ⌘O, Changer de namespace… ⌘⇧N, Ouvrir un fichier kubeconfig…, Rapport de
 diagnostic…, Langue…, Raccourcis clavier `?`, and, once a context is open, "Assistant"
 ⌘J, "Poser une question sur ce contexte", which opens the panel, and "Réglages de
@@ -634,27 +810,37 @@ l'assistant…", which opens its settings, C2). With a query: "Ressources", the 
 objects of what the app already holds (Pods, Deployments, ExternalSecrets, SecretStores,
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
 tables still loaded), then "Actions sur <nom>" for the highlighted object, then the
-screens whose label matches, "Contextes" (the contexts whose name or host holds the
+screens whose label matches (every entry of the sidebar, so every kind the user can
+list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
 query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts
 (all of them with an empty query) and the actions that need no cluster only. Matching is case-insensitive and ranks the whole name, then its start,
 then the start of a word (after `-` `.` `/` `_` or a space), then anywhere, then the
 letters in order with gaps; ties go to the most severe, then by name. An object has
-only the actions of its kind, each the one its button or key runs: Ouvrir (↵, the
-detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod, an ExternalSecret, an
-Application or a Certificate, in its list, R9), Logs (`l`, a Pod),
+only the actions of its kind (the model of the action bar, D1), each the one its button
+or key runs: Ouvrir (↵, the
+detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod or an ExternalSecret in its list;
+of an Application or a Certificate, its detail on the Why tab, R9; only for an object that fails, as the
+index of the host rates it), Logs (`l`, a Pod),
 Shell (`s`, a Pod; protected), Afficher les valeurs (a Secret: opens it and shows its
 values; one GET, not protected, D4), Copier la chaîne
 en Markdown (`y`, a Pod or an ExternalSecret: the chain is shown, then copied once it
 is there), Redirection de port… (`⇧F`, a Pod after Shell, a Service, Deployment or
 StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason it is
-dimmed), and last, for every object of a listed kind, Supprimer… (`⌘⌫`, a trash icon,
-"protégée · demande une confirmation"; protected, L8). ⌘↵ opens the object in the peek (its footer says "ouvrir dans l'aperçu"):
-its screen, then its row selected once the list holds it, the peek opening as a row
-selection opens it (V4; the filter text, the namespace and the saved view of the list
-are cleared once if they hide it). A Secret has no list from the palette: that list
-would read the Secrets of every namespace. ↑ ↓ move over every
+dimmed), Mettre à l'échelle… (a Deployment, StatefulSet or ReplicaSet: its drawer and
+the dialog of the replicas; protected, L8) and Redémarrer… (a Deployment, StatefulSet
+or DaemonSet; protected, L8), then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
+"protégée · demande une confirmation"; its drawer on the YAML tab in edit mode, L8)
+and last Supprimer… (`⌘⌫`, a trash icon, "protégée · demande une confirmation";
+protected, L8). ⌘↵ shows the object in its
+list (its footer says "voir dans la liste"): its screen, then its row selected once the
+list holds it, with no drawer (Enter then opens it, V4; the filter text, the namespace
+and the saved view of the list are cleared once if they hide it). Enter on an object
+opens its drawer over its list the same way, but the drawer of a Secret opens over the
+screen shown (the Secrets table reads the Secrets of every namespace). ⌘↵ shows a Secret
+in the Secrets table, which reads metadata only (never a value), and an Event in the
+Events table. ↑ ↓ move over every
 row, ⇥ goes to the first action of the highlighted object and ⇧⇥ back, Enter runs the
 row, Escape closes and gives the focus back where it was; the focus stays in the
 palette while it is open. The highlight follows its row (its object, its action) when
@@ -667,72 +853,79 @@ the sheet, opened from the palette, gives the focus back where the palette was o
 never start a watch or a LIST, and never read Secret data: a Secret is in it by kind,
 namespace and name only (S1/ENG-24).
 
-**K3. Namespace mode.** ⌘⇧N (or "Changer de namespace…") lists "Tous les namespaces"
-and the namespaces the selector of the list shown offers; picking one sets that
-selector, exactly as the list's own does (`SetNamespace`, or `SetKindNamespace` for a
-generic table). On a screen without a namespace selector (the dashboard, a detail, a
-kind without namespaces) the palette says "Pas de filtre de namespace sur cet écran".
+**K3. Namespace mode.** "Changer de namespace…" (and ⌘⇧N where no namespace token
+shows) lists "Tous les namespaces" and the namespaces the token offers (V3); picking
+one sets that namespace alone for every list, as the token does. On a screen without
+the namespace token (the dashboard, the port-forwards, a wide drawer, a kind without
+namespaces) the palette says "Pas de filtre de namespace sur cet écran".
 
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
-the palette or the G keys, a detail opened) are kept, the last 20; ⌘[ goes back to the
-last one that is not the place shown (a detail opens again on its "Vue d'ensemble"
-tab). Going
+the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
+goes back to the last one that is not the place shown (a drawer opens again on its "Vue
+d'ensemble" tab, its row selected in its list). Going
 back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
-in a text field (the filter of a list, the search of the logs, the palette field, the
-picker search, the question field of the assistant): they type.
+in a text field (the filter of a list, the search of the Issues screen, the search of
+the logs, the palette field, the picker search, the question field of the assistant):
+they type.
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
 waiting for its detail, the container chooser, the plugin approval, the confirmation
-popup) or any dialog (the settings of the assistant included), menu or the popover
-of a port-forward is open, ⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[, ⌘⌫ and `⇧F` do nothing (the lock of the language button); they do not open over the context picker
+popup) or any dialog (the settings of the assistant included), menu (the menu of a row
+included, V9), popover of the filter row (the namespaces, the columns) or the unfolded
+row of a port-forward is open, ⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[, ⌘⌫, ⌘E and `⇧F` do nothing (the lock of the language button); they do not open over the context picker
 either. The palette never runs a protected action itself and never skips a step: its
 Shell starts what `s` starts (the container chooser, the approval of the exec plugin,
 the confirmation popup), disabled with the reason of the Shell button when exec cannot
 run. Its "Supprimer…" sends what ⌘⌫ sends (the confirmation popup follows) and is
 disabled with the same reason as ⌘⌫; so is its "Redirection de port…", which sends what
-`⇧F` sends (the dialog follows).
+`⇧F` sends (the dialog follows), and its "Éditer", which opens the editor as ⌘E does
+(its "Vérifier…" and the popup follow).
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
 columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet" and "Logs", and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
-says where its keys work (Pods, External Secrets, Argo CD and cert-manager: the generic
-lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
-chain view of the peek or the Why tab, not in the list); "Objet" has one line per tab,
-each with its key, then "Copier la chaîne `y`", "Retour ⌘[", the shell,
+says where its keys work (Pods and External Secrets, and the detail of an Application
+or a Certificate: the generic lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
+Why tab of the drawer, not in the list); "Objet" has one line per tab,
+each with its key ("Pourquoi `w`" tagged "quand il échoue": the tab is there only
+then), then "Copier la chaîne `y`", "Retour ⌘[", the shell,
 "Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
-confirmation popup of L8) and "Supprimer… ⌘⌫" (protected); "Logs" has
+confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
-"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N". "Listes" holds "Ouvrir la page complète ↵", "Fermer l'aperçu
-esc" and "Vues enregistrées 1 … 4", and tags the filter `/` and `⇧R` "pas sur
-Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
+"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N". "Listes" holds "Ouvrir le détail ↵", "Fermer le détail
+esc", "Pleine largeur et retour `z`", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`" and
+"Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
 ou déplier un groupe" (← →), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
 and a test presses every key it lists in every place it says the key works (the Pods,
-ESO and Argo CD lists and the sidebar for the views, where each digit must show its
-view, or keep it on a list with fewer; the Pods, ESO, Argo CD and cert-manager lists for
-`w`; a list with its peek open for Escape; the chain view of the peek of a Pod and of
-an ExternalSecret and the Why tab for `y`; the detail of a Pod for the "Objet" keys and
+ESO and Applications lists and the sidebar for the views, where each digit must show its
+view, or keep it on a list with fewer; the Pods and ESO lists for
+`w`; a list with its drawer open for Escape and `z`; the Why tab of the drawer of a Pod
+and of an ExternalSecret for `y`; the detail of a failing Pod for the "Objet"
+keys (and of a running one, where `w` does nothing and `y` asks for the chain) and
 its Logs tab for the "Logs" keys): it lists only keys that work. "Partout" has "Aller à
-Problèmes" (G then I) first; the columns come with a later step.
+Problèmes" (G then I) first.
 
-## V1 to V7: lists, saved views, tokens and the peek
+## V1 to V9: lists, saved views, tokens, the detail drawer, search, columns and the row menu
 
-**V1. A list page.** Pods, External Secrets, Argo CD, cert-manager and every generic
-kind: the main bar (the title, the count, the saved views, then live and
-"Protégé"), the filter row (44 px: the tokens, the filter field with its `/` keycap, the
-frozen-order pill, the sort label), the table edge to edge, and the peek of the
-selected row on the right. No page head, no chart band, no KPI tiles, no key-hint
+**V1. A list page.** Pods, External Secrets and every generic kind (Applications and
+Certificates included): the main bar (the title, the count, the saved views, then live and
+"Protégé"), the filter row (44 px: the tokens, the filter field with its `/` keycap,
+"Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge, and the
+detail drawer of a row on the right once it is opened (V4). The count is the rows the list holds ("49 870");
+while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
+over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no chart band, no KPI tiles, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard only.
 
 **V2. Saved views.** The tabs of the main bar, "Tous" first, each with the count of
 its rows (12 px `--text-3`; "Tous" has none, the count is the main bar's): Pods
 "En échec", "En attente" (starting: `Pending`, `ContainerCreating`, `PodInitializing`,
 `Init:n/m`), "Redémarrés" (a container restarted at least once); External Secrets "En
-échec", "En retard"; Argo CD "Dégradées" (`Degraded` or `Missing`), "Désynchronisées",
-"En cours"; cert-manager "Pas prêts", "Expirent bientôt" (expired or less than 7 days
+échec", "En retard"; Applications "Dégradées" (`Degraded` or `Missing`), "Désynchronisées",
+"En cours"; Certificates "Pas prêts", "Expirent bientôt" (expired or less than 7 days
 left when the row arrived, as the severity of a Certificate); Deployments
 "Indisponibles" (fewer available replicas than desired), "En cours" (fewer up-to-date);
 PersistentVolumeClaims "En échec" (`Lost`), "En attente" (`Pending`: waiting for a
@@ -748,57 +941,102 @@ failing Pods on "En échec", the failing ExternalSecrets on "En échec", the res
 "Redémarrés" sorted by restarts.
 
 **V3. Tokens.** Nothing filters a list without showing in its filter row. The namespace
-token is always there ("Namespace tous ▾"): it opens the same choice as the selector it
-replaces (⌘⇧N still opens the palette on it), and gets a × once a namespace is picked.
-A saved view other than "Tous" shows a "Statut" token whose × goes back to "Tous". The
-filter text is in its field (Escape clears it). Picking another namespace keeps the
-saved view, on every list (the generic table of a kind included), and a context switch
-sends the views of the Pods and External Secrets lists again to the new host with
-their filters (L2): the tab, the token and the rows always agree.
+token is always there: "Namespace tous ▾", the one namespace picked, or "3 namespaces";
+it gets a × once a namespace is picked. A click on it (or ⌘⇧N on a list, or "Choisir…"
+of the namespace cap line) opens its popover: "Tous les namespaces" on top, a search
+field (it takes the focus), then one checkbox per namespace, those chosen when it
+opened first. ↑ ↓ move, Space toggles, Enter, Escape and ⌘⇧N close, a click toggles;
+each toggle applies at once. Closing it gives the focus back to where it was: the filter
+field (the search of Issues) when ⌘⇧N was pressed in it, else the rows. Its choices are the namespaces of the cluster when the user
+may list them (the host keeps a metadata-only list of the Namespaces), else the
+default namespace of the context and the namespaces seen in the rows of every list;
+the namespaces picked always stay choices. The namespaces are one choice for every
+list: Pods, External Secrets, every namespaced kind (Events included) and the Issues
+screen show the same token with the same value. Every pick (the popover, the palette,
+the namespace of the eyebrow of a drawer, a namespace row of the dashboard) sends one command
+per table of the host (`SetNamespace` to the Pods and External Secrets tables,
+`SetKindNamespace` to the generic tables). The choice stays when another kind opens.
+It belongs to the context: each pick is saved for it in `preferences.toml`, and the
+context gets it back when it is opened again (or at launch); a namespace the cluster
+no longer lists is dropped from it quietly. A generic kind is listed in every
+namespace and the namespaces limit its rows in memory, as on the Pods list: another
+namespace is no new request. Only a kind whose list of every namespace is refused
+(403) or too big to watch (a snapshot) is listed in each namespace picked, one list
+per namespace shown as one table; with no namespace picked, its refusal says "… dans
+tous les namespaces. Choisissez un namespace pour l'y lister." with `kubectl auth
+can-i list <resource> --all-namespaces`. On the Issues screen the namespaces keep the
+issues whose cause, or an affected object they name, is in one of them, and their
+recent events; the tabs count what stays, and the sidebar count stays the one of every
+namespace. The host sends a cut list (its first issues, and 20 affected objects per
+issue), so the namespaces and the search look among those only: no "and n more" shows,
+and a tab the host cut says "Seuls les N problèmes reçus ont été filtrés : d'autres
+peuvent manquer" in place of its all-clear ("Rien ne requiert votre attention…" and its
+check never show there). A saved view other than "Tous" shows a "Statut" token whose × goes back to
+"Tous". The filter text is in its field (Escape clears it). Picking other namespaces
+keeps the saved view, on every list (the generic table of a kind included), and a
+context switch sends the namespaces of the new context, and the views of the Pods and
+External Secrets lists with their filters, to the new host (L2): the tab, the token
+and the rows always agree.
 
-**V4. The peek.** A click on a row or j/k selects it and opens the peek on the right
-(440 px, docked from 1 280 px, a drawer over the list below), or moves it to the new
-row. The list does not move: its scroll stays, the selected row is scrolled into view
-only when it left the view. Escape closes the peek and leaves the row selected, with
-the focus on it (in the chain view, Escape first goes back to the content). Enter (or
-"Ouvrir") opens the full detail; ⌘[ from the detail comes back to the list, the same
-row selected, the peek open. The peek is the region of ⌘3 and Tab. In the peek, j/k
-move the selection of the list, Enter opens the detail, `l` the logs of a Pod, `s` its
-shell (protected, as everywhere), `w` the chain view. Its content, top to bottom: "Kind
-· namespace" with the `esc` keycap, the name in mono 15 px, the status badge, the cause
-banner (V6), the containers of a Pod (name, state, restarts, the message of its state
-with the names of the objects the app holds as links, V7) or nothing, then
-"Propriétés" (a Pod: node, owner, ready, phase, created; an ExternalSecret: store,
-Secret, last sync, failing since, created; a generic row: its columns, or the summary
-lines of its kind once the app holds its detail). The actions: "Ouvrir ↵" (primary),
-"Logs l" and "Shell s" for a Pod (disabled with the reason of the Shell button), "⋯"
-with "Copier la chaîne y" where a chain applies.
+**V4. The detail drawer.** The detail of an object (D1 to D8) opens in one drawer on
+the right of its list, as in Lens; it is the only layer of the detail (no peek, no full
+page). A click on a row selects it and opens the drawer on it, the focus staying on the
+list; Enter (or `d`), a double click on the row or a click on its name opens it with
+the focus in it; `l` opens a Pod on its Logs tab, `w` a Pod or an ExternalSecret on its
+Why tab. The list stays visible and usable: from 1 280 px the drawer is docked beside
+it (the list narrows, giving up columns by priority), below it lies over the list. It
+is 560 px wide (`--drawer-w`); its left edge drags its width between 440 and 960 px,
+the list keeping 400 px at least; the width lasts for the session (a context switch
+keeps it) and is never saved. "⤢" or `z` gives it the whole main panel and back (the
+list is not drawn under a wide drawer; closing the drawer ends the wide mode). j/k in
+the list move the selection and the drawer follows the row (so do j/k in the drawer on
+its Overview or Events tab, while its own list shows; over Issues, the dashboard or the
+port-forwards they do nothing there): Overview and Events stay, the other
+tabs go back to Overview, which asks nothing again. A click on another row moves the
+drawer there. The list does not move: its scroll stays, the selected row is scrolled
+into view only when it left the view. Escape (in the list or in the drawer, also on
+the Issues screen and the dashboard under a drawer) closes the drawer and gives the
+focus back to the list, the row still selected; in the list it clears the filter only
+when no drawer is open. The drawer is the region of ⌘4 and Tab.
+Everything that opens an object (the palette, the Issues screen, a node of a chain, a
+link of "Liés" or of a message, the dashboard) opens its drawer over the list of its
+kind when it has one: that list is shown, its row selected once the list holds it (the
+filter text, the namespace and the saved view are cleared once if they hide it);
+without such a list the drawer opens over the screen shown, and so does a Secret (its
+list would read the Secrets of every namespace; its drawer reads that Secret alone). Under 1 280 px a drawer
+opened by a click on a row ignores clicks for 500 ms, so the second click of a double
+click on the row cannot press what the drawer shows under the pointer; the double click
+then gives the drawer the focus, as the row's own double click does.
 
 **V5. What a selection may cost.** Moving the selection (a click, j/k, a view, a token)
-sends what it sent before the peek existed (`Select`), plus, for a row of the Pods or
-External Secrets list, its detail (`OpenDetail`: built by the core from its own state,
-never a request to the cluster), and keeps the index of what the host holds up to date
-while the peek is open (memory only, as the palette's). The detail is asked by list, not
-by kind: a row of a generic table (an ExternalSecret listed with the custom resources
-too, in a namespace the engine may not watch) shows its cells, since its detail is a
-GET to the cluster. A selection never sends a request, never starts a watch or a LIST
-that `Select` alone did not, and never asks for the chain of a Pod. The Secrets whose
-metadata is watched (the interest of the engine) stay what they were before the peek:
+sends `Select`, as before the drawer existed, and, while the drawer is open, the detail
+of the new row (`OpenDetail`). For a row of the Pods or External Secrets list the core
+builds it from its own state, never a request to the cluster: it goes at once. A row of
+a generic table (an ExternalSecret listed with the custom resources, an Application, a
+Certificate, any other kind) is a GET to the cluster: j/k wait until the selection rests
+for 250 ms (`FOLLOW_DEBOUNCE`) and then send one `OpenDetail`, for the row where they
+stopped, never one for each row passed over; a click or Enter sends at once. The index
+of what the host holds is kept up to date while the drawer is open (memory only, as the
+palette's). Without a drawer, a selection sends `Select` alone. A selection never starts
+a watch or a LIST that `Select` alone did not, and never asks for the chain of a Pod.
+The Secrets whose metadata is watched (the interest of the engine) stay what they were:
 the namespaces that hold ExternalSecrets, the namespace of the selected Pod (`Select`
 of a Pod always made it interesting, so that its chain is ready: one namespace at a
 time, replaced by the next selection, metadata only, never cluster-wide, S1/ENG-24),
 and the namespace of a chain asked for (`w`). The External Secrets list keeps asking
-for the chain of its selected ExternalSecret, as its docked panel did (its namespace
-already holds ExternalSecrets). The detail of an Application or a Certificate is a
-request to the cluster: only a click on its row (as before) and `w` ask for it, never
-j/k. `tests/peek_live.rs` walks the Pods list (a namespace with ExternalSecrets, the
+for the chain of its selected ExternalSecret (its namespace already holds
+ExternalSecrets; the cause banner of its drawer reads it). The detail of an Application
+or a Certificate shows the summary lines of its kind (health and operation messages,
+Ready message, issuer) once it is read.
+`tests/drawer_live.rs` walks the Pods list (a namespace with ExternalSecrets, the
 namespace of the testkit with none, every namespace), the External Secrets list and a
-generic table of ExternalSecrets in a namespace the engine does not watch.
+generic table of ExternalSecrets in a namespace the engine does not watch (one read per
+stop of the selection).
 
-**V6. The cause banner.** "Bloqué par <kind> <namespace/name>" with the sentence of the
-cause and "Voir pourquoi `w`", drawn only from a chain the app already holds for the
-object of the peek (the last chain the core sent, when it starts there) that found an
-anomaly. With no such chain there is no banner until the user presses `w`.
+**V6. The cause banner.** The Overview of the drawer of a Pod or an ExternalSecret
+starts with the cause banner (D4), drawn only from a chain the app already holds for
+that object (the last chain the core sent, when it starts there) that found an anomaly.
+With no such chain there is no banner until the user asks for the chain (`w`).
 
 **V7. Links in messages.** A shared helper (`crate::linkify`) turns a name in a raw
 message into a link to its detail when it names an object the app holds (the index of
@@ -807,43 +1045,100 @@ what the host holds, the nodes of the chain shown): a kind word followed by a na
 namespace of the object, then cluster-wide), or a `namespace/name` when exactly one
 kind was named before it in the same sentence. Anything ambiguous stays text.
 
+**V8. Search and columns.** The filter field (`/`) has the same rules on every list
+(Pods, External Secrets, every generic kind) and on the Issues screen (`kd_api::search`).
+The text is cut into terms at the spaces; every term must match, in any case. A plain
+term matches the name, the namespace, the status and every column the list can show,
+shown or hidden (the Pods: node, ready count, restarts; the External Secrets: state,
+store; a generic kind: every cell of the server but the times), and also a label key.
+The state of an ExternalSecret matches as the table shows it, in the language of the UI
+("échec" or "retard" in French; the UI sends the words of its State column with the
+filter), and by its English name (`failing`, `late`, `synced`, `unknown`).
+`key=value` matches a label exactly (any case), `key=` a label with an empty value.
+Pods and ExternalSecrets carry their labels for it (metadata only); a Secret row never
+carries more than its metadata. The core parses the text once per change and matches
+each row once per update, never at a render. On Issues a term matches the title, the
+area, the kind, state, name and namespace of the cause and the objects an issue names
+(an issue has no labels); Escape clears the field. "Colonnes" (or `c` in the rows)
+opens the column chooser of the list, beside a drawer too (not under a wide drawer,
+which hides the list): "Colonnes par défaut", the name (always shown,
+it cannot be hidden), then one checkbox per column; ↑ ↓ move, Space toggles, Enter,
+Escape and `c` close, a click toggles, each toggle applies at once. The default columns
+are every column of the Pods and External Secrets tables, and the priority-0 columns of
+a generic kind (with its namespace when several namespaces show). The choice is kept
+per list for the session, across a context switch; it is not saved in a file yet. A
+hidden column gives its room to the others; the search still reads it.
+
+**V9. The menu of a row.** Every row of every list (Pods, External Secrets, every
+generic kind) ends with "⋮" ("Actions sur <nom>"), seen on hover, on the selected row
+and while its menu is open; so does every row of the Issues screen whose cause the app
+can open (the menu of the cause). A click on "⋮", a right-click on the row, or ⇧F10
+(or the context-menu key) on the selected row (on Issues, the issue highlighted) opens
+the menu of that row; "⋮" of the same row, a click outside, Escape, Tab or ⇧F10 again
+close it, and the focus goes back to the rows. Its items come from the model of the
+action bar (D1): the actions of the bar of the object but "Supprimer…" ("Logs",
+"Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer"), with the same gates and the same disabled reasons
+(tooltip and accessible description), then "Copier le nom" and, on the Pods and
+External Secrets lists and on an issue whose pane shows the chain of its cause,
+"Copier la chaîne", then "Supprimer…" last, after a separator, in the danger style. An
+item runs what the button of the bar runs: "Logs" opens the detail on its Logs tab,
+"Shell" starts the exec flow of `s` (the container chooser, the plugin approval, the
+confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
+"Mettre à l'échelle…" opens the dialog of the replicas,
+"Redirection de port…", "Redémarrer…" and "Supprimer…" only ask the host (its
+dialog, its confirmation popup of L8: nothing changes in the cluster before it);
+"Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
+(the Why tab of its drawer, the pane of the issue) and copies it once it is there.
+Opening the menu does not select the row; a drawer lying over the list (under 1 280
+px: the detail, the issue pane) closes (it would cover the end of the rows). One menu is
+open at a time in the app: opening it closes the "⋯" menus of the drawer and of the
+issue pane, the popovers of the filter row and the
+menus of the sidebar foot, and opening one of those closes it. ↑ ↓ (j k), Home and End
+move its cursor (a disabled item can hold it; Enter does nothing there), Enter or
+Space runs the item; the window shortcuts are held while it is open (K5). The menu
+reads no Secret value: "Afficher les valeurs" stays in the detail of the Secret (D4).
+
 **Focus.** The keys of the window are read on `.app`: every focus move checks that its
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
 that closes without saying where the focus goes (the palette, the sheet, a menu, the
-peek, a dialog) gives it back to the region of the state. The docked peek and the
-drawer are one element whose class changes at the breakpoint: a resize across 1 280 px
-keeps the focus in it (and asks for it again). A list drawn again (back from the
-detail with ⌘[ or Escape, back from another screen) scrolls back to the offset of its
+drawer, a dialog) gives it back to the region of the state. The docked drawer and the
+drawer over the list are one element whose class changes at the breakpoint: a resize
+across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
+from a wide drawer, back from another screen) scrolls back to the offset of its
 state, so its selected row is on screen.
 
-## D1 to D8: the detail page and its logs
+## D1 to D8: the detail drawer and its logs
 
-**D1. The breadcrumb.** On a detail, the main bar is its breadcrumb: `←` (the place
-before, as ⌘[; with none, the list of the object, the focus on its row), the list of
-its kind (back to that list, the object selected; the detail only closes when that list
-is under it with the object selected), its namespace (that list with its namespace
-token on it, `SetNamespace` or `SetKindNamespace`, as the token sets it; none for a
-cluster-scoped object), then its name in mono. On the right: "Logs `l`" (a Pod, off its
-Logs tab), "Shell `s`" (a Pod; protected: the same flow, the same disabled state and
-reason as everywhere; on this bar the reason is the tooltip of Shell and the accessible
-description of its button, not a line of the bar), "⋯" ("Copier
-la chaîne `y`" where a chain applies, "Copier le nom", "Redirection de port… `⇧F`" on a Pod, Service, Deployment or StatefulSet, which only
-opens the dialog of L8, dimmed with its reason as tooltip and accessible description
-without a confirmed identity or offline; then, after a separator, last and in critical text, "Supprimer… `⌘⌫`" with a trash icon on every
-object of a listed kind: protected, it only opens the confirmation popup of L8, dimmed
-with its reason as tooltip and accessible description without a confirmed identity or
-offline), then the state chips of the main bar when they apply (the
-stale watches, the objects not decoded, the resync, "TLS non vérifié", the connection
-when it is not live) and "Protégé", always. The crumbs fit in what the right group
-leaves, every chip counted; in a narrow window the namespace crumb gives way first, then
-the name is cut in its middle, whole in its tooltip (`detail::fit_crumbs`; the
-stylesheet ends it with an ellipsis rather than cut it silently); the actions keep their
-width. Escape closes the "⋯" menu first (wherever the focus is: the search of the logs
-keeps its text), then the detail; while the menu is open the window keys wait (K5); a
-press in the page, the search or the container selector closes it, and so does the
-focus leaving the detail (Tab, ⌘1…⌘4, a click on the sidebar): the menu never holds the
-window keys from a region the user left. The "⋯" menu of the peek closes the same way
-when the focus goes to the sidebar or the detail.
+**D1. The eyebrow and the action bar.** The drawer (V4) starts with its eyebrow: the
+kind icon, the kind and its namespace (a button: the list of the object with the
+namespace of every list set to it, as the token sets it, V3, the drawer staying open;
+none for a cluster-scoped object), then "⤢" (`z`, V4) and × (Escape). The main bar
+stays the list's: its title, count, saved views, state chips and "Protégé". ⌘[ goes
+back one place (K4): the drawer of the object opened before it (on its Overview), then
+the list with the row still selected. Under the header (D2) comes the action bar of the
+object (one model for the drawer, the menu of a row, the palette and the keys:
+`crate::actions`): the buttons of its kind, then "Éditer `⌘E`" (a pencil icon: the
+YAML tab in edit mode, L8) and "Supprimer… `⌘⌫`". A Pod has "Logs
+`l`" (off its Logs tab), "Shell `s`" (protected: the same flow as everywhere) and
+"Redirection de port… `⇧F`"; a Service, a Deployment or a StatefulSet has
+"Redirection de port…" (its dialog lets the user pick the port; each declared port also
+has its own "Rediriger…" in the Overview, D4). "Redirection de port…" only opens the
+dialog of L8. A Deployment, a StatefulSet or a ReplicaSet has "Mettre à l'échelle…",
+and a Deployment, a StatefulSet or a DaemonSet "Redémarrer…" (L8), before "Éditer". "Supprimer…", with a trash icon and its label in
+critical text, is on every object of a listed kind (an owner of the chain has none):
+protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
+Secret stays in its Keys section (D4), not on the bar. A button that cannot run
+(Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
+or refused by the host for this object) is dimmed, its reason its tooltip and the
+accessible description of its button, not a line of the bar. The buttons wrap in the
+drawer; "⋯" ("Copier le nom", "Copier la chaîne `y`" where a chain applies) ends the
+row. The protected buttons ignore clicks for 500 ms after the drawer opened or moved
+to another row. Escape closes the "⋯" menu first (wherever the focus is: the search of
+the logs keeps its text), then the drawer; while the menu is open the window keys wait
+(K5); a press in the drawer, the search or the container selector closes it, and so
+does the focus leaving the drawer (Tab, ⌘1…⌘4, a click on the sidebar): the menu never
+holds the window keys from a region the user left. The "⋯" menu of the issue pane
+closes the same way when the focus goes to the sidebar or the drawer.
 
 **D2. The header.** The name in mono 20 px, the status badge ("CrashLoopBackOff · 38
 redémarrages" for a Pod that restarted), the freshness badge when the source is not
@@ -852,42 +1147,55 @@ kwok-node-4307 · Prêt 0/1 · Créé il y a 2h 41m" (an ExternalSecret: its sto
 Secret, its last sync; a Secret or a ConfigMap: its key count; any kind: its namespace
 and its age). The Logs tab keeps the name (17 px) and the badge only.
 
-**D3. The tabs.** "Vue d'ensemble", "Pourquoi" (a red dot, named "En échec", when the
-object fails or the chain the app holds for it has a cause; for an Application or a
-Certificate, when its "Why?" has a cause), "Événements" with their
-count, "Logs" (Pods), "YAML". Overview and Events read what the app already holds;
+**D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
+(Pods), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
+ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
+app rates failing, or whose chain held by the app has a cause; an Application or a
+Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
+Why tab the user is on stays until another tab is picked (without its dot once the
+object recovers). The other kinds have no Why tab: their owners, children and the
+relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
 YAML GETs the object once while its tab is open (a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
 ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values
 were shown, once more when the host hides them because the Secret changed or the
-connection ended (the full text is dropped first)); Logs opens its log session the first
+connection ended (the full text is dropped first); once more after an edit is applied,
+or on "Recharger" of its editor, L8); Logs opens its log session the first
 time; Why asks for the chain of a Pod or an ExternalSecret (`RequestChain`), which
 widens the Secret/ConfigMap watches to the namespaces of the chain. So Why asks only
 when the user picks it (`w`, a click, "Voir la chaîne", "Copier la chaîne" without a
 chain held): the arrows pass over it without asking, and the tab then offers "Voir la
-chaîne `w`" (Enter or `w` asks). The "Why?" of an Application or a Certificate (R9)
-reads its detail and asks for nothing; the relations of any other kind of the generic
-browser come with its detail. The tab draws the shared "Why?" in a column of 640 px at
-most, so that its lines stay readable.
+chaîne `w`" (Enter or `w` asks). "Copier la chaîne" on an object with no Why tab asks
+for its chain without changing the tab, and copies it once it is there. The "Why?" of
+an Application or a Certificate (R9) reads its detail and asks for nothing. The tab
+draws the shared "Why?" in a column of 640 px at most, so that its lines stay
+readable.
 
-**D4. Overview.** Two columns, the right one 330 px (`--detail-side-w`); one column
-below 1 280 px, where the peek becomes a drawer. Left: the cause banner (the sentence
-of the cause as its title, the chain in one line ending with "ce Pod", "Voir la chaîne
-`w`", "Copier la chaîne `y`"), drawn only from a chain the app already holds for the
-object, as in the peek (V6); "Conteneurs" (name, image in mono `--text-3`, the state at
+**D4. Overview.** One column in the drawer; two columns, the right one 330 px
+(`--detail-side-w`), when the drawer is wide and docked (from 1 280 px). First: the
+cause banner (the sentence of the cause as its title, the chain in one line ending with
+"ce Pod", "Voir la chaîne `w`", "Copier la chaîne `y`"), drawn only from a chain the
+app already holds for the object (V6); "Conteneurs" (name, image in mono `--text-3`, the state at
 the right in its tone, "en attente · CreateContainerConfigError", the last termination,
-the raw message with the names of the objects the app holds as links, V7) or the key
-fields of the kind ("Synchronisation" of an ExternalSecret, the provider of a store, the
-keys of a Secret with "Afficher les valeurs", the fields of a generic kind);
+the raw message with the names of the objects the app holds as links, V7, and its
+ports) or the key fields of the kind ("Synchronisation" of an ExternalSecret, the
+provider of a store, the keys of a Secret with "Afficher les valeurs", the fields of a
+generic kind); "Ports" for a Service (its `spec.ports`), a Deployment or a StatefulSet
+(the container ports of its Pod template, each with its container): one row per port
+as kubectl writes it ("http 80→8080/TCP", then "nodePort 30080" when set), with
+"Rediriger…" on a TCP port (L8; it ignores clicks for 500 ms after the detail opened,
+and is dimmed with the reason of "Redirection de port…"); the ports of a container of
+a Pod have the same rows;
 "Conditions" (type in mono, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
-in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the page shows elsewhere (its
-kind, in the breadcrumb and the meta line; the sync and health of an Application in the
-header badges; a condition in the Conditions section) and set prose (a message) in the
-UI font, names, versions and dates in mono. Right: "Liés", "Propriétés" (the fields
+in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the drawer shows elsewhere (its
+kind, in the eyebrow and the meta line; the sync and health of an Application in the
+header badges; a condition in the Conditions section; the ports of a Service in its
+Ports section) and set prose (a message) in the
+UI font, names, versions and dates in mono. Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
@@ -907,8 +1215,8 @@ them), when the connection ends, and when its `resourceVersion` changes or it is
 deleted ("Le Secret a changé : valeurs masquées", and the button again). A Secret
 without data says "Ce Secret ne contient aucune valeur". A 403 is a red banner in
 place, with the user, the `kubectl auth can-i get secrets --namespace <ns> --context
-<ctx>` command and "Copier la commande"; offline, the banner says so. The peek pane
-never has the button. The values are never given to the assistant (C3).
+<ctx>` command and "Copier la commande"; offline, the banner says so. The button is in
+the drawer of the Secret only, never in a list, a menu or the palette's list. The values are never given to the assistant (C3).
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
@@ -917,12 +1225,12 @@ above a ReplicaSet when the index of what the host holds has it), the Secrets an
 ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
-generic kind its owners, children and the relations of its group; for any other its
-owner. A state comes from the chain the app holds (its node label and tone), else from
-the index of the host (memory only, kept up to date while the detail is open, as for
-the peek). The kind column is as wide as the longest kind shown (a kind name is never
-cut below 140 px); the names fit the column the layout uses (330 px, or the page in one
-column), counted in the widest mono font (SF Mono in WebKit, 0.62 em), so that a cut
+generic kind its owners, children and the relations of its group (how each is
+related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
+kind); for any other its owner. A state comes from the chain the app holds (its node label and tone), else from
+the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
+cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
+the width of the drawer), counted in the widest mono font (SF Mono in WebKit, 0.62 em), so that a cut
 name never overflows its box; when a name and its state do not fit on one line, the
 name is cut in its middle down to 18 characters, then the state goes under it, whole. With nothing to show:
 "Aucun objet lié connu". A Secret is a name and a link, never a value. 12 lines at
@@ -931,14 +1239,18 @@ most, then "n de plus".
 **D6. No new request.** Opening a detail and moving between its tabs sends what the
 same moves sent before the Triage detail: `OpenDetail` (built by the core from its own
 state), `RequestYaml` on YAML (one GET of the object), the log session on Logs,
-`RequestChain` on Why when picked (D3), `CloseDetail`. The breadcrumb, the meta line,
+`RequestChain` on Why when picked (D3), `CloseDetail`. The eyebrow, the meta line,
 the banner, the related column and the linkified messages read only what the app
-holds. Opening a related object sends what opening it from its list sends.
+holds. Opening a related object sends what opening it from its list sends, and shows
+that list first (V4), which lists its kind as its page does when it was not shown
+already; a Secret opens over the screen shown instead, so opening it never starts the
+list of the Secrets of every namespace: only its metadata GET is sent.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
-Events → YAML → Overview, → and ← over Why, then a related Secret).
+Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
+no Why tab), then a related Secret).
 
 **D7. Logs.** The toolbar, left to right: the container (init, sidecar and ephemeral
 containers marked), "Actuelle | Précédente" (Précédente by default for a restarted
@@ -1007,17 +1319,24 @@ Secret value.
 
 ## I1 to I7: the Issues screen
 
-**I1. The start screen.** The app opens on "Problèmes" (frame A1), the first entry of
-the sidebar; ⌘0 and G then I show it from anywhere; "Vue d'ensemble" stays reachable
-from the sidebar, the palette and G then O. The main bar: "Problèmes", the tabs
+**I1. The Issues screen.** "Problèmes" (frame A1) is the second entry of the sidebar
+(under "Cluster", after "Vue d'ensemble"); ⌘0 and G then I show it from anywhere. The app opens on "Vue d'ensemble" (G then O),
+at launch and after each context pick (L2). The main bar: "Problèmes", the tabs
 "Ouverts n" (Critical and Needs attention), "En observation n" and "Résolus aujourd'hui
 n" (`1` to `3`, from the list, the pane or the sidebar), then live and "Protégé".
+Under it, the filter row with the namespace token of every list (V3) and the search
+field ("Filtrer par nom, namespace, cause…", `/`, V8), on top while the list scrolls:
+the namespaces picked keep the issues whose cause, or an affected object they name, is
+in one of them, and their recent events; the search keeps the issues that hold its
+terms; the tabs count what stays; a search that leaves nothing says "Aucun résultat pour
+« x » · Échap pour effacer"; the sidebar count stays the one of every namespace.
 The list: on "Ouverts", the headers "Critique n" and "À surveiller n" (34 px, folded
 and unfolded with the mouse, with Enter on a header, ← and →), then rows of 44 px: the
 severity icon (a red square with "!", an amber triangle, an eye when watched, a check
 when resolved), the title sentence, the mono `ns/name` of the cause (an ellipsis), "N
 concernés", the area (the sidebar section of the kind of the cause) and the age ("2h
-41m", "19h", "6m": kubectl units in every language); on a narrow list (the pane docked
+41m", "19h", "6m": kubectl units in every language), then "⋮", the menu of its cause
+(V9; none when the cause is an owner the app cannot open); on a narrow list (the pane docked
 at 1 280 px) the area gives its room to the title, which gives way first (an ellipsis;
 the `ns/name` keeps a floor, the chip and the age never move). A resolved row says
 "résolu à HH:MM · a duré 2h 41m" in place of the area and the age; on a narrow list,
@@ -1054,7 +1373,8 @@ reading): one quiet line under the list ("Impossible de lire les Applications Ar
 accès refusé"); its issues are missing.
 
 **I3. Where the issues come from.** The host computes the list from what it already
-holds and sends it while the screen is shown (`kd_api::issues`, kd-core `issues`):
+holds and sends it for the session, from the first pick (`kd_api::issues`, kd-core
+`issues`):
 failing Pods grouped by their controller owner and their reason (CrashLoopBackOff,
 image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
@@ -1140,12 +1460,13 @@ whole command in a styled tooltip (no `title`); every argument goes through the 
 of every copied command line (`kd_api::text::shell_word`). Its button copies it as the
 app copies text ("Copié"); the app never runs it.
 
-**I7. What is sent.** Showing the screen sends `SubscribeIssues` (and the overview
-subscription of the session, once); the host answers at its next tick and then sends
-the list when it changed, at most every 5 s. Leaving it sends `UnsubscribeIssues`, and
-`CloseDetail` when `w` asked for the detail of an Application or a Certificate. Moving
-the highlight (j/k, the arrows, a click), the tabs, folding a group send nothing: the
-pane draws from the list. Enter (or "Ouvrir") opens the detail of the cause as from its
+**I7. What is sent.** Once a context is open the app sends `SubscribeIssues` (with
+the overview subscription of the session), once per context, whatever the screen, so
+that the sidebar entry shows the count of open issues everywhere; the host answers at
+its next tick and then sends the list when it changed, at most every 5 s. Showing the
+screen sends nothing more; leaving it sends `CloseDetail` when `w` asked for the detail
+of an Application or a Certificate. Moving the highlight (j/k, the arrows, a click),
+the tabs, folding a group send nothing: the pane draws from the list. Enter (or "Ouvrir") opens the detail of the cause as from its
 list (`OpenDetail`); `w` on an Application or a Certificate asks for its detail
 (`OpenDetail`), and closing a detail opened over that full "Pourquoi ?" asks for it again
 only while the pane still shows it (the highlight moved: nothing); a double click
@@ -1157,21 +1478,21 @@ protected flow). No Secret is ever listed or watched cluster-wide for this scree
 
 ## C1 to C6: the cluster assistant
 
-**C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (under "Vue
-d'ensemble") and the palette row "Assistant" open the panel; the "⋯" menu of the sidebar
+**C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (at the top
+of its foot) and the palette row "Assistant" open the panel; the "⋯" menu of the sidebar
 foot and the palette row "Réglages de l'assistant…" open its settings (C2). The panel is a
-440 px drawer at the right of the main panel, above the peek, in the peek's family; it is
+440 px drawer at the right of the main panel, above the detail drawer, in its family; it is
 not modal: the list on its left stays usable, and it goes inert with the rest under a
 dialog. Its header holds "Assistant · <context>", then the settings (a gear), "Nouvelle
 conversation" (dimmed while there is nothing to clear), close and `esc`. Escape closes it
-(after an open menu, before the peek or the detail), ⌘J too; the draft stays. Before a
+(after an open menu, before the detail drawer), ⌘J too; the draft stays. Before a
 pick it says "Ouvrez un contexte pour poser des questions." over a disabled field, and
 the palette rows are not listed. Not set up, it says "L'assistant est désactivé", what it
 would send and where, and "Configurer…". Set up and empty, it shows "Une question sur
-<context> ?", the read-only note and three suggestions (the first names the open detail
-or the selected row when there is one); a suggestion fills the field and sends nothing.
+<context> ?", the read-only note and three suggestions (the first names the object of the
+open drawer when there is one); a suggestion fills the field and sends nothing.
 The question field takes at most 4 000 characters; "Envoyer" (or Enter) sends it, with
-the open detail, else the selected row of the peek, as what the user is looking at. While
+the object of the open drawer, as what the user is looking at. While
 a question runs, "En cours…" and "Arrêter" replace the hint and "Envoyer": one question
 at a time. The conversation follows its end while the user is within 24 px of the
 bottom (reopening the panel shows its end), and stops following once they scroll up to
@@ -1230,7 +1551,8 @@ conversation sent keeps its last 160 KiB (the current question whole), and a req
 never larger than 1 MiB (past it the turn ends "La réponse a été coupée."). When a limit ends the turn, it says so ("Arrêté après 8 étapes de lecture :
 posez une question plus précise.", "La réponse a été coupée.").
 
-**C5. Proposals.** The assistant can only propose a delete or a port-forward. A proposal
+**C5. Proposals.** The assistant can only propose a delete or a port-forward (never an
+edit, a scale, a restart, a cordon, a suspend, a trigger or a drain). A proposal
 is a card in the conversation, "Proposé : supprimer <Kind> <name>" (red left border) or
 "Proposé : redirection de port vers <Kind> <name>, port <port>" (accent border), with the
 reason it gave and the line that nothing was done. "Supprimer…" sends exactly what ⌘⌫
@@ -1257,18 +1579,18 @@ answer, what was read or the key.
 
 ## Other rules
 
-### The chain view of the peek
+### The Why tab of the drawer
 
-- `w` swaps the content of the peek for the "Why?" of its object (R9, V5); `w` again,
-  Escape or "Retour à l'aperçu" goes back to the content. On the Pods list the chain
-  view shows the chain of the Pod it was asked for: a selection of another Pod shows
-  that Pod's content. On the External Secrets list the selection asks for the chain of
-  the ExternalSecret, as the docked panel did, so the chain view follows the selection.
-  On the Argo CD and cert-manager lists the chain view is the "Why?" of the
-  Application or the Certificate, read from its detail; the same keys move through it.
-- `w` works on the selected row of the Pods, ESO, Argo CD and cert-manager lists, and
-  in their peek. Switching screens closes the peek; each screen keeps its own chain,
-  asked for again when it comes back.
+- `w` opens the drawer of the selected Pod or ExternalSecret on its Why tab, which asks
+  for its chain (R9, V5); in the drawer `w` picks the tab. When the drawer follows the
+  selection to another row (V4), it goes back to Overview: the Why tab of the new row is
+  one `w` away. On the External Secrets list the selection keeps asking for the chain of
+  its ExternalSecret, so the cause banner of the drawer reads it at once. The "Why?" of
+  an Application or a Certificate is the Why tab of its drawer (from the palette,
+  "Pourquoi ça échoue ?"); `w` in their table does nothing.
+- `w` works on the selected row of the Pods and ESO lists, and in their drawer.
+  Switching screens closes the drawer; the chain of the External Secrets list stays
+  with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de
   la chaîne…", so that the title does not move when the chain arrives.
 - The tone and tags of a node come from one rule, `kd_catalog::chain_look`; the UI only
@@ -1296,17 +1618,18 @@ answer, what was read or the key.
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,
   `TABLE_HEADER_HEIGHT`), the names in mono 12 px, the first cell padded 18 px. A
-  narrower table (the peek docked next to it) gives up columns by priority before it
+  narrower table (the drawer docked next to it) gives up columns by priority before it
   cuts the names (`table::fit_columns`): on the Pods list Node goes first, then the
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
   the "24 h" column, then the store; on a generic list its IP columns, then its last
   columns. A name keeps its middle ellipsis and its tooltip.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and
-  opens the command palette (K2); `/` focuses the filter of the table on screen.
+  opens the command palette (K2); `/` focuses the filter of the list on screen (the
+  search field on the Issues screen).
 
 ### ESO list
 
-- The External Secrets list is a list like the others (V1 to V7): no KPI row and no
+- The External Secrets list is a list like the others (V1 to V9): no KPI row and no
   history band (the charts are on the dashboard only). The "24 h" column of its table
   stays; the coverage of an hour ("App ouverte 47 min sur 60 min") is in its tooltips.
 
@@ -1323,19 +1646,37 @@ answer, what was read or the key.
   main bar but its controls). That strip stays a drag area while the picker or a
   dialog is open.
 - The page of a screen has no head: its title and its object count are in the main bar.
-- The sidebar: Problèmes (I1), Vue d'ensemble; "Épinglés" (Pods, Deployments); "Modules" (External
-  Secrets; Argo CD and cert-manager when served); "Ressources" (one section per kind
-  category, each folded until opened; a folded section still lists the kind on
-  screen); "Ressources personnalisées", folded, with the number of its kinds. j/k walk
-  the entries shown and the section titles, in this order; Enter on a title opens or
-  folds its section (→ opens it, ← folds it), so every kind is in reach of the
-  keyboard. An entry shows its failing count in critical text ("En échec : n" in its
-  tooltip), or its count to watch in warning text, from the data the app already has:
-  failing Pods from the dashboard summary, failing ExternalSecrets from the ESO
-  summary, and to watch the degraded Deployments (some replica unavailable, a warning
-  in their list), NotReady nodes and pending claims; Argo CD and cert-manager from the
-  periodic readings of the host (those of the Issues screen: Applications Degraded or
-  Missing failing, OutOfSync to watch; Certificates not Ready failing, ending within 30
-  days to watch, up to a few minutes old), or, before a reading, from the rows of their
-  view while it is open; "Problèmes" its open issues while its screen is shown
-  (critical text when one is Critical, warning text otherwise).
+- The sidebar is one tree, as in Lens: "Cluster" (Vue d'ensemble, Problèmes (I1),
+  Nodes, Namespaces, Events), "Workloads" (Pods first), "Config", "Network" (its kinds,
+  then "Redirections de port", L3), "Storage", "Contrôle d'accès" and "Ressources
+  personnalisées" (the CustomResourceDefinitions, then one caption per API group, folded
+  until opened). Each screen has one entry: ExternalSecrets opens the External Secrets
+  view, Applications and Certificates their tables; no "Épinglés", no "Modules". The
+  less common built-in kinds have their entry too, mostly after the others of their
+  section: ReplicationControllers, right after ReplicaSets (Workloads, as in Lens);
+  RuntimeClasses, Leases, MutatingWebhookConfigs and
+  ValidatingWebhookConfigs (Config, as in Lens); Endpoints, right after Services
+  (Network); CSIDrivers, CSINodes and VolumeAttachments (Storage); APIServices,
+  FlowSchemas and PriorityLevelConfigs (Cluster); CSRs, the
+  CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
+  columns of the server (a CSR shows its condition right after its name) and the
+  common actions, Edit and Delete. Other built-in kinds (PodTemplates,
+  ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
+  entry. A kind the cluster does not serve, or that the user cannot list, has no
+  entry, and a section without entry is left out. Every section starts open; a click on its title folds it,
+  and the folds last for the session; a folded section (or group) still lists the entry
+  of the screen shown. j/k walk the section titles, the captions of the API groups and
+  the entries shown, in this order; Enter on a title or a caption opens or folds its
+  section or group (→ opens it, ← folds it), as a click does, so every kind is in reach
+  of the keyboard. An entry shows its failing count in critical text
+  ("En échec : n" in its tooltip), or its count to watch in warning text, from the data
+  the app already has: failing Pods from the dashboard summary, failing ExternalSecrets
+  from the ESO summary, and to watch the degraded Deployments (some replica
+  unavailable, a warning in their list), NotReady nodes and pending claims; the
+  Applications and the Certificates from the periodic readings of the host (those of
+  the Issues screen: Applications Degraded or Missing failing, OutOfSync to watch;
+  Certificates not Ready failing, ending within 30 days to watch, up to a few minutes
+  old), or, before a reading, from the rows of their table while it is open;
+  "Problèmes" its open issues, on every screen (the issue list is subscribed for the
+  session, I7; critical text when one is Critical, warning text otherwise); "Redirections de port" the number running. A
+  folded section or group adds up the counts of the entries it hides.

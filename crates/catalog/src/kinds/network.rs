@@ -8,6 +8,7 @@
 /// Every key of this file.
 pub const KEYS: &[&str] = &[
     "kinds.label..services",
+    "kinds.label..endpoints",
     "kinds.label.discovery.k8s.io.endpointslices",
     "kinds.label.networking.k8s.io.ingresses",
     "kinds.label.networking.k8s.io.ingressclasses",

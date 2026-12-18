@@ -149,6 +149,7 @@ fn nodes_list_their_pods_and_namespaces_count_what_is_loaded() {
         kinds: builtin_kinds(),
         discovered_at: None,
         failure: None,
+        namespaces: None,
     };
     let context = RelationContext {
         state: &state,

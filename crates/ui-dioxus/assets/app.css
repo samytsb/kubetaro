@@ -125,14 +125,10 @@ button:disabled { cursor: default; }
 .nav .n.warn, .nav-title .n.warn { color: var(--warning-text); }
 .nav.active { background: var(--selection-wash); color: var(--text); }
 .nav.active .icon { color: var(--text); }
-.side.has-focus .nav.cursor, .side.has-focus .nav-title.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-/* Group captions: "Pinned", "Add-ons", "Resources" (11.5 px in the mockup, 11 on the
-   scale). */
-.grp {
-  flex: none; margin: var(--space-4) 0 var(--space-1); padding: 0 var(--space-2);
-  font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-3); white-space: nowrap;
-}
+.side.has-focus .nav.cursor, .side.has-focus .nav-title.cursor, .side.has-focus .nav-group.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
+/* The sections of the tree (Lens): "Cluster" first, a small gap between two. */
 .nav-section { display: flex; flex-direction: column; }
+.nav-section + .nav-section { margin-top: var(--space-2); }
 /* The fold chevron of a section shows on hover, and stays while it is open. */
 .nav-title .arrow { flex: none; display: flex; color: var(--text-3); opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
 .nav-title .arrow .chev { display: flex; transition: transform var(--dur-panel) var(--ease-out); }
@@ -157,8 +153,9 @@ button:disabled { cursor: default; }
 .nav-group:hover { color: var(--text-2); background: var(--hover-wash); }
 .nav-group:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
 
-/* ---------- Sidebar foot: the connection, the language button, "⋯" ---------- */
+/* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */
 .foot { flex: none; padding: 6px 0 10px; }
+.foot .nav.assistant { margin-bottom: var(--space-1); }
 .foot .notice {
   margin: 0 var(--space-2) 6px; font-size: var(--fs-sm); color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -253,7 +250,7 @@ button:disabled { cursor: default; }
 }
 .mainbar .ro .icon { color: var(--text-3); }
 
-/* ---------- Columns of the main panel: the screen, the docked peek (lists.css) ---------- */
+/* ---------- Columns of the main panel: the screen, the docked drawer or issue pane (lists.css) ---------- */
 .cols { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- Pages ---------- */
@@ -287,7 +284,7 @@ button:disabled { cursor: default; }
 
 /* ---------- Table: flat on the main panel, virtualized 34 px rows ---------- */
 .table {
-  flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line);
 }
 .grid { display: grid; align-items: center; }
@@ -325,7 +322,6 @@ button:disabled { cursor: default; }
 .es-history .h.fail.part { background: color-mix(in srgb, var(--critical) 50%, transparent); }
 .es-history .h.off { background: repeating-linear-gradient(135deg, var(--line-strong) 0 1.5px, transparent 1.5px 4px); }
 .es-history .h.pre { background: color-mix(in srgb, var(--text) 3%, transparent); }
-.row > .cell:last-child, .thead > .th:last-child { padding-right: 14px; }
 .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 .cell.id { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); letter-spacing: 0; }
@@ -690,9 +686,9 @@ button:disabled { cursor: default; }
 .kc-tip-at.sq.l { right: 0; }
 
 /* ======================================================================
-   The shared "Why?" (Triage, the right pane of frame A1): the chain view of the
-   peek (lists.css) and the Why tab of the detail (.chain.inline), for a chain of the
-   core, an Argo CD Application and a cert-manager Certificate alike.
+   The shared "Why?" (Triage, the right pane of frame A1): the issue pane of the Issues
+   screen (issues.css) and the Why tab of the detail drawer (.chain.inline), for a chain
+   of the core, an Argo CD Application and a cert-manager Certificate alike.
    ====================================================================== */
 .chain {
   min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
@@ -731,8 +727,8 @@ button:disabled { cursor: default; }
 /* A label column of 96 px, wider for a long label ("CertificateRequest"), up to 150 px;
    the values after it. In the Why tab of the detail with facts, the header and the facts
    blocks share one column in the long languages: 136 px in German, 120 px in Spanish and
-   Portuguese (English and French keep the rule below). Scoped to that tab: in the 440 px
-   peek, 136 px would wrap the German "Affected" line of a header-only chain and the root
+   Portuguese (English and French keep the rule below). Scoped to that tab: in the issue
+   pane, 136 px would wrap the German "Affected" line of a header-only chain and the root
    cause of a Certificate. */
 .app:lang(de) .chain.inline .why-scroll:has(> .why-kv) { --why-kv-col: 136px; }
 .app:lang(es) .chain.inline .why-scroll:has(> .why-kv), .app:lang(pt) .chain.inline .why-scroll:has(> .why-kv) { --why-kv-col: 120px; }
@@ -771,7 +767,7 @@ button:disabled { cursor: default; }
   position: absolute; left: -26px; top: 3px; width: 15px; height: 15px; border-radius: 50%;
   background: var(--app); border: 1.5px solid var(--line-3);
 }
-.peek.drawer .node .pt { background: var(--raised); }
+.drawer.over .node .pt, .pane.over .node .pt { background: var(--raised); }
 /* A failing node is ringed in its tone; the cause is filled only when it is red, with
    a 3 px halo; the start is ringed in --text-2 (in its tone when it is the cause); a
    probable or absent node is dashed. */
@@ -782,7 +778,7 @@ button:disabled { cursor: default; }
 .node.cause.crit .pt { border-color: var(--critical); background: var(--critical); box-shadow: 0 0 0 3px color-mix(in srgb, var(--critical) 18%, transparent); }
 .node.prob .pt, .node.absent .pt { border-style: dashed; border-color: var(--text-2); }
 .node .body { position: relative; margin: -3px -6px; padding: 3px 6px; border-radius: var(--radius-md); }
-.peek:focus-within .node.sel .body, .detail:focus-within .node.sel .body {
+.pane:focus-within .node.sel .body, .drawer:focus-within .node.sel .body {
   box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo);
 }
 /* The kind line wraps rather than cut the state: a state that does not fit after a long
@@ -834,7 +830,7 @@ button:disabled { cursor: default; }
 .node.has-raw .body:hover .node-tip { display: flex; }
 /* The raw message of the node the user moved the keyboard cursor to shows too (rule
    R1); the default cursor (the start) shows nothing on its own. */
-.peek:focus-within .node.has-raw.moved .node-tip, .detail:focus-within .node.has-raw.moved .node-tip { display: flex; }
+.pane:focus-within .node.has-raw.moved .node-tip, .drawer:focus-within .node.has-raw.moved .node-tip { display: flex; }
 .badges { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .badge {
   display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; border-radius: var(--radius-md);
@@ -902,7 +898,7 @@ button:disabled { cursor: default; }
 .pmenu-exec { display: block; }
 .pmenu-item:disabled { color: var(--text-3); cursor: default; }
 .pmenu-item:disabled:hover { background: transparent; }
-/* "Supprimer…", last of the "⋯" menu of the detail, after a separator. */
+/* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
 .pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
 .pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }
 .pmenu-item.danger:disabled, .pmenu-item.danger:disabled .icon { color: var(--text-3); }
@@ -1119,39 +1115,32 @@ button:disabled { cursor: default; }
 .sheet-note .icon { flex: none; }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 
-/* ---------- Detail page and logs (Triage, frames A3 and A6) ---------- */
-/* The breadcrumb bar: ← Kind › namespace › name; the namespace gives way first, the
-   name is cut in its middle by the UI; the actions on the right keep their width. */
-.mainbar.dbar { gap: var(--space-3); }
-.crumb { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
-.crumb .icon { color: var(--text-3); }
-.crumb .cb-back {
-  flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: -4px; padding: 0;
-  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-3);
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+/* ---------- Detail drawer and logs (Triage, frames A3 and A6) ---------- */
+/* The top of the drawer: the eyebrow (the kind, the namespace as a link, "⤢" and the
+   close button), the header, then the action bar of the object; its buttons wrap in a
+   narrow drawer, "⋯" stays on the right. */
+.dtop { flex: none; min-width: 0; }
+.dtop .eyebrow {
+  display: flex; align-items: center; gap: 6px; min-width: 0; padding: var(--space-3) var(--space-3) 0 var(--space-6);
+  font-size: var(--fs-sm); color: var(--text-3);
 }
-.crumb .cb-back:hover { background: var(--hover-wash); color: var(--text); }
-.crumb .cb-back .icon { color: inherit; }
-.crumb .cb { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-md); }
-.crumb .cb-kind { flex: 0 0 auto; }
-/* The namespace gives way first; the name keeps its width (the app cuts it in its
-   middle) and ends with an ellipsis only if the estimate fell short */
-.crumb .cb-ns { flex: 0 1000 auto; min-width: 24px; }
-.crumb button.cb { cursor: pointer; transition: color var(--dur-hover) var(--ease-out); }
-.crumb button.cb:hover { color: var(--text); }
-.crumb .cb-sep { flex: none; display: flex; }
-.crumb .cb-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); }
-.dbar .mb-right { flex: none; gap: var(--space-2); }
-.dbar .mb-right > :first-child { margin-left: 0; }
-/* The actions and the state chips keep their width: only the crumbs give way */
-.dbar .mb-right > *, .dbar .mb-right > .chip-warn, .dbar .mb-right > .tls-badge, .dbar .mb-right > .resync, .dbar .mb-right > .live-state { flex: none; }
-.dbar .dexec { display: inline-flex; align-items: center; }
-.dbar .dmore { margin-left: 0; }
-.dbar .dmore .pmenu { top: calc(100% + 6px); bottom: auto; right: 0; z-index: 30; }
+.dtop .eyebrow .icon { flex: none; color: var(--text-3); }
+.dtop .eyebrow .ew, .dtop .eyebrow .sep { flex: none; white-space: nowrap; }
+.dtop .eyebrow .ns {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0;
+  background: transparent; color: var(--text-3); font-size: inherit;
+}
+.dtop .eyebrow button.ns { cursor: pointer; transition: color var(--dur-hover) var(--ease-out); }
+.dtop .eyebrow button.ns:hover { color: var(--text); }
+.dtools { margin-left: auto; flex: none; display: flex; gap: 2px; }
+.dtop .ohead { padding-top: var(--space-1); }
+.dactions { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-6) 0; }
+/* A button of the action bar of an object with the hidden reason it is disabled with
+   (its tooltip is on this wrapper) */
+.dact { display: inline-flex; align-items: center; }
+.dactions .dmore { margin-left: auto; }
+.dactions .dmore .pmenu { top: calc(100% + 6px); bottom: auto; right: 0; z-index: 30; }
 
-/* The page: its own paddings, the tab line across the whole panel */
-.center.detail { padding: 0; outline: none; }
-.center.detail:focus-visible { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
 .ohead { flex: none; padding: 18px var(--space-6) 0; min-width: 0; }
 .ohead.compact { padding-top: 14px; }
 .oname { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
@@ -1165,7 +1154,7 @@ button:disabled { cursor: default; }
 .ometa b { font-weight: var(--fw-regular); color: var(--text-2); }
 .ometa b.mono { font-size: var(--fs-sm); }
 .detail-deleted { flex: none; margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-.center.detail.deleted .detail-body { opacity: 0.55; filter: saturate(0); }
+.drawer.deleted .detail-body { opacity: 0.55; filter: saturate(0); }
 
 .utabs { flex: none; display: flex; gap: 20px; margin-top: 14px; padding: 0 var(--space-6); border-bottom: var(--border) solid var(--line); }
 .ohead.compact + .utabs { margin-top: 10px; }
@@ -1191,8 +1180,8 @@ button:disabled { cursor: default; }
 .reason { font-size: var(--fs-sm); color: var(--text-2); }
 .at { font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-/* Overview: two columns, the right one --detail-side-w (one column where the peek
-   becomes a drawer) */
+/* Overview: one column in the drawer; two in a wide drawer where the drawer docks, the
+   right one --detail-side-w */
 .ov { display: grid; grid-template-columns: minmax(0, 1fr) var(--detail-side-w); gap: 28px; padding-top: var(--space-4); }
 .ov.one { grid-template-columns: minmax(0, 1fr); }
 .ov-main, .ov-side { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
@@ -1234,6 +1223,26 @@ button:disabled { cursor: default; }
 .conds .cond .rs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .conds .cond .at { text-align: right; }
 .conds .cond .cmsg { grid-column: 1 / -1; margin: -4px 0 8px; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+
+/* Declared ports (the Ports section of a Service or a workload template, the ports of a
+   container): the container of a template port, the port as kubectl writes it, its
+   nodePort, then on the right "Forward…", or the running forward (dot, address, Stop) */
+.ports { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ports .port {
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0;
+  min-height: var(--space-8); border-bottom: var(--border) solid var(--line); font-size: var(--fs-sm);
+}
+.ports .port:first-child { border-top: var(--border) solid var(--line); }
+.port .pctr { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.port .pnum { flex: none; color: var(--text); }
+.port .pnode { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
+.port .pact { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--space-2); }
+.port .purl { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-2); text-decoration: none; }
+.port a.purl { color: var(--link); }
+.port a.purl:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
+/* In the box of a container: rows of the control height, no rules */
+.ctr .ports { margin-top: var(--space-2); }
+.ctr .ports .port, .ctr .ports .port:first-child { min-height: var(--control-h); border: 0; }
 
 /* Events (Latest events, and the Events tab): icon, reason, message, ×count, age */
 .evs { display: flex; flex-direction: column; }
@@ -1308,7 +1317,8 @@ button:disabled { cursor: default; }
 /* YAML (read only): mono 12.5, line numbers in --text-3 (CSS counters, not copied) */
 .yaml-bar { flex: none; display: flex; align-items: center; gap: var(--space-3); margin: var(--space-4) 0 var(--space-2); font-size: var(--fs-sm); }
 .yaml-bar .note { color: var(--text-2); }
-.yaml-bar .copy { margin-left: auto; }
+.yaml-bar .edit-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+.yaml-bar .tag.edit { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .yaml {
   flex: none; margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) 0; border-radius: var(--radius-lg);
   background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
@@ -1320,6 +1330,40 @@ button:disabled { cursor: default; }
   text-align: right; color: var(--text-3); -webkit-user-select: none; user-select: none;
 }
 .yaml .yk { color: var(--link); }
+/* YAML (edit mode): the same well, the line numbers in a gutter of the width of the
+   counters, then the text field (no wrap, as tall as its lines: the drawer scrolls).
+   The well takes the ring of a focused field. */
+.yaml.yaml-edit { display: flex; align-items: flex-start; padding-right: 0; overflow: hidden; }
+.yaml.yaml-edit:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.yaml-gutter {
+  flex: none; width: 44px; margin: 0; padding: 0 var(--space-3) 0 0; text-align: right;
+  font: inherit; line-height: inherit; color: var(--text-3); -webkit-user-select: none; user-select: none;
+}
+.yaml-input {
+  flex: 1; min-width: 0; margin: 0; padding: 0 var(--space-4) 0 0; border: 0; outline: none; resize: none;
+  background: transparent; color: var(--text); caret-color: var(--accent);
+  font: inherit; line-height: inherit; letter-spacing: inherit; tab-size: 2;
+  white-space: pre; overflow-x: auto; overflow-y: hidden;
+}
+.yaml-input[readonly] { color: var(--text-2); }
+/* Why the last check or edit failed, over the field: the message, what to do, the
+   causes of the server, the command of a 403, "Recharger". A draft that changes
+   nothing is a plain note. */
+.edit-problem {
+  flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-size: var(--fs-sm); color: var(--text-2);
+  background: var(--critical-wash); box-shadow: inset 2px 0 0 var(--critical);
+}
+.edit-problem.note { background: color-mix(in srgb, var(--text) 4%, transparent); box-shadow: inset 2px 0 0 var(--line-strong); }
+.edit-problem p { margin: 0; overflow-wrap: anywhere; }
+.edit-problem .fail-title { color: var(--critical-text); font-weight: var(--fw-medium); }
+.edit-problem.note .fail-title { color: var(--text); }
+.edit-causes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.edit-causes li { display: flex; gap: var(--space-2); overflow-wrap: anywhere; }
+.edit-causes code, .edit-command code { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); }
+.edit-problem-actions { display: flex; align-items: center; gap: var(--space-2); }
+.edit-problem-actions:empty { display: none; }
+.edit-problem-actions .fail-code { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); }
 
 /* Logs: the toolbar (frame A6). The search never gets under 190 px: the toggles go to a
    second row first (a narrow window, long counts) */
@@ -1477,13 +1521,46 @@ button:disabled { cursor: default; }
 }
 .dialog .delete-consequences p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .dialog .delete-consequences p.final { color: var(--critical-text); font-weight: var(--fw-semibold); }
+/* An edit: the changed paths under the recap, the path in mono, then the value before
+   and after it ("valeur masquée" for a value of a Secret, in --text-3). */
+.edit-changes { display: flex; flex-direction: column; gap: var(--space-1); }
+.dialog .edit-changes .edit-changes-title { font-size: var(--fs-sm); color: var(--text-3); }
+.edit-changes ul {
+  margin: 0; padding: var(--space-2) var(--space-3); list-style: none; display: flex; flex-direction: column; gap: var(--space-1);
+  max-height: 200px; overflow-y: auto; border-radius: var(--radius-md); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+.edit-change { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.edit-change .path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); overflow-wrap: anywhere; }
+.edit-change .values { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); }
+.edit-change .values .before, .edit-change .values .after { min-width: 0; overflow-wrap: anywhere; }
+.edit-change .values.masked .before, .edit-change .values.masked .after { font-family: var(--ui); font-style: italic; color: var(--text-3); }
+.edit-change .values .arrow { flex: none; color: var(--text-3); }
+/* A scale: "Réplicas 3 → 5" in the recap, in mono. A scale or a restart: what the app
+   holds about it under the recap (an HPA, Argo CD) in the warning well; what a restart
+   does in a plain well. */
+.recap dd.replicas code { font-family: var(--mono); }
+.recap dd.replicas .arrow { color: var(--text-3); }
+.write-notes {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  background: var(--warning-wash); box-shadow: inset 2px 0 0 var(--warning);
+}
+.write-notes.plain { background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .btn.danger { color: var(--on-critical); background: var(--critical); box-shadow: inset 0 0 0 1px var(--critical); }
 .btn.danger .icon { color: inherit; }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--critical) 88%, var(--on-critical)); }
 .btn.danger:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
 .btn.danger:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent); box-shadow: inset 0 0 0 1px var(--line-strong); }
-/* The banner of a failed delete: what the cluster answered, plain. */
+/* The banner of a failed delete, scale or restart: what the cluster answered, plain,
+   and the causes it gave (the field in mono). */
 .exec-banner .server-message code { color: var(--text-2); }
+.exec-banner .banner-causes {
+  margin: var(--space-1) 0 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--text-2);
+}
+.exec-banner .banner-causes li { display: flex; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.exec-banner .banner-causes code { flex: none; color: var(--text); }
 
 /* ---------- Port-forward ---------- */
 /* The dialog: the frame of the protected confirmation (560 px, top 12 %), two port
@@ -1533,66 +1610,51 @@ button:disabled { cursor: default; }
 .dialog .pf-info .pf-reach { color: var(--text); }
 .dialog .pf-info code { font-size: var(--fs-sm); color: var(--text); }
 
-/* The forwards of the host, above the sidebar foot while there is one: one 38 px row
-   each (dot, URL, object and remote port, state word), its stop or remove button. At
-   most four rows show, then the list scrolls; the popover hangs off the section, to
-   the right of the sidebar (the scrolling list would clip it). */
-.side-forwards {
-  position: relative; flex: none; display: flex; flex-direction: column;
-  border-top: var(--border) solid var(--line); padding-top: var(--space-2);
-}
-.side-forwards.pop-open { z-index: 25; }
-.side-forwards .pf-head { display: flex; align-items: center; justify-content: space-between; margin-top: 0; }
-.pf-head .n { font-variant-numeric: tabular-nums; }
-.pf-list {
-  max-height: calc(4 * 38px); display: flex; flex-direction: column;
-  overflow-y: auto; overscroll-behavior: contain;
-}
+/* The page of the port-forwards ("Network" → "Redirections de port"): one row per
+   forward of the host (dot, URL, object and remote port, state word), its stop or
+   remove button; a row unfolds in place to its panel. */
+.center.pf-page { overflow-y: auto; overscroll-behavior: contain; outline: none; }
+.pf-empty { margin: 0; font-size: var(--fs-md); color: var(--text-3); }
+.pf-list { display: flex; flex-direction: column; gap: 2px; }
 .pf-row {
-  flex: none; display: flex; align-items: center; height: 38px; border-radius: var(--radius-md);
+  flex: none; display: flex; flex-direction: column; border-radius: var(--radius-md);
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 .pf-row:hover { background: var(--hover-wash); }
-.pf-main {
-  flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;
-  padding: 0 0 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent;
-  text-align: left; color: var(--text); cursor: pointer;
-}
-/* The row whose popover is open: the wash spans the whole row, its button included, so
-   that the state word keeps the room of the button after it. */
+/* The unfolded row: the wash spans the row and its panel. */
 .pf-row.open, .pf-row.open:hover { background: var(--selection-wash); }
+/* The keyboard cursor of the page on a row (j/k), as on a list row. */
+.pf-page .pf-row.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
+.pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: var(--space-1); }
+.pf-main {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--space-2);
+  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent;
+  text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
+}
 .pf-main:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-/* The keyboard cursor of the sidebar on a row, as on an entry. */
-.side.has-focus .pf-row.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-.pf-line { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
-.pf-line.sub { padding-left: 14px; }
-.pf-row .dot, .pf-pop .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
-.pf-row .dot.starting, .pf-pop .dot.starting { background: var(--warning); }
-.pf-row .dot.active, .pf-pop .dot.active { background: var(--good); }
-.pf-row .dot.failed, .pf-pop .dot.failed { background: var(--critical); }
-.pf-row .dot.stopped, .pf-pop .dot.stopped { background: var(--text-3); }
-.pf-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); }
-.pf-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-xs); color: var(--text-3); }
-.pf-state { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
+.pf-row .dot, .port .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.pf-row .dot.starting, .port .dot.starting { background: var(--warning); }
+.pf-row .dot.active, .port .dot.active { background: var(--good); }
+.pf-row .dot.failed { background: var(--critical); }
+.pf-row .dot.stopped { background: var(--text-3); }
+.pf-url { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
+.pf-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); color: var(--text-3); }
+.pf-state { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
 .pf-state.starting { color: var(--warning-text); }
 .pf-state.failed { color: var(--critical-text); }
 .pf-state.active { color: var(--good-text); }
 .pf-act { flex: none; color: var(--text-3); }
-/* The popover of a row: the state and the URL (selectable), the object and its port,
-   for a failure why and what kubectl said, then the actions. */
-.pf-pop {
-  position: absolute; z-index: 1; left: calc(100% + 10px + var(--space-2)); bottom: 0; width: 320px;
-  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3);
-  border: var(--border) solid var(--line); border-radius: var(--radius-lg); background: var(--pop);
-  box-shadow: var(--popover-shadow); font-size: var(--fs-sm); color: var(--text-2);
-  animation: popover-in var(--dur-panel) var(--ease-out);
+/* The panel of an unfolded row, under its line: the state and the URL (selectable),
+   the object and its port, for a failure why and what kubectl said, then the actions. */
+.pf-panel {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3) var(--space-3); font-size: var(--fs-sm); color: var(--text-2);
 }
-@media (prefers-reduced-motion: reduce) { .pf-pop { animation: none; } }
-.pf-pop p { margin: 0; }
-.pf-pop-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.pf-pop-head code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
-.pf-pop-head .icon-btn { flex: none; margin-left: auto; }
-.pf-pop-target { overflow-wrap: anywhere; }
+.pf-panel p { margin: 0; }
+.pf-panel-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.pf-panel-head code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
+.pf-panel-head .icon-btn { flex: none; }
+.pf-panel-target { overflow-wrap: anywhere; }
 .pf-failure { color: var(--critical-text); overflow-wrap: anywhere; }
 .pf-output-caption { font-size: var(--fs-xs); color: var(--text-3); }
 /* Six lines high; it opens on its last line (the reversed column starts scrolled to its
@@ -1604,9 +1666,9 @@ button:disabled { cursor: default; }
   font-family: var(--mono); font-size: var(--fs-xs); line-height: 16px; color: var(--text-2);
   white-space: pre-wrap; word-break: break-all; -webkit-user-select: text; user-select: text;
 }
-.pf-pop-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.pf-pop-actions a.btn { text-decoration: none; }
-.pf-pop .copied { font-size: var(--fs-xs); }
+.pf-panel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pf-panel-actions a.btn { text-decoration: none; }
+.pf-panel .copied { font-size: var(--fs-xs); }
 
 /* Container chooser of an exec */
 .exec-chooser h2 code { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); overflow-wrap: anywhere; }
@@ -1622,6 +1684,13 @@ button:disabled { cursor: default; }
 
 /* Exec buttons and their reason */
 .btn.exec .kbd { margin-left: 2px; }
+/* "Delete…" of the action bar (the detail drawer): the danger style of the bar, the
+   plain button face with its label and trash icon in the critical text, the critical
+   wash on hover; disabled, the dimmed `.btn`. The solid danger button stays the
+   confirmation popup's. */
+.btn.delete, .btn.delete .icon { color: var(--critical-text); }
+.btn.delete:hover:not(:disabled) { background: var(--critical-wash); }
+.btn.delete:disabled, .btn.delete:disabled .icon { color: var(--text-3); }
 .protected-reason { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Read by assistive technologies only (the description of a disabled control whose

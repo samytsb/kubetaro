@@ -1,6 +1,6 @@
 //! The shared "Why?" component (Triage, the right pane of frame A1): one look for the
-//! chain view of the peek (`w`, the ESO drawer included) and the Why tab of the detail,
-//! whatever the object. It draws the model of [`crate::why_chain`], filled by one of
+//! issue pane of the Issues screen and the Why tab of the detail drawer, whatever the
+//! object. It draws the model of [`crate::why_chain`], filled by one of
 //! its three adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
 //! Application, a cert-manager Certificate.
 //!
@@ -45,7 +45,6 @@ use kd_api::resources::{CellValue, KindView};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::TextSegment;
 use kd_catalog::keys;
-use kd_catalog::lists::keys as list_keys;
 use kd_catalog::why::keys as why_keys;
 
 use super::{View, icons, remember_chain_item};
@@ -63,9 +62,7 @@ use crate::why_chain::{
 /// Where the component is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// The chain view of the peek (the drawer under 1 280 px).
-    Peek,
-    /// The Why tab of the detail.
+    /// The Why tab of the detail drawer.
     Detail,
     /// The pane of the Issues screen ([`super::issues`]): the "Why?" of the issue
     /// highlighted, from the issue list (the chain the core computed from its cached
@@ -119,14 +116,14 @@ fn summary_source(key: ObjectKey) -> Option<Source> {
 }
 
 /// Whether the "Why?" of `key` is read from its summary (an Application, a
-/// Certificate): the Why tab of its detail draws it instead of the relations.
+/// Certificate): the Why tab of its detail draws it, with nothing asked for.
 pub fn has_summary_why(key: &ObjectKey) -> bool {
     summary_source(key.clone()).is_some()
 }
 
-/// The surface of this render and its adapter: the Why tab when a detail is open, the
-/// chain view of the peek otherwise. `None`: no "Why?" here (a generic kind keeps its
-/// relations).
+/// The surface of this render and its adapter: the Why tab when a drawer is open, the
+/// issue pane on the Issues screen. `None`: no "Why?" here (a generic kind has none:
+/// its relations are in "Related").
 fn source(view: &View) -> Option<(Surface, Source)> {
     if let Some(detail) = &view.ui.detail {
         return match detail.key.kind {
@@ -134,14 +131,7 @@ fn source(view: &View) -> Option<(Surface, Source)> {
             _ => Some((Surface::Detail, Source::Document)),
         };
     }
-    if view.ui.screen == Screen::Issues {
-        return Some((Surface::Issue, Source::Issue));
-    }
-    match summary_target(&view.ui) {
-        Some(key) => summary_source(key).map(|s| (Surface::Peek, s)),
-        None if view.ui.screen.has_why() => None,
-        None => Some((Surface::Peek, Source::Document)),
-    }
+    (view.ui.screen == Screen::Issues).then_some((Surface::Issue, Source::Issue))
 }
 
 /// The summary lines of `key`, once its detail is there.
@@ -299,13 +289,6 @@ pub fn summary_has_cause(view: &View) -> Option<bool> {
         shown_chain(view)
             .is_some_and(|(_, chain)| chain.header.gravity.is_some() && chain.cause().is_some()),
     )
-}
-
-/// The component in the chain view of the peek.
-pub fn pane(view: &View) -> Element {
-    rsx! {
-        div { class: "chain inpeek", {body(view)} }
-    }
 }
 
 /// The component in the Why tab of the detail.
@@ -617,7 +600,7 @@ fn node_icon(icon: NodeIcon) -> Element {
 }
 
 /// Moves the keyboard cursor of the chain to `focus` (a click), and the focus to the
-/// peek when it is the surface.
+/// issue pane when it is the surface.
 fn focus_item(ui: &mut crate::state::UiState, focus: ChainFocus) -> Vec<Effect> {
     set_chain_cursor(ui, focus);
     if ui.detail.is_none() && ui.focus != Region::Chain {
@@ -1001,7 +984,7 @@ fn other_track_row(view: &View, row: &OtherRow, focused: bool) -> Element {
 /// Whether the "⋯" menu of the actions is open, on this surface.
 fn menu_open(view: &View, surface: Surface) -> bool {
     match surface {
-        Surface::Peek | Surface::Issue => view.ui.peek.menu,
+        Surface::Issue => view.ui.pane.menu,
         Surface::Detail => view
             .ui
             .detail
@@ -1010,10 +993,10 @@ fn menu_open(view: &View, surface: Surface) -> bool {
     }
 }
 
-/// The Pod "Open a shell" opens: the one `s` opens from the same place. In the peek, a
-/// chain of the core: the focused node when it is a Pod, the start without a node
-/// focused ([`crate::keys::chain_exec_target`]); the "Why?" of an Application or a
-/// Certificate: none. In the Why tab of a detail: the Pod of the detail.
+/// The Pod "Open a shell" opens: the one `s` opens from the same place. In the issue
+/// pane: the focused node when it is a Pod, the start without a node focused
+/// ([`crate::keys::chain_exec_target`]). In the Why tab of a drawer: the Pod of the
+/// drawer.
 fn exec_pod(view: &View, surface: Surface, chain: &WhyChain) -> Option<ObjectKey> {
     match surface {
         Surface::Detail => view
@@ -1022,12 +1005,6 @@ fn exec_pod(view: &View, surface: Surface, chain: &WhyChain) -> Option<ObjectKey
             .as_ref()
             .map(|detail| detail.key.clone())
             .filter(|key| key.kind == Kind::Pod),
-        Surface::Peek if chain.nodes_open => crate::keys::chain_exec_target(
-            view.ui.chain.cursor,
-            &focus_order(chain),
-            &node_objects(chain),
-            Some(&chain.start),
-        ),
         // The issue pane: as `s` there (a Pod node, else a Pod start; the one node of a
         // bare Pod).
         Surface::Issue => crate::keys::chain_exec_target(
@@ -1036,7 +1013,6 @@ fn exec_pod(view: &View, surface: Surface, chain: &WhyChain) -> Option<ObjectKey
             &node_objects(chain),
             Some(&chain.start),
         ),
-        Surface::Peek => None,
     }
 }
 
@@ -1052,10 +1028,9 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
         .map(|open| (open.label.clone(), open.target.clone()));
     let copy = catalog.text(keys::ACTION_COPY_CHAIN);
     let json = catalog.text(keys::ACTION_COPY_JSON);
-    let more = catalog.text(list_keys::PEEK_MORE);
+    let more = catalog.text(kd_catalog::detail::keys::MORE);
     let copied_text = catalog.text(keys::TOAST_COPIED);
     let copied = match surface {
-        Surface::Peek => view.ui.chain.copied.is_some(),
         Surface::Detail => view.ui.detail.as_ref().is_some_and(|detail| detail.copied),
         Surface::Issue => view.ui.issues.copied.is_some(),
     };
@@ -1129,8 +1104,9 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                         onclick: move |_| {
                             menu_view
                                 .update(move |ui| {
+                                    ui.row_menu = None;
                                     match surface {
-                                        Surface::Peek | Surface::Issue => ui.peek.menu = !ui.peek.menu,
+                                        Surface::Issue => ui.pane.menu = !ui.pane.menu,
                                         Surface::Detail => {
                                             if let Some(detail) = ui.detail.as_mut() {
                                                 detail.why_menu = !detail.why_menu;
@@ -1153,7 +1129,7 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                                     onclick: move |_| {
                                         json_view
                                             .update(|ui| {
-                                                ui.peek.menu = false;
+                                                ui.pane.menu = false;
                                                 if let Some(detail) = ui.detail.as_mut() {
                                                     detail.why_menu = false;
                                                 }
@@ -1248,7 +1224,6 @@ pub fn copy_chain(view: &View, format: CopyFormat) {
     if copied {
         let mut state = view.state;
         state.with_mut(|ui| match surface {
-            Surface::Peek => ui.chain.copied = Some(format),
             Surface::Detail => {
                 if let Some(detail) = ui.detail.as_mut() {
                     detail.copied = true;
@@ -1277,7 +1252,7 @@ fn issue_document(ui: &crate::state::UiState) -> bool {
 
 /// The issue highlighted on the Issues screen.
 fn shown_issue(view: &View) -> Option<&kd_api::issues::Issue> {
-    crate::issues::shown(view.data.issues.as_deref(), &view.ui.issues)
+    crate::issues::shown(view.data.shown_issues(), &view.ui.issues)
 }
 
 /// The chain of the core of the issue highlighted.
@@ -1457,7 +1432,7 @@ pub fn issue_pane(view: &View, head: Element, tail: Element) -> Element {
     }
 }
 
-/// The badges of an Application or a Certificate (detail header and peek): its sync
+/// The badges of an Application or a Certificate (the header of its drawer): its sync
 /// and health, its `Ready` as a state ("Ready", "Not ready", "Ready · unknown"), never
 /// the column name and the raw cell. `None` when the column is not one of them.
 pub fn status_word(catalog: &kd_catalog::Catalog, column: &str, text: &str) -> Option<String> {
@@ -1499,11 +1474,11 @@ mod tests {
         ui: Rc<RefCell<UiState>>,
     }
 
-    /// Draws the component alone (the chain view of the peek).
+    /// Draws the component alone (the Why tab of the drawer).
     #[component]
     fn Harness() -> Element {
         rsx! {
-            div { class: "harness", {pane(&harness_view())} }
+            div { class: "harness", {tab(&harness_view())} }
         }
     }
 
@@ -1568,14 +1543,11 @@ mod tests {
             .count()
     }
 
-    /// The chain of the core, in the chain view of the peek of its start.
+    /// The chain of the core, in the Why tab of the drawer of its start.
     fn document_shown(document: &ChainDocument) -> Shown {
-        let mut ui = UiState::default();
-        ui.chain.open = true;
+        let mut ui = fixture::detail_ui(document.start.clone(), kd_api::detail::DetailTab::Why);
         ui.chain.start = Some(document.start.clone());
         ui.chain.request_sent = true;
-        ui.peek.open = true;
-        ui.peek.key = Some(document.start.clone());
         Shown {
             chain: Rc::new(RefCell::new(Some(document.clone()))),
             detail: Rc::new(RefCell::new(None)),
@@ -1583,17 +1555,14 @@ mod tests {
         }
     }
 
-    /// The "Why?" of an Application or a Certificate in the chain view of its peek.
-    fn summary_shown(screen: Screen, detail: DetailView) -> Shown {
+    /// The "Why?" of an Application or a Certificate in the Why tab of its detail, over
+    /// the table of its kind.
+    fn summary_shown(detail: DetailView) -> Shown {
         let key = detail.key.clone();
-        let mut ui = UiState {
-            screen,
-            ..UiState::default()
-        };
-        ui.chain.open = true;
-        ui.peek.open = true;
-        ui.peek.key = Some(key.clone());
-        ui.why.key = Some(key);
+        let mut ui = fixture::detail_ui(key.clone(), kd_api::detail::DetailTab::Why);
+        if let Kind::Resource(id) = key.kind {
+            ui.screen = Screen::Kind(id);
+        }
         Shown {
             chain: Rc::new(RefCell::new(None)),
             detail: Rc::new(RefCell::new(Some(detail))),
@@ -1803,16 +1772,18 @@ mod tests {
     fn the_shell_entry_opens_the_pod_s_opens() {
         let document = fixture::s1_pod_chain();
         let shown = document_shown(&document);
-        shown.ui.borrow_mut().peek.menu = true;
-        // No node focused: the start, a Pod.
+        if let Some(detail) = shown.ui.borrow_mut().detail.as_mut() {
+            detail.why_menu = true;
+        }
+        // The Why tab of the drawer of a Pod: the shell of that Pod, whatever the node
+        // focused, as `s` there.
         let dom = mounted(Harness, &shown);
         assert!(dioxus_ssr::render(&dom).contains("pmenu-item exec"));
-        // The store focused: `s` does nothing there, so the menu offers no shell.
         shown.ui.borrow_mut().chain.cursor = Some(ChainFocus::Node(0));
         let dom = mounted(Harness, &shown);
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains("class=\"pmenu\""), "{html}");
-        assert!(!html.contains("pmenu-item exec"), "{html}");
+        assert!(html.contains("pmenu-item exec"), "{html}");
         assert_eq!(
             crate::keys::chain_exec_target(
                 Some(ChainFocus::Node(0)),
@@ -1836,7 +1807,7 @@ mod tests {
 
     #[test]
     fn the_why_of_an_application_changes_in_place() {
-        let shown = summary_shown(Screen::Argo, argo_detail(fixture::argo_degraded_fields()));
+        let shown = summary_shown(argo_detail(fixture::argo_degraded_fields()));
         let mut dom = mounted(Harness, &shown);
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains("class=\"node reveal crit cause\""), "{html}");
@@ -1921,7 +1892,7 @@ mod tests {
     #[test]
     fn the_why_of_a_certificate_changes_in_place() {
         let issuance = fixture::failing_issuance(fixture::NOW);
-        let shown = summary_shown(Screen::CertManager, cert_detail(issuance.clone()));
+        let shown = summary_shown(cert_detail(issuance.clone()));
         let mut dom = mounted(Harness, &shown);
         assert!(dioxus_ssr::render(&dom).contains(">Le défi ACME de <"));
         let drawn = lines(&dom);
@@ -2000,20 +1971,20 @@ mod tests {
         assert!(html.contains(" start sel has-raw moved\""), "{html}");
         // The style sheet keys the keyboard tooltip on the moved cursor only.
         let css = include_str!("../../assets/app.css");
-        assert!(css.contains(".peek:focus-within .node.has-raw.moved .node-tip"));
+        assert!(css.contains(".drawer:focus-within .node.has-raw.moved .node-tip"));
         assert!(!css.contains(".node.has-raw.sel .node-tip"));
     }
 
+    /// In the detail of an Application, a quiet "Why?" offers no "Open" (it would open
+    /// the Application itself) and no ↵; "Copy chain" stays.
     #[test]
-    fn a_quiet_why_has_no_enter_key_on_its_button() {
-        let quiet = summary_shown(Screen::Argo, argo_detail(fixture::argo_healthy_fields()));
+    fn a_quiet_why_in_the_detail_offers_no_open_button() {
+        let quiet = summary_shown(argo_detail(fixture::argo_healthy_fields()));
         let html = dioxus_ssr::render(&mounted(Harness, &quiet));
         assert!(html.contains("why-quiet"), "{html}");
-        assert!(html.contains("open-label"), "the button stays: {html}");
-        assert!(!html.contains(">↵<"), "Enter does nothing there: {html}");
-        let failing = summary_shown(Screen::Argo, argo_detail(fixture::argo_degraded_fields()));
-        let html = dioxus_ssr::render(&mounted(Harness, &failing));
-        assert!(html.contains(">↵<"), "{html}");
+        assert!(!html.contains("open-label"), "{html}");
+        assert!(!html.contains(">↵<"), "{html}");
+        assert!(html.contains(">Copier la chaîne<"), "{html}");
     }
 
     #[test]
@@ -2037,7 +2008,7 @@ mod tests {
                 Some(issuance.clone()),
             )
         };
-        let shown = summary_shown(Screen::CertManager, detail(&issuance));
+        let shown = summary_shown(detail(&issuance));
         let mut dom = mounted(Harness, &shown);
         let html = dioxus_ssr::render(&dom);
         // The Certificate alone is the chain, its issuance under way the aside.

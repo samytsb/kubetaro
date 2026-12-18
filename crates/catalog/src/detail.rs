@@ -1,19 +1,37 @@
-//! The strings of the detail page (Triage, frame A3) and of its Logs tab (frame A6):
-//! the breadcrumb of the main bar, the meta line of the header, the cause banner, the
-//! related column, the latest events, the "⋯" menu, and the logs toolbar (levels,
-//! runs, wrap, paused, the new-lines pill, the download).
+//! The strings of the detail drawer (Triage, frame A3) and of its Logs tab (frame A6):
+//! the top of the drawer, the meta line of the header, the cause banner, the related
+//! column, the properties, the latest events, the "⋯" menu, and the logs toolbar
+//! (levels, runs, wrap, paused, the new-lines pill, the download).
 //!
 //! Their texts are in the locale files ([`crate::tables`]): a UI asks
 //! [`crate::Catalog::text`] for these keys like for any other. Kubernetes words (kinds,
 //! states such as `CrashLoopBackOff`) and the level words of a log line (`ERROR`,
 //! `WARN`) never come from here: they are shown as the cluster or the app writes them.
 
-/// Keys of the detail page and its Logs tab, so that the UI never spells a key by hand.
+/// Keys of the detail drawer and its Logs tab, so that the UI never spells a key by
+/// hand.
 pub mod keys {
-    /// "Back (⌘[)": the title of the ← of the breadcrumb.
-    pub const BACK: &str = "detail.back";
-    /// "Show the {list} of {namespace}": the title of the namespace crumb.
+    /// "Show the {list} of {namespace}": the title of the namespace in the eyebrow of the
+    /// drawer.
     pub const CRUMB_NAMESPACE: &str = "detail.crumb.namespace";
+    /// "Full width": the "⤢" button of the drawer (`z`).
+    pub const DRAWER_WIDE: &str = "detail.drawer.wide";
+    /// "Back beside the list": the "⤢" button of a wide drawer (`z`).
+    pub const DRAWER_NARROW: &str = "detail.drawer.narrow";
+    /// "Close details": the close button of the drawer (Escape).
+    pub const DRAWER_CLOSE: &str = "detail.drawer.close";
+    /// "Drag to resize the details": the left edge of the drawer.
+    pub const DRAWER_RESIZE: &str = "detail.drawer.resize";
+    /// "More actions": the "⋯" button of the drawer and of the "Why?".
+    pub const MORE: &str = "detail.more";
+    /// "Properties": the section of the fields of the object.
+    pub const PROPERTIES: &str = "detail.properties";
+    /// "Ready": the label of the readiness of a Certificate.
+    pub const FIELD_READY: &str = "detail.field.ready";
+    /// "Last sync": the label of the last sync of an object.
+    pub const FIELD_LAST_SYNC: &str = "detail.field.last_sync";
+    /// "Open {object}": the title of a linked object name (a raw message, Related).
+    pub const LINK_TITLE: &str = "detail.link_title";
     /// "{kind} in {namespace}": the first item of the meta line.
     pub const META_IN: &str = "detail.meta.in";
     /// "Created {age} ago": the last item of the meta line.
@@ -87,8 +105,16 @@ pub mod keys {
 
 /// Every key of [`keys`] (counted keys without their `.one` / `.other` suffix).
 pub const ALL_KEYS: &[&str] = &[
-    keys::BACK,
     keys::CRUMB_NAMESPACE,
+    keys::DRAWER_WIDE,
+    keys::DRAWER_NARROW,
+    keys::DRAWER_CLOSE,
+    keys::DRAWER_RESIZE,
+    keys::MORE,
+    keys::PROPERTIES,
+    keys::FIELD_READY,
+    keys::FIELD_LAST_SYNC,
+    keys::LINK_TITLE,
     keys::META_IN,
     keys::META_CREATED,
     keys::META_KEYS,

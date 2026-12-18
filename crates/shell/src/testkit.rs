@@ -41,7 +41,7 @@
 //!
 //! | [`Scenario`] | Context | What the UI gets | Settled when |
 //! |---|---|---|---|
-//! | `Healthy` | `kind-s1` (token) | connected, identity `kind-admin`, the S1 story (Pods, ExternalSecrets, stores, Secrets, Events); the GET of a Secret by name: in full with `Accept: application/json` (values [`secret_witness`]), else in metadata form | connected, lists done, every Pod listed |
+//! | `Healthy` | `kind-s1` (token) | connected, identity `kind-admin`, the S1 story (Pods, ExternalSecrets, stores, Secrets, Events); the GET of a Secret by name: in full with `Accept: application/json` (values [`secret_witness`]), else in metadata form; the `PATCH` of a Secret by name: 200, nothing stored | connected, lists done, every Pod listed |
 //! | `ApprovalPending` | `kind-exec` (`kd-fake-plugin`) | `AwaitingApproval` and the approval request; `ApprovePlugin` connects to the S1 cluster, `RejectPlugin` fails with `auth.plugin_not_approved` | the approval is asked |
 //! | `DeviceCode` | `aks-device` (`kubelogin`, approved) | `Interactive` with [`DEVICE_URL`] and [`DEVICE_CODE`]; `Cancel` stops the plugin | the device code is shown |
 //! | `PluginTimeout` | `gke-timeout` (`gke-gcloud-auth-plugin`, approved, 2 s timeout) | `Failed` with `auth.plugin_timeout` and `gcloud auth login` | the failure is shown |
@@ -104,6 +104,23 @@ pub struct RecordedCall {
     pub path: String,
     /// The request was a watch (`watch=1`).
     pub watch: bool,
+}
+
+/// One write the fake cluster received ([`InProcessCluster::writes`]): a request that is
+/// not a read (a `PATCH`, a `DELETE`, a `PUT`, a `POST` that is not a review), with
+/// what a test asserts of it exactly.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RecordedWrite {
+    /// The method (`PATCH`).
+    pub method: String,
+    /// The path, without query.
+    pub path: String,
+    /// The raw query, without `?`.
+    pub query: Option<String>,
+    /// The `Content-Type` header.
+    pub content_type: Option<String>,
+    /// The body, as text.
+    pub body: String,
 }
 
 /// A ready-made situation of the live host (see the table of [`crate::testkit`]).
@@ -298,6 +315,13 @@ impl InProcessCluster {
     /// the host asked for, never with which credentials.
     pub fn requests(&self) -> Vec<RecordedCall> {
         self.fixture.requests()
+    }
+
+    /// Every write the fake cluster received, in order, with its query, content type and
+    /// body: a test checks exactly what a confirmed action sent, and that nothing was
+    /// sent before. Never the `Authorization` header.
+    pub fn writes(&self) -> Vec<RecordedWrite> {
+        self.fixture.writes()
     }
 
     /// The requests no route answered (`GET /path`), which should stay empty: a

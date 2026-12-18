@@ -1,5 +1,5 @@
 //! The "Workloads" group of the generic browser: Pods, Deployments, StatefulSets,
-//! DaemonSets, ReplicaSets, Jobs and CronJobs.
+//! DaemonSets, ReplicaSets, ReplicationControllers, Jobs and CronJobs.
 //!
 //! The kinds below decide the sidebar section of the discovered kinds and are the kind
 //! list of a cluster whose discovery failed. The hooks (see [`super::KindEnricher`]):
@@ -7,22 +7,31 @@
 //!   `Desired`), the `Status` of a Job and `Suspend` of a CronJob;
 //! - summary: replica counts, strategy, revisions, node selector, completions and
 //!   times, read from the object;
+//! - ports: the container ports of the Pod template of a Deployment or a StatefulSet
+//!   (the kinds a forward can target), each with its container;
 //! - relations: the Pods of a Deployment (through its ReplicaSets), the claims and the
 //!   Service of a StatefulSet, the Nodes of a DaemonSet, the Jobs and Pods of a
 //!   CronJob, and for every workload its ServiceAccount and the Secrets and ConfigMaps
 //!   of its Pod template (names only, never a value).
+//!
+//! ReplicationControllers have the default hooks: the columns of the server (desired,
+//! current and ready replicas), no severity, no summary line of their own.
 //!
 //! Owners and children by owner uid are found generically (`resources::detail`).
 
 use std::collections::BTreeSet;
 
 use kd_api::ObjectKey;
+use kd_api::detail::PortView;
+use kd_api::port_forward::MAX_PORTS;
 use kd_api::resources::{KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
 use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
-use super::{KindEnricher, KindRef, RelationContext, RowCells, field, text_at, value_at};
+use super::{
+    KindEnricher, KindRef, RelationContext, RowCells, field, port_view, text_at, value_at,
+};
 use crate::model::uid::Uid;
 
 /// The kinds of the group, in sidebar order.
@@ -32,6 +41,7 @@ const KINDS: &[KindRef] = &[
     KindRef::namespaced("apps", "v1", "statefulsets", "StatefulSet"),
     KindRef::namespaced("apps", "v1", "daemonsets", "DaemonSet"),
     KindRef::namespaced("apps", "v1", "replicasets", "ReplicaSet"),
+    KindRef::namespaced("", "v1", "replicationcontrollers", "ReplicationController"),
     KindRef::namespaced("batch", "v1", "jobs", "Job"),
     KindRef::namespaced("batch", "v1", "cronjobs", "CronJob"),
 ];
@@ -206,6 +216,14 @@ impl KindEnricher for WorkloadKinds {
         }
     }
 
+    fn ports(&self, kind: &ResourceKind, object: &Value) -> Vec<PortView> {
+        match kind.plural.as_str() {
+            // The workloads a forward can target (`kd_api::port_forward::ForwardKind`).
+            "deployments" | "statefulsets" => template_ports(pod_spec(object)),
+            _ => Vec::new(),
+        }
+    }
+
     fn relations(
         &self,
         kind: &ResourceKind,
@@ -333,6 +351,26 @@ fn pairs_at(object: &Value, path: &[&str]) -> Option<String> {
 /// The `spec.template.spec` of a workload.
 fn pod_spec(object: &Value) -> Option<&Value> {
     value_at(object, &["spec", "template", "spec"])
+}
+
+/// The ports of the regular containers of a Pod spec (the ones the dialog of a forward
+/// proposes), in spec order, each with its container, at most [`MAX_PORTS`].
+fn template_ports(spec: Option<&Value>) -> Vec<PortView> {
+    spec.and_then(|spec| spec.get("containers"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .flat_map(|container| {
+            let name = text_at(container, &["name"]);
+            container
+                .get("ports")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(move |entry| port_view(entry, "containerPort", name))
+        })
+        .take(MAX_PORTS)
+        .collect()
 }
 
 /// The images of the containers of a Pod spec, without repeats.

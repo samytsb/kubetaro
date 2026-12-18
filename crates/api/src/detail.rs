@@ -62,8 +62,9 @@ pub enum DetailTab {
     /// "Overview": the cause banner, containers, conditions, latest events, and the
     /// related objects, properties and labels.
     Overview,
-    /// "Why": the "Why?" chain (Pods and ExternalSecrets, the chain starts), or the
-    /// relations of a kind of the generic browser.
+    /// "Why": the "Why?" of an object that fails: the chain of a Pod or an
+    /// ExternalSecret, the "Why?" of an Argo CD Application or a cert-manager
+    /// Certificate. Only while the object fails ([`DetailTab::for_object`]).
     Why,
     /// "Events".
     Events,
@@ -83,20 +84,41 @@ impl DetailTab {
         DetailTab::Yaml,
     ];
 
-    /// The tabs of an object of `kind`, in display order: Why only for the kinds a
-    /// chain starts from (and the relations of the generic browser), Logs only for
-    /// Pods.
+    /// Every tab an object of `kind` can show, in display order: Why only for the
+    /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for Pods.
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
             .filter(|tab| match tab {
-                DetailTab::Why => {
-                    matches!(kind, Kind::Pod | Kind::ExternalSecret | Kind::Resource(_))
-                }
+                DetailTab::Why => DetailTab::has_why(kind),
                 DetailTab::Logs => kind == Kind::Pod,
                 _ => true,
             })
             .collect()
+    }
+
+    /// The tabs an object of `kind` shows, in display order: those of
+    /// [`DetailTab::for_kind`], Why only while the object fails (`failing`).
+    pub fn for_object(kind: Kind, failing: bool) -> Vec<DetailTab> {
+        DetailTab::for_kind(kind)
+            .into_iter()
+            .filter(|tab| failing || *tab != DetailTab::Why)
+            .collect()
+    }
+
+    /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
+    /// Pod and an ExternalSecret (the chain of the core), an Argo CD Application and a
+    /// cert-manager Certificate (read from their detail). The other kinds show their
+    /// relations in "Related" only.
+    pub fn has_why(kind: Kind) -> bool {
+        match kind {
+            Kind::Pod | Kind::ExternalSecret => true,
+            Kind::Resource(id) => {
+                id == crate::resources::argo::applications()
+                    || id == crate::resources::cert_manager::certificates()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -131,7 +153,9 @@ pub struct DetailView {
     pub summary: DetailSummary,
     /// The "Événements" tab: the Events about the object, newest first (at most 20).
     pub events: Vec<DetailEvent>,
-    /// The tabs to show, in order.
+    /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
+    /// object fails, as its status says. The UI also shows it while a chain it holds
+    /// for the object has a cause, and keeps it while it is the tab shown.
     pub tabs: Vec<DetailTab>,
     /// When the core computed this view.
     pub computed_at: UnixMillis,
@@ -333,6 +357,43 @@ pub struct ContainerView {
     /// `image` (`registry.example.io/payments/api:2.14.3`), when the spec has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// `ports`: the ports the container declares, in spec order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<PortView>,
+}
+
+/// One declared port: a port of a Service (`spec.ports[]`), or a port of a container
+/// (`ports[]` of a Pod, or of the Pod template of a Deployment or a StatefulSet).
+/// Kubernetes words, never translated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortView {
+    /// `name` (`http`), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The port: `port` of a Service, `containerPort` of a container. A forward of the
+    /// object asks for this port.
+    pub port: u16,
+    /// `targetPort` of a Service port (a number or the name of a container port), when
+    /// it is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_port: Option<String>,
+    /// `protocol`: `TCP` (the default), `UDP` or `SCTP`.
+    pub protocol: String,
+    /// `nodePort` of a Service port, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_port: Option<u16>,
+    /// The container that declares it: set for a port of a Pod template (a Deployment,
+    /// a StatefulSet); `None` for a Service port and in the containers of a Pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+}
+
+impl PortView {
+    /// Whether a forward can reach it: `kubectl port-forward` carries TCP only, so a
+    /// UDP or SCTP port cannot be forwarded.
+    pub fn forwardable(&self) -> bool {
+        self.protocol == "TCP"
+    }
 }
 
 /// The `state` of a container.
@@ -766,6 +827,36 @@ mod tests {
             [DetailTab::Overview, DetailTab::Events, DetailTab::Yaml]
         );
         assert!(DetailTab::for_kind(Kind::ExternalSecret).contains(&DetailTab::Why));
+        // Of the generic kinds, only Applications and Certificates have a Why tab.
+        let resource = |group: &str, plural: &str| {
+            Kind::Resource(crate::resources::ResourceId::of(group, plural))
+        };
+        assert!(!DetailTab::for_kind(resource("apps", "deployments")).contains(&DetailTab::Why));
+        assert!(
+            DetailTab::for_kind(resource("argoproj.io", "applications")).contains(&DetailTab::Why)
+        );
+        assert!(
+            DetailTab::for_kind(resource("cert-manager.io", "certificates"))
+                .contains(&DetailTab::Why)
+        );
+        // Only while the object fails.
+        assert_eq!(
+            DetailTab::for_object(Kind::Pod, false),
+            [
+                DetailTab::Overview,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
+        );
+        assert_eq!(
+            DetailTab::for_object(Kind::Pod, true),
+            DetailTab::ALL.to_vec()
+        );
+        assert_eq!(
+            DetailTab::for_object(Kind::Secret, true),
+            DetailTab::for_kind(Kind::Secret)
+        );
     }
 
     #[test]

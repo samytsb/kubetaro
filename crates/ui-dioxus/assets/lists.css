@@ -1,8 +1,8 @@
 /* ======================================================================
    Lists (Triage, frame A2): the saved-view tabs of the main bar, the filter row
    (tokens, the "/" field, the sort label), the table edge to edge (34 px rows under a
-   32 px header) and the peek pane on its right (440 px, docked from 1 280 px, a
-   drawer below). Colors and shared sizes are kd-tokens variables.
+   32 px header) and the detail drawer on its right (--drawer-w, docked from 1 280 px,
+   over the list below). Colors and shared sizes are kd-tokens variables.
    ====================================================================== */
 
 /* ---------- Saved views in the main bar ---------- */
@@ -42,12 +42,55 @@
 .tok .v { overflow: hidden; text-overflow: ellipsis; }
 .tok .x { padding: 0 5px; color: var(--text-3); }
 .tok .x .chev { display: flex; }
-/* The namespace choice: the native select over the token, transparent. */
-.tok .tok-select {
-  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
-  border: 0; margin: 0; padding: 0; font-size: var(--fs-sm); appearance: none;
+/* The namespace token: a button over its name, its value and its chevron, which opens
+   the popover under it. */
+.tok .tok-open {
+  display: flex; align-items: stretch; min-width: 0; margin: 0; padding: 0; border: 0;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
-.tok:has(.tok-select:focus-visible) { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.tok .tok-open > span { display: flex; align-items: center; padding: 0 7px; min-width: 0; }
+.tok .tok-open > span + span { border-left: var(--border) solid var(--line); }
+.tok .tok-open > .x { padding: 0 5px; }
+.tok .tok-open:focus-visible { outline: none; }
+.tok:has(.tok-open:focus-visible) { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+/* The popover of the namespace token: lifted over the list while open, with the
+   transparent catcher of the menus over the window (a click outside closes it); the
+   token stays over the catcher (a click on it closes it too). */
+.ns-pick { position: relative; flex: none; display: inline-flex; }
+.ns-pick.open { z-index: 25; }
+.ns-pick .tok { z-index: 1; }
+.ns-pick.open .tok { background: var(--hover-wash); }
+.ns-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: 260px; padding: var(--space-1);
+  display: flex; flex-direction: column; gap: var(--space-1); white-space: nowrap;
+  border-radius: var(--radius-xl); background: var(--raised); color: var(--text); font-size: var(--fs-md);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
+  animation: popover-in var(--dur-panel) var(--ease-out);
+}
+.ns-search {
+  flex: none; display: flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--space-2);
+  border-bottom: var(--border) solid var(--line); color: var(--text-3); cursor: text;
+}
+.ns-search .icon { flex: none; }
+.ns-search input {
+  flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent;
+  font-family: var(--ui); font-size: var(--fs-md); color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.ns-search input::placeholder { color: var(--text-3); }
+.ns-search input:focus-visible { outline: none; box-shadow: none; }
+.ns-list { max-height: 320px; overflow-y: auto; }
+.ns-list .option { gap: var(--space-2); padding: 0 var(--space-2); }
+.ns-list .option .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ns-list .option .name.mono { overflow-wrap: normal; }
+/* The checkbox of a namespace: a ring, filled with the primary button colour when the
+   namespace is picked. */
+.ns-list .box {
+  flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--btn-text);
+}
+.ns-list .box.on { background: var(--btn-bg); box-shadow: none; }
+.ns-none { margin: 0; padding: var(--space-1) var(--space-2) var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
 .tok .x.clear {
   position: relative; z-index: 1; display: flex; align-items: center; border: 0; border-left: var(--border) solid var(--line);
   background: transparent; color: var(--text-3); cursor: pointer;
@@ -79,7 +122,13 @@
 .finput input:focus-visible { outline: none; box-shadow: none; }
 .finput.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
 .finput .kbd { flex: none; }
-/* "All columns c" of a generic kind: a quiet ringed button, as the tokens. */
+/* "Columns c" of every list (its column chooser): a quiet ringed button, as the tokens;
+   its popover is the one of the namespace token, without the search field. */
+.cols-pick { position: relative; flex: none; display: inline-flex; }
+.cols-pick.open { z-index: 25; }
+.cols-pick .cols-toggle { position: relative; z-index: 1; }
+.cols-pick.open .cols-toggle { background: var(--hover-wash); color: var(--text); }
+.ns-list .option.fixed { color: var(--text-3); cursor: default; }
 .cols-toggle {
   flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 var(--space-2);
   border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong);
@@ -100,34 +149,48 @@
 .center.list .th { padding: 0 10px; }
 .center.list .cell { padding: 0 10px; }
 .center.list .row > .cell:first-child, .center.list .thead > .th:first-child { padding-left: 18px; }
-.center.list .row > .cell:last-child, .center.list .thead > .th:last-child { padding-right: var(--content-pad); }
 .center.list .row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
 
-/* ---------- Columns of the main panel with the peek docked ---------- */
-.cols.with-peek { grid-template-columns: minmax(0, 1fr) var(--peek-w); }
+/* ---------- The "⋮" of a row and its menu (src/ui/row_menu.rs) ---------- */
+/* The last track of a list (ROW_MENU_WIDTH, src/table.rs): the button, then
+   --space-3, so that its dots end where the content of the panel ends. Seen on hover,
+   on the selected row and while its menu is open; the rows of the Issues screen too. */
+.rmenu { position: relative; height: 100%; display: flex; align-items: center; }
+.row > .rmenu { padding-right: var(--space-3); }
+.irow > .rmenu { flex: none; margin-right: calc(-1 * var(--space-1)); }
+.rmenu > .icon-btn { opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
+.row:hover > .rmenu > .icon-btn, .row.sel > .rmenu > .icon-btn, .irow:hover > .rmenu > .icon-btn,
+.irow.on > .rmenu > .icon-btn, .rmenu.open > .icon-btn { opacity: 1; }
+.rmenu.open > .icon-btn { background: var(--hover-wash); color: var(--text); }
+/* The menu: over the rows of a table, its top set from the row (under it, over it near
+   the bottom), its right edge under the "⋮"; under the "⋮" of an issue. */
+.pmenu.rowmenu { bottom: auto; right: var(--space-3); }
+.rmenu > .pmenu.rowmenu { top: calc(100% + var(--space-1)); right: 0; }
+.pmenu-item.on { background: var(--hover-wash); }
 
-/* ---------- Peek pane ---------- */
-.peek {
-  min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--app); border-left: var(--border) solid var(--line);
+/* ---------- Columns of the main panel with the drawer docked ---------- */
+.cols.with-drawer { grid-template-columns: minmax(0, 1fr) var(--drawer-w); }
+
+/* ---------- Side panels: the detail drawer and the issue pane ---------- */
+.drawer, .pane {
+  position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--app); border-left: var(--border) solid var(--line); outline: none;
 }
-.peek:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-.peek.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
-.peek.drawer {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: var(--peek-w); background: var(--raised);
+.drawer:focus-visible, .pane:focus-visible { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
+.drawer.docked, .pane.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
+.drawer.over, .pane.over {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: var(--drawer-w); background: var(--raised);
   box-shadow: var(--popover-shadow); animation: drawer-in var(--dur-panel) var(--ease-out);
 }
-.pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 18px 20px var(--space-4); }
-.peek .eyebrow { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
-.peek .eyebrow .icon { flex: none; color: var(--text-3); }
-.peek .eyebrow .ew { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.peek .eyebrow .esc { margin-left: auto; border: 0; cursor: pointer; }
-.peek .eyebrow .esc:hover { color: var(--text); }
-.peek .pname {
-  margin: 6px 0 var(--space-1); font-family: var(--mono); font-size: var(--fs-lg); font-weight: var(--fw-medium);
-  letter-spacing: 0; line-height: 1.35; color: var(--text); overflow-wrap: anywhere;
-}
-.pbadges { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A wide drawer fills the main panel: the list is not drawn under it. */
+.drawer.wide { border-left: 0; }
+/* The left edge drags the width of the drawer, within its bounds. */
+.drawer-edge { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: var(--space-1); cursor: col-resize; }
+.drawer-edge:hover { box-shadow: inset 2px 0 0 var(--line-strong); }
+/* While the edge is dragged, the whole window follows the pointer. */
+.drag-shield { position: fixed; inset: 0; z-index: 100; cursor: col-resize; }
+
+/* A status badge: the dot and the text in the tone of the status. */
 .pbadge {
   display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-md);
   font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; color: var(--text-2);
@@ -157,40 +220,15 @@
 }
 .pbanner .lnk:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-/* Sections: a title and its rule. */
-.psec { display: flex; align-items: center; gap: var(--space-2); margin: 18px 0 10px; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
-.pbanner + .psec { margin-top: 0; }
-.psec i { flex: 1; height: 1px; background: var(--line); }
+/* A quiet line (the recent events of the Issues screen when there are none). */
 .pmuted { margin: 0; font-size: var(--fs-sm); color: var(--text-3); }
-.pctrs { display: flex; flex-direction: column; gap: var(--space-2); }
-.pctr { padding: 10px 12px; border-radius: var(--radius-lg); border: var(--border) solid var(--line); }
-.pctr .top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.pctr .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
-.pctr .rs { margin-left: auto; flex: none; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.pctr .msg { margin-top: var(--space-2); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+/* A name of a raw message that opens the drawer of its object. */
 .plink {
   color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
   text-underline-offset: 2px; cursor: pointer;
 }
 .plink:hover { text-decoration-color: var(--link); }
-/* One grid for every line, so the values align: the labels take at least 96 px and
-   grow to their longest one, up to 160 px (a longer label ends with an ellipsis, whole
-   in its tooltip). */
-.pkv {
-  margin: 0; display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
-  column-gap: var(--space-2); row-gap: 6px; align-items: baseline; font-size: 12.5px;
-}
-.pkv-row { display: contents; }
-.pkv-row dt { min-width: 0; max-width: 160px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pkv-row dd { margin: 0; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pkv-row dd.mono { font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; }
-
-/* The actions row. */
-.pactions {
-  position: relative; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
-  padding: var(--space-3) 20px; border-top: var(--border) solid var(--line);
-}
-.pactions .protected-reason { flex-basis: 100%; order: 10; font-size: var(--fs-xs); color: var(--text-3); }
+/* The "⋯" menus (the drawer, the Why, a row). */
 .pmore { margin-left: auto; position: relative; }
 .pmenu {
   position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; min-width: 200px; padding: var(--space-1);
@@ -204,10 +242,8 @@
 .pmenu-item .icon { color: var(--text-3); }
 .pmenu-item .kbd { margin-left: auto; }
 
-/* The chain view of the peek: the back button, then the shared "Why?". */
-.ptop { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) 20px 0; }
-.ptop .back { color: var(--text-2); }
+/* The issue pane: the shared "Why?". */
 .pchain { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.pchain > .chain.inpeek { flex: 1; min-height: 0; background: transparent; }
-.pchain > .chain.inpeek .why-scroll { padding: 14px 20px var(--space-6); }
-.pchain > .chain.inpeek > .chain-state { padding-left: 20px; padding-right: 20px; }
+.pchain > .chain.inpane { flex: 1; min-height: 0; background: transparent; }
+.pchain > .chain.inpane .why-scroll { padding: 14px 20px var(--space-6); }
+.pchain > .chain.inpane > .chain-state { padding-left: 20px; padding-right: 20px; }

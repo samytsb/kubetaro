@@ -24,10 +24,14 @@
 //! profile, a region or a folder, never a token.
 //!
 //! The login script of "Lancer dans un terminal" ([`login_script`]) is written the same
-//! way, with the `PATH` of exec plugins and the login command only.
+//! way, with the `PATH` of exec plugins and the login command only. So is the drain
+//! script of "Drainer…" ([`drain_script`]): the same environment as an exec, then
+//! `kubectl --context=<ctx> drain <node> --ignore-daemonsets --delete-emptydir-data`
+//! ([`drain_args`]), then it waits for Enter.
 //!
 //! Depends only on [`crate::live`] (the resolved environment) and `kd-api`.
 
+mod drain;
 mod login;
 
 use std::ffi::{OsStr, OsString};
@@ -38,6 +42,7 @@ use thiserror::Error;
 
 use crate::live::{IDENTITY_ENV_VARS, ResolvedEnv};
 
+pub use self::drain::{DrainPlan, DrainScriptTexts, drain_args, drain_copy_line, drain_script};
 pub use self::login::{LoginPlan, LoginScriptTexts, login_script};
 
 /// The variables of the resolved environment the script exports besides `PATH` and
@@ -443,27 +448,12 @@ pub fn script(plan: &ExecPlan, texts: &ScriptTexts) -> Result<Vec<u8>, ExecScrip
     out.line(b"trap 'exit 129' HUP");
     out.line(b"trap 'exit 130' INT");
     out.line(b"trap 'exit 143' TERM");
-    // The environment from before AppRun, then what kubectl needs.
-    for change in &plan.env_changes {
-        match change {
-            EnvChange::Set(name, value) => out.export(name, value.as_bytes())?,
-            EnvChange::Unset(name) => {
-                check_name(name)?;
-                out.raw(b"unset ");
-                out.line(name.as_bytes());
-            }
-        }
-    }
-    if let Some(path) = &plan.path {
-        out.export("PATH", &os_bytes(path))?;
-    }
-    match kubeconfig_value(&plan.kubeconfig) {
-        Some(list) => out.export("KUBECONFIG", &os_bytes(&list))?,
-        None => out.line(b"unset KUBECONFIG"),
-    }
-    for (name, value) in &plan.identity {
-        out.export(name, value.as_bytes())?;
-    }
+    out.environment(
+        &plan.env_changes,
+        plan.path.as_ref(),
+        &plan.kubeconfig,
+        &plan.identity,
+    )?;
     out.print_line(&texts.header)?;
     // kubectl, its standard error shown live and kept in a file for the hint.
     let mut command = sh_quote(&os_bytes(plan.kubectl.as_os_str()))?;
@@ -549,6 +539,38 @@ impl Script {
     fn export(&mut self, name: &str, value: &[u8]) -> Result<(), ExecScriptError> {
         self.raw(b"export ");
         self.assign(name, value)
+    }
+
+    /// The environment from before AppRun (`env_changes`), then what kubectl needs:
+    /// `PATH`, `KUBECONFIG` (unset without files) and the identity variables.
+    fn environment(
+        &mut self,
+        env_changes: &[EnvChange],
+        path: Option<&OsString>,
+        kubeconfig: &[PathBuf],
+        identity: &[(String, String)],
+    ) -> Result<(), ExecScriptError> {
+        for change in env_changes {
+            match change {
+                EnvChange::Set(name, value) => self.export(name, value.as_bytes())?,
+                EnvChange::Unset(name) => {
+                    check_name(name)?;
+                    self.raw(b"unset ");
+                    self.line(name.as_bytes());
+                }
+            }
+        }
+        if let Some(path) = path {
+            self.export("PATH", &os_bytes(path))?;
+        }
+        match kubeconfig_value(kubeconfig) {
+            Some(list) => self.export("KUBECONFIG", &os_bytes(&list))?,
+            None => self.line(b"unset KUBECONFIG"),
+        }
+        for (name, value) in identity {
+            self.export(name, value.as_bytes())?;
+        }
+        Ok(())
     }
 
     /// `printf '%s\n' 'text'`.

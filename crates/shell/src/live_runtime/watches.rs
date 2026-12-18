@@ -42,7 +42,7 @@ use kd_core::watch::{ListPriority, ListScheduler, StreamingList, WatchConfig, wa
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::{ConnectionUpdate, EngineInput};
+use super::{ConnectionUpdate, EngineInput, Interest};
 use crate::clock::system_now;
 use crate::live::LiveTuning;
 
@@ -258,7 +258,7 @@ pub(crate) struct WatchSet {
     forbidden_in: BTreeMap<Kind, BTreeSet<String>>,
     /// The ESO Event watch listed at least once: the Warning watch may run.
     events_listed: bool,
-    interest: BTreeSet<String>,
+    interest: Interest,
     /// The last limit sent for each kind and sort of limit (rights or cap), so that
     /// each change is sent once.
     limits_sent: BTreeMap<(Kind, LimitSort), String>,
@@ -298,7 +298,7 @@ impl WatchSet {
             unreadable: BTreeSet::new(),
             forbidden_in: BTreeMap::new(),
             events_listed: false,
-            interest: BTreeSet::new(),
+            interest: Interest::default(),
             limits_sent: BTreeMap::new(),
         }
     }
@@ -309,7 +309,7 @@ impl WatchSet {
     }
 
     /// Sets the namespaces of interest and adjusts the watches.
-    pub(crate) fn set_interest(&mut self, interest: BTreeSet<String>) {
+    pub(crate) fn set_interest(&mut self, interest: Interest) {
         self.interest = interest;
         self.reconcile();
     }
@@ -623,17 +623,25 @@ impl WatchSet {
         wanted
     }
 
-    /// The namespaces of the per-namespace fallback: the context
-    /// namespace, the configured list, then the namespaces of interest, within the cap.
+    /// The namespaces of the per-namespace fallback: the context namespace, the
+    /// namespaces picked for every list, the configured list, then the namespaces of
+    /// interest, within the cap.
     fn fallback_plan(&mut self) -> Vec<String> {
         let kinds = self.fallback_kinds();
         if kinds.is_empty() {
             return Vec::new();
         }
-        let discovered: Vec<String> = self.interest.iter().cloned().collect();
+        let discovered: Vec<String> = self.interest.namespaces.iter().cloned().collect();
+        let configured: Vec<String> = self
+            .interest
+            .picked
+            .iter()
+            .chain(&self.fallback_namespaces)
+            .cloned()
+            .collect();
         let plan = plan_namespaces(
             self.context_namespace.as_deref(),
-            &self.fallback_namespaces,
+            &configured,
             &discovered,
             self.namespace_cap,
         );
@@ -670,7 +678,7 @@ impl WatchSet {
     /// interest, within the cap (never cluster-wide).
     fn secret_namespaces(&mut self) -> Vec<String> {
         let mut namespaces: Vec<String> = self.context_namespace.iter().cloned().collect();
-        for namespace in &self.interest {
+        for namespace in &self.interest.namespaces {
             if !namespaces.contains(namespace) {
                 namespaces.push(namespace.clone());
             }
@@ -960,7 +968,10 @@ mod tests {
             namespace_cap: 10,
             identity: None,
         });
-        let interest = |namespace: &str| BTreeSet::from([namespace.to_string()]);
+        let interest = |namespace: &str| Interest {
+            namespaces: BTreeSet::from([namespace.to_string()]),
+            picked: BTreeSet::new(),
+        };
         set.set_interest(interest("payments"));
         set.handle_note(WatchNote::ClusterListed(Kind::Event));
         set.handle_note(WatchNote::ClusterForbidden(Kind::Pod));
@@ -982,6 +993,49 @@ mod tests {
         let stopped = unwatched_in(&received, "web");
         assert_eq!(stopped.get(&Kind::Pod), Some(&false), "{stopped:?}");
         assert_eq!(stopped.get(&Kind::Event), Some(&false), "{stopped:?}");
+    }
+
+    /// The namespaces picked for every list are watched first when a cluster-wide
+    /// watch is refused: within the cap, before the namespaces of interest, and their
+    /// Secrets are not watched for it.
+    #[test]
+    fn the_namespaces_picked_come_first_in_a_refused_kind_fallback() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        // The watch tasks are spawned, never run.
+        let _entered = runtime.enter();
+        let (inputs, _received) = crossbeam_channel::unbounded();
+        let mut set = WatchSet::new(WatchSetParts {
+            transport: Arc::new(FakeApiServer::new()),
+            inputs,
+            seq: Arc::new(AtomicU64::new(0)),
+            tuning: LiveTuning::default(),
+            eso: EsoApi::Absent,
+            context: "dev".to_string(),
+            context_namespace: None,
+            fallback_namespaces: Vec::new(),
+            namespace_cap: 1,
+            identity: None,
+        });
+        set.set_interest(Interest {
+            namespaces: BTreeSet::from(["eso".to_string()]),
+            picked: BTreeSet::from(["team-b".to_string()]),
+        });
+        set.handle_note(WatchNote::ClusterForbidden(Kind::Pod));
+        assert!(
+            set.running
+                .contains_key(&main(Kind::Pod, Some("team-b".to_string())))
+        );
+        assert!(
+            !set.running
+                .contains_key(&main(Kind::Pod, Some("eso".to_string())))
+        );
+        assert!(
+            !set.running
+                .contains_key(&main(Kind::Secret, Some("team-b".to_string())))
+        );
     }
 
     #[test]

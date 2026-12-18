@@ -18,7 +18,15 @@
 //!   [`crate::view::SortColumn::Cell`].
 //! - [`crate::Command::CloseKind`] leaves the table (the watch stops a little later, so
 //!   that coming back is instant); [`crate::Command::SetKindNamespace`] picks the
-//!   namespace ("Tous les namespaces" is `None`).
+//!   namespaces ("Tous les namespaces" is an empty [`NamespaceFilter`]), kept for every
+//!   kind opened next. The rows of every namespace are listed and the namespaces limit
+//!   them in memory; a kind whose list of every namespace is refused (403) or too big
+//!   to watch is listed in each namespace picked alone (one table per namespace, their
+//!   rows merged), and, with no namespace picked, its refusal says to pick one.
+//! - The host also keeps the list of the Namespaces of the cluster (metadata only,
+//!   listed then watched, like any table) while it is connected: their names are the
+//!   choices of the namespace token ([`KindList::namespaces`]). When that list is
+//!   refused or not served, [`KindList::namespaces`] is `None`.
 //! - The detail of a row is the usual [`crate::Command::OpenDetail`]: its key has the
 //!   kind [`crate::Kind::Resource`] (or [`crate::Kind::Secret`], [`crate::Kind::ConfigMap`]
 //!   and [`crate::Kind::Event`] for those core kinds).
@@ -40,7 +48,7 @@ use crate::codes::Code;
 use crate::key::{Kind, ObjectKey};
 use crate::rows::Severity;
 use crate::time::UnixMillis;
-use crate::view::{HasKey, ListView, TableId, TableSnapshot, ViewMarks};
+use crate::view::{HasKey, ListView, NamespaceFilter, TableId, TableSnapshot, ViewMarks};
 
 /// Most rows a table is watched with; above, the table is a snapshot with "Rafraîchir".
 pub const WATCH_ROW_LIMIT: usize = 5_000;
@@ -81,25 +89,32 @@ impl ResourceId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KindCategory {
-    /// Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs.
+    /// Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, ReplicationControllers,
+    /// Jobs, CronJobs.
     Workloads,
-    /// Services, EndpointSlices, Ingresses, IngressClasses, NetworkPolicies ("Réseau").
+    /// Services, Endpoints, EndpointSlices, Ingresses, IngressClasses, NetworkPolicies
+    /// ("Réseau").
     Network,
-    /// ConfigMaps, Secrets, HPAs, PDBs, ResourceQuotas, LimitRanges, PriorityClasses.
+    /// ConfigMaps, Secrets, HPAs, PDBs, ResourceQuotas, LimitRanges, PriorityClasses,
+    /// RuntimeClasses, Leases, Mutating and ValidatingWebhookConfigurations.
     Config,
-    /// PersistentVolumeClaims, PersistentVolumes, StorageClasses ("Stockage").
+    /// PersistentVolumeClaims, PersistentVolumes, StorageClasses, CSIDrivers, CSINodes,
+    /// VolumeAttachments ("Stockage").
     Storage,
-    /// Nodes, Namespaces, Events, CustomResourceDefinitions.
+    /// Nodes, Namespaces, Events, CustomResourceDefinitions (the sidebar lists the
+    /// CustomResourceDefinitions first in "Custom resources", as Lens does),
+    /// APIServices, FlowSchemas, PriorityLevelConfigurations.
     Cluster,
-    /// ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings
-    /// ("Contrôle d'accès").
+    /// ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings,
+    /// CertificateSigningRequests ("Contrôle d'accès").
     Access,
     /// Every kind defined by a CRD, grouped by API group ("Ressources personnalisées").
     Custom,
 }
 
 impl KindCategory {
-    /// The sections in sidebar order.
+    /// The sections in the order of the group files of kd-core. The sidebar draws them
+    /// in its own order, "Cluster" first (the UI's `ui::kinds::SECTIONS`).
     pub const ALL: [KindCategory; 7] = [
         KindCategory::Workloads,
         KindCategory::Network,
@@ -180,6 +195,12 @@ pub struct KindList {
     pub discovered_at: Option<UnixMillis>,
     /// Discovery failed: the code (the sidebar still shows the known kinds).
     pub failure: Option<Code>,
+    /// The namespaces of the cluster, sorted, from the Namespace list the host keeps
+    /// (metadata only): `None` until it is listed, and while listing Namespaces is
+    /// refused or not served (the namespace token then offers the namespaces seen in
+    /// the rows and the default namespace of the context).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespaces: Option<Vec<String>>,
 }
 
 impl KindList {
@@ -251,19 +272,6 @@ pub enum CellValue {
     Date(UnixMillis),
 }
 
-impl CellValue {
-    /// The text of a cell for the filter (dates and empty cells have none).
-    pub fn filter_text(&self) -> Option<String> {
-        match self {
-            CellValue::Text(text) => Some(text.clone()),
-            CellValue::Integer(value) => Some(value.to_string()),
-            CellValue::Number(value) => Some(value.to_string()),
-            CellValue::Bool(value) => Some(value.to_string()),
-            CellValue::Empty | CellValue::Date(_) => None,
-        }
-    }
-}
-
 /// An owner reference of a row (`metadata.ownerReferences[]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnerLink {
@@ -289,7 +297,7 @@ pub struct GenericRow {
     pub resource_version: Option<String>,
     /// The cells, in the order of [`KindView::columns`].
     pub cells: Vec<CellValue>,
-    /// How many of the first cells are of priority 0 (the filter reads only those).
+    /// How many of the first cells are of priority 0 (the columns shown by default).
     pub primary_cells: u16,
     /// `metadata.creationTimestamp`.
     pub created_at: Option<UnixMillis>,
@@ -373,12 +381,13 @@ pub enum KindStatus {
 pub struct KindView {
     /// The open kind, `None` when no generic table is open.
     pub kind: Option<ResourceId>,
-    /// The namespace picked in the table bar, `None` for "Tous les namespaces".
-    pub namespace: Option<String>,
+    /// The namespaces the rows are limited to (those picked for every list, for a
+    /// namespaced kind), empty for "Tous les namespaces" and for a cluster-scoped kind.
+    pub namespace: NamespaceFilter,
     /// The columns, priority 0 first.
     pub columns: Vec<ColumnDef>,
-    /// How many of the first columns are of priority 0 (the others show with the
-    /// "Toutes les colonnes" toggle).
+    /// How many of the first columns are of priority 0 (shown by default; the others
+    /// through the column chooser of the list).
     pub primary_columns: usize,
     /// `false` after a 406 on `as=Table`: the columns are name, namespace and age only.
     pub table_format: bool,
@@ -386,7 +395,8 @@ pub struct KindView {
     pub mode: KindMode,
     /// Whether they could be read.
     pub status: KindStatus,
-    /// The namespaces seen in the rows, sorted (the namespace selector).
+    /// The namespaces of the rows listed, sorted (the choices of the namespace token,
+    /// with those of the other lists).
     pub namespaces: Vec<String>,
     /// The saved views of the kind after "All", from its hook (none: no view tabs).
     #[serde(default)]
@@ -400,7 +410,7 @@ impl KindView {
     pub fn closed() -> KindView {
         KindView {
             kind: None,
-            namespace: None,
+            namespace: NamespaceFilter::all(),
             columns: Vec::new(),
             primary_columns: 0,
             table_format: true,
@@ -444,7 +454,8 @@ pub enum RelationKind {
     Related,
 }
 
-/// One related object of the "Relations" tab of a generic kind.
+/// One related object of a generic kind, shown in "Related" in the Overview of its
+/// detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelatedObject {
     /// How it is related.
@@ -461,7 +472,7 @@ pub struct RelatedObject {
     pub key: Option<ObjectKey>,
 }
 
-/// The "Résumé" and "Relations" of an object of the generic browser, from one GET of
+/// The "Résumé" and the relations of an object of the generic browser, from one GET of
 /// the object (a Secret: a metadata-only GET).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceSummary {
@@ -477,6 +488,11 @@ pub struct ResourceSummary {
     pub fields: Vec<SummaryField>,
     /// Owners, children and other relations.
     pub relations: Vec<RelatedObject>,
+    /// The declared ports, each with a "Forward" button when it is TCP: the
+    /// `spec.ports` of a Service, the container ports of the Pod template of a
+    /// Deployment or a StatefulSet (each with its container); empty for other kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<crate::detail::PortView>,
     /// Read in metadata form only (Secrets): nothing but the metadata is shown.
     pub metadata_only: bool,
     /// A Certificate of cert-manager: its issuance chain, read from the tables its
@@ -487,9 +503,8 @@ pub struct ResourceSummary {
 
 // ------------------------------------------------------------------ Argo CD
 
-/// Argo CD: what the hooks of kd-core and the Argo CD view of a UI share (the view is
-/// the generic table of Applications, with KPIs, state and the "Pourquoi ?" panel read
-/// from the summary of the selected Application).
+/// Argo CD: what the hooks of kd-core and a UI share (the Applications list in the
+/// generic table of their kind; their "Why?" reads the summary of an Application).
 pub mod argo {
     use super::ResourceId;
 
@@ -551,9 +566,8 @@ pub mod argo {
 
 // ------------------------------------------------------------- cert-manager
 
-/// cert-manager: what the hooks of kd-core and the cert-manager view of a UI share (the
-/// view is the generic table of Certificates, with KPIs, state and the "Pourquoi ?"
-/// panel read from the summary of the selected Certificate).
+/// cert-manager: what the hooks of kd-core and a UI share (the Certificates list in the
+/// generic table of their kind; their "Why?" reads the summary of a Certificate).
 pub mod cert_manager {
     use serde::{Deserialize, Serialize};
 

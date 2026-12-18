@@ -40,7 +40,6 @@
 //! next attempt. A plugin found there is never approved yet: the approval of step 2 asks
 //! for it before it runs.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -78,7 +77,7 @@ use super::protected_io::{self, ProtectedTasks};
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
 use super::watches::{EsoApi, WatchSet, discover_eso};
-use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, IoCommand};
+use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, Interest, IoCommand};
 use crate::exec_run::{ExecEnvironment, find_kubectl, run_login};
 use crate::live::{LiveConfig, PluginEnv};
 use crate::protected::ProtectedTask;
@@ -178,7 +177,7 @@ struct Io {
     connected: Arc<AtomicBool>,
     decided: Option<Decided>,
     /// The latest namespaces of interest from the engine thread.
-    interest: BTreeSet<String>,
+    interest: Interest,
     /// The deletes in flight and the exec launcher.
     protected: ProtectedTasks,
     /// The read of the values of a Secret in flight.
@@ -229,7 +228,7 @@ impl Io {
             new_plugin_folder: false,
             connected: Arc::new(AtomicBool::new(false)),
             decided: None,
-            interest: BTreeSet::new(),
+            interest: Interest::default(),
             protected,
             secret_values,
             cluster_session: None,
@@ -779,7 +778,10 @@ impl Io {
             .fuse();
             tokio::pin!(current);
             loop {
+                // Result first ([`Io::confirm_identity`] says why): a Retry that answers
+                // this attempt's Failed stays queued for `wait_for_retry`.
                 tokio::select! {
+                    biased;
                     result = &mut current => break result,
                     command = self.commands.recv() => match command {
                         None | Some(IoCommand::Shutdown) => return Ok(None),
@@ -946,7 +948,14 @@ impl Io {
         let review = self_subject_review(&**transport).fuse();
         tokio::pin!(review);
         let result = loop {
+            // Result first. The credential source publishes a failed progress and sets
+            // the result in one synchronous step on this current-thread runtime, so by
+            // the time the UI shows that Failed (sent by the progress follower) and the
+            // user answers Retry, `review` is ready. Biased, it wins: the attempt ends
+            // and `wait_for_retry` reads the Retry. Unbiased, the Retry could be read
+            // here first and dropped below, and the click lost.
             tokio::select! {
+                biased;
                 result = &mut review => break result,
                 command = self.commands.recv() => match command {
                     None | Some(IoCommand::Shutdown) => return Ok(false),

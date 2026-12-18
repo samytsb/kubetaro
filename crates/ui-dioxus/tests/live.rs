@@ -324,6 +324,7 @@ fn a_start_without_a_context_runs_nothing_until_a_pick() {
     let filter = Command::SetFilter {
         table: kd_api::view::TableId::Pods,
         text: "api".to_string(),
+        words: Default::default(),
     };
     assert!(
         source
@@ -754,7 +755,9 @@ fn a_limited_view_says_so_above_the_table() {
     assert!(html.contains(">kubectl auth can-i list pods --all-namespaces<"));
     assert!(html.contains(">à demander à un admin<"));
     assert!(html.contains("<b>50 namespaces sur 83 (plafond)</b>"));
-    assert!(html.contains("disabled=true>Choisir…<") || html.contains("disabled>Choisir…<"));
+    // "Choisir…" opens the popover of the namespace token: enabled.
+    assert!(html.contains(">Choisir…<"));
+    assert!(!html.contains("disabled=true>Choisir…<") && !html.contains("disabled>Choisir…<"));
     // The line of another kind stays on its own table.
     assert!(!html.contains("non lisible"));
     assert!(!html.contains("banner"), "a limited view is not a banner");

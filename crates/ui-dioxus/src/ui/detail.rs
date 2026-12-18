@@ -1,36 +1,45 @@
-//! The detail page of one object (Triage, frame A3): one layout for every kind, in the
-//! place of the list.
+//! The detail drawer of one object (Triage, frame A3, as a drawer): one layout for every
+//! kind, on the right of the list shown ([`crate::drawer`]). Docked beside the list from
+//! 1 280 px, over it below, the whole main panel when it is wide ("⤢", `z`). Its width
+//! is `--drawer-w` ([`kd_tokens::layout::DRAWER_WIDTH`]); its left edge drags it within
+//! its bounds for the session.
 //!
-//! - **Main bar** ([`bar`]): the breadcrumb `←` (⌘[), the list of the kind (back to it,
-//!   the same row selected), the namespace (that list on that namespace), then the mono
-//!   name of the object (a middle ellipsis when it does not fit, whole in its tooltip);
-//!   on the right "Logs l" (a Pod, off its Logs tab) and "Shell s" (a Pod; protected: the
-//!   same flow, the same disabled state and reason as everywhere), "⋯" (copy the chain
-//!   `y` where a chain applies, copy the name, port-forward, delete), then the state
-//!   chips of the shared bar when they apply and "Read only". In a narrow window the namespace crumb gives way first, then the name is cut
-//!   in its middle; the actions keep their width.
+//! - **Top**: the eyebrow (the icon and kind of the object, its namespace: the list of
+//!   the kind on that namespace), "⤢" and the close button (Escape); then the header;
+//!   then the action bar of the object ([`super::actions`]: its kind's buttons, "Logs l"
+//!   off the Logs tab, "Shell s", "Redirection de port… ⇧F" for a Pod; "Redirection de
+//!   port…" for a Service, Deployment or StatefulSet, then "Éditer ⌘E" and "Supprimer…
+//!   ⌘⌫" on every listed kind, each disabled with its reason as everywhere; they wrap
+//!   in a narrow drawer) and "⋯" with the copies (the name, the chain `y` where a chain
+//!   applies).
 //! - **Header**: the name in mono 20 px and the status badge ("CrashLoopBackOff · 38
 //!   restarts"), the freshness badge when the source is not live, then one meta line by
 //!   kind ("Pod in payments · Node kwok-node-4307 · Ready 0/1 · Created 2h 41m ago").
-//! - **Tabs**, in the order of [`kd_api::detail::DetailTab::for_kind`]: Overview, Why (a
-//!   red dot when the object fails or its known chain has a cause), Events with their
-//!   count, Logs (Pods), YAML. Each tab is a keyed element; the dot and the count are
-//!   elements of their tab.
-//! - **Overview**: two columns ([`kd_tokens::layout::DETAIL_SIDE_WIDTH`] on the right;
-//!   one column below the width where the peek docks). Left: the cause banner
+//! - **Tabs**, in the order of [`kd_api::detail::DetailTab::for_object`]: Overview, Why
+//!   (only for a Pod, an ExternalSecret, an Application or a Certificate, only while it
+//!   fails or its known chain has a cause, with a red dot; kept while it is the tab
+//!   shown), Events with their count, Logs (Pods), YAML. Each tab is a keyed element;
+//!   the dot and the count are elements of their tab.
+//! - **Overview**: one column in the drawer; two in a wide drawer of a window where the
+//!   drawer docks ([`kd_tokens::layout::DETAIL_SIDE_WIDTH`] on the right). First, or
+//!   left: the cause banner
 //!   ([`super::cause`], only from a chain the app already holds), the containers of a
-//!   Pod (or the key fields of the kind), the conditions, the three latest events
-//!   ("All n" opens the Events tab). Right: the related objects with their states, the
+//!   Pod with their ports (or the key fields of the kind and its declared ports, each
+//!   TCP port with its own "Rediriger…": [`super::ports`]), the conditions, the three
+//!   latest events
+//!   ("All n" opens the Events tab). Then, or right: the related objects with their states, the
 //!   properties, the labels and the annotations.
 //! - **Events**: every event, newest first, in the rows of "Latest events".
 //! - **Why**: the shared "Why?" ([`super::why`]): the chain of a Pod or an
 //!   ExternalSecret, or the "Why?" of an Application or a Certificate read from its
-//!   detail; the relations of any other kind of the generic browser. Reached with the
-//!   arrows, the tab asks for nothing: the chain is asked for by `w`, Enter, a click on
-//!   the tab or on "See the chain" (a chain request widens the Secret/ConfigMap watches,
-//!   rule V6).
+//!   detail. The relations of the other kinds are in "Related" of the Overview. Reached
+//!   with the arrows, the tab asks for nothing: the chain is asked for by `w`, Enter, a
+//!   click on the tab or on "See the chain" (a chain request widens the Secret/ConfigMap
+//!   watches, rule V6).
 //! - **YAML**: read only, mono, line numbers (CSS counters: "Copier" copies the text
-//!   only).
+//!   only), with "Éditer" next to "Copier"; in edit mode, the editor of
+//!   [`super::edit`] ([`crate::edit`]: a text field with line numbers, "Vérifier…" and
+//!   "Annuler", what the host refused).
 //!
 //! Everything comes from the core ([`kd_api::detail::DetailView`]), the chain the app
 //! already holds, the index of what the host holds and the catalog: drawing a tab sends
@@ -49,21 +58,22 @@ use kd_api::detail::{
     DetailEventType, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
     ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary, StoreSummary,
 };
-use kd_api::resources::ResourceSummary;
+use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
-use kd_catalog::lists::keys as list_keys;
+use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{format, keys};
 use kd_tokens::layout;
 
 use super::{View, icons};
+use crate::actions::{ObjectAction, Place, Surface};
 use crate::keys::{
-    Effect, FocusTarget, copy_detail_chain, crumb_back, crumb_list, crumb_namespace, has_chain,
+    Effect, FocusTarget, chain_click, close_detail, copy_detail_chain, drawer_namespace, has_chain,
     request_why, select_tab, why_requested,
 };
 use crate::source::YamlAnswer;
-use crate::state::{DetailUi, Region, Screen};
+use crate::state::{DetailUi, Region};
 use crate::table::{StatusTone, pod_status_tone};
 use crate::text::{
     Weight, display_safe, middle_truncate, mono_fit_chars, mono_fit_width, ui_text_width,
@@ -106,7 +116,7 @@ pub fn shown_detail<'a>(view: &'a View, state: &DetailUi) -> Option<&'a DetailVi
 /// one. Nothing is asked for.
 pub fn known_detail_chain(view: &View) -> Option<&ChainDocument> {
     let key = &view.ui.detail.as_ref()?.key;
-    crate::peek::known_chain(view.data.chain.as_deref(), key)
+    crate::chain::known_chain(view.data.chain.as_deref(), key)
 }
 
 /// Copies the chain the app holds for the object of the detail, in Markdown, then says
@@ -117,7 +127,7 @@ pub fn copy_known_chain(view: &View) {
     let Some(key) = fresh.detail.as_ref().map(|detail| detail.key.clone()) else {
         return;
     };
-    let Some(document) = crate::peek::known_chain(view.data.chain.as_deref(), &key) else {
+    let Some(document) = crate::chain::known_chain(view.data.chain.as_deref(), &key) else {
         return;
     };
     let format = crate::chain::CopyFormat::Markdown;
@@ -170,253 +180,117 @@ pub fn qualified(key: &ObjectKey) -> String {
     }
 }
 
-// ------------------------------------------------------------------ main bar
+// ------------------------------------------------------------------ top
 
-/// The selection the core published for the list of `screen`.
-fn published_selection(view: &View, screen: Screen) -> Option<ObjectKey> {
-    match screen.table() {
-        kd_api::view::TableId::Pods => view.frame.pods.selected.clone(),
-        kd_api::view::TableId::ExternalSecrets => view.frame.external_secrets.selected.clone(),
-        kd_api::view::TableId::Resources => view.frame.kind_view.table.selected.clone(),
-    }
-}
-
-/// How the breadcrumb fits the main bar: the namespace crumb gives way first (an
-/// ellipsis), then the name is cut in its middle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CrumbFit {
-    /// The name as drawn (whole, or cut in its middle).
-    pub name: String,
-    /// The namespace crumb is drawn (it may still end with an ellipsis).
-    pub namespace: bool,
-}
-
-/// Fits the crumbs in `room` pixels: `list` and `namespace` in the UI font (13 px),
-/// `name` in mono (12 px, counted in the widest mono font). The back arrow, the separators and their gaps are counted.
-pub fn fit_crumbs(room: f64, list: &str, namespace: Option<&str>, name: &str) -> CrumbFit {
-    // ← (a 22 px button pulled 4 px left) and its gap, then each separator (13 px)
-    // with a gap on both sides.
-    const BACK: f64 = 18.0 + 6.0;
-    const SEPARATOR: f64 = 13.0 + 12.0;
-    // The narrowest namespace crumb: its first letters and the ellipsis.
-    const NAMESPACE_MIN: f64 = 36.0;
-    let list_width = ui_text_width(list, 13.0, Weight::Regular);
-    let name_chars = name.chars().count();
-    let name_width = mono_fit_width(name_chars, 12.0);
-    let fixed = BACK + list_width + SEPARATOR;
-    match namespace {
-        Some(namespace) => {
-            let namespace_width = ui_text_width(namespace, 13.0, Weight::Regular);
-            if fixed + namespace_width + SEPARATOR + name_width <= room
-                || fixed + NAMESPACE_MIN + SEPARATOR + name_width <= room
-            {
-                return CrumbFit {
-                    name: name.to_string(),
-                    namespace: true,
-                };
-            }
-            // The namespace keeps its narrowest form while the name keeps 16 chars.
-            let left = room - fixed - NAMESPACE_MIN - SEPARATOR;
-            if mono_fit_chars(left, 12.0) >= 16 {
-                return CrumbFit {
-                    name: middle_truncate(name, mono_fit_chars(left, 12.0)).into_owned(),
-                    namespace: true,
-                };
-            }
-            CrumbFit {
-                name: middle_truncate(name, mono_fit_chars(room - fixed, 12.0).max(12))
-                    .into_owned(),
-                namespace: false,
-            }
-        }
-        None => CrumbFit {
-            name: middle_truncate(name, mono_fit_chars(room - fixed, 12.0).max(12)).into_owned(),
-            namespace: false,
-        },
-    }
-}
-
-/// The gap between the items of the detail bar (`.mainbar.dbar`).
-const BAR_GAP: f64 = 12.0;
-
-/// The width the right group of the detail bar takes, from the widths of its labels,
-/// with the gap before each item (a little more than the webview draws: never short):
-/// "Logs l", "Shell s", "⋯", then every state chip the bar draws and "Protected"
-/// ([`super::mainbar::state_items_width`]).
-fn right_width(view: &View, pod: bool, logs_shown: bool) -> f64 {
-    let catalog = view.catalog();
-    let button = |label: &str, extra: f64| ui_text_width(label, 13.0, Weight::Medium) + extra;
-    // "⋯".
-    let mut width = BAR_GAP + 28.0;
-    if pod {
-        if logs_shown {
-            width += BAR_GAP + button(&catalog.detail_tab(DetailTab::Logs), 50.0);
-        }
-        // Its reason, when it is disabled, is in its tooltip: the button only.
-        width += BAR_GAP + button(&catalog.text(keys::EXEC_ACTION), 64.0);
-    }
-    width + super::mainbar::state_items_width(view, false, BAR_GAP)
-}
-
-/// The main bar of the detail: the breadcrumb, then "Logs", "Shell", "⋯" and the state
-/// chips.
-pub fn bar(view: &View) -> Element {
-    let Some(state) = view.ui.detail.clone() else {
-        return rsx! {};
-    };
+/// The top of the drawer: the eyebrow (the icon and kind of the object, its namespace
+/// as a link to the list of its kind on that namespace), "⤢" (`z`) and the close
+/// button (Escape); the header ([`head`]); then the action bar of the object
+/// ([`super::actions`]) and "⋯". A click there right after the click on the row that
+/// opened the drawer over the list does nothing ([`chain_click`]).
+fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let key = state.key.clone();
-    let pod = key.kind == Kind::Pod;
-    let logs_shown = pod && state.tab != DetailTab::Logs;
+    let kind_name = super::kinds::kind_name(view, key.kind);
     let screen = crate::palette::list_screen(&key, &view.frame.kinds);
-    let list = match screen {
-        Some(screen) => super::mainbar::screen_title(view, screen),
-        None => catalog.kind_plural(key.kind).to_string(),
-    };
     let namespace = key
         .namespace
         .as_deref()
         .map(|namespace| display_safe(namespace).into_owned());
-    let full_name = display_safe(&key.name).into_owned();
-    let panel = f64::from(layout::main_panel_width(view.ui.window.width as f32));
-    // The bar padding (16 px each side); the gaps are in the right width.
-    let room = panel - 32.0 - right_width(view, pod, logs_shown);
-    let fit = fit_crumbs(room, &list, namespace.as_deref(), &full_name);
-    let back_title = catalog.text(dkeys::BACK);
-    let namespace_title = namespace.as_ref().map(|namespace| {
-        catalog.text_with(
+    // The namespace opens the list of the kind on it, when the kind has a list.
+    let namespace_link = screen.zip(namespace.clone()).map(|(screen, namespace)| {
+        let list = super::mainbar::screen_title(view, screen);
+        let title = catalog.text_with(
             dkeys::CRUMB_NAMESPACE,
-            &[("list", &list), ("namespace", namespace)],
-        )
+            &[("list", &list), ("namespace", &namespace)],
+        );
+        (screen, title)
     });
-    let logs_label = catalog.detail_tab(DetailTab::Logs);
-    let back_view = view.clone();
-    let list_view = view.clone();
+    let wide = state.wide;
+    let wide_label = catalog.text(if wide {
+        dkeys::DRAWER_NARROW
+    } else {
+        dkeys::DRAWER_WIDE
+    });
+    let close_label = catalog.text(dkeys::DRAWER_CLOSE);
+    let logs_shown = state.tab != DetailTab::Logs;
+    let name = display_safe(&key.name).into_owned();
+    let actions = super::actions::buttons(view, &key, Surface::Detail, logs_shown);
+    let menu = more_menu(view, state, &name);
+    let wide_view = view.clone();
+    let close_view = view.clone();
     let namespace_view = view.clone();
-    let logs_view = view.clone();
-    let selected = screen.and_then(|screen| published_selection(view, screen));
-    let crumb_namespace_value = key.namespace.clone();
-    // The reason of a disabled Shell is its tooltip and its accessible description.
-    let shell = pod.then(|| super::protected::exec_button_in_bar(view, &key, keys::EXEC_ACTION));
-    let menu = more_menu(view, &state, &full_name);
-    let chips = super::mainbar::state_items(view, false);
-    let show_namespace = fit.namespace;
+    let namespace_value = key.namespace.clone().unwrap_or_default();
     rsx! {
-        header {
-            class: "mainbar dbar",
-            onmousedown: move |_| dioxus::desktop::window().drag(),
-            nav {
-                class: "crumb",
-                "aria-label": "{list}",
-                onmousedown: move |event| event.stop_propagation(),
-                button {
-                    class: "cb-back",
-                    r#type: "button",
-                    title: "{back_title}",
-                    "aria-label": "{back_title}",
-                    onclick: move |_| back_view.update(crumb_back),
-                    {icons::arrow_left(15)}
-                }
-                if let Some(screen) = screen {
-                    button {
-                        class: "cb cb-kind",
-                        r#type: "button",
-                        title: "{list}",
-                        onclick: move |_| {
-                            let selected = selected.clone();
-                            list_view.update(move |ui| crumb_list(ui, screen, selected.as_ref()))
-                        },
-                        "{list}"
+        div { class: "dtop",
+            div { class: "eyebrow",
+                {super::palette::object_icon(&key)}
+                span { class: "ew", title: "{kind_name}", "{kind_name}" }
+                if let Some(namespace) = namespace {
+                    span { class: "sep", "·" }
+                    if let Some((screen, title)) = namespace_link {
+                        button {
+                            class: "ns",
+                            r#type: "button",
+                            title: "{title}",
+                            onclick: move |_| {
+                                let namespace = namespace_value.clone();
+                                namespace_view
+                                    .update(move |ui| {
+                                        chain_click(ui, |ui| drawer_namespace(ui, screen, namespace))
+                                    })
+                            },
+                            "{namespace}"
+                        }
+                    } else {
+                        span { class: "ns", title: "{namespace}", "{namespace}" }
                     }
-                } else {
-                    span { class: "cb cb-kind", "{list}" }
                 }
-                span { class: "cb-sep", {icons::chevron_right(13)} }
-                if let (true, Some(namespace), Some(screen)) = (show_namespace, namespace.clone(), screen) {
+                div { class: "dtools",
                     button {
-                        class: "cb cb-ns",
+                        class: "icon-btn",
                         r#type: "button",
-                        title: namespace_title.clone().unwrap_or_default(),
+                        title: "{wide_label} (z)",
+                        "aria-label": "{wide_label}",
+                        "aria-pressed": if wide { "true" } else { "false" },
                         onclick: move |_| {
-                            let namespace = crumb_namespace_value.clone().unwrap_or_default();
-                            namespace_view
-                                .update(move |ui| crumb_namespace(ui, screen, namespace))
+                            wide_view.update(|ui| chain_click(ui, crate::drawer::toggle_wide))
                         },
-                        "{namespace}"
+                        if wide {
+                            {icons::collapse(14)}
+                        } else {
+                            {icons::expand(14)}
+                        }
                     }
-                    span { class: "cb-sep", {icons::chevron_right(13)} }
-                } else if let (true, Some(namespace)) = (show_namespace, namespace.clone()) {
-                    span { class: "cb cb-ns", title: "{namespace}", "{namespace}" }
-                    span { class: "cb-sep", {icons::chevron_right(13)} }
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        title: "{close_label} (esc)",
+                        "aria-label": "{close_label}",
+                        onclick: move |_| close_view.update(|ui| chain_click(ui, close_detail)),
+                        {icons::close(14)}
+                    }
                 }
-                b { class: "cb-name mono", title: "{full_name}", "{fit.name}" }
             }
-            div {
-                class: "mb-right",
-                onmousedown: move |event| event.stop_propagation(),
-                if logs_shown {
-                    button {
-                        class: "btn",
-                        r#type: "button",
-                        onclick: move |_| {
-                            logs_view
-                                .update(|ui| {
-                                    let table = ui.active_table();
-                                    let mut effects = select_tab(ui, table, DetailTab::Logs);
-                                    ui.focus = Region::Detail;
-                                    effects.push(Effect::Focus(FocusTarget::Detail));
-                                    effects
-                                })
-                        },
-                        "{logs_label}"
-                        span { class: "kbd", "l" }
-                    }
-                }
-                if let Some(shell) = shell {
-                    {shell}
-                }
-                {menu}
-                {chips}
-            }
+            {head(view, state, detail)}
+            div { class: "dactions", {actions} {menu} }
         }
     }
 }
 
-/// The "⋯" menu of the detail: every other action of the object: copy the chain (where
-/// a chain applies), copy the name, "Redirection de port…" for a
-/// Pod, Service, Deployment or StatefulSet (it asks the host, which answers with its
-/// dialog), and last "Supprimer…", the only one that writes to the cluster (its
-/// protected flow: the dialog asks for the object's name, nothing is sent here).
+/// The "⋯" menu of the drawer: the copy actions of the object
+/// ([`crate::actions::Place::Menu`]): "Copier le nom", then "Copier la chaîne `y`" where a
+/// chain applies. The actions that ask the cluster are buttons of the bar.
 fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
     let catalog = view.catalog();
-    let more = catalog.text(list_keys::PEEK_MORE);
+    let more = catalog.text(dkeys::MORE);
     let open = state.menu;
     let key = state.key.clone();
-    let chain = has_chain(&key);
+    let items = crate::actions::placed(&key, Place::Menu);
+    let copy_name_item = items.contains(&ObjectAction::CopyName);
+    let chain = items.contains(&ObjectAction::CopyChain);
     let known = known_detail_chain(view).is_some();
     let copy_chain = catalog.text(keys::ACTION_COPY_CHAIN);
     let copy_name_label = catalog.text(dkeys::MENU_COPY_NAME);
-    // "Redirection de port…", for the kinds kubectl can forward to.
-    let forwardable = crate::port_forward::offered(&key);
-    let forward_label = catalog.text(keys::PORT_FORWARD_ACTION);
-    let forward_block =
-        crate::protected::block_reason(&view.frame, crate::protected::ActionKind::PortForward)
-            .map(|(code, params)| super::protected::reason_text(view, code, &params));
-    let forward_described = forward_block.as_ref().map(|_| DETAIL_FORWARD_REASON_ID);
-    let forward_disabled = forward_block.is_some();
-    let forward_title = forward_block.clone();
-    let forward_view = view.clone();
-    let forward_key = key.clone();
-    // "Supprimer…", last, for every object but an owner (no API path).
-    let deletable = key.kind != Kind::Owner;
-    let delete_label = catalog.text(keys::DELETE_ACTION);
-    let delete_block = crate::protected::delete_block(&view.frame, &view.data.protected, &key)
-        .map(|(code, params)| super::protected::reason_text(view, code, &params));
-    let delete_described = delete_block.as_ref().map(|_| DETAIL_DELETE_REASON_ID);
-    let delete_disabled = delete_block.is_some();
-    let delete_title = delete_block.clone();
-    let delete_view = view.clone();
-    let delete_key = key.clone();
     let toggle_view = view.clone();
     let chain_view = view.clone();
     let name_view = view.clone();
@@ -432,18 +306,34 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                 onclick: move |_| {
                     toggle_view
                         .update(|ui| {
-                            // One menu at a time: the "⋯" of the Why tab closes.
-                            if let Some(detail) = ui.detail.as_mut() {
-                                detail.menu = !detail.menu;
-                                detail.why_menu = false;
-                            }
-                            Vec::new()
+                            chain_click(
+                                ui,
+                                |ui| {
+                                    // One menu at a time: the "⋯" of the Why tab closes.
+                                    ui.row_menu = None;
+                                    if let Some(detail) = ui.detail.as_mut() {
+                                        detail.menu = !detail.menu;
+                                        detail.why_menu = false;
+                                    }
+                                    Vec::new()
+                                },
+                            )
                         })
                 },
                 {icons::more(16)}
             }
             if open {
                 div { class: "pmenu", role: "menu",
+                    if copy_name_item {
+                        button {
+                            class: "pmenu-item",
+                            r#type: "button",
+                            role: "menuitem",
+                            onclick: move |_| copy_name(&name_view, &name),
+                            {icons::copy(14)}
+                            "{copy_name_label}"
+                        }
+                    }
                     if chain {
                         button {
                             class: "pmenu-item",
@@ -455,101 +345,16 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                             span { class: "kbd", "y" }
                         }
                     }
-                    button {
-                        class: "pmenu-item",
-                        r#type: "button",
-                        role: "menuitem",
-                        onclick: move |_| copy_name(&name_view, &name),
-                        {icons::copy(14)}
-                        "{copy_name_label}"
-                    }
-                    if forwardable {
-                        span { class: "pmenu-exec", title: forward_title,
-                            button {
-                                class: "pmenu-item",
-                                r#type: "button",
-                                role: "menuitem",
-                                disabled: forward_disabled,
-                                "aria-describedby": forward_described,
-                                onclick: move |_| {
-                                    let object = forward_key.clone();
-                                    forward_view
-                                        .update(move |ui| {
-                                            // It only asks: the host answers with the
-                                            // dialog (nothing starts before Start).
-                                            if let Some(detail) = ui.detail.as_mut() {
-                                                detail.menu = false;
-                                            }
-                                            vec![
-                                                Effect::Send {
-                                                    table: ui.active_table(),
-                                                    command: crate::port_forward::request(&object, None, None),
-                                                },
-                                            ]
-                                        })
-                                },
-                                {icons::forward(14)}
-                                "{forward_label}"
-                                span { class: "kbd", "⇧F" }
-                            }
-                            if let Some(reason) = forward_block {
-                                span { id: DETAIL_FORWARD_REASON_ID, class: "protected-reason vh", "{reason}" }
-                            }
-                        }
-                    }
-                    if deletable {
-                        div { class: "pmenu-sep", role: "separator" }
-                        span { class: "pmenu-exec", title: delete_title,
-                            button {
-                                class: "pmenu-item danger",
-                                r#type: "button",
-                                role: "menuitem",
-                                disabled: delete_disabled,
-                                "aria-describedby": delete_described,
-                                onclick: move |_| {
-                                    let object = delete_key.clone();
-                                    delete_view
-                                        .update(move |ui| {
-                                            // It only asks: the host answers with its
-                                            // confirmation popup ("Annuler" focused,
-                                            // "Supprimer" pressed by the user).
-                                            if let Some(detail) = ui.detail.as_mut() {
-                                                detail.menu = false;
-                                            }
-                                            vec![
-                                                Effect::Send {
-                                                    table: ui.active_table(),
-                                                    command: crate::protected::delete_request(&object),
-                                                },
-                                            ]
-                                        })
-                                },
-                                {icons::trash(14)}
-                                "{delete_label}"
-                                span { class: "kbd", "⌘⌫" }
-                            }
-                            if let Some(reason) = delete_block {
-                                span { id: DETAIL_DELETE_REASON_ID, class: "protected-reason vh", "{reason}" }
-                            }
-                        }
-                    }
                 }
             }
         }
     }
 }
 
-/// The id of the hidden reason of "Supprimer…" in the "⋯" menu of the detail (its
-/// accessible description).
-pub const DETAIL_DELETE_REASON_ID: &str = "detail-delete-reason";
+// ------------------------------------------------------------------ drawer
 
-/// The id of the hidden reason of "Redirection de port…" in the "⋯" menu of the detail
-/// (its accessible description).
-pub const DETAIL_FORWARD_REASON_ID: &str = "detail-forward-reason";
-
-// ------------------------------------------------------------------ page
-
-/// The detail page.
+/// The detail drawer: docked beside the list from 1 280 px, over it below, the whole
+/// main panel when it is wide; its left edge drags its width.
 pub fn render(view: &View) -> Element {
     let Some(state) = view.ui.detail.clone() else {
         return rsx! {};
@@ -571,11 +376,20 @@ pub fn render(view: &View) -> Element {
             ],
         )
     });
-    let class = if deleted.is_some() {
-        "center detail deleted"
+    let mut class = String::from("drawer");
+    class.push_str(if state.wide {
+        " wide"
+    } else if view.ui.drawer_docked() {
+        " docked"
     } else {
-        "center detail"
-    };
+        " over"
+    });
+    if deleted.is_some() {
+        class.push_str(" deleted");
+    }
+    let resize_label = catalog.text(dkeys::DRAWER_RESIZE);
+    let resize_view = view.clone();
+    let double_view = view.clone();
     let body_class = if state.tab == DetailTab::Logs {
         "detail-body logs-body"
     } else {
@@ -593,11 +407,14 @@ pub fn render(view: &View) -> Element {
         })
         .flatten();
     rsx! {
-        main {
-            class: class,
+        aside {
+            class: "{class}",
             tabindex: "0",
             role: "region",
             "aria-label": "{region}",
+            // The second half of a double click on the row that just opened the drawer
+            // over the list gives it the focus (nothing once the guard has passed).
+            ondoubleclick: move |_| double_view.update(crate::keys::drawer_double_click),
             onmounted: move |event| {
                 let element = event.data();
                 handle.set(Some(element.clone()));
@@ -613,7 +430,7 @@ pub fn render(view: &View) -> Element {
                 focus_view
                     .update(|ui| {
                         ui.focus = Region::Detail;
-                        // A press in the page closes the "⋯" menus (of the bar and of
+                        // A press in the drawer closes the "⋯" menus (of its top and of
                         // the Why tab).
                         if let Some(detail) = ui.detail.as_mut() {
                             detail.menu = false;
@@ -622,7 +439,24 @@ pub fn render(view: &View) -> Element {
                         Vec::new()
                     })
             },
-            {head(view, &state, detail)}
+            if !state.wide {
+                div {
+                    class: "drawer-edge",
+                    role: "separator",
+                    "aria-orientation": "vertical",
+                    "aria-label": "{resize_label}",
+                    onmousedown: move |event: MouseEvent| {
+                        event.prevent_default();
+                        let x = event.client_coordinates().x;
+                        resize_view
+                            .update(|ui| {
+                                crate::drawer::start_resize(ui, x);
+                                Vec::new()
+                            })
+                    },
+                }
+            }
+            {top(view, &state, detail)}
             if let Some(text) = deleted_text {
                 p { class: "detail-deleted", role: "status", "{text}" }
             }
@@ -690,15 +524,15 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
                     &[],
                 ));
             }
-            super::peek::badge(tone, &text)
+            super::badges::badge(tone, &text)
         }
-        DetailStatus::ExternalSecret { state } => super::peek::badge(
+        DetailStatus::ExternalSecret { state } => super::badges::badge(
             super::tables::eso_state_tone(*state),
             &catalog.eso_state(*state),
         ),
         DetailStatus::Store { ready } => {
             let text = catalog.text(kd_api::catalog::condition_state_key(ready));
-            super::peek::badge(condition_tone(ready), &format!("Ready · {text}"))
+            super::badges::badge(condition_tone(ready), &format!("Ready · {text}"))
         }
         DetailStatus::None => match &detail.summary {
             DetailSummary::Resource(summary) => generic_badge(view, detail, summary),
@@ -712,8 +546,11 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
 /// the expiry of a Certificate), else its `Ready` condition in its tone.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
     let kind_view = Arc::clone(&view.frame.kind_view);
-    if let Some(row) = super::peek::find_row(&kind_view.table, &detail.key, 0.0) {
-        return super::peek::generic_badges(view, &kind_view, Some(row));
+    // The rows around the scroll of the list beside the drawer first: the row of the
+    // drawer is usually the selected one, on screen.
+    let scroll_top = view.ui.table(kd_api::view::TableId::Resources).scroll_top;
+    if let Some(row) = super::badges::find_row(&kind_view.table, &detail.key, scroll_top) {
+        return super::badges::generic_badges(view, &kind_view, Some(row));
     }
     let ready = summary
         .conditions
@@ -722,7 +559,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     match ready {
         Some(ready) => {
             // A Certificate reads its `Ready` as a state ("Ready", "Not ready"), as in
-            // its peek.
+            // its list.
             let word = matches!(detail.key.kind, Kind::Resource(id) if id == kd_api::resources::cert_manager::certificates())
                 .then(|| {
                     let raw = match ready.status {
@@ -739,7 +576,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
                     Severity::Warning => StatusTone::Warning,
                     _ => condition_tone(&ready.status),
                 };
-                return super::peek::badge(tone, &word);
+                return super::badges::badge(tone, &word);
             }
             let text = view
                 .catalog()
@@ -749,7 +586,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
                 Severity::Warning => StatusTone::Warning,
                 _ => condition_tone(&ready.status),
             };
-            super::peek::badge(tone, &format!("Ready · {text}"))
+            super::badges::badge(tone, &format!("Ready · {text}"))
         }
         None => rsx! {},
     }
@@ -810,7 +647,7 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     });
                 }
                 items.push(Meta {
-                    label: catalog.text(list_keys::PEEK_READY),
+                    label: catalog.text(dkeys::FIELD_READY),
                     value: catalog.ready(*ready),
                     mono: false,
                     title: None,
@@ -834,7 +671,7 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     });
                 }
                 items.push(Meta {
-                    label: catalog.text(list_keys::PEEK_LAST_SYNC),
+                    label: catalog.text(dkeys::FIELD_LAST_SYNC),
                     value: catalog.last_success(summary.refresh_time, now),
                     mono: false,
                     title: summary.refresh_time.map(|at| catalog.date_time(at, now)),
@@ -899,38 +736,51 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
     }
 }
 
-/// Whether the Why tab gets its red dot: the object fails (a failing Pod, an
-/// ExternalSecret in error, a store not ready, a kind of the generic browser whose
-/// severity fails), or the chain the app already holds for it has a cause.
+/// Whether the object of the detail fails, so that its Why tab shows with its red dot
+/// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
+/// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
+/// cause, or an object whose chain the app already holds has a cause.
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     // An Application or a Certificate: its "Why?" has a cause.
     if let Some(cause) = super::why::summary_has_cause(view) {
         return cause;
     }
-    let failing = detail.is_some_and(|detail| match (&detail.header.status, &detail.summary) {
-        (DetailStatus::Pod { severity, .. }, _) => *severity == Severity::Failing,
-        (DetailStatus::ExternalSecret { state }, _) => {
+    let failing = detail.is_some_and(|detail| match &detail.header.status {
+        DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
+        DetailStatus::ExternalSecret { state } => {
             super::tables::eso_state_tone(*state) == StatusTone::Critical
         }
-        (DetailStatus::Store { ready }, _) => *ready == ConditionState::False,
-        (_, DetailSummary::Resource(summary)) => summary.severity == Severity::Failing,
         _ => false,
     });
     failing
         || known_detail_chain(view)
-            .and_then(crate::peek::cause)
+            .and_then(crate::chain::cause)
             .is_some()
 }
 
-/// The tabs of the object: Overview, Why (its red dot), Events (their count), Logs,
-/// YAML.
+/// Notes in `ui` whether the object of its detail fails, as this render shows it
+/// ([`why_failing`]): the reducers then offer its Why tab (`w`, the arrows, a click,
+/// "Copier la chaîne") exactly when the tab bar draws it. Called before each key and
+/// click is applied; a detail of another object than the one drawn is left as it is.
+pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return;
+    };
+    let failing = why_failing(view, shown_detail(view, state));
+    if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
+        detail.failing = failing;
+    }
+}
+
+/// The tabs of the object: Overview, Why (only while it fails, with its red dot),
+/// Events (their count), Logs, YAML.
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
     let tabs: Vec<Element> = state
-        .tabs()
+        .tabs_when(dot)
         .into_iter()
         .map(|tab| {
             let label = catalog.detail_tab(tab);
@@ -1008,13 +858,11 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         // An Application or a Certificate: the shared "Why?" from its detail (nothing
         // asked for).
         DetailTab::Why if super::why::has_summary_why(&state.key) => super::why::tab(view),
-        DetailTab::Why => match detail.map(|detail| &detail.summary) {
-            // Any other kind of the generic browser: its owners, children and relations.
-            Some(DetailSummary::Resource(summary)) => super::kinds::relations(view, summary),
-            _ if matches!(state.key.kind, Kind::Resource(_)) => rsx! {},
-            _ if !why_requested(&view.ui) => why_prompt(view),
-            _ => super::why::tab(view),
-        },
+        // A Pod or an ExternalSecret: its chain, once asked for. No other kind has the
+        // tab (its relations are in "Related").
+        DetailTab::Why if !DetailTab::has_why(state.key.kind) => rsx! {},
+        DetailTab::Why if !why_requested(&view.ui) => why_prompt(view),
+        DetailTab::Why => super::why::tab(view),
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
     }
@@ -1115,8 +963,7 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         };
     }
     let key = &detail.key;
-    let banner =
-        has_chain(key).then(|| super::cause::banner(view, key, super::cause::Place::Detail));
+    let banner = has_chain(key).then(|| super::cause::banner(view, key));
     let main = match &detail.summary {
         DetailSummary::Empty => {
             let text = catalog.text(keys::DETAIL_NOT_FOUND);
@@ -1144,7 +991,7 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         },
     };
     let events = latest_events(view, detail);
-    let one_column = !layout::peek_docked(view.ui.window.width as f32);
+    let one_column = !two_columns(view);
     rsx! {
         div { class: if one_column { "ov one" } else { "ov" },
             div { class: "ov-main",
@@ -1223,8 +1070,9 @@ fn container_state(view: &View, container: &ContainerView) -> ContainerState {
 }
 
 /// "Containers": each container of the Pod with its image, its state at the right in
-/// its tone, its last termination, and the raw message of its state with the names of
-/// the objects the app holds as links.
+/// its tone, its last termination, its ports (each with "Rediriger…", [`super::ports`]),
+/// and the raw message of its state with the names of the objects the app holds as
+/// links.
 fn containers_part(view: &View, pod_key: &ObjectKey, pod: &PodSummary) -> Element {
     let catalog = view.catalog();
     let items: Vec<Element> = pod
@@ -1284,6 +1132,9 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
     });
     let message = message.map(|message| display_safe(&message).into_owned());
     let tone = tone.css_class();
+    // Its ports, each with its own forward of the Pod.
+    let ports =
+        (!container.ports.is_empty()).then(|| super::ports::rows(view, pod, &container.ports));
     rsx! {
         div { key: "{name}", class: "ctr",
             div { class: "top",
@@ -1309,8 +1160,11 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
             if let Some(last) = last {
                 p { class: "ct-last", "{last}" }
             }
+            if let Some(ports) = ports {
+                {ports}
+            }
             if let Some(message) = message {
-                {super::peek::linked_message(view, pod, &message)}
+                {super::badges::linked_message(view, pod, &message)}
             }
         }
     }
@@ -1616,7 +1470,7 @@ fn event_row(view: &View, owner: &ObjectKey, index: usize, event: &DetailEvent) 
             // tab wraps it).
             span { class: "em", title: message_title,
                 if let Some(message) = message {
-                    {super::peek::linked_message(view, owner, &message)}
+                    {super::badges::linked_message(view, owner, &message)}
                 }
             }
             span { class: "cnt", "{count}" }
@@ -1634,6 +1488,9 @@ pub struct RelatedLine {
     pub name: String,
     /// The key that opens its detail, when the app knows its kind.
     pub key: Option<ObjectKey>,
+    /// How a relation of a generic kind is related ("Propriétaire", "Enfant", or the
+    /// finer label of its group), in the tooltip of its kind.
+    pub relation: Option<String>,
 }
 
 /// The kind of the name `kind_name` (`Pod`, `ReplicaSet`): a kind of the core, or a kind
@@ -1671,6 +1528,7 @@ fn related(view: &View, kind_name: &str, namespace: Option<&str>, name: &str) ->
         kind: display_safe(kind_name).into_owned(),
         name: display_safe(name).into_owned(),
         key,
+        relation: None,
     }
 }
 
@@ -1745,10 +1603,19 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
                     }
                     _ => display_safe(&object.name).into_owned(),
                 };
+                let relation = match &object.label {
+                    Some(label) => view.catalog().text(label),
+                    None => view.catalog().text(match object.relation {
+                        RelationKind::Owner => kind_keys::RELATION_OWNER,
+                        RelationKind::Child => kind_keys::RELATION_CHILD,
+                        RelationKind::Related => kind_keys::RELATION_RELATED,
+                    }),
+                };
                 lines.push(RelatedLine {
                     kind: display_safe(&object.kind_name).into_owned(),
                     name,
                     key: object.key.clone(),
+                    relation: Some(relation),
                 });
             }
         }
@@ -1891,15 +1758,23 @@ pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
     }
 }
 
+/// Whether the Overview has two columns: a wide drawer in a window where the drawer
+/// docks (the whole main panel); one column otherwise.
+fn two_columns(view: &View) -> bool {
+    view.ui.list_covered() && view.ui.drawer_docked()
+}
+
 /// The width of the column of Related: the right column of the Overview, or the whole
-/// page in one column (below the width where the peek docks) less its paddings.
+/// drawer in one column less its paddings.
 fn related_column_width(view: &View) -> f64 {
     let window = view.ui.window.width as f32;
-    if layout::peek_docked(window) {
+    // The paddings of the drawer (24 px each side).
+    if two_columns(view) {
         f64::from(layout::DETAIL_SIDE_WIDTH)
-    } else {
-        // The page paddings (24 px each side).
+    } else if view.ui.list_covered() {
         f64::from(layout::main_panel_width(window)) - 48.0
+    } else {
+        f64::from(view.ui.drawer_width()) - 48.0
     }
 }
 
@@ -1956,7 +1831,7 @@ fn related_row(
     let id = format!("{index}-{}-{}", line.kind, line.name);
     let open_view = view.clone();
     let title = catalog.text_with(
-        list_keys::PEEK_LINK_TITLE,
+        dkeys::LINK_TITLE,
         &[("object", &format!("{} {}", line.kind, line.name))],
     );
     let (state_text, tone) = match state {
@@ -1968,9 +1843,14 @@ fn related_row(
     let fit = fit_related(room, &line.name, state_text.as_deref());
     let shown = fit.name;
     let class = if fit.state_below { "rel two" } else { "rel" };
+    // The kind is whole in its tooltip, with how it is related (a generic kind).
+    let kind_title = match &line.relation {
+        Some(relation) => format!("{} · {relation}", line.kind),
+        None => line.kind.clone(),
+    };
     rsx! {
         div { key: "{id}", class: class,
-            span { class: "kd", title: "{line.kind}", "{line.kind}" }
+            span { class: "kd", title: "{kind_title}", "{line.kind}" }
             if let Some(key) = line.key {
                 a {
                     class: "rlink mono",
@@ -1978,12 +1858,7 @@ fn related_row(
                     title: "{title}",
                     onclick: move |event: MouseEvent| {
                         event.prevent_default();
-                        let key = key.clone();
-                        open_view
-                            .update(move |ui| {
-                                let table = ui.active_table();
-                                crate::keys::open_detail(ui, table, key, DetailTab::Overview)
-                            })
+                        super::badges::open_in_drawer(&open_view, key.clone());
                     },
                     "{shown}"
                 }
@@ -2034,7 +1909,7 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
     if list.is_empty() {
         return rsx! {};
     }
-    section(catalog.text(list_keys::PEEK_PROPERTIES), None, fields(list))
+    section(catalog.text(dkeys::PROPERTIES), None, fields(list))
 }
 
 /// "Labels" (chips, mono) and the annotations, each when there are some.
@@ -2135,21 +2010,30 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
             metadata_only,
             ..
         }) => {
+            // Edit mode: the editor starts from this text ([`crate::edit::reconcile`]).
+            if let Some(edit) = state.edit.as_ref().filter(|_| !metadata_only) {
+                return super::edit::editor(view, state, edit, text);
+            }
             let copy = catalog.text(keys::ACTION_COPY);
             let note = metadata_only.then(|| catalog.text(keys::YAML_VALUES_FORBIDDEN));
             let copy_view = view.clone();
             let lines = yaml_lines(text.as_str());
+            let edit = crate::actions::has(&state.key, crate::actions::ObjectAction::Edit)
+                .then(|| super::edit::edit_button(view, &state.key, *metadata_only));
             rsx! {
                 div { class: "yaml-bar",
                     span { class: "tag start", "{read_only}" }
                     if let Some(note) = note {
                         span { class: "note", "{note}" }
                     }
-                    button {
-                        class: "btn small copy",
-                        r#type: "button",
-                        onclick: move |_| copy_view.update(|_| vec![Effect::CopyYaml]),
-                        "{copy}"
+                    div { class: "edit-actions",
+                        {edit}
+                        button {
+                            class: "btn small copy",
+                            r#type: "button",
+                            onclick: move |_| copy_view.update(|_| vec![Effect::CopyYaml]),
+                            "{copy}"
+                        }
                     }
                 }
                 pre { id: YAML_ELEMENT_ID, class: "yaml selectable",
@@ -2471,31 +2355,6 @@ mod tests {
         assert_eq!(lines[5].rest, "plain");
     }
 
-    #[test]
-    fn the_namespace_crumb_gives_way_before_the_name_is_cut() {
-        let name = "api-7d9f8c6b5-4xk2p";
-        // Room for everything.
-        let fit = fit_crumbs(900.0, "Pods", Some("payments"), name);
-        assert_eq!(fit.name, name);
-        assert!(fit.namespace);
-        // A long name: the namespace shrinks first, the name stays whole.
-        let long = "checkout-api-canary-7f9c4d8b6c-x2k8q-with-a-very-long-suffix";
-        let width = 21.0 + 40.0 + 25.0 + 36.0 + 25.0 + mono_fit_width(long.chars().count(), 12.0);
-        let fit = fit_crumbs(
-            width + 1.0,
-            "Pods",
-            Some("payments-production-eu-west"),
-            long,
-        );
-        assert_eq!(fit.name, long);
-        assert!(fit.namespace);
-        // Narrower: the name is cut in its middle, its end kept.
-        let fit = fit_crumbs(320.0, "Pods", Some("payments"), long);
-        assert!(fit.name.contains('…'), "{}", fit.name);
-        assert!(fit.name.ends_with("suffix"), "{}", fit.name);
-        assert!(fit.name.chars().count() < long.chars().count());
-    }
-
     /// A related name cut to its room fits it as WebKit draws SF Mono (7.42 px at
     /// 12 px): one ellipsis, in its middle, its end kept; with a state too.
     #[test]
@@ -2517,54 +2376,5 @@ mod tests {
         // Whole when it fits in SF Mono.
         let whole = fit_related(sf_mono(name) + 1.0, name, None);
         assert_eq!(whole.name, name);
-    }
-
-    /// The name drawn in the breadcrumb of a rendered page.
-    fn crumb_name(html: &str) -> String {
-        let at = html.find("class=\"cb-name mono\"").expect("the name crumb");
-        let start = at + html[at..].find('>').expect("its tag") + 1;
-        let end = start + html[start..].find("</b>").expect("its end");
-        html[start..end].to_string()
-    }
-
-    /// The breadcrumb counts every item of the right of the bar: with the chips of the
-    /// stale watches and of the resync, the name is cut (in its middle, its end kept)
-    /// where it is whole without them, and the crumbs never overlap the actions.
-    #[test]
-    fn the_crumbs_leave_room_for_every_chip_of_the_bar() {
-        let long = "checkout-api-canary-7f9c4d8b6c-x2k8q-with-a-very-long-suffix";
-        let detail = pod_with(|detail| {
-            detail.key = ObjectKey::namespaced(Kind::Pod, "payments", long);
-        });
-        let key = detail.key.clone();
-        let page = |fixture: crate::source::Fixture, width: f64| {
-            let mut ui = fixture::detail_ui(key.clone(), DetailTab::Logs);
-            ui.window.width = width;
-            let mut dom = app(fixture, ui);
-            let _ = dom.render_immediate_to_vec();
-            dioxus_ssr::render(&dom)
-        };
-        let with_chips = fixture::detail_fixture(detail.clone());
-        let html = page(with_chips, 1100.0);
-        assert!(
-            html.contains("chip-warn watches"),
-            "the fixture has the chip"
-        );
-        let shown = crumb_name(&html);
-        assert!(shown.contains('…'), "{shown}");
-        assert!(shown.ends_with("suffix"), "{shown}");
-        // Without the chips the same window has room for more of the name.
-        let mut quiet = fixture::detail_fixture(detail);
-        let mut pods = (*quiet.pods).clone();
-        pods.sections.clear();
-        quiet.pods = Arc::new(pods);
-        let mut external_secrets = (*quiet.external_secrets).clone();
-        external_secrets.sections.clear();
-        quiet.external_secrets = Arc::new(external_secrets);
-        quiet.status.lists.clear();
-        let html = page(quiet, 1100.0);
-        assert!(!html.contains("chip-warn watches"));
-        assert!(!html.contains("class=\"resync\""));
-        assert!(crumb_name(&html).chars().count() > shown.chars().count());
     }
 }

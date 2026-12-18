@@ -3,7 +3,9 @@
 //! [`App`] is the only component with hooks. It holds the UI state in a signal, takes one
 //! [`Frame`] from the [`Source`] per render, and calls plain render functions, one module
 //! per part of the window (sidebar and its foot, main bar, the Issues screen [`issues`]
-//! and its pane, Pods screen, ESO view, the shared "Why?" [`why`], context picker), plus the banner slot, the dialogs of live mode, the command
+//! and its pane, Pods screen, ESO view, the page of the port-forwards [`port_forward`],
+//! the shared "Why?" [`why`], context picker), plus the banner slot, the dialogs of live
+//! mode, the command
 //! palette ([`palette`], ⌘K), the shortcuts sheet ([`shortcuts`], `?`), and the
 //! assistant panel ([`assistant`], ⌘J) with its settings dialog
 //! ([`assistant_settings`]).
@@ -13,8 +15,10 @@
 //! The sidebar on the window background, full height (the traffic lights in its top
 //! 44 px); the main panel inset by 8 px at the top, right and bottom, its main bar
 //! ([`mainbar`], with the saved views of a list, [`lists`]) on top, then the one banner
-//! slot (rule L6), then the screen with the peek pane of its selected row docked on its
-//! right from 1 280 px (or a drawer over it, [`peek`]).
+//! slot (rule L6), then the screen with the detail drawer of an object on its right,
+//! docked from 1 280 px (over the list below), or the whole panel when it is wide
+//! ([`detail`], [`crate::drawer`]); on the Issues screen, the issue pane takes that
+//! place while no drawer is open ([`issues`]).
 //!
 //! # Focus
 //!
@@ -22,7 +26,7 @@
 //! the DOM focus is inside it. Every focus move ([`Effect::Focus`]) checks that its
 //! element is still in the page; when it is gone (or never mounted), the focus goes to
 //! `.app` itself, never to `<body>`. An overlay that goes away (the palette, the sheet,
-//! a menu, the peek, a dialog) gives the focus back to its region the same way.
+//! a menu, the drawer, a dialog) gives the focus back to its region the same way.
 //! Those functions receive a [`View`] and return an [`Element`]; their event handlers
 //! change the state and run [`Effect`]s through [`run_effects`].
 //!
@@ -34,9 +38,10 @@
 //! window re-renders from a fresh frame. Scrolling re-renders on its own (the scroll
 //! offset is UI state), and slices the published view synchronously.
 
-pub mod argo;
+pub mod actions;
 pub mod assistant;
 pub mod assistant_settings;
+pub mod badges;
 pub mod banner;
 pub mod cause;
 pub mod cert_manager;
@@ -44,6 +49,7 @@ pub mod charts;
 pub mod detail;
 pub mod diagnostic;
 pub mod dialogs;
+pub mod edit;
 pub mod eso;
 pub mod eso_history;
 pub mod foot;
@@ -55,10 +61,11 @@ pub mod logs_tab;
 pub mod mainbar;
 pub mod overview;
 pub mod palette;
-pub mod peek;
 pub mod picker;
 pub mod port_forward;
+pub mod ports;
 pub mod protected;
+pub mod row_menu;
 pub mod secret_values;
 pub mod shortcuts;
 pub mod sidebar;
@@ -81,8 +88,8 @@ use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, close_picker, handl
 use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
-use crate::source::{Frame, HostData, Source};
-use crate::state::{Region, Screen, SidebarStop, UiState, WindowSize};
+use crate::source::{Frame, HostData, IssueNarrowing, Source};
+use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::reveal_scroll_top;
 
 /// What the app is launched with (given to Dioxus as a root context).
@@ -111,7 +118,7 @@ pub struct Handles {
     /// The root `.app` element: the focus falls back to it ([`focus`]).
     pub app: Signal<Option<Rc<MountedData>>>,
     /// Whether the host keeps the index of the palette up to date (the palette or the
-    /// peek is open): the last value sent.
+    /// drawer is open): the last value sent.
     pub index_wanted: CopyValue<bool>,
     /// The sidebar.
     pub sidebar: Signal<Option<Rc<MountedData>>>,
@@ -132,14 +139,14 @@ pub struct Handles {
     /// again: the position, not the path, finds it. A line created again replaces its
     /// entry; the entries past the last line are never looked up.
     pub picker_files: CopyValue<HashMap<usize, Rc<MountedData>>>,
-    /// The peek pane (its focus target, also in its chain view).
+    /// The issue pane of the Issues screen (its focus target).
     pub chain: Signal<Option<Rc<MountedData>>>,
-    /// The scrolled area of the chain view of the peek.
+    /// The scrolled area of the "Why?" shown (the issue pane, the Why tab).
     pub chain_scroll: Signal<Option<Rc<MountedData>>>,
-    /// The mounted lines of the chain panel the keyboard can focus, to scroll them into
+    /// The mounted lines of the chain shown the keyboard can focus, to scroll them into
     /// view (rule R3). A line mounted again replaces its entry.
     pub chain_items: CopyValue<HashMap<ChainFocus, Rc<MountedData>>>,
-    /// The detail view (its focus target).
+    /// The detail drawer (its focus target).
     pub detail: Signal<Option<Rc<MountedData>>>,
     /// The scrolled area of the log lines.
     pub log_scroll: Signal<Option<Rc<MountedData>>>,
@@ -162,12 +169,17 @@ pub struct Handles {
     /// The mounted rows of the palette by their key, to scroll the highlighted one into
     /// view. A row mounted again replaces its entry.
     pub palette_rows: CopyValue<HashMap<String, Rc<MountedData>>>,
+    /// The scrolled list of the popover of the namespace token.
+    pub namespace_list: Signal<Option<Rc<MountedData>>>,
+    /// The mounted rows of that popover by namespace ("*" for "Tous les namespaces"), to
+    /// scroll the keyboard row into view. A row mounted again replaces its entry.
+    pub namespace_rows: CopyValue<HashMap<String, Rc<MountedData>>>,
     /// The shortcuts sheet.
     pub sheet: Signal<Option<Rc<MountedData>>>,
-    /// The buttons of the open popover of a port-forward by position (0: "Copier
+    /// The buttons of the unfolded row of the port-forwards by position (0: "Copier
     /// l'URL"), for Tab to move between them. A button mounted again replaces its
     /// entry; the entries past the last button are never looked up.
-    pub forward_popover: CopyValue<HashMap<usize, Rc<MountedData>>>,
+    pub forward_buttons: CopyValue<HashMap<usize, Rc<MountedData>>>,
     /// The two buttons of the confirmation popup of a protected action, for Tab to move
     /// between them. A button mounted again replaces its entry.
     pub popup_buttons: CopyValue<HashMap<crate::protected::ConfirmButton, Rc<MountedData>>>,
@@ -184,9 +196,11 @@ pub struct Handles {
     pub more_items: CopyValue<HashMap<usize, Rc<MountedData>>>,
     /// The position of the item of the "⋯" menu that has the focus.
     pub more_index: CopyValue<usize>,
+    /// The text field of the editor of the YAML tab.
+    pub editor: Signal<Option<Rc<MountedData>>>,
 }
 
-/// Remembers a mounted line of the chain panel that the keyboard can focus.
+/// Remembers a mounted line of the chain shown that the keyboard can focus.
 pub fn remember_chain_item(handles: Handles, focus: ChainFocus, element: Rc<MountedData>) {
     let mut items = handles.chain_items;
     items.write().insert(focus, element);
@@ -217,14 +231,17 @@ impl Handles {
             palette_input: Signal::new(None),
             palette_list: Signal::new(None),
             palette_rows: CopyValue::new(HashMap::new()),
+            namespace_list: Signal::new(None),
+            namespace_rows: CopyValue::new(HashMap::new()),
             sheet: Signal::new(None),
-            forward_popover: CopyValue::new(HashMap::new()),
+            forward_buttons: CopyValue::new(HashMap::new()),
             popup_buttons: CopyValue::new(HashMap::new()),
             columns: CopyValue::new(crate::table::ColumnMemory::default()),
             composer: Signal::new(None),
             assistant_list: Signal::new(None),
             more_items: CopyValue::new(HashMap::new()),
             more_index: CopyValue::new(0),
+            editor: Signal::new(None),
         }
     }
 
@@ -242,6 +259,7 @@ impl Handles {
             FocusTarget::PaletteInput => self.palette_input,
             FocusTarget::Sheet => self.sheet,
             FocusTarget::Composer => self.composer,
+            FocusTarget::Editor => self.editor,
         };
         signal.peek().clone()
     }
@@ -275,17 +293,22 @@ impl View {
         &self.app.catalog
     }
 
-    /// Changes the UI state with `change`, then runs the effects it returns.
+    /// Changes the UI state with `change`, then runs the effects it returns. Whether
+    /// the object of the detail fails is noted first, as this render shows it (its Why
+    /// tab, [`detail::note_failing`]). A change that would leave a changed draft of the
+    /// editor waits for "Abandonner les modifications ?" ([`crate::edit::hold_leave`]).
     pub fn update(&self, change: impl FnOnce(&mut UiState) -> Vec<Effect>) {
         let mut state = self.state;
         let mut next = state.peek().clone();
+        detail::note_failing(self, &mut next);
         let mut effects = change(&mut next);
+        crate::edit::hold_leave(&state.peek(), &mut next, &mut effects);
         refocus_after_overlay(&state.peek(), &next, &mut effects);
         if next != *state.peek() {
             state.set(next);
         }
         run_effects(effects, self);
-        after_peek(
+        after_drawer(
             &self.app.source,
             &mut self.state.clone(),
             &self.frame,
@@ -297,23 +320,25 @@ impl View {
             &self.host_data,
             &self.frame,
         );
-        protected::after_change(
+        if let Some(target) = protected::after_change(
             &self.app.source,
             &mut self.state.clone(),
             &mut self.host_data.clone(),
             &self.frame,
-        );
+        ) {
+            focus(self.handles, target);
+        }
         subscribe_overview(
             &self.app.source,
             &self.state,
             &mut self.host_data.clone(),
             &self.frame,
         );
-        subscribe_issues(
-            &self.app.source,
-            &self.state,
+        subscribe_issues(&self.app.source, &mut self.host_data.clone(), &self.frame);
+        narrow_issues(
+            &mut self.state.clone(),
             &mut self.host_data.clone(),
-            &self.frame,
+            self.catalog(),
         );
         let shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
         run_effects(shown, self);
@@ -321,26 +346,32 @@ impl View {
 }
 
 /// The overlays that hold the focus while they are open: the palette, the sheet, the
-/// menus of the sidebar foot, of the peek and of the detail, the diagnostic preview,
-/// the context picker, the dialogs of live mode and of the protected actions, the
-/// popover of a port-forward, the peek itself, the assistant panel and its settings
-/// dialog.
-fn overlays(ui: &UiState) -> [bool; 14] {
+/// menus of the sidebar foot, the popovers of the namespace token and of the columns,
+/// the menus of the issue pane, of the drawer and of a row, the diagnostic preview,
+/// the context picker, the dialogs of live mode and of the protected actions (the
+/// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
+/// pane and the drawer themselves, the assistant panel and its settings dialog.
+fn overlays(ui: &UiState) -> [bool; 19] {
     [
         ui.palette.open,
         ui.shortcuts_open,
         ui.language_menu.open,
+        ui.namespace_menu.is_some(),
+        ui.columns.menu.is_some(),
         ui.more_menu,
         ui.diagnostic.is_some(),
         ui.picker.open,
         ui.live.confirm_switch.is_some(),
         ui.protected.chooser.is_some(),
-        ui.port_forward.popover.is_some(),
-        ui.peek_visible(),
-        ui.peek.menu,
+        ui.protected.scale.is_some(),
+        ui.port_forward.open.is_some(),
+        ui.pane_visible(),
+        ui.pane.menu,
+        ui.detail.is_some(),
         ui.detail
             .as_ref()
             .is_some_and(|detail| detail.menu || detail.why_menu),
+        ui.row_menu.is_some(),
         ui.assistant.open,
         ui.assistant.settings.is_some(),
     ]
@@ -369,29 +400,19 @@ pub fn refocus_after_overlay(before: &UiState, after: &UiState, effects: &mut Ve
     }
 }
 
-/// After a change: the peek asks the core for the detail of its object when it needs
-/// it ([`crate::peek::detail_due`]: a row of the Pods or External Secrets list, built
-/// from the core's state, never a request to the cluster), and the host keeps the index of the palette
-/// up to date while the palette or the peek is open (the names the peek links).
-pub fn after_peek(source: &Source, state: &mut Signal<UiState>, frame: &Frame, handles: Handles) {
+/// After a change: the drawer that followed the selection of a generic list asks the
+/// cluster for its object once the selection rests ([`crate::drawer::take_due`]), and
+/// the host keeps the index of the palette up to date while the palette or the drawer
+/// is open (the names the drawer links, the states of its related objects).
+pub fn after_drawer(source: &Source, state: &mut Signal<UiState>, frame: &Frame, handles: Handles) {
     let mut next = state.peek().clone();
-    let table = next.active_table();
-    let published = match table {
-        TableId::Pods => frame.pods.selected.as_ref(),
-        TableId::ExternalSecrets => frame.external_secrets.selected.as_ref(),
-        TableId::Resources => frame.kind_view.table.selected.as_ref(),
-    };
-    let object = crate::peek::object(&next, table, published);
-    let command = crate::peek::detail_due(&mut next, table, object.as_ref());
-    // The detail keeps it wanted too: its related column, its meta line and the links of
-    // its messages read the states of what the host holds (memory only).
+    let due = crate::drawer::take_due(&mut next);
     // The issue pane links nothing: it never keeps the index.
-    let peek = next.peek_visible() && next.screen != Screen::Issues;
-    let wanted = next.palette.open || peek || next.detail.is_some();
+    let wanted = next.palette.open || next.detail.is_some();
     if next != *state.peek() {
         state.set(next);
     }
-    if let Some(command) = command {
+    if let Some((table, command)) = due {
         // A stopped host shows in the sidebar foot.
         let _ = source.send(frame.generation_for(table), command);
     }
@@ -413,24 +434,26 @@ pub fn resolve_show_pending(state: &mut Signal<UiState>, frame: &Frame) -> Vec<E
         TableId::Pods => {
             let view = frame.pods.as_ref();
             let filtered = !view.filter.is_empty()
-                || view.namespace.is_some()
+                || !view.namespace.is_all()
                 || view.view != kd_api::view::ListView::All;
             crate::palette::resolve_show_pending(&mut next, view, filtered)
         }
         TableId::ExternalSecrets => {
             let view = frame.external_secrets.as_ref();
             let filtered = !view.filter.is_empty()
-                || view.namespace.is_some()
+                || !view.namespace.is_all()
                 || view.view != kd_api::view::ListView::All;
             crate::palette::resolve_show_pending(&mut next, view, filtered)
         }
         TableId::Resources => {
             let kind_view = frame.kind_view.as_ref();
             let same_kind = kind_view.kind.is_some() && kind_view.kind == next.screen.kind();
+            // Its table says the namespace that limits its rows (the browser filters it
+            // in memory, as the Pods list does).
             let view = &kind_view.table;
             let filtered = same_kind
                 && (!view.filter.is_empty()
-                    || view.namespace.is_some()
+                    || !view.namespace.is_all()
                     || view.view != kd_api::view::ListView::All);
             crate::palette::resolve_show_pending(&mut next, view, filtered)
         }
@@ -446,6 +469,16 @@ pub fn resolve_show_pending(state: &mut Signal<UiState>, frame: &Frame) -> Vec<E
 /// ([`crate::picker::default_highlight`]).
 pub fn current_context_name(view: &View) -> Option<String> {
     crate::picker::default_highlight(&view.frame.contexts)
+}
+
+/// Whether the screen of `ui` draws the namespace token, with the kinds of `frame`
+/// ([`crate::lists::shows_namespace_token`]).
+pub fn shows_namespace_token(ui: &UiState, frame: &Frame) -> bool {
+    let namespaced = match ui.screen {
+        Screen::Kind(id) => frame.kinds.get(id).map(|kind| kind.namespaced),
+        _ => None,
+    };
+    crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), namespaced)
 }
 
 /// Subscribes to the dashboard data once per context generation and range
@@ -476,22 +509,16 @@ pub fn subscribe_overview(
     }
 }
 
-/// Subscribes to the issue list while the Issues screen is shown, once per context
-/// generation, and unsubscribes once it is left ([`crate::issues::subscription`]).
-pub fn subscribe_issues(
-    source: &Source,
-    state: &Signal<UiState>,
-    data: &mut Signal<HostData>,
-    frame: &Frame,
-) {
+/// Subscribes to the issue list once per context generation, for the session
+/// ([`crate::issues::subscription`]): the sidebar shows the count of open issues on
+/// every screen.
+pub fn subscribe_issues(source: &Source, data: &mut Signal<HostData>, frame: &Frame) {
     // Before the first pick nothing is sent: no host runs.
     if frame.no_context() {
         return;
     }
-    let screen = state.peek().screen;
     let sent = data.peek().issues_sent;
-    let Some((command, next)) = crate::issues::subscription(sent, frame.context_gen(), screen)
-    else {
+    let Some((command, next)) = crate::issues::subscription(sent, frame.context_gen()) else {
         return;
     };
     // A stopped host shows in the sidebar foot; the next wake tries again.
@@ -503,6 +530,31 @@ pub fn subscribe_issues(
     }
 }
 
+/// Narrows the issue list to the namespaces picked for every list and to the search of
+/// the Issues screen (its titles in the language of the UI, from `catalog`), when they
+/// changed ([`HostData::narrow_issues`]), then keeps the highlight of the Issues screen
+/// on an issue of what is shown ([`reconcile_issues`]). Returns the DOM key of the row
+/// it moved to.
+pub(crate) fn narrow_issues(
+    state: &mut Signal<UiState>,
+    data: &mut Signal<HostData>,
+    catalog: &Catalog,
+) -> Option<String> {
+    let narrowing = {
+        let ui = state.peek();
+        IssueNarrowing {
+            namespace: ui.namespace.clone(),
+            search: ui.issues.search.clone(),
+            catalog: catalog.clone().with_locale(ui.language),
+        }
+    };
+    if data.peek().issues_narrowing == narrowing {
+        return None;
+    }
+    data.with_mut(|data| data.narrow_issues(&narrowing));
+    reconcile_issues(state, data)
+}
+
 /// Keeps the highlight of the Issues screen on an issue of its tab when a new list
 /// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to.
 pub(crate) fn reconcile_issues(
@@ -511,7 +563,7 @@ pub(crate) fn reconcile_issues(
 ) -> Option<String> {
     let data = data.peek();
     let mut next = state.peek().clone();
-    let moved = crate::issues::reconcile(&mut next, data.issues.as_deref());
+    let moved = crate::issues::reconcile(&mut next, data.shown_issues());
     if next != *state.peek() {
         state.set(next);
     }
@@ -593,6 +645,26 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 scroll_logs_to(view.handles, top)
             }
             Effect::CopyYaml => detail::copy_yaml(),
+            Effect::ReloadYaml(key) => {
+                let mut data = view.host_data;
+                data.with_mut(|data| {
+                    if data
+                        .yaml
+                        .as_deref()
+                        .is_some_and(|answer| answer.key() == &key)
+                    {
+                        data.yaml = None;
+                    }
+                });
+                let table = view.state.peek().active_table();
+                run_effects(
+                    vec![Effect::Send {
+                        table,
+                        command: kd_api::Command::RequestYaml { key },
+                    }],
+                    view,
+                );
+            }
             Effect::CopyChain(format) => why::copy_chain(view, format),
             Effect::ProtectedReason { code, params } => protected::show_reason(view, code, params),
             Effect::SaveLanguage(language) => {
@@ -602,12 +674,14 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     let _ = writer.set_language(language);
                 }
             }
+            Effect::SaveNamespaces(namespaces) => {
+                save_namespaces(view.app.preferences.as_ref(), &view.frame, &namespaces);
+            }
+            Effect::RevealNamespaceRow(index) => reveal_namespace_row(view, index),
             Effect::PaletteIndex(wanted) => {
-                // The peek and the detail keep the index wanted too (the names they link,
-                // the states of their related objects).
-                let wanted = wanted
-                    || view.state.peek().peek_visible()
-                    || view.state.peek().detail.is_some();
+                // The drawer keeps the index wanted too (the names it links, the states
+                // of its related objects).
+                let wanted = wanted || view.state.peek().detail.is_some();
                 let mut index_wanted = view.handles.index_wanted;
                 index_wanted.set(wanted);
                 view.app.source.want_palette(wanted);
@@ -624,6 +698,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealPickerFile(path) => reveal_picker_file(view, &path),
             Effect::OpenAssistantSettings => assistant_settings::open(view),
             Effect::FollowAssistant => scroll_assistant_to_end(view.handles),
+            Effect::CopyName(name) => row_menu::copy_name(&name),
         }
     }
 }
@@ -725,6 +800,47 @@ fn reveal_palette_row(view: &View, index: usize) {
     });
 }
 
+/// Saves the namespaces picked for every list for the context of `frame`, in
+/// `preferences.toml` only (written on a thread of its own; a failure is logged there,
+/// nothing is written when they did not change). Nothing without preferences or before
+/// a context is open.
+fn save_namespaces(
+    preferences: Option<&kd_shell::settings::PreferencesWriter>,
+    frame: &Frame,
+    namespaces: &kd_api::view::NamespaceFilter,
+) {
+    let (Some(writer), Some(context)) = (preferences, frame.context_name()) else {
+        return;
+    };
+    let names = namespaces.iter().map(str::to_string).collect();
+    let _ = writer.set_namespaces(context, &names);
+}
+
+/// Scrolls the popover of the namespace token so that its row `index` is visible, at
+/// the nearest edge, without animation (best effort).
+fn reveal_namespace_row(view: &View, index: usize) {
+    let ui = view.state.peek().clone();
+    let Some(menu) = ui.namespace_menu.as_ref() else {
+        return;
+    };
+    let choices = crate::lists::namespace_choices(&view.frame, &ui.namespace);
+    let rows = crate::lists::namespace_menu_rows(menu, &choices);
+    let Some(row) = rows.get(index) else {
+        return;
+    };
+    let key = row
+        .clone()
+        .unwrap_or_else(|| lists::ALL_ROW_KEY.to_string());
+    let item = view.handles.namespace_rows.read().get(&key).cloned();
+    let scroller = view.handles.namespace_list.peek().clone();
+    let (Some(item), Some(scroller)) = (item, scroller) else {
+        return;
+    };
+    spawn(async move {
+        let _ = scroll_into_view(&item, &scroller).await;
+    });
+}
+
 /// Brings `item` into the scrolled `scroller` at the nearest edge, without animation
 /// ([`nearest_scroll_top`]).
 async fn scroll_into_view(
@@ -811,7 +927,7 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     }
 }
 
-/// Scrolls the chain panel so that `focus` is visible, to the nearest edge and without
+/// Scrolls the chain shown so that `focus` is visible, to the nearest edge and without
 /// animation (rule R3). The line may be gone by the time the queries run: the scroll
 /// is best effort.
 fn reveal_chain_item(handles: Handles, focus: ChainFocus) {
@@ -820,7 +936,7 @@ fn reveal_chain_item(handles: Handles, focus: ChainFocus) {
     });
 }
 
-/// Brings the mounted line of `focus` into the scrolled area of the chain panel, at
+/// Brings the mounted line of `focus` into the scrolled area of the chain shown, at
 /// the nearest edge, with no animation. Dioxus 0.7.10 hands `scrollIntoView` options
 /// it does not read (`vertical` instead of `block`), so the offset is computed here
 /// from the two rectangles ([`nearest_scroll_top`]), the area ending above the fade at
@@ -901,16 +1017,23 @@ pub fn App() -> Element {
     copy_chain_when_shown(&view, copy_scheduled);
     let key_view = view.clone();
     let resize_view = view.clone();
-    // The peek of the selected row of a list: docked from 1 280 px, a drawer under.
-    let peek = view.ui.peek_visible();
-    let docked = peek && view.ui.chain_docked();
-    let drawer = peek && !view.ui.chain_docked();
-    let issues = view.ui.screen == Screen::Issues;
-    let columns = match (docked, issues) {
-        (true, true) => "cols with-pane",
-        (true, false) => "cols with-peek",
-        (false, _) => "cols",
+    // The detail drawer (else the issue pane): docked beside the list from 1 280 px,
+    // over it below; a wide drawer takes the whole panel, the list is not drawn.
+    let drawer = view.ui.detail.is_some();
+    let wide = view.ui.list_covered();
+    let pane = view.ui.pane_visible();
+    let docked = view.ui.drawer_docked();
+    let columns = match (drawer, wide, pane, docked) {
+        (true, false, _, true) => "cols with-drawer",
+        (false, _, true, true) => "cols with-pane",
+        _ => "cols",
     };
+    // The width the user dragged the drawer to (its default token, else).
+    let drawer_style = format!("--drawer-w: {}px;", view.ui.drawer_width());
+    let dragging = view.ui.drawer_drag.is_some();
+    let drag_view = view.clone();
+    let release_view = view.clone();
+    let leave_view = view.clone();
     let mut app_handle = view.handles.app;
     // While a dialog is open, everything under its scrim is inert: Tab cannot reach it
     // and it takes no click (rule L4). The context switcher and the language button stay
@@ -937,21 +1060,19 @@ pub fn App() -> Element {
                 div { class: "main", "inert": inert,
                     {mainbar::render(&view)}
                     {banner::render(&view)}
-                    div { class: columns,
-                        if view.ui.detail.is_some() {
-                            {detail::render(&view)}
-                        } else {
+                    div { class: columns, style: "{drawer_style}",
+                        if !wide {
                             {screen(&view)}
                         }
-                        // One slot for the docked pane and the drawer: crossing the
+                        // One slot for the drawer and the issue pane: crossing the
                         // breakpoint changes the class of the same element, so the focus
                         // it holds stays.
-                        if peek && issues {
-                            {issues::pane(&view, drawer)}
-                        } else if peek {
-                            {peek::render(&view, drawer)}
+                        if drawer {
+                            {detail::render(&view)}
+                        } else if pane {
+                            {issues::pane(&view, !docked)}
                         }
-                        // The assistant panel, over the peek (absent while closed).
+                        // The assistant panel, over the drawer (absent while closed).
                         if view.ui.assistant.open {
                             {assistant::panel(&view)}
                         }
@@ -973,14 +1094,42 @@ pub fn App() -> Element {
             {assistant_settings::dialog(&view)}
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
+            // While the left edge of the drawer is dragged, the whole window follows the
+            // pointer (it may leave the edge).
+            if dragging {
+                div {
+                    class: "drag-shield",
+                    onmousemove: move |event: MouseEvent| {
+                        let x = event.client_coordinates().x;
+                        drag_view.update(|ui| {
+                            crate::drawer::resize_to(ui, x);
+                            Vec::new()
+                        });
+                    },
+                    onmouseup: move |_| {
+                        release_view.update(|ui| {
+                            crate::drawer::end_resize(ui);
+                            Vec::new()
+                        });
+                    },
+                    onmouseleave: move |_| {
+                        leave_view.update(|ui| {
+                            crate::drawer::end_resize(ui);
+                            Vec::new()
+                        });
+                    },
+                }
+            }
         }
     }
 }
 
-/// "Copier la chaîne en Markdown" of the palette, or "Copy chain" of a detail whose
-/// chain the app did not hold yet: once the chain of its object is on screen (the chain
-/// view of the peek, the Why tab), it is copied as `y` copies it ([`why::copy_chain`]: the "Copié"
-/// note shows next to the panel buttons). Scheduled once per object.
+/// "Copier la chaîne en Markdown" of the palette, "Copy chain" of a detail whose chain
+/// the app did not hold yet, or "Copier la chaîne" of the menu of a row: once the chain
+/// of its object is there (the drawer of the object on any
+/// tab: its Why tab, or the copy sources of the page; the pane of the issue whose cause
+/// it is), it is copied as `y` copies it ([`why::copy_chain`]: the "Copié" note shows
+/// next to the panel buttons). Scheduled once per object.
 fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::ObjectKey>>) {
     let Some(key) = view.ui.chain_copy_pending.clone() else {
         if scheduled.peek().is_some() {
@@ -988,19 +1137,27 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
         }
         return;
     };
-    // The chain view of the peek, or the Why tab of the detail of the object (`y` or
-    // "Copy chain" of a detail whose chain the app did not hold yet).
-    let in_why_tab =
-        view.ui.detail.as_ref().is_some_and(|detail| {
-            detail.key == key && detail.tab == kd_api::detail::DetailTab::Why
+    // The drawer of the object (`y` or "Copy chain" of a drawer whose chain the app did
+    // not hold yet: its Why tab when it fails).
+    let in_detail = view
+        .ui
+        .detail
+        .as_ref()
+        .is_some_and(|detail| detail.key == key);
+    // The pane of the issue highlighted, its cause the object, with its chain.
+    let in_issue_pane = view.ui.screen == Screen::Issues
+        && view.ui.pane_visible()
+        && crate::issues::shown(view.data.shown_issues(), &view.ui.issues).is_some_and(|issue| {
+            issue.cause.key == key && issue.chain.as_ref().is_some_and(|chain| chain.start == key)
         });
-    let shown = (view.ui.chain_visible() || in_why_tab)
-        && view.ui.chain.start.as_ref() == Some(&key)
-        && view
-            .data
-            .chain
-            .as_deref()
-            .is_some_and(|chain| chain.start == key);
+    let shown = in_issue_pane
+        || (in_detail
+            && view.ui.chain.start.as_ref() == Some(&key)
+            && view
+                .data
+                .chain
+                .as_deref()
+                .is_some_and(|chain| chain.start == key));
     if !shown || scheduled.peek().as_ref() == Some(&key) {
         return;
     }
@@ -1074,7 +1231,8 @@ pub fn pick_context(view: &View, name: &str) {
 /// and everything that belonged to the previous context is forgotten (selections,
 /// scroll, chains, dialogs, the data of its events, its port-forwards, which the old
 /// host kills: a toast says how many were running); the filter texts and the saved
-/// views are sent again to the new host. On an error the previous context stays, and
+/// views are sent again to the new host, with the namespaces saved for the new
+/// context ([`crate::lists::saved_namespaces`]). On an error the previous context stays, and
 /// the error goes to the sidebar foot.
 pub fn open_context(view: &View, name: &str) {
     let mut data = view.host_data;
@@ -1093,11 +1251,18 @@ pub fn open_context(view: &View, name: &str) {
                 data.with_mut(|data| data.protected.forwards_stopped(stopped, previous));
             }
             // The filter texts and the saved views are sent again to the new host
-            // (rule L2): its lists start on no filter and "All".
+            // (rule L2): its lists start on no filter and "All". The namespaces are
+            // those picked the last time this context was open.
             let frame = view.app.source.frame();
+            let saved = crate::lists::saved_namespaces(view.app.preferences.as_ref(), name);
             let mut commands = Vec::new();
+            // The draft of the editor belonged to the previous context (the switch
+            // confirmation said it would be lost).
+            let mut state = view.state;
+            state.with_mut(crate::edit::drop_for_switch);
             view.update(|ui| {
                 ui.reset_for_new_context();
+                ui.namespace = saved;
                 crate::assistant::context_switched(ui, conversation, name);
                 commands = ui.commands_for_new_context();
                 Vec::new()
@@ -1130,17 +1295,21 @@ fn on_window_resize(view: &View, width: f64, height: f64) {
         return;
     }
     view.update(|ui| {
-        let docked = ui.chain_docked();
+        let docked = ui.drawer_docked();
         ui.window = WindowSize { width, height };
-        // A drawer that just became docked (or the reverse) keeps the focus only
-        // while it is on screen; when it is, the focus goes to it again (the same
-        // element, whatever its place: never `<body>`).
-        if ui.focus == Region::Chain && !ui.peek_visible() {
+        // A pane that just became docked (or the reverse) keeps the focus only while
+        // it is on screen; when it is, the focus goes to it again (the same element,
+        // whatever its place: never `<body>`). So does the detail drawer.
+        if ui.focus == Region::Chain && !ui.pane_visible() {
             ui.focus = Region::Table;
             return vec![Effect::Focus(FocusTarget::Table)];
         }
-        if ui.focus == Region::Chain && ui.chain_docked() != docked {
-            return vec![Effect::Focus(FocusTarget::Chain)];
+        if ui.drawer_docked() != docked {
+            match ui.focus {
+                Region::Chain => return vec![Effect::Focus(FocusTarget::Chain)],
+                Region::Detail => return vec![Effect::Focus(FocusTarget::Detail)],
+                _ => {}
+            }
         }
         Vec::new()
     });
@@ -1153,8 +1322,7 @@ fn screen(view: &View) -> Element {
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
-        Screen::Argo => argo::argo_screen(view),
-        Screen::CertManager => cert_manager::cert_manager_screen(view),
+        Screen::PortForwards => port_forward::page(view),
         Screen::Kind(kind) => kinds::kind_screen(view, kind),
     }
 }
@@ -1200,6 +1368,10 @@ fn on_key(view: &View, event: &KeyboardEvent) {
                 event.prevent_default();
                 open_context(view, &name);
             }
+            ModalKey::KeepEditing => {
+                event.prevent_default();
+                view.update(crate::edit::keep_editing);
+            }
             ModalKey::Hold => event.prevent_default(),
             ModalKey::Pass => {}
         }
@@ -1213,12 +1385,12 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     if port_forward::on_modal_key(view, event, &input) {
         return;
     }
-    // So does the "⋯" menu of the sidebar foot while it is open, and the popover of a
-    // port-forward (Escape goes on to the reducer, which closes it).
+    // So does the "⋯" menu of the sidebar foot while it is open, and the unfolded row of
+    // a port-forward (Escape goes on to the reducer, which closes it).
     if foot::more_menu_key(view, event, &input) {
         return;
     }
-    if port_forward::popover_key(view, event, &input) {
+    if port_forward::row_key(view, event, &input) {
         return;
     }
     // So does the preview of the diagnostic report, and the settings of the assistant.
@@ -1232,19 +1404,153 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     if assistant::on_composer_key(view, event, &input) {
         return;
     }
+    // So does the popover of the namespace token: its search field types the other keys.
+    if namespace_menu_key(view, event, &input) {
+        return;
+    }
+    // So does the column chooser, and the menu of a row.
+    if columns_menu_key(view, event, &input) {
+        return;
+    }
+    if row_menu_key(view, event, &input) {
+        return;
+    }
     if key_down(view, &input) {
         event.prevent_default();
         event.stop_propagation();
     }
 }
 
+/// A key while the popover of the namespace token is open: it keeps them
+/// ([`crate::lists::namespace_menu_key`]); returns whether it is open.
+fn namespace_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
+    let (choices, shown) = {
+        let ui = view.state.peek();
+        if ui.namespace_menu.is_none() {
+            return false;
+        }
+        (
+            crate::lists::namespace_choices(&view.frame, &ui.namespace),
+            shows_namespace_token(&ui, &view.frame),
+        )
+    };
+    // A popover whose token left the screen (a detail opened by a click) holds nothing;
+    // its filter field left with it, so the focus goes to the region.
+    if !shown {
+        view.update(|ui| {
+            ui.namespace_menu = None;
+            Vec::new()
+        });
+        return false;
+    }
+    let mut handled = false;
+    view.update(|ui| {
+        let outcome = crate::lists::namespace_menu_key(ui, input, &choices);
+        handled = outcome.handled;
+        outcome.effects
+    });
+    if handled {
+        event.prevent_default();
+        event.stop_propagation();
+    }
+    true
+}
+
+/// A key while the column chooser is open: it keeps them but the shortcuts of the
+/// window ([`crate::columns::menu_key`]); returns whether it is open.
+fn columns_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
+    let rows = {
+        let ui = view.state.peek();
+        if ui.columns.menu.is_none() {
+            return false;
+        }
+        // A chooser whose list left the screen (under a wide drawer) holds nothing.
+        (crate::columns::has_chooser(ui.screen) && !ui.list_covered())
+            .then(|| crate::columns::menu_rows(crate::columns::shown_list(&ui, &view.frame)))
+    };
+    let Some(rows) = rows else {
+        view.update(crate::columns::close_menu);
+        return false;
+    };
+    let mut handled = false;
+    view.update(|ui| {
+        let outcome = crate::columns::menu_key(ui, input, &rows);
+        handled = outcome.handled;
+        outcome.effects
+    });
+    if handled {
+        event.prevent_default();
+        event.stop_propagation();
+    }
+    true
+}
+
+/// A key while the menu of a row is open: it keeps them but the shortcuts of the window
+/// ([`crate::row_menu::menu_key`]); returns whether it is open. A menu whose row left
+/// the list (gone, filtered out, another screen, under a wide drawer) closes and holds
+/// nothing.
+fn row_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
+    let enabled = {
+        let ui = view.state.peek();
+        let Some(menu) = ui.row_menu.as_ref() else {
+            return false;
+        };
+        let shown = !ui.list_covered()
+            && match &menu.issue {
+                Some(id) => {
+                    ui.screen == Screen::Issues
+                        && view.data.shown_issues().is_some_and(|list| {
+                            crate::issues::find(list, ui.issues.tab, id).is_some()
+                        })
+                }
+                None => {
+                    ui.screen.table() == menu.table
+                        && row_menu::nav_table(&view.frame, menu.table)
+                            .index_of(&menu.key)
+                            .is_some()
+                }
+            };
+        shown.then(|| {
+            crate::row_menu::gated(&view.frame, &view.data.protected, menu)
+                .into_iter()
+                .map(|(action, block)| (action, block.is_none()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let Some(drawn) = enabled else {
+        view.update(|ui| {
+            ui.row_menu = None;
+            Vec::new()
+        });
+        return false;
+    };
+    let mut handled = false;
+    view.update(|ui| {
+        let table = ui
+            .row_menu
+            .as_ref()
+            .map_or(TableId::Pods, |menu| menu.table);
+        let list = row_menu::nav_table(&view.frame, table);
+        let outcome = crate::row_menu::menu_key(ui, input, &drawn, list);
+        handled = outcome.handled;
+        outcome.effects
+    });
+    if handled {
+        event.prevent_default();
+        event.stop_propagation();
+    }
+    true
+}
+
 /// A key of the window once no dialog or menu holds it: the reducer
-/// ([`handle_key`]), its effects, then what follows any change (the peek, the logs,
+/// ([`handle_key`]), its effects, then what follows any change (the drawer, the logs,
 /// the protected actions, the subscriptions). Returns whether the key was used (its
 /// default action is then prevented).
 pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     let mut state = view.state;
     let mut next = state.peek().clone();
+    // `w`, the arrows and `y` offer the Why tab only while the object fails.
+    detail::note_failing(view, &mut next);
     let (picker_rows, picker_files) = if next.picker.open {
         let unread = view.frame.kubeconfig_unread();
         let rows = crate::picker::rows(&view.frame.contexts, &next.picker.query, unread);
@@ -1277,67 +1583,76 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         || view.host_data.peek().port_forward.dialog.is_some();
     let kind_views = crate::lists::kind_views(next.screen, &view.frame.kind_view);
     let before = next.clone();
-    let mut outcome = handle_key(
-        &mut next,
-        input,
-        &KeyContext {
-            table,
-            picker: &picker_rows,
-            picker_files: &picker_files,
-            chain_focus: &chain_focus,
-            chain_objects: &chain_objects,
-            chain_shown,
-            logs: nav,
-            known_chain,
-            exec_block: crate::protected::block_reason(
-                &view.frame,
-                crate::protected::ActionKind::Exec,
-            ),
-            dialog_open,
-            current_context: current_context.as_deref(),
-            palette: &palette_rows,
-            kind_views: &kind_views,
-            issues: view.data.issues.as_deref(),
-        },
-    );
+    let namespace_token = shows_namespace_token(&next, &view.frame);
+    let mut cx = KeyContext {
+        table,
+        picker: &picker_rows,
+        picker_files: &picker_files,
+        chain_focus: &chain_focus,
+        chain_objects: &chain_objects,
+        chain_shown,
+        logs: nav,
+        known_chain,
+        exec_block: crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Exec),
+        edit_block: crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Edit),
+        dialog_open,
+        current_context: current_context.as_deref(),
+        palette: &palette_rows,
+        kind_views: &kind_views,
+        issues: view.data.shown_issues(),
+        namespace_token,
+        kinds: &view.frame.kinds,
+    };
+    // ⌘E has the gate of the bar, the row menu and the palette: the host's refusal of an
+    // edit of the object it targets disables it too.
+    if let Some(object) = crate::keys::action_target(&next, &cx, crate::actions::ObjectAction::Edit)
+    {
+        cx.edit_block =
+            crate::protected::edit_block(&view.frame, &view.host_data.peek().protected, &object);
+    }
+    let mut outcome = handle_key(&mut next, input, &cx);
+    // A key that would leave a changed draft of the editor waits for "Abandonner les
+    // modifications ?".
+    crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);
     refocus_after_overlay(&before, &next, &mut outcome.effects);
     let handled = outcome.handled;
     if next != *state.peek() {
         state.set(next);
     }
     run_effects(outcome.effects, view);
-    after_peek(&view.app.source, &mut state, &view.frame, view.handles);
+    after_drawer(&view.app.source, &mut state, &view.frame, view.handles);
     send_pending_logs(&view.app.source, &mut state, &view.host_data, &view.frame);
-    protected::after_change(
+    if let Some(target) = protected::after_change(
         &view.app.source,
         &mut state,
         &mut view.host_data.clone(),
         &view.frame,
-    );
+    ) {
+        focus(view.handles, target);
+    }
     subscribe_overview(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
         &view.frame,
     );
-    subscribe_issues(
-        &view.app.source,
-        &state,
-        &mut view.host_data.clone(),
-        &view.frame,
-    );
+    subscribe_issues(&view.app.source, &mut view.host_data.clone(), &view.frame);
+    narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let shown = resolve_show_pending(&mut state, &view.frame);
     run_effects(shown, view);
     handled
 }
 
-/// The signals the wake loop writes.
-#[derive(Clone, Copy)]
+/// The signals the wake loop writes, and the preferences it saves to.
+#[derive(Clone)]
 struct Pump {
     state: Signal<UiState>,
     data: Signal<HostData>,
     revision: Signal<u64>,
     handles: Handles,
+    preferences: Option<kd_shell::settings::PreferencesWriter>,
+    /// The catalog of the app (the search of the Issues screen reads its titles).
+    catalog: Catalog,
 }
 
 impl Pump {
@@ -1378,13 +1693,19 @@ impl Pump {
         crate::clipboard::clear_when_due();
         reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
         reconcile(&mut self.state, &frame);
+        // A namespace picked that the cluster no longer lists leaves the choice.
+        let dropped = drop_vanished_namespaces(&mut self.state, &frame);
+        narrow_issues(&mut self.state, &mut self.data, &self.catalog);
         if let Some(key) = reconcile_issues(&mut self.state, &self.data) {
             reveal_issue(self.handles, &key);
         }
         // The host accepted a delete: its detail, if open, goes back to its list. And
         // "Voir dans la liste" of the palette: a generic table arrives later.
         let mut effects = close_deleted_detail(&mut self.state, &mut self.data);
+        // The host created the Job of a trigger: the drawer of its CronJob opens it.
+        effects.extend(open_triggered_job(&mut self.state, &mut self.data));
         effects.extend(resolve_show_pending(&mut self.state, &frame));
+        effects.extend(dropped);
         for effect in effects {
             match effect {
                 Effect::Send { table, command } => {
@@ -1398,15 +1719,22 @@ impl Pump {
                     reveal_row(self.state, self.handles, table, index);
                 }
                 Effect::Focus(target) => focus(self.handles, target),
+                Effect::SaveNamespaces(namespaces) => {
+                    save_namespaces(self.preferences.as_ref(), &frame, &namespaces);
+                }
                 _ => {}
             }
         }
         request_pending_chain(source, &mut self.state, &frame);
-        after_peek(source, &mut self.state, &frame, self.handles);
+        after_drawer(source, &mut self.state, &frame, self.handles);
         send_pending_logs(source, &mut self.state, &self.data, &frame);
-        protected::after_change(source, &mut self.state, &mut self.data, &frame);
+        if let Some(target) =
+            protected::after_change(source, &mut self.state, &mut self.data, &frame)
+        {
+            focus(self.handles, target);
+        }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
-        subscribe_issues(source, &self.state, &mut self.data, &frame);
+        subscribe_issues(source, &mut self.data, &frame);
         if dialog_before && !self.protected_dialog_open() {
             // The host answered the confirmation: the focus goes back to its region.
             let region = self.state.peek().focus;
@@ -1428,9 +1756,24 @@ impl Pump {
     }
 }
 
-/// The host accepted the delete of an object: its detail, if it is open, closes onto
-/// its list with the focus on its row, as `←` does (a generic detail would otherwise keep
-/// showing the last object read). The row then shows what the watch says.
+/// Drops from the namespaces picked for every list those the cluster no longer lists
+/// ([`crate::lists::drop_vanished_namespaces`]); returns the effects of the new choice.
+fn drop_vanished_namespaces(state: &mut Signal<UiState>, frame: &Frame) -> Vec<Effect> {
+    if state.peek().namespace.is_all() {
+        return Vec::new();
+    }
+    let mut next = state.peek().clone();
+    let effects =
+        crate::lists::drop_vanished_namespaces(&mut next, frame.kinds.namespaces.as_deref());
+    if next != *state.peek() {
+        state.set(next);
+    }
+    effects
+}
+
+/// The host accepted the delete of an object: its drawer, if it is open, closes, the
+/// focus back on its row of the list (a generic detail would otherwise keep showing the
+/// last object read). The row then shows what the watch says.
 fn close_deleted_detail(state: &mut Signal<UiState>, data: &mut Signal<HostData>) -> Vec<Effect> {
     if data.peek().protected.deleted.is_none() {
         return Vec::new();
@@ -1447,6 +1790,21 @@ fn close_deleted_detail(state: &mut Signal<UiState>, data: &mut Signal<HostData>
     effects
 }
 
+/// The host created the Job of a trigger: the drawer, if it still shows the CronJob,
+/// opens the Job ([`crate::protected::open_triggered_job`]).
+fn open_triggered_job(state: &mut Signal<UiState>, data: &mut Signal<HostData>) -> Vec<Effect> {
+    if data.peek().protected.triggered.is_none() {
+        return Vec::new();
+    }
+    let mut next = state.peek().clone();
+    let effects =
+        data.with_mut(|data| crate::protected::open_triggered_job(&mut next, &mut data.protected));
+    if next != *state.peek() {
+        state.set(next);
+    }
+    effects
+}
+
 /// The engine was rebuilt (a new context generation): the open detail asks again for
 /// what its dropped commands asked ([`HostData::reopen_detail`]).
 fn reopen_detail_after_rebuild(
@@ -1460,8 +1818,6 @@ fn reopen_detail_after_rebuild(
     }
     let mut next = state.peek().clone();
     let commands = data.peek().reopen_detail(&mut next);
-    // A new engine forgot the detail the peek asked for: it asks again.
-    next.peek.detail_sent = None;
     let table = next.active_table();
     if next != *state.peek() {
         state.set(next);
@@ -1505,6 +1861,8 @@ fn start_wake_loop(
         data,
         revision,
         handles,
+        preferences: app.preferences.clone(),
+        catalog: app.catalog.clone(),
     };
     spawn(async move {
         loop {
@@ -1535,20 +1893,6 @@ fn reconcile(state: &mut Signal<UiState>, frame: &Frame) {
         frame.kind_view.table.view_gen,
     );
     next.kinds.sidebar_entries = kinds::sidebar_entries(&frame.kinds, &next.kinds, next.screen);
-    // The rows of the port-forwards come last; a cursor on a row that is gone goes back
-    // to the entry of the screen.
-    next.kinds.sidebar_entries.extend(
-        frame
-            .status
-            .forwards
-            .iter()
-            .map(|forward| SidebarStop::Forward(forward.id)),
-    );
-    if matches!(next.sidebar_cursor, SidebarStop::Forward(_))
-        && !next.kinds.sidebar_entries.contains(&next.sidebar_cursor)
-    {
-        next.sidebar_cursor = next.screen.into();
-    }
     if next != *state.peek() {
         state.set(next);
     }

@@ -5,12 +5,16 @@
 //!   "Approuver et se connecter". The plugin arguments and environment are part of the
 //!   fingerprint but are never shown (they may hold secrets). Refused, the plugin never
 //!   runs and the app stays offline on its cache;
-//! - the confirmation of a context switch while a dialog or a chain is open.
+//! - the confirmation of a context switch while a dialog, a chain or a changed draft of
+//!   the editor is open (the draft: a line says it will be lost);
+//! - "Abandonner les modifications ?" ([`super::edit::leave_dialog`]).
 //!
 //! Keys ([`crate::live::modal_key`]): on the approval, Escape is "Ne pas lancer" and
 //! Enter does nothing ("Approuver" is a click only, so a plugin never runs on a stray
 //! key; "Ne pas lancer" has the focus); on the confirmation, Enter is "Ouvrir" (it has
-//! the focus) and Escape "Annuler".
+//! the focus) and Escape "Annuler"; on "Abandonner les modifications ?", Escape keeps
+//! the draft and Enter activates the focused button ("Continuer l'édition" when it
+//! opens).
 
 use dioxus::prelude::*;
 use kd_api::ConnectionCommand;
@@ -26,6 +30,7 @@ pub fn render(view: &View) -> Element {
     match crate::live::modal(&view.ui, &view.frame) {
         Some(Modal::Approval(request)) => approval(view, &request),
         Some(Modal::ConfirmSwitch(name)) => confirm_switch(view, &name),
+        Some(Modal::LeaveEdit(object)) => super::edit::leave_dialog(view, &object),
         None => rsx! {},
     }
 }
@@ -144,6 +149,17 @@ fn confirm_switch(view: &View, name: &str) -> Element {
     let cache = context
         .map(|context| picker::last_opened_label(view, context))
         .unwrap_or_default();
+    // A changed draft of the editor goes with the context.
+    let draft = view
+        .ui
+        .detail
+        .as_ref()
+        .filter(|_| crate::edit::changed(&view.ui))
+        .map(|detail| {
+            let kind = super::kinds::kind_name(view, detail.key.kind);
+            let name = display_safe(&detail.key.name).into_owned();
+            catalog.text_with(keys::EDIT_LEAVE_BODY, &[("kind", &kind), ("name", &name)])
+        });
     let cancel_view = view.clone();
     let open_view = view.clone();
     let target = name.to_string();
@@ -160,6 +176,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
                 span { class: "chost mono", "{host}" }
                 span { class: "auth", "{auth}" }
                 span { class: "cache", "{cache}" }
+            }
+            if let Some(draft) = draft {
+                p { class: "note", "{draft}" }
             }
             div { class: "dialog-actions",
                 button {

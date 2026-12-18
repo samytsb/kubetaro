@@ -20,7 +20,7 @@ use kd_core::kinds::builtin_kinds;
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
 use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object, run_table};
-use kd_core::yaml::yaml_tab_from_json;
+use kd_core::yaml::yaml_tab_with_base;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
@@ -64,6 +64,7 @@ impl KindTasks {
                             kinds: builtin_kinds(),
                             discovered_at: None,
                             failure: Some(code),
+                            namespaces: None,
                         }
                     }
                 };
@@ -191,10 +192,11 @@ async fn fetch_yaml(
         return super::detail_io::secret_yaml(transport, key).await;
     }
     match fetch_object(transport, kind, key).await {
-        ObjectOutcome::Found(object) => match yaml_tab_from_json(key.kind, &object.to_string()) {
-            Some(text) => YamlOutcome::Ready {
+        ObjectOutcome::Found(object) => match yaml_tab_with_base(key.kind, &object.to_string()) {
+            Some((text, base)) => YamlOutcome::Ready {
                 text,
                 metadata_only: false,
+                base: Some(base),
             },
             None => YamlOutcome::Failed {
                 code: Code::WatchError,
@@ -217,6 +219,59 @@ async fn fetch_yaml(
             params: Params::new(),
         },
     }
+}
+
+/// Serves the Namespaces `names` on `server` (tests and the UI testkit) as the host
+/// keeps them for the namespace token: a `Table` with the metadata of each Namespace
+/// (`includeObject=Metadata`, as the generic browser lists a kind), and their watch,
+/// which stays open.
+#[cfg(any(test, feature = "testkit"))]
+pub(crate) fn serve_namespaces<S: AsRef<str>>(
+    server: &kd_core::live::fake::FakeApiServer,
+    names: impl IntoIterator<Item = S>,
+) {
+    use kd_core::live::fake::{FakeResponse, RouteMatch};
+    let path = "/api/v1/namespaces";
+    // Registered first: a watch carries `includeObject` too, and routes match in order.
+    server.always(
+        RouteMatch::get(path).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    let rows: Vec<serde_json::Value> = names
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let name = name.as_ref();
+            serde_json::json!({
+                "cells": [name, "Active", "5d"],
+                "object": {
+                    "kind": "PartialObjectMetadata",
+                    "apiVersion": "meta.k8s.io/v1",
+                    "metadata": {
+                        "name": name,
+                        "uid": format!("00000000-0000-4000-8000-0000000c{index:04}"),
+                        "resourceVersion": "100",
+                        "creationTimestamp": "2026-01-01T00:00:00Z",
+                    },
+                },
+            })
+        })
+        .collect();
+    let table = serde_json::json!({
+        "kind": "Table",
+        "apiVersion": "meta.k8s.io/v1",
+        "metadata": {"resourceVersion": "100"},
+        "columnDefinitions": [
+            {"name": "Name", "type": "string", "format": "name", "priority": 0},
+            {"name": "Status", "type": "string", "priority": 0},
+            {"name": "Age", "type": "string", "priority": 0},
+        ],
+        "rows": rows,
+    });
+    server.always(
+        RouteMatch::get(path).query("includeObject", "Metadata"),
+        FakeResponse::json(200, &table.to_string()),
+    );
 }
 
 /// Serves the aggregated discovery of a small cluster on `server` (tests and the UI

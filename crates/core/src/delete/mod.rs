@@ -151,7 +151,7 @@ impl DeleteRequest {
 /// Whether a group, version or plural from discovery is one plain path segment:
 /// lower-case letters, digits, `-` and `.`, never `.` or `..`, and empty only where
 /// `may_be_empty` (the core group).
-fn path_part(text: &str, may_be_empty: bool) -> bool {
+pub(crate) fn path_part(text: &str, may_be_empty: bool) -> bool {
     if text.is_empty() {
         return may_be_empty;
     }

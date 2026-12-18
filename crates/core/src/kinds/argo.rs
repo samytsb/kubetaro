@@ -1,9 +1,9 @@
 //! Argo CD (group `argoproj.io`): the hooks of its kinds in the generic browser, read
-//! by the Argo CD view of the UI too.
+//! by the "Why?" of an Application in the UI too.
 //!
 //! - Applications: the severity of a row comes from the `Sync Status` and `Health
-//!   Status` columns the Argo CD CRD prints; the "Résumé" (and the "Pourquoi ?" panel
-//!   of the Argo CD view) reads the full object: project, destination, source,
+//!   Status` columns the Argo CD CRD prints; the "Résumé" (and the Why tab of the
+//!   detail of an Application) reads the full object: project, destination, source,
 //!   revision, sync and health with their messages, the last operation, the
 //!   conditions, and the managed resources that are not synced or not healthy.
 //! - ApplicationSets and AppProjects: listed with the defaults.

@@ -1,11 +1,12 @@
-//! The "Réseau" group of the generic browser: Services, EndpointSlices, Ingresses, IngressClasses and NetworkPolicies.
+//! The "Réseau" group of the generic browser: Services, Endpoints, EndpointSlices, Ingresses, IngressClasses and NetworkPolicies.
 //!
 //! The kinds below decide the sidebar section of the discovered kinds and are the kind
 //! list of a cluster whose discovery failed. The hooks (see [`super::KindEnricher`]):
 //!
 //! | Kind | Severity (cells) | Résumé | Relations |
 //! |---|---|---|---|
-//! | Service | `LoadBalancer` without address: warning | type, IPs, ports, selector | selected Pods (ready or not), EndpointSlices |
+//! | Service | `LoadBalancer` without address: warning | type, IPs, ports (also as [`super::KindEnricher::ports`]), selector | selected Pods (ready or not), EndpointSlices |
+//! | Endpoints | (none: the server columns) | – | (owners only) |
 //! | EndpointSlice | no endpoint (`<unset>`): warning | ready and not ready endpoints, ports | its Service, its endpoint Pods |
 //! | Ingress | no address: warning | class, rules, TLS, address | backend Services, TLS Secrets (names only), class |
 //! | IngressClass | healthy | controller, parameters | (owners only) |
@@ -17,6 +18,8 @@
 
 use std::collections::BTreeSet;
 
+use kd_api::detail::PortView;
+use kd_api::port_forward::MAX_PORTS;
 use kd_api::resources::{KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
 use kd_api::view::ListView;
@@ -24,7 +27,8 @@ use kd_api::{Kind, ObjectKey};
 use serde_json::Value;
 
 use super::{
-    KindEnricher, KindRef, RelationContext, RowCells, engine_kind, field, text_at, value_at,
+    KindEnricher, KindRef, RelationContext, RowCells, engine_kind, field, port_view, text_at,
+    value_at,
 };
 use crate::model::Pod;
 
@@ -115,6 +119,7 @@ pub mod keys {
 /// The kinds of the group, in sidebar order.
 const KINDS: &[KindRef] = &[
     KindRef::namespaced("", "v1", "services", "Service"),
+    KindRef::namespaced("", "v1", "endpoints", "Endpoints"),
     KindRef::namespaced("discovery.k8s.io", "v1", "endpointslices", "EndpointSlice"),
     KindRef::namespaced("networking.k8s.io", "v1", "ingresses", "Ingress"),
     KindRef::cluster("networking.k8s.io", "v1", "ingressclasses", "IngressClass"),
@@ -175,6 +180,13 @@ impl KindEnricher for NetworkKinds {
             "ingresses" => ingress_fields(object),
             "ingressclasses" => ingress_class_fields(object),
             "networkpolicies" => network_policy_fields(object),
+            _ => Vec::new(),
+        }
+    }
+
+    fn ports(&self, kind: &ResourceKind, object: &Value) -> Vec<PortView> {
+        match kind.plural.as_str() {
+            "services" => service_ports(object),
             _ => Vec::new(),
         }
     }
@@ -492,6 +504,17 @@ fn service_port_text(port: &Value) -> String {
         text.push_str(&node_port);
     }
     text
+}
+
+/// The `spec.ports` of a Service, in spec order, at most [`MAX_PORTS`]; an entry
+/// without a valid `port` is left out. A forward of the Service asks for `port` (kubectl
+/// then reaches the `targetPort` of one of its Pods).
+fn service_ports(object: &Value) -> Vec<PortView> {
+    array_at(object, &["spec", "ports"])
+        .iter()
+        .filter_map(|entry| port_view(entry, "port", None))
+        .take(MAX_PORTS)
+        .collect()
 }
 
 fn service_fields(object: &Value) -> Vec<SummaryField> {

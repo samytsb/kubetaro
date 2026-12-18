@@ -59,6 +59,10 @@
 //! base_url = "https://llm.example.internal/v1"
 //! model = "deepseek-chat"
 //! key_saved = true
+//!
+//! # The namespaces picked for every list, per context.
+//! [namespaces]
+//! "prod-eu-west" = ["payments", "web"]
 //! ```
 //!
 //! - `language`: the language of the sidebar foot menu.
@@ -86,6 +90,14 @@
 //!   key was saved in the key store ([`crate::assistant`]); left out when all three are
 //!   empty. Each key is read on its own; the URL and the model are checked again each
 //!   time they are used. The API key itself is never in this file.
+//! - `[namespaces]`: the namespaces picked for every list (the namespace token), per
+//!   context name, sorted. A context with every namespace has no entry. The app
+//!   restores them when it opens the context again ([`PreferencesWriter::set_namespaces`]
+//!   writes them at each pick), and drops quietly a namespace the cluster no longer
+//!   lists. At most [`MAX_SAVED_NAMESPACE_CONTEXTS`] contexts and
+//!   [`MAX_SAVED_NAMESPACES`] namespaces per context; a context name longer than
+//!   [`MAX_SAVED_NAME_BYTES`] holds for the run only. An entry that is not a namespace
+//!   name is skipped.
 //!
 //! Reading it never fails, and each key is read on its own: a missing file gives the
 //! defaults; a file that cannot be read or is not valid TOML gives the defaults; a
@@ -103,7 +115,7 @@
 //! string, whatever it holds (quotes, newlines, `]`, `=`, unicode), and can never add
 //! or change another key.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -582,6 +594,9 @@ pub struct Preferences {
     pub plugin_folders: Vec<PathBuf>,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
     pub assistant: AssistantPrefs,
+    /// The namespaces picked for every list, per context name (`[namespaces]`): each
+    /// set sorted and never empty (a context with every namespace has no entry).
+    pub namespaces: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Reads the preferences at `path`. Never fails: a missing file gives the defaults
@@ -663,7 +678,59 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         }
         Some(_) => ignored("assistant is not a table"),
     }
+    preferences.namespaces = read_namespaces(table.get("namespaces"), &ignored);
     Some(preferences)
+}
+
+/// The `[namespaces]` table of `preferences.toml`, each entry read on its own: a context
+/// name that is empty or too long ([`MAX_SAVED_NAME_BYTES`]), a value that is not a
+/// list, a namespace that is not a namespace name, every namespace after the
+/// [`MAX_SAVED_NAMESPACES`]th and every context after the
+/// [`MAX_SAVED_NAMESPACE_CONTEXTS`]th are skipped (`ignored`); a context left with no
+/// namespace has no entry.
+fn read_namespaces(
+    value: Option<&toml::Value>,
+    ignored: &impl Fn(&'static str),
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut contexts = BTreeMap::new();
+    let entries = match value {
+        None => return contexts,
+        Some(toml::Value::Table(entries)) => entries,
+        Some(_) => {
+            ignored("namespaces is not a table");
+            return contexts;
+        }
+    };
+    for (context, names) in entries {
+        if context.is_empty() || !fits_the_file(context) {
+            ignored("a namespaces entry of a context name the file cannot keep");
+            continue;
+        }
+        if contexts.len() >= MAX_SAVED_NAMESPACE_CONTEXTS {
+            ignored("a namespaces entry after the cap");
+            continue;
+        }
+        let Some(names) = names.as_array() else {
+            ignored("a namespaces entry is not a list");
+            continue;
+        };
+        let mut picked = BTreeSet::new();
+        for name in names {
+            match name.as_str() {
+                Some(name)
+                    if kd_api::view::is_namespace_name(name)
+                        && picked.len() < MAX_SAVED_NAMESPACES =>
+                {
+                    picked.insert(name.to_string());
+                }
+                _ => ignored("a namespace entry"),
+            }
+        }
+        if !picked.is_empty() {
+            contexts.insert(context.clone(), picked);
+        }
+    }
+    contexts
 }
 
 /// The paths of a list of `preferences.toml` (`kubeconfig_files`, `plugin_folders`),
@@ -709,6 +776,15 @@ fn fits_the_file(name: &str) -> bool {
     name.len() <= MAX_SAVED_NAME_BYTES
 }
 
+/// The most contexts whose namespaces the file keeps (`[namespaces]`). The namespaces
+/// of one more context hold for the run only, until an entry is removed (every
+/// namespace picked again for one of them). It keeps the file small.
+pub const MAX_SAVED_NAMESPACE_CONTEXTS: usize = 50;
+
+/// The most namespaces the file keeps for one context (`[namespaces]`); at load, the
+/// entries after this many are skipped.
+pub const MAX_SAVED_NAMESPACES: usize = 50;
+
 /// The longest kubeconfig path the file keeps (`kubeconfig_files`), in bytes.
 pub const MAX_SAVED_PATH_BYTES: usize = 4096;
 
@@ -751,6 +827,8 @@ struct WrittenPreferences<'a> {
     plugin_folders: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    namespaces: BTreeMap<&'a str, Vec<&'a str>>,
 }
 
 /// The `[assistant]` table as written (never the key).
@@ -775,6 +853,8 @@ const PREFERENCES_HEADER: &str = "\
 # for exec plugins after the PATH and extra_path (remove one here by hand).
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
+# [namespaces]: the namespaces picked for every list, per context (restored when
+# the context is opened again).
 ";
 
 /// The text of `preferences`, as [`save_preferences`] writes it. A `last_context` longer
@@ -800,12 +880,29 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         model: preferences.assistant.model.as_deref(),
         key_saved: preferences.assistant.key_saved,
     });
+    let namespaces: BTreeMap<&str, Vec<&str>> = preferences
+        .namespaces
+        .iter()
+        .filter(|(context, names)| {
+            !context.is_empty() && fits_the_file(context) && !names.is_empty()
+        })
+        .take(MAX_SAVED_NAMESPACE_CONTEXTS)
+        .map(|(context, names)| {
+            let names = names
+                .iter()
+                .map(String::as_str)
+                .take(MAX_SAVED_NAMESPACES)
+                .collect();
+            (context.as_str(), names)
+        })
+        .collect();
     let written = WrittenPreferences {
         language: preferences.language.code(),
         last_context,
         kubeconfig_files,
         plugin_folders,
         assistant,
+        namespaces,
     };
     let body = toml::to_string(&written).map_err(io::Error::other)?;
     let mut text = String::from(PREFERENCES_HEADER);
@@ -895,12 +992,35 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
             .assistant
             .key_saved,
     };
+    // The namespaces merge context by context: those this writer changed, else the
+    // file's.
+    let mut namespaces = theirs.namespaces.clone();
+    let contexts: BTreeSet<&String> = base
+        .namespaces
+        .keys()
+        .chain(mine.namespaces.keys())
+        .collect();
+    for context in contexts {
+        let picked = mine.namespaces.get(context);
+        if picked == base.namespaces.get(context) {
+            continue;
+        }
+        match picked {
+            Some(picked) => {
+                namespaces.insert(context.clone(), picked.clone());
+            }
+            None => {
+                namespaces.remove(context);
+            }
+        }
+    }
     Preferences {
         language,
         last_context,
         kubeconfig_files,
         plugin_folders,
         assistant,
+        namespaces,
     }
 }
 
@@ -1037,6 +1157,41 @@ impl PreferencesWriter {
     /// Sets the language of the UI.
     pub fn set_language(&self, language: Locale) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.language = language)
+    }
+
+    /// The namespaces picked for every list in `context` (empty: every namespace, or
+    /// none saved).
+    pub fn namespaces(&self, context: &str) -> BTreeSet<String> {
+        match self.current.lock() {
+            Ok(current) => current.namespaces.get(context).cloned(),
+            Err(poisoned) => poisoned.into_inner().namespaces.get(context).cloned(),
+        }
+        .unwrap_or_default()
+    }
+
+    /// Records the namespaces picked for every list in `context` (empty: every
+    /// namespace, the entry goes away) and writes them on a new thread. `None` when
+    /// nothing changed, when `context` is empty, or when the file already keeps
+    /// [`MAX_SAVED_NAMESPACE_CONTEXTS`] other contexts (the choice holds for the run).
+    pub fn set_namespaces(
+        &self,
+        context: &str,
+        namespaces: &BTreeSet<String>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        if context.is_empty() {
+            return None;
+        }
+        self.update(|preferences| {
+            if namespaces.is_empty() {
+                preferences.namespaces.remove(context);
+            } else if preferences.namespaces.contains_key(context)
+                || preferences.namespaces.len() < MAX_SAVED_NAMESPACE_CONTEXTS
+            {
+                preferences
+                    .namespaces
+                    .insert(context.to_string(), namespaces.clone());
+            }
+        })
     }
 
     /// Records `context` as the context opened last: its presence ends the first

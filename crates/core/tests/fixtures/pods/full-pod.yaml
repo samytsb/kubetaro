@@ -66,6 +66,11 @@ spec:
     - name: api
       image: "registry.example.com/api:1.4"
       args: ["--token=kd-witness"]
+      ports:
+        - {name: http, containerPort: 8080, protocol: TCP}
+        - {name: dns, containerPort: 5353, protocol: UDP, hostPort: 5353}
+        - {containerPort: 9090}
+        - {name: too-high, containerPort: 70000}
       env:
         - name: DB_PASSWORD
           valueFrom:

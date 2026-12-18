@@ -10,11 +10,15 @@
   scroll-behavior: smooth; container-type: inline-size;
 }
 .center.issues:focus-visible { outline: none; }
+/* The filter row (the namespace token of every list) stays on top while the list scrolls;
+   a row revealed by the keyboard is not hidden under it. */
+.center.issues { scroll-padding-top: var(--fbar-h); }
+.center.issues > .fbar { position: sticky; top: 0; z-index: 1; background: var(--app); }
 
 /* ---------- Columns of the main panel with the issue pane docked ---------- */
 .cols.with-pane { grid-template-columns: minmax(0, 1fr) var(--issue-pane-w); }
-.peek.ipane.drawer { width: var(--issue-pane-w); }
-.ipane .pchain > .chain.inpeek .why-scroll { padding: 18px 20px var(--space-6); }
+.pane.ipane.over { width: var(--issue-pane-w); }
+.ipane .pchain > .chain.inpane .why-scroll { padding: 18px 20px var(--space-6); }
 
 /* ---------- Group headers (own class: `.ghead` is the sibling fold row of the Why) ---------- */
 .igh {

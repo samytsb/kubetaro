@@ -1,5 +1,6 @@
 //! The strings of the "Cluster" group of the generic browser: Nodes, Namespaces, the
-//! "Événements" page and CustomResourceDefinitions.
+//! "Événements" page, CustomResourceDefinitions, APIServices, FlowSchemas and
+//! PriorityLevelConfigurations.
 //!
 //! Sidebar labels of its kinds (`kinds.label.<group>.<plural>`; Kubernetes kinds are
 //! never translated), the labels of the summary fields (`kinds.field.…`) and relations
@@ -12,6 +13,9 @@ pub const KEYS: &[&str] = &[
     "kinds.label..namespaces",
     "kinds.label..events",
     "kinds.label.apiextensions.k8s.io.customresourcedefinitions",
+    "kinds.label.apiregistration.k8s.io.apiservices",
+    "kinds.label.flowcontrol.apiserver.k8s.io.flowschemas",
+    "kinds.label.flowcontrol.apiserver.k8s.io.prioritylevelconfigurations",
     "kinds.field.node_status",
     "kinds.field.node_roles",
     "kinds.field.node_kubelet",

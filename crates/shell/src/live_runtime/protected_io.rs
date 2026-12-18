@@ -1,4 +1,5 @@
-//! The protected actions on the `kd-io` thread: the exec and the delete. (The values
+//! The protected actions on the `kd-io` thread: the exec, the delete, the edit, the
+//! scale, the restart, the cordon, the suspend, the trigger and the drain. (The values
 //! of a Secret are read by `secret_values_io`.)
 //!
 //! - A delete runs as a tokio task over the session transport
@@ -9,32 +10,73 @@
 //!   A 403 gets the `kubectl auth can-i delete` command and the user. Each answer writes
 //!   exactly one log line: the context, kind, namespace, name, uid, status and code,
 //!   never a body or a server message.
+//! - An edit sends two requests as tokio tasks over the session transport
+//!   (`kd_core::edit::send_edit`): the dry run of a review
+//!   ([`ProtectedTask::EditCheck`], `dryRun=All`), then, after the confirmation, the
+//!   one `PATCH` ([`ProtectedTask::Edit`]). A sent `PATCH` cannot be cancelled; the end
+//!   of the session answers one still running with `edit.no_answer`, and a dry run still
+//!   running with `protected.offline` (it is aborted: it changes nothing). Outside a
+//!   session both fail at once with `protected.offline`, and nothing is sent. A 403 gets
+//!   the `kubectl auth can-i patch` command and the user. Each answer writes exactly one
+//!   log line: the context, kind, namespace, name, uid, whether it was the dry run, the
+//!   status and the code, never the draft, the patch, a body or a server message.
+//! - A scale or a restart sends one `PATCH` as a tokio task over the session transport
+//!   (`kd_core::workload::send_workload`, with the uid the popup showed; a restart
+//!   takes the time of the host now). It cannot be cancelled; the end of the session
+//!   answers one still running with `scale.no_answer` or `restart.no_answer`. Outside a
+//!   session it fails at once with `protected.offline`, and nothing is sent. A 403 gets
+//!   the `kubectl auth can-i patch` command and the user. Each answer writes exactly one
+//!   log line: the action, the context, kind, namespace, name, uid, the replicas of a
+//!   scale, the status and the code, never a body or a server message.
+//! - A cordon (or uncordon) and a suspend (or resume) go exactly as a scale: one
+//!   `PATCH` of `spec.unschedulable` or `spec.suspend` (`cordon.no_answer`,
+//!   `suspend.no_answer` at the end of the session). A trigger goes the same way with
+//!   `kd_core::trigger::send_trigger`: the read of the CronJob, then the one `POST` of
+//!   its Job (`trigger.no_answer`); a 403 of the read gets the `kubectl auth can-i get
+//!   cronjobs.batch` command, of the `POST` `kubectl auth can-i create jobs.batch`. Its
+//!   log line names the Job too; the CronJob read and the Job body are never logged.
 //! - An exec runs on the blocking pool (`crate::exec_run::run_exec`: it writes a file
 //!   and starts a process); it does not need the session, only the resolved
-//!   environment.
+//!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
+//!   the cluster for it.
 
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
-use kd_api::protected::ExecShellChoice;
+use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::text::display_safe;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::Locale;
 use kd_core::delete::{DeleteOutcome, delete_object};
+use kd_core::edit::{EditOutcome, send_edit};
 use kd_core::identity::CanICheck;
+use kd_core::trigger::{TriggerOutcome, TriggerRequest, TriggerStep, send_trigger};
+use kd_core::workload::{
+    WorkloadChange, WorkloadOutcome, WorkloadRequest, restart_time, send_workload,
+};
 use tokio::task::JoinHandle;
 
 use super::delete_target::DeleteTarget;
+use super::edit_target::EditTarget;
+use super::write_target::WriteTarget;
 use super::{ClusterSession, EngineInput};
-use crate::exec_run::{ExecEnvironment, ExecOutcome, run_exec};
-use crate::protected::{DeleteResult, ProtectedInput, ProtectedTask};
+use crate::clock::system_now;
+use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
+use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask};
 use crate::terminal::LauncherHandle;
 
-/// The deletes in flight and the launcher of the execs.
+/// The deletes, edits and writes in flight and the launcher of the execs and drains.
 pub(super) struct ProtectedTasks {
     inputs: Sender<EngineInput>,
     launcher: LauncherHandle,
     /// The deletes sent: their numbers and tasks (never aborted).
     deletes: Vec<(u64, JoinHandle<()>)>,
+    /// The dry runs sent: their numbers and tasks (aborted at the end of the session).
+    checks: Vec<(u64, JoinHandle<()>)>,
+    /// The edits sent: their numbers and tasks (never aborted).
+    edits: Vec<(u64, JoinHandle<()>)>,
+    /// The writes sent (scales, restarts, cordons, suspends, triggers): their numbers,
+    /// the `*.no_answer` code of their action, and tasks (never aborted).
+    writes: Vec<(u64, Code, JoinHandle<()>)>,
 }
 
 impl ProtectedTasks {
@@ -44,6 +86,9 @@ impl ProtectedTasks {
             inputs,
             launcher,
             deletes: Vec::new(),
+            checks: Vec::new(),
+            edits: Vec::new(),
+            writes: Vec::new(),
         }
     }
 
@@ -79,12 +124,82 @@ impl ProtectedTasks {
                 Some(session) => self.delete(id, target, session.clone()),
                 None => refuse(&self.inputs, ProtectedTask::Delete { id, target }),
             },
+            ProtectedTask::EditCheck { id, target } => match session {
+                Some(session) => {
+                    self.checks.retain(|(_, task)| !task.is_finished());
+                    let task = self.edit(id, target, session.clone(), true);
+                    self.checks.push((id, task));
+                }
+                None => refuse(&self.inputs, ProtectedTask::EditCheck { id, target }),
+            },
+            ProtectedTask::Edit { id, target } => match session {
+                Some(session) => {
+                    self.edits.retain(|(_, task)| !task.is_finished());
+                    let task = self.edit(id, target, session.clone(), false);
+                    self.edits.push((id, task));
+                }
+                None => refuse(&self.inputs, ProtectedTask::Edit { id, target }),
+            },
+            ProtectedTask::Write { id, action, target } => match session {
+                Some(session) => self.write(id, action, target, session.clone()),
+                None => refuse(&self.inputs, ProtectedTask::Write { id, action, target }),
+            },
+            ProtectedTask::Drain { id, node, language } => match environment {
+                Some(environment) => self.drain(id, node, language, environment),
+                None => refuse(&self.inputs, ProtectedTask::Drain { id, node, language }),
+            },
         }
     }
 
-    /// The session ended: a delete still running is answered with `delete.no_answer` (it
-    /// may have reached the server; its own answer, if it comes, is ignored).
+    /// The session ended: a delete, an edit or a write still running is answered with
+    /// `delete.no_answer`, `edit.no_answer` or the `*.no_answer` code of the write
+    /// (`scale`, `restart`, `cordon`, `suspend`, `trigger`): it may have reached the
+    /// server, and its own answer, if it comes, is ignored. A dry run still running is
+    /// aborted and answered with `protected.offline`.
     pub(super) fn end_session(&mut self) {
+        for (id, task) in std::mem::take(&mut self.checks) {
+            if task.is_finished() {
+                continue;
+            }
+            task.abort();
+            let result = EditResult::Failed {
+                code: Code::ProtectedOffline,
+                params: Params::new(),
+                causes: Vec::new(),
+            };
+            let _ = self
+                .inputs
+                .send(EngineInput::Protected(ProtectedInput::EditCheck {
+                    id,
+                    result,
+                }));
+        }
+        for (id, task) in std::mem::take(&mut self.edits) {
+            if task.is_finished() {
+                continue;
+            }
+            let result = EditResult::Failed {
+                code: Code::EditNoAnswer,
+                params: Params::new(),
+                causes: Vec::new(),
+            };
+            let _ = self
+                .inputs
+                .send(EngineInput::Protected(ProtectedInput::Edit { id, result }));
+        }
+        for (id, code, task) in std::mem::take(&mut self.writes) {
+            if task.is_finished() {
+                continue;
+            }
+            let result = EditResult::Failed {
+                code,
+                params: Params::new(),
+                causes: Vec::new(),
+            };
+            let _ = self
+                .inputs
+                .send(EngineInput::Protected(ProtectedInput::Write { id, result }));
+        }
         for (id, task) in std::mem::take(&mut self.deletes) {
             if task.is_finished() {
                 continue;
@@ -115,7 +230,15 @@ impl ProtectedTasks {
                     status,
                 } => {
                     if code == Code::DeleteForbidden {
-                        add_delete_can_i(&mut params, &target, &session);
+                        let namespace = target.namespace.as_deref();
+                        add_can_i(
+                            &mut params,
+                            "delete",
+                            &target.group,
+                            &target.plural,
+                            namespace,
+                            &session,
+                        );
                     }
                     (status, DeleteResult::Failed { code, params })
                 }
@@ -140,6 +263,138 @@ impl ProtectedTasks {
             }));
         });
         self.deletes.push((id, task));
+    }
+
+    /// Sends one `PATCH` of `target` (the dry run when `dry_run`) and answers it.
+    fn edit(
+        &self,
+        id: u64,
+        target: EditTarget,
+        session: ClusterSession,
+        dry_run: bool,
+    ) -> JoinHandle<()> {
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let outcome = send_edit(&*session.transport, &target.request(dry_run)).await;
+            let (status, result) = match outcome {
+                EditOutcome::Accepted { status } => (Some(status), EditResult::Accepted),
+                EditOutcome::Failed {
+                    code,
+                    mut params,
+                    status,
+                    causes,
+                } => {
+                    if code == Code::EditForbidden {
+                        let namespace = target.namespace.as_deref();
+                        add_can_i(
+                            &mut params,
+                            "patch",
+                            &target.group,
+                            &target.plural,
+                            namespace,
+                            &session,
+                        );
+                    }
+                    (
+                        status,
+                        EditResult::Failed {
+                            code,
+                            params,
+                            causes,
+                        },
+                    )
+                }
+            };
+            let code = match &result {
+                EditResult::Accepted => "ok",
+                EditResult::Failed { code, .. } => code.as_str(),
+            };
+            tracing::info!(
+                context = %display_safe(&session.context),
+                kind = %target.kind_name,
+                namespace = target.namespace.as_deref(),
+                name = %target.name,
+                uid = %target.uid,
+                dry_run,
+                status = ?status,
+                code = %code,
+                "edit answered"
+            );
+            let input = if dry_run {
+                ProtectedInput::EditCheck { id, result }
+            } else {
+                ProtectedInput::Edit { id, result }
+            };
+            let _ = inputs.send(EngineInput::Protected(input));
+        })
+    }
+
+    /// Sends the one `PATCH` of a confirmed scale, restart, cordon or suspend, or the
+    /// read and the one `POST` of a confirmed trigger, and answers it.
+    fn write(
+        &mut self,
+        id: u64,
+        action: ProtectedAction,
+        target: WriteTarget,
+        session: ClusterSession,
+    ) {
+        self.writes.retain(|(_, _, task)| !task.is_finished());
+        let inputs = self.inputs.clone();
+        let Some((verb, no_answer, sent)) = write_of(&action, &target) else {
+            let result = EditResult::Failed {
+                code: Code::ProtectedInvalidTarget,
+                params: Params::new(),
+                causes: Vec::new(),
+            };
+            let _ = inputs.send(EngineInput::Protected(ProtectedInput::Write { id, result }));
+            return;
+        };
+        let replicas = match &action {
+            ProtectedAction::Scale { replicas, .. } => Some(*replicas),
+            _ => None,
+        };
+        let task = tokio::spawn(async move {
+            let (status, result) = match sent {
+                Sent::Patch(request) => patch_answer(
+                    send_workload(&*session.transport, &request).await,
+                    &target,
+                    &session,
+                ),
+                Sent::Trigger(request) => trigger_answer(
+                    send_trigger(&*session.transport, &request).await,
+                    &target,
+                    &session,
+                ),
+            };
+            let code = match &result {
+                EditResult::Accepted => "ok",
+                EditResult::Failed { code, .. } => code.as_str(),
+            };
+            tracing::info!(
+                action = verb,
+                context = %display_safe(&session.context),
+                kind = %target.kind_name,
+                namespace = target.namespace.as_deref(),
+                name = %target.name,
+                uid = %target.uid,
+                replicas = ?replicas,
+                job = target.job.as_deref(),
+                status = ?status,
+                code = %code,
+                "write answered"
+            );
+            let _ = inputs.send(EngineInput::Protected(ProtectedInput::Write { id, result }));
+        });
+        self.writes.push((id, no_answer, task));
+    }
+
+    fn drain(&self, id: u64, node: ObjectKey, language: Locale, environment: ExecEnvironment) {
+        let inputs = self.inputs.clone();
+        let launcher = self.launcher.clone();
+        tokio::task::spawn_blocking(move || {
+            let outcome = run_drain(&environment, &node, language, &*launcher.0);
+            let _ = inputs.send(EngineInput::Protected(ProtectedInput::Exec { id, outcome }));
+        });
     }
 
     fn exec(
@@ -167,22 +422,168 @@ impl ProtectedTasks {
     }
 }
 
-/// The `kubectl auth can-i delete <plural[.group]> [--namespace=<ns>] --context=<ctx>`
-/// command and the user of a refused delete.
-fn add_delete_can_i(params: &mut Params, target: &DeleteTarget, session: &ClusterSession) {
-    let resource = if target.group.is_empty() {
-        target.plural.clone()
+/// What a confirmed write sends.
+enum Sent {
+    /// One `PATCH` (a scale, a restart, a cordon, a suspend).
+    Patch(WorkloadRequest),
+    /// The read of a CronJob and the `POST` of its Job.
+    Trigger(TriggerRequest),
+}
+
+/// The verb of the log line of `action`, the `*.no_answer` code of its end of session,
+/// and what it sends to `target`; `None` for an action that is not a write (or a
+/// restart whose time is out of range).
+fn write_of(action: &ProtectedAction, target: &WriteTarget) -> Option<(&'static str, Code, Sent)> {
+    let patch = |change: WorkloadChange| Sent::Patch(target.request(change));
+    Some(match action {
+        ProtectedAction::Scale { replicas, .. } => (
+            "scale",
+            Code::ScaleNoAnswer,
+            patch(WorkloadChange::Scale {
+                replicas: *replicas,
+            }),
+        ),
+        // The time of the host, when the restart is sent.
+        ProtectedAction::Restart { .. } => (
+            "restart",
+            Code::RestartNoAnswer,
+            patch(WorkloadChange::Restart {
+                at: restart_time(system_now())?,
+            }),
+        ),
+        ProtectedAction::Cordon { unschedulable, .. } => (
+            if *unschedulable { "cordon" } else { "uncordon" },
+            Code::CordonNoAnswer,
+            patch(WorkloadChange::Cordon {
+                unschedulable: *unschedulable,
+            }),
+        ),
+        ProtectedAction::Suspend { suspend, .. } => (
+            if *suspend { "suspend" } else { "resume" },
+            Code::SuspendNoAnswer,
+            patch(WorkloadChange::Suspend { suspend: *suspend }),
+        ),
+        ProtectedAction::Trigger { .. } => (
+            "trigger",
+            Code::TriggerNoAnswer,
+            Sent::Trigger(target.trigger_request()?),
+        ),
+        ProtectedAction::Exec { .. }
+        | ProtectedAction::Delete { .. }
+        | ProtectedAction::Edit { .. }
+        | ProtectedAction::Drain { .. } => return None,
+    })
+}
+
+/// The answer of the `PATCH` of a write: a 403 gets the `kubectl auth can-i patch`
+/// command and the user.
+fn patch_answer(
+    outcome: WorkloadOutcome,
+    target: &WriteTarget,
+    session: &ClusterSession,
+) -> (Option<u16>, EditResult) {
+    match outcome {
+        WorkloadOutcome::Applied { status } => (Some(status), EditResult::Accepted),
+        WorkloadOutcome::Failed {
+            code,
+            mut params,
+            status,
+            causes,
+        } => {
+            if matches!(
+                code,
+                Code::ScaleForbidden
+                    | Code::RestartForbidden
+                    | Code::CordonForbidden
+                    | Code::SuspendForbidden
+            ) {
+                add_can_i(
+                    &mut params,
+                    "patch",
+                    &target.group,
+                    &target.plural,
+                    target.namespace.as_deref(),
+                    session,
+                );
+            }
+            (
+                status,
+                EditResult::Failed {
+                    code,
+                    params,
+                    causes,
+                },
+            )
+        }
+    }
+}
+
+/// The answer of a trigger: a 403 gets the `kubectl auth can-i` command of the request
+/// refused (`get cronjobs.batch`, or `create jobs.batch`) and the user.
+fn trigger_answer(
+    outcome: TriggerOutcome,
+    target: &WriteTarget,
+    session: &ClusterSession,
+) -> (Option<u16>, EditResult) {
+    match outcome {
+        TriggerOutcome::Created { status } => (Some(status), EditResult::Accepted),
+        TriggerOutcome::Failed {
+            code,
+            mut params,
+            status,
+            causes,
+            step,
+        } => {
+            if code == Code::TriggerForbidden {
+                let (verb, plural) = match step {
+                    TriggerStep::Read => ("get", "cronjobs"),
+                    TriggerStep::Create => ("create", "jobs"),
+                };
+                add_can_i(
+                    &mut params,
+                    verb,
+                    "batch",
+                    plural,
+                    target.namespace.as_deref(),
+                    session,
+                );
+            }
+            (
+                status,
+                EditResult::Failed {
+                    code,
+                    params,
+                    causes,
+                },
+            )
+        }
+    }
+}
+
+/// The `kubectl auth can-i <verb> <plural[.group]> [--namespace=<ns>] --context=<ctx>`
+/// command and the user of a refused delete (`delete`), edit or write (`patch`; a
+/// trigger: `get` or `create`).
+fn add_can_i(
+    params: &mut Params,
+    verb: &str,
+    group: &str,
+    plural: &str,
+    namespace: Option<&str>,
+    session: &ClusterSession,
+) {
+    let resource = if group.is_empty() {
+        plural.to_string()
     } else {
-        format!("{}.{}", target.plural, target.group)
+        format!("{plural}.{group}")
     };
     let check = CanICheck {
-        verb: "delete".to_string(),
+        verb: verb.to_string(),
         resource,
-        namespace: target.namespace.clone(),
+        namespace: namespace.map(str::to_string),
     };
     if let Some(command) = check.command_line(Some(&session.context)) {
         // A cluster-scoped kind has no namespace to name.
-        let command = if target.namespace.is_none() {
+        let command = if namespace.is_none() {
             command.replacen(" --all-namespaces", "", 1)
         } else {
             command
@@ -194,11 +595,12 @@ fn add_delete_can_i(params: &mut Params, target: &DeleteTarget, session: &Cluste
     }
 }
 
-/// Answers a task that cannot run here: a delete outside a session, an exec before the
-/// environment is read (`protected.offline`; nothing is sent).
+/// Answers a task that cannot run here: a delete, an edit or a write outside a session,
+/// an exec or a drain before the environment is read (`protected.offline`; nothing is
+/// sent).
 pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
     let input = match task {
-        ProtectedTask::Exec { id, .. } => ProtectedInput::Exec {
+        ProtectedTask::Exec { id, .. } | ProtectedTask::Drain { id, .. } => ProtectedInput::Exec {
             id,
             outcome: ExecOutcome::Unavailable {
                 code: Code::ProtectedOffline,
@@ -212,6 +614,27 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
                 params: Params::new(),
             },
         },
+        ProtectedTask::EditCheck { id, .. } => ProtectedInput::EditCheck {
+            id,
+            result: offline_edit(),
+        },
+        ProtectedTask::Edit { id, .. } => ProtectedInput::Edit {
+            id,
+            result: offline_edit(),
+        },
+        ProtectedTask::Write { id, .. } => ProtectedInput::Write {
+            id,
+            result: offline_edit(),
+        },
     };
     let _ = inputs.send(EngineInput::Protected(input));
+}
+
+/// The answer of an edit or a write that was not sent.
+fn offline_edit() -> EditResult {
+    EditResult::Failed {
+        code: Code::ProtectedOffline,
+        params: Params::new(),
+        causes: Vec::new(),
+    }
 }

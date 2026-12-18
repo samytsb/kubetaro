@@ -1,4 +1,5 @@
-//! The "Stockage" group of the generic browser: PersistentVolumeClaims, PersistentVolumes and StorageClasses.
+//! The "Stockage" group of the generic browser: PersistentVolumeClaims, PersistentVolumes, StorageClasses,
+//! then CSIDrivers, CSINodes and VolumeAttachments.
 //!
 //! - Severity, from the `Status` cell: a claim `Bound` is healthy, `Pending` or
 //!   `Terminating` is on its way, `Lost` fails; a volume `Released` needs attention,
@@ -8,6 +9,10 @@
 //!   binding mode and expansion.
 //! - "Relations": a claim and its volume, both and their class, the Pods that mount a
 //!   claim (Pod index), and for a class the volumes and claims of the loaded tables.
+//!
+//! CSIDrivers, CSINodes and VolumeAttachments have the default hooks: the columns of
+//! the server (a CSIDriver shows its main flags, see [`CSI_DRIVER_COLUMNS`]), no
+//! severity, no summary line of their own.
 
 use kd_api::resources::{
     CellValue, GenericRow, KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField,
@@ -25,10 +30,18 @@ const KINDS: &[KindRef] = &[
     KindRef::namespaced("", "v1", "persistentvolumeclaims", "PersistentVolumeClaim"),
     KindRef::cluster("", "v1", "persistentvolumes", "PersistentVolume"),
     KindRef::cluster("storage.k8s.io", "v1", "storageclasses", "StorageClass"),
+    KindRef::cluster("storage.k8s.io", "v1", "csidrivers", "CSIDriver"),
+    KindRef::cluster("storage.k8s.io", "v1", "csinodes", "CSINode"),
+    KindRef::cluster(
+        "storage.k8s.io",
+        "v1",
+        "volumeattachments",
+        "VolumeAttachment",
+    ),
 ];
 
 /// The columns of a claim shown by default (`VolumeAttributesClass` is mostly
-/// `<unset>`: kept for "Toutes les colonnes").
+/// `<unset>`: kept for the column chooser).
 const CLAIM_COLUMNS: &[&str] = &[
     "Name",
     "Status",
@@ -48,6 +61,17 @@ const VOLUME_COLUMNS: &[&str] = &[
     "Access Modes",
     "Reclaim Policy",
     "StorageClass",
+    "Age",
+];
+
+/// The columns of a CSIDriver shown by default: its main flags and modes
+/// (`TokenRequests` and `RequiresRepublish` are kept for the column chooser).
+pub const CSI_DRIVER_COLUMNS: &[&str] = &[
+    "Name",
+    "AttachRequired",
+    "PodInfoOnMount",
+    "StorageCapacity",
+    "Modes",
     "Age",
 ];
 
@@ -178,6 +202,7 @@ impl KindEnricher for StorageKinds {
         match kind.plural.as_str() {
             "persistentvolumeclaims" => Some(CLAIM_COLUMNS),
             "persistentvolumes" => Some(VOLUME_COLUMNS),
+            "csidrivers" => Some(CSI_DRIVER_COLUMNS),
             _ => None,
         }
     }

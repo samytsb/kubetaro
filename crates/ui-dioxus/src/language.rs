@@ -58,6 +58,7 @@ pub fn open_menu(ui: &mut UiState) -> Vec<Effect> {
     if ui.picker.open && !ui.picker.pinned {
         ui.picker = crate::state::PickerState::default();
     }
+    ui.row_menu = None;
     ui.language_menu = LanguageMenu {
         open: true,
         cursor: position(ui.language),

@@ -4,8 +4,7 @@
 //! [`COLUMNS`] is the single source of the sheet: the sheet is drawn from it
 //! ([`crate::ui::shortcuts`]), and a test presses every key it lists, through
 //! [`crate::keys::handle_key`], in the place the sheet says it works ([`Place`]): a
-//! key the reducer does not handle there cannot be listed. Keys that come with later
-//! steps (the columns of a generic table) are not in it.
+//! key the reducer does not handle there cannot be listed.
 //!
 //! The sheet keeps every key while it is open: Escape or `?` closes it and the focus
 //! goes back where it was; the command shortcuts of the system (⌘Q, ⌘C) go on.
@@ -50,6 +49,10 @@ pub enum Stroke {
     Escape,
     /// The command key and Backspace (`⌘ ⌫`): Ctrl outside macOS.
     CommandBackspace,
+    /// Shift and F10 (`⇧ F10`).
+    ShiftF10,
+    /// The context-menu key of a PC keyboard (`≣`).
+    Menu,
 }
 
 impl Stroke {
@@ -74,6 +77,8 @@ impl Stroke {
             Stroke::End => vec!["End".to_string()],
             Stroke::Escape => vec!["esc".to_string()],
             Stroke::CommandBackspace => vec!["⌘".to_string(), "⌫".to_string()],
+            Stroke::ShiftF10 => vec!["⇧".to_string(), "F10".to_string()],
+            Stroke::Menu => vec!["≣".to_string()],
         }
     }
 
@@ -116,6 +121,8 @@ impl Stroke {
                 command: true,
                 ..named(KeyName::Backspace, false)
             },
+            Stroke::ShiftF10 => named(KeyName::F10, true),
+            Stroke::Menu => named(KeyName::ContextMenu, false),
         }
     }
 }
@@ -171,16 +178,14 @@ pub enum Place {
     Anywhere,
     /// A list with a selected row.
     List,
-    /// A list with the peek open on its selected row (the focus on the row or in the
-    /// peek).
-    Peek,
-    /// A list of the "Pourquoi" group (Pods, External Secrets, Argo CD, cert-manager)
-    /// with a selected row.
+    /// A list with the detail drawer open on its selected row (the focus on the row or
+    /// in the drawer).
+    Drawer,
+    /// A list of the "Pourquoi" group (Pods, External Secrets) with a selected row.
     WhyList,
-    /// In a chain: the chain panel (of a Pod, of an ExternalSecret) or the Why
-    /// tab of a detail.
+    /// In a chain: the Why tab of the drawer of a Pod or an ExternalSecret.
     Chain,
-    /// The detail of a Pod.
+    /// The detail of a Pod that fails (its Why tab shows).
     Object,
     /// The Logs tab of the detail of a Pod.
     Logs,
@@ -195,7 +200,7 @@ pub struct Shortcut {
     pub label: Label,
     /// Its keys.
     pub keys: Keys,
-    /// A protected action (exec and delete: it always asks for a confirmation in a
+    /// A protected action (exec, edit and delete: it always asks for a confirmation in a
     /// popup, "Annuler" focused): tagged "protégé".
     pub protected: bool,
     /// A tag after the label saying where its keys work, when that is narrower than
@@ -286,7 +291,7 @@ const ANYWHERE: [Shortcut; 11] = [
 ];
 
 /// "Listes".
-const LISTS: [Shortcut; 6] = [
+const LISTS: [Shortcut; 9] = [
     line(
         Label::Text(text::SHORTCUTS_MOVE),
         Keys::Or(
@@ -301,9 +306,14 @@ const LISTS: [Shortcut; 6] = [
         Place::List,
     ),
     line(
-        Label::Text(kd_catalog::lists::keys::SHORTCUTS_CLOSE_PEEK),
+        Label::Text(kd_catalog::lists::keys::SHORTCUTS_CLOSE_DRAWER),
         Keys::One(Stroke::Escape),
-        Place::Peek,
+        Place::Drawer,
+    ),
+    line(
+        Label::Text(kd_catalog::lists::keys::SHORTCUTS_WIDE_DRAWER),
+        Keys::One(Stroke::Char("z")),
+        Place::Drawer,
     ),
     line(
         Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
@@ -315,14 +325,23 @@ const LISTS: [Shortcut; 6] = [
         ]),
         Place::List,
     ),
-    // The Issues screen has no filter and no sort: the lines say so.
-    Shortcut {
-        label: Label::Text(text::SHORTCUTS_FILTER),
-        keys: Keys::One(Stroke::Char("/")),
-        protected: false,
-        tag: Some(kd_catalog::issues::keys::SHORTCUT_NOT_ON_ISSUES),
-        place: Place::List,
-    },
+    line(
+        Label::Text(text::SHORTCUTS_FILTER),
+        Keys::One(Stroke::Char("/")),
+        Place::List,
+    ),
+    line(
+        Label::Text(kd_catalog::lists::keys::SHORTCUTS_COLUMNS),
+        Keys::One(Stroke::Char("c")),
+        Place::List,
+    ),
+    // The menu of the selected row (also on the Issues screen: the cause of the issue).
+    line(
+        Label::Text(kd_catalog::lists::keys::SHORTCUTS_ROW_MENU),
+        Keys::Or(&[Stroke::ShiftF10], &[Stroke::Menu]),
+        Place::List,
+    ),
+    // The Issues screen has no sort: the line says so.
     Shortcut {
         label: Label::Text(text::SHORTCUTS_RESORT),
         keys: Keys::One(Stroke::Shift("r")),
@@ -332,8 +351,8 @@ const LISTS: [Shortcut; 6] = [
     },
 ];
 
-/// "Issues": the start screen, its tabs and its groups (j/k, Enter, `w` and `y` work
-/// there as in the lists and the "Why?").
+/// "Issues": the screen, its tabs and its groups (j/k, Enter, `w` and `y` work there
+/// as in the lists and the "Why?").
 const ISSUES: [Shortcut; 3] = [
     line(
         Label::GoTo(Screen::Issues),
@@ -352,16 +371,16 @@ const ISSUES: [Shortcut; 3] = [
     ),
 ];
 
-/// "Pourquoi" (Pods, External Secrets, Argo CD and cert-manager: the generic lists
-/// have no chain).
+/// "Pourquoi" (Pods and External Secrets: the generic lists have no chain; the Why of
+/// an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
     line(
         Label::Text(text::SHORTCUTS_SHOW_CHAIN),
         Keys::One(Stroke::Char("w")),
         Place::WhyList,
     ),
-    // `y` works with the focus in a chain (the chain view of the peek, the Why tab), not
-    // in the list: the line says so.
+    // `y` works with the focus in a chain (the Why tab of the drawer), not in the list:
+    // the line says so.
     Shortcut {
         label: Label::Text(text::SHORTCUTS_COPY_CHAIN),
         keys: Keys::One(Stroke::Char("y")),
@@ -371,19 +390,22 @@ const WHY: [Shortcut; 2] = [
     },
 ];
 
-/// "Objet": one line per tab, each with its own key; the chain of the object, the way
-/// back, the shell, the port-forward and the delete.
-const OBJECT: [Shortcut; 11] = [
+/// "Objet": one line per tab, each with its own key (Why tagged "quand il échoue": the
+/// tab shows only then); the chain of the object, the way back, the shell, the
+/// port-forward, the edit and the delete.
+const OBJECT: [Shortcut; 12] = [
     line(
         Label::Tab(DetailTab::Overview),
         Keys::One(Stroke::Char("d")),
         Place::Object,
     ),
-    line(
-        Label::Tab(DetailTab::Why),
-        Keys::One(Stroke::Char("w")),
-        Place::Object,
-    ),
+    Shortcut {
+        label: Label::Tab(DetailTab::Why),
+        keys: Keys::One(Stroke::Char("w")),
+        protected: false,
+        tag: Some(text::SHORTCUTS_WHEN_FAILING),
+        place: Place::Object,
+    },
     line(
         Label::Tab(DetailTab::Events),
         Keys::One(Stroke::Char("e")),
@@ -411,7 +433,7 @@ const OBJECT: [Shortcut; 11] = [
         Keys::One(Stroke::Char("y")),
         Place::Object,
     ),
-    // ⌘[ (the ← of the breadcrumb): the place before, the list row at the end.
+    // ⌘[: the place before (the object a link of the drawer left, the screen before).
     line(
         Label::Text(text::SHORTCUTS_BACK),
         Keys::One(Stroke::Command("[")),
@@ -431,6 +453,15 @@ const OBJECT: [Shortcut; 11] = [
         label: Label::Text(text::PORT_FORWARD_ACTION),
         keys: Keys::One(Stroke::Shift("f")),
         protected: false,
+        tag: None,
+        place: Place::Object,
+    },
+    // ⌘E opens the editor of the YAML tab: its "Vérifier…" asks the host, whose
+    // confirmation popup sends the change.
+    Shortcut {
+        label: Label::Text(text::EDIT_ACTION),
+        keys: Keys::One(Stroke::Command("e")),
+        protected: true,
         tag: None,
         place: Place::Object,
     },
@@ -615,36 +646,26 @@ mod tests {
             clock,
             ..crate::fixture::detail_ui(crate::fixture::detail_pod(), tab)
         };
-        let pod_chain = ChainUi {
-            open: true,
-            start: Some(crate::fixture::detail_pod()),
-            request_sent: true,
-            ..ChainUi::default()
+        // The drawer of the selected Pod, the focus on its row or in it.
+        let pod = crate::fixture::screen_two_pods()
+            .selected
+            .expect("a selected Pod");
+        let mut drawer = base.clone();
+        let _ =
+            crate::keys::open_drawer(&mut drawer, TableId::Pods, pod, DetailTab::Overview, false);
+        let mut drawer_focused = drawer.clone();
+        drawer_focused.focus = Region::Detail;
+        // The ESO view, wide: the Why tab of the drawer of the selected ExternalSecret,
+        // its chain there.
+        let failing = ObjectKey::namespaced(Kind::ExternalSecret, "checkout", "db-creds");
+        let mut eso_why = UiState {
+            clock,
+            ..crate::fixture::detail_ui(failing.clone(), DetailTab::Why)
         };
-        // The chain view of the peek of a Pod, focused.
-        let mut chain = UiState {
-            focus: Region::Chain,
-            chain: pod_chain,
-            ..base.clone()
-        };
-        chain.peek.open = true;
-        // The peek of the selected Pod, the focus on its row or in it.
-        let mut peek = base.clone();
-        peek.peek.open = true;
-        let mut peek_focused = peek.clone();
-        peek_focused.focus = Region::Chain;
-        // The ESO view, wide: the docked chain of the selected ExternalSecret, focused.
-        let mut eso_docked = on(Screen::ExternalSecrets);
-        eso_docked.window.width = 1600.0;
-        eso_docked.focus = Region::Chain;
-        eso_docked.peek.open = true;
-        eso_docked.chain = ChainUi {
-            open: true,
-            start: Some(ObjectKey::namespaced(
-                Kind::ExternalSecret,
-                "checkout",
-                "db-creds",
-            )),
+        eso_why.show_screen(Screen::ExternalSecrets);
+        eso_why.window.width = 1600.0;
+        eso_why.chain = ChainUi {
+            start: Some(failing),
             request_sent: true,
             ..ChainUi::default()
         };
@@ -657,18 +678,15 @@ mod tests {
             Place::List => vec![
                 (table, List::Pods),
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),
-                (on(Screen::Argo), List::Kind(Screen::Argo)),
+                (on(applications()), List::Kind(applications())),
             ],
-            Place::Peek => vec![(peek, List::Pods), (peek_focused, List::Pods)],
+            Place::Drawer => vec![(drawer, List::Pods), (drawer_focused, List::Pods)],
             Place::WhyList => vec![
                 (table, List::Pods),
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),
-                (on(Screen::Argo), List::Kind(Screen::Argo)),
-                (on(Screen::CertManager), List::Kind(Screen::CertManager)),
             ],
             Place::Chain => vec![
-                (chain, List::Pods),
-                (eso_docked, List::ExternalSecrets),
+                (eso_why, List::ExternalSecrets),
                 (detail(DetailTab::Why), List::Pods),
             ],
             Place::Object => vec![(detail(DetailTab::Overview), List::Pods)],
@@ -725,33 +743,44 @@ mod tests {
                         logs: Default::default(),
                         known_chain: false,
                         exec_block: None,
+                        edit_block: None,
                         dialog_open: false,
                         current_context: None,
                         palette: &[],
                         kind_views: &kind_views,
                         issues,
+                        namespace_token: false,
+                        kinds: &Default::default(),
                     },
                 )
             })
             .collect()
     }
 
+    /// The screen of the Applications of Argo CD (their generic table).
+    fn applications() -> Screen {
+        Screen::Kind(kd_api::resources::argo::applications())
+    }
+
     /// The views the core announces for the generic table of `list` (as kd-core's
-    /// hooks give them): Argo CD and cert-manager have theirs.
+    /// hooks give them): the Applications and the Certificates have theirs.
     fn kind_views_of(list: List) -> Vec<ListView> {
+        let certificates = Screen::Kind(kd_api::resources::cert_manager::certificates());
         match list {
-            List::Kind(Screen::Argo) => vec![
+            List::Kind(screen) if screen == applications() => vec![
                 ListView::Degraded,
                 ListView::OutOfSync,
                 ListView::Progressing,
             ],
-            List::Kind(Screen::CertManager) => vec![ListView::NotReady, ListView::Expiring],
+            List::Kind(screen) if screen == certificates => {
+                vec![ListView::NotReady, ListView::Expiring]
+            }
             _ => Vec::new(),
         }
     }
 
     /// `1` to `4` show the n-th saved view of the list where the sheet says they work
-    /// (the Pods, External Secrets and Argo CD lists, and from the sidebar): the view of
+    /// (the Pods, External Secrets and Applications lists, and from the sidebar): the view of
     /// the list changes; a list with fewer views takes the key and keeps its view.
     #[test]
     fn the_saved_view_keys_switch_the_view_of_the_list() {
@@ -782,7 +811,7 @@ mod tests {
                 }
             }
         }
-        // Pods 4, ESO 3, Argo CD 4, and the Pods list from the sidebar 4.
+        // Pods 4, ESO 3, Applications 4, and the Pods list from the sidebar 4.
         assert_eq!(switched, 15);
     }
 
@@ -810,15 +839,16 @@ mod tests {
     }
 
     /// The keys of the "Pourquoi" group do what they say in each of their places: `w`
-    /// shows the chain (or the "Pourquoi ?" panel of Argo CD and cert-manager), `y`
-    /// copies the chain the focus is in; the sheet tags `y` with that place.
+    /// opens the drawer of the row on its Why tab, `y` copies the chain the focus is in;
+    /// the sheet tags `y` with that place.
     #[test]
     fn the_why_keys_do_what_the_sheet_says_in_each_place() {
         for (mut ui, list) in states(Place::WhyList) {
             let screen = ui.screen;
             press(&mut ui, list, &[Stroke::Char("w")]);
-            assert!(
-                ui.chain.open || ui.why.key.is_some(),
+            assert_eq!(
+                ui.detail.as_ref().map(|detail| detail.tab),
+                Some(DetailTab::Why),
                 "w on {screen:?}: nothing shown"
             );
         }
@@ -848,22 +878,28 @@ mod tests {
             List::Kind(Screen::Kind(deployments)),
             &[Stroke::Char("w")],
         )[0];
-        assert!(!ui.chain.open && ui.why.key.is_none(), "{outcome:?}");
+        assert!(ui.detail.is_none(), "{outcome:?}");
     }
 
-    /// The keys of later steps (the columns) are not in the sheet; `G` then `I` (the
+    /// `c` (the column chooser) is in the sheet once, for the lists; `G` then `I` (the
     /// Issues screen) is, in the "Anywhere" group, and ⌘0 in the Issues group; the
     /// saved views (`1` to `4`) are, on one line, the tabs of Issues (`1` to `3`) on
     /// another; `⇧E` (errors only) is in the Logs group.
     #[test]
-    fn the_sheet_lists_no_key_of_a_later_step() {
-        for shortcut in all() {
-            for sequence in shortcut.keys.sequences() {
-                for stroke in &sequence {
-                    assert!(!matches!(stroke, Stroke::Char("c")), "{stroke:?}");
-                }
-            }
-        }
+    fn the_sheet_lists_the_column_chooser_and_both_keys_of_issues() {
+        let columns: Vec<&Shortcut> = all()
+            .filter(|shortcut| shortcut.keys == Keys::One(Stroke::Char("c")))
+            .collect();
+        assert_eq!(columns.len(), 1);
+        assert_eq!(
+            columns[0].label,
+            Label::Text(kd_catalog::lists::keys::SHORTCUTS_COLUMNS)
+        );
+        assert_eq!(columns[0].place, Place::List);
+        // `c` opens the chooser of the list (the test of every line says it is handled).
+        let mut ui = UiState::default();
+        press(&mut ui, List::Pods, &[Stroke::Char("c")]);
+        assert!(ui.columns.menu.is_some());
         let issues: Vec<&Shortcut> = all()
             .filter(|shortcut| shortcut.label == Label::GoTo(Screen::Issues))
             .collect();
@@ -909,8 +945,10 @@ mod tests {
     }
 
     /// The keys of the "Object" and "Logs" groups do what they say on a Pod detail:
-    /// each tab key shows its tab, `y` copies the chain (the Why tab asks for it when
-    /// the app does not hold it yet), ⌘[ goes back, `⇧E` shows the errors only.
+    /// each tab key shows its tab (Why only while the Pod fails), `y` copies the chain
+    /// (the Why tab asks for it when the app does not hold it yet; on a Pod that does
+    /// not fail it is asked for on the tab shown), ⌘[ goes back, `⇧E` shows the errors
+    /// only.
     #[test]
     fn the_object_and_logs_keys_do_what_the_sheet_says() {
         for (tab, letter) in [
@@ -937,6 +975,23 @@ mod tests {
         assert_eq!(
             ui.detail.as_ref().map(|detail| detail.tab),
             Some(DetailTab::Why)
+        );
+        assert_eq!(ui.chain_copy_pending, Some(crate::fixture::detail_pod()));
+        // A Pod that does not fail has no Why tab: `w` does nothing there, and `y` asks
+        // for its chain on the tab shown (copied once it is there).
+        let (mut ui, list) = states(Place::Object).remove(0);
+        ui.detail.as_mut().expect("a detail").failing = false;
+        assert!(!press(&mut ui, list, &[Stroke::Char("w")])[0].handled);
+        let outcome = &press(&mut ui, list, &[Stroke::Char("y")])[0];
+        assert!(outcome.effects.contains(&Effect::Send {
+            table: kd_api::view::TableId::Pods,
+            command: kd_api::Command::RequestChain {
+                start: crate::fixture::detail_pod()
+            },
+        }));
+        assert_eq!(
+            ui.detail.as_ref().map(|detail| detail.tab),
+            Some(DetailTab::Overview)
         );
         assert_eq!(ui.chain_copy_pending, Some(crate::fixture::detail_pod()));
         let (mut ui, list) = states(Place::Object).remove(0);
@@ -977,7 +1032,7 @@ mod tests {
                 shortcut.tag == Some(kd_catalog::issues::keys::SHORTCUT_NOT_ON_ISSUES)
             })
             .collect();
-        assert_eq!(tagged.len(), 2);
+        assert_eq!(tagged.len(), 1);
         for shortcut in tagged {
             for sequence in shortcut.keys.sequences() {
                 let (mut ui, list) = states(Place::Issues).remove(0);

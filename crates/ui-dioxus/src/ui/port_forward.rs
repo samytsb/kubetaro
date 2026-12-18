@@ -1,5 +1,5 @@
-//! Port-forward on screen: the dialog of the host ("Redirection de port sur …"), the
-//! "Redirections de port" section of the sidebar and the popover of one of its rows.
+//! Port-forward on screen: the dialog of the host ("Redirection de port sur …") and the
+//! page of the port-forwards ("Redirections de port"), whose rows unfold.
 //!
 //! The rules come from [`crate::port_forward`]; this module draws them and wires the
 //! buttons. The dialog names the context, the object and the two ports, and says what
@@ -7,12 +7,13 @@
 //! the cluster). It has a Start button: a forward writes nothing.
 //! Start is the only place that sends [`Command::ConfirmPortForward`].
 //!
-//! The section lists the forwards of the host status (newest first) while there is
-//! one, whatever the page: a row shows its local URL, its object and remote port, and
-//! its state (Starting, Active, Failed, Stopped, in English). Its button stops it while
-//! it runs, or removes it once it ended; a click on the row opens its popover (copy the
-//! URL, open it in the browser while it is active, stop it, start it again, remove it,
-//! and for a failure what kubectl said).
+//! The page of the port-forwards (the "Port-forwards" entry of "Network") lists the
+//! forwards of the host status, newest first: a row shows its local URL, its object and
+//! remote port, and its state (Starting, Active, Failed, Stopped, in English). Its
+//! button stops it while it runs, or removes it once it ended; a click on the row (or
+//! Enter on the keyboard cursor) unfolds it (copy the URL, open it in the browser while
+//! it is active, stop it, start it again, remove it, and for a failure what kubectl
+//! said).
 
 use std::rc::Rc;
 
@@ -25,11 +26,11 @@ use kd_catalog::keys;
 use super::{Handles, View, icons};
 use crate::keys::{Effect, FocusTarget, KeyInput, KeyName};
 use crate::port_forward::{
-    ForwardFields, fields_for, local_typed, parse_port, ports_to_start, remote_typed, running,
+    ForwardFields, fields_for, local_typed, parse_port, ports_to_start, remote_typed,
     start_command, state_class,
 };
 use crate::source::{Frame, Source};
-use crate::state::SidebarStop;
+use crate::state::Region;
 use crate::text::display_safe;
 
 /// The id of the remote port field.
@@ -38,7 +39,7 @@ const REMOTE_ID: &str = "kd-pf-remote";
 /// The id of the local port field.
 const LOCAL_ID: &str = "kd-pf-local";
 
-/// The id of the URL of the popover of row `id` ("Copier l'URL" copies its text).
+/// The id of the URL of the unfolded row `id` ("Copier l'URL" copies its text).
 fn url_id(id: u64) -> String {
     format!("kd-pf-url-{id}")
 }
@@ -141,11 +142,14 @@ fn edit_fields(
     });
 }
 
-/// Sends `command` from the list, and closes the popover.
+/// Sends `command` from the page, and folds the unfolded row (the focus goes back to
+/// the page).
 fn list_action(view: &View, command: Command) {
     send(&view.app.source, &view.frame, command);
     view.update(|ui| {
-        ui.port_forward.popover = None;
+        if ui.port_forward.open.take().is_some() {
+            return vec![Effect::Focus(FocusTarget::of_region(ui.focus))];
+        }
         Vec::new()
     });
 }
@@ -397,9 +401,9 @@ fn chip(view: &View, request: &ForwardRequest, port: u16, text: String, current:
     }
 }
 
-// ------------------------------------------------------------------ sidebar
+// ------------------------------------------------------------------ page
 
-/// One row of the list, as drawn.
+/// One row of the page, as drawn.
 #[derive(Debug, Clone, PartialEq)]
 struct Row {
     forward: PortForward,
@@ -407,20 +411,28 @@ struct Row {
     target: String,
     label: String,
     open: bool,
+    cursor: bool,
 }
 
-/// The "Redirections de port" section of the sidebar: one row per forward, newest
-/// first, at most four visible (then it scrolls). Absent while the host has none.
-pub fn section(view: &View) -> Element {
-    let forwards = &view.frame.status.forwards;
-    if forwards.is_empty() {
-        return rsx! {};
-    }
+/// The page of the port-forwards (the "Port-forwards" entry of "Network"): one row per
+/// forward of the host, newest first, or a line saying there is none. A row shows its
+/// state dot, its local URL, its object and remote port and its state word; its button
+/// stops it while it runs, or removes it once it ended. A click on the row (or Enter on
+/// the cursor) unfolds it: the URL (selectable, with "Copier l'URL"), the object and
+/// its port, for a failure why and what kubectl said, then its actions.
+pub fn page(view: &View) -> Element {
     let catalog = view.catalog();
-    let caption = catalog.text(keys::PORT_FORWARD_SECTION);
-    let count = running(forwards);
-    let count_text = (count > 0).then(|| catalog.count(u64::try_from(count).unwrap_or(0)));
-    let popover = view.ui.port_forward.popover;
+    let forwards = &view.frame.status.forwards;
+    let has_focus = view.ui.focus == Region::Table;
+    // The row under the cursor ([`crate::port_forward::PortForwardUi::cursor_row`]),
+    // from the forwards of this frame.
+    let cursor = view
+        .ui
+        .port_forward
+        .cursor
+        .filter(|id| forwards.iter().any(|forward| forward.id == *id))
+        .or_else(|| forwards.first().map(|forward| forward.id));
+    let open = view.ui.port_forward.open;
     let rows: Vec<Row> = forwards
         .iter()
         .map(|forward| {
@@ -442,40 +454,57 @@ pub fn section(view: &View) -> Element {
                 target: format!("{kind} {name} → {port}"),
                 url,
                 label,
-                open: popover == Some(forward.id),
+                open: open == Some(forward.id),
+                cursor: has_focus && cursor == Some(forward.id),
                 forward: forward.clone(),
             }
         })
         .collect();
-    let open_row = rows.iter().find(|row| row.open).cloned();
-    let inert = super::behind_inert(view);
-    let class = if open_row.is_some() {
-        "side-forwards pop-open"
-    } else {
-        "side-forwards"
-    };
+    let caption = catalog.text(keys::PORT_FORWARD_SECTION);
+    let empty = catalog.text(keys::PORT_FORWARD_EMPTY);
+    let mut handle = view.handles.table;
+    // A screen change asked for the focus before the page was mounted.
+    let focus_on_mount = has_focus && !view.ui.picker.open;
+    let focus_view = view.clone();
     rsx! {
-        section { class: class, "aria-label": "{caption}", "inert": inert,
-            div { class: "grp pf-head",
-                span { "{caption}" }
-                if let Some(count) = count_text {
-                    span { class: "n", "{count}" }
+        main {
+            class: "center pf-page",
+            tabindex: "-1",
+            "aria-label": "{caption}",
+            onmounted: move |event| {
+                let element = event.data();
+                handle.set(Some(element.clone()));
+                if focus_on_mount {
+                    spawn(async move {
+                        let _ = element.set_focus(true).await;
+                    });
                 }
-            }
-            div { class: "pf-list", role: "list", "aria-live": "polite",
-                for row in rows {
-                    {forward_row(view, row)}
+            },
+            onfocus: move |_| {
+                focus_view
+                    .update(|ui| {
+                        if ui.focus != Region::Table {
+                            ui.focus = Region::Table;
+                        }
+                        Vec::new()
+                    })
+            },
+            if rows.is_empty() {
+                p { class: "pf-empty", "{empty}" }
+            } else {
+                div { class: "pf-list", role: "list", "aria-live": "polite",
+                    for row in rows {
+                        {forward_row(view, row)}
+                    }
                 }
-            }
-            if let Some(row) = open_row {
-                {popover_panel(view, &row)}
             }
         }
     }
 }
 
-/// One forward of the list: its dot, URL, object and remote port, its state word when
-/// it is not active, and the button that stops it (running) or removes it (ended).
+/// One forward of the page: its dot, URL, object and remote port, its state word when
+/// it is not active, and the button that stops it (running) or removes it (ended);
+/// unfolded, its panel under it.
 fn forward_row(view: &View, row: Row) -> Element {
     let catalog = view.catalog();
     let id = row.forward.id;
@@ -493,63 +522,62 @@ fn forward_row(view: &View, row: Row) -> Element {
             Command::RemovePortForward { id },
         )
     };
-    // The row whose popover is open, and the keyboard cursor of the sidebar (j/k walk
-    // the rows after the entries).
-    let cursor = view.ui.sidebar_cursor == SidebarStop::Forward(id);
-    let row_class = match (row.open, cursor) {
+    let row_class = match (row.open, row.cursor) {
         (true, true) => "pf-row open cursor",
         (true, false) => "pf-row open",
         (false, true) => "pf-row cursor",
         (false, false) => "pf-row",
     };
+    let panel = row.open.then(|| panel(view, &row));
     let toggle_view = view.clone();
     let action_view = view.clone();
     rsx! {
         div { key: "{id}", class: row_class, role: "listitem",
-            button {
-                class: "pf-main",
-                r#type: "button",
-                "aria-label": "{row.label}",
-                "aria-expanded": if row.open { "true" } else { "false" },
-                onclick: move |_| {
-                    toggle_view
-                        .update(move |ui| {
-                            let open = ui.port_forward.popover == Some(id);
-                            ui.port_forward.popover = (!open).then_some(id);
-                            Vec::new()
-                        })
-                },
-                span { class: "pf-line",
+            div { class: "pf-line-row",
+                button {
+                    class: "pf-main",
+                    r#type: "button",
+                    "aria-label": "{row.label}",
+                    "aria-expanded": if row.open { "true" } else { "false" },
+                    onclick: move |_| {
+                        toggle_view
+                            .update(move |ui| {
+                                ui.focus = Region::Table;
+                                ui.port_forward.cursor = Some(id);
+                                let open = ui.port_forward.open == Some(id);
+                                ui.port_forward.open = (!open).then_some(id);
+                                Vec::new()
+                            })
+                    },
                     span { class: "dot {state}" }
                     span { class: "pf-url", "{row.url}" }
-                }
-                span { class: "pf-line sub",
                     span { class: "pf-target", "{row.target}" }
                     if let Some(word) = word {
                         span { class: "pf-state {state}", "{word}" }
                     }
                 }
-            }
-            button {
-                class: "icon-btn pf-act",
-                r#type: "button",
-                title: "{action_label}",
-                "aria-label": "{action_label}",
-                onclick: move |_| list_action(&action_view, command.clone()),
-                if running {
-                    {icons::stop(14)}
-                } else {
-                    {icons::close(14)}
+                button {
+                    class: "icon-btn pf-act",
+                    r#type: "button",
+                    title: "{action_label}",
+                    "aria-label": "{action_label}",
+                    onclick: move |_| list_action(&action_view, command.clone()),
+                    if running {
+                        {icons::stop(14)}
+                    } else {
+                        {icons::close(14)}
+                    }
                 }
             }
+            {panel}
         }
     }
 }
 
-/// The popover of a row, to the right of the sidebar: the state and the URL, the
-/// object and its port, for a failure why and what kubectl said, then the actions. A
-/// click outside or Escape closes it.
-fn popover_panel(view: &View, row: &Row) -> Element {
+/// The panel of an unfolded row: the state and the URL, the object and its port, for a
+/// failure why and what kubectl said, then the actions. Its first button takes the
+/// focus, Tab goes round its buttons; Escape or Enter on the row folds it.
+fn panel(view: &View, row: &Row) -> Element {
     let catalog = view.catalog();
     let forward = &row.forward;
     let id = forward.id;
@@ -597,28 +625,15 @@ fn popover_panel(view: &View, row: &Row) -> Element {
     let object: ObjectKey = forward.object.clone();
     let (remote, local) = (forward.remote_port, forward.local_port);
     // The buttons in Tab order: "Copier l'URL", then two actions (one while starting).
-    let count = popover_buttons(&forward.state);
+    let count = panel_buttons(&forward.state);
     let handles = view.handles;
-    let outside_view = view.clone();
     let copy_view = view.clone();
     let stop_view = view.clone();
     let restart_view = view.clone();
     let remove_view = view.clone();
     rsx! {
-        div {
-            class: "menu-catcher",
-            "aria-hidden": "true",
-            onclick: move |_| {
-                outside_view
-                    .update(|ui| {
-                        ui.port_forward.popover = None;
-                        Vec::new()
-                    })
-            },
-        }
-        div { class: "pf-pop", role: "dialog", "aria-label": "{row.label}",
-            p { class: "pf-pop-head",
-                span { class: "dot {state}" }
+        div { class: "pf-panel", role: "group", "aria-label": "{row.label}",
+            p { class: "pf-panel-head",
                 span { class: "pf-state {state}", "{word}" }
                 code { id: "{element_id}", class: "selectable", "{url}" }
                 button {
@@ -633,12 +648,12 @@ fn popover_panel(view: &View, row: &Row) -> Element {
                             let _ = element.set_focus(true).await;
                         });
                     },
-                    onkeydown: move |event| tab_in_popover(handles, &event, 0, count),
+                    onkeydown: move |event| tab_in_row(handles, &event, 0, count),
                     onclick: move |_| super::banner::copy_command(&copy_view, &url_id(id)),
                     {icons::copy(14)}
                 }
             }
-            p { class: "pf-pop-target", "{target}" }
+            p { class: "pf-panel-target", "{target}" }
             if let Some(failure) = failure {
                 p { class: "pf-failure", "{failure}" }
             }
@@ -649,14 +664,14 @@ fn popover_panel(view: &View, row: &Row) -> Element {
                     span { "{output}" }
                 }
             }
-            div { class: "pf-pop-actions",
+            div { class: "pf-panel-actions",
                 if active {
                     a {
                         class: "btn small",
                         href: "{row.url}",
                         rel: "noreferrer",
                         onmounted: move |event| remember_button(handles, 1, event.data()),
-                        onkeydown: move |event| tab_in_popover(handles, &event, 1, count),
+                        onkeydown: move |event| tab_in_row(handles, &event, 1, count),
                         {icons::external(14)}
                         "{open_label}"
                     }
@@ -666,7 +681,7 @@ fn popover_panel(view: &View, row: &Row) -> Element {
                         class: "btn small",
                         r#type: "button",
                         onmounted: move |event| remember_button(handles, count - 1, event.data()),
-                        onkeydown: move |event| tab_in_popover(handles, &event, count - 1, count),
+                        onkeydown: move |event| tab_in_row(handles, &event, count - 1, count),
                         onclick: move |_| list_action(&stop_view, Command::StopPortForward { id }),
                         {icons::stop(14)}
                         "{stop_label}"
@@ -676,7 +691,7 @@ fn popover_panel(view: &View, row: &Row) -> Element {
                         class: "btn small",
                         r#type: "button",
                         onmounted: move |event| remember_button(handles, 1, event.data()),
-                        onkeydown: move |event| tab_in_popover(handles, &event, 1, count),
+                        onkeydown: move |event| tab_in_row(handles, &event, 1, count),
                         onclick: move |_| {
                             list_action(
                                 &restart_view,
@@ -690,24 +705,24 @@ fn popover_panel(view: &View, row: &Row) -> Element {
                         class: "btn small",
                         r#type: "button",
                         onmounted: move |event| remember_button(handles, 2, event.data()),
-                        onkeydown: move |event| tab_in_popover(handles, &event, 2, count),
+                        onkeydown: move |event| tab_in_row(handles, &event, 2, count),
                         onclick: move |_| list_action(&remove_view, Command::RemovePortForward { id }),
                         {icons::close(14)}
                         "{remove_label}"
                     }
                 }
-            }
-            if let Some(copied) = copied {
-                p { class: "copied", role: "status", "{copied}" }
+                if let Some(copied) = copied {
+                    span { class: "copied", role: "status", "{copied}" }
+                }
             }
         }
     }
 }
 
-/// How many buttons the popover of a forward in `state` has: "Copier l'URL", then
+/// How many buttons the panel of a forward in `state` has: "Copier l'URL", then
 /// "Ouvrir dans le navigateur" and "Arrêter" while active, "Arrêter" while starting,
 /// "Relancer…" and "Retirer" once ended.
-fn popover_buttons(state: &ForwardState) -> usize {
+fn panel_buttons(state: &ForwardState) -> usize {
     match state {
         ForwardState::Starting => 2,
         ForwardState::Active | ForwardState::Failed { .. } | ForwardState::Stopped => 3,
@@ -725,15 +740,15 @@ fn cycle(index: usize, count: usize, back: bool) -> usize {
     }
 }
 
-/// Remembers button `index` of the open popover.
+/// Remembers button `index` of the unfolded row.
 fn remember_button(handles: Handles, index: usize, element: Rc<MountedData>) {
-    let mut buttons = handles.forward_popover;
+    let mut buttons = handles.forward_buttons;
     buttons.write().insert(index, element);
 }
 
-/// Gives the focus to button `index` of the open popover (best effort).
+/// Gives the focus to button `index` of the unfolded row (best effort).
 fn focus_button(handles: Handles, index: usize) {
-    let element = handles.forward_popover.peek().get(&index).cloned();
+    let element = handles.forward_buttons.peek().get(&index).cloned();
     if let Some(element) = element {
         spawn(async move {
             let _ = element.set_focus(true).await;
@@ -741,9 +756,9 @@ fn focus_button(handles: Handles, index: usize) {
     }
 }
 
-/// Tab on button `index` of the popover: the focus goes to the next button (Shift+Tab:
-/// the previous one), round the popover; the key goes no further.
-fn tab_in_popover(handles: Handles, event: &KeyboardEvent, index: usize, count: usize) {
+/// Tab on button `index` of the unfolded row: the focus goes to the next button
+/// (Shift+Tab: the previous one), round the row; the key goes no further.
+fn tab_in_row(handles: Handles, event: &KeyboardEvent, index: usize, count: usize) {
     let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
     if input.key != KeyName::Tab {
         return;
@@ -753,14 +768,14 @@ fn tab_in_popover(handles: Handles, event: &KeyboardEvent, index: usize, count: 
     focus_button(handles, cycle(index, count, input.shift));
 }
 
-/// The keys while the popover of a row is open, the focus elsewhere than on its buttons
-/// (they take Tab themselves); returns whether it was open. Escape goes on to the
-/// reducer (which closes it and gives the focus back to the region); Tab brings the
-/// focus back to its first button (Shift+Tab: its last); every other key is held, so
-/// that neither a window shortcut nor a key of the region behind acts. Enter and Space
-/// keep their default action on a focused button.
-pub fn popover_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
-    let open = view.state.peek().port_forward.popover;
+/// The keys while a row is unfolded, the focus elsewhere than on its buttons (they take
+/// Tab themselves); returns whether one was. Escape goes on to the reducer (which folds
+/// it and gives the focus back to the region); Tab brings the focus back to its first
+/// button (Shift+Tab: its last); every other key is held, so that neither a window
+/// shortcut nor a key of the page acts. Enter and Space keep their default action on a
+/// focused button.
+pub fn row_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
+    let open = view.state.peek().port_forward.open;
     let Some(id) = open else {
         return false;
     };
@@ -775,7 +790,7 @@ pub fn popover_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool
             .forwards
             .iter()
             .find(|forward| forward.id == id)
-            .map_or(1, |forward| popover_buttons(&forward.state));
+            .map_or(1, |forward| panel_buttons(&forward.state));
         focus_button(view.handles, if input.shift { count - 1 } else { 0 });
     }
     true
@@ -802,7 +817,8 @@ mod tests {
     #[derive(Clone)]
     struct Rows(Rc<RefCell<Vec<PortForward>>>);
 
-    /// Draws the section alone on the forwards in [`Rows`].
+    /// Draws the page alone on the forwards in [`Rows`], with the UI state the test
+    /// gives.
     #[component]
     fn Harness() -> Element {
         let app = use_context::<AppContext>();
@@ -816,7 +832,7 @@ mod tests {
         let mut status = (*frame.status).clone();
         status.forwards = rows.0.borrow().clone();
         frame.status = Arc::new(status);
-        section(&View {
+        page(&View {
             frame,
             ui: state(),
             data,
@@ -857,29 +873,38 @@ mod tests {
         dioxus_ssr::render(dom)
     }
 
-    /// Tab goes round the buttons of the popover, both ways; a starting forward has two
-    /// ("Copier l'URL", "Arrêter"), the others three.
+    /// Tab goes round the buttons of an unfolded row, both ways; a starting forward has
+    /// two ("Copier l'URL", "Arrêter"), the others three.
     #[test]
-    fn tab_goes_round_the_popover() {
-        let active = popover_buttons(&ForwardState::Active);
+    fn tab_goes_round_the_unfolded_row() {
+        let active = panel_buttons(&ForwardState::Active);
         assert_eq!(active, 3);
-        assert_eq!(popover_buttons(&ForwardState::Starting), 2);
-        assert_eq!(popover_buttons(&failed()), 3);
+        assert_eq!(panel_buttons(&ForwardState::Starting), 2);
+        assert_eq!(panel_buttons(&failed()), 3);
         assert_eq!(cycle(0, active, false), 1);
         assert_eq!(cycle(2, active, false), 0, "past the last: the first");
         assert_eq!(cycle(0, active, true), 2, "before the first: the last");
         assert_eq!(cycle(1, 2, true), 0);
     }
 
-    /// The list is diffed in place by id: one row added on top and one removed keep
-    /// the keyed diff whole, and the rows show their full URLs in the new order.
+    /// The page is diffed in place by id: one row added on top and one removed keep
+    /// the keyed diff whole, and the rows show their full URLs in the new order; the
+    /// row under the keyboard cursor carries it, the unfolded one shows its panel (the
+    /// reason of a failure, what kubectl said, "Relancer…" and "Retirer"); with no
+    /// forward the page says so.
     #[test]
-    fn the_forwards_list_rerenders_by_id() {
+    fn the_forwards_page_rerenders_by_id() {
+        let mut initial = UiState {
+            screen: crate::state::Screen::PortForwards,
+            ..UiState::default()
+        };
+        initial.port_forward.cursor = Some(3);
+        initial.port_forward.open = Some(2);
         let context = AppContext {
             source: crate::source::Source::fixture(fixture::screen_two()),
             catalog: Catalog::french_utc(),
             preferences: None,
-            initial: UiState::default(),
+            initial,
             downloads: None,
         };
         let rows = Rows(Rc::new(RefCell::new(vec![
@@ -899,7 +924,10 @@ mod tests {
             forward(2, 9090, failed()),
         ];
         let after = rerender(&mut dom);
-        assert!(after.contains(">Redirections de port<"), "{after}");
+        assert!(
+            after.contains("aria-label=\"Redirections de port\""),
+            "{after}"
+        );
         let third = after.find("http://127.0.0.1:5432").expect("the new row");
         let second = after.find("http://127.0.0.1:9090").expect("the failed row");
         assert!(third < second, "newest first");
@@ -907,5 +935,18 @@ mod tests {
             !after.contains("http://127.0.0.1:8080"),
             "the removed row is gone"
         );
+        assert!(after.contains("class=\"pf-row cursor\""), "{after}");
+        assert_eq!(after.matches("class=\"pf-panel\"").count(), 1, "{after}");
+        assert!(
+            after.contains("error: lost connection to pod")
+                && after.contains(">Relancer…<")
+                && after.contains(">Retirer<"),
+            "{after}"
+        );
+
+        *rows.0.borrow_mut() = Vec::new();
+        let empty = rerender(&mut dom);
+        assert!(empty.contains("class=\"pf-empty\""), "{empty}");
+        assert!(!empty.contains("pf-row"), "{empty}");
     }
 }

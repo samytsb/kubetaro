@@ -1100,13 +1100,13 @@ mod tests {
             screen: Screen::Pods,
             ..UiState::default()
         };
-        ui.chain.open = true;
-        ui.chain.start = Some(kd_api::ObjectKey::namespaced(
+        let pod = kd_api::ObjectKey::namespaced(
             kd_api::Kind::Pod,
             "checkout",
             crate::fixture::SELECTED_POD,
-        ));
-        ui.peek.open = true;
+        );
+        ui.detail = crate::fixture::detail_ui(pod.clone(), kd_api::detail::DetailTab::Why).detail;
+        ui.chain.start = Some(pod);
         let _ = crate::picker::open_picker(&mut ui, Some("kind-kwok-bench".to_string()));
         let app = app(source, ui);
         let mut dom = window(&app);

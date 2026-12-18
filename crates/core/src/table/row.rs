@@ -1,13 +1,15 @@
 //! The [`TableRow`] trait: what a table needs from a row to filter and sort it.
 //!
-//! Filter rule: a case-insensitive substring search on
-//! the name, the namespace and the status of the row. The ExternalSecrets table matches
-//! its sync state instead of a status, through catalog-free state names
-//! ([`eso_state_name`]): the core never produces user-facing text.
+//! Filter rule: the search of every list ([`kd_api::search`]): terms ANDed, each a
+//! case-insensitive substring of the name, the namespace, the status or a cell, or a
+//! label (`key=value`, or a label key). The ExternalSecrets table matches its sync state
+//! through catalog-free state names ([`EsoSyncState::name`]): the core never produces
+//! user-facing text.
 
 use std::cmp::Ordering;
 
 use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow, ReadyCount, Severity};
+use kd_api::search::SearchQuery;
 use kd_api::view::{HasKey, ListView, SortColumn, SortDirection, SortSpec, ViewMarks};
 
 /// A row type a [`super::Table`] can hold.
@@ -17,9 +19,9 @@ pub trait TableRow: Clone + PartialEq + HasKey {
     /// Severity, for the default sort.
     fn severity(&self) -> Severity;
 
-    /// Whether the row matches a filter already lowercased (an empty filter matches
+    /// Whether the row matches the search of the filter field (an empty search matches
     /// every row).
-    fn matches_filter(&self, lowercase_filter: &str) -> bool;
+    fn matches_filter(&self, query: &SearchQuery) -> bool;
 
     /// Compares two rows on one column, in ascending order. Columns the row does not
     /// show compare as equal. Ties are broken by the caller with namespace then name.
@@ -37,9 +39,8 @@ impl TableRow for PodRow {
         self.severity
     }
 
-    fn matches_filter(&self, lowercase_filter: &str) -> bool {
-        key_matches(self, lowercase_filter)
-            || contains_ignoring_case(&self.status, lowercase_filter)
+    fn matches_filter(&self, query: &SearchQuery) -> bool {
+        query.matches(self)
     }
 
     fn compare_by(&self, other: &Self, column: SortColumn) -> Ordering {
@@ -91,9 +92,8 @@ impl TableRow for ExternalSecretRow {
         self.severity
     }
 
-    fn matches_filter(&self, lowercase_filter: &str) -> bool {
-        key_matches(self, lowercase_filter)
-            || contains_ignoring_case(eso_state_name(self.state), lowercase_filter)
+    fn matches_filter(&self, query: &SearchQuery) -> bool {
+        query.matches(self)
     }
 
     fn compare_by(&self, other: &Self, column: SortColumn) -> Ordering {
@@ -126,17 +126,6 @@ impl TableRow for ExternalSecretRow {
     }
 }
 
-/// The catalog-free name of a sync state, matched by the filter of the ExternalSecrets
-/// table. It is the serde form of [`EsoSyncState`].
-pub fn eso_state_name(state: EsoSyncState) -> &'static str {
-    match state {
-        EsoSyncState::Failing => "failing",
-        EsoSyncState::Late => "late",
-        EsoSyncState::Synced => "synced",
-        EsoSyncState::Unknown => "unknown",
-    }
-}
-
 /// Compares two rows for display: the sort column in the sort direction, then
 /// namespace and name, always ascending.
 pub fn compare_rows<R: TableRow>(first: &R, second: &R, sort: SortSpec) -> Ordering {
@@ -147,40 +136,6 @@ pub fn compare_rows<R: TableRow>(first: &R, second: &R, sort: SortSpec) -> Order
     };
     // Keys of one table share their kind, so the key order is namespace then name.
     directed.then_with(|| first.key().cmp(second.key()))
-}
-
-/// Whether `text` contains `lowercase_filter`, ignoring case.
-///
-/// Kubernetes names are ASCII, so the common case compares bytes without allocating.
-/// Other text is lowercased first (full Unicode lowercasing with `str::to_lowercase`, no
-/// accent folding); the filter must already be lowercased the same way.
-pub fn contains_ignoring_case(text: &str, lowercase_filter: &str) -> bool {
-    if lowercase_filter.is_empty() {
-        return true;
-    }
-    if text.is_ascii() {
-        // The lowercase form of ASCII text is ASCII: a non-ASCII filter cannot match.
-        return lowercase_filter.is_ascii()
-            && contains_ascii_ignoring_case(text.as_bytes(), lowercase_filter.as_bytes());
-    }
-    text.to_lowercase().contains(lowercase_filter)
-}
-
-/// Byte search for an ASCII `needle` (not empty) in an ASCII `haystack`, ignoring case.
-fn contains_ascii_ignoring_case(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle))
-}
-
-/// Whether the name or the namespace of a row matches the filter.
-fn key_matches<R: HasKey>(row: &R, lowercase_filter: &str) -> bool {
-    let key = row.key();
-    let namespace_matches = key
-        .namespace
-        .as_deref()
-        .is_some_and(|namespace| contains_ignoring_case(namespace, lowercase_filter));
-    namespace_matches || contains_ignoring_case(&key.name, lowercase_filter)
 }
 
 /// Compares ready counts by their ratio (`0/3` before `1/2` before `2/2`).
@@ -223,26 +178,6 @@ fn state_rank(state: EsoSyncState) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ascii_search_ignores_case() {
-        assert!(contains_ignoring_case("CrashLoopBackOff", "crash"));
-        assert!(contains_ignoring_case("CrashLoopBackOff", "loopback"));
-        assert!(!contains_ignoring_case("Running", "crash"));
-        assert!(contains_ignoring_case("anything", ""));
-        assert!(!contains_ignoring_case("ab", "abc"));
-    }
-
-    #[test]
-    fn unicode_search_lowercases_the_text() {
-        assert!(contains_ignoring_case("ÉchecDémarrage", "échec"));
-        assert!(contains_ignoring_case(
-            "ÉchecDémarrage",
-            &"DÉMARRAGE".to_lowercase()
-        ));
-        assert!(!contains_ignoring_case("ÉchecDémarrage", "echec"));
-        assert!(!contains_ignoring_case("payments", "ü"));
-    }
 
     #[test]
     fn ready_ratio_order() {

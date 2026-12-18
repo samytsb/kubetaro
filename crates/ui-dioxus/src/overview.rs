@@ -21,6 +21,7 @@
 //! - h/l: the mark of the card under the cursor (a bar, a row, a square) shows its
 //!   tooltip, as a hover would;
 //! - Enter: opens what the card opens ([`card_target`]);
+//! - Escape: closes a detail drawer that lies over the dashboard, else the mark;
 //! - G then O shows the dashboard from anywhere ([`crate::keys`]; Cmd+0 shows the Issues
 //!   screen).
 
@@ -32,9 +33,9 @@ use kd_api::resources::ResourceId;
 use kd_api::time::DurationMillis;
 use kd_api::view::ListView;
 use kd_api::view::{SortColumn, SortDirection, SortSpec, TableId};
-use kd_api::{Command, Kind, ObjectKey, UnixMillis};
+use kd_api::{Command, ObjectKey, UnixMillis};
 
-use crate::keys::{Effect, KeyInput, KeyName, KeyOutcome, focus_region, open_chain, open_detail};
+use crate::keys::{Effect, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::state::{Region, Screen, UiState};
 
 /// One minute, in milliseconds.
@@ -152,6 +153,11 @@ pub mod kinds {
     pub fn persistent_volume_claims() -> ResourceId {
         ResourceId::of("", "persistentvolumeclaims")
     }
+
+    /// Events.
+    pub fn events() -> ResourceId {
+        ResourceId::of("", "events")
+    }
 }
 
 /// What a click (or Enter) on a card opens.
@@ -165,24 +171,30 @@ pub enum Target {
     View(Screen, ListView),
     /// The Pods that restarted ("Restarting" view), sorted by restarts, most first.
     PodsByRestarts,
-    /// The generic table of a kind, in one namespace or all.
+    /// The generic table of a kind, in one namespace or in the namespace picked.
     Kind {
         /// The kind.
         kind: ResourceId,
-        /// The namespace picked in its table, `None` for all.
+        /// The namespace to pick for every list (a namespace row of a card); `None`
+        /// keeps the namespace picked.
         namespace: Option<String>,
     },
-    /// The ESO view with the chain of this ExternalSecret ("Pourquoi ?").
+    /// The ESO view with the drawer of this ExternalSecret on its Why tab ("Pourquoi ?").
     Chain(ObjectKey),
-    /// The detail view of an object on a tab.
-    Detail(ObjectKey, DetailTab),
+    /// The drawer of an object on a tab, over its list (`None`: a kind without a list,
+    /// over the screen shown; [`crate::palette::list_screen`]).
+    Detail(ObjectKey, DetailTab, Option<Screen>),
 }
 
 /// What a card opens.
 pub fn card_target(card: Card) -> Target {
     match card {
         Card::FailingPods => Target::View(Screen::Pods, ListView::Failing),
-        Card::Workloads | Card::Events => Target::Screen(Screen::Pods),
+        Card::Workloads => Target::Screen(Screen::Pods),
+        Card::Events => Target::Kind {
+            kind: kinds::events(),
+            namespace: None,
+        },
         Card::Restarts => Target::PodsByRestarts,
         Card::ReadyNodes | Card::Cluster => Target::Kind {
             kind: kinds::nodes(),
@@ -205,19 +217,10 @@ pub fn card_target(card: Card) -> Target {
     }
 }
 
-/// The table whose generation a command about `key` carries.
-fn table_of(key: &ObjectKey) -> TableId {
-    match key.kind {
-        Kind::Pod => TableId::Pods,
-        Kind::ExternalSecret => TableId::ExternalSecrets,
-        _ => TableId::Resources,
-    }
-}
-
 /// Opens `target` from the dashboard: the screen shows with the focus on its table,
-/// a kind opens in the generic browser (in a namespace), "Pourquoi ?" selects the
-/// ExternalSecret and asks for its chain, a detail opens with the dashboard behind it
-/// (Escape comes back).
+/// a kind opens in the generic browser (in a namespace), "Pourquoi ?" opens the drawer
+/// of the ExternalSecret on its Why tab over the ESO view, an object opens in the
+/// drawer over its own list (⌘[ comes back to the dashboard).
 pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
     let show = |ui: &mut UiState, screen: Screen| {
         let mut effects = crate::keys::show_screen(ui, screen);
@@ -253,30 +256,27 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
         }
         Target::Kind { kind, namespace } => {
             let mut effects = show(ui, Screen::Kind(kind));
-            if namespace.is_some() {
-                effects.push(Effect::Send {
-                    table: TableId::Resources,
-                    command: Command::SetKindNamespace { namespace },
-                });
+            // A namespace row picks that namespace alone for every list, as the token
+            // does.
+            if let Some(namespace) = namespace {
+                effects.extend(crate::lists::set_namespace(
+                    ui,
+                    kd_api::view::NamespaceFilter::one(namespace),
+                ));
             }
             effects
         }
         Target::Chain(key) => {
             let mut effects = show(ui, Screen::ExternalSecrets);
-            effects.push(Effect::Send {
-                table: TableId::ExternalSecrets,
-                command: Command::Select {
-                    table: TableId::ExternalSecrets,
-                    key: Some(key.clone()),
-                },
-            });
-            effects.extend(open_chain(ui, TableId::ExternalSecrets, key));
+            effects.extend(crate::drawer::open_object(
+                ui,
+                Some(Screen::ExternalSecrets),
+                key,
+                DetailTab::Why,
+            ));
             effects
         }
-        Target::Detail(key, tab) => {
-            let table = table_of(&key);
-            open_detail(ui, table, key, tab)
-        }
+        Target::Detail(key, tab, list) => crate::drawer::open_object(ui, list, key, tab),
     }
 }
 
@@ -352,6 +352,10 @@ pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
             Some(card) => KeyOutcome::handled(open(ui, card_target(card))),
             None => KeyOutcome::ignored(),
         };
+    }
+    // A drawer opened over the dashboard closes first, as on the lists.
+    if is(KeyName::Escape) && ui.detail.is_some() {
+        return KeyOutcome::handled(crate::keys::close_detail(ui));
     }
     if is(KeyName::Escape) && ui.overview.mark.is_some() {
         ui.overview.mark = None;
@@ -599,6 +603,7 @@ pub fn percent_of(part: u64, total: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kd_api::Kind;
     use kd_api::overview::{PodCounts, PodsOverview};
 
     fn press(ui: &mut UiState, text: &str) -> KeyOutcome {
@@ -691,9 +696,14 @@ mod tests {
         assert!(effects.contains(&Effect::Send {
             table: TableId::Resources,
             command: Command::SetKindNamespace {
-                namespace: Some("checkout".to_string())
+                namespace: kd_api::view::NamespaceFilter::one("checkout")
             },
         }));
+        assert_eq!(
+            ui.namespace.single(),
+            Some("checkout"),
+            "the namespace of every list"
+        );
 
         // A failing figure lands on the failing view of its list (its tab and its
         // token show it).
@@ -712,6 +722,17 @@ mod tests {
         open(&mut ui, card_target(Card::FailingExternalSecrets));
         assert_eq!(ui.external_secrets.view, ListView::Failing);
 
+        // The recent events open the table of the Events kind (its sidebar entry).
+        let mut ui = overview_ui();
+        let effects = open(&mut ui, card_target(Card::Events));
+        assert_eq!(ui.screen, Screen::Kind(kinds::events()));
+        assert!(effects.contains(&Effect::Send {
+            table: TableId::Resources,
+            command: Command::OpenKind {
+                kind: kinds::events()
+            },
+        }));
+
         // The restarts tile shows the Pods that restarted, by restarts.
         let mut ui = overview_ui();
         let effects = open(&mut ui, card_target(Card::Restarts));
@@ -725,36 +746,52 @@ mod tests {
             } if sort.column == SortColumn::Restarts
         )));
 
-        // "Pourquoi ?" opens the ESO view on the chain of the failing ExternalSecret, in
-        // its peek.
+        // "Pourquoi ?" opens the ESO view with the drawer of the failing ExternalSecret
+        // on its Why tab, which asks for its chain.
         let mut ui = overview_ui();
         let failing = ObjectKey::namespaced(Kind::ExternalSecret, "checkout", "db-creds");
         let effects = open(&mut ui, Target::Chain(failing.clone()));
         assert_eq!(ui.screen, Screen::ExternalSecrets);
-        assert!(ui.chain.open && ui.chain_visible());
+        let detail = ui.detail.as_ref().expect("the drawer");
+        assert_eq!((&detail.key, detail.tab), (&failing, DetailTab::Why));
         assert_eq!(ui.chain.start, Some(failing.clone()));
         assert!(effects.contains(&Effect::Send {
             table: TableId::ExternalSecrets,
             command: Command::RequestChain { start: failing },
         }));
 
-        // A warning opens the detail of its object over the dashboard; Escape comes
-        // back to it.
+        // A warning opens the drawer of its object over its list, its row selected
+        // once the list holds it; Escape closes the drawer, ⌘[ comes back.
         let mut ui = overview_ui();
         let pod = ObjectKey::namespaced(Kind::Pod, "checkout", "api-0");
-        open(&mut ui, Target::Detail(pod.clone(), DetailTab::Events));
-        assert_eq!(ui.screen, Screen::Overview);
+        open(
+            &mut ui,
+            Target::Detail(pod.clone(), DetailTab::Events, Some(Screen::Pods)),
+        );
+        assert_eq!(ui.screen, Screen::Pods);
+        assert_eq!(
+            ui.show_pending.as_ref().map(|pending| &pending.key),
+            Some(&pod)
+        );
         assert_eq!(
             ui.detail.as_ref().map(|detail| detail.tab),
             Some(DetailTab::Events)
         );
         crate::keys::close_detail(&mut ui);
-        assert_eq!(ui.screen, Screen::Overview);
+        assert_eq!(ui.screen, Screen::Pods);
         assert_eq!(ui.focus, Region::Table);
+        // A kind without a list: the drawer opens over the dashboard.
+        let mut ui = overview_ui();
+        open(
+            &mut ui,
+            Target::Detail(pod.clone(), DetailTab::Overview, None),
+        );
+        assert_eq!(ui.screen, Screen::Overview);
+        assert!(ui.detail.is_some());
     }
 
     #[test]
-    fn cmd_0_shows_the_issues_screen_over_an_open_detail_and_chain() {
+    fn cmd_0_shows_the_issues_screen_over_an_open_drawer() {
         use crate::keys::{KeyContext, handle_key};
         let pods = crate::fixture::screen_two_pods();
         let press = |ui: &mut UiState, input: KeyInput| {
@@ -771,23 +808,26 @@ mod tests {
                     logs: Default::default(),
                     known_chain: false,
                     exec_block: None,
+                    edit_block: None,
                     dialog_open: false,
                     current_context: None,
                     palette: &[],
                     kind_views: &[],
                     issues: None,
+                    namespace_token: false,
+                    kinds: &Default::default(),
                 },
             )
         };
         let pod = pods.rows.first().map(|row| row.key.clone()).unwrap();
         let mut ui = UiState::default();
-        crate::keys::open_chain(&mut ui, TableId::Pods, pod.clone());
-        open_detail(&mut ui, TableId::Pods, pod.clone(), DetailTab::Overview);
+        crate::keys::request_chain(&mut ui, TableId::Pods, pod.clone());
+        crate::keys::open_detail(&mut ui, TableId::Pods, pod.clone(), DetailTab::Overview);
         let outcome = press(&mut ui, KeyInput::command_digit(0));
         assert!(outcome.handled);
         assert_eq!(ui.screen, Screen::Issues);
-        assert!(ui.detail.is_none(), "the detail closes first");
-        assert!(!ui.chain_visible());
+        assert!(ui.detail.is_none(), "the drawer closes first");
+        assert!(!ui.pane_visible());
         assert_eq!(ui.focus, Region::Table);
         assert!(outcome.effects.contains(&Effect::Send {
             table: TableId::Pods,
@@ -801,10 +841,9 @@ mod tests {
         assert!(!press(&mut ui, KeyInput::char("s")).handled);
         press(&mut ui, KeyInput::char("1"));
         assert_eq!(ui.overview.range, OverviewRange::Hour);
-        // Back on the Pods table, its own chain is there again (closed).
+        // Back on the Pods table, its own chain is there again.
         crate::keys::show_screen(&mut ui, Screen::Pods);
         assert_eq!(ui.chain.start, Some(pod));
-        assert!(!ui.chain.open);
     }
 
     fn series(collecting_since: Option<UnixMillis>, covered_minutes: &[i64]) -> OverviewSeries {

@@ -10,11 +10,9 @@
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
-use kd_api::detail::DetailTab;
 use kd_api::resources::{ResourceKind, ResourceSummary};
 use kd_catalog::kinds::access::keys;
 
-use crate::keys::open_detail;
 use crate::text::display_safe;
 use crate::ui::View;
 
@@ -181,11 +179,7 @@ fn subjects_table(view: &View, summary: &ResourceSummary) -> Element {
                         style: "{name_style}",
                         onclick: move |_| {
                             if let Some(key) = target.clone() {
-                                click_view
-                                    .update(move |ui| {
-                                        let table = ui.active_table();
-                                        open_detail(ui, table, key, DetailTab::Overview)
-                                    })
+                                super::super::badges::open_in_drawer(&click_view, key);
                             }
                         },
                         "{name}"

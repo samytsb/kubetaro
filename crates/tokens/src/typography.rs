@@ -12,7 +12,7 @@ pub const FONT_SIZE_XS: f32 = 11.0;
 pub const FONT_SIZE_SM: f32 = 12.0;
 /// 13 px: body text, buttons, the main bar title (semibold).
 pub const FONT_SIZE_MD: f32 = 13.0;
-/// 15 px: panel titles, the object name of a peek (mono), dialog titles.
+/// 15 px: panel titles, dialog titles, the title of the assistant.
 pub const FONT_SIZE_LG: f32 = 15.0;
 /// 17 px: a title sentence (an issue title, semibold).
 pub const FONT_SIZE_TITLE: f32 = 17.0;

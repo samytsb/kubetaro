@@ -58,6 +58,7 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
         | Command::CancelProtectedAction
+        | Command::ReviewEdit { .. }
         | Command::ShowSecretValues { .. }
         | Command::HideSecretValues
         | Command::OpenKind { .. }
@@ -100,7 +101,7 @@ impl<R: TableRow> Table<R> {
             return CommandOutcome::OtherTable;
         }
         let changed = match command {
-            Command::SetFilter { text, .. } => self.set_filter(text),
+            Command::SetFilter { text, words, .. } => self.set_filter_with(text, words),
             Command::SetNamespace { namespace, .. } => self.set_namespace(namespace.clone()),
             Command::SetView { view, .. } => self.set_view(*view),
             Command::SetSort { sort, .. } => self.set_sort(*sort),
@@ -119,6 +120,7 @@ impl<R: TableRow> Table<R> {
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
+            | Command::ReviewEdit { .. }
             | Command::ShowSecretValues { .. }
             | Command::HideSecretValues
             | Command::OpenKind { .. }

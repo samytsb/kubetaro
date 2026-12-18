@@ -26,7 +26,7 @@ fn external_secrets_filter_fixtures() {
     let cases: FilterCases = read_cases("table/eso-filter.cases.yaml");
     let mut external_secrets = external_secrets_table("table/eso.state.yaml");
     for case in cases.cases {
-        external_secrets.set_filter(&case.filter);
+        external_secrets.set_filter_with(&case.filter, &case.words);
         assert_eq!(
             shown(&mut external_secrets),
             case.expected,

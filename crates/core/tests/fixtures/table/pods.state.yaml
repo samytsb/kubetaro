@@ -1,5 +1,6 @@
-# Nine Pods covering every severity, two namespaces that share a Pod name (api-0), a
-# Pod without node, and a non-ASCII waiting reason (synthetic, for the Unicode filter).
+# Nine Pods covering every severity, two namespaces that share a Pod name (api-0, both
+# labelled app=api), a Pod without node, and a non-ASCII waiting reason (synthetic, for
+# the Unicode filter).
 # Default order (severity desc, namespace, name):
 #   Failing     default/web-7f9 (CrashLoopBackOff), payments/api-0 (CreateContainerConfigError)
 #   Warning     lab/legacy-0 (ÉchecDémarrage), payments/api-1 (Running, not ready)
@@ -7,7 +8,7 @@
 #   Healthy     batch/report-29 (Completed), kube-system/coredns-abc, payments/worker-1, staging/api-0
 now: 1763107200000
 pods:
-  - meta: {name: api-0, namespace: payments, created_at: 1763100009000}
+  - meta: {name: api-0, namespace: payments, created_at: 1763100009000, labels: {app: api, tier: backend}}
     node_name: kwok-node-0
     phase: Pending
     containers: [{name: api}]
@@ -60,7 +61,7 @@ pods:
       - name: legacy
         restart_count: 2
         state: {waiting: {reason: ÉchecDémarrage}}
-  - meta: {name: api-0, namespace: staging, created_at: 1763100002000}
+  - meta: {name: api-0, namespace: staging, created_at: 1763100002000, labels: {app: api}}
     node_name: kwok-node-1
     phase: Running
     containers: [{name: api}]

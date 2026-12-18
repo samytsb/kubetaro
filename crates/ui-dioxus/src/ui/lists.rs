@@ -1,39 +1,41 @@
 //! The bars of a list (Triage, frame A2): the saved-view tabs of the main bar (with
 //! their counts) and the filter row under it (the tokens, the filter field with its
-//! `/` keycap, the frozen-order pill and the sort label). The rules are in
-//! [`crate::lists`].
+//! `/` keycap, the "Colonnes" button and its popover, the frozen-order pill and the sort
+//! label). The namespace token is one element for every list ([`namespace_token`], with
+//! its popover): the Issues screen draws it with its own search field in its filter row
+//! ([`issues_bar`]). The rules are in [`crate::lists`] and [`crate::columns`].
 
 use dioxus::prelude::*;
-use kd_api::view::{ListView, SortSpec, TableId, ViewCounts};
+use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, ViewCounts};
 use kd_api::{Command, Kind};
+use kd_catalog::Catalog;
 use kd_catalog::keys;
 use kd_catalog::lists::{keys as list_keys, view_key};
 
 use super::{View, icons};
 use crate::keys::Effect;
 use crate::lists::{has_tabs, set_view, shown_views};
-use crate::state::{Region, Screen};
+use crate::state::{Region, Screen, UiState};
 
 /// The counts of the views of the list shown, and the view the core applied: from the
 /// view of its table (the generic table only while it shows the kind of the screen).
 fn counts(view: &View) -> Option<ViewCounts> {
     match view.ui.screen {
-        Screen::Issues | Screen::Overview => None,
+        Screen::Issues | Screen::Overview | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),
         Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
-        Screen::Argo | Screen::CertManager | Screen::Kind(_) => {
+        Screen::Kind(id) => {
             let kind_view = &view.frame.kind_view;
-            (kind_view.kind.is_some() && kind_view.kind == view.ui.screen.kind())
-                .then_some(kind_view.table.view_counts)
+            (kind_view.kind == Some(id)).then_some(kind_view.table.view_counts)
         }
     }
 }
 
 /// The saved-view tabs of the list shown, for its main bar: "All", then each view with
 /// its count (`--text-3`, 12 px); the active one on the white 5 % wash with a `--line`
-/// ring. None on the dashboard, under a detail, or for a list with only "All".
+/// ring. None on the dashboard, under a wide drawer, or for a list with only "All".
 pub fn view_tabs(view: &View) -> Option<Element> {
-    if view.ui.detail.is_some() {
+    if view.ui.list_covered() {
         return None;
     }
     let views = shown_views(&view.ui, &view.frame.kind_view);
@@ -95,10 +97,6 @@ pub struct FilterRow {
     pub table: TableId,
     /// The kind has namespaces (the namespace token).
     pub namespaced: bool,
-    /// The namespace picked, `None` for every namespace.
-    pub namespace: Option<String>,
-    /// The namespaces offered (sorted).
-    pub namespaces: Vec<String>,
     /// The view the core applied (its "Status" token when it is not "All").
     pub view: ListView,
     /// "Sorted by severity", or the sort of a column.
@@ -109,121 +107,358 @@ pub struct FilterRow {
     pub sort: SortSpec,
     /// "n updates · R to reorder" while the order is frozen with updates pending.
     pub pending: Option<String>,
-    /// Another control after the filter field (the column toggle of a generic table).
-    pub extra: Option<Element>,
 }
 
-/// The command that picks `namespace` in the namespace selector of `table`.
-fn namespace_command(table: TableId, namespace: Option<String>) -> Command {
-    match table {
-        TableId::Resources => Command::SetKindNamespace { namespace },
-        _ => Command::SetNamespace { table, namespace },
+/// The id of the list of the popover of the namespace token; its rows are
+/// `{NAMESPACE_MENU_ID}-{index}`.
+const NAMESPACE_MENU_ID: &str = "ns-menu";
+
+/// What the namespace token says of the namespaces picked: the one namespace, or "3
+/// namespaces"; `None` for every namespace.
+pub fn namespace_value(catalog: &Catalog, namespace: &NamespaceFilter) -> Option<String> {
+    if let Some(one) = namespace.single() {
+        return Some(crate::text::display_safe(one).into_owned());
+    }
+    (!namespace.is_all()).then(|| {
+        let count = u64::try_from(namespace.len()).unwrap_or(u64::MAX);
+        catalog.text_count(list_keys::TOKEN_NAMESPACES, count, &[])
+    })
+}
+
+/// The namespace token ("Namespace tous ▾", the one namespace picked or "3
+/// namespaces", × once a namespace is picked): the same element on every list, for the
+/// namespaces of every list ([`crate::state::UiState::namespace`]). A click opens its
+/// popover ([`namespace_menu`]), or closes it; × goes back to every namespace. Every
+/// pick goes through [`crate::lists::set_namespace`].
+pub fn namespace_token(view: &View) -> Element {
+    let catalog = view.catalog();
+    let namespace_word = catalog.text(list_keys::TOKEN_NAMESPACE);
+    let choose = catalog.text(list_keys::TOKEN_CHOOSE_NAMESPACE);
+    let picked = &view.ui.namespace;
+    let all = picked.is_all();
+    let namespace_value =
+        namespace_value(catalog, picked).unwrap_or_else(|| catalog.text(list_keys::TOKEN_ANY));
+    let namespace_remove = catalog.text_with(
+        list_keys::TOKEN_REMOVE,
+        &[("filter", &format!("{namespace_word} {namespace_value}"))],
+    );
+    let open = view.ui.namespace_menu.is_some();
+    let menu = open.then(|| namespace_menu(view, &namespace_word));
+    let toggle_view = view.clone();
+    let clear_namespace_view = view.clone();
+    rsx! {
+        div { class: if open { "ns-pick open" } else { "ns-pick" },
+            span { class: if all { "tok ns" } else { "tok ns set" },
+                button {
+                    class: "tok-open",
+                    r#type: "button",
+                    title: "{choose}",
+                    "aria-haspopup": "listbox",
+                    "aria-expanded": if open { "true" } else { "false" },
+                    onclick: move |_| {
+                        toggle_view
+                            .update(|ui| {
+                                if ui.namespace_menu.is_some() {
+                                    crate::lists::close_namespace_menu(ui)
+                                } else {
+                                    crate::lists::open_namespace_menu(ui)
+                                }
+                            })
+                    },
+                    span { class: "k", "{namespace_word}" }
+                    span { class: "v", "{namespace_value}" }
+                    span { class: "x", {icons::chevron(12)} }
+                }
+                if !all {
+                    button {
+                        class: "x clear",
+                        r#type: "button",
+                        title: "{namespace_remove}",
+                        "aria-label": "{namespace_remove}",
+                        onclick: move |_| {
+                            clear_namespace_view
+                                .update(|ui| crate::lists::set_namespace(ui, NamespaceFilter::all()))
+                        },
+                        {icons::close(11)}
+                    }
+                }
+            }
+            {menu}
+        }
     }
 }
 
-/// The filter row (mockup `.fbar`, 44 px): the namespace token ("Namespace any ▾", its
-/// native choice over it, × once a namespace is picked), the "Status" token of a saved
-/// view (× goes back to "All"), the filter field ("Filter by name, namespace, status…"
-/// and its `/` keycap), then on the right the frozen-order pill and the sort label (a
-/// click goes back to the default sort). Nothing filters the list without a token or
-/// the field showing it.
+/// The open popover of the namespace token: a click catcher over the window (a click
+/// outside closes it), the search field (it takes the focus), then "Tous les
+/// namespaces" and one checkbox per namespace ([`crate::lists::namespace_menu_rows`]),
+/// the keyboard row highlighted (the active descendant of the field). A click toggles a
+/// row at once; the popover stays open.
+fn namespace_menu(view: &View, label: &str) -> Element {
+    let Some(menu) = view.ui.namespace_menu.as_ref() else {
+        return rsx! {};
+    };
+    let catalog = view.catalog();
+    let picked = &view.ui.namespace;
+    let choices = crate::lists::namespace_choices(&view.frame, picked);
+    let rows = crate::lists::namespace_menu_rows(menu, &choices);
+    let cursor = menu.cursor.min(rows.len().saturating_sub(1));
+    let query = menu.query.clone();
+    let placeholder = catalog.text(list_keys::TOKEN_SEARCH_NAMESPACES);
+    let all_label = catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES);
+    let no_match =
+        (rows.len() == 1 && !query.is_empty()).then(|| catalog.text(list_keys::TOKEN_NO_NAMESPACE));
+    let active = format!("{NAMESPACE_MENU_ID}-{cursor}");
+    // The keyed rows, each its own `li`.
+    let items: Vec<Element> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| namespace_row(view, index, index == cursor, row, &all_label))
+        .collect();
+    let outside_view = view.clone();
+    let input_view = view.clone();
+    let mut list_handle = view.handles.namespace_list;
+    rsx! {
+        div {
+            class: "menu-catcher",
+            "aria-hidden": "true",
+            onclick: move |_| outside_view.update(crate::lists::close_namespace_menu),
+        }
+        div {
+            class: "ns-menu",
+            // A press in the popover must not start a window drag.
+            onmousedown: move |event| event.stop_propagation(),
+            label { class: "ns-search",
+                {icons::search(14)}
+                input {
+                    r#type: "text",
+                    value: "{query}",
+                    placeholder: "{placeholder}",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    role: "combobox",
+                    "aria-label": "{placeholder}",
+                    "aria-controls": NAMESPACE_MENU_ID,
+                    "aria-expanded": "true",
+                    "aria-activedescendant": "{active}",
+                    onmounted: move |event| {
+                        let element = event.data();
+                        spawn(async move {
+                            let _ = element.set_focus(true).await;
+                        });
+                    },
+                    oninput: move |event| {
+                        let text = event.value();
+                        let choices = crate::lists::namespace_choices(
+                            &input_view.frame,
+                            &input_view.state.peek().namespace,
+                        );
+                        input_view
+                            .update(move |ui| {
+                                crate::lists::set_namespace_query(ui, text, &choices);
+                                Vec::new()
+                            })
+                    },
+                }
+            }
+            ul {
+                id: NAMESPACE_MENU_ID,
+                class: "chooser ns-list",
+                role: "listbox",
+                "aria-multiselectable": "true",
+                "aria-label": "{label}",
+                onmounted: move |event| list_handle.set(Some(event.data())),
+                {items.into_iter()}
+            }
+            if let Some(no_match) = no_match {
+                p { class: "ns-none", "{no_match}" }
+            }
+        }
+    }
+}
+
+/// One row of the popover of the namespace token: its checkbox and its name ("Tous les
+/// namespaces" for `None`); the pointer moves the keyboard row, a click toggles it.
+fn namespace_row(
+    view: &View,
+    index: usize,
+    keyboard: bool,
+    row: Option<String>,
+    all_label: &str,
+) -> Element {
+    let checked = match &row {
+        None => view.ui.namespace.is_all(),
+        Some(namespace) => view.ui.namespace.contains(namespace),
+    };
+    let key = row.clone().unwrap_or_else(|| ALL_ROW_KEY.to_string());
+    let name = match &row {
+        Some(namespace) => crate::text::display_safe(namespace).into_owned(),
+        None => all_label.to_string(),
+    };
+    let class = if keyboard { "option sel" } else { "option" };
+    let name_class = if row.is_some() { "name mono" } else { "name" };
+    let hover_view = view.clone();
+    let click_view = view.clone();
+    let mut rows_handle = view.handles.namespace_rows;
+    let mount_key = key.clone();
+    rsx! {
+        li {
+            key: "{key}",
+            id: "{NAMESPACE_MENU_ID}-{index}",
+            class: class,
+            role: "option",
+            "aria-selected": if checked { "true" } else { "false" },
+            onmounted: move |event| {
+                rows_handle.write().insert(mount_key.clone(), event.data());
+            },
+            onmouseenter: move |_| {
+                hover_view
+                    .update(move |ui| {
+                        if let Some(menu) = ui.namespace_menu.as_mut() {
+                            menu.cursor = index;
+                        }
+                        Vec::new()
+                    })
+            },
+            onclick: move |_| {
+                let row = row.clone();
+                click_view
+                    .update(move |ui| {
+                        if let Some(menu) = ui.namespace_menu.as_mut() {
+                            menu.cursor = index;
+                        }
+                        crate::lists::toggle_namespace_row(ui, row.as_deref())
+                    })
+            },
+            span { class: if checked { "box on" } else { "box" },
+                if checked {
+                    {icons::check(12)}
+                }
+            }
+            span { class: name_class, "{name}" }
+        }
+    }
+}
+
+/// The key of the row "Tous les namespaces" of the popover (never a namespace name).
+pub(crate) const ALL_ROW_KEY: &str = "*";
+
+/// The filter row of the Issues screen: the namespace token, so that the namespace
+/// that narrows it shows, and its search field ("Filter by name, namespace, cause…",
+/// `/`; [`crate::issues::narrowed`]).
+pub fn issues_bar(view: &View) -> Element {
+    let placeholder = view
+        .catalog()
+        .text(kd_catalog::issues::keys::FILTER_PLACEHOLDER);
+    let draft = view.ui.issues.search.clone();
+    let table = view.ui.active_table();
+    rsx! {
+        div { class: "fbar",
+            {namespace_token(view)}
+            {search_field(view, table, draft, placeholder, set_issues_search)}
+        }
+    }
+}
+
+/// The search of the Issues screen typed: it narrows the list after the change
+/// ([`crate::ui::narrow_issues`]); nothing is sent.
+fn set_issues_search(ui: &mut UiState, _table: TableId, text: String) -> Vec<Effect> {
+    ui.issues.search = text;
+    Vec::new()
+}
+
+/// The filter of a list typed: the core filters its rows ([`kd_api::search`]).
+fn set_table_filter(ui: &mut UiState, table: TableId, text: String) -> Vec<Effect> {
+    ui.table_mut(table).filter_draft = text.clone();
+    vec![Effect::Send {
+        table,
+        command: crate::lists::filter_command(table, text, ui.language),
+    }]
+}
+
+/// The search field of a filter row, with its `/` keycap: `draft` in it, `typed` called
+/// with each new text. Its focus is the `filter_focused` of `table`.
+fn search_field(
+    view: &View,
+    table: TableId,
+    draft: String,
+    placeholder: String,
+    typed: fn(&mut UiState, TableId, String) -> Vec<Effect>,
+) -> Element {
+    let focused = view.ui.focus == Region::Table && view.ui.table(table).filter_focused;
+    let filter_class = if focused { "finput focus" } else { "finput" };
+    let mut filter_handle = view.handles.filter;
+    let input_view = view.clone();
+    let focus_view = view.clone();
+    let blur_view = view.clone();
+    rsx! {
+        label { class: filter_class,
+            {icons::search(14)}
+            // The field is as wide as its placeholder (the sizer under it), so the `/`
+            // keycap follows the text; it gives up width with an ellipsis.
+            span { class: "fsize",
+                span { class: "sizer", "aria-hidden": "true", "{placeholder}" }
+                input {
+                    r#type: "text",
+                    value: "{draft}",
+                    placeholder: "{placeholder}",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    onmounted: move |event| filter_handle.set(Some(event.data())),
+                    oninput: move |event| {
+                        let text = event.value();
+                        input_view.update(move |ui| typed(ui, table, text))
+                    },
+                    onfocus: move |_| {
+                        focus_view
+                            .update(|ui| {
+                                ui.focus = Region::Table;
+                                ui.table_mut(table).filter_focused = true;
+                                // An open row menu takes every key: typing in the
+                                // field closes it, as a click anywhere else does.
+                                ui.row_menu = None;
+                                Vec::new()
+                            })
+                    },
+                    onblur: move |_| {
+                        blur_view
+                            .update(|ui| {
+                                ui.table_mut(table).filter_focused = false;
+                                Vec::new()
+                            })
+                    },
+                }
+            }
+            span { class: "kbd", "/" }
+        }
+    }
+}
+
+/// The filter row (mockup `.fbar`, 44 px): the namespace token ([`namespace_token`]),
+/// the "Status" token of a saved view (× goes back to "All"), the filter field ("Filter:
+/// name, status, app=web…" and its `/` keycap; the rules of the search are in
+/// [`kd_api::search`]), the "Columns" button ([`columns_button`]), then on the right the
+/// frozen-order pill and the sort label (a click goes back to the default sort). Nothing
+/// filters the list without a token or the field showing it.
 pub fn filter_row(view: &View, row: FilterRow) -> Element {
     let catalog = view.catalog();
     let table = row.table;
-    let table_ui = view.ui.table(table);
-    let focused = view.ui.focus == Region::Table && table_ui.filter_focused;
-    let filter_class = if focused { "finput focus" } else { "finput" };
     let placeholder = catalog.text(keys::TABLE_FILTER_PLACEHOLDER);
-    let draft = table_ui.filter_draft.clone();
-    let namespace_word = catalog.text(list_keys::TOKEN_NAMESPACE);
-    let any = catalog.text(list_keys::TOKEN_ANY);
-    let all_namespaces = catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES);
-    let choose = catalog.text(list_keys::TOKEN_CHOOSE_NAMESPACE);
-    let current_namespace = row.namespace.clone().unwrap_or_default();
-    let namespace_value = row
-        .namespace
-        .as_deref()
-        .map(|namespace| crate::text::display_safe(namespace).into_owned())
-        .unwrap_or_else(|| any.clone());
-    let mut namespaces = row.namespaces.clone();
-    // The namespace picked stays a choice when its last row went away.
-    if !current_namespace.is_empty() && !namespaces.contains(&current_namespace) {
-        namespaces.push(current_namespace.clone());
-        namespaces.sort();
-    }
+    let draft = view.ui.table(table).filter_draft.clone();
     let remove = |filter: &str| catalog.text_with(list_keys::TOKEN_REMOVE, &[("filter", filter)]);
-    let namespace_remove = remove(&format!("{namespace_word} {namespace_value}"));
     let status_word = catalog.text(list_keys::TOKEN_STATUS);
     let status = (row.view != ListView::All).then(|| {
         let name = catalog.text(view_key(row.view));
         let title = remove(&format!("{status_word} {name}"));
         (name, title)
     });
-    let mut filter_handle = view.handles.filter;
-    let input_view = view.clone();
-    let focus_view = view.clone();
-    let blur_view = view.clone();
     let sort_view = view.clone();
     let reorder_view = view.clone();
-    let namespace_view = view.clone();
-    let clear_namespace_view = view.clone();
     let clear_view_view = view.clone();
     let sort = row.sort;
+    let namespace = row.namespaced.then(|| namespace_token(view));
     rsx! {
         div { class: "fbar",
-            if row.namespaced {
-                span {
-                    class: if row.namespace.is_some() { "tok ns set" } else { "tok ns" },
-                    title: "{choose}",
-                    span { class: "k", "{namespace_word}" }
-                    span { class: "v", "{namespace_value}" }
-                    span { class: "x", {icons::chevron(12)} }
-                    // The same choice as the selector it replaces, drawn as the token.
-                    select {
-                        class: "tok-select",
-                        "aria-label": "{namespace_word}",
-                        value: "{current_namespace}",
-                        onchange: move |event| {
-                            let value = event.value();
-                            let namespace = (!value.is_empty()).then_some(value);
-                            namespace_view
-                                .update(move |_| {
-                                    vec![Effect::Send {
-                                        table,
-                                        command: namespace_command(table, namespace),
-                                    }]
-                                })
-                        },
-                        option { value: "", selected: current_namespace.is_empty(), "{all_namespaces}" }
-                        for namespace in namespaces {
-                            option {
-                                key: "{namespace}",
-                                value: "{namespace}",
-                                selected: namespace == current_namespace,
-                                "{namespace}"
-                            }
-                        }
-                    }
-                    if row.namespace.is_some() {
-                        button {
-                            class: "x clear",
-                            r#type: "button",
-                            title: "{namespace_remove}",
-                            "aria-label": "{namespace_remove}",
-                            onclick: move |_| {
-                                clear_namespace_view
-                                    .update(move |_| {
-                                        vec![Effect::Send {
-                                            table,
-                                            command: namespace_command(table, None),
-                                        }]
-                                    })
-                            },
-                            {icons::close(11)}
-                        }
-                    }
-                }
-            }
+            {namespace}
             if let Some((name, title)) = status {
                 span { class: "tok status",
                     span { class: "k", "{status_word}" }
@@ -240,50 +475,8 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                     }
                 }
             }
-            label { class: filter_class,
-                {icons::search(14)}
-                // The field is as wide as its placeholder (the sizer under it), so the
-                // `/` keycap follows the text; it gives up width with an ellipsis.
-                span { class: "fsize",
-                    span { class: "sizer", "aria-hidden": "true", "{placeholder}" }
-                    input {
-                    r#type: "text",
-                    value: "{draft}",
-                    placeholder: "{placeholder}",
-                    spellcheck: "false",
-                    autocomplete: "off",
-                    onmounted: move |event| filter_handle.set(Some(event.data())),
-                    oninput: move |event| {
-                        let text = event.value();
-                        input_view
-                            .update(move |ui| {
-                                ui.table_mut(table).filter_draft = text.clone();
-                                vec![Effect::Send {
-                                    table,
-                                    command: Command::SetFilter { table, text },
-                                }]
-                            })
-                    },
-                    onfocus: move |_| {
-                        focus_view
-                            .update(|ui| {
-                                ui.focus = Region::Table;
-                                ui.table_mut(table).filter_focused = true;
-                                Vec::new()
-                            })
-                    },
-                    onblur: move |_| {
-                        blur_view
-                            .update(|ui| {
-                                ui.table_mut(table).filter_focused = false;
-                                Vec::new()
-                            })
-                    },
-                    }
-                }
-                span { class: "kbd", "/" }
-            }
-            {row.extra}
+            {search_field(view, table, draft, placeholder, set_table_filter)}
+            {columns_button(view)}
             div { class: "fbar-right",
                 if let Some(pending) = row.pending {
                     span {
@@ -328,6 +521,194 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
     }
 }
 
+/// The id of the list of the column chooser; its rows are `{COLUMNS_MENU_ID}-{index}`.
+const COLUMNS_MENU_ID: &str = "cols-menu";
+
+/// "Colonnes c": the button of the column chooser of the list shown
+/// ([`crate::columns`]), a quiet ringed button like the tokens. A click opens its
+/// popover ([`columns_menu`]), or closes it.
+fn columns_button(view: &View) -> Element {
+    let catalog = view.catalog();
+    let label = catalog.text(list_keys::COLUMNS);
+    let title = catalog.text(list_keys::COLUMNS_TITLE);
+    let open = view.ui.columns.menu.is_some();
+    let menu = open.then(|| columns_menu(view, &label));
+    let toggle_view = view.clone();
+    rsx! {
+        div { class: if open { "cols-pick open" } else { "cols-pick" },
+            button {
+                class: "cols-toggle",
+                r#type: "button",
+                title: "{title}",
+                "aria-haspopup": "listbox",
+                "aria-expanded": if open { "true" } else { "false" },
+                onclick: move |_| {
+                    toggle_view
+                        .update(|ui| {
+                            if ui.columns.menu.is_some() {
+                                crate::columns::close_menu(ui)
+                            } else {
+                                crate::columns::open_menu(ui)
+                            }
+                        })
+                },
+                "{label}"
+                span { class: "kbd", "c" }
+            }
+            {menu}
+        }
+    }
+}
+
+/// The open column chooser: a click catcher over the window (a click outside closes
+/// it), then "Colonnes par défaut" and one checkbox per column, the name first (always
+/// checked, it cannot be hidden), the keyboard row highlighted. A click toggles a row at
+/// once; the popover stays open.
+fn columns_menu(view: &View, label: &str) -> Element {
+    let Some(cursor) = view.ui.columns.menu else {
+        return rsx! {};
+    };
+    let catalog = view.catalog();
+    let screen = view.ui.screen;
+    let rows = crate::columns::menu_rows(crate::columns::shown_list(&view.ui, &view.frame));
+    let cursor = cursor.min(rows.len().saturating_sub(1));
+    let active = format!("{COLUMNS_MENU_ID}-{cursor}");
+    let items: Vec<Element> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let (key, name, checked, fixed) = match &row {
+                crate::columns::MenuRow::Default => (
+                    "*".to_string(),
+                    catalog.text(list_keys::COLUMNS_DEFAULT),
+                    view.ui.columns.is_default(screen),
+                    false,
+                ),
+                crate::columns::MenuRow::Name => (
+                    "name".to_string(),
+                    crate::columns::name_label(catalog, screen, &view.frame.kind_view),
+                    true,
+                    true,
+                ),
+                crate::columns::MenuRow::Column(column) => (
+                    format!("{:?}", column.id),
+                    crate::columns::label(catalog, &column.id),
+                    view.ui.columns.shown(screen, column),
+                    false,
+                ),
+            };
+            columns_row(
+                view,
+                index,
+                index == cursor,
+                row,
+                ColumnsRowText {
+                    key,
+                    name,
+                    checked,
+                    fixed,
+                },
+            )
+        })
+        .collect();
+    let outside_view = view.clone();
+    rsx! {
+        div {
+            class: "menu-catcher",
+            "aria-hidden": "true",
+            onclick: move |_| outside_view.update(crate::columns::close_menu),
+        }
+        div {
+            class: "ns-menu cols-menu",
+            // A press in the popover must not start a window drag.
+            onmousedown: move |event| event.stop_propagation(),
+            ul {
+                id: COLUMNS_MENU_ID,
+                class: "chooser ns-list",
+                role: "listbox",
+                "aria-multiselectable": "true",
+                "aria-label": "{label}",
+                "aria-activedescendant": "{active}",
+                {items.into_iter()}
+            }
+        }
+    }
+}
+
+/// What a row of the column chooser shows.
+struct ColumnsRowText {
+    /// Its key in the keyed list.
+    key: String,
+    /// Its label.
+    name: String,
+    /// Its checkbox is on.
+    checked: bool,
+    /// The name: always checked, a click does nothing.
+    fixed: bool,
+}
+
+/// One row of the column chooser: its checkbox and its label; the pointer moves the
+/// keyboard row, a click toggles it.
+fn columns_row(
+    view: &View,
+    index: usize,
+    keyboard: bool,
+    row: crate::columns::MenuRow,
+    text: ColumnsRowText,
+) -> Element {
+    let ColumnsRowText {
+        key,
+        name,
+        checked,
+        fixed,
+    } = text;
+    let class = match (keyboard, fixed) {
+        (true, true) => "option sel fixed",
+        (true, false) => "option sel",
+        (false, true) => "option fixed",
+        (false, false) => "option",
+    };
+    let title = fixed.then(|| view.catalog().text(list_keys::COLUMNS_ALWAYS));
+    let hover_view = view.clone();
+    let click_view = view.clone();
+    rsx! {
+        li {
+            key: "{key}",
+            id: "{COLUMNS_MENU_ID}-{index}",
+            class: class,
+            role: "option",
+            title: title,
+            "aria-selected": if checked { "true" } else { "false" },
+            "aria-disabled": if fixed { "true" } else { "false" },
+            onmouseenter: move |_| {
+                hover_view
+                    .update(move |ui| {
+                        if ui.columns.menu.is_some() {
+                            ui.columns.menu = Some(index);
+                        }
+                        Vec::new()
+                    })
+            },
+            onclick: move |_| {
+                let row = row.clone();
+                click_view
+                    .update(move |ui| {
+                        if ui.columns.menu.is_some() {
+                            ui.columns.menu = Some(index);
+                        }
+                        crate::columns::pick_row(ui, &row)
+                    })
+            },
+            span { class: if checked { "box on" } else { "box" },
+                if checked {
+                    {icons::check(12)}
+                }
+            }
+            span { class: "name", "{name}" }
+        }
+    }
+}
+
 /// The empty state of a list whose saved view holds no row: "Nothing in “Failing”".
 pub fn empty_view_text(view: &View, list_view: ListView) -> Option<String> {
     (list_view != ListView::All).then(|| {
@@ -337,6 +718,17 @@ pub fn empty_view_text(view: &View, list_view: ListView) -> Option<String> {
             &[("view", &catalog.text(view_key(list_view)))],
         )
     })
+}
+
+/// The empty state of a list limited to namespaces that hold none of its rows: "Rien
+/// dans le namespace web", or "Rien dans les namespaces choisis"; `None` on every
+/// namespace.
+pub fn empty_namespace_text(catalog: &Catalog, namespace: &NamespaceFilter) -> Option<String> {
+    if let Some(one) = namespace.single() {
+        let one = crate::text::display_safe(one);
+        return Some(catalog.text_with(keys::TABLE_EMPTY_NAMESPACE, &[("namespace", &one)]));
+    }
+    (!namespace.is_all()).then(|| catalog.text(keys::TABLE_EMPTY_NAMESPACES))
 }
 
 /// Whether a kind has namespaces (a Pod and an ExternalSecret do; a generic kind
@@ -387,7 +779,7 @@ mod tests {
     struct Change(Rc<RefCell<Option<StateChange>>>);
 
     /// Draws a list as the window does: its view tabs, its page (filter row and
-    /// table) and its peek, on what [`Shown`] holds, after the change in [`Change`].
+    /// table) and its drawer, on what [`Shown`] holds, after the change in [`Change`].
     #[component]
     fn Harness() -> Element {
         let app = use_context::<AppContext>();
@@ -421,15 +813,16 @@ mod tests {
             Screen::Kind(kind) => crate::ui::kinds::table::list_page(&view, kind),
             _ => crate::ui::tables::pods_screen(&view),
         };
-        let peek = view
+        let drawer = view
             .ui
-            .peek_visible()
-            .then(|| crate::ui::peek::render(&view, false));
+            .detail
+            .is_some()
+            .then(|| crate::ui::detail::render(&view));
         rsx! {
             div {
                 {view_tabs(&view)}
                 {page}
-                {peek}
+                {drawer}
             }
         }
     }
@@ -548,10 +941,12 @@ mod tests {
     }
 
     /// The token row: the namespace token is always there; a namespace picked adds its
-    /// ×, a saved view adds its "Statut" token, and both go away, diffed in place.
+    /// ×, a saved view adds its "Statut" token, and both go away, diffed in place. The
+    /// namespaces are those of every list: a generic kind shows the same token, with the
+    /// same choices in its popover.
     #[test]
     fn the_token_row_adds_and_removes_tokens_in_place() {
-        let (mut dom, shown, _) = harness(UiState::default());
+        let (mut dom, shown, change) = harness(UiState::default());
         let plain = rerender(&mut dom);
         assert_eq!(
             plain.matches("class=\"tok ").count(),
@@ -559,86 +954,145 @@ mod tests {
             "the namespace token"
         );
         assert!(!plain.contains("class=\"x clear\""));
-        {
-            let mut pods = shown.pods.borrow_mut();
-            pods.namespace = Some("checkout".to_string());
-            pods.view = ListView::Failing;
-        }
+        shown.pods.borrow_mut().view = ListView::Failing;
+        set(&change, |ui| {
+            ui.namespace = NamespaceFilter::one("checkout")
+        });
         let filtered = rerender(&mut dom);
         assert!(filtered.contains("class=\"tok ns set\""));
+        assert!(filtered.contains("<span class=\"v\">checkout</span>"));
         assert!(
             filtered.contains("<span class=\"k\">Statut</span><span class=\"v\">En échec</span>")
         );
         assert_eq!(filtered.matches("class=\"x clear\"").count(), 2);
-        {
-            let mut pods = shown.pods.borrow_mut();
-            pods.view = ListView::All;
-        }
+        shown.pods.borrow_mut().view = ListView::All;
         let one = rerender(&mut dom);
         assert!(!one.contains("class=\"tok status\""));
         assert_eq!(one.matches("class=\"x clear\"").count(), 1);
-        shown.pods.borrow_mut().namespace = None;
+
+        // A generic kind: the same namespace, and its popover offers the namespaces of
+        // the rows of every list while the host does not list the namespaces.
+        let kind = deployments();
+        let id = kind.id;
+        *shown.kinds.borrow_mut() = KindList {
+            kinds: vec![kind],
+            ..KindList::default()
+        };
+        {
+            let mut kind_view = shown.kind_view.borrow_mut();
+            kind_view.kind = Some(id);
+            kind_view.namespace = NamespaceFilter::one("checkout");
+            kind_view.namespaces = vec!["zeta".to_string()];
+        }
+        set(&change, move |ui| {
+            ui.show_screen(Screen::Kind(id));
+            crate::lists::open_namespace_menu(ui);
+        });
+        let generic = rerender(&mut dom);
+        assert!(generic.contains("class=\"tok ns set\""));
+        assert!(generic.contains("<span class=\"v\">checkout</span>"));
+        assert!(generic.contains(">zeta<"), "the choices of every list");
+        assert!(generic.contains(">checkout<"));
+
+        // The host lists the namespaces of the cluster: they are the choices (and the
+        // one picked); a second one picked, in place, the rows do not move.
+        shown.kinds.borrow_mut().namespaces =
+            Some(vec!["alpha".to_string(), "checkout".to_string()]);
+        set(&change, |ui| {
+            ui.namespace = NamespaceFilter::from_names(["alpha", "checkout"]);
+        });
+        let listed = rerender(&mut dom);
+        assert!(listed.contains(">alpha<") && !listed.contains(">zeta<"));
+        assert!(listed.contains("<span class=\"v\">2 namespaces</span>"));
+        assert_eq!(listed.matches("class=\"box on\"").count(), 2);
+        let checkout = listed.find(">checkout<").expect("checkout");
+        let alpha = listed.find(">alpha<").expect("alpha");
+        assert!(
+            checkout < alpha,
+            "the namespace chosen at the opening first"
+        );
+
+        set(&change, |ui| {
+            ui.namespace = NamespaceFilter::all();
+            ui.namespace_menu = None;
+        });
         let back = rerender(&mut dom);
         assert!(!back.contains("class=\"x clear\""));
         assert!(back.contains("class=\"tok ns\""));
+        assert!(!back.contains("class=\"ns-menu\""));
     }
 
-    /// The peek moves from one object to another and swaps its content for the chain
-    /// and back, diffed in place (its containers, its banner and its chain are keyed
-    /// lists).
+    /// The drawer follows the selection from one object to another and swaps its
+    /// Overview for its Why tab and back, diffed in place beside the list (its
+    /// containers, its banner and its chain are keyed lists).
     #[test]
-    fn the_peek_switches_objects_and_its_chain_view_in_place() {
-        let mut ui = UiState::default();
+    fn the_drawer_follows_the_selection_and_switches_tabs_in_place() {
         let pod = ObjectKey::namespaced(Kind::Pod, "checkout", fixture::SELECTED_POD);
-        ui.peek.open = true;
-        ui.peek.key = Some(pod.clone());
+        let mut ui = UiState::default();
+        let _ = crate::keys::open_drawer(
+            &mut ui,
+            kd_api::view::TableId::Pods,
+            pod.clone(),
+            kd_api::detail::DetailTab::Overview,
+            false,
+        );
         let (mut dom, shown, change) = harness(ui);
         let content = rerender(&mut dom);
-        assert!(content.contains("class=\"peek docked\""));
-        assert!(content.contains(&format!("class=\"pname\" title=\"{}\"", pod.name)));
+        assert!(content.contains("class=\"drawer docked\""), "{content}");
         assert!(
-            !content.contains("class=\"pbanner\""),
-            "no chain known: no banner"
+            content.contains("class=\"row grid"),
+            "the list stays: {content}"
         );
+        assert!(content.contains(&format!("title=\"{}\"", pod.name)));
+        assert!(!content.contains("pbanner"), "no chain known: no banner");
 
-        // The chain of this Pod arrives (the user pressed `w` once): the banner reads it.
-        let mut chain = fixture::s1_pod_chain();
-        chain.start = pod.clone();
-        *shown.chain.borrow_mut() = Some(chain);
-        set(&change, |ui| ui.chain.start = ui.peek.key.clone());
-        let banner = rerender(&mut dom);
-        assert!(banner.contains("class=\"pbanner\""));
-        assert!(banner.contains(">Bloqué par "));
-
-        // Its detail arrives: its containers and their messages.
+        // Its detail, then its chain (the user pressed `w` once): the banner reads it.
         let mut detail = fixture::pod_detail();
         detail.key = pod.clone();
         *shown.detail.borrow_mut() = Some(detail);
-        let containers = rerender(&mut dom);
-        assert!(containers.contains("class=\"pctrs\""));
+        let mut chain = fixture::s1_pod_chain();
+        chain.start = pod.clone();
+        *shown.chain.borrow_mut() = Some(chain);
+        let start = pod.clone();
+        set(&change, move |ui| {
+            ui.chain.start = Some(start.clone());
+            ui.chain.request_sent = true;
+        });
+        let banner = rerender(&mut dom);
+        assert!(banner.contains("class=\"pbanner dbanner\""), "{banner}");
 
-        // `w`: the chain view, then back.
-        set(&change, |ui| ui.chain.open = true);
-        let chain_view = rerender(&mut dom);
-        assert!(chain_view.contains("class=\"chain inpeek\""));
-        assert!(!chain_view.contains("class=\"pctrs\""));
-        set(&change, |ui| ui.chain.open = false);
+        // `w`: the Why tab (the Pod fails, as the window notes from its detail), then
+        // back.
+        set(&change, |ui| {
+            if let Some(detail) = ui.detail.as_mut() {
+                detail.failing = true;
+            }
+            let _ = crate::keys::browse_tab(
+                ui,
+                kd_api::view::TableId::Pods,
+                kd_api::detail::DetailTab::Why,
+            );
+        });
+        let why = rerender(&mut dom);
+        assert!(why.contains("class=\"chain inline\""), "{why}");
+        set(&change, |ui| {
+            let _ = crate::keys::browse_tab(
+                ui,
+                kd_api::view::TableId::Pods,
+                kd_api::detail::DetailTab::Overview,
+            );
+        });
         let back = rerender(&mut dom);
-        assert!(back.contains("class=\"pctrs\"") && !back.contains("chain inpeek"));
+        assert!(back.contains("pbanner dbanner") && !back.contains("chain inline"));
 
-        // Another object: its own name, no banner, no containers of the other one.
+        // Another row: its own name, no banner of the other one.
         let other = ObjectKey::namespaced(Kind::Pod, "batch", "report-29384710-abcde");
         let other_key = other.clone();
-        set(&change, move |ui| crate::peek::follow(ui, &other_key));
+        set(&change, move |ui| {
+            let _ = crate::drawer::follow(ui, kd_api::view::TableId::Pods, &other_key, true);
+        });
         let moved = rerender(&mut dom);
         assert!(moved.contains(&format!("title=\"{}\"", other.name)));
-        assert!(!moved.contains("class=\"pbanner\"") && !moved.contains("class=\"pctrs\""));
-        // And back to the first, with its chain view.
-        let first = pod.clone();
-        set(&change, move |ui| {
-            crate::peek::follow(ui, &first);
-            ui.chain.open = true;
-        });
-        assert!(rerender(&mut dom).contains("class=\"chain inpeek\""));
+        assert!(!moved.contains("pbanner"));
     }
 }

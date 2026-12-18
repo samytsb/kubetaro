@@ -7,15 +7,15 @@
 use kd_api::{Code, UnixMillis};
 
 use super::wire::{
-    WireCondition, WireContainer, WireContainerState, WireContainerStatus, WireEnvFromSource,
-    WireEnvVar, WireKeySelector, WireKeyToPath, WireLastTerminated, WireNamedSource, WirePod,
-    WireVolume,
+    WireCondition, WireContainer, WireContainerPort, WireContainerState, WireContainerStatus,
+    WireEnvFromSource, WireEnvVar, WireKeySelector, WireKeyToPath, WireLastTerminated,
+    WireNamedSource, WirePod, WireVolume,
 };
 use crate::model::condition::{Condition, ConditionStatus};
 use crate::model::interner::{Interner, Sym};
 use crate::model::pod::{
-    ContainerSpec, ContainerState, ContainerStatus, EnvFromRef, EnvKeyRef, LastTerminated, Pod,
-    PodPhase, RefKind, VolumeRef,
+    ContainerPort, ContainerSpec, ContainerState, ContainerStatus, EnvFromRef, EnvKeyRef,
+    LastTerminated, Pod, PodPhase, RefKind, VolumeRef,
 };
 use crate::model::text::RawMessage;
 use crate::model::time::parse_rfc3339_millis;
@@ -135,7 +135,27 @@ fn container_spec(wire: WireContainer, interner: &mut Interner) -> ContainerSpec
         env_key_refs: env_key_refs(wire.env, interner),
         env_from: env_from_refs(wire.env_from, interner),
         image: intern_non_empty(wire.image.as_deref(), interner),
+        ports: container_ports(wire.ports, interner),
     }
+}
+
+/// `ports[]`, in spec order: an entry whose `containerPort` is not 1 to 65535 is left
+/// out (the API server never sends one).
+fn container_ports(ports: Vec<WireContainerPort>, interner: &mut Interner) -> Vec<ContainerPort> {
+    ports
+        .into_iter()
+        .filter_map(|wire| {
+            let port = wire
+                .container_port
+                .and_then(|port| u16::try_from(port).ok())
+                .filter(|port| *port > 0)?;
+            Some(ContainerPort {
+                name: intern_non_empty(wire.name.as_deref(), interner),
+                port,
+                protocol: intern_non_empty(wire.protocol.as_deref(), interner),
+            })
+        })
+        .collect()
 }
 
 /// An init container: `restartPolicy` is kept (`Always` makes it a sidecar).

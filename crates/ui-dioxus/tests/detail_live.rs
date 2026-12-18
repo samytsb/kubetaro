@@ -91,7 +91,7 @@ fn the_live_host_feeds_the_detail_and_its_logs() {
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    // The page of the Pod: its name in the header, its namespace in the breadcrumb.
+    // The drawer of the Pod: its name in the header, its namespace in the eyebrow.
     assert!(html.contains(&format!(
         "id=\"detail-name\" class=\"mono\" title=\"{0}\">{0}</h2>",
         pod.name
@@ -165,7 +165,7 @@ impl Recorder<'_> {
                 self.live.host.send(generation, command).expect("sent");
             }
         }
-        let wanted = ui.palette.open || ui.peek_visible() || ui.detail.is_some();
+        let wanted = ui.palette.open || ui.detail.is_some();
         self.live.host.palette().set_wanted(wanted);
         let mut new = Vec::new();
         for call in settle(self.live) {
@@ -175,6 +175,29 @@ impl Recorder<'_> {
         }
         (sent, new)
     }
+}
+
+/// Notes whether the object of the open detail `key` fails, as the window notes it
+/// before each key (`ui::detail::note_failing`): here from the tabs of the detail the
+/// core sends (Why only while it fails). Returns it.
+fn note_failing(ui: &mut UiState, live: &InProcessLive, key: &ObjectKey) -> bool {
+    let events = live.host.events();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let Some(message) = events.recv_timeout(Duration::from_millis(50)) else {
+            continue;
+        };
+        if let Event::DetailUpdated { detail } = message.body
+            && detail.key == *key
+        {
+            let failing = detail.tabs.contains(&DetailTab::Why);
+            if let Some(open) = ui.detail.as_mut() {
+                open.failing = failing;
+            }
+            return failing;
+        }
+    }
+    panic!("no DetailUpdated for {}", key.name);
 }
 
 /// A key press on the detail, as the window gives it to the reducer.
@@ -194,11 +217,14 @@ fn press(ui: &mut UiState, live: &InProcessLive, key: KeyName) -> Vec<Effect> {
             logs: LogsNav::default(),
             known_chain: false,
             exec_block: None,
+            edit_block: None,
             dialog_open: false,
             current_context: None,
             palette: &[],
             kind_views: &[],
             issues: None,
+            namespace_token: false,
+            kinds: &kd_api::resources::KindList::default(),
         },
     );
     assert!(outcome.handled, "{name}");
@@ -207,10 +233,11 @@ fn press(ui: &mut UiState, live: &InProcessLive, key: KeyName) -> Vec<Effect> {
 
 /// Opening a detail and moving between its tabs sends no request, no watch and no LIST
 /// beyond what the same moves sent before the Triage detail: Overview and Events read
-/// what the app holds, YAML GETs the object once, the arrows pass over the Why tab
-/// without asking for the chain (a chain request widens the Secret/ConfigMap watches),
-/// and opening a related object from the detail sends what opening it from its list
-/// sends (its `OpenDetail`, built from the state of the core).
+/// what the app holds, YAML GETs the object once, the arrows pass over the Why tab of
+/// an object that fails without asking for the chain (a chain request widens the
+/// Secret/ConfigMap watches; an object that runs has no Why tab), and opening a related
+/// object from the detail sends what opening it from its list sends (its `OpenDetail`,
+/// built from the state of the core).
 #[test]
 fn detail_moves_send_nothing_new_to_the_cluster() {
     let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
@@ -238,6 +265,10 @@ fn detail_moves_send_nothing_new_to_the_cluster() {
         let (sent, new) = recorder.step(&ui, effects);
         assert_eq!(sent, vec![Command::OpenDetail { key: key.clone() }]);
         assert_eq!(new, Vec::new(), "{}: opening the detail", key.name);
+        // The S1 Pod and ExternalSecret fail: their Why tab shows. The Pod of the bare
+        // namespace runs: it has none.
+        let failing = note_failing(&mut ui, &live, &key);
+        assert_eq!(failing, key.name != BARE_POD, "{}: its Why tab", key.name);
 
         let effects = select_tab(&mut ui, table, DetailTab::Events);
         let (sent, new) = recorder.step(&ui, effects);
@@ -269,17 +300,20 @@ fn detail_moves_send_nothing_new_to_the_cluster() {
             key.name
         );
 
-        // → from Overview lands on Why and asks for nothing; ← goes back.
+        // → from Overview lands on Why (on Events without it) and asks for nothing; ←
+        // goes back.
         let effects = press(&mut ui, &live, KeyName::ArrowRight);
-        assert_eq!(
-            ui.detail.as_ref().map(|detail| detail.tab),
-            Some(DetailTab::Why)
-        );
+        let next = if failing {
+            DetailTab::Why
+        } else {
+            DetailTab::Events
+        };
+        assert_eq!(ui.detail.as_ref().map(|detail| detail.tab), Some(next));
         let (sent, new) = recorder.step(&ui, effects);
         assert_eq!(
             (sent, new),
             (Vec::new(), Vec::new()),
-            "{}: → onto Why",
+            "{}: → onto {next:?}",
             key.name
         );
         let effects = press(&mut ui, &live, KeyName::ArrowLeft);

@@ -7,6 +7,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use kd_api::rows::{PodRow, ReadyCount, Severity};
+use kd_api::search::SearchQuery;
 use kd_api::view::{SortColumn, SortDirection, SortSpec, TableId};
 use kd_api::{Kind, ObjectKey};
 use kd_core::table::{Table, TableRow, compare_rows};
@@ -118,16 +119,17 @@ fn pod_row(pod: u8, severity: usize, status: usize, restarts: u32) -> PodRow {
         last_restart_at: None,
         node: None,
         created_at: i64::from(pod),
+        labels: Default::default(),
         deleted: false,
     }
 }
 
 /// What a live table must show: the rows that match the filter, sorted from scratch.
 fn fully_sorted(rows: &BTreeMap<ObjectKey, PodRow>, filter: &str, sort: SortSpec) -> Vec<PodRow> {
-    let lowercase_filter = filter.to_lowercase();
+    let query = SearchQuery::parse(filter);
     let mut expected: Vec<PodRow> = rows
         .values()
-        .filter(|row| row.matches_filter(&lowercase_filter))
+        .filter(|row| row.matches_filter(&query))
         .cloned()
         .collect();
     expected.sort_by(|first, second| compare_rows(first, second, sort));

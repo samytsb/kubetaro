@@ -1,5 +1,7 @@
 //! The "Contrôle d'accès" group of the generic browser: ServiceAccounts, Roles,
-//! ClusterRoles, RoleBindings and ClusterRoleBindings.
+//! ClusterRoles, RoleBindings, ClusterRoleBindings and CertificateSigningRequests (they
+//! give client certificates, as the API reference files them with ServiceAccounts
+//! under authentication).
 //!
 //! - Severity (from the `Table` cells): a binding that gives a non-system role to an
 //!   anonymous or every authenticated user is failing; a binding to `cluster-admin`
@@ -13,6 +15,9 @@
 //! - "Relations": the Pods that run as a ServiceAccount, its Secrets, the bindings that
 //!   name it or a role (among the binding rows loaded now), the role and the subjects
 //!   of a binding, the Pods that get its rights, and the aggregation of ClusterRoles.
+//!
+//! CertificateSigningRequests have the default hooks: the columns of the server, their
+//! condition first (see [`CSR_COLUMNS`]), no severity, no summary line of their own.
 
 use kd_api::resources::{
     GenericRow, KindCategory, RelatedObject, RelationKind, ResourceId, ResourceKind, SummaryField,
@@ -40,6 +45,23 @@ const KINDS: &[KindRef] = &[
         "clusterrolebindings",
         "ClusterRoleBinding",
     ),
+    KindRef::cluster(
+        "certificates.k8s.io",
+        "v1",
+        "certificatesigningrequests",
+        "CertificateSigningRequest",
+    ),
+];
+
+/// The columns of a CertificateSigningRequest shown by default, in order: its
+/// condition (`Pending`, `Approved,Issued`, `Denied`) right after its name.
+pub const CSR_COLUMNS: &[&str] = &[
+    "Name",
+    "Condition",
+    "SignerName",
+    "Requestor",
+    "RequestedDuration",
+    "Age",
 ];
 
 /// "Secrets d'image" of a ServiceAccount (`imagePullSecrets`).
@@ -151,6 +173,13 @@ impl KindEnricher for AccessKinds {
             "clusterroles" => role_relations(object, true, context),
             "rolebindings" | "clusterrolebindings" => binding_relations(object, context),
             _ => Vec::new(),
+        }
+    }
+
+    fn preferred_columns(&self, kind: &ResourceKind) -> Option<&'static [&'static str]> {
+        match kind.plural.as_str() {
+            "certificatesigningrequests" => Some(CSR_COLUMNS),
+            _ => None,
         }
     }
 }

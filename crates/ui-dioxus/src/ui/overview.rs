@@ -1545,9 +1545,11 @@ fn storage_body(view: &View, claims: &PvcCounts) -> Element {
     let targets: Vec<Option<Target>> = list
         .iter()
         .map(|square| match square {
-            StorageSquare::Pending(Some(key)) => {
-                Some(Target::Detail(key.clone(), DetailTab::Overview))
-            }
+            StorageSquare::Pending(Some(key)) => Some(Target::Detail(
+                key.clone(),
+                DetailTab::Overview,
+                crate::palette::list_screen(key, &view.frame.kinds),
+            )),
             _ => None,
         })
         .collect();
@@ -1674,7 +1676,10 @@ fn event_row(view: &View, index: usize, warning: &OverviewWarning, on: bool) -> 
     let message = display_safe(&warning.message).into_owned();
     let (age_key, age_count) = crate::overview::ago(warning.at, view.frame.now);
     let age = catalog.text_with(age_key, &[("count", &age_count.to_string())]);
-    let target = warning_object(view, warning).map(|key| Target::Detail(key, DetailTab::Events));
+    let target = warning_object(view, warning).map(|key| {
+        let list = crate::palette::list_screen(&key, &view.frame.kinds);
+        Target::Detail(key, DetailTab::Events, list)
+    });
     let mut class = String::from("ov-ev");
     if target.is_some() {
         class.push_str(" pick");

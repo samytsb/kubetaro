@@ -119,15 +119,15 @@ fn legacy_groups_and_resource_lists_drop_subresources() {
 fn the_kind_list_keeps_the_preferred_version_and_sorts_by_section() {
     let list = build_kind_list(&aggregated(), 42);
     let names: Vec<&str> = list.kinds.iter().map(|kind| kind.plural.as_str()).collect();
-    // Workloads, Configuration, Cluster, then custom kinds by group; leases (a
-    // Kubernetes group that no group file lists) and a resource without `list` are
-    // left out.
+    // Workloads, Configuration (Leases, after the Secrets as in Lens), Cluster, then
+    // custom kinds by group; a resource without `list` is left out.
     assert_eq!(
         names,
         vec![
             "pods",
             "deployments",
             "secrets",
+            "leases",
             "nodes",
             "certificates",
             "externalsecrets"
@@ -145,4 +145,204 @@ fn the_kind_list_keeps_the_preferred_version_and_sorts_by_section() {
     // Listed with the other custom resources (the External Secrets view is apart).
     assert_eq!(eso.map(|kind| kind.dedicated_page), Some(false));
     assert_eq!(list.discovered_at, Some(42));
+}
+
+/// One resource of an aggregated discovery document, with `verbs`.
+fn served(plural: &str, kind: &str, scope: &str, verbs: &[&str]) -> serde_json::Value {
+    serde_json::json!({"resource": plural, "responseKind": {"kind": kind}, "scope": scope,
+        "verbs": verbs})
+}
+
+/// One group of an aggregated discovery document: its versions, preferred first.
+fn group(name: &str, versions: &[(&str, Vec<serde_json::Value>)]) -> serde_json::Value {
+    let versions: Vec<serde_json::Value> = versions
+        .iter()
+        .map(|(version, resources)| serde_json::json!({"version": version, "resources": resources}))
+        .collect();
+    serde_json::json!({"metadata": {"name": name}, "versions": versions})
+}
+
+/// The built-in kinds that had no entry before (Endpoints, ReplicationControllers,
+/// Leases, RuntimeClasses, the admission webhooks, APIServices, CSRs, the CSI kinds,
+/// VolumeAttachments and the API Priority and Fairness kinds) come out of discovery
+/// under their Lens section, after the kinds already listed there; the built-in kinds
+/// that no group file lists stay hidden.
+#[test]
+fn the_hidden_built_in_kinds_have_their_lens_section() {
+    const RW: &[&str] = &[
+        "create", "delete", "get", "list", "patch", "update", "watch",
+    ];
+    let namespaced = |plural: &str, kind: &str| served(plural, kind, "Namespaced", RW);
+    let cluster = |plural: &str, kind: &str| served(plural, kind, "Cluster", RW);
+    let core = serde_json::json!({"kind": "APIGroupDiscoveryList", "items": [
+        {"metadata": {}, "versions": [{"version": "v1", "resources": [
+            served("bindings", "Binding", "Namespaced", &["create"]),
+            served("componentstatuses", "ComponentStatus", "Cluster", &["get", "list"]),
+            namespaced("endpoints", "Endpoints"),
+            cluster("nodes", "Node"),
+            namespaced("pods", "Pod"),
+            namespaced("podtemplates", "PodTemplate"),
+            namespaced("replicationcontrollers", "ReplicationController"),
+            namespaced("services", "Service"),
+        ]}]}
+    ]});
+    let apis = serde_json::json!({"kind": "APIGroupDiscoveryList", "items": [
+        group("apiregistration.k8s.io", &[("v1", vec![cluster("apiservices", "APIService")])]),
+        group("apps", &[("v1", vec![
+            namespaced("controllerrevisions", "ControllerRevision"),
+            namespaced("deployments", "Deployment"),
+            namespaced("replicasets", "ReplicaSet"),
+        ])]),
+        group("events.k8s.io", &[("v1", vec![namespaced("events", "Event")])]),
+        group("rbac.authorization.k8s.io", &[("v1", vec![cluster("clusterroles", "ClusterRole")])]),
+        group("scheduling.k8s.io", &[("v1", vec![cluster("priorityclasses", "PriorityClass")])]),
+        group("coordination.k8s.io", &[("v1", vec![namespaced("leases", "Lease")])]),
+        group("node.k8s.io", &[("v1", vec![cluster("runtimeclasses", "RuntimeClass")])]),
+        group("discovery.k8s.io", &[("v1", vec![namespaced("endpointslices", "EndpointSlice")])]),
+        group("flowcontrol.apiserver.k8s.io", &[
+            ("v1", vec![
+                cluster("flowschemas", "FlowSchema"),
+                cluster("prioritylevelconfigurations", "PriorityLevelConfiguration"),
+            ]),
+            ("v1beta3", vec![
+                cluster("flowschemas", "FlowSchema"),
+                cluster("prioritylevelconfigurations", "PriorityLevelConfiguration"),
+            ]),
+        ]),
+        group("admissionregistration.k8s.io", &[("v1", vec![
+            cluster("mutatingwebhookconfigurations", "MutatingWebhookConfiguration"),
+            cluster("validatingadmissionpolicies", "ValidatingAdmissionPolicy"),
+            cluster("validatingwebhookconfigurations", "ValidatingWebhookConfiguration"),
+        ])]),
+        group("storage.k8s.io", &[("v1", vec![
+            cluster("csidrivers", "CSIDriver"),
+            cluster("csinodes", "CSINode"),
+            namespaced("csistoragecapacities", "CSIStorageCapacity"),
+            cluster("storageclasses", "StorageClass"),
+            cluster("volumeattachments", "VolumeAttachment"),
+        ])]),
+        group("certificates.k8s.io", &[("v1", vec![
+            cluster("certificatesigningrequests", "CertificateSigningRequest"),
+        ])]),
+    ]});
+    let mut resources = parse_aggregated(core.to_string().as_bytes())
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    resources.extend(
+        parse_aggregated(apis.to_string().as_bytes())
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+    );
+    let list = build_kind_list(&resources, 42);
+    let section = |category: KindCategory| -> Vec<&str> {
+        list.kinds
+            .iter()
+            .filter(|kind| kind.category == category)
+            .map(|kind| kind.plural.as_str())
+            .collect()
+    };
+    assert_eq!(
+        section(KindCategory::Workloads),
+        [
+            "pods",
+            "deployments",
+            "replicasets",
+            "replicationcontrollers"
+        ]
+    );
+    assert_eq!(
+        section(KindCategory::Network),
+        ["services", "endpoints", "endpointslices"]
+    );
+    assert_eq!(
+        section(KindCategory::Config),
+        [
+            "priorityclasses",
+            "runtimeclasses",
+            "leases",
+            "mutatingwebhookconfigurations",
+            "validatingwebhookconfigurations"
+        ]
+    );
+    assert_eq!(
+        section(KindCategory::Storage),
+        [
+            "storageclasses",
+            "csidrivers",
+            "csinodes",
+            "volumeattachments"
+        ]
+    );
+    assert_eq!(
+        section(KindCategory::Cluster),
+        [
+            "nodes",
+            "apiservices",
+            "flowschemas",
+            "prioritylevelconfigurations"
+        ]
+    );
+    assert_eq!(
+        section(KindCategory::Access),
+        ["clusterroles", "certificatesigningrequests"]
+    );
+    assert!(section(KindCategory::Custom).is_empty());
+    // Hidden: no group file lists them (and a binding has no `list`).
+    for hidden in [
+        "bindings",
+        "componentstatuses",
+        "podtemplates",
+        "controllerrevisions",
+        "events",
+        "validatingadmissionpolicies",
+        "csistoragecapacities",
+    ] {
+        assert!(
+            list.kinds.iter().all(|kind| kind.plural != hidden),
+            "{hidden} has no entry"
+        );
+    }
+    // Scope and version come from discovery: the preferred version of the group, and
+    // the generic table of each (no engine kind, no page of its own).
+    for (group, plural, namespaced) in [
+        ("", "endpoints", true),
+        ("", "replicationcontrollers", true),
+        ("coordination.k8s.io", "leases", true),
+        ("flowcontrol.apiserver.k8s.io", "flowschemas", false),
+        ("certificates.k8s.io", "certificatesigningrequests", false),
+    ] {
+        let kind = list.get(ResourceId::of(group, plural));
+        assert_eq!(
+            kind.map(|kind| kind.namespaced),
+            Some(namespaced),
+            "{plural}"
+        );
+        assert_eq!(
+            kind.map(|kind| kind.version.as_str()),
+            Some("v1"),
+            "{plural}"
+        );
+        assert_eq!(
+            kind.map(|kind| kind.kind),
+            Some(Kind::Resource(ResourceId::of(group, plural)))
+        );
+        assert_eq!(kind.map(|kind| kind.dedicated_page), Some(false));
+    }
+}
+
+/// Every kind of the six group files has its sidebar label in every language (a kind
+/// without one would show its singular Kubernetes kind, "Lease").
+#[test]
+fn every_kind_of_a_group_file_has_its_label_in_every_language() {
+    for kind in crate::kinds::builtin_kinds() {
+        let key = kd_catalog::kinds::label_key(&kind.group, &kind.plural);
+        for locale in kd_catalog::Locale::ALL {
+            assert!(
+                kd_catalog::strings::lookup(locale, &key).is_some(),
+                "{locale}: {key}"
+            );
+        }
+    }
 }

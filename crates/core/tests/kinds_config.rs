@@ -76,6 +76,7 @@ fn summary_of(
         kinds: builtin_kinds(),
         discovered_at: None,
         failure: None,
+        namespaces: None,
     };
     let pods = PodIndex::from_state(state);
     let context = RelationContext {
@@ -123,7 +124,8 @@ fn a_secret_lists_its_pods_and_its_external_secret_without_any_field() {
     );
     assert!(summary.metadata_only);
     assert!(summary.fields.is_empty());
-    assert!(tabs.contains(&DetailTab::Why));
+    // Its relations are shown in "Related": no Why tab.
+    assert!(!tabs.contains(&DetailTab::Why));
     let related: Vec<(String, String, Option<String>)> = summary
         .relations
         .iter()
@@ -185,7 +187,11 @@ fn a_config_map_shows_its_key_names_only() {
     );
     assert_eq!(values(&summary, "kinds.field.cfg_immutable"), vec!["true"]);
     assert!(!format!("{:?}", summary.fields).contains("value-a"));
-    assert!(tabs.contains(&DetailTab::Why));
+    assert_eq!(
+        tabs,
+        [DetailTab::Overview, DetailTab::Events, DetailTab::Yaml],
+        "a ConfigMap has no Why tab"
+    );
 }
 
 #[test]

@@ -3,6 +3,8 @@
 //! Rows carry data only. Formatting (relative ages, middle truncation, `1/2`) is done by
 //! the UI.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::key::ObjectKey;
@@ -57,8 +59,54 @@ pub struct PodRow {
     pub node: Option<String>,
     /// `metadata.creationTimestamp`, the UI computes the Age from it.
     pub created_at: UnixMillis,
+    /// `metadata.labels`, read by the search ([`crate::search`]).
+    #[serde(default, skip_serializing_if = "RowLabels::is_empty")]
+    pub labels: RowLabels,
     /// The Pod was deleted while the order is frozen: the row stays, greyed, until reorder.
     pub deleted: bool,
+}
+
+/// The labels of a row (`metadata.labels`), sorted by key: metadata only, read by the
+/// search of the lists ([`crate::search`]).
+///
+/// The pairs are shared: a copy of the row (the orders of a table, a published view)
+/// copies a pointer, and the core hands its interned strings over without copying them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RowLabels(Arc<[(Arc<str>, Arc<str>)]>);
+
+impl RowLabels {
+    /// Labels from shared strings, sorted by key here.
+    pub fn new(mut pairs: Vec<(Arc<str>, Arc<str>)>) -> RowLabels {
+        pairs.sort();
+        RowLabels(Arc::from(pairs))
+    }
+
+    /// Labels from `(key, value)` texts (tests and fixtures).
+    pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> RowLabels {
+        RowLabels::new(
+            pairs
+                .into_iter()
+                .map(|(key, value)| (Arc::from(key), Arc::from(value)))
+                .collect(),
+        )
+    }
+
+    /// Whether there is no label.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The labels, in key order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(key, value)| (&**key, &**value))
+    }
+}
+
+impl Default for RowLabels {
+    fn default() -> Self {
+        RowLabels(Arc::from(Vec::new()))
+    }
 }
 
 /// Sync state of an ExternalSecret, the segments of the "ExternalSecrets state" bar.
@@ -74,6 +122,27 @@ pub enum EsoSyncState {
     Synced,
     /// No status yet.
     Unknown,
+}
+
+impl EsoSyncState {
+    /// Every state.
+    pub const ALL: [EsoSyncState; 4] = [
+        EsoSyncState::Failing,
+        EsoSyncState::Late,
+        EsoSyncState::Synced,
+        EsoSyncState::Unknown,
+    ];
+
+    /// The catalog-free name of the state (its serde form), read by the search of the
+    /// ExternalSecrets table ([`crate::search`]).
+    pub fn name(self) -> &'static str {
+        match self {
+            EsoSyncState::Failing => "failing",
+            EsoSyncState::Late => "late",
+            EsoSyncState::Synced => "synced",
+            EsoSyncState::Unknown => "unknown",
+        }
+    }
 }
 
 /// Reference from an ExternalSecret to its store.
@@ -100,6 +169,9 @@ pub struct ExternalSecretRow {
     pub last_success_at: Option<UnixMillis>,
     /// `lastTransitionTime` of the `Ready` condition, when it is `False`: failing since.
     pub failing_since: Option<UnixMillis>,
+    /// `metadata.labels`, read by the search ([`crate::search`]).
+    #[serde(default, skip_serializing_if = "RowLabels::is_empty")]
+    pub labels: RowLabels,
     /// The ExternalSecret was deleted while the order is frozen.
     pub deleted: bool,
 }

@@ -4,10 +4,12 @@
 //! state from [`crate::model::sync_state`], which the chain shares: a row never depends
 //! on a decoder.
 
-use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow, Severity, StoreRefRow};
+use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow, RowLabels, Severity, StoreRefRow};
 use kd_api::{ObjectKey, UnixMillis};
 
-use crate::model::{ConditionStatus, ExternalSecret, Pod, State, display_status, sync_state};
+use crate::model::{
+    ConditionStatus, ExternalSecret, Pairs, Pod, State, display_status, sync_state,
+};
 
 /// Builds the row of a Pod, with [`crate::model::display_status`].
 pub fn pod_row(key: &ObjectKey, pod: &Pod) -> PodRow {
@@ -21,8 +23,23 @@ pub fn pod_row(key: &ObjectKey, pod: &Pod) -> PodRow {
         last_restart_at: display.last_restart_at,
         node: pod.node_name.as_ref().map(|node| node.to_string()),
         created_at: pod.meta.created_at,
+        labels: row_labels(&pod.meta.labels),
         deleted: false,
     }
+}
+
+/// The labels of a row: the interned strings of the object, shared, not copied.
+pub fn row_labels(labels: &Pairs) -> RowLabels {
+    if labels.is_empty() {
+        return RowLabels::default();
+    }
+    RowLabels::new(
+        labels
+            .0
+            .iter()
+            .map(|(key, value)| (key.shared(), value.shared()))
+            .collect(),
+    )
 }
 
 /// Builds the row of an ExternalSecret at `now`, with [`crate::model::sync_state`].
@@ -45,6 +62,7 @@ pub fn external_secret_row(
         severity: eso_state_severity(state),
         last_success_at: external_secret.status.refresh_time,
         failing_since: failing_since(external_secret),
+        labels: row_labels(&external_secret.meta.labels),
         deleted: false,
     }
 }
@@ -98,6 +116,13 @@ mod tests {
     #[test]
     fn pod_row_uses_the_display_status() {
         let pod = Pod {
+            meta: crate::model::Meta {
+                labels: Pairs(vec![
+                    (Sym::new("tier"), Sym::new("api")),
+                    (Sym::new("app"), Sym::new("web")),
+                ]),
+                ..crate::model::Meta::default()
+            },
             node_name: Some(Sym::new("kwok-node-0")),
             phase: Some(PodPhase::Running),
             containers: vec![ContainerSpec {
@@ -123,6 +148,9 @@ mod tests {
         assert_eq!(row.ready, ReadyCount { ready: 0, total: 1 });
         assert_eq!(row.restarts, 4);
         assert_eq!(row.node.as_deref(), Some("kwok-node-0"));
+        // The labels, sorted by key, for the search.
+        let labels: Vec<(&str, &str)> = row.labels.iter().collect();
+        assert_eq!(labels, [("app", "web"), ("tier", "api")]);
         assert!(!row.deleted);
     }
 

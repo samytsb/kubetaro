@@ -24,33 +24,44 @@
 //! - [`picker`]: the context picker (frame A7): its Recent and Others rows, the
 //!   highlight and its keys.
 //! - [`table`]: virtual window math, sort toggling and row presentation.
-//! - [`logs`]: the logs tab of the detail view: line buffer, virtual window, follow,
+//! - [`logs`]: the logs tab of the detail drawer: line buffer, virtual window, follow,
 //!   search, the pending `StartLogs`.
-//! - [`issues`]: the Issues screen (the start screen): its tabs, groups, highlight and
+//! - [`issues`]: the Issues screen (a sidebar entry): its tabs, groups, highlight and
 //!   pane, its keyboard and subscription, the words of a row, the healthy strip, and the
 //!   "Check the permission" command built from a strict parse of an RBAC denial.
 //! - [`overview`]: the "Vue d'ensemble" dashboard: its state, keyboard, what each
 //!   card opens, and the computations behind its cards.
 //! - [`lists`]: the saved views of each list (the tabs of its main bar, `1` to `4`)
 //!   and its filter tokens.
-//! - [`peek`]: the peek pane a selected row opens: what it shows, what it may ask the
-//!   core for (never a request to the cluster), `w` and its chain view, the cause
-//!   banner of a known chain.
+//! - [`columns`]: the column chooser of each list ("Colonnes", `c`): the columns shown
+//!   per list for the session, its rows and keys.
+//! - [`drawer`]: the detail drawer on the right of a list: how it follows the
+//!   selection (one request for a generic kind, after a pause of j/k), "⤢" (the whole
+//!   panel), the drag of its left edge, and where an object opens (its own list).
 //! - [`linkify`]: object names in raw messages as links, when the app holds them.
 //! - [`chain`]: the layout of the "Why?" chain of the core (items, tones, tags, reveal
-//!   key), and the text of "Copier la chaîne".
+//!   key), the cause of a known chain, and the text of "Copier la chaîne".
 //! - [`why_chain`]: the one model of the shared "Why?" and its three adapters (the
 //!   chain of the core, an Argo CD Application, a cert-manager Certificate), its
-//!   keyboard order and its copy; [`why`]: what its Argo CD and cert-manager adapters
-//!   ask for (the detail of the object).
+//!   keyboard order and its copy.
 //! - [`text`]: middle truncation, line wrapping estimate and other small text helpers.
-//! - [`protected`]: the protected actions (exec, delete): the confirmation popup of the
-//!   host, the container chooser, the exec and delete toasts and banners.
+//! - [`actions`]: the actions of an object, one model for the action bar of the detail
+//!   drawer, the menu of a row, the palette and the keys: what each kind has (Edit and
+//!   Delete on every listed kind; Logs, Shell and port-forward where they apply), where each is drawn,
+//!   why one is disabled, what a click sends (also "Rediriger…" of one declared port).
+//! - [`row_menu`]: the menu of a row of a list ("⋮", a right-click, ⇧F10): its items
+//!   from [`actions`], one menu open at a time, its keys and what an item runs.
+//! - [`protected`]: the protected actions (exec, delete, edit): the confirmation popup
+//!   of the host, the container chooser, the exec, delete and edit toasts and banners.
+//! - [`edit`]: the editor of the YAML tab ("Éditer", ⌘E): its draft, "Vérifier…" (the
+//!   host checks it, then opens its popup), the answers shown in the editor, and the
+//!   question before a changed draft is left.
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
 //!   read, no confirmation; the values while the Secret stays open, never sent anywhere.
-//! - [`port_forward`]: port-forward ("Redirection de port…", `⇧F`): the one request
-//!   every caller sends, the dialog of the host and its two port fields, the popover of
-//!   a row of the sidebar list.
+//! - [`port_forward`]: port-forward ("Redirection de port…", `⇧F`, "Rediriger…" of a
+//!   declared port): the one request every caller sends, the forward that runs to one
+//!   port, the dialog of the host and its two port fields, the keyboard cursor and the
+//!   unfolded row of the page of the port-forwards.
 //! - [`assistant`]: the cluster assistant panel (⌘J): the conversation the host tells,
 //!   what its composer, Stop, Retry and cards do (a card only sends the request of the
 //!   "⋯" menu), and the fields of its settings dialog; [`assistant_text`] cuts an answer
@@ -65,6 +76,7 @@
 //! - [`ui`]: the root component [`ui::App`] and one module per part of the window.
 //! - [`launch`]: the desktop window configuration and the launch of the app.
 
+pub mod actions;
 pub mod argo;
 pub mod assistant;
 pub mod assistant_text;
@@ -72,7 +84,10 @@ pub mod cert_manager;
 pub mod chain;
 pub mod cli;
 pub mod clipboard;
+pub mod columns;
 pub mod diagnostic;
+pub mod drawer;
+pub mod edit;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
 pub mod issues;
@@ -87,11 +102,11 @@ pub mod matcher;
 pub mod overview;
 pub mod page;
 pub mod palette;
-pub mod peek;
 pub mod picker;
 pub mod port_forward;
 pub mod protected;
 pub mod restart;
+pub mod row_menu;
 pub mod secret_values;
 pub mod shortcuts;
 pub mod source;
@@ -99,5 +114,4 @@ pub mod state;
 pub mod table;
 pub mod text;
 pub mod ui;
-pub mod why;
 pub mod why_chain;

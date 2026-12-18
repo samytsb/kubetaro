@@ -537,3 +537,156 @@ fn the_login_script_runs_the_command_found_on_its_path() {
         );
     }
 }
+
+fn drain_texts() -> DrainScriptTexts {
+    DrainScriptTexts {
+        header: "Drainage du Node worker-1 · contexte prod".to_string(),
+        press_enter: "Appuyez sur Entrée pour fermer".to_string(),
+    }
+}
+
+fn drain_plan(context: &str, script_path: &str, delete_at: DeleteAt) -> DrainPlan {
+    DrainPlan {
+        kubectl: PathBuf::from("/usr/local/bin/kubectl"),
+        kubeconfig: vec![
+            PathBuf::from("/Users/me/.kube/config"),
+            PathBuf::from("/Users/me/kube configs/prod.yaml"),
+        ],
+        path: Some(OsString::from("/usr/local/bin:/usr/bin:/bin")),
+        identity: vec![("AWS_PROFILE".to_string(), "prod-admin".to_string())],
+        env_changes: Vec::new(),
+        context: context.to_string(),
+        node: "worker-1".to_string(),
+        script_path: PathBuf::from(script_path),
+        delete_at,
+    }
+}
+
+/// The drain script: the environment of an exec, then `kubectl drain` with its two
+/// options, then it waits for Enter and exits with the status of kubectl.
+#[test]
+fn the_drain_script_is_the_golden_one() {
+    let arn = "arn:aws:eks:eu-west-1:123456789012:cluster/payments";
+    let plan = drain_plan(arn, "/var/folders/x/T/kd-drain-1.command", DeleteAt::Launch);
+    let bytes = drain_script(&plan, &drain_texts()).unwrap_or_else(|error| panic!("{error}"));
+    let text = String::from_utf8(bytes).unwrap_or_else(|error| panic!("{error}"));
+    let expected = r#"#!/bin/sh
+# Kubetaro drain script: written for one terminal, deleted after use.
+kd_script='/var/folders/x/T/kd-drain-1.command'
+rm -f -- "$kd_script"
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export PATH='/usr/local/bin:/usr/bin:/bin'
+export KUBECONFIG='/Users/me/.kube/config:/Users/me/kube configs/prod.yaml'
+export AWS_PROFILE='prod-admin'
+printf '%s\n' 'Drainage du Node worker-1 · contexte prod'
+'/usr/local/bin/kubectl' '--context=arn:aws:eks:eu-west-1:123456789012:cluster/payments' 'drain' 'worker-1' '--ignore-daemonsets' '--delete-emptydir-data'
+kd_status=$?
+printf '%s ' 'Appuyez sur Entrée pour fermer'
+read kd_answer
+exit "$kd_status"
+"#;
+    assert_eq!(text, expected);
+    // Linux: deleted at exit.
+    let linux = drain_plan(arn, "/run/user/1000/kd-drain-1.sh", DeleteAt::Exit);
+    let bytes = drain_script(&linux, &drain_texts()).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("\ntrap 'rm -f -- \"$kd_script\"' EXIT\n"),
+        "{text}"
+    );
+    // The command to copy names the same options.
+    assert_eq!(
+        drain_copy_line(&plan.kubeconfig, arn, "worker-1")
+            .ok()
+            .as_deref(),
+        Some(
+            "KUBECONFIG='/Users/me/.kube/config:/Users/me/kube configs/prod.yaml' kubectl \
+             --context=arn:aws:eks:eu-west-1:123456789012:cluster/payments drain worker-1 \
+             --ignore-daemonsets --delete-emptydir-data"
+        )
+    );
+}
+
+#[test]
+fn a_drain_refuses_a_node_read_as_an_option_nul_and_newline() {
+    for (context, node) in [
+        ("prod", ""),
+        ("prod", "-A"),
+        ("prod", "--all"),
+        ("prod", "worker\n1"),
+        ("prod\0", "worker-1"),
+    ] {
+        assert_eq!(
+            drain_args(context, node).err(),
+            Some(ExecScriptError::InvalidArgument),
+            "{context:?} {node:?}"
+        );
+        let mut plan = drain_plan(context, "/tmp/kd-drain.command", DeleteAt::Launch);
+        plan.node = node.to_string();
+        assert!(drain_script(&plan, &drain_texts()).is_err());
+    }
+    assert_eq!(
+        drain_args("prod", "worker-1").ok(),
+        Some(
+            [
+                "--context=prod",
+                "drain",
+                "worker-1",
+                "--ignore-daemonsets",
+                "--delete-emptydir-data"
+            ]
+            .map(str::to_string)
+            .to_vec()
+        )
+    );
+}
+
+/// The drain script run by `/bin/sh` with a fake `kubectl` written by the test (never
+/// the real one): the fake gets the exact arguments, the script exits with its status
+/// and deletes itself.
+#[cfg(unix)]
+#[test]
+fn the_drain_script_gives_kubectl_its_exact_arguments() {
+    use std::os::unix::fs::PermissionsExt;
+    for delete_at in [DeleteAt::Launch, DeleteAt::Exit] {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let fake = dir.path().join("fake-kubectl");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '[%s]' \"$arg\"; done\nprintf '\\n'\nexit 4\n",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let script_path = dir.path().join("kd-drain-test.sh");
+        let mut plan = drain_plan("it's prod", &script_path.display().to_string(), delete_at);
+        plan.kubectl = fake;
+        plan.path = Some(OsString::from("/usr/bin:/bin"));
+        let bytes = drain_script(&plan, &drain_texts()).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(&script_path, bytes).unwrap_or_else(|error| panic!("{error}"));
+        let output = std::process::Command::new("/bin/sh")
+            .arg(&script_path)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(4), "{output:?}");
+        assert!(
+            text.contains(
+                "[--context=it's prod][drain][worker-1][--ignore-daemonsets][--delete-emptydir-data]\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.starts_with("Drainage du Node worker-1 · contexte prod\n"),
+            "{text}"
+        );
+        assert!(text.contains("Appuyez sur Entrée pour fermer "), "{text}");
+        assert!(
+            !script_path.exists(),
+            "the script deletes itself ({delete_at:?})"
+        );
+    }
+}

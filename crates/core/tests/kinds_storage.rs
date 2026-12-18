@@ -18,6 +18,7 @@ fn kinds() -> KindList {
         kinds: builtin_kinds(),
         discovered_at: None,
         failure: None,
+        namespaces: None,
     }
 }
 

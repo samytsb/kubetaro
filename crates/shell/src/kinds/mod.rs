@@ -8,8 +8,20 @@
 //!
 //! Rules:
 //! - `OpenKind` starts the table of the kind (list, then watch or snapshot); another
-//!   kind, another namespace or `CloseKind` leaves it running
+//!   kind, another list of it or `CloseKind` leaves it running
 //!   [`KIND_LINGER_MS`] more, so that coming back is instant; then it stops;
+//! - `SetKindNamespace` picks the namespaces of every generic table, kept across
+//!   kinds: a kind is listed in every namespace and the namespaces limit its rows in
+//!   memory (no new list); only a kind whose list of every namespace is refused (403)
+//!   or too big to watch (a snapshot) is listed in each namespace picked alone, while
+//!   some are picked: one table per namespace, whose rows the browser shows as one
+//!   (a watch change of one of them passes through, the end of a list or a refusal
+//!   shows them merged again);
+//! - the Namespaces of the cluster are one more table, held while the host runs and
+//!   the cluster serves them with `list` (metadata only, listed then watched, like any
+//!   table): their names go to [`KindList::namespaces`], the choices of the namespace
+//!   token; `None` while that list is refused, failed before its first list, or too
+//!   big to be whole (a truncated snapshot);
 //! - the rows of every running table are kept (in memory only) for the relations of
 //!   the generic detail;
 //! - `OpenDetail` of a kind of the generic browser (or of a Secret, ConfigMap or Event
@@ -30,7 +42,7 @@ use kd_api::resources::{
     ColumnDef, GenericRow, KIND_LINGER_MS, KindList, KindListCell, KindMode, KindStatus,
     KindViewCell, ResourceId, ResourceKind,
 };
-use kd_api::view::TableId;
+use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{
     Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis,
 };
@@ -170,6 +182,12 @@ impl ChainTables {
     }
 }
 
+/// The kind of the Namespaces of the cluster, the source of the choices of the
+/// namespace token.
+fn namespaces_kind() -> ResourceId {
+    ResourceId::of("", "namespaces")
+}
+
 /// The generic browser of one host.
 #[derive(Debug)]
 pub(crate) struct KindHost {
@@ -177,7 +195,11 @@ pub(crate) struct KindHost {
     view: KindViewCell,
     kinds: KindList,
     browser: KindBrowser,
-    open: Option<TableRef>,
+    /// The tables the browser shows now: none, the table of the open kind, or one
+    /// table per namespace picked (a kind of [`KindHost::narrow`]).
+    open: Vec<TableRef>,
+    /// The table of the Namespaces of the cluster, held while the host runs.
+    namespace_source: Option<TableRef>,
     caches: BTreeMap<TableRef, TableCache>,
     detail: Option<OpenDetail>,
     last_request: u64,
@@ -187,6 +209,10 @@ pub(crate) struct KindHost {
     /// Increases each time the rows of a table change or a table stops (the command
     /// palette builds its index again then).
     revision: u64,
+    /// The kinds whose list of every namespace cannot serve the namespaces picked:
+    /// refused (403 on `list`) or too big to watch (a snapshot). With namespaces
+    /// picked, each of them is listed alone ([`KindHost::tables_for`]).
+    narrow: BTreeSet<ResourceId>,
 }
 
 /// Whether a command is for the generic browser (its table commands included).
@@ -210,12 +236,13 @@ impl KindHost {
     /// The generic browser of the host of `channels`, with the kinds known before
     /// discovery (`connected`: the source can read the cluster now).
     pub(crate) fn new(channels: &EngineChannels, kinds: KindList, connected: bool) -> Self {
-        let host = KindHost {
+        let mut host = KindHost {
             list: channels.kind_list(),
             view: channels.kind_view(),
             kinds,
             browser: KindBrowser::new(),
-            open: None,
+            open: Vec::new(),
+            namespace_source: None,
             caches: BTreeMap::new(),
             detail: None,
             last_request: 0,
@@ -223,9 +250,47 @@ impl KindHost {
             connected,
             pending: Vec::new(),
             revision: 0,
+            narrow: BTreeSet::new(),
         };
         host.list.publish(host.kinds.clone());
+        host.hold_namespace_source();
         host
+    }
+
+    /// Holds the table of the Namespaces of the cluster once the kind list serves them
+    /// with `list` (it never stops while the host runs).
+    fn hold_namespace_source(&mut self) {
+        if self.namespace_source.is_some() {
+            return;
+        }
+        let Some(kind) = self
+            .kinds
+            .get(namespaces_kind())
+            .filter(|kind| kind.can_list && !kind.namespaced)
+        else {
+            return;
+        };
+        let table = TableRef {
+            kind: kind.id,
+            namespace: None,
+        };
+        self.hold(&table);
+        self.namespace_source = Some(table);
+    }
+
+    /// Publishes the names of the Namespaces of the cluster when they changed
+    /// ([`KindList::namespaces`]).
+    fn note_namespaces(&mut self) {
+        let names = self
+            .namespace_source
+            .as_ref()
+            .and_then(|table| self.caches.get(table))
+            .and_then(namespace_names);
+        if names != self.kinds.namespaces {
+            self.kinds.namespaces = names;
+            self.kinds_changed = true;
+            self.list.publish(self.kinds.clone());
+        }
     }
 
     /// Increases each time the rows of a table change or a table stops.
@@ -289,7 +354,7 @@ impl KindHost {
                 });
             }
             // The held tables of a chain have a cache: started again above.
-        } else if self.open.is_some() {
+        } else if !self.open.is_empty() {
             self.browser.apply(KindFeed::Status(KindStatus::Offline));
         }
     }
@@ -297,22 +362,21 @@ impl KindHost {
     /// Handles a command of the generic browser ([`is_kind_command`]).
     pub(crate) fn handle(&mut self, message: &CommandMessage, now: UnixMillis) {
         match &message.body {
-            Command::OpenKind { kind } => {
-                let namespace = self.browser.namespace().map(str::to_string);
-                let same_kind = self.open.as_ref().map(|open| open.kind) == Some(*kind);
-                self.open_table(*kind, if same_kind { namespace } else { None }, now);
-            }
+            // The namespace picked stays: the new kind shows its rows in it.
+            Command::OpenKind { kind } => self.open_table(*kind, now),
             Command::CloseKind => {
                 self.leave_open(now);
                 self.browser.close();
             }
+            // Kept for the kinds opened next, even with none open now.
             Command::SetKindNamespace { namespace } => {
-                if let Some(open) = self.open.clone() {
-                    self.open_table(open.kind, namespace.clone(), now);
+                self.browser.set_namespace(namespace.clone());
+                if let Some(open) = self.open.first().map(|table| table.kind) {
+                    self.open_table(open, now);
                 }
             }
             Command::Refresh => {
-                if let Some(table) = self.open.clone() {
+                for table in self.open.clone() {
                     self.pending.push(KindAction::Refresh { table });
                 }
             }
@@ -322,44 +386,88 @@ impl KindHost {
         }
     }
 
-    fn open_table(&mut self, kind: ResourceId, namespace: Option<String>, now: UnixMillis) {
+    /// The tables that list `kind` now: every namespace, or each namespace picked
+    /// alone for a kind of [`KindHost::narrow`].
+    fn tables_for(&self, kind: &ResourceKind) -> Vec<TableRef> {
+        let picked = self.browser.namespace();
+        if kind.namespaced && self.narrow.contains(&kind.id) && !picked.is_all() {
+            return picked
+                .iter()
+                .map(|namespace| TableRef {
+                    kind: kind.id,
+                    namespace: Some(namespace.to_string()),
+                })
+                .collect();
+        }
+        vec![TableRef {
+            kind: kind.id,
+            namespace: None,
+        }]
+    }
+
+    /// Shows `kind` in the browser, from the tables that list it now
+    /// ([`KindHost::tables_for`]); the tables shown before linger.
+    fn open_table(&mut self, kind: ResourceId, now: UnixMillis) {
         let Some(resource) = self.kinds.get(kind).cloned() else {
             return;
         };
-        let namespace = namespace.filter(|_| resource.namespaced);
-        let table = TableRef { kind, namespace };
-        if self.open.as_ref() == Some(&table) {
+        let tables = self.tables_for(&resource);
+        if self.open == tables {
             return;
         }
         self.leave_open(now);
-        self.browser.open(resource.clone(), table.namespace.clone());
-        match self.caches.get_mut(&table) {
-            Some(cache) => {
-                // Still running: show what it holds at once.
-                cache.stop_at = None;
-                let cache = cache.clone();
-                replay_into(&mut self.browser, &cache);
-            }
-            None => {
-                self.caches.insert(table.clone(), TableCache::default());
-                if self.connected {
-                    self.pending.push(KindAction::Start {
-                        table: table.clone(),
-                        kind: resource,
-                    });
-                } else {
-                    self.browser.apply(KindFeed::Status(KindStatus::Offline));
+        let scope =
+            NamespaceFilter::from_names(tables.iter().filter_map(|table| table.namespace.clone()));
+        self.browser.open(resource.clone(), scope);
+        let mut running = false;
+        let mut started = false;
+        for table in &tables {
+            match self.caches.get_mut(table) {
+                Some(cache) => {
+                    // Still running: what it holds shows at once.
+                    cache.stop_at = None;
+                    running = true;
+                }
+                None => {
+                    self.caches.insert(table.clone(), TableCache::default());
+                    started = true;
+                    if self.connected {
+                        self.pending.push(KindAction::Start {
+                            table: table.clone(),
+                            kind: resource.clone(),
+                        });
+                    }
                 }
             }
         }
-        self.open = Some(table);
+        self.open = tables;
+        if running {
+            self.show_open();
+        }
+        if started && !self.connected {
+            self.browser.apply(KindFeed::Status(KindStatus::Offline));
+        }
+    }
+
+    /// Shows what the open tables hold in the browser: one table as it is, several as
+    /// one ([`merged_cache`]).
+    fn show_open(&mut self) {
+        let cache = match self.open.as_slice() {
+            [] => return,
+            [table] => match self.caches.get(table) {
+                Some(cache) => cache.clone(),
+                None => return,
+            },
+            tables => merged_cache(tables.iter().filter_map(|table| self.caches.get(table))),
+        };
+        replay_into(&mut self.browser, &cache);
     }
 
     fn leave_open(&mut self, now: UnixMillis) {
-        if let Some(table) = self.open.take()
-            && let Some(cache) = self.caches.get_mut(&table)
-        {
-            cache.stop_at = Some(now + KIND_LINGER_MS);
+        for table in std::mem::take(&mut self.open) {
+            if let Some(cache) = self.caches.get_mut(&table) {
+                cache.stop_at = Some(now + KIND_LINGER_MS);
+            }
         }
     }
 
@@ -519,7 +627,7 @@ impl KindHost {
             return;
         };
         for table in previous.tables() {
-            if keep.is_some_and(|keep| keep.holds(table)) || self.open.as_ref() == Some(table) {
+            if keep.is_some_and(|keep| keep.holds(table)) || self.open.contains(table) {
                 continue;
             }
             if let Some(cache) = self.caches.get_mut(table) {
@@ -540,12 +648,15 @@ impl KindHost {
     /// Applies what the source read.
     pub(crate) fn apply(&mut self, input: KindInput) {
         match input {
-            KindInput::Kinds(list) => {
+            KindInput::Kinds(mut list) => {
+                // Discovery knows the kinds; the names of the Namespaces stay.
+                list.namespaces = self.kinds.namespaces.clone();
                 if list != self.kinds {
                     self.kinds = list;
                     self.kinds_changed = true;
                     self.list.publish(self.kinds.clone());
                 }
+                self.hold_namespace_source();
             }
             KindInput::Feed { table, feed } => self.apply_feed(table, feed),
             KindInput::Detail {
@@ -584,6 +695,26 @@ impl KindHost {
         };
         update_cache(cache, &feed);
         self.revision += 1;
+        // Whether the list of every namespace can serve one namespace (the next tick
+        // moves the open kind to the table it needs).
+        if table.namespace.is_none() {
+            match &feed {
+                KindFeed::Status(KindStatus::Forbidden { verb }) if verb == "list" => {
+                    self.narrow.insert(table.kind);
+                }
+                KindFeed::ListDone {
+                    mode: KindMode::Snapshot { .. },
+                } => {
+                    self.narrow.insert(table.kind);
+                }
+                KindFeed::ListDone {
+                    mode: KindMode::Watching,
+                } => {
+                    self.narrow.remove(&table.kind);
+                }
+                _ => {}
+            }
+        }
         if let Some(detail) = &mut self.detail {
             let own_row = matches!(&feed, KindFeed::Upsert(row) if row.key == detail.key);
             let chain = detail.chain.as_ref();
@@ -602,8 +733,25 @@ impl KindHost {
                 });
             }
         }
-        if self.open.as_ref() == Some(&table) {
+        if self.namespace_source.as_ref() == Some(&table) {
+            self.note_namespaces();
+        }
+        if !self.open.contains(&table) {
+            return;
+        }
+        if self.open.len() == 1 {
             self.browser.apply(feed);
+            return;
+        }
+        // One table of several (one per namespace picked): a watch change passes
+        // through (the namespaces do not overlap); the rows of a list show with those
+        // of the others once it ends.
+        match feed {
+            KindFeed::Upsert(_) | KindFeed::Delete(_) | KindFeed::Columns { .. } => {
+                self.browser.apply(feed);
+            }
+            KindFeed::ListStarted | KindFeed::Rows(_) => {}
+            KindFeed::ListDone { .. } | KindFeed::Status(_) => self.show_open(),
         }
     }
 
@@ -615,6 +763,18 @@ impl KindHost {
         engine: &Engine,
         channels: &EngineChannels,
     ) -> bool {
+        // The open kind moves to the tables it needs now: its list of every namespace
+        // was refused or turned out too big while namespaces are picked (or the
+        // reverse).
+        if let Some(open) = self.open.first().map(|table| table.kind) {
+            let wanted = self
+                .kinds
+                .get(open)
+                .map(|resource| self.tables_for(resource));
+            if wanted.is_some_and(|wanted| wanted != self.open) {
+                self.open_table(open, now);
+            }
+        }
         let held = self
             .detail
             .as_ref()
@@ -625,6 +785,7 @@ impl KindHost {
             .filter(|(table, cache)| {
                 cache.stop_at.is_some_and(|at| now >= at)
                     && !held.is_some_and(|held| held.holds(table))
+                    && self.namespace_source.as_ref() != Some(*table)
             })
             .map(|(table, _)| table.clone())
             .collect();
@@ -820,6 +981,69 @@ fn update_cache(cache: &mut TableCache, feed: &KindFeed) {
     }
 }
 
+/// The names of the Namespaces of the cluster in the cache of their table, sorted:
+/// `None` while it is refused, before its first list, or when it is a truncated
+/// snapshot (not every namespace).
+fn namespace_names(cache: &TableCache) -> Option<Vec<String>> {
+    if matches!(cache.status, Some(KindStatus::Forbidden { .. })) {
+        return None;
+    }
+    match cache.mode {
+        Some(KindMode::Watching)
+        | Some(KindMode::Snapshot {
+            truncated: false, ..
+        }) => {}
+        _ => return None,
+    }
+    // Cluster-scoped keys of one kind: in name order.
+    Some(
+        cache
+            .rows
+            .values()
+            .filter(|row| !row.deleted && row.key.namespace.is_none())
+            .map(|row| row.key.name.clone())
+            .collect(),
+    )
+}
+
+/// Several tables of one kind (one per namespace picked) as one: their rows, the
+/// columns of the first that has some, the first refusal or failure, and a mode once
+/// each of them is listed (a snapshot when one is).
+fn merged_cache<'a>(caches: impl Iterator<Item = &'a TableCache>) -> TableCache {
+    let mut merged = TableCache {
+        table_format: true,
+        ..TableCache::default()
+    };
+    let mut modes = Some(KindMode::Watching);
+    let mut status: Option<KindStatus> = None;
+    let mut columns_set = false;
+    for cache in caches {
+        if !columns_set && !cache.columns.is_empty() {
+            merged.columns = cache.columns.clone();
+            merged.primary = cache.primary;
+            merged.table_format = cache.table_format;
+            columns_set = true;
+        }
+        merged.rows.extend(
+            cache
+                .rows
+                .iter()
+                .map(|(key, row)| (key.clone(), row.clone())),
+        );
+        modes = match (modes, &cache.mode) {
+            (Some(snapshot @ KindMode::Snapshot { .. }), Some(_)) => Some(snapshot),
+            (Some(_), Some(mode)) => Some(mode.clone()),
+            (None, _) | (_, None) => None,
+        };
+        if let (Some(KindStatus::Ok) | None, Some(next)) = (&status, &cache.status) {
+            status = Some(next.clone());
+        }
+    }
+    merged.mode = modes;
+    merged.status = status;
+    merged
+}
+
 /// Shows the content of a running table in a browser that just opened it.
 fn replay_into(browser: &mut KindBrowser, cache: &TableCache) {
     browser.apply(KindFeed::ListStarted);
@@ -935,8 +1159,19 @@ mod tests {
         let channels = EngineChannels::new(256);
         let engine =
             Engine::with_channels(EngineConfig::default(), &channels, 1, NOW).expect("engine");
-        let kinds = KindHost::new(&channels, discovered_kinds(), true);
+        let mut kinds = KindHost::new(&channels, discovered_kinds(), true);
+        // The Namespaces of the cluster are held from the start (the choices of the
+        // namespace token).
+        assert_eq!(started(&kinds.take_actions()), [namespaces_table()]);
         (kinds, engine, channels)
+    }
+
+    /// The table of the Namespaces of the cluster.
+    fn namespaces_table() -> TableRef {
+        TableRef {
+            kind: namespaces_kind(),
+            namespace: None,
+        }
     }
 
     /// Feeds the list of `table` as `kinds_io` does (`run_table`): the server `Table`
@@ -1413,6 +1648,286 @@ mod tests {
         assert!(!summary.conditions.is_empty(), "{summary:?}");
     }
 
+    /// The namespaces picked stay across `OpenKind` and filter in memory (no new
+    /// list); a kind whose list of every namespace is refused, or is a snapshot, is
+    /// listed in each namespace picked alone; with no namespace picked, its refusal
+    /// shows.
+    #[test]
+    fn the_namespace_stays_across_kinds_and_a_refused_list_falls_back_to_it() {
+        let (mut kinds, engine, channels) = host();
+        let view = channels.kind_view();
+        let deployments = ResourceId::of("apps", "deployments");
+        let services = ResourceId::of("", "services");
+        let every = |kind| TableRef {
+            kind,
+            namespace: None,
+        };
+        let only = |kind, namespace: &str| TableRef {
+            kind,
+            namespace: Some(namespace.to_string()),
+        };
+        let mut now = NOW;
+        fn send(kinds: &mut KindHost, body: Command, now: UnixMillis) {
+            let message = CommandMessage {
+                generation: Generation::default(),
+                body,
+            };
+            assert!(kinds.intercept(&message, now));
+        }
+        let namespace = |name: Option<&str>| Command::SetKindNamespace {
+            namespace: name.map(NamespaceFilter::one).unwrap_or_default(),
+        };
+        send(&mut kinds, Command::OpenKind { kind: deployments }, now);
+        assert_eq!(started(&kinds.take_actions()), [every(deployments)]);
+
+        // A pick filters what is listed: nothing new is listed.
+        send(&mut kinds, namespace(Some("payments")), now);
+        assert!(kinds.take_actions().is_empty(), "no new list");
+        kinds.tick(now, &engine, &channels);
+        let payments = NamespaceFilter::one("payments");
+        assert_eq!(view.load().namespace, payments);
+        assert_eq!(view.load().table.namespace, payments);
+
+        // Another kind keeps it, listed in every namespace.
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        send(&mut kinds, Command::OpenKind { kind: services }, now);
+        assert_eq!(started(&kinds.take_actions()), [every(services)]);
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(view.load().kind, Some(services));
+        assert_eq!(view.load().namespace, payments);
+
+        // Its list of every namespace is refused: the namespace picked alone.
+        kinds.apply(KindInput::Feed {
+            table: every(services),
+            feed: KindFeed::Status(KindStatus::Forbidden {
+                verb: "list".to_string(),
+            }),
+        });
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(started(&kinds.take_actions()), [only(services, "payments")]);
+        send(&mut kinds, namespace(Some("web")), now);
+        assert_eq!(started(&kinds.take_actions()), [only(services, "web")]);
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(view.load().namespace, NamespaceFilter::one("web"));
+        assert_eq!(view.load().status, KindStatus::Ok);
+
+        // No namespace: the list of every namespace again, and its refusal shows.
+        send(&mut kinds, namespace(None), now);
+        assert!(
+            started(&kinds.take_actions()).is_empty(),
+            "the refused list still lingers"
+        );
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        let loaded = view.load();
+        assert!(loaded.namespace.is_all());
+        assert!(matches!(loaded.status, KindStatus::Forbidden { .. }));
+
+        // A list of every namespace too big to watch (a snapshot) is listed in the
+        // namespace picked alone too, so that its rows stay live.
+        send(&mut kinds, namespace(Some("payments")), now);
+        assert!(
+            started(&kinds.take_actions()).is_empty(),
+            "the services of payments still linger"
+        );
+        send(&mut kinds, Command::OpenKind { kind: deployments }, now);
+        assert!(
+            started(&kinds.take_actions()).is_empty(),
+            "the deployments of every namespace still linger"
+        );
+        kinds.apply(KindInput::Feed {
+            table: every(deployments),
+            feed: KindFeed::ListDone {
+                mode: KindMode::Snapshot {
+                    taken_at: now,
+                    truncated: false,
+                },
+            },
+        });
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(
+            started(&kinds.take_actions()),
+            [only(deployments, "payments")]
+        );
+    }
+
+    /// Two namespaces picked on a kind whose list of every namespace is refused: one
+    /// table per namespace, shown as one table (the rows of both once each is listed,
+    /// a watch change of one passing through); a refusal in one of them shows with the
+    /// rows of the other.
+    #[test]
+    fn two_namespaces_of_a_refused_kind_are_two_tables_shown_as_one() {
+        let (mut kinds, engine, channels) = host();
+        let view = channels.kind_view();
+        let services = ResourceId::of("", "services");
+        let table = |namespace: Option<&str>| TableRef {
+            kind: services,
+            namespace: namespace.map(str::to_string),
+        };
+        let message = |body| CommandMessage {
+            generation: Generation::default(),
+            body,
+        };
+        let mut now = NOW;
+        let picked = NamespaceFilter::from_names(["shop", "web"]);
+        kinds.intercept(
+            &message(Command::SetKindNamespace {
+                namespace: picked.clone(),
+            }),
+            now,
+        );
+        kinds.intercept(&message(Command::OpenKind { kind: services }), now);
+        assert_eq!(started(&kinds.take_actions()), [table(None)]);
+        kinds.apply(KindInput::Feed {
+            table: table(None),
+            feed: KindFeed::Status(KindStatus::Forbidden {
+                verb: "list".to_string(),
+            }),
+        });
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(
+            started(&kinds.take_actions()),
+            [table(Some("shop")), table(Some("web"))]
+        );
+        let service = |namespace: &str, name: &str| {
+            (
+                json!([name, "ClusterIP"]),
+                json!({"name": name, "namespace": namespace, "uid": format!("u-{name}"),
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )
+        };
+        let columns = [("Name", "string", 0), ("Type", "string", 0)];
+        let names = |view: &KindViewCell| -> Vec<String> {
+            let mut names: Vec<String> = view
+                .load()
+                .table
+                .rows
+                .iter()
+                .map(|row| row.key.name.clone())
+                .collect();
+            names.sort();
+            names
+        };
+        listed(
+            &mut kinds,
+            &table(Some("shop")),
+            &server_table(&columns, vec![service("shop", "cart")]),
+        );
+        listed(
+            &mut kinds,
+            &table(Some("web")),
+            &server_table(
+                &columns,
+                vec![service("web", "front"), service("web", "api")],
+            ),
+        );
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        let loaded = view.load();
+        assert_eq!(loaded.namespace, picked);
+        assert_eq!(loaded.mode, KindMode::Watching);
+        assert_eq!(loaded.status, KindStatus::Ok);
+        assert_eq!(names(&view), ["api", "cart", "front"]);
+
+        // A watch change of one table passes through; the other keeps its rows.
+        let gone = ObjectKey {
+            kind: Kind::Resource(services),
+            namespace: Some("web".to_string()),
+            name: "api".to_string(),
+        };
+        kinds.apply(KindInput::Feed {
+            table: table(Some("web")),
+            feed: KindFeed::Delete(gone),
+        });
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(names(&view), ["cart", "front"]);
+
+        // A refusal in one namespace shows, with the rows of the other.
+        kinds.apply(KindInput::Feed {
+            table: table(Some("shop")),
+            feed: KindFeed::Status(KindStatus::Forbidden {
+                verb: "watch".to_string(),
+            }),
+        });
+        now += kd_core::table::PUBLISH_INTERVAL_MS;
+        kinds.tick(now, &engine, &channels);
+        assert!(matches!(view.load().status, KindStatus::Forbidden { .. }));
+        assert_eq!(names(&view), ["cart", "front"]);
+    }
+
+    /// The Namespaces of the cluster are held while the host runs: once listed, their
+    /// names are the choices of the token (in the kind list), and follow the watch;
+    /// refused, there are none (the UI offers the namespaces it sees); opening and
+    /// leaving the Namespaces kind never stops that table.
+    #[test]
+    fn the_namespaces_of_the_cluster_are_held_and_published_with_the_kinds() {
+        let (mut kinds, engine, channels) = host();
+        let list = channels.kind_list();
+        assert_eq!(list.load().namespaces, None, "not listed yet");
+        let namespace = |name: &str| {
+            (
+                json!([name, "Active"]),
+                json!({"name": name, "uid": format!("u-{name}"),
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )
+        };
+        let columns = [("Name", "string", 0), ("Status", "string", 0)];
+        listed(
+            &mut kinds,
+            &namespaces_table(),
+            &server_table(&columns, vec![namespace("web"), namespace("default")]),
+        );
+        assert_eq!(
+            list.load().namespaces.as_deref(),
+            Some(&["default".to_string(), "web".to_string()][..])
+        );
+        kinds.apply(KindInput::Feed {
+            table: namespaces_table(),
+            feed: KindFeed::Delete(ObjectKey {
+                kind: Kind::Resource(namespaces_kind()),
+                namespace: None,
+                name: "web".to_string(),
+            }),
+        });
+        assert_eq!(
+            list.load().namespaces.as_deref(),
+            Some(&["default".to_string()][..])
+        );
+        // Discovery again: the names stay.
+        kinds.apply(KindInput::Kinds(discovered_kinds()));
+        assert!(list.load().namespaces.is_some());
+
+        // Opened and left: the table lingers like any other, then keeps running.
+        let message = |body| CommandMessage {
+            generation: Generation::default(),
+            body,
+        };
+        kinds.intercept(
+            &message(Command::OpenKind {
+                kind: namespaces_kind(),
+            }),
+            NOW,
+        );
+        assert!(started(&kinds.take_actions()).is_empty(), "already running");
+        kinds.intercept(&message(Command::CloseKind), NOW);
+        kinds.tick(NOW + KIND_LINGER_MS + 1, &engine, &channels);
+        assert_eq!(stopped(&kinds.take_actions()), 0);
+
+        // Refused: no choices from the cluster.
+        kinds.apply(KindInput::Feed {
+            table: namespaces_table(),
+            feed: KindFeed::Status(KindStatus::Forbidden {
+                verb: "watch".to_string(),
+            }),
+        });
+        assert_eq!(list.load().namespaces, None);
+    }
+
     #[test]
     fn another_kind_holds_nothing() {
         let (mut kinds, engine, _channels) = host();
@@ -1423,5 +1938,305 @@ mod tests {
         };
         kinds.engine_command(&detail(&issuer), &engine, NOW);
         assert!(started(&kinds.take_actions()).is_empty());
+    }
+
+    /// A scale or a restart resolves its target from what the host holds, with no
+    /// request: the uid and the replicas of the row, then of the detail read; the HPAs
+    /// of the namespace that target it and its Argo CD tracking (a scale only).
+    #[test]
+    fn a_scale_or_restart_target_comes_from_what_the_host_holds() {
+        use kd_api::Code;
+        use kd_api::protected::{ProtectedAction, WriteNote};
+
+        use crate::live_runtime::write_target::resolve;
+
+        let (mut kinds, engine, _channels) = host();
+        let deployments = ResourceId::of("apps", "deployments");
+        let in_payments = |kind: ResourceId, name: &str| ObjectKey {
+            kind: Kind::Resource(kind),
+            namespace: Some("payments".to_string()),
+            name: name.to_string(),
+        };
+        let key = in_payments(deployments, "checkout");
+        let scale = ProtectedAction::Scale {
+            object: key.clone(),
+            replicas: 5,
+        };
+        let code = |kinds: &KindHost, action: &ProtectedAction| {
+            resolve(kinds, action, NOW).err().map(|(code, _)| code)
+        };
+        // Nothing held: no uid, nothing to send.
+        assert_eq!(code(&kinds, &scale), Some(Code::ProtectedUidUnknown));
+
+        // The Deployments listed: the uid and the replicas of the row.
+        let open = |kind: ResourceId| CommandMessage {
+            generation: Generation::default(),
+            body: Command::OpenKind { kind },
+        };
+        assert!(kinds.intercept(&open(deployments), NOW));
+        let table = started(&kinds.take_actions()).remove(0);
+        let row = |name: &str, ready: &str, number: u64| {
+            (
+                json!([name, ready, 1, 1, "10d"]),
+                json!({"name": name, "namespace": "payments",
+                    "uid": format!("00000000-0000-4000-8000-{number:012x}"),
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )
+        };
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Ready", "string", 0),
+                ("Up-to-date", "integer", 0),
+                ("Available", "integer", 0),
+                ("Age", "string", 0),
+            ],
+            vec![row("checkout", "1/3", 2), row("worker", "1/1", 3)],
+        );
+        listed(&mut kinds, &table, &body);
+        let target = resolve(&kinds, &scale, NOW).expect("a target");
+        assert_eq!(target.uid, "00000000-0000-4000-8000-000000000002");
+        assert_eq!(target.replicas, Some(3));
+        assert_eq!(target.kind_name, "Deployment");
+        assert_eq!(
+            (
+                target.group.as_str(),
+                target.plural.as_str(),
+                target.namespace.as_deref()
+            ),
+            ("apps", "deployments", Some("payments"))
+        );
+        assert!(target.notes.is_empty());
+
+        // The HPAs listed: the one of the namespace that targets it is a note.
+        let hpas = ResourceId::of("autoscaling", "horizontalpodautoscalers");
+        assert!(kinds.intercept(&open(hpas), NOW));
+        let table = started(&kinds.take_actions()).remove(0);
+        let hpa = |name: &str, namespace: &str, reference: &str, number: u64| {
+            (
+                json!([name, reference, "cpu: 40%/80%", 2, 10, 3, "10d"]),
+                json!({"name": name, "namespace": namespace,
+                    "uid": format!("00000000-0000-4000-8000-{number:012x}"),
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )
+        };
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Reference", "string", 0),
+                ("Targets", "string", 0),
+                ("MinPods", "integer", 0),
+                ("MaxPods", "integer", 0),
+                ("Replicas", "integer", 0),
+                ("Age", "string", 0),
+            ],
+            vec![
+                hpa("checkout-cpu", "payments", "Deployment/checkout", 10),
+                hpa("worker", "payments", "Deployment/worker", 11),
+                hpa("checkout", "shop", "Deployment/checkout", 12),
+            ],
+        );
+        listed(&mut kinds, &table, &body);
+        let target = resolve(&kinds, &scale, NOW).expect("a target");
+        assert_eq!(
+            target.notes,
+            [WriteNote::Autoscaler {
+                name: "checkout-cpu".to_string()
+            }]
+        );
+
+        // The detail read: its `spec.replicas`, and the Argo CD Application it tracks.
+        kinds.engine_command(&detail(&key), &engine, NOW);
+        let request = fetch_request(&kinds.take_actions()).expect("a FetchDetail");
+        let mut object = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "checkout", "namespace": "payments",
+                "uid": "00000000-0000-4000-8000-000000000002",
+                "annotations": {
+                    "argocd.argoproj.io/tracking-id": "shop:apps/Deployment:payments/checkout",
+                    "kubectl.kubernetes.io/last-applied-configuration": "{}"}},
+            "spec": {"replicas": 4}});
+        sanitize_object(&mut object, false);
+        kinds.apply(KindInput::Detail {
+            request,
+            outcome: ObjectOutcome::Found(object),
+            events: Vec::new(),
+        });
+        let target = resolve(&kinds, &scale, NOW).expect("a target");
+        assert_eq!(target.replicas, Some(4));
+        assert_eq!(
+            target.notes,
+            [
+                WriteNote::Autoscaler {
+                    name: "checkout-cpu".to_string()
+                },
+                WriteNote::ArgoCd {
+                    application: Some("shop".to_string())
+                }
+            ]
+        );
+        // A restart has no note.
+        let restart = ProtectedAction::Restart {
+            object: key.clone(),
+        };
+        let target = resolve(&kinds, &restart, NOW).expect("a target");
+        assert_eq!(target.uid, "00000000-0000-4000-8000-000000000002");
+        assert!(target.notes.is_empty());
+
+        // A kind the action does not apply to, a name that cannot go in the path.
+        let daemon_set = in_payments(ResourceId::of("apps", "daemonsets"), "agent");
+        let refused = [
+            ProtectedAction::Scale {
+                object: daemon_set,
+                replicas: 1,
+            },
+            ProtectedAction::Restart {
+                object: in_payments(ResourceId::of("apps", "replicasets"), "checkout-1"),
+            },
+            ProtectedAction::Scale {
+                object: in_payments(deployments, "a/b"),
+                replicas: 1,
+            },
+            ProtectedAction::Delete { object: key },
+        ];
+        for action in refused {
+            assert_eq!(
+                code(&kinds, &action),
+                Some(Code::ProtectedInvalidTarget),
+                "{action:?}"
+            );
+        }
+    }
+
+    /// A cordon resolves a Node (no namespace), a suspend and a trigger a CronJob, from
+    /// the rows held: the uid, the name of the Job of a trigger (the clock given), the
+    /// Argo CD note of a suspend. Nothing is sent.
+    #[test]
+    fn a_cordon_suspend_or_trigger_target_comes_from_what_the_host_holds() {
+        use kd_api::Code;
+        use kd_api::protected::{ProtectedAction, WriteNote};
+        use kd_core::trigger::manual_job_name;
+
+        use crate::live_runtime::write_target::resolve;
+
+        let (mut kinds, _engine, _channels) = host();
+        let nodes = ResourceId::of("", "nodes");
+        let cron_jobs = ResourceId::of("batch", "cronjobs");
+        let node = ObjectKey::cluster(Kind::Resource(nodes), "worker-1");
+        let cron_job = ObjectKey::namespaced(Kind::Resource(cron_jobs), "payments", "backup");
+        let cordon = ProtectedAction::Cordon {
+            object: node.clone(),
+            unschedulable: true,
+        };
+        let trigger = ProtectedAction::Trigger {
+            object: cron_job.clone(),
+        };
+        let suspend = ProtectedAction::Suspend {
+            object: cron_job.clone(),
+            suspend: true,
+        };
+        let code = |kinds: &KindHost, action: &ProtectedAction| {
+            resolve(kinds, action, NOW).err().map(|(code, _)| code)
+        };
+        assert_eq!(code(&kinds, &cordon), Some(Code::ProtectedUidUnknown));
+        assert_eq!(code(&kinds, &trigger), Some(Code::ProtectedUidUnknown));
+
+        let open = |kind: ResourceId| CommandMessage {
+            generation: Generation::default(),
+            body: Command::OpenKind { kind },
+        };
+        assert!(kinds.intercept(&open(nodes), NOW));
+        let table = started(&kinds.take_actions()).remove(0);
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Status", "string", 0),
+                ("Age", "string", 0),
+            ],
+            vec![(
+                json!(["worker-1", "Ready", "10d"]),
+                json!({"name": "worker-1", "uid": "00000000-0000-4000-8000-000000000021",
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )],
+        );
+        listed(&mut kinds, &table, &body);
+        let target = resolve(&kinds, &cordon, NOW).expect("a target");
+        assert_eq!(
+            (
+                target.group.as_str(),
+                target.plural.as_str(),
+                target.namespace.as_deref(),
+                target.kind_name.as_str(),
+                target.uid.as_str(),
+            ),
+            (
+                "",
+                "nodes",
+                None,
+                "Node",
+                "00000000-0000-4000-8000-000000000021"
+            )
+        );
+        assert!(target.job.is_none() && target.notes.is_empty() && target.replicas.is_none());
+
+        assert!(kinds.intercept(&open(cron_jobs), NOW));
+        let table = started(&kinds.take_actions()).remove(0);
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Schedule", "string", 0),
+                ("Suspend", "boolean", 0),
+                ("Age", "string", 0),
+            ],
+            vec![(
+                json!(["backup", "0 3 * * *", false, "10d"]),
+                json!({"name": "backup", "namespace": "payments",
+                    "uid": "00000000-0000-4000-8000-000000000022",
+                    "labels": {"argocd.argoproj.io/instance": "ops"},
+                    "creationTimestamp": format_rfc3339(NOW - DAY).unwrap_or_default()}),
+            )],
+        );
+        listed(&mut kinds, &table, &body);
+        let target = resolve(&kinds, &trigger, NOW).expect("a target");
+        assert_eq!(target.uid, "00000000-0000-4000-8000-000000000022");
+        assert_eq!(target.kind_name, "CronJob");
+        assert_eq!(target.job, Some(manual_job_name("backup", NOW)));
+        assert!(target.notes.is_empty(), "a trigger has no note");
+        let request = target.trigger_request().expect("a trigger request");
+        assert_eq!(
+            (request.namespace.as_str(), request.cron_job.as_str()),
+            ("payments", "backup")
+        );
+        // A suspend: the Argo CD note of its row, no Job.
+        let target = resolve(&kinds, &suspend, NOW).expect("a target");
+        assert_eq!(target.job, None);
+        assert_eq!(
+            target.notes,
+            [WriteNote::ArgoCd {
+                application: Some("ops".to_string())
+            }]
+        );
+
+        // A cordon of a CronJob or of a namespaced Node, a trigger of a Node: refused.
+        for action in [
+            ProtectedAction::Cordon {
+                object: cron_job.clone(),
+                unschedulable: false,
+            },
+            ProtectedAction::Cordon {
+                object: ObjectKey::namespaced(Kind::Resource(nodes), "payments", "worker-1"),
+                unschedulable: false,
+            },
+            ProtectedAction::Trigger { object: node },
+            ProtectedAction::Suspend {
+                object: ObjectKey::cluster(Kind::Resource(cron_jobs), "backup"),
+                suspend: false,
+            },
+        ] {
+            assert_eq!(
+                code(&kinds, &action),
+                Some(Code::ProtectedInvalidTarget),
+                "{action:?}"
+            );
+        }
     }
 }

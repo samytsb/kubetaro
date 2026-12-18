@@ -7,9 +7,10 @@
 //! 2. conversion (`convert.rs`) into the model, interning strings with the engine
 //!    [`Interner`] and sanitizing kubelet and condition messages.
 //!
-//! Kept fields: see [`crate::model::pod`].
-//! Never allocated: `env[].value`, image names, commands, probes, termination messages,
-//! annotation values outside the allowlist, anything else of the spec.
+//! Kept fields: see [`crate::model::pod`] (with the image and the declared ports of each
+//! container, for the detail).
+//! Never allocated: `env[].value`, commands, probes, termination messages, annotation
+//! values outside the allowlist, anything else of the spec.
 //!
 //! The Status column is not computed here: see [`crate::model::display_status`], shared
 //! with the table and the chain.

@@ -222,11 +222,27 @@ pub const DETAIL_KEYS: &[&str] = &[
 
 /// Key of the action line of the confirmation popup, which recalls the action.
 /// Placeholders: `{container}` and `{shell}` (rendered with [`exec_shell_key`]) for an
-/// exec.
+/// exec, `{replicas}` for a scale. A cordon and a suspend name the value they set
+/// (cordon or uncordon, suspend or resume).
 pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
     match action {
         ProtectedAction::Exec { .. } => "protected.action.exec",
         ProtectedAction::Delete { .. } => "protected.action.delete",
+        ProtectedAction::Edit { .. } => "protected.action.edit",
+        ProtectedAction::Scale { .. } => "protected.action.scale",
+        ProtectedAction::Restart { .. } => "protected.action.restart",
+        ProtectedAction::Cordon {
+            unschedulable: true,
+            ..
+        } => "protected.action.cordon",
+        ProtectedAction::Cordon {
+            unschedulable: false,
+            ..
+        } => "protected.action.uncordon",
+        ProtectedAction::Suspend { suspend: true, .. } => "protected.action.suspend",
+        ProtectedAction::Suspend { suspend: false, .. } => "protected.action.resume",
+        ProtectedAction::Trigger { .. } => "protected.action.trigger",
+        ProtectedAction::Drain { .. } => "protected.action.drain",
     }
 }
 
@@ -246,6 +262,15 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
 pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.exec",
     "protected.action.delete",
+    "protected.action.edit",
+    "protected.action.scale",
+    "protected.action.restart",
+    "protected.action.cordon",
+    "protected.action.uncordon",
+    "protected.action.suspend",
+    "protected.action.resume",
+    "protected.action.trigger",
+    "protected.action.drain",
     "exec.shell.settings",
     "exec.shell.sh",
     "exec.shell.bash",
@@ -341,11 +366,50 @@ mod tests {
                 shell: ExecShellChoice::Sh,
                 language: String::new(),
             },
-            ProtectedAction::Delete { object: pod },
+            ProtectedAction::Delete {
+                object: pod.clone(),
+            },
+            ProtectedAction::Edit {
+                object: pod.clone(),
+            },
+            ProtectedAction::Scale {
+                object: pod.clone(),
+                replicas: 1,
+            },
+            ProtectedAction::Restart {
+                object: pod.clone(),
+            },
+            ProtectedAction::Cordon {
+                object: pod.clone(),
+                unschedulable: true,
+            },
+            ProtectedAction::Cordon {
+                object: pod.clone(),
+                unschedulable: false,
+            },
+            ProtectedAction::Suspend {
+                object: pod.clone(),
+                suspend: true,
+            },
+            ProtectedAction::Suspend {
+                object: pod.clone(),
+                suspend: false,
+            },
+            ProtectedAction::Trigger {
+                object: pod.clone(),
+            },
+            ProtectedAction::Drain {
+                object: pod,
+                language: String::new(),
+            },
         ];
+        let mut seen = std::collections::BTreeSet::new();
         for action in &actions {
             assert!(PROTECTED_KEYS.contains(&protected_action_key(action)));
+            seen.insert(protected_action_key(action));
         }
+        // Each action, and each value of a cordon or a suspend, has its own line.
+        assert_eq!(seen.len(), actions.len());
         assert!(!PROTECTED_KEYS.iter().any(|key| key.contains("reveal")));
     }
 

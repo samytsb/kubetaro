@@ -1,4 +1,4 @@
-//! The strings of the Issues screen (Triage, frame A1, the start screen): its tabs, the
+//! The strings of the Issues screen (Triage, frame A1): its tabs, the
 //! group headers, the title sentence of each reason, the "N affected" chip and the short
 //! breakdown of the pane, the times of an issue, the healthy strip, the empty states,
 //! "Check the permission", and the names of the sources it reads.
@@ -43,6 +43,13 @@ pub mod keys {
     pub const SHORTCUT_FOLD: &str = "issues.shortcut.fold";
     /// "not on Issues": the tag of a list key the Issues screen does not have.
     pub const SHORTCUT_NOT_ON_ISSUES: &str = "issues.shortcut.not_on_issues";
+    /// "Filter by name, namespace, cause…": the placeholder of the search field of the
+    /// Issues screen.
+    pub const FILTER_PLACEHOLDER: &str = "issues.filter_placeholder";
+    /// "Only the {count} issues received were filtered: others may be missing"
+    /// (counted): a namespace or a search narrows a tab the host cut (its "and n more",
+    /// or an issue naming only a sample of its affected objects).
+    pub const FILTERED_CUT: &str = "issues.filtered_cut";
 
     /// "{provider} denies the {name} {kind}".
     pub const TITLE_STORE_DENIED: &str = "issues.title.store_denied";
@@ -205,6 +212,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SHORTCUT_TABS,
     keys::SHORTCUT_FOLD,
     keys::SHORTCUT_NOT_ON_ISSUES,
+    keys::FILTER_PLACEHOLDER,
+    keys::FILTERED_CUT,
     keys::TITLE_STORE_DENIED,
     keys::TITLE_STORE_NOT_READY,
     keys::TITLE_SYNC_FAILING,

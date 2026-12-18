@@ -8,7 +8,7 @@ the UI are in [`docs/behaviour.md`](docs/behaviour.md).
 
 | Package | Path | Role |
 |---|---|---|
-| `kd-api` | `crates/api` | The contract between the core and the UI: keys, freshness, rows, published views (`ViewCell`), the chain JSON (`ChainDocument`, schema version 1), commands and events (the assistant's: `AssistantAsk`, `AssistantStop`, `AssistantClear`, `AssistantTest`, and the `Assistant*` events of a turn, with the types of `kd_api::assistant`), codes (`Code`) and catalog keys. No Kubernetes dependency. |
+| `kd-api` | `crates/api` | The contract between the core and the UI: keys, freshness, rows, the search rules of every list (`search`: terms, labels, `key=value`, the translated words a list shows), published views (`ViewCell`), the chain JSON (`ChainDocument`, schema version 1), commands and events (the assistant's: `AssistantAsk`, `AssistantStop`, `AssistantClear`, `AssistantTest`, and the `Assistant*` events of a turn, with the types of `kd_api::assistant`), codes (`Code`) and catalog keys. No Kubernetes dependency. |
 | `kd-core` | `crates/core` | The engine: decoders, state, local store, "Why?" chain, tables. No UI dependency. Details in [`crates/core/README.md`](crates/core/README.md). |
 | `kd-tokens` | `crates/tokens` | Design tokens, the single source of the UI's look (the Triage palette, see [`DESIGN.md`](DESIGN.md)): palettes, type scale, 4 px layout and breakpoints, the movements and reduce motion, the font plan (the system fonts SF Pro Text and SF Mono, with Inter Tight and JetBrains Mono bundled as the fallback off macOS), chart colors, and the same tokens as CSS variables. No dependency. |
 | `kd-catalog` | `crates/catalog` | Every word the UI shows, from one JSON locale file per language (`locales/{en,fr,es,de,pt}.json`, English the default and the fallback); the rules that are not words (plurals, number and date formats, French typography) stay in Rust (`Locale`). Renders kd-api codes, params, catalog keys, times and ages. Depends on `kd-api` only. |
@@ -46,7 +46,8 @@ reads them as `KubeconfigSources::added`, each on its own) and the plugin folder
 from the banner of a plugin not found (`plugin_folders`: a live host appends them to its
 copy of `extra_path` at start, and `ConnectionCommand::AddPluginFolder` adds one while
 it runs; searched after the login-shell PATH and `extra_path`, so they never shadow a
-program found earlier).
+program found earlier), and the namespaces picked for every list, per context
+(`[namespaces]`, picked again when the context opens).
 
 The language of the UI lives in its state (`UiState::language`): each render builds its
 catalog with `Catalog::with_locale`, so a new language shows everywhere at once. It starts
@@ -91,10 +92,11 @@ issues/       the issue list of the Issues screen: phase 1 groups the failing Po
 chain/        relation graph and "Why?" rules: State + start -> ChainDocument
 detail/       the detail view of one object from the State (header, summary, Events,
               containers with the default log container)
-yaml/         the read-only YAML text of one object (annotations outside the allowlist
+yaml/         the YAML text of one object (annotations outside the allowlist
               and managedFields skipped while the JSON is read, display_safe), never
               stored; the YAML tab keeps a Secret's data in base64 and a store's
-              provider, the assistant's `object_yaml` keeps neither
+              provider, the assistant's `object_yaml` keeps neither;
+              `yaml_tab_with_base` also gives the object read, for an edit
 table/        rows, filter, sort, freeze, immutable views, ESO KPIs and segments
 engine/       wiring, clock, freshness, channels, store batches
 live/         v0.1 contract: ClusterTarget, AuthSpec, ContextSpec, CredentialSource,
@@ -120,10 +122,34 @@ delete/       the delete of one object after its confirmation: one DELETE on its
               path with propagationPolicy Background and the uid as precondition,
               30 s, no retry; answers mapped to delete.* codes, only kind and
               message read (a Secret's answer is dropped unread)
+edit/         the edit of one object from its YAML tab: the draft parsed
+              (serde-saphyr), the identity kept, the JSON merge patch between the
+              tab and the draft (never from a value the tab showed cleaned), with the
+              uid and resourceVersion read; one PATCH dry run, then one PATCH after
+              the confirmation, `fieldValidation=Strict`, 30 s, no retry; answers
+              mapped to edit.* codes with the server's causes (none of a Secret's
+              messages), the 2xx body dropped unread
+workload/     the scale and the restart of one workload, the cordon of a Node and
+              the suspend of a CronJob after their confirmation: one JSON merge
+              PATCH with the uid read and `spec.replicas`, the
+              `kubectl.kubernetes.io/restartedAt` annotation of its Pod template
+              (RFC 3339, the host clock), `spec.unschedulable` or `spec.suspend`,
+              no resourceVersion, 30 s, no retry; answers mapped to scale.*,
+              restart.*, cordon.* and suspend.* codes with the server's causes, the
+              2xx body dropped unread
+trigger/      the trigger of a CronJob after its confirmation: the name of its Job
+              (`<cronjob>-manual-<suffix>`, 63 characters at most, from the host
+              clock), one GET of the CronJob (its uid must be the one shown), then
+              one POST of the Job built from its raw `spec.jobTemplate` (labels,
+              annotations, `cronjob.kubernetes.io/instantiate: manual`, an
+              ownerReference to the CronJob), 30 s each, no retry; answers mapped to
+              trigger.* codes, the bodies never logged
 exec_script/  the exec script: sh quoting of any byte (NUL and newline refused),
               --context= and --namespace=, KUBECONFIG, resolved PATH, identity
               variables, pre-AppRun environment, the "no shell?" hint (its texts
-              come from the caller, in the language of the UI)
+              come from the caller, in the language of the UI); the drain script
+              (`kubectl --context= drain <node> --ignore-daemonsets
+              --delete-emptydir-data`, same environment)
 port_forward/ `kubectl port-forward --address=127.0.0.1` as a managed child: the
               argument list, the declared TCP ports of an object, the run in its own
               process group (Active after the "Forwarding from" line; an exit, a lost
@@ -297,6 +323,35 @@ log or the assistant. Wire structs declare only kept fields; the core never asks
 Secrets on its own: only "Show values" and the YAML tab do (a full object on a metadata
 watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
+
+The only writes are the protected ones, sent by the host only after the button of their
+confirmation dialog (`crates/shell/src/protected.rs` checks the request, the context,
+the identity and the object as shown): the `DELETE` of one object with its uid
+precondition, the JSON merge `PATCH` of one edited object with its uid and
+resourceVersion, the JSON merge `PATCH` of one scaled or restarted workload with
+its uid (`spec.replicas`, or the restart annotation of its Pod template), of one
+cordoned or uncordoned Node (`spec.unschedulable`) and of one suspended or resumed
+CronJob (`spec.suspend`), each with its uid, and the `POST` of the Job of one
+triggered CronJob (after one `GET` of that CronJob, whose uid must be the one shown).
+An edit sends one dry run (`dryRun=All`) before its dialog opens. The target of a
+scale, a restart, a cordon, a suspend or a trigger (its kind, uid, replica count, the
+name of the Job of a trigger, and the notes of its popup: an HPA that targets it, the
+Argo CD annotation or label on it) comes from what the host already holds, its detail
+and its rows (`live_runtime/write_target.rs`): no request before the dialog. A drain
+sends nothing: after its dialog, the host opens `kubectl drain` in the user's terminal
+through the exec pipeline (`exec_run::run_drain`, which logs one line: the context, the
+Node and the outcome, never the script).
+The object an edit is compared with stays in the kd-shell detail host
+(`DetailHost::edit_base`), on the engine thread: never in the UI state, an event, the
+store or a log. The draft, the patch and the answers' bodies never reach a log (one
+line per request: the object, the status and the code) or a `Debug` output, and the
+assistant can neither prepare nor send an edit (checked by
+`live_runtime/assistant_tests.rs`), nor a scale, a restart, a cordon, a suspend, a
+trigger or a drain. In the app, the editor of the YAML tab
+(`crates/ui-dioxus/src/edit.rs`) holds the draft in the UI state as an `EditDraft`
+(its `Debug` shows the length only) and sends it to the host only in `ReviewEdit`, on
+"Check…"; leaving a changed draft asks first, and the draft goes with its object, its
+tab or its context.
 
 The only outbound hosts are the API servers of the kubeconfig, the exec plugins (their
 own traffic) and, once the user sets it up, the assistant server. Everything the

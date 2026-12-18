@@ -7,7 +7,9 @@ use kd_api::connection::{ConnectionState, IdentityStatus};
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::protected::{
     ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecShellChoice, ProtectedAction,
+    WriteFacts, WriteNote,
 };
+use kd_api::resources::ResourceId;
 use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
 use kd_api::{Code, Kind, ObjectKey, Params, codes::param};
 use secrecy::SecretString;
@@ -76,6 +78,8 @@ pub fn confirmation(request: u64, action: ProtectedAction) -> ConfirmationReques
         action,
         identity: IDENTITY.to_string(),
         delete: None,
+        edit: None,
+        write: None,
     }
 }
 
@@ -112,6 +116,59 @@ pub fn delete_confirmation(
             kind_name: kind_name.to_string(),
             uid: DELETE_UID.to_string(),
             consequences,
+        }),
+        ..confirmation(request, action)
+    }
+}
+
+/// The uid shown in the scale and restart popups of the fixtures.
+pub const WRITE_UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
+
+/// The Deployment `payments/api`.
+pub fn deployment() -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        DETAIL_NAMESPACE,
+        "api",
+    )
+}
+
+/// The popup of the scale of [`deployment`] to `replicas`, the app holding `held`
+/// replicas and `notes` about it.
+pub fn scale_confirmation(
+    request: u64,
+    held: Option<u32>,
+    replicas: u32,
+    notes: Vec<WriteNote>,
+) -> ConfirmationRequest {
+    let action = ProtectedAction::Scale {
+        object: deployment(),
+        replicas,
+    };
+    ConfirmationRequest {
+        write: Some(WriteFacts {
+            kind_name: "Deployment".to_string(),
+            uid: WRITE_UID.to_string(),
+            replicas: held,
+            job: None,
+            notes,
+        }),
+        ..confirmation(request, action)
+    }
+}
+
+/// The popup of the restart of [`deployment`].
+pub fn restart_confirmation(request: u64) -> ConfirmationRequest {
+    let action = ProtectedAction::Restart {
+        object: deployment(),
+    };
+    ConfirmationRequest {
+        write: Some(WriteFacts {
+            kind_name: "Deployment".to_string(),
+            uid: WRITE_UID.to_string(),
+            replicas: Some(3),
+            job: None,
+            notes: Vec::new(),
         }),
         ..confirmation(request, action)
     }
@@ -216,4 +273,58 @@ pub fn forbidden_fixture() -> Fixture {
         code: Code::RevealForbidden,
         params,
     })
+}
+
+/// The uid shown in the cordon, suspend and trigger popups of the fixtures.
+pub const NODE_CRON_UID: &str = "7d2e4f60-1a2b-4c3d-8e9f-0a1b2c3d4e5f";
+
+/// The Job a trigger of [`cron_job`] creates in the fixtures.
+pub const TRIGGERED_JOB: &str = "backup-manual-tq6nvk";
+
+/// The Node `worker-1` (cluster-scoped).
+pub fn node() -> ObjectKey {
+    ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1")
+}
+
+/// The CronJob `payments/backup`.
+pub fn cron_job() -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("batch", "cronjobs")),
+        DETAIL_NAMESPACE,
+        "backup",
+    )
+}
+
+/// The popup of a cordon, a suspend or a trigger `action` of request `request`: the
+/// Kubernetes kind `kind_name`, [`NODE_CRON_UID`], the Job of a trigger
+/// ([`TRIGGERED_JOB`]) and `notes`.
+pub fn write_confirmation(
+    request: u64,
+    action: ProtectedAction,
+    kind_name: &str,
+    notes: Vec<WriteNote>,
+) -> ConfirmationRequest {
+    let job = matches!(action, ProtectedAction::Trigger { .. }).then(|| TRIGGERED_JOB.to_string());
+    ConfirmationRequest {
+        write: Some(WriteFacts {
+            kind_name: kind_name.to_string(),
+            uid: NODE_CRON_UID.to_string(),
+            replicas: None,
+            job,
+            notes,
+        }),
+        ..confirmation(request, action)
+    }
+}
+
+/// The popup of the drain of [`node`], request `request` (no facts: the host sends
+/// nothing to the cluster for it).
+pub fn drain_confirmation(request: u64) -> ConfirmationRequest {
+    confirmation(
+        request,
+        ProtectedAction::Drain {
+            object: node(),
+            language: "fr".to_string(),
+        },
+    )
 }

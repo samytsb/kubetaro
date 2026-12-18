@@ -3,12 +3,12 @@
 //!
 //! | File | Section | Kinds |
 //! |---|---|---|
-//! | `workloads.rs` | Workloads | Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs |
-//! | `network.rs` | Réseau | Services, EndpointSlices, Ingresses, IngressClasses, NetworkPolicies |
-//! | `config.rs` | Configuration | ConfigMaps, Secrets, HPAs, PDBs, ResourceQuotas, LimitRanges, PriorityClasses |
-//! | `storage.rs` | Stockage | PersistentVolumeClaims, PersistentVolumes, StorageClasses |
-//! | `cluster.rs` | Cluster | Nodes, Namespaces, Events, CustomResourceDefinitions |
-//! | `access.rs` | Contrôle d'accès | ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings |
+//! | `workloads.rs` | Workloads | Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, ReplicationControllers, Jobs, CronJobs |
+//! | `network.rs` | Réseau | Services, Endpoints, EndpointSlices, Ingresses, IngressClasses, NetworkPolicies |
+//! | `config.rs` | Configuration | ConfigMaps, Secrets, HPAs, PDBs, ResourceQuotas, LimitRanges, PriorityClasses, RuntimeClasses, Leases, Mutating and ValidatingWebhookConfigurations |
+//! | `storage.rs` | Stockage | PersistentVolumeClaims, PersistentVolumes, StorageClasses, CSIDrivers, CSINodes, VolumeAttachments |
+//! | `cluster.rs` | Cluster | Nodes, Namespaces, Events, CustomResourceDefinitions, APIServices, FlowSchemas, PriorityLevelConfigurations |
+//! | `access.rs` | Contrôle d'accès | ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings, CertificateSigningRequests |
 //! | `argo.rs` | Ressources personnalisées | Argo CD: Applications, ApplicationSets, AppProjects |
 //! | `cert_manager.rs` | Ressources personnalisées | cert-manager: Certificates, CertificateRequests, Issuers, ClusterIssuers, Orders, Challenges |
 //!
@@ -33,8 +33,11 @@
 //! - [`KindEnricher::summary_fields`]: extra lines of the "Résumé" tab, from the full
 //!   object JSON (already sanitized: no annotation outside the allowlist, no
 //!   `managedFields`, no Secret data);
-//! - [`KindEnricher::relations`]: related objects for the "Relations" tab (owners and
-//!   children by owner uid are found generically);
+//! - [`KindEnricher::ports`]: the declared ports, drawn with a "Forward" button each
+//!   (the `spec.ports` of a Service, the container ports of the Pod template of a
+//!   Deployment or a StatefulSet);
+//! - [`KindEnricher::relations`]: related objects for "Related" in the Overview of the
+//!   detail (owners and children by owner uid are found generically);
 //! - [`KindEnricher::preferred_columns`]: the columns shown by default, in order;
 //! - [`KindEnricher::status_columns`]: columns read from the `status` of the object,
 //!   for a kind whose server table lacks them (the expiry of Certificates). Their kind
@@ -52,6 +55,7 @@ mod network;
 mod storage;
 mod workloads;
 
+use kd_api::detail::PortView;
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, RelatedObject,
     RelationKind, ResourceId, ResourceKind, SummaryField,
@@ -131,7 +135,7 @@ pub struct StatusColumn {
     pub column_type: ColumnType,
     /// The path inside `status` (`["notAfter"]`).
     pub path: &'static [&'static str],
-    /// 0 for the default columns, 1 for "Toutes les colonnes".
+    /// 0 for the default columns, 1 for those the column chooser adds.
     pub priority: u32,
 }
 
@@ -197,7 +201,7 @@ impl<'a> RowCells<'a> {
     }
 }
 
-/// What the "Relations" hook may read: the engine state (Pods, ESO objects), its Pod
+/// What the relations hook may read: the engine state (Pods, ESO objects), its Pod
 /// index, the discovered kinds and the rows of the generic tables loaded now.
 #[derive(Debug, Clone, Copy)]
 pub struct RelationContext<'a> {
@@ -233,7 +237,7 @@ impl RelationContext<'_> {
         })
     }
 
-    /// A related Pod (from the Pod index), ready for the "Relations" tab.
+    /// A related Pod (from the Pod index), ready for "Related".
     pub fn pod(&self, key: &ObjectKey, label: &str) -> RelatedObject {
         RelatedObject {
             relation: RelationKind::Related,
@@ -281,7 +285,14 @@ pub trait KindEnricher: Sync {
         Vec::new()
     }
 
-    /// Related objects of the "Relations" tab, besides owners and children.
+    /// The declared ports of the object (sanitized), each drawn with a "Forward" button
+    /// when it is TCP: none by default.
+    fn ports(&self, kind: &ResourceKind, object: &Value) -> Vec<PortView> {
+        let _ = (kind, object);
+        Vec::new()
+    }
+
+    /// Related objects for "Related", besides owners and children.
     fn relations(
         &self,
         kind: &ResourceKind,
@@ -376,9 +387,10 @@ pub fn enricher_for(kind: &ResourceKind) -> &'static dyn KindEnricher {
 }
 
 /// API groups that Kubernetes itself serves. A discovered kind of one of these groups
-/// that no group file lists is not shown (Leases, webhooks, CSI objects...); a kind of
-/// any other group comes from a CRD or an aggregated API and goes to "Ressources
-/// personnalisées".
+/// that no group file lists is not shown (PodTemplates, ControllerRevisions,
+/// ValidatingAdmissionPolicies, CSIStorageCapacities, the `events.k8s.io` copy of the
+/// Events...); a kind of any other group comes from a CRD or an aggregated API and goes
+/// to "Ressources personnalisées".
 pub const KUBERNETES_GROUPS: &[&str] = &[
     "",
     "admissionregistration.k8s.io",
@@ -409,7 +421,9 @@ pub const KUBERNETES_GROUPS: &[&str] = &[
 /// The API group of External Secrets (the engine follows some of its kinds).
 pub const ESO_GROUP: &str = "external-secrets.io";
 
-/// The sidebar section of a discovered kind, `None` when it is not shown.
+/// The sidebar section of a discovered kind, `None` when it is not shown: the section
+/// of the group file that lists it (the Lens section of a built-in kind), else
+/// "Ressources personnalisées" for a group Kubernetes does not serve itself.
 pub fn category_of(group: &str, plural: &str) -> Option<KindCategory> {
     if let Some(enricher) = group_of(group, plural) {
         return Some(enricher.category());
@@ -437,8 +451,8 @@ pub fn engine_kind(group: &str, plural: &str) -> Kind {
 }
 
 /// Whether a kind has its own page instead of a generic table: Pods (the page under
-/// Workloads). The External Secrets view is a page of its own above the sections, and
-/// the ESO kinds are listed with the other custom resources.
+/// Workloads). The ESO kinds are listed with the other custom resources (the UI opens
+/// the External Secrets view from the ExternalSecrets entry).
 pub fn has_dedicated_page(group: &str, plural: &str) -> bool {
     group.is_empty() && plural == "pods"
 }
@@ -482,6 +496,37 @@ pub fn field(label: &str, value: impl Into<String>) -> SummaryField {
     }
 }
 
+/// One declared port of `entry`, for the group hooks: a Service port (`number` is
+/// `port`) or a container port (`containerPort`, with the name of its `container` for a
+/// Pod template). `None` without a port of 1 to 65535. The texts are made safe to
+/// display; the protocol is `TCP` when absent.
+fn port_view(entry: &Value, number: &str, container: Option<&str>) -> Option<PortView> {
+    let port_of = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_u64)
+            .and_then(|port| u16::try_from(port).ok())
+            .filter(|port| *port > 0)
+    };
+    let safe = |text: &str| kd_api::text::display_safe(text).into_owned();
+    let target_port = match entry.get("targetPort") {
+        Some(Value::String(name)) if !name.is_empty() => Some(safe(name)),
+        Some(Value::Number(number)) => Some(number.to_string()),
+        _ => None,
+    };
+    Some(PortView {
+        name: text_at(entry, &["name"])
+            .filter(|name| !name.is_empty())
+            .map(safe),
+        port: port_of(entry.get(number))?,
+        target_port,
+        protocol: text_at(entry, &["protocol"])
+            .filter(|protocol| !protocol.is_empty())
+            .map_or_else(|| "TCP".to_string(), safe),
+        node_port: port_of(entry.get("nodePort")),
+        container: container.map(safe),
+    })
+}
+
 /// The text at a JSON path (`["spec", "strategy", "type"]`), for the group hooks.
 pub fn text_at<'a>(object: &'a Value, path: &[&str]) -> Option<&'a str> {
     value_at(object, path)?.as_str()
@@ -517,12 +562,17 @@ mod tests {
             category_of("rbac.authorization.k8s.io", "clusterroles"),
             Some(KindCategory::Access)
         );
-        assert_eq!(category_of("coordination.k8s.io", "leases"), None);
+        assert_eq!(
+            category_of("coordination.k8s.io", "leases"),
+            Some(KindCategory::Config)
+        );
         assert_eq!(
             category_of("cert-manager.io", "certificates"),
             Some(KindCategory::Custom)
         );
+        // A built-in kind that no group file lists stays hidden.
         assert_eq!(category_of("events.k8s.io", "events"), None);
+        assert_eq!(category_of("apps", "controllerrevisions"), None);
     }
 
     #[test]

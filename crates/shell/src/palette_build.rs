@@ -225,8 +225,15 @@ mod tests {
             kinds: builtin_kinds(),
             discovered_at: Some(NOW),
             failure: None,
+            namespaces: None,
         };
         let mut kinds = KindHost::new(&channels, list, true);
+        // The Namespaces the host keeps from its start (the namespace token).
+        let held = kinds.take_actions();
+        assert!(
+            matches!(held.as_slice(), [KindAction::Start { kind, .. }] if kind.plural == "namespaces"),
+            "{held:?}"
+        );
         let cell = PaletteCell::new();
         let mut publisher = PalettePublisher::new(cell.clone());
 

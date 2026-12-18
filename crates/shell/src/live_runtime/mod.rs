@@ -27,6 +27,7 @@ mod approvals;
 mod assistant_io;
 pub(crate) mod delete_target;
 mod detail_io;
+pub(crate) mod edit_target;
 mod engine_loop;
 mod eso_release;
 mod eviction;
@@ -37,6 +38,8 @@ mod kinds_io;
 pub(crate) use self::eso_release::serve_eso_release;
 #[cfg(feature = "testkit")]
 pub(crate) use self::kinds_io::serve_discovery;
+#[cfg(feature = "testkit")]
+pub(crate) use self::kinds_io::serve_namespaces;
 mod overview_io;
 pub(crate) use self::overview_io::can_i_list_all_namespaces;
 #[cfg(feature = "testkit")]
@@ -48,6 +51,7 @@ mod secret_values_io;
 mod setup;
 mod store_check;
 mod watches;
+pub(crate) mod write_target;
 
 #[cfg(test)]
 mod assistant_tests;
@@ -187,14 +191,26 @@ pub(crate) enum ConnectionUpdate {
     LoginInTerminal(kd_api::connection::LoginTerminalOutcome),
 }
 
+/// The namespaces the watches need beyond the cluster-wide ones.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Interest {
+    /// The namespaces whose Secrets and ConfigMaps must be watched (those holding
+    /// ExternalSecrets, the namespace of the selected Pod and of the chain start); also
+    /// watched for a kind whose cluster-wide watch is refused, within the cap.
+    pub(crate) namespaces: BTreeSet<String>,
+    /// The namespaces picked for every list (the namespace token): watched first, after
+    /// the context namespace, for a kind whose cluster-wide watch is refused (within
+    /// the cap). Their Secrets are not watched for this.
+    pub(crate) picked: BTreeSet<String>,
+}
+
 /// What the engine thread sends to the I/O side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum IoCommand {
     /// An answer of the UI.
     Connection(ConnectionCommand),
-    /// The namespaces whose Secrets and ConfigMaps must be watched (those holding
-    /// ExternalSecrets, the namespace of the selected Pod and of the chain start).
-    Interest(BTreeSet<String>),
+    /// The namespaces the watches need ([`Interest`]).
+    Interest(Interest),
     /// The system woke up or the wall clock jumped: restart every watch.
     RestartWatches,
     /// A YAML request or a log stream of the detail view to start or cancel.

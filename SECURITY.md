@@ -31,13 +31,30 @@ In scope:
   `preferences.toml`) that shadows a program found earlier in the login-shell PATH or
   the `extra_path` of `settings.toml`, or a plugin found there that runs without its
   approval;
-- a bypass of the protected actions (delete and exec) or of their
-  confirmation dialog, which the host checks: an action that runs without a press on its
-  action button, a press that runs on another request, context, identity or (for a
-  delete) object or uid than the dialog showed, or a confirmation sent by the
-  assistant;
-- any DELETE other than the one confirmed object, or without its uid precondition, and
-  any PUT or PATCH;
+- a bypass of the protected actions (delete, edit, scale, restart, cordon, uncordon,
+  suspend, resume, trigger, drain and exec) or of their confirmation dialog, which the
+  host checks: an action that runs without a press on its action button, a press that
+  runs on another request, context, identity or (for a delete, an edit, a scale, a
+  restart, a cordon, a suspend or a trigger) object or uid than the dialog showed, an
+  edit sent with another patch or resourceVersion than its dialog showed, a scale sent
+  with another replica count than its dialog showed, a trigger that creates a Job of
+  another name than its dialog showed, a drain that runs another command than
+  `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` on the context of
+  the dialog, or an edit, a scale, a restart, a cordon, a suspend, a trigger or a drain
+  proposed, prepared, checked or confirmed by the assistant;
+- any write other than the listed ones (the `DELETE` of one confirmed object with its
+  uid precondition; the JSON merge `PATCH` of one edited object, its dry run, then the
+  one confirmed, with its uid and resourceVersion; the JSON merge `PATCH` of one
+  confirmed scale, with its uid and `spec.replicas` only; the JSON merge `PATCH` of one
+  confirmed restart, with its uid and the `kubectl.kubernetes.io/restartedAt`
+  annotation of its Pod template only; the JSON merge `PATCH` of one confirmed cordon
+  or uncordon of a Node, with its uid and `spec.unschedulable` only; the JSON merge
+  `PATCH` of one confirmed suspend or resume of a CronJob, with its uid and
+  `spec.suspend` only; the `POST` of one Job of a confirmed trigger, after one `GET` of
+  its CronJob whose uid must be the one shown, with the Job template of that CronJob,
+  the `cronjob.kubernetes.io/instantiate: manual` annotation and its ownerReference
+  only), or one sent without the confirmation. A drain sends nothing itself: kubectl
+  does, in your terminal;
 - a port-forward that listens on anything but 127.0.0.1, starts without the dialog's
   Start, or outlives a Stop, a context switch, a quit or a relaunch;
 - a login command opened in a terminal without a click on "Run in terminal", a
@@ -60,7 +77,11 @@ tab's Copy puts every value of the Secret, in base64, on the general clipboard, 
 clipboard managers and Universal Clipboard can keep; the YAML tab is a snapshot: it is
 not refreshed when the Secret changes while the tab stays open, unless values were
 shown; the answer to a Secret's DELETE holds its data:
-the app never reads it, but the transport buffers are not wiped; what an exec plugin
+the app never reads it, but the transport buffers are not wiped; while you edit an
+object in its YAML tab, the draft lives in the webview (and, for a Secret, holds its
+data in base64): the host keeps the object read for the edit in memory only, and no
+draft, patch or Secret value reaches a log, the store or the assistant, but the heap of
+the webview is not wiped; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
 does; a hard kill of the app (SIGKILL, power loss) leaves kubectl running until you kill

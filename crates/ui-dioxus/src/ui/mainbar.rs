@@ -2,7 +2,9 @@
 //! screen. A press on it drags the window, but on its controls.
 //!
 //! - Left: the title of the screen and, where the screen has one, its object count
-//!   ("Pods 50 000"); on a list, its saved views with their counts ("All", "Failing
+//!   ("Pods 50 000"; "120 / 50 000" on a list while its filters hide rows: the search,
+//!   a saved view or the namespaces, the whole sentence in its tooltip); on a list, its
+//!   saved views with their counts ("All", "Failing
 //!   312"..., [`super::lists::view_tabs`]); on the dashboard, the range switch (1 h,
 //!   24 h, 7 j).
 //! - Right, in this order: the possibly stale watches (a warning chip, only when there
@@ -15,36 +17,35 @@
 use dioxus::prelude::*;
 use kd_api::Freshness;
 use kd_api::Kind;
-use kd_api::view::SectionFreshness;
+use kd_api::view::{ListView, SectionFreshness, TableSnapshot};
 use kd_catalog::keys;
+use kd_catalog::lists::keys as list_keys;
 use kd_catalog::overview::keys as ov_keys;
-use kd_tokens::typography::FONT_SIZE_SM;
 
 use super::{View, icons};
 use crate::state::Screen;
 use crate::table::list_totals;
 
-/// The main bar. On an open detail, the breadcrumb bar of the detail
-/// ([`super::detail::bar`]): same place, same state chips, same "Protégé".
+/// The main bar: the title of the screen, its count, the saved views of a list, the
+/// state chips and "Protégé". It stays the bar of the list while a drawer is open.
 pub fn render(view: &View) -> Element {
-    if view.ui.detail.is_some() {
-        return super::detail::bar(view);
-    }
     let (title, count) = title_and_count(view);
+    let count_title = count.as_ref().and_then(|count| count.title.clone());
+    let count = count.map(|count| count.text);
     let range = (view.ui.screen == Screen::Overview).then(|| super::overview::range_switch(view));
     let tabs = if view.ui.screen == Screen::Issues {
         Some(super::issues::tabs(view))
     } else {
         super::lists::view_tabs(view)
     };
-    let right = state_items(view, true);
+    let right = state_items(view);
     rsx! {
         header {
             class: "mainbar",
             onmousedown: move |_| dioxus::desktop::window().drag(),
             h1 { "{title}" }
             if let Some(count) = count {
-                span { class: "count", "{count}" }
+                span { class: "count", title: count_title, "{count}" }
             }
             if let Some(tabs) = tabs {
                 {tabs}
@@ -81,9 +82,8 @@ struct StateTexts {
     protected: (String, String),
 }
 
-/// The texts of the state items, in their order (`always_live` false: the state of the
-/// connection only when it is not live).
-fn state_texts(view: &View, always_live: bool) -> StateTexts {
+/// The texts of the state items, in their order.
+fn state_texts(view: &View) -> StateTexts {
     let catalog = view.catalog();
     let stale = stale_sections(view);
     let stale = (!stale.is_empty()).then(|| {
@@ -101,12 +101,11 @@ fn state_texts(view: &View, always_live: bool) -> StateTexts {
         (undecoded > 0).then(|| catalog.text_count(keys::STATUS_UNDECODED, undecoded, &[]));
     let mut live = live_state(view);
     let tls_badge = live.tls_badge.take();
-    let show_live = always_live || live.dot != "dot";
     StateTexts {
         stale,
         undecoded,
         resync: resync_label(view),
-        live: show_live.then_some(live),
+        live: Some(live),
         tls_badge,
         protected: (
             catalog.text(keys::MAINBAR_PROTECTED),
@@ -115,42 +114,11 @@ fn state_texts(view: &View, always_live: bool) -> StateTexts {
     }
 }
 
-/// The width the state items take in the main bar, in pixels, with the gap before each
-/// (a little more than the webview draws: never short). The breadcrumb of a detail
-/// fits in what is left ([`super::detail::bar`]).
-pub(super) fn state_items_width(view: &View, always_live: bool, gap: f64) -> f64 {
-    use crate::text::{Weight, ui_text_width};
-    let texts = state_texts(view, always_live);
-    let text = |text: &str| ui_text_width(text, f64::from(FONT_SIZE_SM), Weight::Regular) + 1.0;
-    // A warning chip: its padding (8 px each side), its dot (7 px) and the gap after it
-    // (6 px).
-    let chip = 16.0 + 7.0 + 6.0;
-    let mut width = 0.0;
-    if let Some((stale, _)) = &texts.stale {
-        width += gap + text(stale) + chip;
-    }
-    if let Some(undecoded) = &texts.undecoded {
-        width += gap + text(undecoded) + 16.0;
-    }
-    if let Some(resync) = &texts.resync {
-        width += gap + text(resync);
-    }
-    if let Some(badge) = &texts.tls_badge {
-        width += gap + text(badge) + 16.0;
-    }
-    if let Some(live) = &texts.live {
-        width += gap + 7.0 + 6.0 + text(&live.text);
-    }
-    // "Protégé": its lock (13 px), the gap, its padding and its ring.
-    width + gap + text(&texts.protected.0) + 13.0 + 6.0 + 16.0 + 2.0
-}
-
 /// The state items of the right of the main bar, in this order: the possibly stale
 /// watches and the objects that could not be decoded (only when there are some), the
 /// resync of the Pods list and "TLS non vérifié" (when they apply), the state of the
-/// connection ("live · HH:MM"; with `always_live` false, only when it is not live, as
-/// the detail bar shows it), then "Protégé", always (rule L8).
-pub(super) fn state_items(view: &View, always_live: bool) -> Element {
+/// connection ("live · HH:MM"), then "Protégé", always (rule L8).
+pub(super) fn state_items(view: &View) -> Element {
     let StateTexts {
         stale,
         undecoded,
@@ -158,7 +126,7 @@ pub(super) fn state_items(view: &View, always_live: bool) -> Element {
         live,
         tls_badge,
         protected: (protected, protected_title),
-    } = state_texts(view, always_live);
+    } = state_texts(view);
     rsx! {
         if let Some((stale_text, stale_detail)) = stale {
             span { class: "chip-warn watches", title: "{stale_detail}",
@@ -201,8 +169,7 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
         Screen::Overview => catalog.text(ov_keys::TITLE),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
-        Screen::Argo => catalog.text(kd_catalog::kinds::argo::keys::TITLE),
-        Screen::CertManager => catalog.text(kd_catalog::kinds::cert_manager::keys::TITLE),
+        Screen::PortForwards => catalog.text(keys::PORT_FORWARD_SECTION),
         Screen::Kind(id) => view
             .frame
             .kinds
@@ -211,21 +178,59 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
     }
 }
 
-/// The title of the screen shown and its object count, formatted.
-fn title_and_count(view: &View) -> (String, Option<String>) {
+/// The object count of the main bar, and its tooltip.
+struct Count {
+    /// "50 000", or "120 / 50 000" while filters hide rows.
+    text: String,
+    /// "Shown: 120 of 50 000", only with the two numbers.
+    title: Option<String>,
+}
+
+/// The count of a list: the rows it holds, or the rows shown over them while a filter
+/// (the search, a saved view, the namespaces) hides some.
+fn list_count<R: Clone>(view: &View, table: &TableSnapshot<R>) -> Count {
     let catalog = view.catalog();
-    let count = |value: u32| Some(catalog.count(u64::from(value)));
+    let total = table.unfiltered_count;
+    let total_text = catalog.count(u64::from(total));
+    let shown = u64::try_from(table.row_count()).unwrap_or(u64::MAX);
+    let filtering =
+        !table.filter.trim().is_empty() || table.view != ListView::All || !table.namespace.is_all();
+    if !filtering || shown >= u64::from(total) {
+        return Count {
+            text: total_text,
+            title: None,
+        };
+    }
+    let values = [("shown", catalog.count(shown)), ("total", total_text)];
+    let values: Vec<(&str, &str)> = values
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    Count {
+        text: catalog.text_with(list_keys::COUNT_FILTERED, &values),
+        title: Some(catalog.text_with(list_keys::COUNT_FILTERED_TITLE, &values)),
+    }
+}
+
+/// The title of the screen shown and its object count, formatted.
+fn title_and_count(view: &View) -> (String, Option<Count>) {
+    let catalog = view.catalog();
     let kind_view = &view.frame.kind_view;
-    let open_kind_count = |screen: Screen| {
-        (kind_view.kind.is_some() && kind_view.kind == screen.kind())
-            .then(|| catalog.count(u64::from(kind_view.table.unfiltered_count)))
-    };
     let screen = view.ui.screen;
     let count = match screen {
         Screen::Issues | Screen::Overview => None,
-        Screen::Pods => count(view.frame.pods.unfiltered_count),
-        Screen::ExternalSecrets => count(view.frame.external_secrets.unfiltered_count),
-        Screen::Argo | Screen::CertManager | Screen::Kind(_) => open_kind_count(screen),
+        Screen::Pods => Some(list_count(view, &view.frame.pods)),
+        Screen::ExternalSecrets => Some(list_count(view, &view.frame.external_secrets)),
+        Screen::PortForwards => {
+            let forwards = view.frame.status.forwards.len();
+            Some(Count {
+                text: catalog.count(u64::try_from(forwards).unwrap_or(u64::MAX)),
+                title: None,
+            })
+        }
+        Screen::Kind(id) => {
+            (kind_view.kind == Some(id)).then(|| list_count(view, &kind_view.table))
+        }
     };
     (screen_title(view, screen), count)
 }
@@ -360,10 +365,36 @@ mod tests {
         (fixture, id)
     }
 
-    /// The tooltip of "Protégé": what it means.
-    const PROTECTED_TITLE: &str = "title=\"Consulter ne change rien · supprimer et ouvrir un shell demandent une confirmation\"";
+    /// The count of a list: its rows, or "shown / total" while a filter hides rows (the
+    /// whole sentence in its tooltip).
+    #[test]
+    fn the_count_of_a_filtered_list_shows_the_rows_shown_over_the_total() {
+        let nbsp = '\u{a0}';
+        let ui = || UiState {
+            screen: Screen::Pods,
+            ..UiState::default()
+        };
+        let plain = render(fixture::screen_two(), ui());
+        assert!(plain.contains(&format!("<span class=\"count\">49{nbsp}870</span>")));
+        let mut filtered = fixture::screen_two();
+        let mut pods = (*filtered.pods).clone();
+        pods.filter = "checkout".to_string();
+        let shown = pods.row_count();
+        filtered.pods = std::sync::Arc::new(pods);
+        let html = render(filtered, ui());
+        assert!(
+            html.contains(&format!(
+                "<span class=\"count\" title=\"Affichés{nbsp}: {shown} sur 49{nbsp}870\">{shown} / 49{nbsp}870</span>"
+            )),
+            "{html}"
+        );
+    }
 
-    /// One main bar on every screen, the detail view included: the title of the screen,
+    /// The tooltip of "Protégé": what it means.
+    const PROTECTED_TITLE: &str =
+        "title=\"Consulter ne change rien · chaque action demande une confirmation\"";
+
+    /// One main bar on every screen, a drawer open included: the title of the screen,
     /// live, and "Protégé" (rule L8), with what it means in its tooltip; no page head
     /// under it.
     #[test]
@@ -373,8 +404,7 @@ mod tests {
             (Screen::Overview, "Vue d&#39;ensemble"),
             (Screen::Pods, "Pods"),
             (Screen::ExternalSecrets, "External Secrets"),
-            (Screen::Argo, "Argo CD"),
-            (Screen::CertManager, "cert-manager"),
+            (Screen::PortForwards, "Redirections de port"),
             (Screen::Kind(nodes), "Nodes"),
         ];
         for (screen, title) in screens {
@@ -399,21 +429,19 @@ mod tests {
             // No page head: the only title is the main bar's.
             assert_eq!(html.matches("<h1").count(), 1, "{screen:?}");
         }
-        let detail = render(
-            fixture::detail_fixture(fixture::pod_detail()),
-            fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview),
-        );
-        // On a detail, the same bar is the breadcrumb: the list of the object, its
-        // namespace, its name, and "Protégé" still.
-        assert_eq!(detail.matches("<header class=\"mainbar dbar\"").count(), 1);
-        assert!(detail.contains(">Pods</button>"));
-        assert!(detail.contains(">payments</button>"));
+        // With the drawer of a Pod open, the bar stays the bar of the list: its title,
+        // live and "Protégé"; the drawer names the namespace of the object (a link to
+        // the list on it).
+        let mut ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview);
+        ui.screen = Screen::Pods;
+        ui.sidebar_cursor = Screen::Pods.into();
+        ui.window.width = 1920.0;
+        let detail = render(fixture::detail_fixture(fixture::pod_detail()), ui);
+        assert_eq!(detail.matches("<header class=\"mainbar\"").count(), 1);
+        assert!(detail.contains("<h1>Pods</h1>"), "{detail}");
+        assert!(detail.contains(">payments</button>"), "{detail}");
         assert!(detail.contains(">Protégé<"));
         assert!(detail.contains(PROTECTED_TITLE));
-        assert_eq!(
-            detail.matches("<h1").count(),
-            0,
-            "no page title under the bar"
-        );
+        assert_eq!(detail.matches("<h1").count(), 1, "one title, the bar's");
     }
 }

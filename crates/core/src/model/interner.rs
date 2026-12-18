@@ -34,6 +34,11 @@ impl Sym {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The shared string itself (a row of a table holds it without a copy).
+    pub fn shared(&self) -> Arc<str> {
+        Arc::clone(&self.0)
+    }
 }
 
 impl Default for Sym {

@@ -85,6 +85,10 @@ pub mod param {
     pub const PORT: &str = "port";
     /// The signal that ended a process, as text (`"9"`).
     pub const SIGNAL: &str = "signal";
+    /// A line number in a text, from 1 (`"12"`): where an edited YAML draft fails.
+    pub const LINE: &str = "line";
+    /// A column number in a line, from 1 (`"7"`).
+    pub const COLUMN: &str = "column";
 }
 
 /// The family of a code, given by the prefix of its string form.
@@ -124,6 +128,24 @@ pub enum CodeFamily {
     Reveal,
     /// `delete.*`: the answer to the delete of one object.
     Delete,
+    /// `edit.*`: the edit of one object from its YAML tab (the draft, its dry run and
+    /// its one PATCH).
+    Edit,
+    /// `scale.*`: the answer to the scale of one workload (its one PATCH of
+    /// `spec.replicas`).
+    Scale,
+    /// `restart.*`: the answer to the restart of one workload (its one PATCH of the
+    /// `restartedAt` annotation of its Pod template).
+    Restart,
+    /// `cordon.*`: the answer to the cordon or the uncordon of one Node (its one PATCH
+    /// of `spec.unschedulable`).
+    Cordon,
+    /// `suspend.*`: the answer to the suspend or the resume of one CronJob (its one
+    /// PATCH of `spec.suspend`).
+    Suspend,
+    /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
+    /// then the one POST of its Job).
+    Trigger,
     /// `port_forward.*`: a port-forward that cannot start or that ended.
     PortForward,
     /// `assistant.*`: the cluster assistant (settings, its server, its tools).
@@ -524,6 +546,10 @@ pub enum Code {
     /// kind, an invalid container name).
     #[serde(rename = "protected.invalid_target")]
     ProtectedInvalidTarget,
+    /// The app does not hold the uid of the object to scale, restart, cordon, suspend or
+    /// trigger yet (neither its open detail nor the row of its list): nothing was sent.
+    #[serde(rename = "protected.uid_unknown")]
+    ProtectedUidUnknown,
 
     // ---- reveal.*: the full read of a Secret ("Afficher les valeurs", the YAML tab) ----
     /// The Secret cannot be read in full (403); the parameters carry the `kubectl auth
@@ -563,6 +589,176 @@ pub enum Code {
     /// The app does not hold the uid of the object yet: nothing was sent.
     #[serde(rename = "delete.uid_unknown")]
     DeleteUidUnknown,
+
+    // ---- edit.* ----
+    /// The draft is not one valid YAML mapping (`line` and `column` when known; never
+    /// the parser's message, which can quote the draft): nothing was sent.
+    #[serde(rename = "edit.invalid_yaml")]
+    EditInvalidYaml,
+    /// The draft changes `apiVersion`, `kind`, `metadata.name`, `metadata.namespace`,
+    /// `metadata.uid` or `metadata.resourceVersion` (`json_path`): nothing was sent.
+    #[serde(rename = "edit.identity_changed")]
+    EditIdentityChanged,
+    /// The draft changes a list (or a key) whose text the YAML tab shows cleaned
+    /// (control or bidi characters removed): the patch would write the cleaned copy.
+    /// Nothing was sent (`json_path`).
+    #[serde(rename = "edit.lossy_list")]
+    EditLossyList,
+    /// The draft changes nothing: nothing was sent.
+    #[serde(rename = "edit.no_change")]
+    EditNoChange,
+    /// The host holds no read of the object to compare the draft with (its YAML tab
+    /// was not read, was read again, or showed its metadata only): nothing was sent.
+    #[serde(rename = "edit.not_read")]
+    EditNotRead,
+    /// The edit was refused (403); the parameters carry the `kubectl auth can-i patch`
+    /// command and the user.
+    #[serde(rename = "edit.forbidden")]
+    EditForbidden,
+    /// The object is gone (404): nothing was changed.
+    #[serde(rename = "edit.not_found")]
+    EditNotFound,
+    /// The object changed since it was read (409: its resourceVersion or uid is no
+    /// longer the one read): nothing was changed; the draft stays. The editor of the UI
+    /// says it too, with nothing sent, when the Secret it edits changed while its values
+    /// were shown (its YAML read went).
+    #[serde(rename = "edit.conflict")]
+    EditConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "edit.invalid")]
+    EditInvalid,
+    /// The API server refused the edit with another status.
+    #[serde(rename = "edit.failed")]
+    EditFailed,
+    /// No answer in time (or the connection dropped after the PATCH left): the change
+    /// may have been applied.
+    #[serde(rename = "edit.no_answer")]
+    EditNoAnswer,
+
+    // ---- scale.* ----
+    /// The scale was refused (403); the parameters carry the `kubectl auth can-i patch`
+    /// command and the user.
+    #[serde(rename = "scale.forbidden")]
+    ScaleForbidden,
+    /// The workload is gone (404): nothing was changed.
+    #[serde(rename = "scale.not_found")]
+    ScaleNotFound,
+    /// The workload changed since it was shown (its uid is no longer the one shown: the
+    /// API server refuses the uid as immutable, 422 on `metadata.uid`, or answers 409):
+    /// nothing was changed.
+    #[serde(rename = "scale.conflict")]
+    ScaleConflict,
+    /// The API server refused the replicas as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "scale.invalid")]
+    ScaleInvalid,
+    /// The API server refused the scale with another status.
+    #[serde(rename = "scale.failed")]
+    ScaleFailed,
+    /// No answer in time (or the connection dropped after the PATCH left): the scale
+    /// may have been applied.
+    #[serde(rename = "scale.no_answer")]
+    ScaleNoAnswer,
+
+    // ---- restart.* ----
+    /// The restart was refused (403); the parameters carry the `kubectl auth can-i
+    /// patch` command and the user.
+    #[serde(rename = "restart.forbidden")]
+    RestartForbidden,
+    /// The workload is gone (404): nothing was changed.
+    #[serde(rename = "restart.not_found")]
+    RestartNotFound,
+    /// The workload changed since it was shown (its uid is no longer the one shown: the
+    /// API server refuses the uid as immutable, 422 on `metadata.uid`, or answers 409):
+    /// nothing was changed.
+    #[serde(rename = "restart.conflict")]
+    RestartConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "restart.invalid")]
+    RestartInvalid,
+    /// The API server refused the restart with another status.
+    #[serde(rename = "restart.failed")]
+    RestartFailed,
+    /// No answer in time (or the connection dropped after the PATCH left): the restart
+    /// may have been applied.
+    #[serde(rename = "restart.no_answer")]
+    RestartNoAnswer,
+
+    // ---- cordon.* ----
+    /// The cordon or uncordon was refused (403); the parameters carry the `kubectl auth can-i patch`
+    /// command and the user.
+    #[serde(rename = "cordon.forbidden")]
+    CordonForbidden,
+    /// The Node is gone (404): nothing was changed.
+    #[serde(rename = "cordon.not_found")]
+    CordonNotFound,
+    /// The Node changed since it was shown (its uid is no longer the one shown: the API
+    /// server refuses the uid as immutable, 422 on `metadata.uid`, or answers 409):
+    /// nothing was changed.
+    #[serde(rename = "cordon.conflict")]
+    CordonConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "cordon.invalid")]
+    CordonInvalid,
+    /// The API server refused the cordon or uncordon with another status.
+    #[serde(rename = "cordon.failed")]
+    CordonFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// cordon or uncordon may have been applied.
+    #[serde(rename = "cordon.no_answer")]
+    CordonNoAnswer,
+
+    // ---- suspend.* ----
+    /// The suspend or resume was refused (403); the parameters carry the `kubectl auth can-i patch`
+    /// command and the user.
+    #[serde(rename = "suspend.forbidden")]
+    SuspendForbidden,
+    /// The CronJob is gone (404): nothing was changed.
+    #[serde(rename = "suspend.not_found")]
+    SuspendNotFound,
+    /// The CronJob changed since it was shown (its uid is no longer the one shown: the
+    /// API server refuses the uid as immutable, 422 on `metadata.uid`, or answers 409):
+    /// nothing was changed.
+    #[serde(rename = "suspend.conflict")]
+    SuspendConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "suspend.invalid")]
+    SuspendInvalid,
+    /// The API server refused the suspend or resume with another status.
+    #[serde(rename = "suspend.failed")]
+    SuspendFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// suspend or resume may have been applied.
+    #[serde(rename = "suspend.no_answer")]
+    SuspendNoAnswer,
+
+    // ---- trigger.* ----
+    /// The trigger was refused (403); the parameters carry the `kubectl auth can-i get` or `create`
+    /// command and the user.
+    #[serde(rename = "trigger.forbidden")]
+    TriggerForbidden,
+    /// The CronJob is gone (404): nothing was changed.
+    #[serde(rename = "trigger.not_found")]
+    TriggerNotFound,
+    /// The CronJob changed since it was shown (its uid is no longer the one shown), or
+    /// a Job of that name exists already (409): nothing was created.
+    #[serde(rename = "trigger.conflict")]
+    TriggerConflict,
+    /// The API server refused the Job as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "trigger.invalid")]
+    TriggerInvalid,
+    /// The API server refused the trigger with another status.
+    #[serde(rename = "trigger.failed")]
+    TriggerFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// trigger may have been created.
+    #[serde(rename = "trigger.no_answer")]
+    TriggerNoAnswer,
 
     // ---- port_forward.* ----
     /// kubectl is not on the resolved PATH (the path source as `path`).
@@ -699,7 +895,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 156] = [
+    pub const ALL: [Code; 198] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -812,6 +1008,7 @@ impl Code {
         Code::ProtectedOffline,
         Code::ProtectedRequestStale,
         Code::ProtectedInvalidTarget,
+        Code::ProtectedUidUnknown,
         Code::RevealForbidden,
         Code::RevealSecretAbsent,
         Code::RevealTooLarge,
@@ -822,6 +1019,47 @@ impl Code {
         Code::DeleteFailed,
         Code::DeleteNoAnswer,
         Code::DeleteUidUnknown,
+        Code::EditInvalidYaml,
+        Code::EditIdentityChanged,
+        Code::EditLossyList,
+        Code::EditNoChange,
+        Code::EditNotRead,
+        Code::EditForbidden,
+        Code::EditNotFound,
+        Code::EditConflict,
+        Code::EditInvalid,
+        Code::EditFailed,
+        Code::EditNoAnswer,
+        Code::ScaleForbidden,
+        Code::ScaleNotFound,
+        Code::ScaleConflict,
+        Code::ScaleInvalid,
+        Code::ScaleFailed,
+        Code::ScaleNoAnswer,
+        Code::RestartForbidden,
+        Code::RestartNotFound,
+        Code::RestartConflict,
+        Code::RestartInvalid,
+        Code::RestartFailed,
+        Code::RestartNoAnswer,
+        Code::CordonForbidden,
+        Code::CordonNotFound,
+        Code::CordonConflict,
+        Code::CordonInvalid,
+        Code::CordonFailed,
+        Code::CordonNoAnswer,
+        Code::SuspendForbidden,
+        Code::SuspendNotFound,
+        Code::SuspendConflict,
+        Code::SuspendInvalid,
+        Code::SuspendFailed,
+        Code::SuspendNoAnswer,
+        Code::TriggerForbidden,
+        Code::TriggerNotFound,
+        Code::TriggerConflict,
+        Code::TriggerInvalid,
+        Code::TriggerFailed,
+        Code::TriggerNoAnswer,
         Code::PortForwardKubectlNotFound,
         Code::PortForwardLimit,
         Code::PortForwardNoPorts,
@@ -973,6 +1211,7 @@ impl Code {
             Code::ProtectedOffline => "protected.offline",
             Code::ProtectedRequestStale => "protected.request_stale",
             Code::ProtectedInvalidTarget => "protected.invalid_target",
+            Code::ProtectedUidUnknown => "protected.uid_unknown",
             Code::RevealForbidden => "reveal.forbidden",
             Code::RevealSecretAbsent => "reveal.secret_absent",
             Code::RevealTooLarge => "reveal.too_large",
@@ -983,6 +1222,47 @@ impl Code {
             Code::DeleteFailed => "delete.failed",
             Code::DeleteNoAnswer => "delete.no_answer",
             Code::DeleteUidUnknown => "delete.uid_unknown",
+            Code::EditInvalidYaml => "edit.invalid_yaml",
+            Code::EditIdentityChanged => "edit.identity_changed",
+            Code::EditLossyList => "edit.lossy_list",
+            Code::EditNoChange => "edit.no_change",
+            Code::EditNotRead => "edit.not_read",
+            Code::EditForbidden => "edit.forbidden",
+            Code::EditNotFound => "edit.not_found",
+            Code::EditConflict => "edit.conflict",
+            Code::EditInvalid => "edit.invalid",
+            Code::EditFailed => "edit.failed",
+            Code::EditNoAnswer => "edit.no_answer",
+            Code::ScaleForbidden => "scale.forbidden",
+            Code::ScaleNotFound => "scale.not_found",
+            Code::ScaleConflict => "scale.conflict",
+            Code::ScaleInvalid => "scale.invalid",
+            Code::ScaleFailed => "scale.failed",
+            Code::ScaleNoAnswer => "scale.no_answer",
+            Code::RestartForbidden => "restart.forbidden",
+            Code::RestartNotFound => "restart.not_found",
+            Code::RestartConflict => "restart.conflict",
+            Code::RestartInvalid => "restart.invalid",
+            Code::RestartFailed => "restart.failed",
+            Code::RestartNoAnswer => "restart.no_answer",
+            Code::CordonForbidden => "cordon.forbidden",
+            Code::CordonNotFound => "cordon.not_found",
+            Code::CordonConflict => "cordon.conflict",
+            Code::CordonInvalid => "cordon.invalid",
+            Code::CordonFailed => "cordon.failed",
+            Code::CordonNoAnswer => "cordon.no_answer",
+            Code::SuspendForbidden => "suspend.forbidden",
+            Code::SuspendNotFound => "suspend.not_found",
+            Code::SuspendConflict => "suspend.conflict",
+            Code::SuspendInvalid => "suspend.invalid",
+            Code::SuspendFailed => "suspend.failed",
+            Code::SuspendNoAnswer => "suspend.no_answer",
+            Code::TriggerForbidden => "trigger.forbidden",
+            Code::TriggerNotFound => "trigger.not_found",
+            Code::TriggerConflict => "trigger.conflict",
+            Code::TriggerInvalid => "trigger.invalid",
+            Code::TriggerFailed => "trigger.failed",
+            Code::TriggerNoAnswer => "trigger.no_answer",
             Code::PortForwardKubectlNotFound => "port_forward.kubectl_not_found",
             Code::PortForwardLimit => "port_forward.limit",
             Code::PortForwardNoPorts => "port_forward.no_ports",
@@ -1051,6 +1331,12 @@ impl Code {
             "protected" => CodeFamily::Protected,
             "reveal" => CodeFamily::Reveal,
             "delete" => CodeFamily::Delete,
+            "edit" => CodeFamily::Edit,
+            "scale" => CodeFamily::Scale,
+            "restart" => CodeFamily::Restart,
+            "cordon" => CodeFamily::Cordon,
+            "suspend" => CodeFamily::Suspend,
+            "trigger" => CodeFamily::Trigger,
             "port_forward" => CodeFamily::PortForward,
             "assistant" => CodeFamily::Assistant,
             _ => CodeFamily::Generic,
@@ -1127,6 +1413,11 @@ mod tests {
         assert_eq!(Code::ProtectedRequestStale.family(), CodeFamily::Protected);
         assert_eq!(Code::RevealSecretAbsent.family(), CodeFamily::Reveal);
         assert_eq!(Code::DeleteConflict.family(), CodeFamily::Delete);
+        assert_eq!(Code::EditConflict.family(), CodeFamily::Edit);
+        assert_eq!(Code::EditInvalidYaml.family(), CodeFamily::Edit);
+        assert_eq!(Code::ScaleConflict.family(), CodeFamily::Scale);
+        assert_eq!(Code::RestartNoAnswer.family(), CodeFamily::Restart);
+        assert_eq!(Code::ProtectedUidUnknown.family(), CodeFamily::Protected);
         assert_eq!(
             Code::PortForwardLostConnection.family(),
             CodeFamily::PortForward

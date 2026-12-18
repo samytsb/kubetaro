@@ -74,6 +74,7 @@ fn interleaved_commands_and_deltas_never_apply_a_stale_command() {
     let filter = Command::SetFilter {
         table: TableId::Pods,
         text: "payments".to_string(),
+        words: Default::default(),
     };
     // Commands from the previous context are ignored, whatever their view.
     for stale in [
@@ -155,6 +156,7 @@ fn many_rows(count: u32) -> Vec<PodRow> {
                 last_restart_at: None,
                 node: Some(format!("node-{}", index % 20)),
                 created_at: i64::from(index),
+                labels: Default::default(),
                 deleted: false,
             }
         })

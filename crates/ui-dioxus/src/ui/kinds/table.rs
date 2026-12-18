@@ -1,9 +1,11 @@
-//! The generic table page of one kind (and of the Argo CD and cert-manager views): the
-//! header comes from the `columnDefinitions` of the server (priority-0 columns, "Toutes
-//! les colonnes" for the others), virtualized 34 px rows, the filter row (the namespace
-//! token, the saved view token, `/` filter, sort label), sort on a header click, j/k
-//! and a click open the peek, Enter or `d` the detail, and the banner of a snapshot
-//! with "Rafraîchir". The columns are as wide as what they hold (the rows drawn); a
+//! The generic table page of one kind (Argo CD Applications and cert-manager
+//! Certificates included, with the tones of their state columns): the header comes from
+//! the `columnDefinitions` of the server (priority-0 columns by default, the others
+//! through the column chooser, [`crate::columns`]), virtualized 34 px rows, the filter
+//! row (the namespace token, the saved view token, `/` filter, "Colonnes", sort label),
+//! sort on a header click, a click opens the detail drawer (j/k move it, Enter or `d`
+//! give it the focus), and
+//! the banner of a snapshot with "Rafraîchir". The columns are as wide as what they hold (the rows drawn); a
 //! narrower table gives up its IP columns before it cuts a value, then its last columns
 //! when much more room is missing than a few pixels, and cuts the names last.
 //!
@@ -25,14 +27,16 @@ use kd_api::{Command, TableSnapshot};
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{keys, sort_arrow as arrow_of};
 
-use crate::keys::{Effect, note_row_click, open_detail, select_row};
+use crate::keys::{Effect, note_row_click, open_detail};
+use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
-    Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, fit_columns, header_width, list_key,
-    name_chars_in, name_want, next_sort, row_window, sort_arrow, status_width,
+    Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, columns_width, fit_columns,
+    header_width, list_key, name_chars_in, name_want, next_sort, row_window, sort_arrow,
+    status_width, with_row_menu,
 };
 use crate::text::{display_safe, middle_truncate};
-use crate::ui::{View, focus_table, icons};
+use crate::ui::{View, focus_table, icons, row_menu};
 
 const TABLE: TableId = TableId::Resources;
 
@@ -45,9 +49,8 @@ enum Shown {
     Namespace,
 }
 
-/// The list page of `kind` (a generic kind, the Applications of the Argo CD view, the
-/// Certificates of the cert-manager view): the main bar above it carries the title, the
-/// count and the saved views.
+/// The list page of `kind` (any kind of the generic browser): the main bar above it
+/// carries the title, the count and the saved views.
 pub fn list_page(view: &View, kind: ResourceId) -> Element {
     let catalog = view.catalog();
     let resource = view.frame.kinds.get(kind).cloned();
@@ -122,10 +125,34 @@ pub(in crate::ui) fn banner(
         KindStatus::Ok => {}
         KindStatus::Forbidden { verb } => {
             let values = [("verb", verb.as_str()), ("resource", plural)];
-            lines.push((
-                catalog.text_with(kind_keys::FORBIDDEN, &values),
-                Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
-            ));
+            let namespaced = resource.is_some_and(|resource| resource.namespaced);
+            let picked = &kind_view.namespace;
+            let line = match picked.single() {
+                // Refused in every namespace: a namespace picked lists it there.
+                _ if namespaced && picked.is_all() => (
+                    catalog.text_with(kind_keys::FORBIDDEN_EVERY_NAMESPACE, &values),
+                    Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND_EVERY_NAMESPACE, &values)),
+                ),
+                // Refused in the namespace picked too.
+                Some(namespace) if crate::issues::is_label(namespace) => (
+                    catalog.text_with(kind_keys::FORBIDDEN, &values),
+                    Some(catalog.text_with(
+                        kind_keys::FORBIDDEN_COMMAND_NAMESPACE,
+                        &[
+                            ("verb", verb.as_str()),
+                            ("resource", plural),
+                            ("namespace", namespace),
+                        ],
+                    )),
+                ),
+                // A cluster-scoped kind, or several namespaces picked (one of them
+                // refused it): the plain command.
+                _ => (
+                    catalog.text_with(kind_keys::FORBIDDEN, &values),
+                    Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
+                ),
+            };
+            lines.push(line);
         }
         KindStatus::Offline => lines.push((catalog.text(kind_keys::OFFLINE), None)),
         KindStatus::Failed { code } => lines.push((
@@ -169,24 +196,37 @@ pub(in crate::ui) fn banner(
     }
 }
 
-/// The columns shown, in order.
+/// The columns shown, in order: the name, the namespace (unless one namespace alone is
+/// picked), then the columns of the server the column chooser shows
+/// ([`crate::columns`]: those of priority 0 by default).
 fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKind>) -> Vec<Shown> {
-    let count = if view.ui.kinds.all_columns {
-        kind_view.columns.len()
-    } else {
-        kind_view.primary_columns.min(kind_view.columns.len())
-    };
-    let mut shown: Vec<Shown> = kind_view.columns[..count]
+    let chosen = &view.ui.columns;
+    let mut shown: Vec<Shown> = kind_view
+        .columns
         .iter()
         .enumerate()
+        .filter(|(index, _)| chosen.server_shown(kind_view, *index))
         .map(|(index, column)| Shown::Server(index, column.clone()))
         .collect();
     let namespaced = resource.is_some_and(|resource| resource.namespaced);
-    if namespaced && kind_view.namespace.is_none() {
+    if crate::columns::namespace_column(kind_view, namespaced) && chosen.namespace_shown(kind_view)
+    {
         let at = usize::from(!shown.is_empty());
         shown.insert(at, Shown::Namespace);
     }
     shown
+}
+
+/// What makes the shown columns another set for the memory of their widths: the
+/// indexes of the columns of the server, `None` for the namespace.
+fn shown_ids(shown: &[Shown]) -> Vec<Option<usize>> {
+    shown
+        .iter()
+        .map(|column| match column {
+            Shown::Server(index, _) => Some(*index),
+            Shown::Namespace => None,
+        })
+        .collect()
 }
 
 /// Whether the cells of a column are drawn with a status dot (the sync and health of
@@ -279,8 +319,7 @@ fn wants(
     let width = view.ui.table_width(TABLE);
     let list = list_key((
         kind_view.kind,
-        view.ui.kinds.all_columns,
-        shown.len(),
+        shown_ids(shown),
         snapshot.context_gen,
         snapshot.sort,
         snapshot.view,
@@ -338,8 +377,7 @@ fn is_numeric(column: &ColumnDef) -> bool {
     )
 }
 
-/// The filter row of the table ([`crate::ui::lists::filter_row`]), with the column
-/// toggle when the kind has more columns than its main ones.
+/// The filter row of the table ([`crate::ui::lists::filter_row`]).
 pub(in crate::ui) fn table_bar(
     view: &View,
     kind_view: &KindView,
@@ -361,43 +399,16 @@ pub(in crate::ui) fn table_bar(
     };
     let pending = (snapshot.frozen && snapshot.pending_updates > 0)
         .then(|| catalog.pending_updates(snapshot.pending_updates));
-    let has_more_columns = kind_view.columns.len() > kind_view.primary_columns;
-    let columns_label = if view.ui.kinds.all_columns {
-        catalog.text(kind_keys::MAIN_COLUMNS)
-    } else {
-        catalog.text(kind_keys::ALL_COLUMNS)
-    };
-    let columns_view = view.clone();
-    let extra = has_more_columns.then(|| {
-        rsx! {
-            button {
-                class: "cols-toggle",
-                r#type: "button",
-                onclick: move |_| {
-                    columns_view
-                        .update(|ui| {
-                            ui.kinds.all_columns = !ui.kinds.all_columns;
-                            Vec::new()
-                        })
-                },
-                "{columns_label}"
-                span { class: "kbd", "c" }
-            }
-        }
-    });
     crate::ui::lists::filter_row(
         view,
         crate::ui::lists::FilterRow {
             table: TABLE,
             namespaced: resource.is_some_and(|resource| resource.namespaced),
-            namespace: kind_view.namespace.clone(),
-            namespaces: kind_view.namespaces.clone(),
             view: snapshot.view,
             sort_label,
             sort_title,
             sort,
             pending,
-            extra,
         },
     )
 }
@@ -418,7 +429,12 @@ pub(in crate::ui) fn table(
         table_ui.viewport_height,
     );
     let wants = wants(view, kind_view, &all_shown, window.start, window.len);
-    let fit = fit(&all_shown, &wants, view.ui.table_width(TABLE));
+    // The "⋮" of the rows takes its track at the end.
+    let fit = with_row_menu(fit(
+        &all_shown,
+        &wants,
+        columns_width(view.ui.table_width(TABLE)),
+    ));
     let shown: Vec<Shown> = all_shown
         .into_iter()
         .enumerate()
@@ -432,11 +448,17 @@ pub(in crate::ui) fn table(
         toned: name_chars_in(fit.first_width - NAME_DOT_WIDTH),
     };
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
+    // The row of the open menu, among the rows drawn.
+    let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
+    let mut menu_index = None;
     let rows: Vec<Element> = snapshot
         .window(window.start, window.len)
         .enumerate()
         .map(|(offset, row)| {
             let index = window.start + offset;
+            if menu_key == Some(&row.key) {
+                menu_index = Some(index);
+            }
             let is_selected = selected.as_ref() == Some(&row.key);
             row_element(
                 view,
@@ -454,6 +476,7 @@ pub(in crate::ui) fn table(
         .iter()
         .map(|column| header_cell(view, snapshot, column))
         .collect();
+    let menu = row_menu::table_menu(view, TABLE, menu_index);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| {
@@ -465,6 +488,10 @@ pub(in crate::ui) fn table(
         } else if !snapshot.filter.is_empty() {
             catalog.filter_no_result(&snapshot.filter)
         } else if let Some(text) = crate::ui::lists::empty_view_text(view, snapshot.view) {
+            text
+        } else if let Some(text) =
+            crate::ui::lists::empty_namespace_text(catalog, &kind_view.namespace)
+        {
             text
         } else {
             catalog.text(kind_keys::EMPTY)
@@ -484,6 +511,7 @@ pub(in crate::ui) fn table(
                 role: "row",
                 grid_template_columns: "{template}",
                 {headers.into_iter()}
+                div { class: "th static", "aria-hidden": "true" }
             }
             div {
                 class: "table-scroll",
@@ -530,6 +558,7 @@ pub(in crate::ui) fn table(
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
             }
+            {menu}
         }
     }
 }
@@ -695,8 +724,12 @@ fn row_element(
     let aria_selected = if selected { "true" } else { "false" };
     let click_view = view.clone();
     let open_view = view.clone();
+    let context_view = view.clone();
     let click_snapshot = Arc::clone(kind_view);
     let click_key = key.clone();
+    let menu = RowMenu::new(key.clone(), TABLE);
+    let context_menu = menu.clone();
+    let more = row_menu::button(view, menu);
     rsx! {
         div {
             key: "{dom_key}",
@@ -704,21 +737,24 @@ fn row_element(
             role: "row",
             grid_template_columns: "{template}",
             "aria-selected": aria_selected,
+            oncontextmenu: move |event: MouseEvent| {
+                row_menu::open_on_right_click(&context_view, &event, context_menu.clone())
+            },
             onclick: move |_| {
                 let key = click_key.clone();
                 let snapshot = Arc::clone(&click_snapshot);
                 click_view
                     .update(move |ui| {
-                        // The peek opens on the row (a drawer under 1 280 px).
-                        let mut effects = select_row(ui, &snapshot.table, index, key.clone());
-                        note_row_click(ui, TABLE, key.clone());
+                        // The drawer opens on the row, or follows it (over the list under
+                        // 1 280 px); a click asks for its detail at once.
+                        let mut effects = crate::drawer::click_row(
+                            ui,
+                            &snapshot.table,
+                            index,
+                            key.clone(),
+                        );
+                        note_row_click(ui, TABLE, key);
                         effects.extend(focus_table(ui));
-                        // On the Argo CD and cert-manager views, a click asks for the
-                        // summary of the object, as it always did (its "Pourquoi ?" and
-                        // the properties of its peek read it).
-                        if ui.screen.has_why() {
-                            effects.extend(crate::why::ask_why(ui, key));
-                        }
                         effects
                     })
             },
@@ -727,6 +763,7 @@ fn row_element(
                 open_view.update(move |ui| open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview))
             },
             {cells.into_iter()}
+            {more}
         }
     }
 }

@@ -18,7 +18,12 @@
 //!   [`auth`], [`transport`], [`watch`], [`identity`], [`pod_logs`], [`secret_values`]
 //!   (the full read of one Secret, on the user's request: "Show values" and the YAML
 //!   tab), [`delete`] (one `DELETE` of one object, after
-//!   confirmation), [`exec_script`] (the exec script and its quoting) and [`port_forward`]
+//!   confirmation), [`edit`] (the merge patch of an edited YAML tab and its two `PATCH`
+//!   requests: the dry run, then the one confirmed), [`workload`] (the one merge
+//!   `PATCH` of a scale, a restart, a cordon or a suspend, after confirmation),
+//!   [`trigger`] (the read of a CronJob and the one `POST` of its Job, after
+//!   confirmation), [`exec_script`] (the exec and drain scripts and their quoting) and
+//!   [`port_forward`]
 //!   (one `kubectl port-forward` as a managed child process). The live host in kd-shell wires them to the [`engine`].
 //! - [`assistant`]: the cluster assistant's client of an OpenAI-compatible server, its SSE
 //!   decoder, its read-only tools and the redaction of everything it sends.
@@ -78,6 +83,12 @@ pub mod resources;
 pub mod secret_values;
 
 pub mod delete;
+
+pub mod edit;
+
+pub mod workload;
+
+pub mod trigger;
 
 pub mod exec_script;
 

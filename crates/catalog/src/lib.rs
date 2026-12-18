@@ -172,6 +172,15 @@ pub struct LoginScriptTexts {
     pub press_enter: String,
 }
 
+/// The lines the drain script of "Drainer…" prints ([`Catalog::drain_script_texts`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DrainScriptTexts {
+    /// The first line: the Node and the context.
+    pub header: String,
+    /// The prompt before the script waits for Enter.
+    pub press_enter: String,
+}
+
 /// The catalog: a locale, and the time zone used for times and dates.
 ///
 /// Cheap to clone; build it once at startup and share it. [`Catalog::with_locale`]
@@ -300,7 +309,7 @@ impl Catalog {
         Some(formatted)
     }
 
-    // ---------------------------------------------------------------- chain panel
+    // ---------------------------------------------------------------- chain ("Why?")
 
     /// The sentence of a chain node (the third line of a node): the rule sentence for a
     /// cause node, the state sentence otherwise. The undecoded API version is added as
@@ -441,7 +450,7 @@ impl Catalog {
         self.message(track.rule, &node_params(cause), now)
     }
 
-    /// The label of the primary button of the chain panel: "Ouvrir le SecretStore",
+    /// The label of the primary button of the "Why?": "Ouvrir le SecretStore",
     /// "Ouvrir l'ExternalSecret" (the ↵ keycap is drawn apart). `node` is the cause of
     /// the main track; `None` (no track) gives "Ouvrir".
     pub fn open_button(&self, node: Option<&ChainNode>) -> String {
@@ -709,7 +718,7 @@ impl Catalog {
     // ---------------------------------------------------------------- protected actions
 
     /// The action line of the confirmation dialog: "Ouvrir un shell bash dans le
-    /// conteneur app", "Supprimer".
+    /// conteneur app", "Supprimer", "Modifier".
     pub fn protected_action(&self, action: &kd_api::ProtectedAction) -> String {
         let key = kd_api::catalog::protected_action_key(action);
         match action {
@@ -719,7 +728,33 @@ impl Catalog {
                 let shell = self.text(kd_api::catalog::exec_shell_key(*shell));
                 self.text_with(key, &[("container", container), ("shell", &shell)])
             }
-            kd_api::ProtectedAction::Delete { .. } => self.text(key),
+            kd_api::ProtectedAction::Scale { replicas, .. } => {
+                self.text_with(key, &[("replicas", &replicas.to_string())])
+            }
+            kd_api::ProtectedAction::Delete { .. }
+            | kd_api::ProtectedAction::Edit { .. }
+            | kd_api::ProtectedAction::Restart { .. }
+            | kd_api::ProtectedAction::Cordon { .. }
+            | kd_api::ProtectedAction::Suspend { .. }
+            | kd_api::ProtectedAction::Trigger { .. }
+            | kd_api::ProtectedAction::Drain { .. } => self.text(key),
+        }
+    }
+
+    /// The lines the drain script of "Drainer…" prints: its header (the Node and the
+    /// context, printed as they are) and the prompt that waits for Enter.
+    pub fn drain_script_texts(&self, node: &str, context: &str) -> DrainScriptTexts {
+        let header = self
+            .text_segments(
+                keys::DRAIN_SCRIPT_HEADER,
+                &[("node", node), ("context", context)],
+            )
+            .into_iter()
+            .map(|segment| segment.text)
+            .collect();
+        DrainScriptTexts {
+            header,
+            press_enter: self.text(keys::EXEC_SCRIPT_PRESS_ENTER),
         }
     }
 
@@ -980,8 +1015,8 @@ impl Catalog {
         joined
     }
 
-    /// The confirmation of a context switch asked while a dialog or the chain panel is
-    /// open: "Changer de contexte ?", "Quitter `from` pour ouvrir `to` ? Le
+    /// The confirmation of a context switch asked while a dialog or a chain (the Why tab
+    /// of the drawer) is open: "Changer de contexte ?", "Quitter `from` pour ouvrir `to` ? Le
     /// dialogue et la chaîne ouverts seront fermés." (the names in mono), "Ouvrir"
     /// (Entrée) and "Annuler" (Échap). The names must already be display-safe
     /// (`kd_api::text::display_safe`): they come from the kubeconfig.

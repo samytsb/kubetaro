@@ -37,7 +37,7 @@
 //!   form labelled [`RevealedEncoding::Base64`], in a [`secrecy::SecretString`]
 //!   ([`RevealedValue`]).
 //! - **The YAML** ([`read_secret_yaml`]): the same single GET, rendered by
-//!   [`crate::yaml::yaml_tab_from_json`] (`data` in base64, as `kubectl get secret -o
+//!   [`crate::yaml::yaml_tab_with_base`] (`data` in base64, as `kubectl get secret -o
 //!   yaml` prints it; no `managedFields`, no annotation outside the allowlist, no
 //!   `stringData`). A 403 is [`SecretYamlOutcome::Forbidden`]: the caller shows the
 //!   metadata it already holds (a second GET would be refused by the same rule).
@@ -76,9 +76,10 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, Visitor};
 use zeroize::Zeroizing;
 
+use crate::edit::EditBase;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 use crate::model::delta::Delta;
-use crate::yaml::yaml_tab_from_json;
+use crate::yaml::yaml_tab_with_base;
 
 /// Largest Secret body read: a Secret holds at most 1 MiB of data, base64 makes it
 /// larger, and the metadata comes on top.
@@ -202,11 +203,12 @@ impl fmt::Debug for SecretValuesOutcome {
 }
 
 /// What the full read of a Secret for its YAML tab gave. `Debug` prints the variant
-/// and the length of the text only ([`YamlText`]).
+/// and the length of the text only ([`YamlText`], [`EditBase`]).
 #[derive(Debug)]
 pub enum SecretYamlOutcome {
-    /// The YAML, `data` in base64.
-    Ready(YamlText),
+    /// The YAML, `data` in base64, and the object it shows as it was read (kept by the
+    /// host to check an edit of the tab: [`crate::edit`]).
+    Ready(YamlText, EditBase),
     /// 403: the caller shows the metadata it already holds, without another GET.
     Forbidden,
     /// 404.
@@ -242,7 +244,7 @@ pub async fn read_secret_values(
 }
 
 /// The YAML tab of a Secret: the same single GET, rendered by
-/// [`crate::yaml::yaml_tab_from_json`]. The body buffer is wiped when this returns.
+/// [`crate::yaml::yaml_tab_with_base`]. The body buffer is wiped when this returns.
 pub async fn read_secret_yaml(
     transport: &dyn ApiTransport,
     read: &SecretRead,
@@ -263,8 +265,8 @@ pub async fn read_secret_yaml(
     let Ok(text) = std::str::from_utf8(&body) else {
         return failed(Code::RevealInvalidAnswer);
     };
-    match yaml_tab_from_json(Kind::Secret, text) {
-        Some(yaml) => SecretYamlOutcome::Ready(yaml),
+    match yaml_tab_with_base(Kind::Secret, text) {
+        Some((yaml, base)) => SecretYamlOutcome::Ready(yaml, base),
         None => failed(Code::RevealInvalidAnswer),
     }
 }

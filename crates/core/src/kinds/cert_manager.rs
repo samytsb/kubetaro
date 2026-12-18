@@ -1,12 +1,12 @@
 //! cert-manager (groups `cert-manager.io` and `acme.cert-manager.io`): the hooks of its
-//! kinds in the generic browser, read by the cert-manager view of the UI too.
+//! kinds in the generic browser, read by the "Why?" of a Certificate in the UI too.
 //!
 //! - Certificates: the severity of a row comes from the `Ready` column the CRD prints
 //!   and from the time left (expired or under 7 days fails, under 30 days warns);
 //!   the CRD prints no expiry, so `status.notAfter` and `status.renewalTime` are read
 //!   from the full object as two more columns (`Expires`, `Renews`,
-//!   [`super::StatusColumn`]). The "Résumé" (and the "Pourquoi ?" panel of the
-//!   cert-manager view) reads the conditions `Ready` and `Issuing`, the failed
+//!   [`super::StatusColumn`]). The "Résumé" (and the Why tab of the detail of a
+//!   Certificate) reads the conditions `Ready` and `Issuing`, the failed
 //!   issuances, the Secret, the issuer, the names and the validity.
 //! - CertificateRequests, Issuers and ClusterIssuers: the severity from `Ready` (and
 //!   `Denied` of a request); an issuer says its type and server.

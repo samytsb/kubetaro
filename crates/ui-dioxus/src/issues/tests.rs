@@ -6,14 +6,15 @@ use std::time::Instant;
 
 use kd_api::issues::{IssueArea, IssueReason, IssueSeverity, ReplicaCount};
 use kd_api::overview::{NodeCounts, Reading};
-use kd_api::resources::{ResourceId, argo};
+use kd_api::resources::{KindList, ResourceId, argo};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
 
 use super::*;
 use crate::fixture;
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key};
+use crate::source::IssueNarrowing;
 use crate::state::{Clock, Region, Screen, UiState};
 
 /// Presses `input` on the Issues screen over `list`, through the reducer of the window.
@@ -32,11 +33,14 @@ fn press(ui: &mut UiState, list: &IssueList, input: KeyInput) -> KeyOutcome {
             logs: Default::default(),
             known_chain: false,
             exec_block: None,
+            edit_block: None,
             dialog_open: false,
             current_context: None,
             palette: &[],
             kind_views: &[],
             issues: Some(list),
+            namespace_token: false,
+            kinds: &KindList::default(),
         },
     )
 }
@@ -229,10 +233,10 @@ fn the_open_tab_has_its_groups_and_the_first_issue_is_highlighted() {
             Stop::Issue(id_of(&list, 4)),
         ]
     );
-    assert!(ui.peek_visible(), "the pane is docked at 1 440 px");
+    assert!(ui.pane_visible(), "the pane is docked at 1 440 px");
     let mut narrow = ui.clone();
     narrow.window.width = 1_100.0;
-    assert!(!narrow.peek_visible(), "a drawer waits for a selection");
+    assert!(!narrow.pane_visible(), "a drawer waits for a selection");
 }
 
 #[test]
@@ -325,7 +329,8 @@ fn enter_opens_the_cause_and_w_asks_for_the_detail_of_an_application() {
     let outcome = press(&mut ui, &list, KeyInput::char("w"));
     assert!(sent(&outcome.effects).is_empty());
     assert_eq!(ui.focus, Region::Chain);
-    // `w` on the OutOfSync Application: its detail, once, as the Argo CD view does.
+    // `w` on the OutOfSync Application: its detail, once, as the Why tab of its detail
+    // does.
     let (mut ui, _) = screen();
     let app = list.open[4].cause.key.clone();
     select(&mut ui, id_of(&list, 4));
@@ -402,7 +407,7 @@ fn the_highlight_follows_the_list() {
     list.counts.needs_attention = 0;
     reconcile(&mut ui, Some(&list));
     assert_eq!(ui.issues.selected, None);
-    assert!(!ui.peek_visible());
+    assert!(!ui.pane_visible());
 }
 
 /// Resolves the issues `gone` of the Open tab (as the host sends it: out of the list,
@@ -605,7 +610,7 @@ fn escape_after_another_detail_asks_again_only_for_a_full_why_on_screen() {
     // The host holds no detail any more: leaving the screen has nothing to close.
     assert!(sent(&crate::keys::go_to(&mut ui, Screen::Pods)).is_empty());
     // While the full "Why?" is on screen, a detail opened over it (⌘K, a node) and
-    // closed asks for the Application again, as the Argo CD view does.
+    // closed asks for the Application again.
     let (mut ui, list) = screen();
     select(&mut ui, id_of(&list, 4));
     press(&mut ui, &list, KeyInput::char("w"));
@@ -628,7 +633,7 @@ fn the_menu_of_the_pane_closes_when_the_list_takes_the_focus() {
     let (mut ui, list) = screen();
     press(&mut ui, &list, KeyInput::char("w"));
     assert_eq!(ui.focus, Region::Chain);
-    ui.peek.menu = true;
+    ui.pane.menu = true;
     press(
         &mut ui,
         &list,
@@ -639,26 +644,26 @@ fn the_menu_of_the_pane_closes_when_the_list_takes_the_focus() {
     );
     assert_eq!(ui.focus, Region::Table);
     assert!(
-        !ui.peek.menu,
+        !ui.pane.menu,
         "Shift+Tab back to the list closes the ⋯ menu"
     );
     // A click on the highlighted row (the focus moves to the list) as well.
     ui.focus = Region::Chain;
-    ui.peek.menu = true;
+    ui.pane.menu = true;
     crate::keys::focus_region(&mut ui, Region::Table);
-    assert!(!ui.peek.menu);
+    assert!(!ui.pane.menu);
 }
 
 #[test]
 fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
     let (mut ui, list) = screen();
     ui.window.width = 1_100.0;
-    ui.peek.open = false;
+    ui.pane.open = false;
     // The first click highlights the row and opens the drawer over it.
     let issue = list.open[3].clone();
     select(&mut ui, issue.id.clone());
     note_row_click(&mut ui, &issue);
-    assert!(ui.peek_visible() && !ui.chain_docked());
+    assert!(ui.pane_visible() && !ui.drawer_docked());
     // The second click lands in the drawer: a click there is ignored, its double click
     // opens the cause of the row.
     assert!(
@@ -667,7 +672,7 @@ fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
         )])
         .is_empty()
     );
-    let effects = drawer_double_click(&mut ui);
+    let effects = drawer_double_click(&mut ui, &KindList::default());
     assert_eq!(
         sent(&effects),
         vec![Command::OpenDetail {
@@ -679,7 +684,7 @@ fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
     let issue = list.open[3].clone();
     select(&mut ui, issue.id.clone());
     note_row_click(&mut ui, &issue);
-    assert!(drawer_double_click(&mut ui).is_empty());
+    assert!(drawer_double_click(&mut ui, &KindList::default()).is_empty());
 }
 
 #[test]
@@ -689,7 +694,7 @@ fn the_buttons_of_the_drawer_ignore_the_second_click_of_a_double_click() {
     // the permission"), then the double click reaches the drawer.
     let (mut ui, list) = screen();
     ui.window.width = 1_100.0;
-    ui.peek.open = false;
+    ui.pane.open = false;
     let issue = list.open[4].clone();
     let app = issue.cause.key.clone();
     assert!(has_full_why(&app));
@@ -702,14 +707,17 @@ fn the_buttons_of_the_drawer_ignore_the_second_click_of_a_double_click() {
     assert!(full_why_click(&mut ui, app.clone()).is_empty());
     assert_eq!((&ui.issues.why, &ui.issues.detail_sent), (&None, &None));
     // The double click opens the cause of the row, once, as the docked row does.
-    let effects = drawer_double_click(&mut ui);
+    let effects = drawer_double_click(&mut ui, &KindList::default());
     assert_eq!(
         sent(&effects),
         vec![Command::OpenDetail { key: app.clone() }]
     );
     let (mut docked, _) = screen();
     select(&mut docked, issue.id.clone());
-    assert_eq!(sent(&open_cause(&mut docked, &issue)), sent(&effects));
+    assert_eq!(
+        sent(&open_cause(&mut docked, &issue, &KindList::default())),
+        sent(&effects)
+    );
     // Escape closes that detail; leaving the screen then closes nothing more.
     let escape = press(&mut ui, &list, KeyInput::plain(KeyName::Escape));
     assert_eq!(sent(&escape.effects), vec![Command::CloseDetail]);
@@ -723,7 +731,7 @@ fn the_buttons_of_the_drawer_ignore_the_second_click_of_a_double_click() {
     // Once the guard has passed, the button asks for the full why.
     let (mut ui, list) = screen();
     ui.window.width = 1_100.0;
-    ui.peek.open = false;
+    ui.pane.open = false;
     let issue = list.open[4].clone();
     select(&mut ui, issue.id.clone());
     note_row_click(&mut ui, &issue);
@@ -738,43 +746,35 @@ fn the_buttons_of_the_drawer_ignore_the_second_click_of_a_double_click() {
     );
 }
 
+/// The subscription lasts the session, whatever the screen (the sidebar shows the count
+/// of open issues everywhere): once per context generation.
 #[test]
-fn the_screen_subscribes_while_it_is_shown() {
-    // At launch on the Issues screen.
+fn the_subscription_lasts_the_session() {
+    // Once a context is open.
     assert_eq!(
-        subscription(None, 1, Screen::Issues),
+        subscription(None, 1),
         Some((Command::SubscribeIssues, Some(1)))
     );
-    assert_eq!(subscription(Some(1), 1, Screen::Issues), None);
-    // An engine rebuild or a context switch: again.
+    assert_eq!(subscription(Some(1), 1), None);
+    // An engine rebuild or a context switch: again, once.
     assert_eq!(
-        subscription(Some(1), 2, Screen::Issues),
+        subscription(Some(1), 2),
         Some((Command::SubscribeIssues, Some(2)))
     );
-    // Leaving: once.
-    assert_eq!(
-        subscription(Some(2), 2, Screen::Pods),
-        Some((Command::UnsubscribeIssues, None))
-    );
-    assert_eq!(subscription(None, 2, Screen::Pods), None);
+    assert_eq!(subscription(Some(2), 2), None);
 }
 
 /// Opening the Issues screen at launch, and moving over it, sends only the
-/// subscriptions: no `OpenDetail` of the peek, no chain request.
+/// subscriptions: no `OpenDetail` of a drawer, no chain request.
 #[test]
 fn opening_the_screen_sends_only_the_subscriptions() {
     let (mut ui, list) = screen();
     let source = crate::source::Source::fixture(fixture::issues_view());
     let frame = source.frame();
-    // The pane asks the core for nothing (the peek of a list would ask for the detail
-    // of its row).
-    let table = ui.active_table();
-    let object = crate::peek::object(&ui, table, frame.pods.selected.as_ref());
-    assert_eq!(object, None);
-    assert_eq!(
-        crate::peek::detail_due(&mut ui, table, object.as_ref()),
-        None
-    );
+    // The pane asks the core for nothing: no drawer opens by itself, none waits to
+    // ask for a detail.
+    assert!(ui.detail.is_none());
+    assert_eq!(crate::drawer::take_due(&mut ui), None);
     // The subscriptions.
     let mut commands = Vec::new();
     if let Some(command) =
@@ -782,7 +782,7 @@ fn opening_the_screen_sends_only_the_subscriptions() {
     {
         commands.push(command);
     }
-    if let Some((command, _)) = subscription(None, frame.context_gen(), ui.screen) {
+    if let Some((command, _)) = subscription(None, frame.context_gen()) {
         commands.push(command);
     }
     assert_eq!(
@@ -972,4 +972,144 @@ fn a_hostile_message_gives_no_box() {
         ..denial
     };
     assert_eq!(can_i_command(&bad, CONTEXT), None);
+}
+
+/// The search field narrows the screen with the rules of every list: each term in the
+/// title (in the language of the UI), the area, the kind, state, name or namespace of
+/// the cause, or an object it names; a label term leaves nothing (an issue has none);
+/// the tabs count what stays. `/` focuses the field, Escape clears it.
+#[test]
+fn the_search_narrows_the_issues() {
+    let list = fixture::issue_list();
+    let catalog = Catalog::french_utc();
+    let all = NamespaceFilter::all();
+    let names = |issues: &[Issue]| -> Vec<String> {
+        issues
+            .iter()
+            .map(|issue| issue.cause.key.name.clone())
+            .collect()
+    };
+    let open = |search: &str| names(&narrowed(&list, &all, search, &catalog).open);
+    assert_eq!(open("redémarre"), ["checkout-api"], "the French title");
+    assert_eq!(
+        open("CRASHLOOPBACKOFF"),
+        ["checkout-api"],
+        "the state, any case"
+    );
+    assert_eq!(
+        open("analytics planifié"),
+        ["spark-worker"],
+        "terms are ANDed"
+    );
+    assert_eq!(open("Certificate"), ["payments-admin-tls"], "the kind");
+    let tls = narrowed(&list, &all, "tls", &catalog);
+    assert_eq!(names(&tls.watching), ["analytics-tls"]);
+    assert_eq!(tls.counts.watching, 1);
+    assert!(open("app=web").is_empty(), "an issue has no labels");
+    assert_eq!(open("  ").len(), list.open.len());
+    let checkout = NamespaceFilter::one("checkout");
+    assert!(
+        narrowed(&list, &checkout, "spark", &catalog)
+            .open
+            .is_empty()
+    );
+    assert_eq!(
+        names(&narrowed(&list, &checkout, "api", &catalog).open),
+        ["checkout-api"]
+    );
+
+    // Narrowed once per change, and the sidebar keeps its count.
+    let mut data = crate::source::HostData {
+        issues: Some(Box::new(list)),
+        ..Default::default()
+    };
+    let narrowing = IssueNarrowing {
+        search: "spark".to_string(),
+        catalog: catalog.clone(),
+        ..IssueNarrowing::default()
+    };
+    assert!(data.narrow_issues(&narrowing));
+    assert!(!data.narrow_issues(&narrowing), "already narrowed");
+    assert_eq!(data.shown_issues().map(|list| list.open.len()), Some(1));
+    assert_eq!(
+        data.issues.as_deref().map(|list| list.counts.open()),
+        Some(5)
+    );
+
+    // `/` focuses the field from the list; Escape clears it and gives the list back.
+    let (mut ui, issues) = screen();
+    let outcome = press(&mut ui, &issues, KeyInput::char("/"));
+    assert!(outcome.handled);
+    assert_eq!(outcome.effects, [Effect::Focus(FocusTarget::Filter)]);
+    assert!(crate::keys::in_text_field(&ui));
+    ui.issues.search = "spark".to_string();
+    let outcome = press(&mut ui, &issues, KeyInput::plain(KeyName::Escape));
+    assert_eq!(outcome.effects, [Effect::Focus(FocusTarget::Table)]);
+    assert!(ui.issues.search.is_empty());
+    assert!(!crate::keys::in_text_field(&ui));
+    // The field goes with its screen: the Pods list does not start in a text field.
+    press(&mut ui, &issues, KeyInput::char("/"));
+    ui.show_screen(Screen::Pods);
+    assert!(!crate::keys::in_text_field(&ui));
+}
+
+/// The namespaces picked for every list narrow the screen: an issue stays when its
+/// cause or an affected object it names is in one of them; the tabs count what stays,
+/// with no "and n more"; the sidebar count (the list of every namespace) does not
+/// change.
+#[test]
+fn the_namespace_of_every_list_narrows_the_issues() {
+    let mut list = fixture::issue_list();
+    list.more_open = 4;
+    // The Application of `argocd` breaks a Pod of `analytics`.
+    list.open[4].affected.sample = vec![ObjectKey::namespaced(Kind::Pod, "analytics", "api-0")];
+    let narrowed = in_namespace(&list, &NamespaceFilter::one("analytics"));
+    let names = |issues: &[Issue]| -> Vec<String> {
+        issues
+            .iter()
+            .map(|issue| issue.cause.key.name.clone())
+            .collect()
+    };
+    assert_eq!(names(&narrowed.open), ["spark-worker", "search-indexer"]);
+    assert_eq!(names(&narrowed.watching), ["analytics-tls"]);
+    assert!(narrowed.resolved.is_empty());
+    assert_eq!(narrowed.counts.critical, 0);
+    assert_eq!(narrowed.counts.needs_attention, 2);
+    assert_eq!(narrowed.counts.watching, 1);
+    assert_eq!(narrowed.counts.resolved, 0);
+    assert_eq!(narrowed.more_open, 0, "the cut of the host is not known");
+    assert_eq!(group_more(&narrowed, IssueGroup::NeedsAttention), 0);
+
+    let mut data = crate::source::HostData {
+        issues: Some(Box::new(list)),
+        ..Default::default()
+    };
+    let checkout = NamespaceFilter::one("checkout");
+    assert!(data.narrow_issues(&IssueNarrowing::namespace(&checkout)));
+    assert!(
+        !data.narrow_issues(&IssueNarrowing::namespace(&checkout)),
+        "already narrowed"
+    );
+    let shown = data.shown_issues().expect("a list");
+    assert_eq!(shown.counts.critical, 2);
+    assert_eq!(shown.open.len(), 2);
+    let in_checkout = names(&shown.open);
+    // Two namespaces: the issues of both, in the order of the list.
+    assert!(
+        data.narrow_issues(&IssueNarrowing::namespace(&NamespaceFilter::from_names([
+            "checkout",
+            "analytics"
+        ])))
+    );
+    let both = names(&data.shown_issues().expect("a list").open);
+    for name in in_checkout.iter().chain(&names(&narrowed.open)) {
+        assert!(both.contains(name), "{name} in {both:?}");
+    }
+    assert_eq!(
+        data.issues.as_deref().map(|list| list.counts.open()),
+        Some(5),
+        "the sidebar counts every namespace"
+    );
+    assert!(data.narrow_issues(&IssueNarrowing::namespace(&NamespaceFilter::all())));
+    assert_eq!(data.shown_issues().map(|list| list.open.len()), Some(5));
 }

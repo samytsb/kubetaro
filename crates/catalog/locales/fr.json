@@ -420,6 +420,52 @@
     "Le serveur refuse les identifiants (401) sur {context}",
     "Le serveur refuse les identifiants (401)"
   ],
+  "code.cordon.conflict.action": [
+    "Rouvrez-le pour voir l'objet actuel avant de réessayer"
+  ],
+  "code.cordon.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage : rien n'a été modifié",
+    "{kind} {name} a changé depuis l'affichage : rien n'a été modifié",
+    "L'objet a changé depuis l'affichage : rien n'a été modifié"
+  ],
+  "code.cordon.failed.message": [
+    "Échec du cordonnage ou décordonnage de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec du cordonnage ou décordonnage de {kind} {name} (HTTP {status})",
+    "Échec du cordonnage ou décordonnage (HTTP {status})",
+    "Échec du cordonnage ou décordonnage"
+  ],
+  "code.cordon.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i patch"
+  ],
+  "code.cordon.forbidden.message": [
+    "Cordonnage ou décordonnage de {kind} {namespace}/{name} refusé (403) pour {user}",
+    "Cordonnage ou décordonnage de {kind} {name} refusé (403) pour {user}",
+    "Cordonnage ou décordonnage de {kind} {namespace}/{name} refusé (403)",
+    "Cordonnage ou décordonnage de {kind} {name} refusé (403)",
+    "Cordonnage ou décordonnage refusé (403)"
+  ],
+  "code.cordon.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.cordon.invalid.message": [
+    "Le cluster a refusé la modification de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé la modification de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé la modification : rien n'a été modifié"
+  ],
+  "code.cordon.no_answer.action": [
+    "Rouvrez le Node pour voir son état avant de réessayer"
+  ],
+  "code.cordon.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster pour {kind} {name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster : la modification a peut-être été appliquée"
+  ],
+  "code.cordon.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
   "code.decode.invalid_json.message": [
     "JSON invalide à {json_path}",
     "JSON invalide"
@@ -554,6 +600,85 @@
   ],
   "code.edge.writes.message": [
     "écrit"
+  ],
+  "code.edit.conflict.action": [
+    "Le brouillon est gardé : recharger le YAML pour voir l'objet actuel, puis le modifier de nouveau"
+  ],
+  "code.edit.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis sa lecture : rien n'a été modifié",
+    "{kind} {name} a changé depuis sa lecture : rien n'a été modifié",
+    "L'objet a changé depuis sa lecture : rien n'a été modifié"
+  ],
+  "code.edit.failed.message": [
+    "Échec de la modification de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la modification de {kind} {name} (HTTP {status})",
+    "Échec de la modification (HTTP {status})",
+    "Échec de la modification"
+  ],
+  "code.edit.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i patch"
+  ],
+  "code.edit.forbidden.message": [
+    "Modification de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Modification de {kind} {name} refusée (403) pour {user}",
+    "Modification de {kind} {namespace}/{name} refusée (403)",
+    "Modification de {kind} {name} refusée (403)",
+    "Modification refusée (403)"
+  ],
+  "code.edit.identity_changed.action": [
+    "Remettre la valeur lue, ou recharger le YAML"
+  ],
+  "code.edit.identity_changed.message": [
+    "Le brouillon change {json_path} : une modification garde apiVersion, kind, name, namespace, uid et resourceVersion. Rien n'a été envoyé",
+    "Le brouillon change l'identité ou la version de l'objet : rien n'a été envoyé"
+  ],
+  "code.edit.invalid.action": [
+    "Corriger les champs qu'il nomme, puis vérifier de nouveau"
+  ],
+  "code.edit.invalid.message": [
+    "Le cluster a refusé la modification de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé la modification de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé la modification : rien n'a été modifié"
+  ],
+  "code.edit.invalid_yaml.action": [
+    "Corriger le brouillon, puis le vérifier de nouveau"
+  ],
+  "code.edit.invalid_yaml.message": [
+    "Le brouillon n'est pas du YAML valide (ligne {line}, colonne {column}) : rien n'a été envoyé",
+    "Le brouillon n'est pas du YAML valide (ligne {line}) : rien n'a été envoyé",
+    "Le brouillon n'est pas un objet YAML valide : rien n'a été envoyé"
+  ],
+  "code.edit.lossy_list.action": [
+    "Modifier ce champ avec kubectl"
+  ],
+  "code.edit.lossy_list.message": [
+    "{json_path} contient des caractères que l'onglet YAML ne peut pas afficher : la modification écrirait la copie nettoyée. Rien n'a été envoyé",
+    "Un champ modifié contient des caractères que l'onglet YAML ne peut pas afficher : rien n'a été envoyé"
+  ],
+  "code.edit.no_answer.action": [
+    "Recharger le YAML avant de réessayer"
+  ],
+  "code.edit.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster pour {kind} {name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster : la modification a peut-être été appliquée"
+  ],
+  "code.edit.no_change.message": [
+    "Rien n'a changé : rien n'a été envoyé"
+  ],
+  "code.edit.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
+  "code.edit.not_read.action": [
+    "Rouvrir son onglet YAML, puis le modifier"
+  ],
+  "code.edit.not_read.message": [
+    "Le YAML de {kind} {namespace}/{name} n'est pas chargé : rien n'a été envoyé",
+    "Le YAML de {kind} {name} n'est pas chargé : rien n'a été envoyé",
+    "Le YAML de cet objet n'est pas chargé : rien n'a été envoyé"
   ],
   "code.exec.invalid_argument.message": [
     "Argument refusé : il contient un retour à la ligne ou un caractère nul"
@@ -715,6 +840,14 @@
   "code.protected.request_stale.message": [
     "Cette demande n'est plus en attente : recommencez l'action"
   ],
+  "code.protected.uid_unknown.action": [
+    "Ouvrez son détail, puis réessayez"
+  ],
+  "code.protected.uid_unknown.message": [
+    "L'app ne connaît pas encore l'UID de {kind} {namespace}/{name} : rien n'a été envoyé",
+    "L'app ne connaît pas encore l'UID de {kind} {name} : rien n'a été envoyé",
+    "L'app ne connaît pas encore l'UID de cet objet : rien n'a été envoyé"
+  ],
   "code.rbac.forbidden.action": [
     "Vérifier les droits avec kubectl auth can-i"
   ],
@@ -859,6 +992,52 @@
   "code.reason.synced.message": [
     "Synchronisé"
   ],
+  "code.restart.conflict.action": [
+    "Rouvrez-le pour voir l'objet actuel avant de réessayer"
+  ],
+  "code.restart.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage : rien n'a été modifié",
+    "{kind} {name} a changé depuis l'affichage : rien n'a été modifié",
+    "L'objet a changé depuis l'affichage : rien n'a été modifié"
+  ],
+  "code.restart.failed.message": [
+    "Échec du redémarrage de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec du redémarrage de {kind} {name} (HTTP {status})",
+    "Échec du redémarrage (HTTP {status})",
+    "Échec du redémarrage"
+  ],
+  "code.restart.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i patch"
+  ],
+  "code.restart.forbidden.message": [
+    "Redémarrage de {kind} {namespace}/{name} refusé (403) pour {user}",
+    "Redémarrage de {kind} {name} refusé (403) pour {user}",
+    "Redémarrage de {kind} {namespace}/{name} refusé (403)",
+    "Redémarrage de {kind} {name} refusé (403)",
+    "Redémarrage refusé (403)"
+  ],
+  "code.restart.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.restart.invalid.message": [
+    "Le cluster a refusé le redémarrage de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé le redémarrage de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé le redémarrage : rien n'a été modifié"
+  ],
+  "code.restart.no_answer.action": [
+    "Vérifiez ses Pods avant de réessayer"
+  ],
+  "code.restart.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : le redémarrage a peut-être été lancé",
+    "Pas de réponse du cluster pour {kind} {name} : le redémarrage a peut-être été lancé",
+    "Pas de réponse du cluster : le redémarrage a peut-être été lancé"
+  ],
+  "code.restart.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
   "code.reveal.forbidden.action": [
     "Vérifier les droits : {command}",
     "Vérifier les droits avec kubectl auth can-i get secrets"
@@ -977,6 +1156,52 @@
   "code.rule.store_per_entry_untracked.message": [
     "Une entrée utilise son propre sourceRef : elle n'est pas suivie"
   ],
+  "code.scale.conflict.action": [
+    "Rouvrez-le pour voir l'objet actuel avant de réessayer"
+  ],
+  "code.scale.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage : rien n'a été modifié",
+    "{kind} {name} a changé depuis l'affichage : rien n'a été modifié",
+    "L'objet a changé depuis l'affichage : rien n'a été modifié"
+  ],
+  "code.scale.failed.message": [
+    "Échec de la mise à l'échelle de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la mise à l'échelle de {kind} {name} (HTTP {status})",
+    "Échec de la mise à l'échelle (HTTP {status})",
+    "Échec de la mise à l'échelle"
+  ],
+  "code.scale.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i patch"
+  ],
+  "code.scale.forbidden.message": [
+    "Mise à l'échelle de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Mise à l'échelle de {kind} {name} refusée (403) pour {user}",
+    "Mise à l'échelle de {kind} {namespace}/{name} refusée (403)",
+    "Mise à l'échelle de {kind} {name} refusée (403)",
+    "Mise à l'échelle refusée (403)"
+  ],
+  "code.scale.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.scale.invalid.message": [
+    "Le cluster a refusé la mise à l'échelle de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé la mise à l'échelle de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé la mise à l'échelle : rien n'a été modifié"
+  ],
+  "code.scale.no_answer.action": [
+    "Vérifiez ses réplicas avant de réessayer"
+  ],
+  "code.scale.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : la mise à l'échelle a peut-être été appliquée",
+    "Pas de réponse du cluster pour {kind} {name} : la mise à l'échelle a peut-être été appliquée",
+    "Pas de réponse du cluster : la mise à l'échelle a peut-être été appliquée"
+  ],
+  "code.scale.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
   "code.store.corrupt_rebuilt.message": [
     "Base corrompue, reconstruite à {at} ; copie gardée dans {path}",
     "Base corrompue, reconstruite ; copie gardée dans {path}",
@@ -1020,6 +1245,98 @@
   "code.store.schema_newer.message": [
     "Le cache vient d'une version plus récente (schéma {from_version}, cette version lit le {to_version}) : mode mémoire",
     "Le cache vient d'une version plus récente : mode mémoire"
+  ],
+  "code.suspend.conflict.action": [
+    "Rouvrez-le pour voir l'objet actuel avant de réessayer"
+  ],
+  "code.suspend.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage : rien n'a été modifié",
+    "{kind} {name} a changé depuis l'affichage : rien n'a été modifié",
+    "L'objet a changé depuis l'affichage : rien n'a été modifié"
+  ],
+  "code.suspend.failed.message": [
+    "Échec de la suspension ou de la reprise de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la suspension ou de la reprise de {kind} {name} (HTTP {status})",
+    "Échec de la suspension ou de la reprise (HTTP {status})",
+    "Échec de la suspension ou de la reprise"
+  ],
+  "code.suspend.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i patch"
+  ],
+  "code.suspend.forbidden.message": [
+    "Suspension ou reprise de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Suspension ou reprise de {kind} {name} refusée (403) pour {user}",
+    "Suspension ou reprise de {kind} {namespace}/{name} refusée (403)",
+    "Suspension ou reprise de {kind} {name} refusée (403)",
+    "Suspension ou reprise refusée (403)"
+  ],
+  "code.suspend.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.suspend.invalid.message": [
+    "Le cluster a refusé la modification de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé la modification de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé la modification : rien n'a été modifié"
+  ],
+  "code.suspend.no_answer.action": [
+    "Rouvrez le CronJob pour voir son état avant de réessayer"
+  ],
+  "code.suspend.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster pour {kind} {name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster : la modification a peut-être été appliquée"
+  ],
+  "code.suspend.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
+  "code.trigger.conflict.action": [
+    "Rouvrez-le avant de réessayer"
+  ],
+  "code.trigger.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage, ou un Job de ce nom existe : rien n'a été créé",
+    "{kind} {name} a changé depuis l'affichage, ou un Job de ce nom existe : rien n'a été créé",
+    "L'objet a changé depuis l'affichage, ou un Job de ce nom existe : rien n'a été créé"
+  ],
+  "code.trigger.failed.message": [
+    "Échec du déclenchement de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec du déclenchement de {kind} {name} (HTTP {status})",
+    "Échec du déclenchement (HTTP {status})",
+    "Échec du déclenchement"
+  ],
+  "code.trigger.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i create jobs"
+  ],
+  "code.trigger.forbidden.message": [
+    "Déclenchement de {kind} {namespace}/{name} refusé (403) pour {user}",
+    "Déclenchement de {kind} {name} refusé (403) pour {user}",
+    "Déclenchement de {kind} {namespace}/{name} refusé (403)",
+    "Déclenchement de {kind} {name} refusé (403)",
+    "Déclenchement refusé (403)"
+  ],
+  "code.trigger.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.trigger.invalid.message": [
+    "Le cluster a refusé le Job de {kind} {namespace}/{name} : rien n'a été créé",
+    "Le cluster a refusé le Job de {kind} {name} : rien n'a été créé",
+    "Le cluster a refusé le Job : rien n'a été créé"
+  ],
+  "code.trigger.no_answer.action": [
+    "Vérifiez ses Jobs avant de réessayer"
+  ],
+  "code.trigger.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : le Job a peut-être été créé",
+    "Pas de réponse du cluster pour {kind} {name} : le Job a peut-être été créé",
+    "Pas de réponse du cluster : le Job a peut-être été créé"
+  ],
+  "code.trigger.not_found.message": [
+    "{kind} {namespace}/{name} ou son namespace n'existe plus (404) : rien n'a été créé",
+    "{kind} {name} ou son namespace n'existe plus (404) : rien n'a été créé",
+    "L'objet n'existe plus (404) : rien n'a été créé"
   ],
   "code.watch.clock_jump.message": [
     "Saut d'horloge ou réveil détecté : données possiblement périmées"
@@ -1093,15 +1410,40 @@
   "condition.true": "oui",
   "condition.unknown": "inconnu",
   "confirm.action": "Action",
+  "confirm.changes": "Changements",
+  "confirm.command": "Commande",
   "confirm.context": "Contexte",
+  "confirm.cordon_object": "Cordonner {kind} {name}",
+  "confirm.cordon_submit": "Cordonner",
   "confirm.delete_object": "Supprimer {kind} {name}",
   "confirm.delete_submit": "Supprimer",
+  "confirm.drain_object": "Drainer {kind} {name}",
+  "confirm.drain_submit": "Drainer dans un terminal",
+  "confirm.edit_object": "Modifier {kind} {name}",
+  "confirm.edit_submit": "Appliquer",
   "confirm.exec_submit": "Ouvrir le shell",
   "confirm.identity": "Identité",
+  "confirm.job": "Nouveau Job",
+  "confirm.masked": "valeur masquée",
+  "confirm.more_changes.one": "+{count} autre changement",
+  "confirm.more_changes.other": "+{count} autres changements",
   "confirm.namespace": "Namespace",
   "confirm.object": "Objet",
+  "confirm.resource_version": "Version de l'objet",
+  "confirm.restart_object": "Redémarrer {kind} {name}",
+  "confirm.restart_submit": "Redémarrer",
+  "confirm.resume_object": "Reprendre {kind} {name}",
+  "confirm.resume_submit": "Reprendre",
+  "confirm.scale_object": "Mettre à l'échelle {kind} {name}",
+  "confirm.scale_submit": "Mettre à l'échelle",
+  "confirm.suspend_object": "Suspendre {kind} {name}",
+  "confirm.suspend_submit": "Suspendre",
   "confirm.title": "Action protégée sur {context}",
+  "confirm.trigger_object": "Déclencher {kind} {name}",
+  "confirm.trigger_submit": "Créer le Job",
   "confirm.uid": "UID",
+  "confirm.uncordon_object": "Décordonner {kind} {name}",
+  "confirm.uncordon_submit": "Décordonner",
   "connection.awaiting_approval": "Le plugin {plugin} attend votre approbation ({context})",
   "connection.connected": "Connecté à {context}",
   "connection.connecting": "Connexion à {context}…",
@@ -1166,6 +1508,10 @@
   "context.switch_confirm": "Ouvrir",
   "context.switch_title": "Changer de contexte ?",
   "context.title": "Contextes",
+  "cordon.action": "Cordonner…",
+  "cordon.applied": "Cordonné : {kind} {name}",
+  "cordon.effect": "Aucun nouveau Pod n'est placé sur ce Node. Ses Pods continuent de tourner.",
+  "cordon.waiting": "Cordonnage de {name} en cours…",
   "delete.action": "Supprimer…",
   "delete.consequence.definition": "Tous les objets {kind} du cluster sont supprimés avec cette définition",
   "delete.consequence.dependents": "Ses objets dépendants sont supprimés aussi, en arrière-plan",
@@ -1179,7 +1525,6 @@
   "delete.waiting": "Suppression de {name} en cours…",
   "detail.all_events": "Tous ({count})",
   "detail.annotations": "Annotations",
-  "detail.back": "Retour (⌘[)",
   "detail.chain_this": "ce {kind}",
   "detail.chain_this_elided": "cet {kind}",
   "detail.conditions": "Conditions",
@@ -1189,8 +1534,14 @@
   "detail.data_keys": "Clés écrites",
   "detail.deleted": "{name} supprimé à {time}",
   "detail.deleting": "Suppression demandée à {time}",
+  "detail.drawer.close": "Fermer le détail",
+  "detail.drawer.narrow": "Revenir à côté de la liste",
+  "detail.drawer.resize": "Glisser pour redimensionner le détail",
+  "detail.drawer.wide": "Pleine largeur",
   "detail.event_count.one": "{count} fois",
   "detail.event_count.other": "{count} fois",
+  "detail.field.last_sync": "Dernière synchro",
+  "detail.field.ready": "Prêts",
   "detail.keys": "Clés",
   "detail.keys_none": "aucune clé",
   "detail.keys_unknown": "clés inconnues",
@@ -1199,11 +1550,13 @@
   "detail.last_terminated": "Dernier arrêt : {reason} (code {exit_code}) à {time}",
   "detail.last_terminated_undated": "Dernier arrêt : {reason} (code {exit_code})",
   "detail.latest_events": "Derniers événements",
+  "detail.link_title": "Ouvrir {object}",
   "detail.menu.copy_name": "Copier le nom",
   "detail.meta.created": "Créé il y a {age}",
   "detail.meta.in": "{kind} dans {namespace}",
   "detail.meta.keys.one": "{count} clé",
   "detail.meta.keys.other": "{count} clés",
+  "detail.more": "Plus d'actions",
   "detail.no_conditions": "Aucune condition",
   "detail.no_events": "Aucun événement",
   "detail.no_main_store": "un store par entrée",
@@ -1212,6 +1565,7 @@
   "detail.not_found_state": "Objet introuvable dans l'état courant",
   "detail.not_scheduled": "non planifié",
   "detail.phase": "Phase",
+  "detail.properties": "Propriétés",
   "detail.provider": "Provider",
   "detail.refresh_every": "toutes les {duration}",
   "detail.refresh_interval": "Intervalle de synchro",
@@ -1237,6 +1591,21 @@
   "diagnostic.copy": "Copier le rapport",
   "diagnostic.note": "À joindre à un signalement de problème. Il ne contient ni valeur de Secret, ni jeton, ni nom de namespace, d'objet ou d'utilisateur, ni adresse de serveur : le contexte et les plugins inconnus y sont des pseudonymes. Relisez-le avant de le partager.",
   "diagnostic.title": "Rapport de diagnostic",
+  "drain.action": "Drainer…",
+  "drain.effect": "kubectl cordonne le Node, puis évince ses Pods. Les Pods des DaemonSets restent. Les données emptyDir des Pods évincés sont perdues.",
+  "drain.launched": "Drainage ouvert dans {terminal}",
+  "drain.script.header": "Drainage du Node {node} · contexte {context}",
+  "edit.action": "Éditer",
+  "edit.applied": "Modification appliquée : {kind} {name}",
+  "edit.check": "Vérifier…",
+  "edit.checking": "Vérification…",
+  "edit.leave_body": "Brouillon non appliqué pour {kind} {name} : il sera perdu.",
+  "edit.leave_discard": "Abandonner",
+  "edit.leave_keep": "Continuer l'édition",
+  "edit.leave_title": "Abandonner les modifications ?",
+  "edit.reload": "Recharger",
+  "edit.tag": "Édition",
+  "edit.waiting": "Modification de {name} en cours…",
   "empty.filter_no_result": "Aucun résultat pour « {text} » · Échap pour effacer",
   "empty.limited_view.one": "Vue limitée à {count} namespace (droits)",
   "empty.limited_view.other": "Vue limitée à {count} namespaces (droits)",
@@ -1297,6 +1666,9 @@
   "issues.affected.other": "{count} concernés",
   "issues.all_events": "Tous les événements",
   "issues.cleared_at": "résolu à {time}",
+  "issues.filter_placeholder": "Filtrer par nom, namespace, cause…",
+  "issues.filtered_cut.one": "Seul {count} problème reçu a été filtré : d'autres peuvent manquer",
+  "issues.filtered_cut.other": "Seuls les {count} problèmes reçus ont été filtrés : d'autres peuvent manquer",
   "issues.full_why": "Voir le pourquoi complet",
   "issues.healthy": "Tout le reste va bien",
   "issues.lasted": "a duré {duration}",
@@ -1389,7 +1761,6 @@
   "kinds.access.subject_namespace": "Namespace",
   "kinds.access.subjects": "Sujets",
   "kinds.access.verbs": "Verbes",
-  "kinds.all_columns": "Toutes les colonnes",
   "kinds.all_namespaces": "Tous les namespaces",
   "kinds.argo.title": "Argo CD",
   "kinds.argo.why_fine": "Synchronisée et saine : rien à signaler.",
@@ -1397,7 +1768,7 @@
   "kinds.argo.why_more.one": "+{count} autre ressource en écart",
   "kinds.argo.why_more.other": "+{count} autres ressources en écart",
   "kinds.argo.why_source": "D'où elle vient",
-  "kinds.category.access": "Accès",
+  "kinds.category.access": "Contrôle d'accès",
   "kinds.category.cluster": "Cluster",
   "kinds.category.config": "Configuration",
   "kinds.category.custom": "Ressources personnalisées",
@@ -1640,7 +2011,11 @@
   "kinds.field.volume_source": "Source du volume",
   "kinds.forbidden": "Vue limitée : {verb} refusé sur {resource}",
   "kinds.forbidden_command": "kubectl auth can-i {verb} {resource}",
+  "kinds.forbidden_command_every_namespace": "kubectl auth can-i {verb} {resource} --all-namespaces",
+  "kinds.forbidden_command_namespace": "kubectl auth can-i {verb} {resource} --namespace {namespace}",
+  "kinds.forbidden_every_namespace": "Vue limitée : {verb} refusé sur {resource} dans tous les namespaces. Choisissez un namespace pour l'y lister.",
   "kinds.label..configmaps": "ConfigMaps",
+  "kinds.label..endpoints": "Endpoints",
   "kinds.label..events": "Événements",
   "kinds.label..limitranges": "LimitRanges",
   "kinds.label..namespaces": "Namespaces",
@@ -1648,13 +2023,17 @@
   "kinds.label..persistentvolumeclaims": "PersistentVolumeClaims",
   "kinds.label..persistentvolumes": "PersistentVolumes",
   "kinds.label..pods": "Pods",
+  "kinds.label..replicationcontrollers": "ReplicationControllers",
   "kinds.label..resourcequotas": "ResourceQuotas",
   "kinds.label..secrets": "Secrets",
   "kinds.label..serviceaccounts": "ServiceAccounts",
   "kinds.label..services": "Services",
   "kinds.label.acme.cert-manager.io.challenges": "Challenges",
   "kinds.label.acme.cert-manager.io.orders": "Orders",
+  "kinds.label.admissionregistration.k8s.io.mutatingwebhookconfigurations": "MutatingWebhookConfigs",
+  "kinds.label.admissionregistration.k8s.io.validatingwebhookconfigurations": "ValidatingWebhookConfigs",
   "kinds.label.apiextensions.k8s.io.customresourcedefinitions": "CRD",
+  "kinds.label.apiregistration.k8s.io.apiservices": "APIServices",
   "kinds.label.apps.daemonsets": "DaemonSets",
   "kinds.label.apps.deployments": "Deployments",
   "kinds.label.apps.replicasets": "ReplicaSets",
@@ -1669,19 +2048,26 @@
   "kinds.label.cert-manager.io.certificates": "Certificates",
   "kinds.label.cert-manager.io.clusterissuers": "ClusterIssuers",
   "kinds.label.cert-manager.io.issuers": "Issuers",
+  "kinds.label.certificates.k8s.io.certificatesigningrequests": "CSR",
+  "kinds.label.coordination.k8s.io.leases": "Leases",
   "kinds.label.discovery.k8s.io.endpointslices": "EndpointSlices",
+  "kinds.label.flowcontrol.apiserver.k8s.io.flowschemas": "FlowSchemas",
+  "kinds.label.flowcontrol.apiserver.k8s.io.prioritylevelconfigurations": "PriorityLevelConfigs",
   "kinds.label.networking.k8s.io.ingressclasses": "IngressClasses",
   "kinds.label.networking.k8s.io.ingresses": "Ingresses",
   "kinds.label.networking.k8s.io.networkpolicies": "NetworkPolicies",
+  "kinds.label.node.k8s.io.runtimeclasses": "RuntimeClasses",
   "kinds.label.policy.poddisruptionbudgets": "PodDisruptionBudgets",
   "kinds.label.rbac.authorization.k8s.io.clusterrolebindings": "ClusterRoleBindings",
   "kinds.label.rbac.authorization.k8s.io.clusterroles": "ClusterRoles",
   "kinds.label.rbac.authorization.k8s.io.rolebindings": "RoleBindings",
   "kinds.label.rbac.authorization.k8s.io.roles": "Roles",
   "kinds.label.scheduling.k8s.io.priorityclasses": "PriorityClasses",
+  "kinds.label.storage.k8s.io.csidrivers": "CSIDrivers",
+  "kinds.label.storage.k8s.io.csinodes": "CSINodes",
   "kinds.label.storage.k8s.io.storageclasses": "StorageClasses",
+  "kinds.label.storage.k8s.io.volumeattachments": "VolumeAttachments",
   "kinds.loading": "Chargement… {count} lignes",
-  "kinds.main_columns": "Colonnes principales",
   "kinds.network.endpoints": "Endpoints : {ready} prêts sur {total}",
   "kinds.network.endpoints_more": "Au moins {count} Pods sélectionnés (liste tronquée).",
   "kinds.network.endpoints_none": "Aucun Pod ne correspond au sélecteur : le Service n'a pas d'endpoint.",
@@ -1740,7 +2126,6 @@
   "kinds.relation.storage_class": "Classe de stockage",
   "kinds.relation.tls_secret": "Secret TLS (nom seulement)",
   "kinds.relation.uses": "Utilise",
-  "kinds.relations.empty": "Aucune relation connue",
   "kinds.snapshot": "Instantané de {count} lignes pris à {time} : au-delà de {limit} lignes, le tableau n'est pas suivi en direct.",
   "kinds.snapshot_truncated": "La liste s'arrête à {count} lignes.",
   "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim dans les tableaux chargés",
@@ -1777,10 +2162,21 @@
   "kinds.workloads.state.unknown": "État inconnu",
   "kinds.workloads.update.done": "Tous les Pods sont à jour",
   "kinds.workloads.update.running": "Mise à jour en cours",
+  "list.columns": "Colonnes",
+  "list.columns.always": "Toujours affichée",
+  "list.columns.default": "Colonnes par défaut",
+  "list.columns.title": "Choisir les colonnes (c)",
+  "list.count.filtered": "{shown} / {total}",
+  "list.count.filtered_title": "Affichés : {shown} sur {total}",
+  "list.row_menu": "Actions sur {name}",
   "list.token.any": "tous",
-  "list.token.choose_namespace": "Choisir un namespace (⌘⇧N)",
+  "list.token.choose_namespace": "Choisir les namespaces (⌘⇧N)",
   "list.token.namespace": "Namespace",
+  "list.token.namespaces.one": "{count} namespace",
+  "list.token.namespaces.other": "{count} namespaces",
+  "list.token.no_namespace": "Aucun namespace ne correspond",
   "list.token.remove": "Retirer le filtre {filter}",
+  "list.token.search_namespaces": "Rechercher un namespace",
   "list.token.status": "Statut",
   "list.view.all": "Tous",
   "list.view.degraded": "Dégradées",
@@ -1972,7 +2368,7 @@
   "palette.group.namespaces": "Namespace de {list}",
   "palette.group.resources": "Ressources",
   "palette.hint.actions": "actions",
-  "palette.hint.open_in_peek": "ouvrir dans l'aperçu",
+  "palette.hint.show_in_list": "voir dans la liste",
   "palette.indexing": "Lecture de ce que l'app a en mémoire…",
   "palette.language": "Langue…",
   "palette.namespace_placeholder": "Filtrer les namespaces…",
@@ -1982,28 +2378,13 @@
   "palette.protected": "protégée · demande une confirmation",
   "palette.switch_context": "Changer de contexte…",
   "palette.switch_namespace": "Changer de namespace…",
-  "peek.back": "Retour à l'aperçu",
-  "peek.blocked_by": "Bloqué par {cause}",
-  "peek.close": "Fermer l'aperçu",
-  "peek.field.created": "Créé",
-  "peek.field.failing_since": "En échec depuis",
-  "peek.field.last_sync": "Dernière synchro",
-  "peek.field.node": "Nœud",
-  "peek.field.owner": "Propriétaire",
-  "peek.field.phase": "Phase",
-  "peek.field.ready": "Prêts",
-  "peek.field.store": "Store",
-  "peek.label": "Aperçu",
-  "peek.link_title": "Ouvrir {object}",
-  "peek.loading": "Lecture de l'objet…",
-  "peek.more": "Plus d'actions",
-  "peek.properties": "Propriétés",
-  "peek.see_why": "Voir pourquoi",
-  "peek.time_ago": "{time} · il y a {age}",
   "port_forward.action": "Redirection de port…",
-  "port_forward.calm": "Rien ne change dans le cluster. kubectl port-forward n'écoute que sur 127.0.0.1, et vous pouvez l'arrêter à tout moment depuis la barre latérale.",
+  "port_forward.calm": "Rien ne change dans le cluster. kubectl port-forward n'écoute que sur 127.0.0.1, et vous pouvez l'arrêter à tout moment depuis la page Redirections de port.",
   "port_forward.copy_url": "Copier l'URL",
   "port_forward.declared": "Déclarés :",
+  "port_forward.empty": "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un Deployment ou un StatefulSet (⇧F).",
+  "port_forward.forward": "Rediriger…",
+  "port_forward.forward_port": "Rediriger le port {port}…",
   "port_forward.local_hint": "Sur 127.0.0.1, de 1024 à 65535",
   "port_forward.local_port": "Port local",
   "port_forward.no_declared": "Aucun port déclaré : tapez le port du conteneur.",
@@ -2011,6 +2392,7 @@
   "port_forward.open": "Ouvrir dans le navigateur",
   "port_forward.output": "Sortie de kubectl",
   "port_forward.palette_hint": "port local sur 127.0.0.1",
+  "port_forward.ports": "Ports",
   "port_forward.reach": "Cet ordinateur aura accès à {kind} {name} de {context} sur {url}.",
   "port_forward.remote_port": "Port distant",
   "port_forward.remove": "Retirer",
@@ -2019,13 +2401,41 @@
   "port_forward.section": "Redirections de port",
   "port_forward.start": "Démarrer",
   "port_forward.stop": "Arrêter",
+  "port_forward.stop_port": "Arrêter la redirection du port {port}",
   "port_forward.stopped_on_switch.one": "{count} redirection de port de {context} arrêtée",
   "port_forward.stopped_on_switch.other": "{count} redirections de port de {context} arrêtées",
   "port_forward.target": "{kind} {name} · port {port}",
   "port_forward.title": "Redirection de port sur {context}",
+  "protected.action.cordon": "Mettre spec.unschedulable à true (kubectl cordon)",
   "protected.action.delete": "Supprimer",
+  "protected.action.drain": "Lancer kubectl drain dans un terminal",
+  "protected.action.edit": "Modifier",
   "protected.action.exec": "Ouvrir un shell {shell} dans le conteneur {container}",
+  "protected.action.restart": "Redémarrer les Pods (rollout restart)",
+  "protected.action.resume": "Mettre spec.suspend à false",
+  "protected.action.scale": "Mettre à l'échelle à {replicas}",
+  "protected.action.suspend": "Mettre spec.suspend à true",
+  "protected.action.trigger": "Créer maintenant un Job depuis son modèle (kubectl create job --from)",
+  "protected.action.uncordon": "Mettre spec.unschedulable à false (kubectl uncordon)",
   "relogin.command": "Commande à relancer : {command}",
+  "restart.action": "Redémarrer…",
+  "restart.applied": "Redémarrage demandé : {kind} {name}",
+  "restart.rollout": "Ses Pods sont remplacés selon sa stratégie de mise à jour.",
+  "restart.waiting": "Redémarrage de {name} en cours…",
+  "resume.action": "Reprendre…",
+  "resume.applied": "Repris : {kind} {name}",
+  "resume.effect": "Les exécutions planifiées reprennent à la prochaine heure de son planning.",
+  "resume.waiting": "Reprise de {name} en cours…",
+  "scale.action": "Mettre à l'échelle…",
+  "scale.applied": "Mise à l'échelle demandée : {kind} {name} à {replicas}",
+  "scale.bounds": "Un nombre de 0 à {max}",
+  "scale.continue": "Continuer…",
+  "scale.current": "Actuellement : {replicas}",
+  "scale.note_argo": "Argo CD suit cet objet : une synchronisation peut annuler ce changement.",
+  "scale.note_argo_app": "Argo CD suit cet objet (Application {application}) : une synchronisation peut annuler ce changement.",
+  "scale.note_autoscaler": "Le HorizontalPodAutoscaler {name} gère ses réplicas : il peut les remettre à sa valeur.",
+  "scale.replicas": "Réplicas",
+  "scale.waiting": "Mise à l'échelle de {name} en cours…",
   "secret_values.base64": "base64",
   "secret_values.base64_note": "base64 : la valeur n'est pas du texte UTF-8",
   "secret_values.changed": "Le Secret a changé : valeurs masquées",
@@ -2038,7 +2448,8 @@
   "shortcuts.anywhere": "Partout",
   "shortcuts.back": "Retour",
   "shortcuts.close": "fermer",
-  "shortcuts.close_peek": "Fermer l'aperçu",
+  "shortcuts.close_drawer": "Fermer le détail",
+  "shortcuts.columns": "Choisir les colonnes",
   "shortcuts.copy_chain": "Copier la chaîne",
   "shortcuts.errors_only": "Erreurs seulement",
   "shortcuts.filter": "Filtrer",
@@ -2049,11 +2460,12 @@
   "shortcuts.move": "Se déplacer",
   "shortcuts.note": "Les actions protégées demandent toujours une confirmation, même au clavier : Annuler a le focus, et Entrée seule ne confirme jamais.",
   "shortcuts.object": "Objet",
-  "shortcuts.open": "Ouvrir en pleine page",
+  "shortcuts.open": "Ouvrir le détail",
   "shortcuts.or": "ou",
   "shortcuts.protected": "protégé",
   "shortcuts.regions": "Zone suivante / précédente",
   "shortcuts.resort": "Retrier une liste figée",
+  "shortcuts.row_menu": "Ouvrir le menu de la ligne",
   "shortcuts.saved_views": "Vues enregistrées",
   "shortcuts.search": "Rechercher ou lancer",
   "shortcuts.search_logs": "Rechercher, suivant, précédent",
@@ -2064,9 +2476,10 @@
   "shortcuts.tabs": "Onglet précédent / suivant",
   "shortcuts.then": "puis",
   "shortcuts.title": "Raccourcis clavier",
+  "shortcuts.when_failing": "quand il échoue",
   "shortcuts.why": "Pourquoi",
-  "shortcuts.why_where": "Sur les Pods, External Secrets, Argo CD et cert-manager",
-  "sidebar.addons": "Modules",
+  "shortcuts.why_where": "Sur les Pods et External Secrets, et dans le détail d'une Application ou d'un Certificate",
+  "shortcuts.wide_drawer": "Pleine largeur et retour",
   "sidebar.connected": "Connecté",
   "sidebar.diagnostic": "Rapport de diagnostic…",
   "sidebar.failing": "En échec : {count}",
@@ -2074,22 +2487,25 @@
   "sidebar.more": "Plus",
   "sidebar.no_context": "Aucun contexte",
   "sidebar.not_connected": "Non connecté",
-  "sidebar.pinned": "Épinglés",
-  "sidebar.resources": "Ressources",
   "sidebar.search": "Rechercher ou lancer…",
   "status.live": "live",
-  "status.protected": "Consulter ne change rien · supprimer et ouvrir un shell demandent une confirmation",
+  "status.protected": "Consulter ne change rien · chaque action demande une confirmation",
   "status.stale_watches": "watches périmées ({count})",
   "status.undecoded.one": "{count} non décodé",
   "status.undecoded.other": "{count} non décodés",
   "status.watched.one": "{count} objet surveillé",
   "status.watched.other": "{count} objets surveillés",
+  "suspend.action": "Suspendre…",
+  "suspend.applied": "Suspendu : {kind} {name}",
+  "suspend.effect": "Aucune exécution planifiée ne démarre. Les Jobs déjà lancés continuent.",
+  "suspend.waiting": "Suspension de {name} en cours…",
   "table.cell_empty": "—",
   "table.cell_in": "dans {duration}",
   "table.empty_namespace": "Rien dans le namespace {namespace}",
+  "table.empty_namespaces": "Rien dans les namespaces choisis",
   "table.external_secret_count.one": "{count} ExternalSecret",
   "table.external_secret_count.other": "{count} ExternalSecrets",
-  "table.filter_placeholder": "Filtrer par nom, namespace, statut…",
+  "table.filter_placeholder": "Filtrer : nom, statut, app=web…",
   "table.loading": "Chargement des {kind} · {progress}",
   "table.never": "jamais",
   "table.pending_updates.one": "{count} mise à jour · R pour réordonner",
@@ -2101,6 +2517,14 @@
   "table.sort_default": "Tri : gravité, namespace, nom",
   "table.sort_default_short": "Tri : gravité",
   "toast.copied": "Copié dans le presse-papiers",
+  "trigger.action": "Déclencher…",
+  "trigger.applied": "Job {job} créé depuis {kind} {name}",
+  "trigger.effect": "Le Job démarre maintenant, hors planning. La politique de concurrence du CronJob ne s'applique pas.",
+  "trigger.waiting": "Création du Job {job} en cours…",
+  "uncordon.action": "Décordonner…",
+  "uncordon.applied": "Décordonné : {kind} {name}",
+  "uncordon.effect": "De nouveaux Pods peuvent de nouveau être placés sur ce Node.",
+  "uncordon.waiting": "Décordonnage de {name} en cours…",
   "why.affected": "Concernés",
   "why.argo.also_reports": "Argo CD signale aussi {condition}",
   "why.argo.app.one": "{count} ressource gérée n'est pas synchronisée ou pas saine",

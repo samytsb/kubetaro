@@ -863,6 +863,44 @@ impl YamlAnswer {
     }
 }
 
+/// What narrows the issue list of the Issues screen: the namespaces picked for every
+/// list (empty: every namespace), its search ([`kd_api::search`]), and the catalog its
+/// titles are searched in (the language of the UI).
+#[derive(Debug, Clone, Default)]
+pub struct IssueNarrowing {
+    /// The namespaces picked for every list.
+    pub namespace: kd_api::view::NamespaceFilter,
+    /// The text of the search field of the Issues screen.
+    pub search: String,
+    /// The catalog of the UI.
+    pub catalog: kd_catalog::Catalog,
+}
+
+impl IssueNarrowing {
+    /// The narrowing of `namespace` alone (no search).
+    pub fn namespace(namespace: &kd_api::view::NamespaceFilter) -> IssueNarrowing {
+        IssueNarrowing {
+            namespace: namespace.clone(),
+            ..IssueNarrowing::default()
+        }
+    }
+
+    /// Whether it leaves issues out (a namespace picked, a search).
+    pub fn narrows(&self) -> bool {
+        !self.namespace.is_all() || !self.search.trim().is_empty()
+    }
+}
+
+/// Two narrowings are the same when their namespaces, search and language are (the
+/// time zone of the catalog does not change a title).
+impl PartialEq for IssueNarrowing {
+    fn eq(&self, other: &Self) -> bool {
+        self.namespace == other.namespace
+            && self.search == other.search
+            && self.catalog.locale() == other.catalog.locale()
+    }
+}
+
 /// What the UI learned from the engine events (chain, ESO summary, notices).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HostData {
@@ -908,10 +946,22 @@ pub struct HostData {
     /// The last `SubscribeOverview` sent: context generation and range
     /// ([`crate::overview::subscription_due`]).
     pub overview_sent: Option<(u64, kd_api::OverviewRange)>,
-    /// The last issue list (`IssuesUpdated`), for the Issues screen.
+    /// The last issue list (`IssuesUpdated`), of every namespace: the count of the
+    /// sidebar entry. The Issues screen reads [`HostData::shown_issues`].
     pub issues: Option<Box<kd_api::IssueList>>,
+    /// What `issues_narrowed` was computed for ([`HostData::narrow_issues`]): the
+    /// namespaces picked for every list, the search of the Issues screen, the language.
+    pub issues_narrowing: IssueNarrowing,
+    /// The issues of `issues` narrowed by `issues_narrowing`
+    /// ([`crate::issues::narrowed`]), computed once per list or change, not per render;
+    /// `None` when nothing narrows them.
+    pub issues_narrowed: Option<Box<kd_api::IssueList>>,
+    /// What the host cut from `issues` ([`crate::issues::HostCut`]), while
+    /// `issues_narrowing` narrows it: the narrowed tabs it cut say so. Nothing cut
+    /// otherwise.
+    pub issues_cut: crate::issues::HostCut,
     /// The context generation of the `SubscribeIssues` in force
-    /// ([`crate::issues::subscription`]), `None` while the screen is not shown.
+    /// ([`crate::issues::subscription`]), `None` before the first pick.
     pub issues_sent: Option<u64>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
@@ -935,7 +985,10 @@ impl HostData {
             Event::OverviewUpdated { summary } => self.overview_summary = Some(summary),
             Event::OverviewSeriesUpdated { series } => self.overview_series = Some(series),
             Event::EsoHistoryUpdated { history } => self.eso_history = Some(history),
-            Event::IssuesUpdated { issues } => self.issues = Some(issues),
+            Event::IssuesUpdated { issues } => {
+                self.issues = Some(issues);
+                self.narrow_issues_again();
+            }
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {
@@ -971,7 +1024,12 @@ impl HostData {
             | Event::ExecUnavailable { .. }
             | Event::ExecFailed { .. }
             | Event::DeleteRequested { .. }
-            | Event::DeleteFailed { .. }) => self.protected.apply(event),
+            | Event::DeleteFailed { .. }
+            | Event::EditRejected { .. }
+            | Event::EditApplied { .. }
+            | Event::EditFailed { .. }
+            | Event::WriteApplied { .. }
+            | Event::WriteFailed { .. }) => self.protected.apply(event),
             event @ (Event::SecretValuesShown { .. }
             | Event::SecretValuesFailed { .. }
             | Event::SecretValuesHidden { .. }) => {
@@ -1057,6 +1115,44 @@ impl HostData {
         }
     }
 
+    /// The issue list the Issues screen shows: the issues in the namespaces picked for
+    /// every list that hold its search, or all of them.
+    pub fn shown_issues(&self) -> Option<&kd_api::IssueList> {
+        if self.issues_narrowing.narrows() {
+            self.issues_narrowed.as_deref()
+        } else {
+            self.issues.as_deref()
+        }
+    }
+
+    /// Narrows the issue list by `narrowing`, when it is not what it was narrowed by.
+    /// Returns whether it changed.
+    pub fn narrow_issues(&mut self, narrowing: &IssueNarrowing) -> bool {
+        if self.issues_narrowing == *narrowing {
+            return false;
+        }
+        self.issues_narrowing = narrowing.clone();
+        self.narrow_issues_again();
+        true
+    }
+
+    /// Narrows the issues again, after a new list.
+    pub(crate) fn narrow_issues_again(&mut self) {
+        let narrowing = &self.issues_narrowing;
+        (self.issues_narrowed, self.issues_cut) = match &self.issues {
+            Some(list) if narrowing.narrows() => (
+                Some(Box::new(crate::issues::narrowed(
+                    list,
+                    &narrowing.namespace,
+                    &narrowing.search,
+                    &narrowing.catalog,
+                ))),
+                crate::issues::HostCut::of(list),
+            ),
+            _ => (None, crate::issues::HostCut::default()),
+        };
+    }
+
     /// Records the context generation of the views the UI just loaded; returns whether
     /// it changed since the last call. A change means the engine was rebuilt (the live
     /// host moved to the partition of the identity): the commands the UI sent just
@@ -1080,7 +1176,9 @@ impl HostData {
     /// (`RequestYaml`), and a log session that never answered (its `StartLogs` is made
     /// pending again, sent once the detail is there). Returns the commands to send.
     pub fn reopen_detail(&self, ui: &mut UiState) -> Vec<Command> {
-        let Some(detail) = ui.detail.as_mut() else {
+        // A drawer whose `OpenDetail` still waits ([`crate::state::DetailUi::due`]) asks
+        // once it is due.
+        let Some(detail) = ui.detail.as_mut().filter(|detail| detail.due.is_none()) else {
             return Vec::new();
         };
         let key = detail.key.clone();
@@ -1104,15 +1202,10 @@ impl HostData {
     }
 
     /// Forgets what the UI no longer shows: the detail of an object that is not open (nor
-    /// in the "Pourquoi ?" panel of the Argo CD or cert-manager view, nor in the peek),
-    /// the YAML text once its tab is left (it is never kept longer), and
-    /// the log lines of a closed detail.
+    /// in the pane of the Issues screen), the YAML text once its tab is left (it is never
+    /// kept longer), and the log lines of a closed detail.
     pub fn prune_detail(&mut self, ui: &UiState) {
         let open = ui.detail.as_ref();
-        // The object of the "Pourquoi ?" panel of the Argo CD or cert-manager view is kept
-        // too, and the object of the peek (its containers, its properties).
-        let why = ui.why.key.as_ref().filter(|_| ui.screen.has_why());
-        let peek = ui.peek.detail_sent.as_ref().filter(|_| ui.peek_visible());
         // The detail `w` asked for on the Issues screen (an Application, a Certificate).
         let issue = ui
             .issues
@@ -1120,10 +1213,7 @@ impl HostData {
             .as_ref()
             .filter(|_| ui.screen == crate::state::Screen::Issues);
         if self.detail.as_ref().is_some_and(|detail| {
-            open.is_none_or(|state| state.key != detail.key)
-                && why != Some(&detail.key)
-                && peek != Some(&detail.key)
-                && issue != Some(&detail.key)
+            open.is_none_or(|state| state.key != detail.key) && issue != Some(&detail.key)
         }) {
             self.detail = None;
         }

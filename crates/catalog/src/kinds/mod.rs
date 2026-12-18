@@ -1,8 +1,9 @@
 //! The strings of the generic browser: sidebar sections, the
 //! generic table bar and banners, the generic detail, and one file per group of kinds
 //! (`workloads`, `network`, `config`, `storage`, `cluster`, `access`) for their own
-//! labels, plus `argo` (the Argo CD kinds and the Argo CD view) and `cert_manager`
-//! (the cert-manager kinds and the cert-manager view).
+//! labels, plus `argo` (the Argo CD kinds, the table and the "Why?" of an
+//! Application) and `cert_manager` (the cert-manager kinds, the table and the "Why?"
+//! of a Certificate).
 //!
 //! Their texts are in the locale files ([`crate::tables`]): a UI asks
 //! [`crate::Catalog::text`] for these keys like for any other.
@@ -24,10 +25,6 @@ use crate::Catalog;
 pub mod keys {
     /// "Tous les namespaces" (namespace selector of the table bar).
     pub const ALL_NAMESPACES: &str = "kinds.all_namespaces";
-    /// "Toutes les colonnes" (toggle of the columns of priority above 0).
-    pub const ALL_COLUMNS: &str = "kinds.all_columns";
-    /// "Colonnes principales".
-    pub const MAIN_COLUMNS: &str = "kinds.main_columns";
     /// "Rafraîchir".
     pub const REFRESH: &str = "kinds.refresh";
     /// Snapshot banner: "Instantané de {count} lignes pris à {time} : au-delà de
@@ -43,6 +40,13 @@ pub mod keys {
     pub const FORBIDDEN: &str = "kinds.forbidden";
     /// "kubectl auth can-i {verb} {resource}".
     pub const FORBIDDEN_COMMAND: &str = "kinds.forbidden_command";
+    /// "Vue limitée : {verb} refusé sur {resource} dans tous les namespaces. Choisissez
+    /// un namespace pour l'y lister." (a namespaced kind with no namespace picked).
+    pub const FORBIDDEN_EVERY_NAMESPACE: &str = "kinds.forbidden_every_namespace";
+    /// "kubectl auth can-i {verb} {resource} --all-namespaces".
+    pub const FORBIDDEN_COMMAND_EVERY_NAMESPACE: &str = "kinds.forbidden_command_every_namespace";
+    /// "kubectl auth can-i {verb} {resource} --namespace {namespace}".
+    pub const FORBIDDEN_COMMAND_NAMESPACE: &str = "kinds.forbidden_command_namespace";
     /// "Lecture impossible ({code}), nouvel essai…".
     pub const FAILED: &str = "kinds.failed";
     /// "Hors ligne : ce tableau se lit sur le cluster".
@@ -65,16 +69,12 @@ pub mod keys {
     pub const RELATION_CHILD: &str = "kinds.relation.child";
     /// "Lié".
     pub const RELATION_RELATED: &str = "kinds.relation.related";
-    /// "Aucune relation connue".
-    pub const RELATIONS_EMPTY: &str = "kinds.relations.empty";
 }
 
 /// Every key of the generic browser (tests check each has a text).
 pub fn all_keys() -> Vec<&'static str> {
     let mut all = vec![
         keys::ALL_NAMESPACES,
-        keys::ALL_COLUMNS,
-        keys::MAIN_COLUMNS,
         keys::REFRESH,
         keys::SNAPSHOT,
         keys::SNAPSHOT_TRUNCATED,
@@ -82,6 +82,9 @@ pub fn all_keys() -> Vec<&'static str> {
         keys::FALLBACK,
         keys::FORBIDDEN,
         keys::FORBIDDEN_COMMAND,
+        keys::FORBIDDEN_EVERY_NAMESPACE,
+        keys::FORBIDDEN_COMMAND_EVERY_NAMESPACE,
+        keys::FORBIDDEN_COMMAND_NAMESPACE,
         keys::FAILED,
         keys::OFFLINE,
         keys::EMPTY,
@@ -93,7 +96,6 @@ pub fn all_keys() -> Vec<&'static str> {
         keys::RELATION_OWNER,
         keys::RELATION_CHILD,
         keys::RELATION_RELATED,
-        keys::RELATIONS_EMPTY,
     ];
     all.extend(
         KindCategory::ALL

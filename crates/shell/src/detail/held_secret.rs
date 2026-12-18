@@ -26,6 +26,7 @@ pub(crate) fn fallback(state: &State, kinds: &KindHost, key: &ObjectKey) -> Yaml
     YamlOutcome::Ready {
         text: metadata_yaml(key, held_metadata(state, kinds, key)),
         metadata_only: true,
+        base: None,
     }
 }
 

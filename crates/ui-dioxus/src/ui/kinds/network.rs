@@ -15,7 +15,7 @@ use kd_api::resources::{ResourceKind, ResourceSummary};
 
 use crate::ui::View;
 
-/// Most Pods kd-core lists in its relations (the Why tab) (`kinds::network::MAX_SELECTED_PODS`): a
+/// Most Pods kd-core lists in its relations ("Related") (`kinds::network::MAX_SELECTED_PODS`): a
 /// count that reaches it may be truncated.
 const MAX_SELECTED_PODS: usize = 100;
 

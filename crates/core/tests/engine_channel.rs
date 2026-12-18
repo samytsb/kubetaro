@@ -403,6 +403,7 @@ fn stale_commands_are_ignored() {
         body: Command::SetFilter {
             table: TableId::Pods,
             text: "web".to_string(),
+            words: Default::default(),
         },
     };
     use kd_core::table::CommandOutcome;

@@ -1,8 +1,9 @@
-//! The keyboard of the detail view and its logs, on the
-//! reducer: Enter, `d` and `l` open the detail, Escape closes it, the arrows and
-//! `d`/`l`/`w` move between the tabs, and in the logs j/k scroll, `/` searches, `n`
-//! and `N` move between matches, End follows the end again; while the container
-//! selector has the focus, its letters stay its own (`s` opens no shell).
+//! The keyboard of the detail drawer and its logs, on the reducer: Enter, `d` and `l`
+//! open the drawer, Escape closes it, the arrows and `d`/`l`/`w` move between the tabs,
+//! Enter on a node of the chain opens the drawer of that object and ⌘[ comes back, and
+//! in the logs j/k scroll, `/` searches, `n` and `N` move between matches, End follows
+//! the end again; while the container selector has the focus, its letters stay its own
+//! (`s` opens no shell).
 
 use kd_api::detail::DetailTab;
 use kd_api::rows::{ExternalSecretRow, PodRow};
@@ -48,11 +49,14 @@ fn press_with(
             logs,
             known_chain: false,
             exec_block: None,
+            edit_block: None,
             dialog_open: false,
             current_context: None,
             palette: &[],
             kind_views: &[],
             issues: None,
+            namespace_token: false,
+            kinds: &kd_api::resources::KindList::default(),
         },
     )
 }
@@ -100,12 +104,12 @@ fn enter_and_d_open_the_detail_of_the_selected_row() {
         assert_eq!(detail.key, key);
         assert_eq!(detail.tab, DetailTab::Overview);
         assert_eq!(ui.focus, Region::Detail);
-        // The detail takes the place of the table.
+        // The drawer opens beside the list.
         assert_eq!(
             ui.available_regions(),
-            vec![Region::Sidebar, Region::Detail]
+            vec![Region::Sidebar, Region::Table, Region::Detail]
         );
-        assert!(!ui.chain_visible());
+        assert!(!ui.pane_visible());
     }
 }
 
@@ -204,9 +208,8 @@ fn the_arrows_and_letters_move_between_the_tabs() {
     }
     assert_eq!(tab(&ui), DetailTab::Overview, "stays on the first tab");
 
-    // w: Why asks for the chain of the object, and keeps the panel's to restore.
+    // w: Why asks for the chain of the object, and keeps the list's to restore.
     ui.chain = ChainUi {
-        open: true,
         start: Some(selected_pod()),
         request_sent: true,
         ..ChainUi::default()
@@ -219,7 +222,7 @@ fn the_arrows_and_letters_move_between_the_tabs() {
             start: detail_pod()
         }]
     );
-    // y copies the chain of the Relations tab, as in the panel.
+    // y copies the chain of the Why tab, as in the panel.
     let chain = [(ChainFocus::Node(0), detail_pod())];
     let outcome = press_with(
         &mut ui,
@@ -253,34 +256,30 @@ fn the_arrows_and_letters_move_between_the_tabs() {
     assert_eq!(tab(&ui), DetailTab::Overview);
     assert!(!ui.detail.as_ref().unwrap().yaml_requested);
 
-    // Escape: the chain panel comes back as it was, asked for again.
+    // Escape: the chain of the list comes back as it was, asked for again.
     let outcome = press(&mut ui, key(KeyName::Escape));
     assert_eq!(sent(&outcome), vec![Command::CloseDetail]);
     assert_eq!(ui.chain.start, Some(selected_pod()));
-    assert!(ui.chain.open);
     assert!(!ui.chain.request_sent);
 }
 
+/// Enter on a node of the chain of the Why tab opens the drawer of that object (over
+/// its own list when it has one; a SecretStore has none here); ⌘[ comes back to the
+/// drawer of the Pod (on its Overview: the history keeps places, not tabs).
 #[test]
-fn enter_on_a_chain_node_opens_its_detail_and_escape_returns_to_the_chain() {
+fn enter_on_a_chain_node_opens_its_drawer_and_cmd_bracket_comes_back() {
     let store = ObjectKey::namespaced(Kind::SecretStore, "payments", "vault-backend");
     let chain = [
         (ChainFocus::Node(0), store.clone()),
         (ChainFocus::Node(1), selected_pod()),
     ];
-    // The chain view of the peek of the selected Pod, focused.
-    let mut ui = UiState {
-        focus: Region::Chain,
-        chain: ChainUi {
-            open: true,
-            start: Some(selected_pod()),
-            request_sent: true,
-            cursor: Some(ChainFocus::Node(0)),
-            ..ChainUi::default()
-        },
-        ..UiState::default()
-    };
-    ui.peek.open = true;
+    let mut ui = UiState::default();
+    press(&mut ui, KeyInput::char("w"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| (&detail.key, detail.tab)),
+        Some((&selected_pod(), DetailTab::Why))
+    );
+    ui.chain.cursor = Some(ChainFocus::Node(0));
     let outcome = press_with(
         &mut ui,
         &pods(),
@@ -296,12 +295,19 @@ fn enter_on_a_chain_node_opens_its_detail_and_escape_returns_to_the_chain() {
         ui.detail.as_ref().map(|detail| detail.key.clone()),
         Some(store)
     );
-    // A SecretStore has no Relations and no Logs.
+    assert_eq!(ui.screen, Screen::Pods);
+    assert_eq!(ui.focus, Region::Detail);
+    // A SecretStore has no Why and no Logs.
     let outcome = press(&mut ui, KeyInput::char("w"));
     assert!(sent(&outcome).is_empty());
-    let outcome = press(&mut ui, key(KeyName::Escape));
-    assert!(outcome.effects.contains(&Effect::Focus(FocusTarget::Chain)));
-    assert_eq!(ui.focus, Region::Chain);
+    let mut back = KeyInput::char("[");
+    back.command = true;
+    let outcome = press(&mut ui, back);
+    assert!(outcome.handled);
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| (&detail.key, detail.tab)),
+        Some((&selected_pod(), DetailTab::Overview))
+    );
 }
 
 #[test]
@@ -418,16 +424,13 @@ fn the_sidebar_closes_the_detail_and_shows_its_table() {
 #[test]
 fn opening_another_object_from_the_detail_keeps_the_way_back() {
     let mut ui = UiState {
-        focus: Region::Chain,
         chain: ChainUi {
-            open: true,
             start: Some(selected_pod()),
             request_sent: true,
             ..ChainUi::default()
         },
         ..UiState::default()
     };
-    ui.peek.open = true;
     open_detail(&mut ui, TableId::Pods, selected_pod(), DetailTab::Why);
     let store = ObjectKey::namespaced(Kind::SecretStore, "payments", "vault-backend");
     let effects = open_detail(&mut ui, TableId::Pods, store.clone(), DetailTab::Overview);
@@ -436,10 +439,10 @@ fn opening_another_object_from_the_detail_keeps_the_way_back() {
         command: Command::OpenDetail { key: store },
     }));
     let detail = ui.detail.as_ref().unwrap();
-    assert_eq!(detail.return_focus, Region::Chain);
+    assert_eq!(detail.return_focus, Region::Table);
     assert!(detail.saved_chain.is_some());
     close_detail(&mut ui);
-    assert_eq!(ui.focus, Region::Chain);
+    assert_eq!(ui.focus, Region::Table);
     assert_eq!(ui.chain.start, Some(selected_pod()));
 }
 
@@ -645,12 +648,11 @@ fn the_more_menu_closes_when_the_focus_leaves_the_detail() {
     assert_eq!(ui.focus, Region::Sidebar);
     press(&mut ui, command("["));
     assert!(ui.detail.is_none(), "⌘[ leaves the detail");
-    // The menu of the peek: the focus moving to the sidebar closes it.
-    let mut ui = UiState::default();
-    ui.peek.open = true;
-    ui.peek.menu = true;
+    // The menu of the issue pane: the focus moving to the sidebar closes it.
+    let mut ui = fixture::issues_ui();
+    ui.pane.menu = true;
     kd_ui_dioxus::keys::focus_region(&mut ui, Region::Sidebar);
-    assert!(!ui.peek.menu);
+    assert!(!ui.pane.menu);
 }
 
 #[test]
@@ -670,19 +672,24 @@ fn shift_e_shows_the_errors_only_then_every_line_and_moves_to_the_first_match() 
     assert_eq!(level(&ui), LevelFilter::All);
 }
 
+/// ⌘[ comes back through the drawers the user opened, then closes the drawer with the
+/// row still selected; the namespace of the eyebrow sets the namespace of every list,
+/// the drawer staying open.
 #[test]
-fn the_breadcrumb_back_and_cmd_bracket_come_back_to_the_same_row() {
-    use kd_ui_dioxus::keys::{crumb_back, crumb_list, crumb_namespace};
+fn cmd_bracket_comes_back_to_the_same_row_and_the_namespace_sets_the_lists() {
+    use kd_ui_dioxus::keys::drawer_namespace;
     let pods = pods();
     let row = pods.selected.clone().expect("a published selection");
-    // Enter on the selected row, then a related object from its detail.
+    let mut back = KeyInput::char("[");
+    back.command = true;
+    // Enter on the selected row, then a related object from its drawer.
     let mut ui = UiState::default();
     press(&mut ui, key(KeyName::Enter));
     let secret = ObjectKey::namespaced(Kind::Secret, "checkout", "db-credentials");
     open_detail(&mut ui, TableId::Pods, secret.clone(), DetailTab::Overview);
-    // ←: back to the detail of the row (the history of ⌘[).
-    let effects = crumb_back(&mut ui);
-    assert!(effects.contains(&Effect::Send {
+    // ⌘[: back to the drawer of the row.
+    let outcome = press(&mut ui, back.clone());
+    assert!(outcome.effects.contains(&Effect::Send {
         table: TableId::Pods,
         command: Command::OpenDetail { key: row.clone() }
     }));
@@ -690,57 +697,33 @@ fn the_breadcrumb_back_and_cmd_bracket_come_back_to_the_same_row() {
         ui.detail.as_ref().map(|detail| detail.key.clone()),
         Some(row.clone())
     );
-    // ← again: back to the list, the row still selected, the focus on the table.
-    let effects = crumb_back(&mut ui);
+    // ⌘[ again: the drawer closes, the row still selected, the focus on the list.
+    let outcome = press(&mut ui, back);
     assert!(ui.detail.is_none());
     assert_eq!(ui.screen, Screen::Pods);
     assert_eq!(ui.focus, Region::Table);
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        Effect::Send {
-            command: Command::CloseDetail,
-            ..
-        }
-    )));
+    assert!(sent(&outcome).contains(&Command::CloseDetail));
     assert_eq!(
         ui.pods.displayed_selection(pods.selected.as_ref()),
         Some(row.clone())
     );
 
-    // ⌘[ does the same from the detail.
+    // The namespace of the eyebrow: the namespace of every list, the drawer stays.
     press(&mut ui, key(KeyName::Enter));
-    let mut back = KeyInput::char("[");
-    back.command = true;
-    let outcome = press(&mut ui, back);
-    assert!(outcome.handled);
-    assert!(ui.detail.is_none());
-    assert_eq!(
-        ui.pods.displayed_selection(pods.selected.as_ref()),
-        Some(row.clone())
-    );
-
-    // The kind crumb: the list under the detail shows the row selected, so the detail
-    // only closes; the namespace crumb sets the namespace of the list.
-    press(&mut ui, key(KeyName::Enter));
-    let effects = crumb_list(&mut ui, Screen::Pods, pods.selected.as_ref());
-    assert!(ui.detail.is_none());
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        Effect::Send {
-            command: Command::CloseDetail,
-            ..
-        }
-    )));
-    press(&mut ui, key(KeyName::Enter));
-    let effects = crumb_namespace(&mut ui, Screen::Pods, "checkout".to_string());
-    assert!(ui.detail.is_none());
+    let effects = drawer_namespace(&mut ui, Screen::Pods, "checkout".to_string());
+    assert!(ui.detail.is_some());
     assert!(effects.contains(&Effect::Send {
         table: TableId::Pods,
         command: Command::SetNamespace {
             table: TableId::Pods,
-            namespace: Some("checkout".to_string())
+            namespace: kd_api::view::NamespaceFilter::one("checkout")
         }
     }));
+    assert_eq!(
+        ui.namespace.single(),
+        Some("checkout"),
+        "the namespace of every list"
+    );
 }
 
 /// 300 log lines with "needle" on every tenth; the lines in `long` carry `length`

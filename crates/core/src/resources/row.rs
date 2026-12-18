@@ -1,7 +1,8 @@
 //! Filter and sort of the generic rows: the [`TableRow`] of [`GenericRow`].
 //!
-//! - Filter: case-insensitive substring on the name, the namespace and every cell shown
-//!   by default (the first [`GenericRow::primary_cells`] cells).
+//! - Filter: the search of every list ([`kd_api::search`]): the name, the namespace,
+//!   every cell of the server (those the user hides too, times excepted) and the
+//!   labels.
 //! - Sort by a column of the server ([`SortColumn::Cell`]) by the type of its cells:
 //!   numbers by value, times as ages (the youngest first in ascending order), booleans,
 //!   then text; an empty cell comes first in ascending order.
@@ -10,32 +11,18 @@ use std::cmp::Ordering;
 
 use kd_api::resources::{CellValue, GenericRow};
 use kd_api::rows::Severity;
+use kd_api::search::SearchQuery;
 use kd_api::view::{SortColumn, ViewMarks};
 
-use crate::table::{TableRow, contains_ignoring_case};
+use crate::table::TableRow;
 
 impl TableRow for GenericRow {
     fn severity(&self) -> Severity {
         self.severity
     }
 
-    fn matches_filter(&self, lowercase_filter: &str) -> bool {
-        if lowercase_filter.is_empty() {
-            return true;
-        }
-        let namespace_matches = self
-            .key
-            .namespace
-            .as_deref()
-            .is_some_and(|namespace| contains_ignoring_case(namespace, lowercase_filter));
-        namespace_matches
-            || contains_ignoring_case(&self.key.name, lowercase_filter)
-            || self
-                .cells
-                .iter()
-                .take(usize::from(self.primary_cells))
-                .filter_map(CellValue::filter_text)
-                .any(|text| contains_ignoring_case(&text, lowercase_filter))
+    fn matches_filter(&self, query: &SearchQuery) -> bool {
+        query.matches(self)
     }
 
     fn compare_by(&self, other: &Self, column: SortColumn) -> Ordering {

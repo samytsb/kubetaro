@@ -29,6 +29,10 @@ containers:
       - {kind: secret, name: api-env, optional: true}
       - {kind: config_map, name: api-config}
     image: registry.example.com/api:1.4
+    ports:
+      - {name: http, port: 8080, protocol: TCP}
+      - {name: dns, port: 5353, protocol: UDP}
+      - {port: 9090}
 ephemeral_containers:
   - name: debugger
     env_key_refs:

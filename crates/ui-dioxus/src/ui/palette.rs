@@ -19,14 +19,14 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
 use dioxus::prelude::*;
-use kd_api::resources::ResourceKind;
+use kd_api::resources::{ResourceKind, argo, cert_manager};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
 use kd_shell::palette::{PaletteEntry, PaletteIndex};
 
-use super::sidebar::{Count, kind_count, screen_count};
+use super::sidebar::{Count, entry_label, screen_count};
 use super::{View, icons};
 use crate::matcher::{self, Found};
 use crate::palette::{
@@ -125,9 +125,15 @@ pub fn model(view: &View) -> Model {
     let frame = view.frame.clone();
     let protected = view.data.protected.clone();
     let list_of = move |key: &ObjectKey| list_screen(key, &kinds);
-    let cluster_block =
-        crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Delete);
-    let exec_block = move |pod: &ObjectKey| crate::protected::exec_block(&frame, &protected, pod);
+    // The gate of the action bar of the drawer: the palette cannot drift from it.
+    let block = move |key: &ObjectKey, action: crate::actions::ObjectAction| {
+        crate::actions::block(&frame, &protected, key, action)
+    };
+    // The state of the action bar of the drawer too.
+    let state_frame = view.frame.clone();
+    let detail = view.data.detail.clone();
+    let state =
+        move |key: &ObjectKey| crate::actions::state_of(&state_frame, detail.as_deref(), key);
     let contexts: Vec<ContextItem> = view
         .frame
         .contexts
@@ -146,8 +152,8 @@ pub fn model(view: &View) -> Model {
             actions: &action_items,
             namespaces: &namespaces,
             list_of: &list_of,
-            exec_block: &exec_block,
-            cluster_block,
+            block: &block,
+            state: &state,
             contexts: &contexts,
             all_contexts: view.frame.no_context(),
         },
@@ -162,88 +168,48 @@ pub fn model(view: &View) -> Model {
     }
 }
 
-/// The screens of "Aller à": the dashboard, Pods, Deployments, External Secrets, Argo
-/// CD and cert-manager when served, with their counts and G keys. None before the
+/// The screens of "Aller à": every entry of the sidebar ([`super::kinds::tree`]), in
+/// its order, with its count and its G keys: the dashboard, Issues, every kind the user
+/// can list, the port-forwards. With an empty query only the suggested ones show: the
+/// dashboard, Issues, Pods, Deployments, External Secrets, Applications and
+/// Certificates when served, the port-forwards while there is one. None before the
 /// first pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
         return Vec::new();
     }
-    let catalog = view.catalog();
-    let kinds = &view.frame.kinds;
-    let mut items = vec![
-        GoToView {
-            item: GoToItem {
-                screen: Screen::Issues,
-                label: catalog.text(kd_catalog::issues::keys::TITLE),
-            },
-            icon: icons::inbox,
-            count: screen_count(view, Screen::Issues),
-            keys: &["G", "I"],
-        },
-        GoToView {
-            item: GoToItem {
-                screen: Screen::Overview,
-                label: catalog.text(ov_keys::NAV),
-            },
-            icon: icons::overview,
-            count: None,
-            keys: &["G", "O"],
-        },
-        GoToView {
-            item: GoToItem {
-                screen: Screen::Pods,
-                label: catalog.text(keys::NAV_PODS),
-            },
-            icon: icons::workloads,
-            count: screen_count(view, Screen::Pods),
-            keys: &["G", "P"],
-        },
-    ];
     let deployments = crate::overview::kinds::deployments();
-    if let Some(kind) = kinds.get(deployments).filter(|kind| kind.can_list) {
-        items.push(GoToView {
-            item: GoToItem {
-                screen: Screen::Kind(kind.id),
-                label: catalog.kind_label(kind),
-            },
-            icon: icons::layers,
-            count: kind_count(view, kind),
-            keys: &[],
-        });
-    }
-    items.push(GoToView {
-        item: GoToItem {
-            screen: Screen::ExternalSecrets,
-            label: catalog.text(keys::NAV_EXTERNAL_SECRETS),
-        },
-        icon: icons::key,
-        count: screen_count(view, Screen::ExternalSecrets),
-        keys: &["G", "E"],
-    });
-    if crate::argo::served(kinds) {
-        items.push(GoToView {
-            item: GoToItem {
-                screen: Screen::Argo,
-                label: catalog.text(kd_catalog::kinds::argo::keys::TITLE),
-            },
-            icon: icons::argo,
-            count: screen_count(view, Screen::Argo),
-            keys: &[],
-        });
-    }
-    if crate::cert_manager::served(kinds) {
-        items.push(GoToView {
-            item: GoToItem {
-                screen: Screen::CertManager,
-                label: catalog.text(kd_catalog::kinds::cert_manager::keys::TITLE),
-            },
-            icon: icons::certificate,
-            count: screen_count(view, Screen::CertManager),
-            keys: &[],
-        });
-    }
-    items
+    let forwards = !view.frame.status.forwards.is_empty();
+    super::kinds::tree(&view.frame.kinds)
+        .iter()
+        .flat_map(|section| section.entries.iter())
+        .map(|entry| {
+            let screen = entry.screen;
+            let (icon, keys, suggested): (fn(u32) -> Element, &'static [&'static str], bool) =
+                match screen {
+                    Screen::Overview => (icons::overview, &["G", "O"], true),
+                    Screen::Issues => (icons::inbox, &["G", "I"], true),
+                    Screen::Pods => (icons::workloads, &["G", "P"], true),
+                    Screen::ExternalSecrets => (icons::key, &["G", "E"], true),
+                    Screen::PortForwards => (icons::forward, &[], forwards),
+                    Screen::Kind(id) if id == argo::applications() => (icons::argo, &[], true),
+                    Screen::Kind(id) if id == cert_manager::certificates() => {
+                        (icons::certificate, &[], true)
+                    }
+                    Screen::Kind(id) => (icons::layers, &[], id == deployments),
+                };
+            GoToView {
+                item: GoToItem {
+                    screen,
+                    label: entry_label(view, entry),
+                    suggested,
+                },
+                icon,
+                count: screen_count(view, screen),
+                keys,
+            }
+        })
+        .collect()
 }
 
 /// The actions of "Actions": the context, the namespace, a kubeconfig file, the
@@ -346,34 +312,27 @@ fn action_items(view: &View) -> Vec<ActionView> {
         .collect()
 }
 
-/// The namespaces the selector of the list shown offers; none on the dashboard, in a
-/// detail, or for a kind without namespaces.
+/// Whether the screen shown has the namespace token (the namespaced lists and Issues):
+/// not the dashboard, the page of the port-forwards, nor a kind without namespaces.
+fn has_namespace_token(view: &View) -> bool {
+    let namespaced = match view.ui.screen {
+        Screen::Kind(id) => view.frame.kinds.get(id).map(|kind| kind.namespaced),
+        _ => None,
+    };
+    crate::lists::shows_namespace_token(view.ui.screen, false, namespaced)
+}
+
+/// The namespaces the token of the list shown offers (the same on every list,
+/// [`crate::lists::namespace_choices`]); none under a wide drawer or on a screen
+/// without the token.
 pub fn namespace_target(view: &View) -> NamespaceTarget {
-    if view.ui.detail.is_some() {
+    if view.ui.list_covered() || !has_namespace_token(view) {
         return NamespaceTarget::None;
     }
-    match view.ui.screen {
-        Screen::Issues | Screen::Overview => NamespaceTarget::None,
-        Screen::Pods => NamespaceTarget::List(view.frame.pods.namespaces.clone()),
-        Screen::ExternalSecrets => {
-            NamespaceTarget::List(view.frame.external_secrets.namespaces.clone())
-        }
-        screen @ (Screen::Argo | Screen::CertManager | Screen::Kind(_)) => {
-            let Some(id) = screen.kind() else {
-                return NamespaceTarget::None;
-            };
-            let namespaced = view.frame.kinds.get(id).is_none_or(|kind| kind.namespaced);
-            if !namespaced {
-                return NamespaceTarget::None;
-            }
-            let table = &view.frame.kind_view;
-            if table.kind == Some(id) {
-                NamespaceTarget::List(table.table.namespaces.clone())
-            } else {
-                NamespaceTarget::List(Vec::new())
-            }
-        }
-    }
+    NamespaceTarget::List(crate::lists::namespace_choices(
+        &view.frame,
+        &view.ui.namespace,
+    ))
 }
 
 /// The title of the list shown, for "Namespace de <list>".
@@ -384,8 +343,7 @@ fn list_title(view: &View) -> String {
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
-        Screen::Argo => catalog.text(kd_catalog::kinds::argo::keys::TITLE),
-        Screen::CertManager => catalog.text(kd_catalog::kinds::cert_manager::keys::TITLE),
+        Screen::PortForwards => catalog.text(keys::PORT_FORWARD_SECTION),
         Screen::Kind(id) => view
             .frame
             .kinds
@@ -395,23 +353,16 @@ fn list_title(view: &View) -> String {
     }
 }
 
-/// The namespace scope of the list shown: its namespace, or "Tous les namespaces".
+/// The namespace scope of the list shown, as its token reads: the one namespace
+/// picked for every list, "3 namespaces", or "Tous les namespaces" (also on a screen
+/// without the namespace token).
 fn namespace_scope(view: &View) -> String {
-    let namespace = match view.ui.screen {
-        Screen::Pods => view.frame.pods.namespace.clone(),
-        Screen::ExternalSecrets => view.frame.external_secrets.namespace.clone(),
-        screen @ (Screen::Argo | Screen::CertManager | Screen::Kind(_)) => {
-            let table = &view.frame.kind_view;
-            (table.kind == screen.kind())
-                .then(|| table.table.namespace.clone())
-                .flatten()
-        }
-        Screen::Issues | Screen::Overview => None,
-    };
-    match namespace {
-        Some(namespace) => display_safe(&namespace).into_owned(),
-        None => view.catalog().text(kd_catalog::kinds::keys::ALL_NAMESPACES),
+    if !has_namespace_token(view) {
+        return view.catalog().text(kd_catalog::kinds::keys::ALL_NAMESPACES);
     }
+    let catalog = view.catalog();
+    super::lists::namespace_value(catalog, &view.ui.namespace)
+        .unwrap_or_else(|| catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES))
 }
 
 /// The name of the kind of `key`: the engine kinds by their name, a kind of the generic
@@ -436,8 +387,8 @@ pub(crate) fn object_icon(key: &ObjectKey) -> Element {
         Kind::Secret => icons::key(16),
         Kind::SecretStore | Kind::ClusterSecretStore => icons::database(16),
         Kind::ConfigMap => icons::config(16),
-        Kind::Resource(id) if Screen::Argo.kind() == Some(id) => icons::argo(16),
-        Kind::Resource(id) if Screen::CertManager.kind() == Some(id) => icons::certificate(16),
+        Kind::Resource(id) if id == argo::applications() => icons::argo(16),
+        Kind::Resource(id) if id == cert_manager::certificates() => icons::certificate(16),
         _ => icons::layers(16),
     }
 }
@@ -489,6 +440,10 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::ShowValues(key)) => format!("values-{}", object(key)),
         (_, RowAction::CopyChain(key)) => format!("copy-{}", object(key)),
         (_, RowAction::PortForward(key)) => format!("forward-{}", object(key)),
+        (_, RowAction::Scale(key)) => format!("scale-{}", object(key)),
+        (_, RowAction::Restart(key)) => format!("restart-{}", object(key)),
+        (_, RowAction::Ask(key, action)) => format!("{action:?}-{}", object(key)),
+        (_, RowAction::Edit(key)) => format!("edit-{}", object(key)),
         (_, RowAction::Delete(key)) => format!("delete-{}", object(key)),
         (_, RowAction::GoTo(screen)) => format!("go-{screen:?}"),
         (_, RowAction::SwitchContext) => "context".to_string(),
@@ -867,6 +822,54 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             false,
             enter,
         ),
+        // Its "Continuer…" opens the confirmation popup, like every protected action.
+        RowAction::Scale(_) => action_body(
+            icons::scale,
+            catalog.text(keys::SCALE_ACTION),
+            Some(match &row.disabled {
+                Some((code, params)) => catalog.message(*code, params, view.frame.now),
+                None => catalog.text(keys::PALETTE_PROTECTED),
+            }),
+            &[],
+            true,
+            enter,
+        ),
+        // Running it opens the confirmation popup, like every protected action.
+        RowAction::Restart(_) => action_body(
+            icons::restart,
+            catalog.text(keys::RESTART_ACTION),
+            Some(match &row.disabled {
+                Some((code, params)) => catalog.message(*code, params, view.frame.now),
+                None => catalog.text(keys::PALETTE_PROTECTED),
+            }),
+            &[],
+            true,
+            enter,
+        ),
+        // Running it opens the confirmation popup, like every protected action.
+        RowAction::Ask(_, action) => action_body(
+            super::actions::icon_of(*action).unwrap_or(icons::search),
+            super::actions::label(view, *action),
+            Some(match &row.disabled {
+                Some((code, params)) => catalog.message(*code, params, view.frame.now),
+                None => catalog.text(keys::PALETTE_PROTECTED),
+            }),
+            &[],
+            true,
+            enter,
+        ),
+        // Its "Vérifier…" opens the confirmation popup, like every protected action.
+        RowAction::Edit(_) => action_body(
+            icons::pencil,
+            catalog.text(keys::EDIT_ACTION),
+            Some(match &row.disabled {
+                Some((code, params)) => catalog.message(*code, params, view.frame.now),
+                None => catalog.text(keys::PALETTE_PROTECTED),
+            }),
+            &["⌘", "E"],
+            true,
+            enter,
+        ),
         // Running it opens the confirmation popup, like every protected action.
         RowAction::Delete(_) => action_body(
             icons::trash,
@@ -885,15 +888,19 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 Some(item) => (item.icon, item.item.label.clone(), item.keys),
                 None => (icons::layers as fn(u32) -> Element, String::new(), &[][..]),
             };
-            let count = item.and_then(|item| item.count.as_ref()).map(|count| {
-                let number = catalog.count(count.value);
-                let key = if count.tone == "bad" {
-                    keys::PALETTE_FAILING
-                } else {
-                    ov_keys::HEALTH_WATCH
-                };
-                catalog.text_count(key, count.value, &[("count", &number)])
-            });
+            // A count with a tone only (the running port-forwards are not a problem).
+            let count = item
+                .and_then(|item| item.count.as_ref())
+                .filter(|count| !count.tone.is_empty())
+                .map(|count| {
+                    let number = catalog.count(count.value);
+                    let key = if count.tone == "bad" {
+                        keys::PALETTE_FAILING
+                    } else {
+                        ov_keys::HEALTH_WATCH
+                    };
+                    catalog.text_count(key, count.value, &[("count", &number)])
+                });
             action_body(icon, label, count, keys, false, enter)
         }
         RowAction::OpenContext(name) => context_body(view, name, enter, twin),
@@ -1019,7 +1026,7 @@ fn footer(view: &View, objects: bool) -> Element {
     let move_label = catalog.text(keys::HINT_NAVIGATE);
     let open_label = catalog.text(keys::HINT_OPEN);
     let actions_label = catalog.text(keys::PALETTE_HINT_ACTIONS);
-    let list_label = catalog.text(keys::PALETTE_HINT_OPEN_IN_PEEK);
+    let list_label = catalog.text(keys::PALETTE_HINT_SHOW_IN_LIST);
     let all = catalog.text(keys::PALETTE_ALL_SHORTCUTS);
     let sheet_view = view.clone();
     rsx! {

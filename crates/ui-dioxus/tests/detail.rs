@@ -1,6 +1,7 @@
-//! Headless renders (dioxus-ssr) of the detail view and its logs: each tab, each log
-//! state, the search, the "Reprendre ↓ (n)" pill, the window of 10 000 lines, and
-//! cluster text drawn as text.
+//! Headless renders (dioxus-ssr) of the detail drawer and its logs: the drawer beside
+//! the list (docked from 1 280 px, over it below, the whole panel when wide), each tab,
+//! each log state, the search, the "Reprendre ↓ (n)" pill, the window of 10 000 lines,
+//! and cluster text drawn as text.
 
 use dioxus::prelude::*;
 use kd_api::codes::param;
@@ -66,32 +67,45 @@ fn params(pairs: &[(&str, &str)]) -> Params {
 }
 
 #[test]
-fn the_detail_takes_the_place_of_the_table_with_its_header_and_tabs() {
-    let html = render(
-        detail_fixture(pod_detail()),
-        detail_ui(detail_pod(), DetailTab::Overview),
-    );
+fn the_drawer_shows_beside_the_list_with_its_header_its_actions_and_its_tabs() {
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    ui.screen = kd_ui_dioxus::state::Screen::Pods;
+    let html = render(detail_fixture(pod_detail()), ui);
     assert!(html.contains("aria-label=\"Détail\""));
-    assert!(!html.contains("role=\"grid\""), "no table under the detail");
-    // The main bar is the breadcrumb: ← (⌘[), the list, the namespace, the name.
-    assert!(html.contains("title=\"Retour (⌘[)\""));
-    assert!(html.contains(">Pods</button>"));
+    assert!(
+        html.contains("role=\"grid\""),
+        "the list stays beside the drawer"
+    );
+    assert!(
+        html.contains("<h1>Pods</h1>"),
+        "the main bar stays the list's"
+    );
+    // The eyebrow: the kind, its namespace (a link to the list on it), "⤢" and ×.
+    assert!(html.contains("<span class=\"ew\" title=\"Pod\">Pod</span>"));
     assert!(html.contains(">payments</button>"));
-    assert!(html.contains(&format!(
-        "class=\"cb-name mono\" title=\"{0}\">{0}</b>",
-        fixture::DETAIL_POD
-    )));
-    // Logs l, Shell s, ⋯ on the right.
-    assert!(html.contains(">Logs<span class=\"kbd\">l</span>"));
-    assert!(html.contains("class=\"kbd\">s</span>"));
-    assert!(html.contains("aria-label=\"Plus d&#39;actions\""));
+    assert!(html.contains("aria-label=\"Pleine largeur\""));
+    assert!(html.contains("aria-label=\"Fermer le détail\""));
+    // The action bar: Logs l, Shell s, "Redirection de port… ⇧F", "Supprimer… ⌘⌫",
+    // then ⋯.
+    let mut last = 0;
+    for part in [
+        ">Logs<span class=\"kbd\">l</span>",
+        "class=\"kbd\">s</span>",
+        ">Redirection de port…<span class=\"kbd\">⇧F</span>",
+        ">Supprimer…<span class=\"kbd\">⌘⌫</span>",
+        "aria-label=\"Plus d&#39;actions\"",
+    ] {
+        let at = html[last..]
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} missing or out of order"));
+        last += at;
+    }
     // Header: the name in mono, the status badge with the restarts, the meta line.
     assert!(html.contains(&format!(
         "id=\"detail-name\" class=\"mono\" title=\"{0}\">{0}</h2>",
         fixture::DETAIL_POD
     )));
     assert!(html.contains(">CrashLoopBackOff · 4 redémarrages<"));
-    assert!(html.contains(">Pod<"));
     assert!(html.contains("<b>payments</b>"));
     assert!(html.contains(">1/2<"));
     assert!(html.contains(">4 redémarrages<"));
@@ -117,9 +131,49 @@ fn the_detail_takes_the_place_of_the_table_with_its_header_and_tabs() {
         html.contains("aria-label=\"En échec\""),
         "the dot says why it is there"
     );
-    // Two columns: the related objects, the properties and the labels on the right.
-    assert!(html.contains("class=\"ov\""));
+    // One column in the drawer: the related objects, the properties and the labels
+    // under the main part.
+    assert!(html.contains("class=\"ov one\""));
     assert!(html.contains("class=\"ov-side\""));
+}
+
+/// From 1 280 px the drawer is docked beside the list (the list narrows); below, it lies
+/// over the list. Wide ("⤢", `z`), it takes the whole main panel and the list is not
+/// drawn; its Overview has two columns where the drawer docks.
+#[test]
+fn the_drawer_docks_from_1280_px_and_lies_over_the_list_below() {
+    let at = |width: f64, wide: bool| {
+        let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+        ui.screen = kd_ui_dioxus::state::Screen::Pods;
+        ui.window.width = width;
+        if let Some(detail) = ui.detail.as_mut() {
+            detail.wide = wide;
+        }
+        render(detail_fixture(pod_detail()), ui)
+    };
+    let docked = at(1280.0, false);
+    assert!(docked.contains("class=\"cols with-drawer\""), "{docked}");
+    assert!(docked.contains("<aside class=\"drawer docked\""));
+    assert!(docked.contains("--drawer-w: 560px;"));
+    assert!(
+        docked.contains("class=\"drawer-edge\""),
+        "its edge drags its width"
+    );
+    assert!(docked.contains("role=\"grid\""));
+    let over = at(1279.0, false);
+    assert!(!over.contains("with-drawer"), "{over}");
+    assert!(over.contains("<aside class=\"drawer over\""));
+    assert!(over.contains("role=\"grid\""), "the list stays under it");
+    // Wide: no list, two columns in the Overview where the drawer docks.
+    let wide = at(1440.0, true);
+    assert!(wide.contains("<aside class=\"drawer wide\""));
+    assert!(!wide.contains("role=\"grid\""), "the list is not drawn");
+    assert!(!wide.contains("drawer-edge"));
+    assert!(wide.contains("class=\"ov\""));
+    assert!(wide.contains("aria-label=\"Revenir à côté de la liste\""));
+    assert!(wide.contains("aria-pressed=\"true\""));
+    let wide_narrow_window = at(1279.0, true);
+    assert!(wide_narrow_window.contains("class=\"ov one\""));
 }
 
 #[test]
@@ -240,7 +294,7 @@ fn a_missing_or_deleted_object_says_so() {
         detail_fixture(deleted),
         detail_ui(detail_pod(), DetailTab::Overview),
     );
-    assert!(html.contains("center detail deleted"));
+    assert!(html.contains("<aside class=\"drawer docked deleted\""));
     assert!(html.contains(&format!("{} supprimé à", fixture::DETAIL_POD)));
 }
 
@@ -775,4 +829,417 @@ fn the_why_tab_of_an_application_and_a_certificate_draws_the_shared_why() {
     assert!(html.contains(">Pourquoi<i class=\"wdot\""));
     assert!(html.contains(">Le défi ACME de <"));
     assert!(html.contains("class=\"tag root\">Cause racine<"));
+}
+
+/// The Why tab shows only while the object fails, and only on a Pod, an ExternalSecret,
+/// an Application or a Certificate: a CrashLoop Pod has it with its red dot; the same
+/// Pod running has none; a Deployment never has one (its owners and children are in
+/// "Liés", how each is related in the tooltip of its kind); a healthy Application has
+/// none, a degraded one has it with its dot.
+#[test]
+fn the_why_tab_shows_only_while_the_object_fails() {
+    use kd_api::detail::{DetailStatus, DetailSummary};
+    use kd_api::resources::{RelatedObject, RelationKind, ResourceId};
+    use kd_api::rows::{ReadyCount, Severity};
+    use kd_api::{Kind, ObjectKey};
+
+    // The CrashLoop Pod: Why, with its dot.
+    let html = render(
+        detail_fixture(pod_detail()),
+        detail_ui(detail_pod(), DetailTab::Overview),
+    );
+    assert!(html.contains(">Pourquoi<i class=\"wdot\""));
+
+    // The same Pod running and ready: no Why tab, whatever the reducer noted.
+    let mut running = pod_detail();
+    running.header.status = DetailStatus::Pod {
+        status: "Running".to_string(),
+        severity: Severity::Healthy,
+        ready: ReadyCount { ready: 2, total: 2 },
+        restarts: 0,
+    };
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    ui.detail.as_mut().expect("the detail").failing = false;
+    let html = render(detail_fixture(running), ui);
+    assert!(html.contains(">Vue d&#39;ensemble<"));
+    assert!(!html.contains(">Pourquoi"), "a running Pod has no Why tab");
+
+    // A Deployment, failing or not: no Why tab; its ReplicaSet is in "Liés".
+    let key = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        "checkout",
+        "checkout-api",
+    );
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.severity = Severity::Failing;
+        summary.relations = vec![RelatedObject {
+            relation: RelationKind::Child,
+            label: None,
+            kind_name: "ReplicaSet".to_string(),
+            namespace: Some("checkout".to_string()),
+            name: "checkout-api-7d9f8".to_string(),
+            key: None,
+        }];
+    }
+    let html = render(detail_fixture(detail), detail_ui(key, DetailTab::Overview));
+    assert!(!html.contains(">Pourquoi"), "a Deployment has no Why tab");
+    assert!(html.contains(">Liés<"));
+    assert!(html.contains("title=\"ReplicaSet · Enfant\">ReplicaSet<"));
+    assert!(html.contains(">checkout-api-7d9f8<"));
+
+    // An Application: no Why tab while it is synced and healthy, Why with its dot once
+    // it is degraded.
+    let key = fixture::argo_app("payments-api");
+    let healthy = fixture::resource_detail(key.clone(), fixture::argo_healthy_fields(), None);
+    let mut ui = detail_ui(key.clone(), DetailTab::Overview);
+    ui.detail.as_mut().expect("the detail").failing = false;
+    let html = render(detail_fixture(healthy), ui);
+    assert!(
+        !html.contains(">Pourquoi"),
+        "a healthy Application has no Why tab"
+    );
+    let degraded = fixture::resource_detail(key.clone(), fixture::argo_degraded_fields(), None);
+    let html = render(
+        detail_fixture(degraded),
+        detail_ui(key, DetailTab::Overview),
+    );
+    assert!(html.contains(">Pourquoi<i class=\"wdot\""));
+}
+
+/// The `<button …>` tag that holds `label`.
+fn button_with<'a>(html: &'a str, label: &str) -> &'a str {
+    let at = html.find(label).unwrap_or_else(|| panic!("{label}"));
+    let start = html[..at].rfind("<button").expect("its button");
+    &html[start..at]
+}
+
+/// The action bar of a Service detail: "Redirection de port… ⇧F", then "Supprimer… ⌘⌫"
+/// in the danger style of the bar, then "⋯" (no Logs, no Shell); a click on each only
+/// asks the host (the request of `⇧F`, of ⌘⌫). A ConfigMap has Delete only. Without a
+/// confirmed identity both are disabled, their reason in their tooltip and their
+/// accessible description.
+#[test]
+fn a_service_detail_shows_port_forward_and_delete_on_its_bar() {
+    use kd_api::protected::ProtectedAction;
+    use kd_api::resources::ResourceId;
+    use kd_api::{Command, Kind, ObjectKey};
+    use kd_ui_dioxus::actions::{ObjectAction, Surface, click};
+    use kd_ui_dioxus::keys::Effect;
+
+    let service = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let page = |fixture: Fixture, key: &ObjectKey| {
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        let at = html
+            .find("class=\"mb-right\"")
+            .expect("the right of the bar");
+        html[at..].to_string()
+    };
+    let detail = || fixture::resource_detail(service.clone(), Vec::new(), None);
+    let bar = page(detail_fixture(detail()), &service);
+    let forward = bar
+        .find(">Redirection de port…<span class=\"kbd\">⇧F</span>")
+        .expect("Port-forward");
+    let delete = bar
+        .find(">Supprimer…<span class=\"kbd\">⌘⌫</span>")
+        .expect("Delete");
+    let more = bar.find("aria-label=\"Plus d&#39;actions\"").expect("⋯");
+    assert!(forward < delete && delete < more);
+    assert!(button_with(&bar, ">Supprimer…").contains("class=\"btn delete\""));
+    assert!(!button_with(&bar, ">Supprimer…").contains("disabled"));
+    assert!(!bar[..more].contains(">Shell<") && !bar[..more].contains(">Logs<"));
+
+    // The clicks only ask the host.
+    let sent = |effects: Vec<Effect>| -> Vec<Command> {
+        effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Send { command, .. } => Some(command),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut ui = detail_ui(service.clone(), DetailTab::Overview);
+    assert_eq!(
+        sent(click(
+            &mut ui,
+            Surface::Detail,
+            &service,
+            ObjectAction::PortForward
+        )),
+        vec![Command::RequestPortForward {
+            object: service.clone(),
+            remote_port: None,
+            local_port: None,
+        }]
+    );
+    assert_eq!(
+        sent(click(
+            &mut ui,
+            Surface::Detail,
+            &service,
+            ObjectAction::Delete
+        )),
+        vec![Command::RequestProtectedAction {
+            action: ProtectedAction::Delete {
+                object: service.clone(),
+            },
+        }]
+    );
+
+    // A ConfigMap: Delete only.
+    let config_map = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "configmaps")),
+        "payments",
+        "settings",
+    );
+    let bar = page(
+        detail_fixture(fixture::resource_detail(
+            config_map.clone(),
+            Vec::new(),
+            None,
+        )),
+        &config_map,
+    );
+    assert!(bar.contains(">Supprimer…<"));
+    assert!(!bar.contains(">Redirection de port…<"));
+
+    // An identity not confirmed: both disabled with the reason.
+    let mut fixture = detail_fixture(detail());
+    fixture.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+    let bar = page(fixture, &service);
+    for (label, id) in [
+        (">Redirection de port…", "detail-forward-reason"),
+        (">Supprimer…", "detail-delete-reason"),
+    ] {
+        let tag = button_with(&bar, label);
+        assert!(tag.contains("disabled"), "{tag}");
+        assert!(tag.contains(&format!("aria-describedby=\"{id}\"")), "{tag}");
+        assert!(bar.contains(&format!("<span id=\"{id}\" class=\"protected-reason vh\">")));
+    }
+}
+
+/// The "⋯" of the drawer of a Pod has "Copier le nom" and "Copier la chaîne". Without a
+/// confirmed identity, its protected buttons are disabled, the reason in their tooltip
+/// and their accessible description.
+#[test]
+fn the_drawer_of_a_pod_has_its_copies_and_its_disabled_reasons() {
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    ui.screen = kd_ui_dioxus::state::Screen::Pods;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.menu = true;
+    }
+    let html = render(detail_fixture(pod_detail()), ui.clone());
+    let at = html.find("class=\"dactions\"").expect("the action row");
+    let row = &html[at..];
+    let copy_name = row.find(">Copier le nom<").expect("Copier le nom");
+    let copy_chain = row.find(">Copier la chaîne<").expect("Copier la chaîne");
+    assert!(copy_name < copy_chain);
+    let mut fixture = detail_fixture(pod_detail());
+    fixture.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+    let html = render(fixture, ui);
+    let reason = Catalog::french_utc().message(
+        Code::ProtectedIdentityUnconfirmed,
+        &Params::new(),
+        fixture::NOW,
+    );
+    assert!(
+        html.contains(&format!("title=\"{}\"", esc(&reason))),
+        "{html}"
+    );
+    for label in [">Redirection de port…<", ">Supprimer…<"] {
+        assert!(button_with(&html, label).contains("disabled"), "{label}");
+    }
+}
+
+/// The "Ports" section of a Service: one row per port as kubectl writes it, with its
+/// nodePort; one "Rediriger…" per TCP port and none on a UDP port; the text lines of
+/// the ports are not drawn twice. The click asks for the dialog with that remote port. A
+/// running forward of a port shows its address and "Arrêter" instead; without a
+/// confirmed identity the buttons are disabled with the reason of the bar's
+/// "Redirection de port…".
+#[test]
+fn a_service_detail_has_one_forward_per_tcp_port() {
+    use kd_api::detail::{DetailSummary, PortView};
+    use kd_api::port_forward::{ForwardKind, ForwardState, PortForward};
+    use kd_api::resources::{ResourceId, SummaryField};
+    use kd_api::{Command, Kind, ObjectKey};
+    use kd_ui_dioxus::actions::forward_port;
+    use kd_ui_dioxus::keys::Effect;
+
+    let service = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let port = |name: &str, number: u16, target: Option<&str>, protocol: &str| PortView {
+        name: Some(name.to_string()),
+        port: number,
+        target_port: target.map(str::to_string),
+        protocol: protocol.to_string(),
+        node_port: None,
+        container: None,
+    };
+    let detail = || {
+        let line = |value: &str| SummaryField {
+            label: "kinds.field.service_port".to_string(),
+            value: value.to_string(),
+        };
+        let mut detail = fixture::resource_detail(
+            service.clone(),
+            vec![line("http 80→8080/TCP nodePort 30080"), line("dns 53/UDP")],
+            None,
+        );
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.ports = vec![
+                PortView {
+                    node_port: Some(30080),
+                    ..port("http", 80, Some("8080"), "TCP")
+                },
+                port("dns", 53, Some("53"), "UDP"),
+                port("grpc", 9000, Some("grpc"), "TCP"),
+            ];
+        }
+        detail
+    };
+    let section = |html: &str| {
+        let at = html
+            .find("class=\"dsec ports-part\"")
+            .expect("the Ports section");
+        let end = html[at..].find("</section>").expect("its end");
+        html[at..at + end].to_string()
+    };
+    let html = render(
+        detail_fixture(detail()),
+        detail_ui(service.clone(), DetailTab::Overview),
+    );
+    let ports = section(&html);
+    assert!(ports.contains("<h3>Ports</h3>"));
+    let rows: Vec<&str> = ports.split("<li ").skip(1).collect();
+    assert_eq!(rows.len(), 3, "{ports}");
+    assert!(rows[0].contains(">http 80→8080/TCP<") && rows[0].contains(">nodePort 30080<"));
+    assert!(rows[1].contains(">dns 53/UDP<") && !rows[1].contains("<button"));
+    assert!(rows[2].contains(">grpc 9000→grpc/TCP<"));
+    assert_eq!(count(&ports, ">Rediriger…<"), 2);
+    assert!(button_with(rows[0], ">Rediriger…<").contains("aria-label=\"Rediriger le port 80…\""));
+    assert!(!button_with(rows[0], ">Rediriger…<").contains("disabled"));
+    // The text lines of the ports are not drawn as fields too.
+    assert!(!html.contains("http 80→8080/TCP nodePort 30080"));
+
+    // The click asks the host for the dialog with that remote port, nothing else.
+    let mut ui = detail_ui(service.clone(), DetailTab::Overview);
+    let sent: Vec<Command> = forward_port(&mut ui, &service, 80)
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Send { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        vec![Command::RequestPortForward {
+            object: service.clone(),
+            remote_port: Some(80),
+            local_port: None,
+        }]
+    );
+
+    // A running forward of port 80: its address (a link once Active) and "Arrêter"; an
+    // ended forward of port 9000 changes nothing.
+    let mut running = detail_fixture(detail());
+    let forward = |id: u64, remote: u16, local: u16, state: ForwardState| PortForward {
+        id,
+        object: service.clone(),
+        kind: ForwardKind::Service,
+        local_port: local,
+        remote_port: remote,
+        state,
+    };
+    running.status.forwards = vec![
+        forward(2, 80, 8080, ForwardState::Active),
+        forward(1, 9000, 9000, ForwardState::Stopped),
+    ];
+    let html = render(running, detail_ui(service.clone(), DetailTab::Overview));
+    let ports = section(&html);
+    let rows: Vec<&str> = ports.split("<li ").skip(1).collect();
+    assert!(
+        rows[0].contains("href=\"http://127.0.0.1:8080\""),
+        "{}",
+        rows[0]
+    );
+    assert!(rows[0].contains(">127.0.0.1:8080<"));
+    assert!(rows[0].contains("class=\"dot active\""));
+    assert!(
+        button_with(rows[0], ">Arrêter<")
+            .contains("aria-label=\"Arrêter la redirection du port 80\"")
+    );
+    assert!(!rows[0].contains(">Rediriger…<"));
+    assert!(rows[2].contains(">Rediriger…<"));
+
+    // Without a confirmed identity: disabled, described by the reason of the bar.
+    let mut unconfirmed = detail_fixture(detail());
+    unconfirmed.status.connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+    let html = render(unconfirmed, detail_ui(service.clone(), DetailTab::Overview));
+    let ports = section(&html);
+    let tag = button_with(&ports, ">Rediriger…<");
+    assert!(tag.contains("disabled"), "{tag}");
+    assert!(
+        tag.contains("aria-describedby=\"detail-forward-reason\""),
+        "{tag}"
+    );
+    assert!(html.contains("<span id=\"detail-forward-reason\" class=\"protected-reason vh\">"));
+}
+
+/// The ports of a container of a Pod, and of the template of a Deployment (each with
+/// its container), have the same "Rediriger…".
+#[test]
+fn pod_containers_and_deployment_templates_forward_their_ports() {
+    use kd_api::detail::{DetailSummary, PortView};
+    use kd_api::resources::ResourceId;
+    use kd_api::{Kind, ObjectKey};
+
+    let html = render(
+        detail_fixture(pod_detail()),
+        detail_ui(detail_pod(), DetailTab::Overview),
+    );
+    let at = html
+        .find("class=\"ports\"")
+        .expect("the ports of the app container");
+    let end = html[at..].find("</ul>").expect("their end");
+    let ports = &html[at..at + end];
+    assert!(ports.contains(">http 8080/TCP<"), "{ports}");
+    assert!(button_with(ports, ">Rediriger…<").contains("aria-label=\"Rediriger le port 8080…\""));
+    // Only the app container declares a port.
+    assert_eq!(count(&html, "class=\"ports\""), 1);
+
+    let deployment = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        "payments",
+        "api",
+    );
+    let mut detail = fixture::resource_detail(deployment.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.ports = vec![PortView {
+            name: Some("http".to_string()),
+            port: 8080,
+            target_port: None,
+            protocol: "TCP".to_string(),
+            node_port: None,
+            container: Some("web".to_string()),
+        }];
+    }
+    let html = render(
+        detail_fixture(detail),
+        detail_ui(deployment, DetailTab::Overview),
+    );
+    let at = html
+        .find("class=\"dsec ports-part\"")
+        .expect("the Ports section");
+    let ports = &html[at..];
+    assert!(ports.contains(">web<") && ports.contains(">http 8080/TCP<"));
+    assert!(ports.contains(">Rediriger…<"));
 }

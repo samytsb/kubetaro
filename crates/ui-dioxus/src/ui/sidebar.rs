@@ -3,34 +3,39 @@
 //!
 //! - the context switcher: a mark, the context name and two chevrons; it opens the
 //!   context picker, and stays usable over the dialogs (rule L4).
-//!   Before the first pick (no context open) it reads "? Aucun contexte", the Issues and
-//!   Overview entries are dimmed and inert, and no other entry shows;
+//!   Before the first pick (no context open) it reads "? Aucun contexte", the Overview
+//!   and Issues entries are dimmed and inert, and no other entry shows;
 //! - "Search or run…" (⌘K): it opens the command palette ([`super::palette`]);
-//! - the entries: Issues, Overview, the assistant panel (⌘J); "Pinned" with Pods and
-//!   Deployments; "Add-ons" with External Secrets, and Argo CD and cert-manager when
-//!   the cluster serves them;
-//!   "Resources" with one section per kind category, folded until opened; "Custom
-//!   resources", folded, with the number of its kinds;
-//! - "Redirections de port" ([`super::port_forward::section`]), while the host runs or
-//!   holds a port-forward: one row each, newest first;
-//! - the foot ([`super::foot`]): the connection, the language button, the "⋯" menu.
+//! - the tree of Lens ([`super::kinds::tree`]), one section per category, each open
+//!   until its title folds it: "Cluster" (the dashboard, Issues, Nodes, Namespaces,
+//!   Events, then APIServices, FlowSchemas and PriorityLevelConfigurations),
+//!   "Workloads" (Pods first), "Config", "Network" (its kinds, then
+//!   "Redirections de port", the page of the port-forwards), "Storage", "Access
+//!   control", "Custom resources" (the CRDs, then one folded caption per API group; the
+//!   ExternalSecrets entry opens the External Secrets view). Each screen has one entry;
+//!   a kind the cluster does not serve, or that the user cannot list, has none;
+//! - the foot ([`super::foot`]): the assistant entry (⌘J), the connection, the language
+//!   button, the "⋯" menu.
 //!
-//! The keyboard cursor (j/k) walks the entries, the section titles and then the rows of
-//! the port-forwards; Enter on a title opens or folds its section (→ opens, ← folds),
-//! Enter on a row opens its popover.
+//! The keyboard cursor (j/k) walks the section titles, the group captions and the
+//! entries shown; Enter on a title or a caption folds or opens its section or group (←
+//! folds, → opens).
 //!
 //! An entry shows its failing count in critical text, or else its watch count in
 //! warning text, read from what the app already has: the dashboard summary (failing
 //! Pods, degraded Deployments, NotReady nodes, pending claims), the ESO KPIs, the
 //! periodic readings of Argo CD Applications and cert-manager Certificates, else the
-//! rows of their view while it is open. No count otherwise.
+//! rows of their table while it is open; the port-forwards their number running. A
+//! folded section or group shows the counts of the entries it hides, added up. No
+//! count otherwise.
 
 use dioxus::prelude::*;
-use kd_api::resources::{KindCategory, ResourceKind};
+use kd_api::resources::{KindCategory, ResourceId, argo, cert_manager};
 use kd_api::rows::EsoSyncState;
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
 
+use super::kinds::Entry;
 use super::{View, icons, picker};
 use crate::keys::{Effect, FocusTarget, close_picker, focus_region, open_picker};
 use crate::picker::default_highlight;
@@ -74,7 +79,6 @@ pub fn render(view: &View) -> Element {
                 onfocus: move |_| focus_view.update(nav_focused),
                 {items.into_iter()}
             }
-            {super::port_forward::section(view)}
             {super::foot::render(view)}
         }
     }
@@ -210,77 +214,17 @@ fn toggle_picker(view: &View) {
 /// and unkeyed nodes breaks the diff of Dioxus when an entry appears, as when the kinds
 /// of a discovery arrive).
 fn entries(view: &View) -> Vec<Element> {
-    let catalog = view.catalog();
     if view.frame.no_context() {
         // Before the first pick: the two first entries, dimmed and inert.
         return vec![
-            idle_entry(view, Screen::Issues),
             idle_entry(view, Screen::Overview),
+            idle_entry(view, Screen::Issues),
         ];
     }
-    let kinds = &view.frame.kinds;
-    let mut items = vec![
-        screen_entry(view, Screen::Issues),
-        screen_entry(view, Screen::Overview),
-        assistant_entry(view),
-    ];
-    items.push(caption("pinned", catalog.text(keys::SIDEBAR_PINNED)));
-    items.push(screen_entry(view, Screen::Pods));
-    for kind in super::kinds::served_pinned_kinds(kinds) {
-        items.push(kind_entry(view, kind, false));
-    }
-    items.push(caption("addons", catalog.text(keys::SIDEBAR_ADDONS)));
-    items.push(screen_entry(view, Screen::ExternalSecrets));
-    if crate::argo::served(kinds) {
-        items.push(screen_entry(view, Screen::Argo));
-    }
-    if crate::cert_manager::served(kinds) {
-        items.push(screen_entry(view, Screen::CertManager));
-    }
-    let sections: Vec<Element> = KindCategory::ALL
-        .into_iter()
-        .filter(|category| *category != KindCategory::Custom)
-        .filter_map(|category| section(view, category))
-        .collect();
-    if !sections.is_empty() {
-        items.push(caption("resources", catalog.text(keys::SIDEBAR_RESOURCES)));
-        items.extend(sections);
-    }
-    if let Some(custom) = section(view, KindCategory::Custom) {
-        items.push(custom);
-    }
-    items
-}
-
-/// The entry of the assistant panel (⌘J): a click opens it, or closes it. It looks
-/// selected while the panel is open. The keyboard reaches it with ⌘J (not a stop of
-/// the cursor).
-fn assistant_entry(view: &View) -> Element {
-    let label = view.catalog().text(keys::ASSISTANT_TITLE);
-    let class = if view.ui.assistant.open {
-        "nav assistant active"
-    } else {
-        "nav assistant"
-    };
-    let click_view = view.clone();
-    let key = "assistant";
-    rsx! {
-        div {
-            key: "{key}",
-            class: class,
-            onclick: move |_| click_view.update(crate::assistant::toggle),
-            {icons::chat(15)}
-            span { class: "nl", "{label}" }
-            span { class: "kbd", "⌘J" }
-        }
-    }
-}
-
-/// The caption of a group of entries ("Pinned", "Add-ons", "Resources").
-fn caption(key: &str, text: String) -> Element {
-    rsx! {
-        div { key: "grp-{key}", class: "grp", "{text}" }
-    }
+    super::kinds::tree(&view.frame.kinds)
+        .iter()
+        .map(|tree_section| section(view, tree_section))
+        .collect()
 }
 
 /// The count of an entry (also shown by "Aller à" of the palette).
@@ -313,7 +257,7 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
     })
 }
 
-/// The count of a fixed screen.
+/// The count of the entry of `screen`.
 pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
     let summary = view.data.overview_summary.as_deref();
     match screen {
@@ -322,41 +266,9 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             status_count(view, u64::from(failing), 0)
         }
         Screen::ExternalSecrets => status_count(view, u64::from(failing_external_secrets(view)), 0),
-        Screen::Argo => {
-            // The periodic reading first, even while the view is open (one source, the
-            // numbers of the Issues screen); the rows of the view before a reading.
-            if let Some(apps) = summary.and_then(|summary| summary.kinds.applications.value()) {
-                return status_count(
-                    view,
-                    u64::from(apps.degraded) + u64::from(apps.missing),
-                    u64::from(apps.out_of_sync),
-                );
-            }
-            let kind_view = &view.frame.kind_view;
-            if kind_view.kind != Screen::Argo.kind() {
-                return None;
-            }
-            let stats = crate::argo::stats(kind_view);
-            status_count(
-                view,
-                u64::from(stats.degraded),
-                u64::from(stats.out_of_sync),
-            )
-        }
-        Screen::CertManager => {
-            if let Some(certs) = summary.and_then(|summary| summary.kinds.certificates.value()) {
-                return status_count(view, u64::from(certs.not_ready), u64::from(certs.expiring));
-            }
-            let kind_view = &view.frame.kind_view;
-            if kind_view.kind != Screen::CertManager.kind() {
-                return None;
-            }
-            let stats = crate::cert_manager::stats(kind_view, view.frame.now);
-            status_count(view, u64::from(stats.not_ready), u64::from(stats.soon))
-        }
         Screen::Issues => {
-            // The list arrives only while its subscription runs (the screen is shown):
-            // no count elsewhere.
+            // The list arrives once its subscription runs (from the first pick, for the
+            // session): the count shows on every screen.
             let list = view
                 .data
                 .issues
@@ -377,46 +289,92 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
                 title: None,
             })
         }
-        Screen::Overview | Screen::Kind(_) => None,
+        Screen::PortForwards => {
+            let running = crate::port_forward::running(&view.frame.status.forwards);
+            (running > 0).then(|| Count {
+                value: u64::try_from(running).unwrap_or(u64::MAX),
+                tone: "",
+                title: None,
+            })
+        }
+        Screen::Kind(id) => kind_count(view, id),
+        Screen::Overview => None,
     }
 }
 
-/// The count of a kind entry: the degraded Deployments of the dashboard summary (some
-/// replica unavailable), to watch in warning text, as the Deployments list tones them
-/// ("Unavailable", a warning).
-pub(crate) fn kind_count(view: &View, kind: &ResourceKind) -> Option<Count> {
-    if kind.id != crate::overview::kinds::deployments() {
-        return None;
-    }
-    let summary = view.data.overview_summary.as_deref()?;
-    let deployments = summary.kinds.deployments.value()?;
-    status_count(view, 0, u64::from(deployments.degraded))
-}
-
-/// The count of a section title: NotReady nodes for Cluster and pending claims for
-/// Storage (both to watch), the number of kinds for the custom resources.
-fn section_count(view: &View, category: KindCategory, kinds: usize) -> Option<Count> {
+/// The count of the entry of a kind: the degraded Deployments (some replica
+/// unavailable, to watch, as the Deployments list tones them), the NotReady nodes and
+/// the pending claims (to watch), from the dashboard summary; the Applications and
+/// Certificates from their periodic readings, else from the rows of their table while
+/// it is open.
+fn kind_count(view: &View, id: ResourceId) -> Option<Count> {
     let summary = view.data.overview_summary.as_deref();
-    match category {
-        KindCategory::Cluster => {
-            let nodes = summary.and_then(|summary| summary.kinds.nodes.value())?;
-            status_count(view, 0, u64::from(nodes.not_ready))
-        }
-        KindCategory::Storage => {
-            let claims =
-                summary.and_then(|summary| summary.kinds.persistent_volume_claims.value())?;
-            status_count(view, 0, u64::from(claims.pending))
-        }
-        KindCategory::Custom => (kinds > 0).then(|| Count {
-            value: u64::try_from(kinds).unwrap_or(u64::MAX),
-            tone: "",
-            title: None,
-        }),
-        KindCategory::Workloads
-        | KindCategory::Network
-        | KindCategory::Config
-        | KindCategory::Access => None,
+    let kinds = summary.map(|summary| &summary.kinds);
+    if id == crate::overview::kinds::deployments() {
+        let deployments = kinds?.deployments.value()?;
+        return status_count(view, 0, u64::from(deployments.degraded));
     }
+    if id == crate::overview::kinds::nodes() {
+        let nodes = kinds?.nodes.value()?;
+        return status_count(view, 0, u64::from(nodes.not_ready));
+    }
+    if id == crate::overview::kinds::persistent_volume_claims() {
+        let claims = kinds?.persistent_volume_claims.value()?;
+        return status_count(view, 0, u64::from(claims.pending));
+    }
+    let kind_view = &view.frame.kind_view;
+    if id == argo::applications() {
+        // The periodic reading first, even while the table is open (one source, the
+        // numbers of the Issues screen); the rows of the table before a reading.
+        if let Some(apps) = kinds.and_then(|kinds| kinds.applications.value()) {
+            return status_count(
+                view,
+                u64::from(apps.degraded) + u64::from(apps.missing),
+                u64::from(apps.out_of_sync),
+            );
+        }
+        if kind_view.kind != Some(id) {
+            return None;
+        }
+        let stats = crate::argo::stats(kind_view);
+        return status_count(
+            view,
+            u64::from(stats.degraded),
+            u64::from(stats.out_of_sync),
+        );
+    }
+    if id == cert_manager::certificates() {
+        if let Some(certs) = kinds.and_then(|kinds| kinds.certificates.value()) {
+            return status_count(view, u64::from(certs.not_ready), u64::from(certs.expiring));
+        }
+        if kind_view.kind != Some(id) {
+            return None;
+        }
+        let stats = crate::cert_manager::stats(kind_view, view.frame.now);
+        return status_count(view, u64::from(stats.not_ready), u64::from(stats.soon));
+    }
+    None
+}
+
+/// The count of a folded section or group: the counts of the entries it hides, added
+/// up (failing first, else to watch). The Issues entry counts issues, not objects: it
+/// is left out.
+fn hidden_count<'a>(view: &View, screens: impl Iterator<Item = &'a Screen>) -> Option<Count> {
+    let (mut failing, mut watch) = (0u64, 0u64);
+    for screen in screens.filter(|screen| **screen != Screen::Issues) {
+        match screen_count(view, *screen) {
+            Some(Count {
+                value, tone: "bad", ..
+            }) => failing += value,
+            Some(Count {
+                value,
+                tone: "warn",
+                ..
+            }) => watch += value,
+            _ => {}
+        }
+    }
+    status_count(view, failing, watch)
 }
 
 /// The number of failing ExternalSecrets: from the ESO KPIs when the core sent them,
@@ -482,52 +440,53 @@ fn entry_clicked(ui: &mut crate::state::UiState, screen: Screen) -> Vec<Effect> 
     crate::keys::go_to(ui, screen)
 }
 
-/// The entry of a fixed screen: the dashboard, Pods, External Secrets, Argo CD,
-/// cert-manager.
-fn screen_entry(view: &View, screen: Screen) -> Element {
+/// The label of an entry: the name of its screen, or the label of its kind (a kind name
+/// stays in English). "Aller à" of the palette shows the same.
+pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
     let catalog = view.catalog();
-    let (key, label, icon) = match screen {
-        Screen::Issues => (
-            "issues",
-            catalog.text(kd_catalog::issues::keys::TITLE),
-            icons::inbox(15),
-        ),
-        Screen::Overview => ("overview", catalog.text(ov_keys::NAV), icons::overview(15)),
-        Screen::Pods | Screen::Kind(_) => {
-            ("pods", catalog.text(keys::NAV_PODS), icons::workloads(15))
-        }
-        Screen::ExternalSecrets => (
-            "eso",
-            catalog.text(keys::NAV_EXTERNAL_SECRETS),
-            icons::key(15),
-        ),
-        Screen::Argo => (
-            "argo",
-            catalog.text(kd_catalog::kinds::argo::keys::TITLE),
-            icons::argo(15),
-        ),
-        Screen::CertManager => (
-            "cert-manager",
-            catalog.text(kd_catalog::kinds::cert_manager::keys::TITLE),
-            icons::certificate(15),
-        ),
-    };
-    let class = entry_class(view, screen, "nav");
+    match (entry.screen, entry.kind) {
+        (Screen::Overview, _) => catalog.text(ov_keys::NAV),
+        (Screen::Issues, _) => catalog.text(kd_catalog::issues::keys::TITLE),
+        (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
+        (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
+        (Screen::ExternalSecrets, _) => catalog.text(keys::NAV_EXTERNAL_SECRETS),
+        (Screen::Kind(_), Some(kind)) => catalog.kind_label(kind),
+        (Screen::Kind(_), None) => String::new(),
+    }
+}
+
+/// The DOM key of an entry (unique in the sidebar: each screen has one entry).
+fn entry_key(screen: Screen) -> String {
+    match screen {
+        Screen::Overview => "overview".to_string(),
+        Screen::Issues => "issues".to_string(),
+        Screen::Pods => "pods".to_string(),
+        Screen::ExternalSecrets => "eso".to_string(),
+        Screen::PortForwards => "port-forwards".to_string(),
+        Screen::Kind(id) => format!("kind-{}", id.0),
+    }
+}
+
+/// An entry of a section, indented under its title: its label and its count.
+fn entry_element(view: &View, entry: &Entry<'_>) -> Element {
+    let screen = entry.screen;
+    let label = entry_label(view, entry);
+    let class = entry_class(view, screen, "nav kind");
     let count = count_element(view, screen_count(view, screen));
     let click_view = view.clone();
+    let key = entry_key(screen);
     rsx! {
         div {
             key: "{key}",
             class: "{class}",
             onclick: move |_| open_screen(&click_view, screen),
-            {icon}
             span { class: "nl", "{label}" }
             {count}
         }
     }
 }
 
-/// An entry before the first pick (Issues, Overview): dimmed, inert, no count.
+/// An entry before the first pick (Overview, Issues): dimmed, inert, no count.
 fn idle_entry(view: &View, screen: Screen) -> Element {
     let catalog = view.catalog();
     let (key, label, icon) = match screen {
@@ -546,59 +505,56 @@ fn idle_entry(view: &View, screen: Screen) -> Element {
     }
 }
 
-/// The entry of a kind of the generic browser: a pinned kind with its icon, or a kind
-/// of a section, indented under its title.
-fn kind_entry(view: &View, kind: &ResourceKind, in_section: bool) -> Element {
+/// One section of the tree, keyed by its category. Its title folds or opens it; a
+/// folded section still lists the entry of the screen shown, and its title shows the
+/// counts of the entries it hides. The entries of "Custom resources" but the CRDs sit
+/// under the caption of their API group.
+fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
     let catalog = view.catalog();
-    let label = catalog.kind_label(kind);
-    let screen = Screen::Kind(kind.id);
-    let class = entry_class(view, screen, if in_section { "nav kind" } else { "nav" });
-    let count = count_element(view, kind_count(view, kind));
-    let click_view = view.clone();
-    let id = kind.id.0;
-    rsx! {
-        div {
-            key: "kind-{id}",
-            class: "{class}",
-            onclick: move |_| open_screen(&click_view, screen),
-            if !in_section {
-                {icons::layers(15)}
-            }
-            span { class: "nl", "{label}" }
-            {count}
-        }
-    }
-}
-
-/// One section of "Resources", or "Custom resources", keyed by its category; `None`
-/// when it has no kind. Its title folds or opens it; a folded section still lists the
-/// kind on screen.
-fn section(view: &View, category: KindCategory) -> Option<Element> {
-    let catalog = view.catalog();
-    let kinds = super::kinds::section_kinds(&view.frame.kinds, category);
-    if kinds.is_empty() {
-        return None;
-    }
+    let kinds = &view.frame.kinds;
+    let category = tree_section.category;
     let title = catalog.category_label(category);
     let folded = view.ui.kinds.folded.contains(&category);
     let custom = category == KindCategory::Custom;
-    let count = count_element(view, section_count(view, category, kinds.len()));
+    let shown = |entry: &Entry<'_>| {
+        super::kinds::entry_shown(kinds, &view.ui.kinds, category, entry, view.ui.screen)
+    };
+    let hidden = tree_section
+        .entries
+        .iter()
+        .filter(|entry| !shown(entry))
+        .map(|entry| &entry.screen);
+    let count = count_element(
+        view,
+        if folded {
+            hidden_count(view, hidden)
+        } else {
+            None
+        },
+    );
     let mut entries: Vec<Element> = Vec::new();
-    let mut last_group: Option<String> = None;
-    for kind in &kinds {
-        let shown = super::kinds::kind_shown(
-            &view.frame.kinds,
-            &view.ui.kinds,
-            category,
-            kind,
-            view.ui.screen,
-        );
-        if custom && !folded && last_group.as_deref() != Some(kind.group.as_str()) {
-            last_group = Some(kind.group.clone());
-            entries.push(group_entry(view, &kind.group, shown));
+    let mut last_group: Option<&str> = None;
+    for entry in &tree_section.entries {
+        let grouped = entry.kind.filter(|kind| super::kinds::in_group(kind));
+        if let Some(kind) = grouped
+            && !folded
+            && last_group != Some(kind.group.as_str())
+        {
+            last_group = Some(kind.group.as_str());
+            let open = super::kinds::group_open(kinds, &view.ui.kinds, &kind.group, view.ui.screen);
+            let group_count = (!open).then(|| {
+                let screens: Vec<Screen> = tree_section
+                    .entries
+                    .iter()
+                    .filter(|other| other.kind.is_some_and(|other| other.group == kind.group))
+                    .map(|other| other.screen)
+                    .collect();
+                hidden_count(view, screens.iter())
+            });
+            entries.push(group_entry(view, &kind.group, open, group_count.flatten()));
         }
-        if shown {
-            entries.push(kind_entry(view, kind, true));
+        if shown(entry) {
+            entries.push(entry_element(view, entry));
         }
     }
     let mut class = String::from(match (custom, folded) {
@@ -614,7 +570,7 @@ fn section(view: &View, category: KindCategory) -> Option<Element> {
     let expanded = if folded { "false" } else { "true" };
     let toggle_view = view.clone();
     let key = category.as_str();
-    Some(rsx! {
+    rsx! {
         div { key: "{key}", class: "nav-section",
             button {
                 class: "{class}",
@@ -642,25 +598,31 @@ fn section(view: &View, category: KindCategory) -> Option<Element> {
             }
             {entries.into_iter()}
         }
-    })
+    }
 }
 
 /// The caption of a custom resource group ("external-secrets.io"): a click opens or
-/// folds its kinds. Groups start folded.
-fn group_entry(view: &View, group: &str, open: bool) -> Element {
+/// folds its kinds, and so does Enter (or → and ←) with the keyboard cursor on it.
+/// Groups start folded; a folded one shows the counts of its kinds.
+fn group_entry(view: &View, group: &str, open: bool, count: Option<Count>) -> Element {
     let label = display_safe(group).into_owned();
-    let class = if open {
+    let mut class = String::from(if open {
         "nav-group"
     } else {
         "nav-group folded"
-    };
+    });
+    // The keyboard cursor rests on the caption.
+    if matches!(&view.ui.sidebar_cursor, SidebarStop::Group(at) if at == group) {
+        class.push_str(" cursor");
+    }
     let expanded = if open { "true" } else { "false" };
+    let count = count_element(view, count);
     let group = group.to_string();
     let toggle_view = view.clone();
     rsx! {
         button {
             key: "group-{label}",
-            class: class,
+            class: "{class}",
             r#type: "button",
             title: "{label}",
             "aria-expanded": expanded,
@@ -676,11 +638,12 @@ fn group_entry(view: &View, group: &str, open: bool) -> Element {
             },
             span { class: "arrow", {icons::chevron(10)} }
             span { class: "nl", "{label}" }
+            {count}
         }
     }
 }
 
-/// The icon of a section of "Resources".
+/// The icon of a section.
 fn category_icon(category: KindCategory) -> Element {
     match category {
         KindCategory::Workloads => icons::workloads(15),
@@ -702,7 +665,7 @@ mod tests {
     use dioxus::dioxus_core::ScopeId;
     use kd_api::Kind;
     use kd_api::overview::OverviewSummary;
-    use kd_api::resources::{KindList, ResourceId};
+    use kd_api::resources::{KindList, ResourceId, ResourceKind};
     use kd_catalog::Catalog;
 
     use super::*;
@@ -825,8 +788,8 @@ mod tests {
         }
     }
 
-    /// The kinds of a discovery: one kind in every section, Deployments (pinned), and
-    /// the Applications of Argo CD (an add-on).
+    /// The kinds of a discovery: one kind in every section, Deployments, the
+    /// Applications of Argo CD and the ExternalSecrets of ESO (custom resources).
     fn every_section() -> KindList {
         KindList {
             kinds: vec![
@@ -838,11 +801,14 @@ mod tests {
                 kind("", "nodes", KindCategory::Cluster),
                 kind("", "serviceaccounts", KindCategory::Access),
                 kind("argoproj.io", "applications", KindCategory::Custom),
-                kind(
-                    "external-secrets.io",
-                    "externalsecrets",
-                    KindCategory::Custom,
-                ),
+                ResourceKind {
+                    kind: Kind::ExternalSecret,
+                    ..kind(
+                        "external-secrets.io",
+                        "externalsecrets",
+                        KindCategory::Custom,
+                    )
+                },
             ],
             ..KindList::default()
         }
@@ -908,100 +874,117 @@ mod tests {
         }
     }
 
-    /// The groups of the sidebar: "Pinned" and "Add-ons" from the start; a served
-    /// add-on (Argo CD) and Deployments appear after the discovery; "Resources" and its
-    /// sections, folded, too; a section opens to its kinds and folds again, in place.
+    /// Fails unless every part shows in `html`, in that order.
+    fn order(html: &str, parts: &[&str]) {
+        let mut last = 0;
+        for part in parts {
+            let at = html[last..]
+                .find(part)
+                .unwrap_or_else(|| panic!("{part} missing or out of order in {html}"));
+            last += at;
+        }
+    }
+
+    /// The tree of Lens: before the discovery "Cluster" (the dashboard, Issues),
+    /// "Workloads" (Pods) and "Network" (the port-forwards), then the assistant entry in
+    /// the foot; the discovery adds every section and its kinds, open, each label once,
+    /// the custom resource groups folded; a section folds and opens again, in place.
     #[test]
-    fn the_groups_fold_unfold_and_take_a_served_add_on_in_place() {
+    fn the_tree_takes_the_discovery_and_folds_in_place() {
         let (mut dom, shown, change) = harness();
         let before = rerender(&mut dom);
-        assert!(before.contains(">Épinglés<") && before.contains(">Modules<"));
-        assert!(!before.contains(">Ressources<"), "no section yet");
-        assert!(!before.contains(">Argo CD<") && !before.contains(">Deployments<"));
-        let order = |html: &str, parts: &[&str]| {
-            let mut last = 0;
-            for part in parts {
-                let at = html[last..]
-                    .find(part)
-                    .unwrap_or_else(|| panic!("{part} missing or out of order in {html}"));
-                last += at;
-            }
-        };
         order(
             &before,
             &[
+                ">Cluster<",
                 ">Vue d&#39;ensemble<",
-                ">Épinglés<",
+                ">Problèmes<",
+                ">Workloads<",
                 ">Pods<",
-                ">Modules<",
-                ">External Secrets<",
+                ">Réseau<",
+                ">Redirections de port<",
+                ">Assistant<",
             ],
         );
+        assert!(!before.contains(">Configuration<"), "no kind yet");
+        for gone in [">Épinglés<", ">Modules<", ">Ressources<", ">Argo CD<"] {
+            assert!(!before.contains(gone), "{gone} in {before}");
+        }
 
-        // The discovery: Deployments pinned under Pods, Argo CD among the add-ons, the
-        // sections folded (their kinds hidden), "Custom resources" with its count.
         *shown.0.borrow_mut() = every_section();
         let discovered = rerender(&mut dom);
         order(
             &discovered,
             &[
-                ">Épinglés<",
+                ">Cluster<",
+                ">Vue d&#39;ensemble<",
+                ">Problèmes<",
+                ">Nodes<",
+                ">Workloads<",
                 ">Pods<",
                 ">Deployments<",
-                ">Modules<",
-                ">External Secrets<",
-                ">Argo CD<",
-                ">Ressources<",
-                ">Workloads<",
+                ">widgets<",
+                ">Configuration<",
+                ">ConfigMaps<",
+                ">Réseau<",
+                ">Services<",
+                ">Redirections de port<",
+                ">Stockage<",
+                ">PersistentVolumeClaims<",
+                ">Contrôle d&#39;accès<",
+                ">ServiceAccounts<",
                 ">Ressources personnalisées<",
+                ">argoproj.io<",
+                ">external-secrets.io<",
+                ">Assistant<",
             ],
         );
-        assert!(!discovered.contains(">widgets<"), "Workloads is folded");
+        assert_eq!(discovered.matches(">Deployments<").count(), 1, "once");
         assert!(
-            discovered.contains("<span class=\"n\">2</span>"),
-            "2 custom kinds"
-        );
-        assert_eq!(
-            discovered.matches(">Deployments<").count(),
-            1,
-            "pinned once"
+            !discovered.contains(">Applications<") && !discovered.contains(">External Secrets<"),
+            "the groups start folded"
         );
 
-        // Workloads opens to its kinds (Deployments stays pinned only), then folds.
-        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
-            ui.kinds.folded.remove(&KindCategory::Workloads);
-        }));
-        let open = rerender(&mut dom);
-        order(&open, &[">Workloads<", ">widgets<", ">Réseau<"]);
-        assert!(open.contains("class=\"nav kind\""));
-        assert_eq!(open.matches(">Deployments<").count(), 1);
+        // Workloads folds (the Pods entry, the screen shown, stays), then opens again.
         *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
             ui.kinds.folded.insert(KindCategory::Workloads);
         }));
         let folded = rerender(&mut dom);
-        assert!(!folded.contains(">widgets<"));
-
-        // The custom resources open to their groups, folded.
+        assert!(!folded.contains(">widgets<") && !folded.contains(">Deployments<"));
+        order(&folded, &[">Workloads<", ">Pods<", ">Configuration<"]);
         *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
-            ui.kinds.folded.remove(&KindCategory::Custom);
+            ui.kinds.folded.remove(&KindCategory::Workloads);
         }));
-        let custom = rerender(&mut dom);
-        assert!(custom.contains(">argoproj.io<") && custom.contains(">external-secrets.io<"));
-        assert!(!custom.contains(">externalsecrets<"), "groups start folded");
+        let open = rerender(&mut dom);
+        order(
+            &open,
+            &[">Workloads<", ">Pods<", ">Deployments<", ">widgets<"],
+        );
 
-        // Argo CD goes away (no more served): the add-ons diff in place.
+        // A group opens to its kinds: the ExternalSecrets entry opens the External
+        // Secrets view.
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds
+                .open_groups
+                .insert("external-secrets.io".to_string());
+        }));
+        let group = rerender(&mut dom);
+        order(&group, &[">external-secrets.io<", ">External Secrets<"]);
+
+        // The kinds go away (another context): the sections diff in place.
         *shown.0.borrow_mut() = KindList::default();
         let gone = rerender(&mut dom);
-        assert!(!gone.contains(">Argo CD<") && !gone.contains(">Ressources<"));
+        assert!(!gone.contains(">Nodes<") && !gone.contains(">Ressources personnalisées<"));
+        assert!(gone.contains(">Redirections de port<"));
     }
 
-    /// The Argo CD and cert-manager entries count from the periodic readings of the
-    /// host, with their view closed: OutOfSync and ending soon to watch (amber), Degraded
-    /// or Missing and not Ready failing (red); no count without a Ready reading
-    /// (Pending, Forbidden, Failed), and no entry once the kind is no longer served.
-    /// Every step is a diff in place.
+    /// The Applications and Certificates entries count from the periodic readings of
+    /// the host, with their table closed: OutOfSync and ending soon to watch (amber),
+    /// Degraded or Missing and not Ready failing (red); no count without a Ready reading
+    /// (Pending, Forbidden, Failed), and no entry once the kind is no longer served. A
+    /// folded section adds up the counts it hides. Every step is a diff in place.
     #[test]
-    fn the_add_on_counts_follow_the_readings_in_place() {
+    fn the_application_and_certificate_counts_follow_the_readings_in_place() {
         use kd_api::overview::{ApplicationCounts, CertificateCounts, Reading};
         fn ready<T>(value: T) -> Reading<T> {
             Reading::Ready {
@@ -1010,7 +993,7 @@ mod tests {
                 truncated: false,
             }
         }
-        let (mut dom, shown, _, summary) = harness_with_summary();
+        let (mut dom, shown, change, summary) = harness_with_summary();
         let mut kinds = every_section();
         kinds.kinds.push(kind(
             "cert-manager.io",
@@ -1018,8 +1001,12 @@ mod tests {
             KindCategory::Custom,
         ));
         *shown.0.borrow_mut() = kinds.clone();
-        let argo = "<span class=\"nl\">Argo CD</span>";
-        let cert = "<span class=\"nl\">cert-manager</span>";
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds.open_groups.insert("argoproj.io".to_string());
+            ui.kinds.open_groups.insert("cert-manager.io".to_string());
+        }));
+        let argo = "<span class=\"nl\">Applications</span>";
+        let cert = "<span class=\"nl\">Certificates</span>";
         let after = |html: &str, label: &str| -> String {
             let at = html
                 .find(label)
@@ -1029,12 +1016,6 @@ mod tests {
         let no_count = |html: &str, label: &str| {
             assert!(!after(html, label).starts_with("<span class=\"n"), "{html}");
         };
-        assert_ne!(
-            UiState::default().screen,
-            Screen::Argo,
-            "the view is closed"
-        );
-        assert_ne!(UiState::default().screen, Screen::CertManager);
         let html = rerender(&mut dom);
         no_count(&html, argo);
         no_count(&html, cert);
@@ -1110,9 +1091,24 @@ mod tests {
             "{html}"
         );
 
+        // Folded, "Custom resources" adds up the failing counts of the entries it hides
+        // (1 Application, 1 Certificate, the failing ExternalSecrets of the fixture).
+        set(ready(apps(1, 0, 2)), ready(certs(1, 2)));
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds.folded.insert(KindCategory::Custom);
+        }));
+        let html = rerender(&mut dom);
+        let custom = "<span class=\"nl\">Ressources personnalisées</span>";
+        assert!(
+            after(&html, custom).starts_with("<span class=\"n bad\""),
+            "{html}"
+        );
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds.folded.remove(&KindCategory::Custom);
+        }));
+
         // The kinds are no longer served while the readings are Ready: both entries go,
         // with their counts (the other entries keep theirs).
-        set(ready(apps(1, 0, 2)), ready(certs(1, 2)));
         let html = rerender(&mut dom);
         assert!(html.contains(argo) && html.contains(cert));
         let toned = |html: &str| {
@@ -1129,7 +1125,7 @@ mod tests {
         };
         let html = rerender(&mut dom);
         assert!(
-            !html.contains(">Argo CD<") && !html.contains(">cert-manager<"),
+            !html.contains(">Applications<") && !html.contains(">Certificates<"),
             "{html}"
         );
         assert_eq!(toned(&html), served - 2, "{html}");

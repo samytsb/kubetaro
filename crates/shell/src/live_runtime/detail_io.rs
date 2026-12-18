@@ -17,7 +17,9 @@
 //!   The text is built by `kd_core::yaml`, which skips while reading what the tab never
 //!   shows (annotation values outside the allowlist, `managedFields`); the raw body is
 //!   dropped right after, and the text is never stored nor logged. It goes to the
-//!   detail of the UI only: nothing the assistant reads holds it.
+//!   detail of the UI only: nothing the assistant reads holds it. The object it shows
+//!   (`kd_core::edit::EditBase`) goes to the engine thread's detail host, for an edit
+//!   of the tab; it never leaves the host.
 //! - Logs: `kd_core::pod_logs`; a container not started yet is asked again every
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
@@ -31,7 +33,7 @@ use kd_core::live::{ApiTransport, HasCode, ResourceSpec, params_of};
 use kd_core::pod_logs::{LogOpen, LogRequest, ResumeFilter, open_logs};
 use kd_core::secret_values::{SecretRead, SecretYamlOutcome, read_secret_yaml};
 use kd_core::watch::{GetOutcome, get_object};
-use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, yaml_tab_from_json};
+use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, yaml_tab_with_base};
 use tokio::task::AbortHandle;
 
 use super::{EngineInput, StreamNews};
@@ -232,13 +234,14 @@ async fn fetch_yaml(
     .await;
     match outcome {
         GetOutcome::Found(raw) => {
-            let text = yaml_tab_from_json(key.kind, raw.json());
+            let read = yaml_tab_with_base(key.kind, raw.json());
             // The raw body is not kept once read.
             drop(raw);
-            match text {
-                Some(text) => YamlOutcome::Ready {
+            match read {
+                Some((text, base)) => YamlOutcome::Ready {
                     text,
                     metadata_only: false,
+                    base: Some(base),
                 },
                 None => YamlOutcome::Failed {
                     code: Code::WatchError,
@@ -269,9 +272,10 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
         };
     };
     match read_secret_yaml(transport, &read).await {
-        SecretYamlOutcome::Ready(text) => YamlOutcome::Ready {
+        SecretYamlOutcome::Ready(text, base) => YamlOutcome::Ready {
             text,
             metadata_only: false,
+            base: Some(base),
         },
         SecretYamlOutcome::Forbidden => YamlOutcome::SecretForbidden,
         SecretYamlOutcome::Absent => {

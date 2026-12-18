@@ -1,5 +1,6 @@
 //! The protected host without threads: gates, confirmation (the button of the popup:
-//! the pending request, still as shown, the gates again), exec and delete answers.
+//! the pending request, still as shown, the gates again), exec, delete, edit, scale,
+//! restart, trigger and drain answers.
 
 use std::cell::RefCell;
 
@@ -50,6 +51,8 @@ fn live<'a>(identity: &'a IdentityStatus, context: &'a str) -> Gate<'a> {
             settings: None,
         },
         delete: None,
+        edit: None,
+        write: None,
     }
 }
 
@@ -601,7 +604,7 @@ fn a_delete_is_sent_only_on_the_object_and_the_uid_its_popup_showed() {
     request(&mut host, delete_action(), &asking);
     let pending = host.pending().cloned().expect("a popup");
     let shown = pod_target();
-    assert!(still_as_shown(&pending, Some(&shown), &gate));
+    assert!(still_as_shown(&pending, Some(&shown), None, None, &gate));
     // Another uid (a newer object of the same name), another object, or no target kept:
     // not what the popup showed.
     let newer = DeleteTarget {
@@ -613,25 +616,32 @@ fn a_delete_is_sent_only_on_the_object_and_the_uid_its_popup_showed() {
         ..pod_target()
     };
     for target in [Some(&newer), Some(&other), None] {
-        assert!(!still_as_shown(&pending, target, &gate), "{target:?}");
+        assert!(
+            !still_as_shown(&pending, target, None, None, &gate),
+            "{target:?}"
+        );
     }
     // Another identity or context is not what it showed either.
     let other_role = IdentityStatus::Unavailable;
     assert!(!still_as_shown(
         &pending,
         Some(&shown),
+        None,
+        None,
         &live(&other_role, CONTEXT)
     ));
     assert!(!still_as_shown(
         &pending,
         Some(&shown),
+        None,
+        None,
         &live(&identity, OTHER_CONTEXT)
     ));
     // An exec keeps no target: the context and the identity are enough.
     let mut host = ProtectedHost::new();
     request(&mut host, exec_action(), &gate);
     let pending = host.pending().cloned().expect("a popup");
-    assert!(still_as_shown(&pending, None, &gate));
+    assert!(still_as_shown(&pending, None, None, None, &gate));
 }
 
 #[test]
@@ -667,4 +677,648 @@ fn a_delete_never_waits_for_the_kubectl_lookup() {
         Some(Code::ProtectedIdentityUnconfirmed)
     );
     assert!(host.pending().is_none());
+}
+
+fn config_map() -> ObjectKey {
+    ObjectKey::namespaced(Kind::ConfigMap, "payments", "settings")
+}
+
+/// The target of an edit of the ConfigMap, as `edit_target::resolve` gives it.
+fn edit_target() -> EditTarget {
+    EditTarget {
+        group: String::new(),
+        version: "v1".to_string(),
+        plural: "configmaps".to_string(),
+        namespace: Some("payments".to_string()),
+        name: "settings".to_string(),
+        kind_name: "ConfigMap".to_string(),
+        uid: "cm-uid-1".to_string(),
+        resource_version: "17".to_string(),
+        secret: false,
+        plan: kd_core::edit::EditPlan {
+            patch: serde_json::json!({"data": {"mode": "slow"}}),
+            changes: vec![kd_api::EditChange {
+                path: "data.mode".to_string(),
+                kind: kd_api::edit::EditChangeKind::Changed,
+                before: Some("fast".to_string()),
+                after: Some("slow".to_string()),
+                masked: false,
+            }],
+            more: 0,
+        },
+    }
+}
+
+fn review(host: &mut ProtectedHost, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+    let command = Command::ReviewEdit {
+        object: config_map(),
+        draft: kd_api::EditDraft::new("data:\n  mode: slow\n".to_string()),
+    };
+    host.handle(&command, gate)
+}
+
+fn check_id(tasks: &[ProtectedTask]) -> u64 {
+    match tasks {
+        [ProtectedTask::EditCheck { id, target }] => {
+            assert_eq!(target, &edit_target());
+            *id
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_edit_opens_its_popup_only_after_its_dry_run_and_its_button_sends_it_once() {
+    let mut host = ProtectedHost::new();
+    let identity = confirmed();
+    let resolved = Ok(edit_target());
+    let asking = Gate {
+        edit: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let gate = live(&identity, CONTEXT);
+    // The review sends the dry run only: no popup yet.
+    let id = check_id(&review(&mut host, &asking));
+    assert!(sent(&mut host).is_empty());
+    assert!(host.pending().is_none());
+    host.apply(ProtectedInput::EditCheck {
+        id,
+        result: EditResult::Accepted,
+    });
+    let events = sent(&mut host);
+    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(
+        request.action,
+        ProtectedAction::Edit {
+            object: config_map()
+        }
+    );
+    assert_eq!(request.delete, None);
+    let facts = request.edit.as_ref().expect("the edit facts");
+    assert_eq!(facts.uid, "cm-uid-1");
+    assert_eq!(facts.resource_version, "17");
+    assert_eq!(facts.changes, edit_target().plan.changes);
+    // The button sends the one PATCH of the target the popup showed; a second press is
+    // stale.
+    let confirm = Command::ConfirmProtectedAction {
+        request: request.request,
+    };
+    let tasks = host.handle(&confirm, &gate);
+    let [ProtectedTask::Edit { id, target }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!(target, &edit_target());
+    assert!(host.handle(&confirm, &gate).is_empty());
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
+    host.apply(ProtectedInput::Edit {
+        id: *id,
+        result: EditResult::Failed {
+            code: Code::EditConflict,
+            params: Params::new(),
+            causes: Vec::new(),
+        },
+    });
+    let events = sent(&mut host);
+    let [Event::EditFailed { code, params, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*code, Code::EditConflict);
+    assert_eq!(
+        params.get(param::NAME).map(String::as_str),
+        Some("settings")
+    );
+    assert_eq!(
+        params.get(param::KIND).map(String::as_str),
+        Some("ConfigMap")
+    );
+}
+
+#[test]
+fn a_refused_draft_a_cancel_and_the_gates_send_no_edit() {
+    let identity = confirmed();
+    // A refused draft: `EditRejected`, nothing sent, the draft stays in the UI.
+    let mut host = ProtectedHost::new();
+    let refused = Err((Code::EditNoChange, Params::new()));
+    let gate = Gate {
+        edit: Some(&refused),
+        ..live(&identity, CONTEXT)
+    };
+    assert!(review(&mut host, &gate).is_empty());
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::EditRejected {
+            code: Code::EditNoChange,
+            ..
+        }]
+    ));
+    // A target the edit can never have, or no cluster: the action is unavailable.
+    let invalid = Err((Code::ProtectedInvalidTarget, Params::new()));
+    let resolved = Ok(edit_target());
+    for gate in [
+        Gate {
+            edit: Some(&invalid),
+            ..live(&identity, CONTEXT)
+        },
+        Gate {
+            connected: false,
+            edit: Some(&resolved),
+            ..live(&identity, CONTEXT)
+        },
+    ] {
+        assert!(review(&mut host, &gate).is_empty());
+        assert!(matches!(
+            sent(&mut host).as_slice(),
+            [Event::ActionUnavailable { .. }]
+        ));
+    }
+    // An edit is never asked with `RequestProtectedAction`: it needs its draft.
+    let gate = live(&identity, CONTEXT);
+    let events = request(
+        &mut host,
+        ProtectedAction::Edit {
+            object: config_map(),
+        },
+        &gate,
+    );
+    assert_eq!(
+        unavailable_code(&events),
+        Some(Code::ProtectedInvalidTarget)
+    );
+    // A cancel forgets the dry run in flight: its answer opens no popup.
+    let asking = Gate {
+        edit: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let id = check_id(&review(&mut host, &asking));
+    host.handle(&Command::CancelProtectedAction, &gate);
+    host.apply(ProtectedInput::EditCheck {
+        id,
+        result: EditResult::Accepted,
+    });
+    assert!(sent(&mut host).is_empty());
+    assert!(host.pending().is_none());
+    // A failed dry run comes back to the editor with its causes.
+    let id = check_id(&review(&mut host, &asking));
+    let cause = kd_api::EditCause {
+        field: Some("data[mode]".to_string()),
+        reason: Some("FieldValueInvalid".to_string()),
+        message: None,
+    };
+    host.apply(ProtectedInput::EditCheck {
+        id,
+        result: EditResult::Failed {
+            code: Code::EditInvalid,
+            params: Params::new(),
+            causes: vec![cause.clone()],
+        },
+    });
+    let events = sent(&mut host);
+    let [Event::EditRejected { code, causes, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*code, Code::EditInvalid);
+    assert_eq!(causes, &vec![cause]);
+    assert!(host.pending().is_none());
+}
+
+#[test]
+fn an_edit_is_sent_only_on_the_resource_version_its_popup_showed() {
+    let identity = confirmed();
+    let resolved = Ok(edit_target());
+    let asking = Gate {
+        edit: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let gate = live(&identity, CONTEXT);
+    let mut host = ProtectedHost::new();
+    let id = check_id(&review(&mut host, &asking));
+    host.apply(ProtectedInput::EditCheck {
+        id,
+        result: EditResult::Accepted,
+    });
+    let pending = host.pending().cloned().expect("a popup");
+    let shown = edit_target();
+    assert!(still_as_shown(&pending, None, Some(&shown), None, &gate));
+    let newer = EditTarget {
+        resource_version: "18".to_string(),
+        ..edit_target()
+    };
+    for target in [Some(&newer), None] {
+        assert!(
+            !still_as_shown(&pending, None, target, None, &gate),
+            "{target:?}"
+        );
+    }
+}
+
+fn deployment() -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments")),
+        "payments",
+        "api",
+    )
+}
+
+/// The uid of the Deployment `payments/api`.
+const DEPLOYMENT_UID: &str = "0b7c1d4e-0000-4000-8000-000000000003";
+
+/// The resolved target of a scale or a restart of the Deployment `payments/api`: three
+/// replicas, an HPA, and Argo CD.
+fn deployment_target() -> WriteTarget {
+    WriteTarget {
+        group: "apps".to_string(),
+        version: "v1".to_string(),
+        plural: "deployments".to_string(),
+        namespace: Some("payments".to_string()),
+        name: "api".to_string(),
+        kind_name: "Deployment".to_string(),
+        uid: DEPLOYMENT_UID.to_string(),
+        replicas: Some(3),
+        job: None,
+        notes: vec![
+            kd_api::protected::WriteNote::Autoscaler {
+                name: "api".to_string(),
+            },
+            kd_api::protected::WriteNote::ArgoCd {
+                application: Some("shop".to_string()),
+            },
+        ],
+    }
+}
+
+fn scale_action(replicas: u32) -> ProtectedAction {
+    ProtectedAction::Scale {
+        object: deployment(),
+        replicas,
+    }
+}
+
+#[test]
+fn a_confirmed_scale_or_restart_sends_the_uid_its_popup_showed_once() {
+    let identity = confirmed();
+    let resolved = Ok(deployment_target());
+    let asking = Gate {
+        write: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let gate = live(&identity, CONTEXT);
+    let restart = ProtectedAction::Restart {
+        object: deployment(),
+    };
+    for action in [scale_action(5), restart] {
+        let mut host = ProtectedHost::new();
+        let events = request(&mut host, action.clone(), &asking);
+        let [Event::ConfirmationRequired { request: shown }] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        // The popup recalls the action, the replicas held and the notes; no request.
+        assert_eq!(shown.action, action);
+        assert_eq!(shown.context, CONTEXT);
+        assert!(shown.delete.is_none() && shown.edit.is_none());
+        let facts = shown.write.as_ref().expect("the write facts");
+        assert_eq!(facts.kind_name, "Deployment");
+        assert_eq!(facts.uid, DEPLOYMENT_UID);
+        assert_eq!(facts.replicas, Some(3));
+        assert_eq!(facts.notes, deployment_target().notes);
+
+        // A confirm carries no resolved target: the one shown is sent, once.
+        let tasks = confirm(&mut host, shown.request, &gate);
+        let [
+            ProtectedTask::Write {
+                id,
+                action: asked,
+                target,
+            },
+        ] = tasks.as_slice()
+        else {
+            panic!("{tasks:?}");
+        };
+        assert_eq!(asked, &action);
+        assert_eq!(target, &deployment_target());
+        assert!(confirm(&mut host, shown.request, &gate).is_empty());
+        assert!(matches!(
+            sent(&mut host).as_slice(),
+            [Event::ConfirmationRejected {
+                code: Code::ProtectedRequestStale,
+                ..
+            }]
+        ));
+        // A sent write cannot be cancelled: its answer comes, once.
+        host.handle(&Command::CancelProtectedAction, &gate);
+        host.apply(ProtectedInput::Write {
+            id: *id,
+            result: EditResult::Accepted,
+        });
+        assert_eq!(
+            sent(&mut host),
+            vec![Event::WriteApplied {
+                action: action.clone(),
+                kind_name: "Deployment".to_string(),
+                job: None,
+            }]
+        );
+        host.apply(ProtectedInput::Write {
+            id: *id,
+            result: EditResult::Accepted,
+        });
+        assert!(sent(&mut host).is_empty());
+    }
+
+    // No answer at the end of the session: named after the workload.
+    let mut host = ProtectedHost::new();
+    request(&mut host, scale_action(0), &asking);
+    let pending = host
+        .pending()
+        .map(|pending| pending.request)
+        .unwrap_or_default();
+    let tasks = confirm(&mut host, pending, &gate);
+    let [ProtectedTask::Write { id, .. }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    host.apply(ProtectedInput::Write {
+        id: *id,
+        result: EditResult::Failed {
+            code: Code::ScaleNoAnswer,
+            params: Params::new(),
+            causes: Vec::new(),
+        },
+    });
+    let events = sent(&mut host);
+    let [Event::WriteFailed { code, params, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*code, Code::ScaleNoAnswer);
+    assert_eq!(
+        params.get(param::KIND).map(String::as_str),
+        Some("Deployment")
+    );
+    assert_eq!(params.get(param::NAME).map(String::as_str), Some("api"));
+    assert_eq!(
+        params.get(param::NAMESPACE).map(String::as_str),
+        Some("payments")
+    );
+}
+
+#[test]
+fn a_scale_or_restart_refuses_like_a_delete_and_sends_nothing() {
+    let identity = confirmed();
+    let resolved = Ok(deployment_target());
+    let mut host = ProtectedHost::new();
+    // Offline, an unknown uid, a wrong kind, too many replicas: refused with the reason,
+    // no popup.
+    let offline = Gate {
+        connected: false,
+        write: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    assert_eq!(
+        unavailable_code(&request(&mut host, scale_action(5), &offline)),
+        Some(Code::ProtectedOffline)
+    );
+    let unknown = Err((Code::ProtectedUidUnknown, Params::new()));
+    let no_uid = Gate {
+        write: Some(&unknown),
+        ..live(&identity, CONTEXT)
+    };
+    assert_eq!(
+        unavailable_code(&request(&mut host, scale_action(5), &no_uid)),
+        Some(Code::ProtectedUidUnknown)
+    );
+    let asking = Gate {
+        write: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let daemon_set = ObjectKey::namespaced(
+        Kind::Resource(kd_api::resources::ResourceId::of("apps", "daemonsets")),
+        "payments",
+        "agent",
+    );
+    for action in [
+        scale_action(kd_api::protected::MAX_REPLICAS + 1),
+        ProtectedAction::Scale {
+            object: daemon_set,
+            replicas: 2,
+        },
+        ProtectedAction::Restart { object: pod() },
+    ] {
+        assert_eq!(
+            unavailable_code(&request(&mut host, action.clone(), &asking)),
+            Some(Code::ProtectedInvalidTarget),
+            "{action:?}"
+        );
+    }
+    // A request whose target was not resolved opens no popup.
+    assert_eq!(
+        unavailable_code(&request(
+            &mut host,
+            scale_action(5),
+            &live(&identity, CONTEXT)
+        )),
+        Some(Code::ProtectedInvalidTarget)
+    );
+    assert!(host.pending().is_none());
+
+    // The popup shown, then the session goes offline, or another uid is held: the
+    // confirm sends nothing.
+    request(&mut host, scale_action(5), &asking);
+    let pending = host.pending().cloned().expect("a popup");
+    let shown = deployment_target();
+    let gate = live(&identity, CONTEXT);
+    assert!(still_as_shown(&pending, None, None, Some(&shown), &gate));
+    let newer = WriteTarget {
+        uid: "0b7c1d4e-0000-4000-8000-000000000009".to_string(),
+        ..deployment_target()
+    };
+    for target in [Some(&newer), None] {
+        assert!(
+            !still_as_shown(&pending, None, None, target, &gate),
+            "{target:?}"
+        );
+    }
+    let mut offline = live(&identity, CONTEXT);
+    offline.connected = false;
+    assert!(confirm(&mut host, pending.request, &offline).is_empty());
+    assert_eq!(
+        unavailable_code(&sent(&mut host)),
+        Some(Code::ProtectedOffline)
+    );
+}
+
+fn node() -> ObjectKey {
+    ObjectKey::cluster(
+        Kind::Resource(kd_api::resources::ResourceId::of("", "nodes")),
+        "worker-1",
+    )
+}
+
+fn drain_action() -> ProtectedAction {
+    ProtectedAction::Drain {
+        object: node(),
+        language: "fr".to_string(),
+    }
+}
+
+#[test]
+fn a_drain_runs_kubectl_like_an_exec_and_needs_no_connection() {
+    let identity = confirmed();
+    // It waits for the kubectl lookup, like an exec.
+    let mut host = ProtectedHost::new();
+    let mut looking = live(&identity, CONTEXT);
+    looking.exec.kubectl_found = None;
+    assert_eq!(
+        unavailable_code(&request(&mut host, drain_action(), &looking)),
+        Some(Code::ProtectedIdentityUnconfirmed)
+    );
+    // kubectl missing: the drain command to copy comes with the reason.
+    let mut no_kubectl = live(&identity, CONTEXT);
+    no_kubectl.exec.kubectl_found = Some(false);
+    let events = request(&mut host, drain_action(), &no_kubectl);
+    let [Event::ActionUnavailable { code, params, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*code, Code::ExecKubectlNotFound);
+    assert_eq!(
+        params.get(param::COMMAND).map(String::as_str),
+        Some(
+            "kubectl --context=arn:aws:eks:eu-west-1:123456789012:cluster/payments \
+             drain worker-1 --ignore-daemonsets --delete-emptydir-data"
+        )
+    );
+    // A node name read as an option is refused.
+    let option = ProtectedAction::Drain {
+        object: ObjectKey::cluster(node().kind, "--force"),
+        language: "fr".to_string(),
+    };
+    assert_eq!(
+        unavailable_code(&request(&mut host, option, &live(&identity, CONTEXT))),
+        Some(Code::ExecInvalidArgument)
+    );
+    assert!(host.pending().is_none());
+
+    // Offline: the popup opens all the same (kubectl talks to the cluster), and its
+    // button runs the drain once, in the language asked.
+    let mut offline = live(&identity, CONTEXT);
+    offline.connected = false;
+    let events = request(&mut host, drain_action(), &offline);
+    let [Event::ConfirmationRequired { request: shown }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert!(shown.write.is_none() && shown.delete.is_none() && shown.edit.is_none());
+    let tasks = confirm(&mut host, shown.request, &offline);
+    let [
+        ProtectedTask::Drain {
+            id,
+            node: drained,
+            language,
+        },
+    ] = tasks.as_slice()
+    else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!((drained, *language), (&node(), Locale::Fr));
+    assert!(confirm(&mut host, shown.request, &offline).is_empty());
+    sent(&mut host);
+    host.apply(ProtectedInput::Exec {
+        id: *id,
+        outcome: ExecOutcome::Launched {
+            terminal: "Terminal".to_string(),
+        },
+    });
+    assert_eq!(
+        sent(&mut host),
+        vec![Event::ExecLaunched {
+            pod: node(),
+            container: String::new(),
+            terminal: "Terminal".to_string(),
+        }]
+    );
+}
+
+#[test]
+fn a_trigger_sends_the_job_its_popup_named() {
+    let identity = confirmed();
+    let cron_job = ObjectKey::namespaced(
+        Kind::Resource(kd_api::resources::ResourceId::of("batch", "cronjobs")),
+        "payments",
+        "backup",
+    );
+    let target = WriteTarget {
+        group: "batch".to_string(),
+        version: "v1".to_string(),
+        plural: "cronjobs".to_string(),
+        namespace: Some("payments".to_string()),
+        name: "backup".to_string(),
+        kind_name: "CronJob".to_string(),
+        uid: "0b7c1d4e-0000-4000-8000-0000000000c1".to_string(),
+        replicas: None,
+        job: Some("backup-manual-tq6nvk".to_string()),
+        notes: Vec::new(),
+    };
+    let resolved = Ok(target.clone());
+    let asking = Gate {
+        write: Some(&resolved),
+        ..live(&identity, CONTEXT)
+    };
+    let gate = live(&identity, CONTEXT);
+    let trigger = ProtectedAction::Trigger { object: cron_job };
+    let mut host = ProtectedHost::new();
+    let events = request(&mut host, trigger.clone(), &asking);
+    let [Event::ConfirmationRequired { request: shown }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    let facts = shown.write.as_ref().expect("the write facts");
+    assert_eq!(facts.job.as_deref(), Some("backup-manual-tq6nvk"));
+
+    // Another name held now (the clock moved): the popup is no longer what it showed.
+    let pending = host.pending().cloned().expect("a popup");
+    let later = WriteTarget {
+        job: Some("backup-manual-tq6nw0".to_string()),
+        ..target.clone()
+    };
+    assert!(!still_as_shown(&pending, None, None, Some(&later), &gate));
+    assert!(still_as_shown(&pending, None, None, Some(&target), &gate));
+
+    // Offline: nothing is sent.
+    let mut offline = live(&identity, CONTEXT);
+    offline.connected = false;
+    assert!(confirm(&mut host, shown.request, &offline).is_empty());
+    sent(&mut host);
+    request(&mut host, trigger.clone(), &asking);
+    let pending = host
+        .pending()
+        .map(|pending| pending.request)
+        .unwrap_or_default();
+    let tasks = confirm(&mut host, pending, &gate);
+    let [
+        ProtectedTask::Write {
+            id,
+            target: sent_target,
+            ..
+        },
+    ] = tasks.as_slice()
+    else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!(sent_target, &target);
+    sent(&mut host);
+    host.apply(ProtectedInput::Write {
+        id: *id,
+        result: EditResult::Accepted,
+    });
+    assert_eq!(
+        sent(&mut host),
+        vec![Event::WriteApplied {
+            action: trigger,
+            kind_name: "CronJob".to_string(),
+            job: Some("backup-manual-tq6nvk".to_string()),
+        }]
+    );
 }

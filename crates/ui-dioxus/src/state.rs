@@ -46,7 +46,8 @@ impl Clock {
     }
 }
 
-/// A click on a table row that opened the chain drawer over the table.
+/// A click on a row that opened a drawer over its list (the detail drawer, the issue
+/// pane), under [`kd_tokens::layout::DRAWER_DOCKED_MIN_WIDTH`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowClick {
     /// The table of the row.
@@ -59,86 +60,98 @@ pub struct RowClick {
 
 /// The screens of the app.
 ///
-/// The app opens on [`Screen::Issues`] (`main.rs`); the default state stays on the
+/// The app opens on [`Screen::Overview`] (`main.rs`), and shows it again after each
+/// context pick ([`UiState::reset_for_new_context`]); the default state stays on the
 /// Pods table, the screen of the reducer tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
-    /// The Issues screen (Triage frame A1), the start screen and the first entry of the
+    /// The Issues screen (Triage frame A1), an entry of the "Cluster" section of the
     /// sidebar ([`crate::issues`]).
     Issues,
-    /// The "Vue d'ensemble" dashboard, second entry of the sidebar.
+    /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
+    /// view.
     Overview,
-    /// Screen 2: the Pods table.
+    /// Screen 2: the Pods table (the Pods entry of "Workloads").
     #[default]
     Pods,
-    /// Screens 3 and 4: the ESO view.
+    /// Screens 3 and 4: the ESO view, which the ExternalSecrets entry of the custom
+    /// resources opens.
     ExternalSecrets,
-    /// The Argo CD view: the table of Applications with KPIs, state and the
-    /// "Pourquoi ?" panel ([`crate::argo`]), when the cluster serves them.
-    Argo,
-    /// The cert-manager view: the table of Certificates with KPIs, state and the
-    /// "Pourquoi ?" panel ([`crate::cert_manager`]), when the cluster serves them.
-    CertManager,
-    /// The generic table of one kind.
+    /// The page of the port-forwards of the host (the "Port-forwards" entry of
+    /// "Network", [`crate::port_forward`]).
+    PortForwards,
+    /// The generic table of one kind (Applications and Certificates included: their
+    /// tables carry their state, and their "Why?" is in their detail).
     Kind(ResourceId),
 }
 
 impl Screen {
-    /// The fixed screens in sidebar order (Triage): Issues, the dashboard, Pods (the
-    /// first pinned entry), then the External Secrets view (the first add-on).
+    /// The screens whose sidebar entry is there before the discovery, in sidebar order:
+    /// the dashboard and Issues ("Cluster"), Pods ("Workloads"), the port-forwards
+    /// ("Network"). The External Secrets view has the entry of its kind, a custom
+    /// resource, once the cluster serves it.
     pub const ALL: [Screen; 4] = [
-        Screen::Issues,
         Screen::Overview,
+        Screen::Issues,
         Screen::Pods,
-        Screen::ExternalSecrets,
+        Screen::PortForwards,
     ];
 
-    /// The table of this screen. The Issues screen and the dashboard have none: their
-    /// commands (the subscriptions) carry the generation of the Pods view.
+    /// The table of this screen. The Issues screen, the dashboard and the port-forwards
+    /// have none: their commands (the subscriptions, the forwards) carry the generation
+    /// of the Pods view.
     pub fn table(self) -> TableId {
         match self {
-            Screen::Issues | Screen::Overview | Screen::Pods => TableId::Pods,
+            Screen::Issues | Screen::Overview | Screen::Pods | Screen::PortForwards => {
+                TableId::Pods
+            }
             Screen::ExternalSecrets => TableId::ExternalSecrets,
-            Screen::Argo | Screen::CertManager | Screen::Kind(_) => TableId::Resources,
+            Screen::Kind(_) => TableId::Resources,
         }
     }
 
-    /// The kind whose generic table this screen shows: the kind of a generic table,
-    /// Applications for the Argo CD view, Certificates for the cert-manager view.
+    /// The kind whose generic table this screen shows.
     pub fn kind(self) -> Option<ResourceId> {
         match self {
             Screen::Kind(kind) => Some(kind),
-            Screen::Argo => Some(kd_api::resources::argo::applications()),
-            Screen::CertManager => Some(kd_api::resources::cert_manager::certificates()),
-            Screen::Issues | Screen::Overview | Screen::Pods | Screen::ExternalSecrets => None,
+            Screen::Issues
+            | Screen::Overview
+            | Screen::Pods
+            | Screen::ExternalSecrets
+            | Screen::PortForwards => None,
         }
     }
 
-    /// Whether this screen has a chain panel of its own (the Pods table and the ESO
-    /// view); the dashboard and the generic tables have none.
+    /// Whether this screen has a chain of its own (the Pods table and the ESO view:
+    /// `w` opens the Why tab of the drawer of a row); the dashboard and the generic
+    /// tables have none.
     pub fn has_chain(self) -> bool {
         matches!(self, Screen::Pods | Screen::ExternalSecrets)
     }
 
-    /// Whether this screen has a "Pourquoi ?" panel in the place of the chain (the
-    /// Argo CD and cert-manager views, [`crate::why`]).
-    pub fn has_why(self) -> bool {
-        matches!(self, Screen::Argo | Screen::CertManager)
+    /// Whether this screen shows rows of a table (the keys of a list move through
+    /// them): not the dashboard, the Issues screen (its own list) or the page of the
+    /// port-forwards.
+    pub fn has_table(self) -> bool {
+        !matches!(
+            self,
+            Screen::Issues | Screen::Overview | Screen::PortForwards
+        )
     }
 }
 
 /// A stop of the keyboard cursor of the sidebar: an entry (its screen), the title of a
-/// section of "Resources" or of "Custom resources", which Enter (or → and ←) opens and
-/// folds, so that every kind stays in reach of the keyboard while the sections start
-/// folded, or a row of the port-forwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// section or the caption of a custom resource group, which Enter (or → and ←) opens
+/// and folds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SidebarStop {
     /// The entry of a screen.
     Screen(Screen),
     /// The title of a section.
     Section(KindCategory),
-    /// A row of the port-forwards (its id), after the entries: Enter opens its popover.
-    Forward(u64),
+    /// The caption of a custom resource group of "Custom resources" (its API group,
+    /// `external-secrets.io`).
+    Group(String),
 }
 
 impl Default for SidebarStop {
@@ -167,9 +180,9 @@ pub enum Region {
     /// The table of the screen (Cmd+2).
     #[default]
     Table,
-    /// The chain panel (Cmd+3), when it is open.
+    /// The issue pane of the Issues screen (Cmd+3), when it is on screen.
     Chain,
-    /// The detail view (Cmd+4), when it is open.
+    /// The detail drawer (Cmd+4), when it is open.
     Detail,
 }
 
@@ -231,7 +244,9 @@ pub struct TableUi {
     /// The saved view picked (sent to the core at each change, `SetView`): its tab is
     /// drawn active at once.
     pub view: ListView,
-    /// The filter field has the keyboard focus (j/k then type into it).
+    /// The filter field has the keyboard focus (j/k then type into it). On the Issues
+    /// screen, whose table is the Pods one, the flag of the Pods table is the focus of
+    /// the search field of Issues.
     pub filter_focused: bool,
     /// Scroll offset of the rows, in pixels.
     pub scroll_top: f64,
@@ -299,7 +314,7 @@ fn default_viewport_height() -> f64 {
 }
 
 /// The width of the table of a 1440 px window before the first resize event: the whole
-/// main panel (the table runs edge to edge; the peek takes its own column).
+/// main panel (the table runs edge to edge; a docked drawer takes its own column).
 fn default_viewport_width() -> f64 {
     f64::from(layout::main_panel_width(layout::DEFAULT_WINDOW_WIDTH))
 }
@@ -322,33 +337,22 @@ impl Default for WindowSize {
     }
 }
 
-/// What the UI owns about the peek pane (Triage): the pane on the right of a list that
-/// a selected row opens (a click, j/k), in the slot the chain panel had
-/// ([`Region::Chain`]). It shows the selected object; `w` swaps its content for the
-/// chain ([`ChainUi::open`]).
+/// What the UI owns about the issue pane of the Issues screen ([`Region::Chain`],
+/// [`crate::issues`]): docked from 1 280 px, a drawer over the list below.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PeekUi {
-    /// The pane is open: a row selection opened it; Escape closes it (the row stays
-    /// selected).
+pub struct PaneUi {
+    /// The pane is open as a drawer: a selection opened it; Escape closes it (the issue
+    /// stays highlighted). A docked pane shows while an issue is highlighted.
     pub open: bool,
-    /// The object the pane was opened on (the selection shown wins when there is one).
-    pub key: Option<ObjectKey>,
-    /// The object whose detail the pane asked the core for (`OpenDetail` of a Pod or an
-    /// ExternalSecret: built from the core's state, no request to the cluster), so that
-    /// it is asked once per object.
-    pub detail_sent: Option<ObjectKey>,
     /// The "⋯" menu of the pane is open.
     pub menu: bool,
 }
 
-/// What the UI owns about the "Why?" chain, shown in the chain view of the peek pane
-/// and in the Why tab of the detail. The chain itself comes from the core
+/// What the UI owns about the "Why?" chain of the core, shown in the Why tab of the
+/// detail drawer (its cause banner reads it too). The chain itself comes from the core
 /// ([`crate::source::HostData::chain`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChainUi {
-    /// The peek shows the chain view (`w`) instead of its content: the chain of the Pod
-    /// or the ExternalSecret, or the "Pourquoi ?" of an Application or a Certificate.
-    pub open: bool,
     /// The object whose chain is asked for.
     pub start: Option<ObjectKey>,
     /// `RequestChain` was sent for `start` (the wake loop sends it otherwise, once the
@@ -363,13 +367,23 @@ pub struct ChainUi {
     pub other_leads_open: bool,
     /// "Copier la chaîne" copied this chain in this form: "Copié dans le
     /// presse-papiers" shows next to its buttons until the next navigation (another
-    /// object, the panel closed, the detail opened, another screen).
+    /// object, the tab left, another screen).
     pub copied: Option<crate::chain::CopyFormat>,
-    /// The row whose click opened the drawer (under 1 360 px), and when. The second
-    /// click of a double click on that row lands in the drawer
-    /// ([`UiState::drawer_click_origin`]).
-    pub row_click: Option<RowClick>,
 }
+
+/// A drag of the left edge of the detail drawer, under way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawerDrag {
+    /// Where the pointer pressed the edge (client x, CSS pixels).
+    pub start_x: f64,
+    /// The width of the drawer then.
+    pub start_width: f32,
+}
+
+/// How long the detail drawer waits on a generic kind before it asks the cluster for
+/// the object the selection moved to: j/k held or pressed fast send one `OpenDetail`,
+/// for the row where the selection stops.
+pub const FOLLOW_DEBOUNCE: Duration = Duration::from_millis(250);
 
 /// The search of the logs: `/` in the logs tab searches the logs.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -466,34 +480,49 @@ impl LogsUi {
     }
 }
 
-/// What the UI owns about the detail view of one object. The detail itself
-/// comes from the core ([`crate::source::HostData::detail`]).
+/// What the UI owns about the detail drawer of one object, on the right of the list
+/// shown. The detail itself comes from the core ([`crate::source::HostData::detail`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetailUi {
     /// The object shown.
     pub key: ObjectKey,
     /// The tab shown.
     pub tab: DetailTab,
-    /// The region that gets the focus back on Escape (the table row, or the chain).
+    /// The region that gets the focus back on Escape (the list, or the issue pane).
     pub return_focus: Region,
     /// `RequestYaml` was sent while the YAML tab is open (its text is kept only then).
     pub yaml_requested: bool,
     /// The logs tab.
     pub logs: LogsUi,
-    /// The chain panel as it was before the Why tab asked for the chain of this
+    /// The chain of the list as it was before the Why tab asked for the chain of this
     /// object: put back, and asked for again, when the detail closes.
     pub saved_chain: Option<ChainUi>,
     /// When [`crate::keys::open_detail`] opened it. Its protected buttons ignore clicks
     /// for [`CLICK_GUARD`] after that ([`UiState::detail_click_guarded`]). `None`
     /// means no guard (a detail built by a fixture).
     pub opened_at: Option<Instant>,
-    /// The "⋯" menu of the main bar is open.
+    /// The "⋯" menu of the header of the drawer is open.
     pub menu: bool,
     /// The "⋯" menu of the actions of the Why tab is open.
     pub why_menu: bool,
     /// "Copier la chaîne" (the banner, the menu, `y`) or "Copier le nom" copied:
     /// "Copié dans le presse-papiers" shows until another tab or object.
     pub copied: bool,
+    /// The object fails (its status, a cause in the chain the app holds for it, the
+    /// "Why?" of an Application or a Certificate): its Why tab shows. Noted from the
+    /// render before each key and click ([`crate::ui::detail::note_failing`]); a detail
+    /// opened on its Why tab starts with it.
+    pub failing: bool,
+    /// The drawer takes the whole main panel ("⤢", `z`), for long logs and YAML; the
+    /// list is not drawn under it. Kept while the drawer follows the selection.
+    pub wide: bool,
+    /// The `OpenDetail` of this object waits until then, for the table of the list
+    /// ([`FOLLOW_DEBOUNCE`]): the selection of a generic list moved the drawer, and its
+    /// detail is a request to the cluster. `None`: asked for already.
+    pub due: Option<(Instant, TableId)>,
+    /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
+    /// ([`crate::edit`]). `None`: the tab is read only.
+    pub edit: Option<crate::edit::EditUi>,
 }
 
 impl DetailUi {
@@ -510,12 +539,33 @@ impl DetailUi {
             menu: false,
             why_menu: false,
             copied: false,
+            failing: false,
+            wide: false,
+            due: None,
+            edit: None,
         }
     }
 
-    /// The tabs of the object, in order.
+    /// Whether a text field of the drawer has the focus and types the keys: the search
+    /// or the container selector of the Logs tab, the editor of the YAML tab.
+    pub fn typing(&self) -> bool {
+        match self.tab {
+            DetailTab::Logs => self.logs.search.focused || self.logs.container_focused,
+            DetailTab::Yaml => self.edit.as_ref().is_some_and(|edit| edit.focused),
+            _ => false,
+        }
+    }
+
+    /// The tabs of the object, in order, as [`DetailUi::failing`] last noted it.
     pub fn tabs(&self) -> Vec<DetailTab> {
-        DetailTab::for_kind(self.key.kind)
+        self.tabs_when(self.failing)
+    }
+
+    /// The tabs of the object, in order, when it fails or not: Why only for a kind with
+    /// a cause analysis, while it fails, or while it is the tab shown (the tab never
+    /// goes away under the user when the object recovers).
+    pub fn tabs_when(&self, failing: bool) -> Vec<DetailTab> {
+        DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
     }
 }
 
@@ -586,16 +636,26 @@ pub struct UiState {
     pub pods: TableUi,
     /// The ExternalSecrets table.
     pub external_secrets: TableUi,
-    /// The peek pane of the list shown.
-    pub peek: PeekUi,
-    /// The chain of the screen shown (the chain view of the peek).
+    /// The issue pane of the Issues screen.
+    pub pane: PaneUi,
+    /// The chain of the screen shown (the Why tab of the drawer, the cause banner).
     pub chain: ChainUi,
-    /// The chain panel of the other screen, kept while that screen is hidden: each
+    /// The chain of the other screen, kept while that screen is hidden: each
     /// screen has its own chain, so the ESO view never shows the chain of a Pod, and
     /// the Pods screen never shows the chain of an ExternalSecret.
     pub hidden_chain: ChainUi,
-    /// The detail view, when open: it takes the place of the table.
+    /// The detail drawer, when open: on the right of the list, docked from 1 280 px,
+    /// over the list below.
     pub detail: Option<DetailUi>,
+    /// The width the user dragged the detail drawer to, for the session (kept between
+    /// the bounds of [`kd_tokens::layout::drawer_width`]); `None`: the default width.
+    pub drawer_width: Option<f32>,
+    /// A drag of the left edge of the drawer, under way.
+    pub drawer_drag: Option<DrawerDrag>,
+    /// The row whose click opened a drawer over its list (under 1 280 px), and when.
+    /// The second click of a double click on that row lands in the drawer
+    /// ([`UiState::drawer_click_origin`]).
+    pub row_click: Option<RowClick>,
     /// The window content size (root resize events).
     pub window: WindowSize,
     /// The live connection dialogs.
@@ -605,13 +665,32 @@ pub struct UiState {
     pub protected: crate::protected::ProtectedUi,
     /// The values of a Secret: the "Copié" note of a copied value.
     pub secret_values: crate::secret_values::SecretValuesUi,
-    /// The port-forwards: the fields of the dialog, the popover of a row of the list.
+    /// The port-forwards: the fields of the dialog, the cursor and the unfolded row of
+    /// their page.
     pub port_forward: crate::port_forward::PortForwardUi,
     /// The generic table of the open kind.
     pub resources: TableUi,
-    /// What the UI owns about the generic browser (sidebar sections, columns).
+    /// The namespaces picked for every namespaced list (empty: every namespace): the
+    /// Pods, the External Secrets, the generic tables of the namespaced kinds (Events
+    /// included) and the Issues screen. One choice, the value of every namespace token
+    /// ([`crate::lists::set_namespace`]); it stays on a kind change. It belongs to the
+    /// context: saved for it at each pick, picked again when it opens
+    /// ([`crate::lists::saved_namespaces`], sent to the new host by
+    /// [`UiState::commands_for_new_context`]).
+    pub namespace: kd_api::view::NamespaceFilter,
+    /// The popover of the namespace token, while it is open
+    /// ([`crate::lists::open_namespace_menu`]).
+    pub namespace_menu: Option<crate::lists::NamespaceMenu>,
+    /// The menu of a row ("⋮", a right-click, ⇧F10), while it is open
+    /// ([`crate::row_menu`]): one at a time in the app.
+    pub row_menu: Option<crate::row_menu::RowMenu>,
+    /// What the UI owns about the generic browser (sidebar sections).
     pub kinds: KindsUi,
-    /// The object of the "Pourquoi ?" panel of the Argo CD and cert-manager views.
+    /// The columns shown in each list and the column chooser, while it is open
+    /// ([`crate::columns`]). Kept for the session, across a context switch.
+    pub columns: crate::columns::ColumnsUi,
+    /// The keyboard cursor and the unfolded group of the "Why?" of an Application or a
+    /// Certificate.
     pub why: WhyUi,
     /// What the UI owns about the dashboard (range, keyboard cursor).
     pub overview: crate::overview::OverviewUi,
@@ -675,14 +754,11 @@ pub struct DiagnosticUi {
     pub copied: bool,
 }
 
-/// What the UI owns about the "Pourquoi ?" panel of the Argo CD and cert-manager views.
+/// What the UI owns about the "Why?" of an Application or a Certificate (the Why tab
+/// of its detail, the pane of the Issues screen).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WhyUi {
-    /// The object whose panel is shown (a click on its row or `w`): an Application, a
-    /// Certificate.
-    pub key: Option<ObjectKey>,
-    /// The object the keyboard cursor and the unfolded group below belong to (the
-    /// "Why?" of an Application or a Certificate, in the peek or in the detail): they
+    /// The object the keyboard cursor and the unfolded group below belong to: they
     /// start over on another object.
     pub of: Option<ObjectKey>,
     /// The node or group header with the keyboard focus; `None` means the start.
@@ -728,47 +804,62 @@ impl WhyUi {
 /// sidebar order, the column toggle and the namespace menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KindsUi {
-    /// The folded sidebar sections: every section of "Resources" and "Custom
-    /// resources" starts folded (Triage); a click on its title opens it, or Enter
-    /// with the keyboard cursor on it.
+    /// The folded sidebar sections: every section starts open (as in Lens); a click on
+    /// its title folds it, or Enter with the keyboard cursor on it. The folds stay for
+    /// the session, across context switches.
     pub folded: BTreeSet<KindCategory>,
     /// The custom resource groups opened by the user (`external-secrets.io`): every
-    /// group starts folded.
+    /// group starts folded; a click on its caption opens or folds it, or Enter with the
+    /// keyboard cursor on it.
     pub open_groups: BTreeSet<String>,
     /// Every stop of the sidebar cursor, in order (the keyboard walks through it):
-    /// the entries and the section titles; computed from the kinds of each frame.
+    /// the entries, the section titles and the group captions; computed from the kinds
+    /// of each frame.
     pub sidebar_entries: Vec<SidebarStop>,
-    /// "Toutes les colonnes": the columns of priority above 0 are shown too.
-    pub all_columns: bool,
 }
 
 impl Default for KindsUi {
     fn default() -> Self {
         KindsUi {
-            folded: KindCategory::ALL.into_iter().collect(),
+            folded: BTreeSet::new(),
             open_groups: BTreeSet::new(),
-            sidebar_entries: Screen::ALL.map(SidebarStop::Screen).to_vec(),
-            all_columns: false,
+            // The stops before the discovery: each section title before its entries.
+            sidebar_entries: vec![
+                SidebarStop::Section(KindCategory::Cluster),
+                SidebarStop::Screen(Screen::Overview),
+                SidebarStop::Screen(Screen::Issues),
+                SidebarStop::Section(KindCategory::Workloads),
+                SidebarStop::Screen(Screen::Pods),
+                SidebarStop::Section(KindCategory::Network),
+                SidebarStop::Screen(Screen::PortForwards),
+            ],
         }
     }
 }
 
 impl KindsUi {
     /// The sidebar stop after (`forward`) or before `current`, staying at both ends.
-    pub fn step(&self, current: SidebarStop, forward: bool) -> SidebarStop {
+    pub fn step(&self, current: &SidebarStop, forward: bool) -> SidebarStop {
         let Some(position) = self
             .sidebar_entries
             .iter()
-            .position(|entry| *entry == current)
+            .position(|entry| entry == current)
         else {
-            return self.sidebar_entries.first().copied().unwrap_or(current);
+            return self
+                .sidebar_entries
+                .first()
+                .cloned()
+                .unwrap_or_else(|| current.clone());
         };
         let next = if forward {
             (position + 1).min(self.sidebar_entries.len().saturating_sub(1))
         } else {
             position.saturating_sub(1)
         };
-        self.sidebar_entries.get(next).copied().unwrap_or(current)
+        self.sidebar_entries
+            .get(next)
+            .cloned()
+            .unwrap_or_else(|| current.clone())
     }
 }
 
@@ -781,17 +872,24 @@ impl Default for UiState {
             picker: PickerState::default(),
             pods: TableUi::default(),
             external_secrets: TableUi::default(),
-            peek: PeekUi::default(),
+            pane: PaneUi::default(),
             chain: ChainUi::default(),
             hidden_chain: ChainUi::default(),
             detail: None,
+            drawer_width: None,
+            drawer_drag: None,
+            row_click: None,
             window: WindowSize::default(),
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
             secret_values: crate::secret_values::SecretValuesUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),
+            namespace: kd_api::view::NamespaceFilter::all(),
+            namespace_menu: None,
+            row_menu: None,
             kinds: KindsUi::default(),
+            columns: crate::columns::ColumnsUi::default(),
             why: WhyUi::default(),
             overview: crate::overview::OverviewUi::default(),
             chain_owner: Screen::Pods,
@@ -832,8 +930,7 @@ impl UiState {
         }
     }
 
-    /// Shows `screen` with its own chain, closed, and the peek closed: a row selection
-    /// (a click, j/k) opens it again.
+    /// Shows `screen` with its own chain, and the issue pane closed.
     ///
     /// The host keeps one chain at a time (the last one asked for), so a chain that comes
     /// back is asked for again: the wake loop sends its `RequestChain` once the list of
@@ -846,6 +943,11 @@ impl UiState {
         if self.screen == screen {
             return;
         }
+        // The search field of Issues (the flag of its table, the Pods one) goes with
+        // its screen: the Pods list does not start in a text field.
+        if self.screen == Screen::Issues {
+            self.pods.filter_focused = false;
+        }
         let owner = if self.screen.has_chain() {
             self.screen
         } else {
@@ -853,20 +955,25 @@ impl UiState {
         };
         self.screen = screen;
         self.chain_owner = owner;
+        // The popovers of the namespace token and of the columns, and the menu of a row,
+        // belong to the screen they opened on.
+        self.namespace_menu = None;
+        self.columns.menu = None;
+        self.row_menu = None;
         if screen.has_chain() && owner != screen {
             std::mem::swap(&mut self.chain, &mut self.hidden_chain);
             self.hidden_chain.copied = None;
             self.chain_owner = screen;
         }
-        self.chain.open = false;
-        self.peek.open = false;
-        self.peek.menu = false;
+        self.pane.open = false;
+        self.pane.menu = false;
+        self.row_click = None;
         // The host keeps one chain: a chain screen asks for its own again (none is
         // asked for while the dashboard or a generic table is shown).
         if screen.has_chain() && self.chain.start.is_some() {
             self.chain.request_sent = false;
         }
-        if self.focus == Region::Chain && !self.peek_visible() {
+        if self.focus == Region::Chain && !self.pane_visible() {
             self.focus = Region::Table;
         }
     }
@@ -876,51 +983,50 @@ impl UiState {
         self.screen.table()
     }
 
-    /// The peek pane (and its chain view) is docked at this window width (from
-    /// 1 280 px); below, it is a drawer over the table.
-    pub fn chain_docked(&self) -> bool {
-        layout::peek_docked(self.window.width as f32)
+    /// The detail drawer (and the issue pane) is docked beside the list at this window
+    /// width (from 1 280 px); below, it lies over the list.
+    pub fn drawer_docked(&self) -> bool {
+        layout::drawer_docked(self.window.width as f32)
+    }
+
+    /// The width of the detail drawer: the width the user dragged it to, kept within
+    /// its bounds for this window ([`layout::drawer_width`]).
+    pub fn drawer_width(&self) -> f32 {
+        layout::drawer_width(self.drawer_width, self.window.width as f32)
+    }
+
+    /// The list is not drawn: the detail drawer takes the whole main panel ("⤢").
+    pub fn list_covered(&self) -> bool {
+        self.detail.as_ref().is_some_and(|detail| detail.wide)
     }
 
     /// The width of the rows of `table`: as its resize event measured it, else (before
-    /// the first one, a still page) the main panel less the docked peek.
+    /// the first one, a still page) the main panel less the docked drawer or pane.
     pub fn table_width(&self, table: TableId) -> f64 {
         let state = self.table(table);
         if state.resized {
             return state.viewport_width;
         }
         let panel = f64::from(layout::main_panel_width(self.window.width as f32));
-        if self.peek_visible() && self.chain_docked() {
-            panel - f64::from(layout::PEEK_WIDTH)
+        if !self.drawer_docked() || self.list_covered() {
+            panel
+        } else if self.detail.is_some() {
+            panel - f64::from(self.drawer_width())
+        } else if self.pane_visible() {
+            panel - f64::from(layout::ISSUE_PANE_WIDTH)
         } else {
             panel
         }
     }
 
-    /// The peek pane is on screen: opened on a list (the dashboard has none), and no
-    /// detail view takes its place. On the Issues screen it is the issue pane: always
-    /// there while an issue is highlighted from 1 280 px (docked), a drawer opened by a
-    /// selection below.
-    pub fn peek_visible(&self) -> bool {
-        if self.detail.is_some() || self.screen == Screen::Overview {
-            return false;
-        }
-        if self.screen == Screen::Issues {
-            return self.issues.selected.is_some() && (self.peek.open || self.chain_docked());
-        }
-        self.peek.open
-    }
-
-    /// The chain view of the peek is on screen: the chain of a Pod or an
-    /// ExternalSecret (`w`); the Why tab of the detail shows it too.
-    pub fn chain_visible(&self) -> bool {
-        self.peek_visible() && self.chain.open && self.screen.has_chain()
-    }
-
-    /// The chain view of the peek of an Application or a Certificate (its "Pourquoi ?")
-    /// is on screen.
-    pub fn why_visible(&self) -> bool {
-        self.peek_visible() && self.chain.open && self.screen.has_why()
+    /// The issue pane of the Issues screen is on screen: always there while an issue
+    /// is highlighted from 1 280 px (docked), a drawer opened by a selection below. The
+    /// detail drawer takes its place while it is open.
+    pub fn pane_visible(&self) -> bool {
+        self.detail.is_none()
+            && self.screen == Screen::Issues
+            && self.issues.selected.is_some()
+            && (self.pane.open || self.drawer_docked())
     }
 
     /// When the click guard of the detail ends, while it runs: the detail opened less
@@ -938,28 +1044,37 @@ impl UiState {
         self.detail_click_guard_end().is_some()
     }
 
-    /// The row whose click opened the peek drawer less than [`CLICK_GUARD`] ago. Until
-    /// then the clicks in the drawer are ignored, and its double click opens the detail
-    /// of that row ([`crate::keys::drawer_double_click`]). `None` once the guard has
-    /// passed, and for a docked pane.
+    /// The row whose click opened a drawer over its list (the detail drawer, the issue
+    /// pane) less than [`CLICK_GUARD`] ago. Until then the clicks in the drawer are
+    /// ignored, and its double click gives it the focus, as the row's own double click
+    /// does ([`crate::keys::drawer_double_click`]). `None` once the guard has passed,
+    /// and for a docked drawer.
     pub fn drawer_click_origin(&self) -> Option<&RowClick> {
-        let click = self.chain.row_click.as_ref()?;
+        let click = self.row_click.as_ref()?;
         let end = click.at.checked_add(CLICK_GUARD)?;
-        let drawer = self.peek_visible() && !self.chain_docked();
-        (drawer && self.clock.now() < end).then_some(click)
+        let over = self.detail.as_ref().is_some_and(|detail| !detail.wide) || self.pane_visible();
+        (over && !self.drawer_docked() && self.clock.now() < end).then_some(click)
     }
 
-    /// A chain is on screen (switching context then asks for a confirmation).
+    /// A chain is on screen: the Why tab of the drawer shows the chain of its object
+    /// (switching context then asks for a confirmation).
     pub fn chain_shown(&self) -> bool {
-        self.chain_visible() && self.chain.start.is_some()
+        self.detail.as_ref().is_some_and(|detail| {
+            detail.tab == DetailTab::Why && self.chain.start.as_ref() == Some(&detail.key)
+        })
     }
 
     /// Forgets everything that belongs to the context shown, after a context switch:
-    /// selections, scroll, chains and dialogs. The window size, the measured viewports,
-    /// the filter texts and the saved views of the Pods and External Secrets lists stay
-    /// (the UI sends them again to the new host, [`UiState::commands_for_new_context`]);
-    /// the generic table starts on "All", as its kind opens again on the new host.
+    /// selections, scroll, chains, dialogs and the namespaces picked (the caller picks
+    /// those saved for the new context). The window size, the measured viewports, the
+    /// filter texts and the saved views of the Pods and External Secrets lists stay (the
+    /// UI sends them again to the new host, [`UiState::commands_for_new_context`]); the
+    /// generic table starts on "All". The
+    /// new context opens on its Overview, the landing view (a kind shown before may not
+    /// exist there).
     pub fn reset_for_new_context(&mut self) {
+        self.show_screen(Screen::Overview);
+        self.sidebar_cursor = Screen::Overview.into();
         for table in [TableId::Pods, TableId::ExternalSecrets, TableId::Resources] {
             let current = self.table_mut(table);
             let view = if table == TableId::Resources {
@@ -978,12 +1093,23 @@ impl UiState {
         }
         self.chain = ChainUi::default();
         self.hidden_chain = ChainUi::default();
-        self.peek = PeekUi::default();
+        self.pane = PaneUi::default();
         self.detail = None;
-        // The tab and the folded groups stay; the issues belonged to the context.
+        self.drawer_drag = None;
+        self.row_click = None;
+        // The namespaces belong to the context: the caller picks those saved for the
+        // new one.
+        self.namespace = kd_api::view::NamespaceFilter::all();
+        self.namespace_menu = None;
+        // The columns chosen stay (they belong to the lists, not to the context).
+        self.columns.menu = None;
+        self.row_menu = None;
+        // The tab, the folded groups and the search stay; the issues belonged to the
+        // context.
         self.issues = crate::issues::IssuesUi {
             tab: self.issues.tab,
             folded: std::mem::take(&mut self.issues.folded),
+            search: std::mem::take(&mut self.issues.search),
             ..crate::issues::IssuesUi::default()
         };
         self.live = LiveUi::default();
@@ -1008,19 +1134,21 @@ impl UiState {
     }
 
     /// What the new host of a context switch must hear again so that the lists show
-    /// what their filter rows say: the filter text and the saved view of the Pods and
-    /// External Secrets lists (a new host starts on no filter and "All").
+    /// what their filter rows say: the namespaces picked (those saved for the new
+    /// context), for every namespaced list ([`crate::lists::namespace_commands`]), then
+    /// the filter text and the saved view of the Pods and External Secrets lists (a new
+    /// host starts on every namespace, no filter and "All").
     pub fn commands_for_new_context(&self) -> Vec<(TableId, kd_api::Command)> {
         let mut commands = Vec::new();
+        if !self.namespace.is_all() {
+            commands.extend(crate::lists::namespace_commands(&self.namespace));
+        }
         for table in [TableId::Pods, TableId::ExternalSecrets] {
             let state = self.table(table);
             if !state.filter_draft.is_empty() {
                 commands.push((
                     table,
-                    kd_api::Command::SetFilter {
-                        table,
-                        text: state.filter_draft.clone(),
-                    },
+                    crate::lists::filter_command(table, state.filter_draft.clone(), self.language),
                 ));
             }
             if state.view != ListView::All {
@@ -1063,9 +1191,9 @@ impl UiState {
             .into_iter()
             .filter(|region| match region {
                 Region::Sidebar => true,
-                // The detail view takes the place of the table.
-                Region::Table => self.detail.is_none(),
-                Region::Chain => self.peek_visible(),
+                // The list stays beside the drawer, but under a wide one.
+                Region::Table => !self.list_covered(),
+                Region::Chain => self.pane_visible(),
                 Region::Detail => self.detail.is_some(),
             })
             .collect()
@@ -1094,36 +1222,37 @@ mod tests {
     fn only_open_regions_are_available() {
         let mut ui = UiState::default();
         assert_eq!(ui.available_regions(), vec![Region::Sidebar, Region::Table]);
-        ui.chain.open = true;
+        ui.pane.open = true;
         assert_eq!(
             ui.available_regions(),
             vec![Region::Sidebar, Region::Table],
-            "the chain view lives in the peek"
+            "the issue pane lives on the Issues screen"
         );
-        ui.peek.open = true;
+        ui.screen = Screen::Issues;
+        ui.issues.selected = Some(kd_api::issues::IssueId("issue".to_string()));
         assert_eq!(
             ui.available_regions(),
             vec![Region::Sidebar, Region::Table, Region::Chain]
         );
-        assert!(ui.chain_visible());
         ui.show_screen(Screen::Overview);
-        assert!(!ui.peek_visible(), "showing a screen closes the peek");
+        assert!(!ui.pane_visible(), "showing a screen closes the pane");
     }
 
     #[test]
-    fn the_detail_takes_the_place_of_the_table_and_the_chain() {
+    fn the_drawer_stays_beside_the_list_and_a_wide_one_covers_it() {
         let mut ui = UiState {
             screen: Screen::ExternalSecrets,
             ..UiState::default()
         };
-        ui.peek.open = true;
-        ui.chain.open = true;
-        assert!(ui.chain_visible());
         ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
-        assert!(ui.detail.is_some());
-        assert!(!ui.chain_visible());
-        assert!(!ui.peek_visible());
-        assert!(ui.peek.open, "the peek comes back when the detail closes");
+        assert_eq!(
+            ui.available_regions(),
+            vec![Region::Sidebar, Region::Table, Region::Detail]
+        );
+        if let Some(detail) = ui.detail.as_mut() {
+            detail.wide = true;
+        }
+        assert!(ui.list_covered());
         assert_eq!(
             ui.available_regions(),
             vec![Region::Sidebar, Region::Detail]
@@ -1135,6 +1264,39 @@ mod tests {
                 .as_ref()
                 .is_none_or(|detail| detail.tabs().is_empty())
         );
+    }
+
+    /// The Why tab of a Pod shows only while it fails; once picked it stays under the
+    /// user until another tab is picked. A Deployment never has one.
+    #[test]
+    fn the_why_tab_shows_while_the_object_fails() {
+        let mut detail = DetailUi::new(key("a"), DetailTab::Overview, Region::Table);
+        assert!(!detail.tabs().contains(&DetailTab::Why));
+        assert_eq!(
+            detail.tabs(),
+            vec![
+                DetailTab::Overview,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
+        );
+        detail.failing = true;
+        assert_eq!(detail.tabs(), DetailTab::for_kind(Kind::Pod));
+        detail.tab = DetailTab::Why;
+        detail.failing = false;
+        assert!(
+            detail.tabs().contains(&DetailTab::Why),
+            "it stays while shown"
+        );
+        let deployment = ObjectKey::namespaced(
+            Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments")),
+            "payments",
+            "api",
+        );
+        let mut detail = DetailUi::new(deployment, DetailTab::Overview, Region::Table);
+        detail.failing = true;
+        assert!(!detail.tabs().contains(&DetailTab::Why));
     }
 
     #[test]
@@ -1168,21 +1330,28 @@ mod tests {
     }
 
     #[test]
-    fn the_peek_docks_on_wide_windows_only() {
+    fn the_drawer_docks_from_1280_px_and_narrows_the_rows() {
         let mut ui = UiState {
             screen: Screen::ExternalSecrets,
             ..UiState::default()
         };
-        assert!(ui.chain_docked());
-        assert!(!ui.peek_visible(), "no peek before a row is selected");
-        ui.window.width = 1_200.0;
-        assert!(!ui.chain_docked());
-        ui.peek.open = true;
-        assert!(ui.peek_visible(), "a drawer under 1 280 px");
+        assert!(ui.drawer_docked());
+        ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
+        // 1 440 px: the main panel (1 194 px) less the drawer (560 px).
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 634.0);
+        ui.window.width = 1_279.0;
+        assert!(!ui.drawer_docked(), "over the list under 1 280 px");
+        assert_eq!(
+            ui.table_width(TableId::ExternalSecrets),
+            f64::from(layout::main_panel_width(1_279.0))
+        );
         ui.window.width = 1_280.0;
-        assert!(ui.chain_docked());
+        assert!(ui.drawer_docked());
     }
 
+    /// A context switch keeps the filters and the viewports only, and opens the new
+    /// context on its Overview (the landing view); the namespaces are those saved for
+    /// the new context, sent to its host first.
     #[test]
     fn a_new_context_keeps_the_filters_and_the_viewports_only() {
         let mut ui = UiState::default();
@@ -1194,23 +1363,54 @@ mod tests {
             key: Some(key("a")),
             sent_at_view_gen: 3,
         });
-        ui.chain.open = true;
         ui.chain.start = Some(key("a"));
-        ui.peek.open = true;
+        ui.pane.open = true;
+        ui.drawer_width = Some(600.0);
         ui.pods.view = ListView::Failing;
         ui.focus = Region::Chain;
         ui.live.confirm_switch = Some("dev".to_string());
         ui.resources.view = ListView::Degraded;
+        ui.namespace = kd_api::view::NamespaceFilter::one("web");
+        ui.namespace_menu = Some(crate::lists::NamespaceMenu::default());
         ui.reset_for_new_context();
         assert_eq!(ui.pods.view, ListView::Failing, "the view is sent again");
+        assert!(
+            ui.namespace.is_all(),
+            "the namespaces belong to the context"
+        );
+        assert_eq!(ui.namespace_menu, None);
+        // The namespaces saved for the new context ([`crate::lists::saved_namespaces`]).
+        let web = kd_api::view::NamespaceFilter::from_names(["web", "api"]);
+        ui.namespace = web.clone();
         assert_eq!(
             ui.commands_for_new_context(),
             vec![
                 (
                     TableId::Pods,
+                    kd_api::Command::SetNamespace {
+                        table: TableId::Pods,
+                        namespace: web.clone()
+                    }
+                ),
+                (
+                    TableId::ExternalSecrets,
+                    kd_api::Command::SetNamespace {
+                        table: TableId::ExternalSecrets,
+                        namespace: web.clone()
+                    }
+                ),
+                (
+                    TableId::Resources,
+                    kd_api::Command::SetKindNamespace {
+                        namespace: web.clone()
+                    }
+                ),
+                (
+                    TableId::Pods,
                     kd_api::Command::SetFilter {
                         table: TableId::Pods,
-                        text: "api".to_string()
+                        text: "api".to_string(),
+                        words: Default::default()
                     }
                 ),
                 (
@@ -1221,14 +1421,16 @@ mod tests {
                     }
                 ),
             ],
-            "the new host hears the filter and the view of the Pods list"
+            "the new host hears the namespaces of every list, the filter and the view of \
+             the Pods list"
         );
         assert_eq!(
             ui.resources.view,
             ListView::All,
             "the generic table opens its kind again on All"
         );
-        assert_eq!(ui.peek, PeekUi::default());
+        assert_eq!(ui.pane, PaneUi::default());
+        assert_eq!(ui.drawer_width, Some(600.0), "the width is the session's");
         assert_eq!(ui.pods.filter_draft, "api");
         assert_eq!(ui.pods.viewport_height, 500.0);
         assert!(ui.pods.resized);
@@ -1238,6 +1440,14 @@ mod tests {
         assert_eq!(ui.focus, Region::Table);
         assert_eq!(ui.live, LiveUi::default());
         assert!(!ui.chain_shown());
+        // The new context opens on its Overview, the landing view, whatever was shown.
+        assert_eq!(ui.screen, Screen::Overview);
+        assert_eq!(ui.sidebar_cursor, SidebarStop::Screen(Screen::Overview));
+        ui.screen = Screen::Issues;
+        ui.detail = Some(DetailUi::new(key("a"), DetailTab::Why, Region::Table));
+        ui.reset_for_new_context();
+        assert_eq!(ui.screen, Screen::Overview);
+        assert!(ui.detail.is_none());
     }
 
     #[test]

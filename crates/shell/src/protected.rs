@@ -1,5 +1,5 @@
-//! The host side of the protected actions: the confirmation, exec and delete. Private:
-//! it uses kd-core.
+//! The host side of the protected actions: the confirmation, exec, delete, edit, scale,
+//! restart, cordon, suspend, trigger and drain. Private: it uses kd-core.
 //!
 //! The live host owns one [`ProtectedHost`] on its engine thread. It decides whether an
 //! action may run ([`Gate`]), builds the [`ConfirmationRequest`] the UI shows in its
@@ -14,13 +14,39 @@
 //!   (else `protected.request_stale`), when the context and the identity are still the
 //!   ones the popup showed (for a delete, the object and the uid too), and when the
 //!   gates still let the action run (they are checked again);
-//! - exec and delete stay disabled while the identity is not confirmed; only exec waits
-//!   for the kubectl lookup (a delete never runs kubectl);
+//! - every action stays disabled while the identity is not confirmed; only exec and
+//!   drain wait for the kubectl lookup (no other action runs kubectl);
 //! - a delete names its object: the request carries what deleting it does
 //!   ([`DeleteFacts`]), and the one task carries the uid the popup showed (never
 //!   resolved again: a newer object with the same name answers 409). A sent delete
 //!   cannot be cancelled; the end of the session answers it with `delete.no_answer` (it
 //!   may have reached the server).
+//! - an edit starts with [`Command::ReviewEdit`]: its target ([`EditTarget`]: the
+//!   object read, the patch of the draft) is resolved first; a refused draft is
+//!   answered with [`Event::EditRejected`] and nothing is sent. Else one dry run goes
+//!   to the I/O side ([`ProtectedTask::EditCheck`]); only when it passes does the popup
+//!   open, with the changed paths ([`EditFacts`]). The confirmation sends the one
+//!   `PATCH` with the patch, the uid and the resourceVersion the popup showed
+//!   ([`ProtectedTask::Edit`]). A cancel (or a new request) forgets a dry run in
+//!   flight. A sent edit cannot be cancelled; the end of the session answers it with
+//!   `edit.no_answer`.
+//! - a scale or a restart names its workload: its target ([`WriteTarget`]: the kind,
+//!   the uid, the replicas held, the notes) is resolved before the popup opens, from
+//!   what the app holds (no request); the popup shows it ([`kd_api::protected::WriteFacts`]). The
+//!   confirmation sends the one `PATCH` with the uid the popup showed
+//!   ([`ProtectedTask::Write`]); a restart takes the time of the host when it is sent.
+//!   A sent scale or restart cannot be cancelled; the end of the session answers it
+//!   with `scale.no_answer` or `restart.no_answer`.
+//! - a cordon (or uncordon) of a Node and a suspend (or resume) of a CronJob go the
+//!   same way: one `PATCH` of `spec.unschedulable` or `spec.suspend` with the uid the
+//!   popup showed (`cordon.no_answer`, `suspend.no_answer` at the end of the session).
+//!   A trigger of a CronJob too: its target also names the Job, fixed when the popup
+//!   opens; the confirmation reads the CronJob (its uid must still be the one shown)
+//!   and sends the one `POST` of that Job (`trigger.no_answer`).
+//! - a drain of a Node is an exec of `kubectl drain` in the system terminal
+//!   ([`ProtectedTask::Drain`]): it needs no connection of the app, waits for the
+//!   kubectl lookup, and answers with the exec events (`pod` is the Node, `container`
+//!   is empty). The app sends nothing to the cluster for it.
 //!
 //! The values of a Secret ("Afficher les valeurs") are not a protected action: see
 //! `crate::secret_values`.
@@ -30,13 +56,18 @@ use std::path::PathBuf;
 
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
+use kd_api::edit::{EditCause, EditFacts};
 use kd_api::protected::{ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction};
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params};
 use kd_catalog::Locale;
 
 use crate::detail::EventSink;
-use crate::exec_run::{ExecOutcome, kubectl_missing_params, program_for, target_for};
+use crate::exec_run::{
+    ExecOutcome, drain_missing_params, kubectl_missing_params, program_for, target_for,
+};
 use crate::live_runtime::delete_target::DeleteTarget;
+use crate::live_runtime::edit_target::EditTarget;
+use crate::live_runtime::write_target::WriteTarget;
 use crate::settings::Settings;
 
 /// What decides whether an action may run now.
@@ -54,6 +85,12 @@ pub(crate) struct Gate<'a> {
     /// The target of a delete request, resolved before it (`None` for any other
     /// command).
     pub(crate) delete: Option<&'a Result<DeleteTarget, (Code, Params)>>,
+    /// The target of an edit review, resolved before it (`None` for any other
+    /// command).
+    pub(crate) edit: Option<&'a Result<EditTarget, (Code, Params)>>,
+    /// The target of a scale, restart, cordon, suspend or trigger request, resolved
+    /// before it (`None` for any other command).
+    pub(crate) write: Option<&'a Result<WriteTarget, (Code, Params)>>,
 }
 
 /// What exec needs: kubectl, and what the command to copy is made of.
@@ -93,14 +130,52 @@ pub(crate) enum ProtectedTask {
         /// The object, its kind and the uid the popup showed.
         target: DeleteTarget,
     },
+    /// Send the dry run of an edit (`dryRun=All`: nothing changes); answer
+    /// [`ProtectedInput::EditCheck`] with `id`.
+    EditCheck {
+        /// Number of the review.
+        id: u64,
+        /// The object and the patch.
+        target: EditTarget,
+    },
+    /// Send the one `PATCH` of a confirmed edit; answer [`ProtectedInput::Edit`] with
+    /// `id`.
+    Edit {
+        /// Number of the edit.
+        id: u64,
+        /// The object and the patch the popup showed.
+        target: EditTarget,
+    },
+    /// Send the one `PATCH` of a confirmed scale, restart, cordon or suspend, or the
+    /// read and the one `POST` of a confirmed trigger; answer [`ProtectedInput::Write`]
+    /// with `id`.
+    Write {
+        /// Number of the write.
+        id: u64,
+        /// The action confirmed (the replicas of a scale, the value of a cordon or a
+        /// suspend).
+        action: ProtectedAction,
+        /// The object and the uid the popup showed (the name of the Job of a trigger).
+        target: WriteTarget,
+    },
+    /// Run `kubectl drain` of a Node in a terminal; answer [`ProtectedInput::Exec`]
+    /// with `id`.
+    Drain {
+        /// Number of the drain (shared with the execs).
+        id: u64,
+        /// The Node.
+        node: ObjectKey,
+        /// The language of the lines the script prints.
+        language: Locale,
+    },
 }
 
 /// What the I/O side answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProtectedInput {
-    /// The answer of an exec.
+    /// The answer of an exec or a drain.
     Exec {
-        /// Number of the exec.
+        /// Number of the exec or the drain.
         id: u64,
         /// What happened.
         outcome: ExecOutcome,
@@ -111,6 +186,45 @@ pub(crate) enum ProtectedInput {
         id: u64,
         /// What the server answered.
         result: DeleteResult,
+    },
+    /// The answer of the dry run of an edit.
+    EditCheck {
+        /// Number of the review.
+        id: u64,
+        /// What the server answered.
+        result: EditResult,
+    },
+    /// The answer of the `PATCH` of a confirmed edit.
+    Edit {
+        /// Number of the edit.
+        id: u64,
+        /// What the server answered.
+        result: EditResult,
+    },
+    /// The answer of a confirmed scale, restart, cordon, suspend (its `PATCH`) or
+    /// trigger (its read and its `POST`).
+    Write {
+        /// Number of the write.
+        id: u64,
+        /// What the server answered.
+        result: EditResult,
+    },
+}
+
+/// The answer of a `PATCH` (the dry run or the real one of an edit; a scale, a
+/// restart, a cordon, a suspend) or of a trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum EditResult {
+    /// The server accepted it (2xx).
+    Accepted,
+    /// The failure (or no answer).
+    Failed {
+        /// The code.
+        code: Code,
+        /// Its parameters (never a body).
+        params: Params,
+        /// The causes of a 400 or a 422.
+        causes: Vec<EditCause>,
     },
 }
 
@@ -135,6 +249,7 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
+            | Command::ReviewEdit { .. }
     )
 }
 
@@ -143,18 +258,40 @@ pub(crate) fn is_protected_stop_command(command: &Command) -> bool {
     matches!(command, Command::CancelProtectedAction)
 }
 
-/// The confirmation, the execs and the deletes of one host.
+/// The confirmation, the execs and drains, the deletes, the edits and the writes
+/// (scales, restarts, cordons, suspends, triggers) of one host.
 #[derive(Debug, Default)]
 pub(crate) struct ProtectedHost {
     pending: Option<ConfirmationRequest>,
-    /// The execs in flight: number to Pod and container.
+    /// The execs and drains in flight: number to Pod and container (a drain: the Node,
+    /// no container).
     execs: BTreeMap<u64, (ObjectKey, String)>,
     /// The target of the pending delete confirmation, as its popup shows it.
     pending_target: Option<DeleteTarget>,
     /// The deletes in flight: number to object and kind name.
     deletes: BTreeMap<u64, (ObjectKey, String)>,
+    /// The edit whose dry run is in flight: its popup opens when it passes.
+    reviewing: Option<Review>,
+    /// The target of the pending edit confirmation, as its popup shows it.
+    pending_edit: Option<EditTarget>,
+    /// The edits in flight: number to object and kind name.
+    edits: BTreeMap<u64, (ObjectKey, String)>,
+    /// The target of the pending write confirmation, as its popup shows it.
+    pending_write: Option<WriteTarget>,
+    /// The writes in flight: number to action, kind name and the Job of a trigger.
+    writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
     last_id: u64,
     outbox: VecDeque<Event>,
+}
+
+/// An edit whose dry run is in flight, and the situation it was asked in.
+#[derive(Debug)]
+struct Review {
+    id: u64,
+    object: ObjectKey,
+    target: EditTarget,
+    context: String,
+    identity: String,
 }
 
 impl ProtectedHost {
@@ -178,13 +315,23 @@ impl ProtectedHost {
             }
             Command::ConfirmProtectedAction { request } => self.confirm(*request, gate),
             Command::CancelProtectedAction => {
-                // A sent delete is not cancelled: only the popup goes.
-                self.pending = None;
-                self.pending_target = None;
+                // A sent delete, edit or write is not cancelled: only the popup goes
+                // (and the dry run in flight opens none).
+                self.clear_pending();
                 Vec::new()
             }
+            Command::ReviewEdit { object, .. } => self.review(object, gate),
             _ => Vec::new(),
         }
+    }
+
+    /// Forgets the pending popup and the dry run in flight.
+    fn clear_pending(&mut self) {
+        self.pending = None;
+        self.pending_target = None;
+        self.pending_edit = None;
+        self.pending_write = None;
+        self.reviewing = None;
     }
 
     /// Why `action` cannot run now, if it cannot.
@@ -193,9 +340,12 @@ impl ProtectedHost {
         if !action.has_valid_target() {
             return Some((Code::ProtectedInvalidTarget, target_params(object)));
         }
-        // Only exec runs kubectl: it alone waits for the lookup of the PATH.
-        let exec = matches!(action, ProtectedAction::Exec { .. });
-        if !gate.identity.is_confirmed() || (exec && gate.exec.kubectl_found.is_none()) {
+        // Only exec and drain run kubectl: they alone wait for the lookup of the PATH.
+        let runs_kubectl = matches!(
+            action,
+            ProtectedAction::Exec { .. } | ProtectedAction::Drain { .. }
+        );
+        if !gate.identity.is_confirmed() || (runs_kubectl && gate.exec.kubectl_found.is_none()) {
             return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
         }
         let Some(context) = gate.context else {
@@ -211,6 +361,53 @@ impl ProtectedHost {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
+            ProtectedAction::Edit { .. } if !gate.connected => {
+                Some((Code::ProtectedOffline, context_params()))
+            }
+            // Only a target the edit can never have disables the action; a refused
+            // draft is answered with `EditRejected` (the draft stays).
+            ProtectedAction::Edit { .. } => match gate.edit {
+                Some(Err((code, params))) if *code == Code::ProtectedInvalidTarget => {
+                    Some((*code, params.clone()))
+                }
+                _ => None,
+            },
+            ProtectedAction::Scale { .. }
+            | ProtectedAction::Restart { .. }
+            | ProtectedAction::Cordon { .. }
+            | ProtectedAction::Suspend { .. }
+            | ProtectedAction::Trigger { .. }
+                if !gate.connected =>
+            {
+                Some((Code::ProtectedOffline, context_params()))
+            }
+            // Resolved only for a request: a confirm sends the target its popup showed.
+            ProtectedAction::Scale { .. }
+            | ProtectedAction::Restart { .. }
+            | ProtectedAction::Cordon { .. }
+            | ProtectedAction::Suspend { .. }
+            | ProtectedAction::Trigger { .. } => match gate.write {
+                Some(Err((code, params))) => Some((*code, params.clone())),
+                _ => None,
+            },
+            // Like a shell: kubectl talks to the cluster, not the app.
+            ProtectedAction::Drain { object, .. } => {
+                if context.starts_with('-')
+                    || kd_core::exec_script::drain_args(context, &object.name).is_err()
+                {
+                    return Some((Code::ExecInvalidArgument, Params::new()));
+                }
+                if gate.exec.kubectl_found == Some(false) {
+                    let params = drain_missing_params(
+                        gate.exec.kubeconfig,
+                        gate.exec.path_source,
+                        context,
+                        &object.name,
+                    );
+                    return Some((Code::ExecKubectlNotFound, params));
+                }
+                None
+            }
             ProtectedAction::Exec {
                 pod,
                 container,
@@ -238,6 +435,17 @@ impl ProtectedHost {
     }
 
     fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) {
+        // A new request replaces the popup, and the dry run in flight.
+        self.reviewing = None;
+        if let ProtectedAction::Edit { object } = action {
+            // An edit is asked with `ReviewEdit`: it needs its draft.
+            self.outbox.push_back(Event::ActionUnavailable {
+                action: action.clone(),
+                code: Code::ProtectedInvalidTarget,
+                params: target_params(object),
+            });
+            return;
+        }
         if let Some((code, params)) = self.refusal(action, gate) {
             self.outbox.push_back(Event::ActionUnavailable {
                 action: action.clone(),
@@ -261,6 +469,18 @@ impl ProtectedHost {
             }
             _ => None,
         };
+        let write = match (action.is_write(), gate.write) {
+            (true, Some(Ok(write))) => Some(write.clone()),
+            (true, _) => {
+                self.outbox.push_back(Event::ActionUnavailable {
+                    action: action.clone(),
+                    code: Code::ProtectedInvalidTarget,
+                    params: target_params(action.object()),
+                });
+                return;
+            }
+            (false, _) => None,
+        };
         let request = ConfirmationRequest {
             request: self.next_id(),
             context: context.to_string(),
@@ -273,9 +493,99 @@ impl ProtectedHost {
                 uid: target.uid.clone(),
                 consequences: target.consequences.clone(),
             }),
+            edit: None,
+            write: write.as_ref().map(WriteTarget::facts),
         };
         self.pending = Some(request.clone());
         self.pending_target = target;
+        self.pending_edit = None;
+        self.pending_write = write;
+        self.outbox.push_back(Event::ConfirmationRequired {
+            request: Box::new(request),
+        });
+    }
+
+    /// "Vérifier…" in the YAML tab of `object`: the draft is planned (in `gate.edit`),
+    /// then checked by one dry run; its popup opens when the dry run passes.
+    fn review(&mut self, object: &ObjectKey, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+        let action = ProtectedAction::Edit {
+            object: object.clone(),
+        };
+        // A new review replaces the popup and the dry run in flight.
+        self.clear_pending();
+        if let Some((code, params)) = self.refusal(&action, gate) {
+            self.outbox.push_back(Event::ActionUnavailable {
+                action,
+                code,
+                params,
+            });
+            return Vec::new();
+        }
+        let (Some(context), Some(user)) = (gate.context, gate.identity.user()) else {
+            return Vec::new();
+        };
+        let target = match gate.edit {
+            Some(Ok(target)) => target.clone(),
+            Some(Err((code, params))) => {
+                self.reject(object.clone(), *code, params.clone(), Vec::new());
+                return Vec::new();
+            }
+            None => {
+                self.reject(object.clone(), Code::EditNotRead, Params::new(), Vec::new());
+                return Vec::new();
+            }
+        };
+        let id = self.next_id();
+        self.reviewing = Some(Review {
+            id,
+            object: object.clone(),
+            target: target.clone(),
+            context: context.to_string(),
+            identity: user.to_string(),
+        });
+        vec![ProtectedTask::EditCheck { id, target }]
+    }
+
+    /// The draft of `object` is refused before its popup: nothing was changed.
+    fn reject(&mut self, object: ObjectKey, code: Code, params: Params, causes: Vec<EditCause>) {
+        self.outbox.push_back(Event::EditRejected {
+            object,
+            code,
+            params,
+            causes,
+        });
+    }
+
+    /// The dry run of the review `id` passed: its popup opens with the changed paths.
+    fn reviewed(&mut self, review: Review) {
+        let Review {
+            object,
+            target,
+            context,
+            identity,
+            ..
+        } = review;
+        let request = ConfirmationRequest {
+            request: self.next_id(),
+            context,
+            namespace: object.namespace.clone(),
+            object: object.clone(),
+            action: ProtectedAction::Edit { object },
+            identity,
+            delete: None,
+            edit: Some(EditFacts {
+                kind_name: target.kind_name.clone(),
+                uid: target.uid.clone(),
+                resource_version: target.resource_version.clone(),
+                changes: target.plan.changes.clone(),
+                more: target.plan.more,
+            }),
+            write: None,
+        };
+        self.pending = Some(request.clone());
+        self.pending_target = None;
+        self.pending_edit = Some(target);
+        self.pending_write = None;
         self.outbox.push_back(Event::ConfirmationRequired {
             request: Box::new(request),
         });
@@ -299,9 +609,17 @@ impl ProtectedHost {
         // The situation may have changed while the popup was open: the action runs only
         // in the context and as the identity the popup showed (a delete: on the object
         // and the uid it showed).
-        let as_shown = still_as_shown(pending, self.pending_target.as_ref(), gate);
+        let as_shown = still_as_shown(
+            pending,
+            self.pending_target.as_ref(),
+            self.pending_edit.as_ref(),
+            self.pending_write.as_ref(),
+            gate,
+        );
         self.pending = None;
         let target = self.pending_target.take();
+        let edit = self.pending_edit.take();
+        let write = self.pending_write.take();
         let refusal = match self.refusal(&action, gate) {
             None if !as_shown => Some((Code::ProtectedRequestStale, Params::new())),
             other => other,
@@ -346,6 +664,55 @@ impl ProtectedHost {
                 let id = self.next_id();
                 self.deletes.insert(id, (object, target.kind_name.clone()));
                 vec![ProtectedTask::Delete { id, target }]
+            }
+            ProtectedAction::Edit { object } => {
+                // The patch sent is the one the popup showed (`still_as_shown` checked
+                // its object, uid and resourceVersion).
+                let Some(target) = edit.filter(|target| {
+                    target.name == object.name && target.namespace == object.namespace
+                }) else {
+                    self.outbox.push_back(Event::ConfirmationRejected {
+                        request,
+                        code: Code::ProtectedRequestStale,
+                        params: Params::new(),
+                    });
+                    return Vec::new();
+                };
+                let id = self.next_id();
+                self.edits.insert(id, (object, target.kind_name.clone()));
+                vec![ProtectedTask::Edit { id, target }]
+            }
+            ProtectedAction::Scale { ref object, .. }
+            | ProtectedAction::Restart { ref object }
+            | ProtectedAction::Cordon { ref object, .. }
+            | ProtectedAction::Suspend { ref object, .. }
+            | ProtectedAction::Trigger { ref object } => {
+                // The uid sent is the one the popup showed (`still_as_shown` checked it).
+                let Some(target) = write.filter(|target| {
+                    target.name == object.name && object.namespace == target.namespace
+                }) else {
+                    self.outbox.push_back(Event::ConfirmationRejected {
+                        request,
+                        code: Code::ProtectedRequestStale,
+                        params: Params::new(),
+                    });
+                    return Vec::new();
+                };
+                let id = self.next_id();
+                self.writes.insert(
+                    id,
+                    (action.clone(), target.kind_name.clone(), target.job.clone()),
+                );
+                vec![ProtectedTask::Write { id, action, target }]
+            }
+            ProtectedAction::Drain { object, language } => {
+                let id = self.next_id();
+                self.execs.insert(id, (object.clone(), String::new()));
+                vec![ProtectedTask::Drain {
+                    id,
+                    node: object,
+                    language: Locale::from_code(&language).unwrap_or_default(),
+                }]
             }
         }
     }
@@ -409,6 +776,90 @@ impl ProtectedHost {
                 };
                 self.outbox.push_back(event);
             }
+            ProtectedInput::EditCheck { id, result } => {
+                let Some(review) = self.reviewing.take_if(|review| review.id == id) else {
+                    // A cancelled or replaced review: its answer opens nothing.
+                    return;
+                };
+                match result {
+                    EditResult::Accepted => self.reviewed(review),
+                    EditResult::Failed {
+                        code,
+                        mut params,
+                        causes,
+                    } => {
+                        if code.family() == CodeFamily::Edit {
+                            add_object_params(
+                                &mut params,
+                                &review.object,
+                                &review.target.kind_name,
+                            );
+                        }
+                        self.reject(review.object, code, params, causes);
+                    }
+                }
+            }
+            ProtectedInput::Edit { id, result } => {
+                let Some((object, kind_name)) = self.edits.remove(&id) else {
+                    return;
+                };
+                let event = match result {
+                    EditResult::Accepted => Event::EditApplied { object, kind_name },
+                    EditResult::Failed {
+                        code,
+                        mut params,
+                        causes,
+                    } => {
+                        if code.family() == CodeFamily::Edit {
+                            add_object_params(&mut params, &object, &kind_name);
+                        }
+                        Event::EditFailed {
+                            object,
+                            kind_name,
+                            code,
+                            params,
+                            causes,
+                        }
+                    }
+                };
+                self.outbox.push_back(event);
+            }
+            ProtectedInput::Write { id, result } => {
+                let Some((action, kind_name, job)) = self.writes.remove(&id) else {
+                    return;
+                };
+                let event = match result {
+                    EditResult::Accepted => Event::WriteApplied {
+                        action,
+                        kind_name,
+                        job,
+                    },
+                    EditResult::Failed {
+                        code,
+                        mut params,
+                        causes,
+                    } => {
+                        if matches!(
+                            code.family(),
+                            CodeFamily::Scale
+                                | CodeFamily::Restart
+                                | CodeFamily::Cordon
+                                | CodeFamily::Suspend
+                                | CodeFamily::Trigger
+                        ) {
+                            add_object_params(&mut params, action.object(), &kind_name);
+                        }
+                        Event::WriteFailed {
+                            action,
+                            kind_name,
+                            code,
+                            params,
+                            causes,
+                        }
+                    }
+                };
+                self.outbox.push_back(event);
+            }
         }
     }
 
@@ -438,11 +889,15 @@ impl ProtectedHost {
 }
 
 /// Whether the gate is still what the popup of `pending` showed: the same full context
-/// name and the same confirmed identity; for a delete, the target kept with it is still
-/// the object and the uid the popup showed.
+/// name and the same confirmed identity; for a delete or a write (scale, restart,
+/// cordon, suspend, trigger), the target kept with it is still the object and the uid
+/// the popup showed (a trigger: and the name of its Job); for an edit, the object, the
+/// uid and the resourceVersion.
 fn still_as_shown(
     pending: &ConfirmationRequest,
     target: Option<&DeleteTarget>,
+    edit: Option<&EditTarget>,
+    write: Option<&WriteTarget>,
     gate: &Gate<'_>,
 ) -> bool {
     let same_context = gate.context == Some(pending.context.as_str());
@@ -454,12 +909,38 @@ fn still_as_shown(
                 && target.uid == facts.uid
         }),
         (ProtectedAction::Delete { .. }, None) => false,
-        _ => true,
+        (ProtectedAction::Edit { object }, _) => match (&pending.edit, edit) {
+            (Some(facts), Some(edit)) => {
+                edit.name == object.name
+                    && edit.namespace == object.namespace
+                    && edit.uid == facts.uid
+                    && edit.resource_version == facts.resource_version
+            }
+            _ => false,
+        },
+        (
+            ProtectedAction::Scale { object, .. }
+            | ProtectedAction::Restart { object }
+            | ProtectedAction::Cordon { object, .. }
+            | ProtectedAction::Suspend { object, .. }
+            | ProtectedAction::Trigger { object },
+            _,
+        ) => match (&pending.write, write) {
+            (Some(facts), Some(write)) => {
+                write.name == object.name
+                    && object.namespace == write.namespace
+                    && write.uid == facts.uid
+                    && write.job == facts.job
+            }
+            _ => false,
+        },
+        (ProtectedAction::Exec { .. } | ProtectedAction::Drain { .. }, _) => true,
     };
     same_context && same_identity && same_object
 }
 
-/// The `kind`, `namespace` and `name` of a failed delete, when its answer lacks them.
+/// The `kind`, `namespace` and `name` of a failed delete, edit or write, when its answer
+/// lacks them.
 fn add_object_params(params: &mut Params, object: &ObjectKey, kind_name: &str) {
     params
         .entry(param::KIND.to_string())

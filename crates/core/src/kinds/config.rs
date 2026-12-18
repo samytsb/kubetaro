@@ -1,5 +1,10 @@
 //! The "Configuration" group of the generic browser: ConfigMaps, Secrets (metadata only: never a value), HorizontalPodAutoscalers,
-//! PodDisruptionBudgets, ResourceQuotas, LimitRanges and PriorityClasses.
+//! PodDisruptionBudgets, ResourceQuotas, LimitRanges, PriorityClasses, then RuntimeClasses,
+//! Leases and the admission webhook configurations (mutating, validating), as in Lens.
+//!
+//! RuntimeClasses, Leases and the webhook configurations have the default hooks: the
+//! columns of the server (handler, holder, webhook count), no severity, no summary line
+//! of their own.
 //!
 //! - Severity (from the `Table` cells): a Secret without any key is a warning; an HPA
 //!   whose metric is `<unknown>`, or that sits at its maximum while a metric is above
@@ -52,7 +57,24 @@ const KINDS: &[KindRef] = &[
         "priorityclasses",
         "PriorityClass",
     ),
+    KindRef::cluster("node.k8s.io", "v1", "runtimeclasses", "RuntimeClass"),
+    KindRef::namespaced("coordination.k8s.io", "v1", "leases", "Lease"),
+    KindRef::cluster(
+        ADMISSION_GROUP,
+        "v1",
+        "mutatingwebhookconfigurations",
+        "MutatingWebhookConfiguration",
+    ),
+    KindRef::cluster(
+        ADMISSION_GROUP,
+        "v1",
+        "validatingwebhookconfigurations",
+        "ValidatingWebhookConfiguration",
+    ),
 ];
+
+/// The API group of the admission webhook configurations.
+const ADMISSION_GROUP: &str = "admissionregistration.k8s.io";
 
 /// "Clés" of a ConfigMap: the names of `data`, sorted.
 pub const FIELD_CM_KEYS: &str = "kinds.field.cm_keys";
@@ -124,7 +146,7 @@ pub const RELATION_SCALES: &str = "kinds.relation.hpa_scales";
 /// "Protège" (a Pod selected by a PDB).
 pub const RELATION_PROTECTS: &str = "kinds.relation.pdb_protects";
 
-/// Most Pods listed in the "Relations" tab.
+/// Most Pods listed in the relations ("Related").
 const MAX_PODS: usize = 50;
 
 /// Most key names written on one summary line.

@@ -1,5 +1,5 @@
 //! Object names in raw messages, as links ("couldn't find key password in Secret
-//! `payments/db-credentials`"): a shared helper for the peek and, later, the detail.
+//! `payments/db-credentials`"): a helper of the detail drawer.
 //!
 //! A reference is linked only when it names an object the app holds in its caches
 //! ([`Lookup::holds`]), and only when it is not ambiguous:

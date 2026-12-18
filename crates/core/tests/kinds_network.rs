@@ -22,6 +22,7 @@ fn kinds() -> KindList {
         kinds: builtin_kinds(),
         discovered_at: None,
         failure: None,
+        namespaces: None,
     }
 }
 
@@ -258,6 +259,53 @@ fn a_service_shows_its_ports_and_selected_pods() {
 
     let headless = json!({"metadata": {"name": "ext", "namespace": "shop"}, "spec": {"type": "ExternalName", "externalName": "db.example.com"}});
     assert!(relations("services", &headless, &state(), &[]).is_empty());
+}
+
+/// Each port of a Service is one `PortView` for the "Ports" section: named or not, a
+/// numeric or a named targetPort, its nodePort; UDP is listed but cannot be forwarded,
+/// and an entry without a valid port is left out.
+#[test]
+fn a_service_gives_its_ports_one_by_one() {
+    let service = json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "spec": {
+            "type": "NodePort",
+            "ports": [
+                {"name": "http", "port": 80, "targetPort": 8080, "protocol": "TCP", "nodePort": 30080},
+                {"name": "grpc", "port": 9000, "targetPort": "grpc"},
+                {"name": "dns", "port": 53, "protocol": "UDP"},
+                {"name": "broken", "port": 0}
+            ]
+        }
+    });
+    let ports = NetworkKinds.ports(&kind("services"), &service);
+    let read: Vec<String> = ports
+        .iter()
+        .map(|port| {
+            format!(
+                "{} {}→{}/{} nodePort {}",
+                port.name.as_deref().unwrap_or("-"),
+                port.port,
+                port.target_port.as_deref().unwrap_or("-"),
+                port.protocol,
+                port.node_port
+                    .map_or_else(|| "-".to_string(), |node| node.to_string())
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            "http 80→8080/TCP nodePort 30080",
+            "grpc 9000→grpc/TCP nodePort -",
+            "dns 53→-/UDP nodePort -",
+        ]
+    );
+    let forwardable: Vec<bool> = ports.iter().map(|port| port.forwardable()).collect();
+    assert_eq!(forwardable, vec![true, true, false]);
+    assert!(ports.iter().all(|port| port.container.is_none()));
+    // The other kinds of the group declare no port.
+    assert!(NetworkKinds.ports(&kind("ingresses"), &service).is_empty());
 }
 
 #[test]

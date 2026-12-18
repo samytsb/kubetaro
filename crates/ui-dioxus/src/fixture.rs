@@ -120,6 +120,7 @@ pub fn pod_row(line: PodLine, now: UnixMillis) -> PodRow {
         last_restart_at: (restarts > 0).then_some(now - 5 * MINUTE),
         node: node.map(str::to_string),
         created_at: now - age,
+        labels: Default::default(),
         deleted: false,
     }
 }
@@ -190,6 +191,7 @@ pub fn screen_two_external_secrets() -> TableSnapshot<ExternalSecretRow> {
             },
             last_success_at: Some(NOW - (index + 1) * 10 * MINUTE),
             failing_since: failing.then_some(CACHE_AT),
+            labels: Default::default(),
             deleted: false,
         });
     }
@@ -674,6 +676,7 @@ fn external_secret_row(
         severity,
         last_success_at: Some(last_success_at),
         failing_since: (state == EsoSyncState::Failing).then_some(CACHE_AT),
+        labels: Default::default(),
         deleted: false,
     }
 }
@@ -1175,8 +1178,9 @@ pub fn eso_status() -> HostStatus {
     }
 }
 
-/// The whole ESO view fixture (screens 3 and 4), its chain panel on the failing
-/// ExternalSecret, with the twelve fixture contexts.
+/// The whole ESO view fixture (screens 3 and 4), with the chain of the failing
+/// ExternalSecret (its drawer on the Why tab: [`eso_ui`]) and the twelve fixture
+/// contexts.
 pub fn eso_view() -> Fixture {
     let mut pods = screen_two_pods_at(ESO_NOW);
     pods.sections.clear();
@@ -1187,20 +1191,16 @@ pub fn eso_view() -> Fixture {
     fixture
 }
 
-/// The UI state of the ESO view: its screen, the chain of the failing ExternalSecret
-/// asked for.
+/// The UI state of the ESO view: its screen, the drawer of the failing ExternalSecret
+/// on its Why tab, its chain asked for.
 pub fn eso_ui() -> UiState {
     let mut ui = UiState {
         screen: Screen::ExternalSecrets,
         sidebar_cursor: Screen::ExternalSecrets.into(),
-        ..UiState::default()
+        ..detail_ui(failing_external_secret(), DetailTab::Why)
     };
-    ui.chain.open = true;
     ui.chain.start = Some(failing_external_secret());
     ui.chain.request_sent = true;
-    // The chain view of the peek of the failing ExternalSecret.
-    ui.peek.open = true;
-    ui.peek.key = Some(failing_external_secret());
     ui
 }
 
@@ -1392,15 +1392,12 @@ pub fn s4_pod_chain() -> ChainDocument {
     }
 }
 
-/// The UI state of a chain opened with `w` on the Pods screen, on `start`.
+/// The UI state of a chain opened with `w` on the Pods screen, on `start`: the drawer
+/// of the Pod on its Why tab.
 pub fn pod_chain_ui(start: &ObjectKey) -> UiState {
-    let mut ui = UiState::default();
-    ui.chain.open = true;
+    let mut ui = detail_ui(start.clone(), DetailTab::Why);
     ui.chain.start = Some(start.clone());
     ui.chain.request_sent = true;
-    // The chain view of the peek of the Pod.
-    ui.peek.open = true;
-    ui.peek.key = Some(start.clone());
     ui
 }
 
@@ -1485,6 +1482,7 @@ pub fn pod_detail() -> DetailView {
             last_terminated: None,
             previous_by_default: false,
             image: Some("registry.example.io/payments/api-migrate:2.14.3".to_string()),
+            ports: Vec::new(),
         },
         ContainerView {
             name: "envoy".to_string(),
@@ -1496,6 +1494,7 @@ pub fn pod_detail() -> DetailView {
             last_terminated: None,
             previous_by_default: false,
             image: Some("envoyproxy/envoy:v1.31.2".to_string()),
+            ports: Vec::new(),
         },
         ContainerView {
             name: DETAIL_APP_CONTAINER.to_string(),
@@ -1514,6 +1513,14 @@ pub fn pod_detail() -> DetailView {
             }),
             previous_by_default: true,
             image: Some("registry.example.io/payments/api:2.14.3".to_string()),
+            ports: vec![kd_api::detail::PortView {
+                name: Some("http".to_string()),
+                port: 8080,
+                target_port: None,
+                protocol: "TCP".to_string(),
+                node_port: None,
+                container: None,
+            }],
         },
     ];
     DetailView {
@@ -1720,9 +1727,13 @@ pub fn with_logs(fixture: &Fixture, state: LogState, lines: Vec<LogLine>) {
 }
 
 /// The UI state of the detail of `key` on `tab`, opened from the Pods table. On the
-/// Logs tab the session of the app container is open (follow on).
+/// Logs tab the session of the app container is open (follow on). The object fails,
+/// as the objects of the detail fixtures do (a CrashLoop Pod, a failing
+/// ExternalSecret): the reducer offers its Why tab where its kind has one; a render
+/// reads the data.
 pub fn detail_ui(key: ObjectKey, tab: DetailTab) -> UiState {
     let mut detail = DetailUi::new(key, tab, Region::Table);
+    detail.failing = true;
     if tab == DetailTab::Logs {
         detail.logs.container = Some(DETAIL_APP_CONTAINER.to_string());
         detail.logs.previous = true;
@@ -1936,6 +1947,7 @@ pub fn resource_detail(
             conditions: Vec::new(),
             fields,
             relations: Vec::new(),
+            ports: Vec::new(),
             metadata_only: false,
             issuance: issuance.map(Box::new),
         }),
@@ -2187,6 +2199,31 @@ pub fn issues_from_opened_file() -> Fixture {
     fixture.contexts = contexts;
     fixture.kubeconfig = opened.kubeconfig.clone();
     fixture
+}
+
+/// Serves the ExternalSecrets of ESO (`external-secrets.io/v1`) in `fixture`, listable
+/// and watchable (their sidebar entry, which opens the External Secrets view, shows),
+/// keeping the kinds already there.
+pub fn serve_external_secrets(fixture: &mut Fixture) {
+    use kd_api::resources::{KindCategory, ResourceId, ResourceKind};
+    let id = ResourceId::of("external-secrets.io", "externalsecrets");
+    let mut kinds = (*fixture.kinds).clone();
+    if kinds.get(id).is_none() {
+        kinds.kinds.push(ResourceKind {
+            id,
+            kind: Kind::ExternalSecret,
+            name: "ExternalSecret".to_string(),
+            group: "external-secrets.io".to_string(),
+            version: "v1".to_string(),
+            plural: "externalsecrets".to_string(),
+            namespaced: true,
+            can_list: true,
+            can_watch: true,
+            category: KindCategory::Custom,
+            dedicated_page: false,
+        });
+    }
+    fixture.kinds = std::sync::Arc::new(kinds);
 }
 
 /// Serves the Argo CD Applications (`argoproj.io/v1alpha1`) and the cert-manager

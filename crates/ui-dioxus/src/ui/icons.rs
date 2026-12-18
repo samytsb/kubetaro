@@ -45,6 +45,17 @@ pub fn lock(size: u32) -> Element {
     )
 }
 
+/// A pencil: its body on the diagonal, the line of its ferrule ("Éditer").
+pub fn pencil(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M10.8 2.7a1.5 1.5 0 0 1 2.1 0l.4.4a1.5 1.5 0 0 1 0 2.1L6 12.5l-3.2.7.7-3.2z" }
+            path { d: "M9.5 4l2.5 2.5" }
+        },
+    )
+}
+
 /// A trash can: the lid line, its handle, the can with two inner lines ("Supprimer…").
 pub fn trash(size: u32) -> Element {
     icon(
@@ -100,6 +111,25 @@ pub fn sync(size: u32) -> Element {
         rsx! {
             path { d: "M3 8a5 5 0 0 1 8.6-3.5L13 6M13 8a5 5 0 0 1-8.6 3.5L3 10" }
             path { d: "M13 3v3h-3M3 13v-3h3" }
+        },
+    )
+}
+
+/// A vertical arrow with a head at each end (the scale of a workload).
+pub fn scale(size: u32) -> Element {
+    icon(
+        size,
+        rsx! { path { d: "M8 2.5v11M5 5.5l3-3 3 3M5 10.5l3 3 3-3" } },
+    )
+}
+
+/// An arrow turning back on itself (the restart of a workload).
+pub fn restart(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M3 8a5 5 0 1 0 1.5-3.5L3 6" }
+            path { d: "M3 3v3h3" }
         },
     )
 }
@@ -323,6 +353,18 @@ pub fn more(size: u32) -> Element {
     )
 }
 
+/// "⋮": the menu of a row of a list.
+pub fn more_vertical(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "3.5", r: "0.6" }
+            circle { cx: "8", cy: "8", r: "0.6" }
+            circle { cx: "8", cy: "12.5", r: "0.6" }
+        },
+    )
+}
+
 /// A 24 x 24 icon box (the line icons of the palette and the sheet, drawn as in the
 /// Triage mockup), stroked as thick as the 16 x 16 ones at the same size. Most of these
 /// shapes are Lucide icons (ISC License; some derived from Feather, MIT License): see
@@ -457,7 +499,7 @@ pub fn folder(size: u32) -> Element {
     )
 }
 
-/// A circle with an exclamation mark: the cause banner of the peek.
+/// A circle with an exclamation mark: the cause banner of the drawer.
 pub fn alert_circle(size: u32) -> Element {
     icon24(
         size,
@@ -468,14 +510,30 @@ pub fn alert_circle(size: u32) -> Element {
     )
 }
 
-/// An arrow pointing left: back to the content of the peek.
-pub fn arrow_left(size: u32) -> Element {
-    icon(size, rsx! { path { d: "M12.5 8h-9m4-4-4 4 4 4" } })
-}
-
 /// Two bars: the "Paused" state of the log stream.
 pub fn pause(size: u32) -> Element {
     icon(size, rsx! { path { d: "M6 4v8M10 4v8" } })
+}
+
+/// A triangle pointing right ("Reprendre…": a CronJob runs on its schedule again).
+pub fn play(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M5.5 3.5v9l7-4.5z" } })
+}
+
+/// A circle crossed out ("Cordonner…": no new Pod on the Node).
+pub fn ban(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "5.5" }
+            path { d: "m4.2 11.8 7.6-7.6" }
+        },
+    )
+}
+
+/// A lightning bolt ("Déclencher…": a Job now, outside the schedule).
+pub fn zap(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M9 2 3.5 9H8l-1 5 5.5-7H8z" } })
 }
 
 /// An arrow into a tray: download the log lines.
@@ -583,4 +641,20 @@ pub fn gear(size: u32) -> Element {
 /// An arrow leaving a corner (the notice of where the assistant sends its data).
 pub fn arrow_out(size: u32) -> Element {
     icon(size, rsx! { path { d: "M5.5 10.5 11 5M6.5 4.5H11.5V9.5" } })
+}
+
+/// Two arrows pointing out to opposite corners ("⤢": the drawer takes the whole panel).
+pub fn expand(size: u32) -> Element {
+    icon(
+        size,
+        rsx! { path { d: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" } },
+    )
+}
+
+/// Two arrows pointing in from opposite corners (the drawer goes back beside the list).
+pub fn collapse(size: u32) -> Element {
+    icon(
+        size,
+        rsx! { path { d: "M13.5 2.5 9 7M9 3.5V7h3.5M2.5 13.5 7 9M7 12.5V9H3.5" } },
+    )
 }

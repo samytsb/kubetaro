@@ -6,11 +6,11 @@ the state with `table::pod_rows` and `table::external_secret_rows`: no decoder i
 
 | File | Content |
 |---|---|
-| `pods.state.yaml` | nine Pods: every severity, a Pod name shared by two namespaces, a Pod without node, a non-ASCII waiting reason |
-| `pods-filter.cases.yaml` | filter cases: case, Unicode, namespace match, Status match |
+| `pods.state.yaml` | nine Pods: every severity, a Pod name shared by two namespaces (both labelled), a Pod without node, a non-ASCII waiting reason |
+| `pods-filter.cases.yaml` | filter cases: case, Unicode, namespace, Status, node, ready count and restarts matches, terms ANDed, labels |
 | `pods-sort.cases.yaml` | default sort and one case per Pods column |
-| `eso.state.yaml` | ten ExternalSecrets (failing, late, synced, unknown, `refreshInterval: 0`) and five stores |
-| `eso-filter.cases.yaml` | filter cases on name, namespace and State |
+| `eso.state.yaml` | ten ExternalSecrets (failing, late, synced, unknown, `refreshInterval: 0`, two labelled) and five stores |
+| `eso-filter.cases.yaml` | filter cases on name, namespace, State (also by the French word shown, with `words`), store and labels |
 | `eso-sort.cases.yaml` | Store, State and Last success columns |
 | `eso-summary.expected.yaml` | the expected KPIs and segments of `eso.state.yaml` (serde form of `kd_api::charts`) |
 

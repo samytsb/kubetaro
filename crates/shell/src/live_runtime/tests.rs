@@ -218,6 +218,7 @@ fn fake_server_with(user: &str, eso: bool, crds: bool) -> FakeApiServer {
         super::serve_eso_release(&server, Some("v0.16.2"));
     }
     super::kinds_io::serve_discovery_with(&server, eso, crds);
+    super::kinds_io::serve_namespaces(&server, ["default", "payments", "web"]);
     super::overview_io::serve_overview_probes(&server);
     server
 }
@@ -2805,7 +2806,10 @@ fn states_until(
             }
         }
     }
-    panic!("timed out after {states:?}");
+    panic!(
+        "timed out after {states:?}; the connection is {:?}",
+        host.connection()
+    );
 }
 
 #[test]

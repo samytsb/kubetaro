@@ -371,6 +371,79 @@ fn hostile_context_names_round_trip_and_never_change_another_key() {
     assert!(text.starts_with("# Preferences of Kubetaro"), "{text}");
 }
 
+/// The namespaces picked for every list, per context: they round trip through the file
+/// (a hostile context name stays one key), a writer changes only the context it is
+/// given and keeps what another window wrote for the others, every namespace removes
+/// the entry, and an entry that is not a namespace name is skipped at load.
+#[test]
+fn namespaces_per_context_round_trip_and_merge_context_by_context() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let dir = scratch("preferences-namespaces");
+    let path = dir.join("preferences.toml");
+    let picked = |names: &[&str]| -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_string()).collect()
+    };
+    let hostile = "ctx \"x\" = ]\n[language]";
+    let preferences = Preferences {
+        language: Locale::Fr,
+        namespaces: BTreeMap::from([
+            ("prod-eu-west".to_string(), picked(&["web", "payments"])),
+            (hostile.to_string(), picked(&["a"])),
+        ]),
+        ..Preferences::default()
+    };
+    settings::save_preferences(&path, &preferences).expect("save");
+    assert_eq!(settings::load_preferences(&path), preferences);
+    let text = std::fs::read_to_string(&path).expect("read back");
+    let table: toml::Table = toml::from_str(&text).expect("valid TOML");
+    let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["language", "namespaces"], "{text}");
+
+    // Two windows: each writes the context it changed, the other's stays.
+    let mine = PreferencesWriter::new(path.clone());
+    assert_eq!(
+        mine.namespaces("prod-eu-west"),
+        picked(&["payments", "web"])
+    );
+    assert!(mine.namespaces("unknown").is_empty());
+    let theirs = PreferencesWriter::new(path.clone());
+    theirs
+        .set_namespaces("dev", &picked(&["x"]))
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    mine.set_namespaces("staging", &picked(&["api"]))
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    assert!(
+        mine.set_namespaces("staging", &picked(&["api"])).is_none(),
+        "unchanged: nothing written"
+    );
+    // Every namespace again: the entry goes away.
+    mine.set_namespaces("prod-eu-west", &BTreeSet::new())
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    let loaded = settings::load_preferences(&path);
+    let contexts: Vec<&str> = loaded.namespaces.keys().map(String::as_str).collect();
+    assert_eq!(contexts, ["ctx \"x\" = ]\n[language]", "dev", "staging"]);
+    assert_eq!(loaded.language, Locale::Fr, "another key stays");
+    assert!(!dir.join("settings.toml").exists(), "never settings.toml");
+
+    // A hand edit: what is not a namespace name is skipped, an empty list is no entry.
+    std::fs::write(
+        &path,
+        "[namespaces]\nprod = [\"web\", \"Bad Name\", 3, \"-x\"]\nempty = []\nflat = \"web\"\n",
+    )
+    .expect("write");
+    assert_eq!(
+        settings::load_preferences(&path).namespaces,
+        BTreeMap::from([("prod".to_string(), picked(&["web"]))])
+    );
+}
+
 /// Older versions wrote context labels in an `[environments]` table. Such a file still
 /// loads (the table is ignored, every other key is kept), and the next write leaves the
 /// table out.
@@ -404,6 +477,7 @@ key_saved = true
         kubeconfig_files: vec![PathBuf::from("/Users/me/work/kwok-lab.yaml")],
         plugin_folders: vec![PathBuf::from("/Users/me/tools/bin")],
         assistant: witness_assistant(),
+        namespaces: std::collections::BTreeMap::new(),
     };
     assert_eq!(settings::load_preferences(&path), expected);
     // The next write (any change) leaves the table, and its header line, out.

@@ -24,8 +24,8 @@ pub mod keys {
     pub const STATUS_WATCHED: &str = "status.watched";
     /// "watches périmées ({count})": the warning chip of the main bar.
     pub const STATUS_STALE_WATCHES: &str = "status.stale_watches";
-    /// "Consulter ne change rien · supprimer et ouvrir un shell demandent une
-    /// confirmation": the tooltip of the "Protégé" mark.
+    /// "Consulter ne change rien · chaque action demande une confirmation": the tooltip of
+    /// the "Protégé" mark.
     pub const STATUS_PROTECTED: &str = "status.protected";
     /// "{count} non décodés" (counted): a warning chip of the main bar.
     pub const STATUS_UNDECODED: &str = "status.undecoded";
@@ -51,12 +51,6 @@ pub mod keys {
     /// "Rechercher ou lancer…": the search row of the sidebar, which opens the command
     /// palette (⌘K); also the accessible name of the palette.
     pub const SIDEBAR_SEARCH: &str = "sidebar.search";
-    /// "Épinglés": the group of Pods and Deployments.
-    pub const SIDEBAR_PINNED: &str = "sidebar.pinned";
-    /// "Modules": the group of External Secrets, Argo CD and cert-manager.
-    pub const SIDEBAR_ADDONS: &str = "sidebar.addons";
-    /// "Ressources": the group of the kind sections.
-    pub const SIDEBAR_RESOURCES: &str = "sidebar.resources";
     /// "Connecté": the connection in the sidebar foot (the context is the switcher's).
     pub const SIDEBAR_CONNECTED: &str = "sidebar.connected";
     /// "En échec : {count}": the tooltip of a failing count of a sidebar entry.
@@ -85,6 +79,9 @@ pub mod keys {
     /// "Rien dans le namespace {namespace}": a table limited to a namespace that holds
     /// no row of its kind.
     pub const TABLE_EMPTY_NAMESPACE: &str = "table.empty_namespace";
+    /// "Rien dans les namespaces choisis": a table limited to several namespaces that
+    /// hold no row of its kind.
+    pub const TABLE_EMPTY_NAMESPACES: &str = "table.empty_namespaces";
     /// "{count} mises à jour · R pour réordonner" (counted).
     pub const TABLE_PENDING_UPDATES: &str = "table.pending_updates";
     /// "supprimé": a row deleted while the order is frozen.
@@ -515,6 +512,8 @@ pub mod keys {
     pub const CONFIRM_DELETE_SUBMIT: &str = "confirm.delete_submit";
     /// "Ouvrir le shell": the action button of the popup of an exec.
     pub const CONFIRM_EXEC_SUBMIT: &str = "confirm.exec_submit";
+    /// "Appliquer": the action button of the popup of an edit.
+    pub const CONFIRM_EDIT_SUBMIT: &str = "confirm.edit_submit";
     /// "UID": the recap row of the uid of the object to delete.
     pub const CONFIRM_UID: &str = "confirm.uid";
     /// "Supprimer…": the delete of an object (the "⋯" menu, the palette, the sheet).
@@ -539,13 +538,171 @@ pub mod keys {
     pub const DELETE_REQUESTED: &str = "delete.requested";
     /// "Réponse du cluster : {message}": the server message under a failed delete.
     pub const DELETE_SERVER_MESSAGE: &str = "delete.server_message";
+    /// "Éditer": the edit of an object from its YAML tab (the action bar, the menu of a
+    /// row, the palette, the sheet).
+    pub const EDIT_ACTION: &str = "edit.action";
+    /// "Édition": the tag of the YAML tab while it edits (in place of "Lecture seule").
+    pub const EDIT_TAG: &str = "edit.tag";
+    /// "Vérifier…": sends the draft to the host (its dry run, then the popup).
+    pub const EDIT_CHECK: &str = "edit.check";
+    /// "Vérification…": the check of the draft is under way.
+    pub const EDIT_CHECKING: &str = "edit.checking";
+    /// "Recharger": reads the YAML again and starts the editor from it.
+    pub const EDIT_RELOAD: &str = "edit.reload";
+    /// "Abandonner les modifications ?": the title of the dialog before a changed draft
+    /// is dropped.
+    pub const EDIT_LEAVE_TITLE: &str = "edit.leave_title";
+    /// "Le brouillon de {kind} {name} n'a pas été appliqué : il sera perdu.".
+    pub const EDIT_LEAVE_BODY: &str = "edit.leave_body";
+    /// "Continuer l'édition": the button that keeps the draft (it has the focus).
+    pub const EDIT_LEAVE_KEEP: &str = "edit.leave_keep";
+    /// "Abandonner": the button that drops the draft.
+    pub const EDIT_LEAVE_DISCARD: &str = "edit.leave_discard";
+    /// "Modifier {kind} {name}": the action line of the popup of an edit.
+    pub const CONFIRM_EDIT_OBJECT: &str = "confirm.edit_object";
+    /// "Version de l'objet": the recap row of the resourceVersion an edit carries.
+    pub const CONFIRM_RESOURCE_VERSION: &str = "confirm.resource_version";
+    /// "Changements": the heading of the changed paths of an edit.
+    pub const CONFIRM_CHANGES: &str = "confirm.changes";
+    /// "valeur masquée": a value of a Secret in the changes of an edit.
+    pub const CONFIRM_MASKED: &str = "confirm.masked";
+    /// "+{count} autres changements" (counted): the changes the popup does not list.
+    pub const CONFIRM_MORE_CHANGES: &str = "confirm.more_changes";
+    /// "Modification de {name} en cours…": the popup while the edit is in flight.
+    pub const EDIT_WAITING: &str = "edit.waiting";
+    /// "Modification appliquée : {kind} {name}": the toast after the API server accepted.
+    pub const EDIT_APPLIED: &str = "edit.applied";
+    /// "Mettre à l'échelle…": the scale of a Deployment, a StatefulSet or a ReplicaSet
+    /// (the action bar, the menu of a row, the palette).
+    pub const SCALE_ACTION: &str = "scale.action";
+    /// "Redémarrer…": the restart of a Deployment, a StatefulSet or a DaemonSet (the
+    /// action bar, the menu of a row, the palette).
+    pub const RESTART_ACTION: &str = "restart.action";
+    /// "Réplicas": the field of the scale dialog, and the recap row of its popup.
+    pub const SCALE_REPLICAS: &str = "scale.replicas";
+    /// "Actuellement : {replicas}": the replicas the object asks for now, under the
+    /// field of the scale dialog.
+    pub const SCALE_CURRENT: &str = "scale.current";
+    /// "Un nombre de 0 à {max}": the bounds of the field of the scale dialog.
+    pub const SCALE_BOUNDS: &str = "scale.bounds";
+    /// "Continuer…": the button of the scale dialog that asks for the popup.
+    pub const SCALE_CONTINUE: &str = "scale.continue";
+    /// "Mettre à l'échelle {kind} {name}": the title of the scale dialog and the action
+    /// line of its popup.
+    pub const CONFIRM_SCALE_OBJECT: &str = "confirm.scale_object";
+    /// "Redémarrer {kind} {name}": the action line of the popup of a restart.
+    pub const CONFIRM_RESTART_OBJECT: &str = "confirm.restart_object";
+    /// "Mettre à l'échelle": the action button of the popup of a scale.
+    pub const CONFIRM_SCALE_SUBMIT: &str = "confirm.scale_submit";
+    /// "Redémarrer": the action button of the popup of a restart.
+    pub const CONFIRM_RESTART_SUBMIT: &str = "confirm.restart_submit";
+    /// "Le HorizontalPodAutoscaler {name} gère ses réplicas…": a note of the popup of a
+    /// scale.
+    pub const SCALE_NOTE_AUTOSCALER: &str = "scale.note_autoscaler";
+    /// "Argo CD suit cet objet (Application {application})…": a note of the popup of a
+    /// scale, when the Application is known.
+    pub const SCALE_NOTE_ARGO_APP: &str = "scale.note_argo_app";
+    /// "Argo CD suit cet objet…": a note of the popup of a scale.
+    pub const SCALE_NOTE_ARGO: &str = "scale.note_argo";
+    /// "Ses Pods sont remplacés selon sa stratégie de mise à jour.": what a restart does,
+    /// in its popup.
+    pub const RESTART_ROLLOUT: &str = "restart.rollout";
+    /// "Mise à l'échelle de {name} en cours…": the popup while the scale is in flight.
+    pub const SCALE_WAITING: &str = "scale.waiting";
+    /// "Redémarrage de {name} en cours…": the popup while the restart is in flight.
+    pub const RESTART_WAITING: &str = "restart.waiting";
+    /// "Mise à l'échelle demandée : {kind} {name} à {replicas}": the toast after the API
+    /// server accepted.
+    pub const SCALE_APPLIED: &str = "scale.applied";
+    /// "Redémarrage demandé : {kind} {name}": the toast after the API server accepted.
+    pub const RESTART_APPLIED: &str = "restart.applied";
+    /// "Cordonner…": the cordon of a Node that is not cordoned (the action bar, the
+    /// menu of a row, the palette).
+    pub const CORDON_ACTION: &str = "cordon.action";
+    /// "Décordonner…": the uncordon of a cordoned Node.
+    pub const UNCORDON_ACTION: &str = "uncordon.action";
+    /// "Drainer…": `kubectl drain` of a Node, in a terminal.
+    pub const DRAIN_ACTION: &str = "drain.action";
+    /// "Suspendre…": the suspend of a CronJob that is not suspended.
+    pub const SUSPEND_ACTION: &str = "suspend.action";
+    /// "Reprendre…": the resume of a suspended CronJob.
+    pub const RESUME_ACTION: &str = "resume.action";
+    /// "Déclencher…": a Job created now from a CronJob.
+    pub const TRIGGER_ACTION: &str = "trigger.action";
+    /// "Cordonner {kind} {name}": the action line of the popup of a cordon.
+    pub const CONFIRM_CORDON_OBJECT: &str = "confirm.cordon_object";
+    /// "Décordonner {kind} {name}": the action line of the popup of an uncordon.
+    pub const CONFIRM_UNCORDON_OBJECT: &str = "confirm.uncordon_object";
+    /// "Drainer {kind} {name}": the action line of the popup of a drain.
+    pub const CONFIRM_DRAIN_OBJECT: &str = "confirm.drain_object";
+    /// "Suspendre {kind} {name}": the action line of the popup of a suspend.
+    pub const CONFIRM_SUSPEND_OBJECT: &str = "confirm.suspend_object";
+    /// "Reprendre {kind} {name}": the action line of the popup of a resume.
+    pub const CONFIRM_RESUME_OBJECT: &str = "confirm.resume_object";
+    /// "Déclencher {kind} {name}": the action line of the popup of a trigger.
+    pub const CONFIRM_TRIGGER_OBJECT: &str = "confirm.trigger_object";
+    /// "Cordonner": the action button of the popup of a cordon.
+    pub const CONFIRM_CORDON_SUBMIT: &str = "confirm.cordon_submit";
+    /// "Décordonner": the action button of the popup of an uncordon.
+    pub const CONFIRM_UNCORDON_SUBMIT: &str = "confirm.uncordon_submit";
+    /// "Drainer dans un terminal": the action button of the popup of a drain.
+    pub const CONFIRM_DRAIN_SUBMIT: &str = "confirm.drain_submit";
+    /// "Suspendre": the action button of the popup of a suspend.
+    pub const CONFIRM_SUSPEND_SUBMIT: &str = "confirm.suspend_submit";
+    /// "Reprendre": the action button of the popup of a resume.
+    pub const CONFIRM_RESUME_SUBMIT: &str = "confirm.resume_submit";
+    /// "Créer le Job": the action button of the popup of a trigger.
+    pub const CONFIRM_TRIGGER_SUBMIT: &str = "confirm.trigger_submit";
+    /// "Nouveau Job": the recap row of the popup of a trigger (the name of the Job).
+    pub const CONFIRM_JOB: &str = "confirm.job";
+    /// "Commande": the recap row of the popup of a drain (the kubectl command).
+    pub const CONFIRM_COMMAND: &str = "confirm.command";
+    /// What a cordon does, in its popup.
+    pub const CORDON_EFFECT: &str = "cordon.effect";
+    /// What an uncordon does, in its popup.
+    pub const UNCORDON_EFFECT: &str = "uncordon.effect";
+    /// What a drain does, in its popup.
+    pub const DRAIN_EFFECT: &str = "drain.effect";
+    /// What a suspend does, in its popup.
+    pub const SUSPEND_EFFECT: &str = "suspend.effect";
+    /// What a resume does, in its popup.
+    pub const RESUME_EFFECT: &str = "resume.effect";
+    /// What a trigger does, in its popup.
+    pub const TRIGGER_EFFECT: &str = "trigger.effect";
+    /// "Cordonnage de {name} en cours…": the popup while the cordon is in flight.
+    pub const CORDON_WAITING: &str = "cordon.waiting";
+    /// "Décordonnage de {name} en cours…": the popup while the uncordon is in flight.
+    pub const UNCORDON_WAITING: &str = "uncordon.waiting";
+    /// "Suspension de {name} en cours…": the popup while the suspend is in flight.
+    pub const SUSPEND_WAITING: &str = "suspend.waiting";
+    /// "Reprise de {name} en cours…": the popup while the resume is in flight.
+    pub const RESUME_WAITING: &str = "resume.waiting";
+    /// "Création du Job {job} en cours…": the popup while the trigger is in flight.
+    pub const TRIGGER_WAITING: &str = "trigger.waiting";
+    /// "Cordonné : {kind} {name}": the toast after the API server accepted.
+    pub const CORDON_APPLIED: &str = "cordon.applied";
+    /// "Décordonné : {kind} {name}": the toast after the API server accepted.
+    pub const UNCORDON_APPLIED: &str = "uncordon.applied";
+    /// "Suspendu : {kind} {name}": the toast after the API server accepted.
+    pub const SUSPEND_APPLIED: &str = "suspend.applied";
+    /// "Repris : {kind} {name}": the toast after the API server accepted.
+    pub const RESUME_APPLIED: &str = "resume.applied";
+    /// "Job {job} créé depuis {kind} {name}": the toast after the API server created
+    /// the Job.
+    pub const TRIGGER_APPLIED: &str = "trigger.applied";
+    /// "Drainage ouvert dans {terminal}": the toast once the terminal of a drain opened.
+    pub const DRAIN_LAUNCHED: &str = "drain.launched";
     /// "Redirection de port…": the port-forward of an object (the "⋯" menu, the
     /// palette, the sheet).
     pub const PORT_FORWARD_ACTION: &str = "port_forward.action";
     /// "port local sur 127.0.0.1": the secondary text of the palette row.
     pub const PORT_FORWARD_PALETTE_HINT: &str = "port_forward.palette_hint";
-    /// "Redirections de port": the caption of the sidebar section.
+    /// "Redirections de port": the sidebar entry of the page of the port-forwards (in
+    /// "Network"), its title and the palette row that opens it.
     pub const PORT_FORWARD_SECTION: &str = "port_forward.section";
+    /// "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un
+    /// Deployment ou un StatefulSet (⇧F).": the page of the port-forwards with none.
+    pub const PORT_FORWARD_EMPTY: &str = "port_forward.empty";
     /// "Redirection de port sur {context}": the title of the dialog.
     pub const PORT_FORWARD_TITLE: &str = "port_forward.title";
     /// "Rediriger un port de cet ordinateur vers {kind} {name}.".
@@ -576,17 +733,30 @@ pub mod keys {
     pub const PORT_FORWARD_RESTART: &str = "port_forward.restart";
     /// "Retirer".
     pub const PORT_FORWARD_REMOVE: &str = "port_forward.remove";
-    /// "{kind} {name} · port {port}": the target line of the popover.
+    /// "{kind} {name} · port {port}": the target line of an unfolded row of the page of
+    /// the port-forwards.
     pub const PORT_FORWARD_TARGET: &str = "port_forward.target";
     /// "Sortie de kubectl": the caption of the stderr of a failed forward.
     pub const PORT_FORWARD_OUTPUT: &str = "port_forward.output";
-    /// "{state} : {url} vers {kind} {name}, port {port}": the label of a sidebar row.
+    /// "{state} : {url} vers {kind} {name}, port {port}": the label of a row of the page
+    /// of the port-forwards.
     pub const PORT_FORWARD_ROW_LABEL: &str = "port_forward.row_label";
     /// "{count} redirections de port de {context} arrêtées" (counted): the toast of a
     /// context switch that stopped running forwards.
     pub const PORT_FORWARD_STOPPED_ON_SWITCH: &str = "port_forward.stopped_on_switch";
+    /// "Ports": the title of the section of the declared ports of a Service, a
+    /// Deployment or a StatefulSet.
+    pub const PORT_FORWARD_PORTS: &str = "port_forward.ports";
+    /// "Rediriger…": the button of one declared TCP port (the dialog with that port).
+    pub const PORT_FORWARD_FORWARD: &str = "port_forward.forward";
+    /// "Rediriger le port {port}…": the accessible name of that button.
+    pub const PORT_FORWARD_FORWARD_PORT: &str = "port_forward.forward_port";
+    /// "Arrêter la redirection du port {port}": the accessible name of the "Arrêter"
+    /// button of a port whose forward runs.
+    pub const PORT_FORWARD_STOP_PORT: &str = "port_forward.stop_port";
     // ---- the cluster assistant (chatbot-spec.md, section 9) ----
-    /// "Assistant": the panel title, the sidebar entry, the palette row and the sheet line.
+    /// "Assistant": the panel title, the entry of the sidebar foot, the palette row and
+    /// the sheet line.
     pub const ASSISTANT_TITLE: &str = "assistant.title";
     /// "Poser une question sur ce contexte": the secondary text of the palette row.
     pub const ASSISTANT_PALETTE_HINT: &str = "assistant.palette_hint";
@@ -752,6 +922,9 @@ pub mod keys {
     pub const EXEC_SCRIPT_NO_SHELL: &str = "exec.script.no_shell";
     /// "Appuyez sur Entrée pour fermer".
     pub const EXEC_SCRIPT_PRESS_ENTER: &str = "exec.script.press_enter";
+    /// "Drainage du Node {node} · contexte {context}": the first line of the drain
+    /// script.
+    pub const DRAIN_SCRIPT_HEADER: &str = "drain.script.header";
 
     // ---- words and formats the catalog uses itself ----
     /// "propriétaires": the plural of the owners of a sibling group ("3 propriétaires").
@@ -779,7 +952,7 @@ pub mod keys {
     /// the list).
     pub const PALETTE_GROUP_NAMESPACES: &str = "palette.group.namespaces";
     /// "Pas de filtre de namespace sur cet écran": the namespace mode where the screen
-    /// has no namespace selector.
+    /// has no namespace token.
     pub const PALETTE_NO_NAMESPACE: &str = "palette.no_namespace";
     /// "Rien ne correspond à « {query} »".
     pub const PALETTE_NO_RESULT: &str = "palette.no_result";
@@ -809,8 +982,8 @@ pub mod keys {
     pub const PALETTE_LANGUAGE: &str = "palette.language";
     /// "actions": the footer hint after ⇥.
     pub const PALETTE_HINT_ACTIONS: &str = "palette.hint.actions";
-    /// "ouvrir dans l'aperçu": the footer hint after ⌘↵ (the row in its list, the peek open).
-    pub const PALETTE_HINT_OPEN_IN_PEEK: &str = "palette.hint.open_in_peek";
+    /// "voir dans la liste": the footer hint after ⌘↵ (the row selected in its list).
+    pub const PALETTE_HINT_SHOW_IN_LIST: &str = "palette.hint.show_in_list";
     /// "Tous les raccourcis": the footer link to the shortcuts sheet.
     pub const PALETTE_ALL_SHORTCUTS: &str = "palette.all_shortcuts";
 
@@ -825,8 +998,9 @@ pub mod keys {
     pub const SHORTCUTS_LISTS: &str = "shortcuts.lists";
     /// "Pourquoi".
     pub const SHORTCUTS_WHY: &str = "shortcuts.why";
-    /// "Sur les Pods, External Secrets, Argo CD et cert-manager": where the keys of the
-    /// "Pourquoi" group work (the generic lists have no chain).
+    /// "Sur les Pods et External Secrets, et dans le détail d'une Application ou d'un
+    /// Certificate": where the keys of the "Pourquoi" group work (the generic lists have
+    /// no chain).
     pub const SHORTCUTS_WHY_WHERE: &str = "shortcuts.why_where";
     /// "Objet".
     pub const SHORTCUTS_OBJECT: &str = "shortcuts.object";
@@ -857,8 +1031,11 @@ pub mod keys {
     /// "Copier la chaîne".
     pub const SHORTCUTS_COPY_CHAIN: &str = "shortcuts.copy_chain";
     /// "une fois affichée": the tag of a key that works with the focus in a chain (the
-    /// chain panel, the Relations tab), not in the list.
+    /// chain panel, the Why tab), not in the list.
     pub const SHORTCUTS_IN_CHAIN: &str = "shortcuts.in_chain";
+    /// "quand il échoue": the tag of the Why tab key, which works only while the object
+    /// fails (the tab shows only then).
+    pub const SHORTCUTS_WHEN_FAILING: &str = "shortcuts.when_failing";
     /// "Onglet précédent / suivant".
     pub const SHORTCUTS_TABS: &str = "shortcuts.tabs";
     /// "protégé": the tag of a protected action in the sheet (exec, delete): it asks for
@@ -902,9 +1079,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NAV_PODS,
     keys::NAV_EXTERNAL_SECRETS,
     keys::SIDEBAR_SEARCH,
-    keys::SIDEBAR_PINNED,
-    keys::SIDEBAR_ADDONS,
-    keys::SIDEBAR_RESOURCES,
     keys::SIDEBAR_CONNECTED,
     keys::SIDEBAR_FAILING,
     keys::SIDEBAR_LANGUAGE,
@@ -916,6 +1090,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TABLE_POD_COUNT,
     keys::TABLE_EXTERNAL_SECRET_COUNT,
     keys::TABLE_EMPTY_NAMESPACE,
+    keys::TABLE_EMPTY_NAMESPACES,
     keys::TABLE_PENDING_UPDATES,
     keys::TABLE_ROW_DELETED,
     keys::TABLE_NEVER,
@@ -1107,6 +1282,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::CONFIRM_DELETE_OBJECT,
     keys::CONFIRM_DELETE_SUBMIT,
     keys::CONFIRM_EXEC_SUBMIT,
+    keys::CONFIRM_EDIT_SUBMIT,
     keys::CONFIRM_UID,
     keys::DELETE_ACTION,
     keys::DELETE_CONSEQUENCE_NAMESPACE,
@@ -1118,9 +1294,81 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DELETE_WAITING,
     keys::DELETE_REQUESTED,
     keys::DELETE_SERVER_MESSAGE,
+    keys::EDIT_ACTION,
+    keys::EDIT_TAG,
+    keys::EDIT_CHECK,
+    keys::EDIT_CHECKING,
+    keys::EDIT_RELOAD,
+    keys::EDIT_LEAVE_TITLE,
+    keys::EDIT_LEAVE_BODY,
+    keys::EDIT_LEAVE_KEEP,
+    keys::EDIT_LEAVE_DISCARD,
+    keys::CONFIRM_EDIT_OBJECT,
+    keys::CONFIRM_RESOURCE_VERSION,
+    keys::CONFIRM_CHANGES,
+    keys::CONFIRM_MASKED,
+    keys::CONFIRM_MORE_CHANGES,
+    keys::EDIT_WAITING,
+    keys::EDIT_APPLIED,
+    keys::SCALE_ACTION,
+    keys::RESTART_ACTION,
+    keys::SCALE_REPLICAS,
+    keys::SCALE_CURRENT,
+    keys::SCALE_BOUNDS,
+    keys::SCALE_CONTINUE,
+    keys::CONFIRM_SCALE_OBJECT,
+    keys::CONFIRM_RESTART_OBJECT,
+    keys::CONFIRM_SCALE_SUBMIT,
+    keys::CONFIRM_RESTART_SUBMIT,
+    keys::SCALE_NOTE_AUTOSCALER,
+    keys::SCALE_NOTE_ARGO_APP,
+    keys::SCALE_NOTE_ARGO,
+    keys::RESTART_ROLLOUT,
+    keys::SCALE_WAITING,
+    keys::RESTART_WAITING,
+    keys::SCALE_APPLIED,
+    keys::RESTART_APPLIED,
+    keys::CORDON_ACTION,
+    keys::UNCORDON_ACTION,
+    keys::DRAIN_ACTION,
+    keys::SUSPEND_ACTION,
+    keys::RESUME_ACTION,
+    keys::TRIGGER_ACTION,
+    keys::CONFIRM_CORDON_OBJECT,
+    keys::CONFIRM_UNCORDON_OBJECT,
+    keys::CONFIRM_DRAIN_OBJECT,
+    keys::CONFIRM_SUSPEND_OBJECT,
+    keys::CONFIRM_RESUME_OBJECT,
+    keys::CONFIRM_TRIGGER_OBJECT,
+    keys::CONFIRM_CORDON_SUBMIT,
+    keys::CONFIRM_UNCORDON_SUBMIT,
+    keys::CONFIRM_DRAIN_SUBMIT,
+    keys::CONFIRM_SUSPEND_SUBMIT,
+    keys::CONFIRM_RESUME_SUBMIT,
+    keys::CONFIRM_TRIGGER_SUBMIT,
+    keys::CONFIRM_JOB,
+    keys::CONFIRM_COMMAND,
+    keys::CORDON_EFFECT,
+    keys::UNCORDON_EFFECT,
+    keys::DRAIN_EFFECT,
+    keys::SUSPEND_EFFECT,
+    keys::RESUME_EFFECT,
+    keys::TRIGGER_EFFECT,
+    keys::CORDON_WAITING,
+    keys::UNCORDON_WAITING,
+    keys::SUSPEND_WAITING,
+    keys::RESUME_WAITING,
+    keys::TRIGGER_WAITING,
+    keys::CORDON_APPLIED,
+    keys::UNCORDON_APPLIED,
+    keys::SUSPEND_APPLIED,
+    keys::RESUME_APPLIED,
+    keys::TRIGGER_APPLIED,
+    keys::DRAIN_LAUNCHED,
     keys::PORT_FORWARD_ACTION,
     keys::PORT_FORWARD_PALETTE_HINT,
     keys::PORT_FORWARD_SECTION,
+    keys::PORT_FORWARD_EMPTY,
     keys::PORT_FORWARD_TITLE,
     keys::PORT_FORWARD_OBJECT_LINE,
     keys::PORT_FORWARD_REMOTE_PORT,
@@ -1140,6 +1388,10 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PORT_FORWARD_OUTPUT,
     keys::PORT_FORWARD_ROW_LABEL,
     keys::PORT_FORWARD_STOPPED_ON_SWITCH,
+    keys::PORT_FORWARD_PORTS,
+    keys::PORT_FORWARD_FORWARD,
+    keys::PORT_FORWARD_FORWARD_PORT,
+    keys::PORT_FORWARD_STOP_PORT,
     keys::ASSISTANT_TITLE,
     keys::ASSISTANT_PALETTE_HINT,
     keys::ASSISTANT_SETTINGS_ACTION,
@@ -1220,6 +1472,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::EXEC_SCRIPT_HEADER,
     keys::EXEC_SCRIPT_NO_SHELL,
     keys::EXEC_SCRIPT_PRESS_ENTER,
+    keys::DRAIN_SCRIPT_HEADER,
     keys::CHAIN_KIND_PLURAL_OWNER,
     keys::CHAIN_KIND_PLURAL_RESOURCE,
     keys::FORMAT_PERCENT,
@@ -1244,7 +1497,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PALETTE_SWITCH_NAMESPACE,
     keys::PALETTE_LANGUAGE,
     keys::PALETTE_HINT_ACTIONS,
-    keys::PALETTE_HINT_OPEN_IN_PEEK,
+    keys::PALETTE_HINT_SHOW_IN_LIST,
     keys::PALETTE_ALL_SHORTCUTS,
     keys::SHORTCUTS_TITLE,
     keys::SHORTCUTS_CLOSE,
@@ -1267,6 +1520,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SHORTCUTS_SHOW_CHAIN,
     keys::SHORTCUTS_COPY_CHAIN,
     keys::SHORTCUTS_IN_CHAIN,
+    keys::SHORTCUTS_WHEN_FAILING,
     keys::SHORTCUTS_TABS,
     keys::SHORTCUTS_PROTECTED,
     keys::SHORTCUTS_SEARCH_LOGS,

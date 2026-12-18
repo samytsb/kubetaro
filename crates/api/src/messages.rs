@@ -14,14 +14,16 @@ use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
+use crate::edit::{EditCause, EditDraft};
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
 use crate::port_forward::ForwardRequest;
 use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::resources::ResourceId;
+use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
-use crate::view::{ListView, SortSpec, TableId};
+use crate::view::{ListView, NamespaceFilter, SortSpec, TableId};
 
 /// The generations a message refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -52,21 +54,30 @@ pub type EventMessage = Envelope<Event>;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
-    /// Sets the filter of a table (case-insensitive substring on name, namespace and
-    /// status). A filter change reorders the table.
+    /// Sets the filter of a table: the search of every list ([`crate::search`]: terms
+    /// ANDed over the name, the namespace, the status, the cells and the labels,
+    /// `key=value` for a label, case ignored). A filter change reorders the table.
     SetFilter {
         /// The table.
         table: TableId,
         /// The filter text; empty clears the filter.
         text: String,
+        /// The translated words the list shows in place of a name it reads, in the
+        /// language of the UI (the states of the External Secrets list): a term also
+        /// matches the word shown. Empty for the other lists.
+        #[serde(default, skip_serializing_if = "ShownWords::is_empty")]
+        words: ShownWords,
     },
-    /// Limits a table to one namespace, or shows every namespace again (`None`). It
-    /// applies with the filter text and reorders the table like a filter change.
+    /// Limits a table to some namespaces, or shows every namespace again (an empty
+    /// filter). It applies with the filter text and reorders the table like a filter
+    /// change. The UI picks one set of namespaces for every list: it sends it to the
+    /// Pods and External Secrets tables, and to the generic tables with
+    /// [`Command::SetKindNamespace`].
     SetNamespace {
         /// The table.
         table: TableId,
-        /// The namespace, `None` for every namespace.
-        namespace: Option<String>,
+        /// The namespaces, empty for every namespace.
+        namespace: NamespaceFilter,
     },
     /// Limits a table to one of its saved views ([`crate::view::ListView`]), or shows
     /// every row again with `All`. It applies with the namespace and the filter text and
@@ -171,8 +182,22 @@ pub enum Command {
         /// [`ConfirmationRequest::request`].
         request: u64,
     },
-    /// Closes the confirmation popup without running the action.
+    /// Closes the confirmation popup without running the action (also forgets an edit
+    /// whose dry run is in flight: its answer opens no popup).
     CancelProtectedAction,
+    /// Checks the edited YAML of an object ("Vérifier…" in its YAML tab): the host
+    /// parses `draft`, computes the JSON merge patch against the object it read for
+    /// the tab, and sends it once as a dry run (`dryRun=All`, nothing changes). It
+    /// answers [`Event::ConfirmationRequired`] (the popup of the edit, with its changed
+    /// paths), [`Event::EditRejected`] (the draft stays in the editor) or
+    /// [`Event::ActionUnavailable`]. Nothing is changed before
+    /// [`Command::ConfirmProtectedAction`]. See [`crate::edit`].
+    ReviewEdit {
+        /// The object (the one whose YAML the host read last).
+        object: ObjectKey,
+        /// The edited text (never logged: its `Debug` shows its length only).
+        draft: EditDraft,
+    },
     /// Reads every value of the Secret open in the detail ("Afficher les valeurs"): one
     /// `GET`, no confirmation. The host answers [`Event::SecretValuesShown`] or
     /// [`Event::SecretValuesFailed`]. See [`crate::secret_values`].
@@ -193,10 +218,14 @@ pub enum Command {
     /// Leaves the generic table: its watch stops a little later
     /// ([`crate::resources::KIND_LINGER_MS`]).
     CloseKind,
-    /// Picks the namespace of the generic table (`None`: "Tous les namespaces").
+    /// Picks the namespaces of the generic tables (empty: "Tous les namespaces"). The
+    /// host keeps them for every kind it opens next. A kind is listed in every
+    /// namespace and the namespaces limit its rows in memory, like
+    /// [`Command::SetNamespace`]; only a kind whose list of every namespace is refused
+    /// (403) or too big to watch is listed in each namespace picked alone.
     SetKindNamespace {
-        /// The namespace.
-        namespace: Option<String>,
+        /// The namespaces.
+        namespace: NamespaceFilter,
     },
     /// Lists the generic table again ("Rafraîchir" of a snapshot).
     Refresh,
@@ -260,7 +289,7 @@ pub enum Command {
         turn: AssistantTurn,
         /// The question (the UI caps it at [`crate::assistant::MAX_QUESTION_CHARS`]).
         text: String,
-        /// The open detail, else the selected row of the peek, else `None`.
+        /// The object of the open detail drawer, else `None`.
         focus: Option<ObjectKey>,
         /// The code of the UI locale (`en`, `fr`, `es`, `de`, `pt`): the answer language.
         language: String,
@@ -430,9 +459,9 @@ pub enum Event {
     },
     /// The exec script runs in a terminal.
     ExecLaunched {
-        /// The Pod.
+        /// The Pod (a drain: the Node).
         pod: ObjectKey,
-        /// The container.
+        /// The container (a drain: empty).
         container: String,
         /// The terminal used (`Terminal`, `gnome-terminal`, the settings template).
         terminal: String,
@@ -440,9 +469,9 @@ pub enum Event {
     /// No terminal could be opened: the command is on the clipboard (`copied`), or the
     /// UI must offer to copy it (`copied` false).
     ExecCopied {
-        /// The Pod.
+        /// The Pod (a drain: the Node).
         pod: ObjectKey,
-        /// The container.
+        /// The container (a drain: empty).
         container: String,
         /// The command line, quoted for a POSIX shell (no secret: paths and names).
         command: String,
@@ -454,9 +483,9 @@ pub enum Event {
     /// The exec cannot be built: `exec.kubectl_not_found` (with `command`),
     /// `exec.invalid_argument` (a NUL or a newline in a value).
     ExecUnavailable {
-        /// The Pod.
+        /// The Pod (a drain: the Node).
         pod: ObjectKey,
-        /// The container.
+        /// The container (a drain: empty).
         container: String,
         /// Why.
         code: Code,
@@ -465,9 +494,9 @@ pub enum Event {
     },
     /// The exec failed: `exec.script_failed` (the script could not be written).
     ExecFailed {
-        /// The Pod.
+        /// The Pod (a drain: the Node).
         pod: ObjectKey,
-        /// The container.
+        /// The container (a drain: empty).
         container: String,
         /// Why.
         code: Code,
@@ -497,6 +526,87 @@ pub enum Event {
         code: Code,
         /// Its parameters (never a body or Secret data).
         params: Params,
+    },
+    /// The draft of an edit was refused before its popup ([`Command::ReviewEdit`]): it
+    /// changes nothing (`edit.no_change`), it is not valid YAML (`edit.invalid_yaml`),
+    /// it changes the identity or the resourceVersion of the object
+    /// (`edit.identity_changed`), it would write a list the YAML tab shows cleaned
+    /// (`edit.lossy_list`), the host holds no read of the object (`edit.not_read`), it
+    /// is too large (`detail.too_large`), or its dry run failed (`edit.forbidden` with
+    /// `command` and `user`, `edit.not_found`, `edit.conflict`, `edit.invalid` with
+    /// the causes, `edit.failed`, a transport code). Nothing was changed: the draft
+    /// stays in the editor.
+    EditRejected {
+        /// The object.
+        object: ObjectKey,
+        /// Why.
+        code: Code,
+        /// Its parameters (never a value of the draft).
+        params: Params,
+        /// The causes the server gave (a 400 or a 422), in its order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        causes: Vec<EditCause>,
+    },
+    /// The API server accepted the one `PATCH` of the edit confirmed in the popup (2xx):
+    /// the change shows through the watch, or the next read of the object.
+    EditApplied {
+        /// The object.
+        object: ObjectKey,
+        /// Its real kind name (`Deployment`), for the notice.
+        kind_name: String,
+    },
+    /// The `PATCH` of the edit confirmed in the popup failed: `edit.conflict` (the
+    /// object changed since it was read: keep the draft, reload), `edit.forbidden`
+    /// (with `command` and `user`), `edit.not_found`, `edit.invalid` (with the causes),
+    /// `edit.failed` (with `status`), `edit.no_answer` (it may have been applied),
+    /// `protected.offline` (nothing was sent), the re-login code of a 401, or a
+    /// transport code. `message` is the server's `Status.message`, display-safe (never
+    /// for a Secret).
+    EditFailed {
+        /// The object.
+        object: ObjectKey,
+        /// Its real kind name.
+        kind_name: String,
+        /// What failed.
+        code: Code,
+        /// Its parameters (never a body or Secret data).
+        params: Params,
+        /// The causes the server gave (a 400 or a 422).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        causes: Vec<EditCause>,
+    },
+    /// The API server accepted the one write of the scale, the restart, the cordon, the
+    /// suspend (a `PATCH`) or the trigger (the `POST` of its Job) confirmed in the popup
+    /// (2xx): the change shows through the watch, or the next read of the object.
+    WriteApplied {
+        /// The action (its object; the replicas of a scale; the value a cordon or a
+        /// suspend set).
+        action: ProtectedAction,
+        /// The real kind name (`Deployment`), for the notice.
+        kind_name: String,
+        /// The name of the Job a trigger created (in the namespace of its CronJob).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
+    },
+    /// The write of the scale, the restart, the cordon, the suspend or the trigger
+    /// confirmed in the popup failed: `scale.*`, `restart.*`, `cordon.*`, `suspend.*` or
+    /// `trigger.*` (`forbidden` with `command` and `user`, `not_found`, `conflict`: the
+    /// uid shown is no longer the object's, or the Job of a trigger exists already,
+    /// `invalid` with the causes, `failed` with `status`, `no_answer`: it may have been
+    /// applied), `protected.offline` (nothing was sent), the re-login code of a 401, or
+    /// a transport code. `message` is the server's `Status.message`, display-safe.
+    WriteFailed {
+        /// The action.
+        action: ProtectedAction,
+        /// The real kind name.
+        kind_name: String,
+        /// What failed.
+        code: Code,
+        /// Its parameters (never a body).
+        params: Params,
+        /// The causes the server gave (a 400 or a 422).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        causes: Vec<EditCause>,
     },
     /// The discovered kinds changed: read the host's
     /// [`crate::resources::KindListCell`] again.
@@ -1047,6 +1157,8 @@ mod tests {
                 object: pod.clone(),
             },
             identity: "admin".to_string(),
+            edit: None,
+            write: None,
             delete: Some(DeleteFacts {
                 kind_name: "Pod".to_string(),
                 uid: "0b7c1d4e-0000-4000-8000-000000000001".to_string(),
@@ -1096,6 +1208,155 @@ mod tests {
             serde_json::from_str::<ConfirmationRequest>(&json).ok(),
             Some(exec)
         );
+    }
+
+    #[test]
+    fn edit_messages_round_trip_and_the_draft_stays_out_of_debug() {
+        use crate::edit::{EditChange, EditChangeKind, EditFacts};
+        let deployment = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("apps", "deployments")),
+            "payments",
+            "api",
+        );
+        let review = CommandMessage {
+            generation: Generation::default(),
+            body: Command::ReviewEdit {
+                object: deployment.clone(),
+                draft: EditDraft::new("spec:\n  replicas: 5\n".to_string()),
+            },
+        };
+        let json = serde_json::to_string(&review).unwrap_or_default();
+        assert!(json.contains(r#""command":"review_edit""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(review.clone())
+        );
+        assert!(!format!("{review:?}").contains("replicas"));
+        let request = ConfirmationRequest {
+            request: 9,
+            context: "kind-lab".to_string(),
+            namespace: Some("payments".to_string()),
+            object: deployment.clone(),
+            action: ProtectedAction::Edit {
+                object: deployment.clone(),
+            },
+            identity: "admin".to_string(),
+            delete: None,
+            write: None,
+            edit: Some(EditFacts {
+                kind_name: "Deployment".to_string(),
+                uid: "0b7c1d4e-0000-4000-8000-000000000002".to_string(),
+                resource_version: "4711".to_string(),
+                changes: vec![EditChange {
+                    path: "spec.replicas".to_string(),
+                    kind: EditChangeKind::Changed,
+                    before: Some("3".to_string()),
+                    after: Some("5".to_string()),
+                    masked: false,
+                }],
+                more: 0,
+            }),
+        };
+        let json = serde_json::to_string(&request).unwrap_or_default();
+        assert!(json.contains(r#""action":"edit""#), "{json}");
+        assert!(!json.contains("\"delete\""), "{json}");
+        assert!(!json.contains("\"write\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<ConfirmationRequest>(&json).ok(),
+            Some(request.clone())
+        );
+        // The popup of a scale: the replicas now and the notes.
+        use crate::protected::{WriteFacts, WriteNote};
+        let scale = ConfirmationRequest {
+            action: ProtectedAction::Scale {
+                object: deployment.clone(),
+                replicas: 5,
+            },
+            edit: None,
+            write: Some(WriteFacts {
+                kind_name: "Deployment".to_string(),
+                uid: "0b7c1d4e-0000-4000-8000-000000000002".to_string(),
+                replicas: Some(3),
+                job: None,
+                notes: vec![
+                    WriteNote::Autoscaler {
+                        name: "api".to_string(),
+                    },
+                    WriteNote::ArgoCd { application: None },
+                ],
+            }),
+            ..request
+        };
+        let json = serde_json::to_string(&scale).unwrap_or_default();
+        assert!(json.contains(r#""action":"scale""#), "{json}");
+        assert!(json.contains(r#""note":"argo_cd""#), "{json}");
+        assert!(!json.contains("\"edit\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<ConfirmationRequest>(&json).ok(),
+            Some(scale)
+        );
+        for body in [
+            Event::EditRejected {
+                object: deployment.clone(),
+                code: Code::EditInvalid,
+                params: Params::new(),
+                causes: vec![EditCause {
+                    field: Some("spec.replicas".to_string()),
+                    reason: Some("FieldValueInvalid".to_string()),
+                    message: Some("must be greater than or equal to 0".to_string()),
+                }],
+            },
+            Event::EditApplied {
+                object: deployment.clone(),
+                kind_name: "Deployment".to_string(),
+            },
+            Event::EditFailed {
+                object: deployment.clone(),
+                kind_name: "Deployment".to_string(),
+                code: Code::EditConflict,
+                params: Params::new(),
+                causes: Vec::new(),
+            },
+            Event::WriteApplied {
+                action: ProtectedAction::Scale {
+                    object: deployment.clone(),
+                    replicas: 5,
+                },
+                kind_name: "Deployment".to_string(),
+                job: None,
+            },
+            Event::WriteApplied {
+                action: ProtectedAction::Trigger {
+                    object: ObjectKey::namespaced(
+                        Kind::Resource(crate::ResourceId::of("batch", "cronjobs")),
+                        "payments",
+                        "backup",
+                    ),
+                },
+                kind_name: "CronJob".to_string(),
+                job: Some("backup-manual-tq6nvk".to_string()),
+            },
+            Event::WriteFailed {
+                action: ProtectedAction::Restart {
+                    object: deployment.clone(),
+                },
+                kind_name: "Deployment".to_string(),
+                code: Code::RestartForbidden,
+                params: Params::new(),
+                causes: Vec::new(),
+            },
+        ] {
+            let event = EventMessage {
+                generation: Generation::default(),
+                body,
+            };
+            let json = serde_json::to_string(&event).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<EventMessage>(&json).ok(),
+                Some(event),
+                "{json}"
+            );
+        }
     }
 
     #[test]

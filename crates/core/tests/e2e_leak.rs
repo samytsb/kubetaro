@@ -255,3 +255,77 @@ fn witness_values_never_reach_any_core_output_or_the_store() {
     drop(engine);
     assert_no_witness_in_files(directory.path());
 }
+
+/// The edit of a Secret from its YAML tab: the witness is in the Secret read and in the
+/// draft, and the server's refusal quotes it. Only the patch sent to the API server may
+/// carry it: not the base the host keeps (`Debug`), not the plan (`Debug`), not the
+/// changed paths of the popup, not the outcome of either `PATCH`.
+#[tokio::test]
+async fn a_secret_edit_leaks_no_witness() {
+    use http::Method;
+    use kd_core::edit::{EditRequest, plan_edit, send_edit};
+    use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+    use kd_core::yaml::yaml_tab_with_base;
+
+    let read = serde_json::json!({
+        "apiVersion": "v1", "kind": "Secret",
+        "metadata": {"name": "db", "namespace": "payments", "uid": "u-1", "resourceVersion": "9"},
+        "data": {"password": "a2Qtd2l0bmVzcw==", "user": "YWRtaW4="},
+        "type": "Opaque"
+    });
+    let (text, base) = yaml_tab_with_base(Kind::Secret, &read.to_string()).expect("valid JSON");
+    assert!(
+        text.as_str().contains("a2Qtd2l0bmVzcw=="),
+        "the tab shows the data"
+    );
+    let draft = text
+        .as_str()
+        .replace("YWRtaW4=", "eGtkLXdpdG5lc3M=")
+        .replace(
+            "type: Opaque",
+            "stringData:\n  token: kd-witness\ntype: Opaque",
+        );
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    assert_no_witness(&format!("{base:?} {plan:?}"), "the base and the plan");
+    assert_no_witness(
+        &serde_json::to_string(&plan.changes).expect("JSON"),
+        "the changed paths of the popup",
+    );
+    assert!(plan.changes.iter().all(|change| change.masked));
+    let patch = plan.patch.to_string();
+    assert!(patch.contains(WITNESS), "the patch carries the change");
+
+    let path = "/api/v1/namespaces/payments/secrets/db";
+    let refused = serde_json::json!({
+        "kind": "Status",
+        "message": "Secret \"db\" is invalid: data[token]: Invalid value: \"kd-witness\"",
+        "details": {"causes": [{
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"a2Qtd2l0bmVzcw==\"",
+            "field": "data[token]"
+        }]}
+    });
+    for (status, body) in [(422, refused.to_string()), (200, read.to_string())] {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::new(Method::PATCH, path),
+            FakeResponse::json(status, &body),
+        );
+        for dry_run in [true, false] {
+            let request = EditRequest {
+                group: String::new(),
+                version: "v1".to_string(),
+                plural: "secrets".to_string(),
+                namespace: Some("payments".to_string()),
+                name: "db".to_string(),
+                kind_name: "Secret".to_string(),
+                secret: true,
+                dry_run,
+                patch: plan.patch.clone(),
+            };
+            assert_no_witness(&format!("{request:?}"), "the request's Debug");
+            let outcome = send_edit(&server, &request).await;
+            assert_no_witness(&format!("{outcome:?}"), "the outcome of a Secret PATCH");
+        }
+    }
+}

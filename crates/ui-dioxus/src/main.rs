@@ -76,7 +76,6 @@ fn main() -> ExitCode {
     config.key_store = kd_shell::assistant::system_key_store();
     let (choice, decision) = kd_shell::launch::plan(config);
     let opened = decision.context().map(str::to_string);
-    let no_context = opened.is_none();
     // Both choices hold the configuration of this user.
     let (HostChoice::Live(live) | HostChoice::NoContext(live)) = &choice;
     if let Some(error) = settings_error {
@@ -107,7 +106,7 @@ fn main() -> ExitCode {
         let notice = startup_notice
             .unwrap_or_else(|| (kd_api::Code::GenericEngineOffline, kd_api::Params::new()));
         let source = Source::offline(live, notice, now_millis());
-        return open_window(&options, source, catalog, preferences, no_context);
+        return open_window(&options, source, catalog, preferences, opened.as_deref());
     }
     // The first snapshot is read and published on this thread: a panic there is a core
     // panic too, so it relaunches like one from the engine thread.
@@ -134,7 +133,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    open_window(&options, source, catalog, preferences, no_context)
+    open_window(&options, source, catalog, preferences, opened.as_deref())
 }
 
 /// The folder the logs are downloaded to: `Downloads` in `HOME` (read here); `None`
@@ -152,24 +151,37 @@ fn startup_language(flag: Option<Locale>, preferences: Option<&PreferencesWriter
 }
 
 /// Opens the window on `source` and runs it until it closes. The language picked in the
-/// app is saved through `preferences`. `no_context`: the launch rule gave no context,
-/// the picker opens at once.
+/// app is saved through `preferences`. `opened`: the context the launch rule opens; the
+/// namespaces saved for it are picked again for every list. With none, the picker
+/// opens at once.
 fn open_window(
     options: &Options,
     source: Source,
     catalog: Catalog,
     preferences: Option<PreferencesWriter>,
-    no_context: bool,
+    opened: Option<&str>,
 ) -> ExitCode {
+    let no_context = opened.is_none();
     let (width, height) = options.window_size();
-    // The app opens on the Issues screen (its first issue highlighted once the list is
-    // there; that sends nothing).
+    // The app opens on the Overview, the cluster dashboard (the landing view); Issues
+    // is one entry of the sidebar away.
     let mut initial = UiState {
         window: WindowSize { width, height },
-        screen: Screen::Issues,
-        sidebar_cursor: Screen::Issues.into(),
+        screen: Screen::Overview,
+        sidebar_cursor: Screen::Overview.into(),
         ..UiState::default()
     };
+    if let Some(context) = opened {
+        // The namespaces picked for every list the last time this context was open.
+        initial.namespace = kd_ui_dioxus::lists::saved_namespaces(preferences.as_ref(), context);
+        if !initial.namespace.is_all() {
+            let frame = source.frame();
+            for (table, command) in kd_ui_dioxus::lists::namespace_commands(&initial.namespace) {
+                // A stopped host shows in the sidebar foot.
+                let _ = source.send(frame.generation_for(table), command);
+            }
+        }
+    }
     if options.open_picker || no_context {
         // The highlight starts on the open context, else on the kubeconfig's
         // current-context; the filter field takes the focus when it mounts.

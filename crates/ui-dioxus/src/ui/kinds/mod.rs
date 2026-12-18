@@ -1,15 +1,17 @@
 //! The generic browser in the Dioxus UI: the kinds of the sidebar, the
-//! generic table page ([`table`]) and the generic parts of the detail view (Overview
-//! and Why of any kind).
+//! generic table page ([`table`]) and the generic parts of the Overview of the detail
+//! view of any kind (its relations are in "Related", [`super::detail`]).
 //!
-//! - Sidebar ([`super::sidebar`] draws it): the pinned kinds (Deployments) come
-//!   under "Pinned"; then one folded section per [`KindCategory`] under "Resources",
-//!   and "Custom resources" (the kinds of the CRDs, the ESO kinds too, grouped by API
-//!   group, each group folded until opened). A folded section or group never hides the
-//!   kind on screen.
+//! - Sidebar ([`super::sidebar`] draws it): the Lens tree ([`tree`]), one section per
+//!   [`KindCategory`] in [`SECTIONS`] order, open until folded, "Custom resources"
+//!   last (the CRDs, then the kinds of the CRDs grouped by API group, each group folded
+//!   until opened). A folded section or group never hides the entry of the screen
+//!   shown.
 //! - Detail: conditions, the fields of the group hooks of kd-core, then the summary
 //!   part of the group file of this folder (`workloads.rs`, `network.rs`, `config.rs`,
-//!   `storage.rs`, `cluster.rs`, `access.rs`), which draws nothing by default.
+//!   `storage.rs`, `cluster.rs`, `access.rs`), which draws nothing by default, then the
+//!   "Ports" section of a kind that declares ports (a Service, a Deployment, a
+//!   StatefulSet: [`super::ports`]).
 
 mod access;
 mod cluster;
@@ -20,98 +22,197 @@ pub mod table;
 mod workloads;
 
 use dioxus::prelude::*;
+use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
-use kd_api::detail::{ConditionState, ConditionView, DetailTab};
-use kd_api::resources::{
-    KindCategory, KindList, RelatedObject, RelationKind, ResourceId, ResourceKind, ResourceSummary,
-};
-use kd_api::{Kind, ObjectKey};
+use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_catalog::keys;
 use kd_catalog::kinds::keys as kind_keys;
 
 use super::View;
-use crate::keys::open_detail;
 use crate::state::{KindsUi, Screen, SidebarStop};
 use crate::table::StatusTone;
 use crate::text::display_safe;
 
-/// The kinds pinned at the top of the sidebar, under Pods (Triage: Deployments).
-pub fn pinned_kinds() -> [ResourceId; 1] {
-    [crate::overview::kinds::deployments()]
+/// The sections of the sidebar, in order (as Lens): "Cluster" first, "Custom
+/// resources" last.
+pub const SECTIONS: [KindCategory; 7] = [
+    KindCategory::Cluster,
+    KindCategory::Workloads,
+    KindCategory::Config,
+    KindCategory::Network,
+    KindCategory::Storage,
+    KindCategory::Access,
+    KindCategory::Custom,
+];
+
+/// The CustomResourceDefinitions: their entry is the first of "Custom resources" (as
+/// the "Definitions" of Lens), not one of "Cluster".
+pub fn crds() -> ResourceId {
+    ResourceId::of("apiextensions.k8s.io", "customresourcedefinitions")
 }
 
-/// The pinned kinds the cluster serves (and lets list), in order.
-pub fn served_pinned_kinds(kinds: &KindList) -> Vec<&ResourceKind> {
-    pinned_kinds()
+/// The section of the sidebar where `kind` has its entry: its category, but the CRDs,
+/// which go to "Custom resources".
+pub fn sidebar_category(kind: &ResourceKind) -> KindCategory {
+    if kind.id == crds() {
+        KindCategory::Custom
+    } else {
+        kind.category
+    }
+}
+
+/// The screen the entry of `kind` opens: the Pods table, the External Secrets view
+/// (its enriched table) for ExternalSecrets, the generic table of any other kind.
+pub fn entry_screen(kind: &ResourceKind) -> Screen {
+    match kind.kind {
+        Kind::Pod => Screen::Pods,
+        Kind::ExternalSecret => Screen::ExternalSecrets,
+        _ => Screen::Kind(kind.id),
+    }
+}
+
+/// One entry of the sidebar: the screen it opens, and its kind (none for the
+/// dashboard, Issues, Pods before the discovery, and the port-forwards).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry<'a> {
+    /// The screen it opens.
+    pub screen: Screen,
+    /// Its kind.
+    pub kind: Option<&'a ResourceKind>,
+}
+
+/// One section of the sidebar and its entries, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section<'a> {
+    /// Its category.
+    pub category: KindCategory,
+    /// Its entries.
+    pub entries: Vec<Entry<'a>>,
+}
+
+/// The tree of the sidebar (Lens): every section with its entries, each screen once.
+///
+/// - "Cluster": the dashboard (the landing view), Issues, then Nodes, Namespaces,
+///   Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
+/// - "Workloads": Pods first (its entry is there before the discovery), then the
+///   workload kinds;
+/// - "Config", "Storage", "Access control": their kinds;
+/// - "Network": its kinds, then the port-forwards;
+/// - "Custom resources": the CRDs, then the kinds of the CRDs by API group (the
+///   ExternalSecrets entry opens the External Secrets view, the Applications and
+///   Certificates entries their tables).
+///
+/// A kind the cluster does not serve, or that the user cannot list, has no entry. A
+/// section without entry is left out.
+pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
+    let fixed = |screen: Screen| Entry { screen, kind: None };
+    SECTIONS
         .into_iter()
-        .filter_map(|id| kinds.get(id))
-        .filter(|kind| kind.can_list)
+        .filter_map(|category| {
+            let mut entries = match category {
+                KindCategory::Cluster => vec![fixed(Screen::Overview), fixed(Screen::Issues)],
+                KindCategory::Workloads => vec![Entry {
+                    screen: Screen::Pods,
+                    kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
+                }],
+                _ => Vec::new(),
+            };
+            let listed = |kind: &&ResourceKind| {
+                kind.can_list && kind.kind != Kind::Pod && sidebar_category(kind) == category
+            };
+            if category == KindCategory::Custom {
+                // The CRDs first, then the kinds of the CRDs (grouped by API group by
+                // the discovery).
+                entries.extend(
+                    kinds
+                        .get(crds())
+                        .filter(|kind| kind.can_list)
+                        .map(|kind| Entry {
+                            screen: entry_screen(kind),
+                            kind: Some(kind),
+                        }),
+                );
+            }
+            entries.extend(
+                kinds
+                    .kinds
+                    .iter()
+                    .filter(listed)
+                    .filter(|kind| kind.id != crds())
+                    .map(|kind| Entry {
+                        screen: entry_screen(kind),
+                        kind: Some(kind),
+                    }),
+            );
+            if category == KindCategory::Network {
+                entries.push(fixed(Screen::PortForwards));
+            }
+            (!entries.is_empty()).then_some(Section { category, entries })
+        })
         .collect()
 }
 
-/// The kinds of one sidebar section that get an entry: every kind but Pods (its own
-/// page, pinned) and the pinned kinds (they have their entry under "Pinned").
-pub fn section_kinds(kinds: &KindList, category: KindCategory) -> Vec<&ResourceKind> {
-    let pinned = pinned_kinds();
-    kinds
-        .in_category(category)
-        .filter(|kind| !kind.dedicated_page && kind.can_list && !pinned.contains(&kind.id))
-        .collect()
+/// Whether the entry of `kind` sits under the caption of its API group: a kind of
+/// "Custom resources" but the CRDs.
+pub fn in_group(kind: &ResourceKind) -> bool {
+    sidebar_category(kind) == KindCategory::Custom && kind.id != crds()
 }
 
 /// Whether the kinds of the custom resource group `group` show: the group was opened,
-/// or the kind on screen is one of them (a folded group never hides the page shown).
+/// or the screen shown is the entry of one of them (a folded group never hides the page
+/// shown).
 pub fn group_open(kinds: &KindList, kinds_ui: &KindsUi, group: &str, screen: Screen) -> bool {
     kinds_ui.open_groups.contains(group)
-        || matches!(screen, Screen::Kind(id) if kinds.get(id).is_some_and(|kind| kind.group == group))
+        || kinds
+            .kinds
+            .iter()
+            .any(|kind| kind.group == group && in_group(kind) && entry_screen(kind) == screen)
 }
 
-/// Whether `kind` has an entry in its section: in an open section every kind (of an
-/// open group, for the custom resources); in a folded one, only the kind on screen.
-pub fn kind_shown(
+/// Whether `entry` shows in its section: in an open section every entry (of an open
+/// group, for the custom resources); in a folded one, only the entry of the screen
+/// shown.
+pub fn entry_shown(
     kinds: &KindList,
     kinds_ui: &KindsUi,
     category: KindCategory,
-    kind: &ResourceKind,
+    entry: &Entry<'_>,
     screen: Screen,
 ) -> bool {
     if kinds_ui.folded.contains(&category) {
-        return screen == Screen::Kind(kind.id);
+        return entry.screen == screen;
     }
-    category != KindCategory::Custom || group_open(kinds, kinds_ui, &kind.group, screen)
+    match entry.kind {
+        Some(kind) if in_group(kind) => group_open(kinds, kinds_ui, &kind.group, screen),
+        _ => true,
+    }
 }
 
 /// The stops of the sidebar cursor in order (the keyboard walks through them): the
-/// dashboard, Pods and the pinned kinds, the External Secrets view, the Argo CD and
-/// cert-manager views when served, then the title of each section that has kinds,
-/// followed by its kinds shown ([`kind_shown`]).
+/// title of each section, followed by its entries shown ([`entry_shown`]); in an open
+/// "Custom resources", the caption of each API group comes before its kinds (shown
+/// once the group is open), so that Enter on it reaches them.
 pub fn sidebar_entries(kinds: &KindList, kinds_ui: &KindsUi, screen: Screen) -> Vec<SidebarStop> {
-    let mut entries = vec![Screen::Issues, Screen::Overview, Screen::Pods];
-    entries.extend(
-        served_pinned_kinds(kinds)
-            .into_iter()
-            .map(|kind| Screen::Kind(kind.id)),
-    );
-    entries.push(Screen::ExternalSecrets);
-    if crate::argo::served(kinds) {
-        entries.push(Screen::Argo);
-    }
-    if crate::cert_manager::served(kinds) {
-        entries.push(Screen::CertManager);
-    }
-    let mut stops: Vec<SidebarStop> = entries.into_iter().map(SidebarStop::Screen).collect();
-    for category in KindCategory::ALL {
-        let section = section_kinds(kinds, category);
-        if section.is_empty() {
-            continue;
-        }
+    let mut stops = Vec::new();
+    for section in tree(kinds) {
+        let category = section.category;
         stops.push(SidebarStop::Section(category));
-        stops.extend(
-            section
-                .into_iter()
-                .filter(|kind| kind_shown(kinds, kinds_ui, category, kind, screen))
-                .map(|kind| SidebarStop::Screen(Screen::Kind(kind.id))),
-        );
+        let folded = kinds_ui.folded.contains(&category);
+        let mut last_group: Option<&str> = None;
+        for entry in &section.entries {
+            // The captions are drawn only in an open section ([`super::sidebar`]).
+            if let Some(kind) = entry.kind.filter(|kind| in_group(kind))
+                && !folded
+                && last_group != Some(kind.group.as_str())
+            {
+                last_group = Some(kind.group.as_str());
+                stops.push(SidebarStop::Group(kind.group.clone()));
+            }
+            if entry_shown(kinds, kinds_ui, category, entry, screen) {
+                stops.push(SidebarStop::Screen(entry.screen));
+            }
+        }
     }
     stops
 }
@@ -132,6 +233,10 @@ pub fn kind_name(view: &View, kind: Kind) -> String {
         other => other.as_str().to_string(),
     }
 }
+
+/// The catalog key of the text line of one Service port (kd-core
+/// `kinds::network::keys::SERVICE_PORT`): the "Ports" section draws the ports instead.
+const SERVICE_PORT: &str = "kinds.field.service_port";
 
 /// The summary fields whose value is prose (a message, a sentence of the cluster): set
 /// in the UI font; every other value is a name, an id, a version, a date or a number,
@@ -195,15 +300,17 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
 
 /// The Overview part of an object of the generic browser: its API version and the key
 /// fields of its kind (those the page shows nowhere else; prose in the UI font), the
-/// part of its group file, then its conditions (for a kind that has some). The kind
-/// itself is in the breadcrumb and the meta line.
+/// part of its group file, its declared ports (each with its forward), then its
+/// conditions (for a kind that has some). The kind itself is in the eyebrow of the
+/// drawer and the meta line.
 pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let catalog = view.catalog();
     let key = view.ui.detail.as_ref().map(|detail| detail.key.clone());
-    // The header draws the statuses of the row of the list under the detail.
-    let badges = key
-        .as_ref()
-        .is_some_and(|key| super::peek::find_row(&view.frame.kind_view.table, key, 0.0).is_some());
+    // The header draws the statuses of the row of the list beside the drawer.
+    let scroll_top = view.ui.table(kd_api::view::TableId::Resources).scroll_top;
+    let badges = key.as_ref().is_some_and(|key| {
+        super::badges::find_row(&view.frame.kind_view.table, key, scroll_top).is_some()
+    });
     let mut fields = vec![(
         catalog.text(kind_keys::SUMMARY_API_VERSION),
         summary.api_version.clone(),
@@ -217,6 +324,8 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             // `access.rs`.
             .filter(|field| !access::draws_field(&field.label))
             .filter(|field| !shown_elsewhere(&field.label, &field.value, summary, badges))
+            // The "Ports" section draws the ports of a Service, one row each.
+            .filter(|field| summary.ports.is_empty() || field.label != SERVICE_PORT)
             .map(|field| {
                 (
                     catalog.text(&field.label),
@@ -235,6 +344,10 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let group_part = kind
         .as_ref()
         .and_then(|kind| group_summary(view, kind, summary));
+    let ports = key
+        .as_ref()
+        .filter(|_| !summary.ports.is_empty())
+        .map(|key| super::ports::section(view, key, &summary.ports));
     let conditions_title = catalog.text(kind_keys::SUMMARY_CONDITIONS);
     let show_conditions = !summary.metadata_only
         && !(summary.conditions.is_empty()
@@ -250,6 +363,9 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         }
         if let Some(part) = group_part {
             {part}
+        }
+        if let Some(ports) = ports {
+            {ports}
         }
         if show_conditions {
             section { class: "dsec",
@@ -348,73 +464,6 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
     }
 }
 
-/// The Why tab of an object of the generic browser: owners, children and the
-/// relations of its group; a click on a known object opens its detail.
-pub fn relations(view: &View, summary: &ResourceSummary) -> Element {
-    let catalog = view.catalog();
-    if summary.relations.is_empty() {
-        let text = catalog.text(kind_keys::RELATIONS_EMPTY);
-        return rsx! {
-            div { class: "detail-state", role: "status", "{text}" }
-        };
-    }
-    let rows: Vec<Element> = summary
-        .relations
-        .iter()
-        .enumerate()
-        .map(|(index, related)| relation_row(view, index, related))
-        .collect();
-    rsx! {
-        ul { class: "relations", {rows.into_iter()} }
-    }
-}
-
-fn relation_row(view: &View, index: usize, related: &RelatedObject) -> Element {
-    let catalog = view.catalog();
-    let relation = match &related.label {
-        Some(label) => catalog.text(label),
-        None => catalog.text(match related.relation {
-            RelationKind::Owner => kind_keys::RELATION_OWNER,
-            RelationKind::Child => kind_keys::RELATION_CHILD,
-            RelationKind::Related => kind_keys::RELATION_RELATED,
-        }),
-    };
-    let kind_name = display_safe(&related.kind_name).into_owned();
-    let name = match &related.namespace {
-        Some(namespace) => format!(
-            "{}/{}",
-            display_safe(namespace),
-            display_safe(&related.name)
-        ),
-        None => display_safe(&related.name).into_owned(),
-    };
-    let target: Option<ObjectKey> = related.key.clone();
-    let class = if target.is_some() {
-        "relation link"
-    } else {
-        "relation"
-    };
-    let click_view = view.clone();
-    rsx! {
-        li {
-            key: "{index}",
-            class: class,
-            onclick: move |_| {
-                if let Some(key) = target.clone() {
-                    click_view
-                        .update(move |ui| {
-                            let table = ui.active_table();
-                            open_detail(ui, table, key, DetailTab::Overview)
-                        })
-                }
-            },
-            span { class: "rel-kind", title: "{relation}", "{relation}" }
-            span { class: "kind-name", "{kind_name}" }
-            code { "{name}" }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,89 +505,197 @@ mod tests {
         }
     }
 
+    fn builtin(group: &str, plural: &str, name: &str, category: KindCategory) -> ResourceKind {
+        ResourceKind {
+            category,
+            ..custom(group, plural, name)
+        }
+    }
+
+    /// The tree of the sidebar is the Lens one: "Cluster" (the dashboard, Issues, then
+    /// its kinds), "Workloads" (Pods first), "Config", "Network" (its kinds, then the
+    /// port-forwards), "Custom resources" (the CRDs first, then the kinds by group). Each
+    /// screen has one entry: ExternalSecrets opens the External Secrets view,
+    /// Applications and Certificates their tables. A kind the user cannot list has none,
+    /// and a section without entry is left out.
     #[test]
-    fn custom_resource_groups_start_folded_and_the_kind_shown_opens_its_group() {
-        let externalsecrets = custom("external-secrets.io", "externalsecrets", "ExternalSecret");
+    fn the_tree_follows_lens_with_one_entry_per_screen() {
+        let pods = ResourceKind {
+            kind: Kind::Pod,
+            dedicated_page: true,
+            ..builtin("", "pods", "Pod", KindCategory::Workloads)
+        };
+        let deployments = builtin("apps", "deployments", "Deployment", KindCategory::Workloads);
+        let jobs = builtin("batch", "jobs", "Job", KindCategory::Workloads);
+        let services = builtin("", "services", "Service", KindCategory::Network);
+        let configmaps = ResourceKind {
+            can_list: false,
+            ..builtin("", "configmaps", "ConfigMap", KindCategory::Config)
+        };
+        let nodes = builtin("", "nodes", "Node", KindCategory::Cluster);
+        let events = builtin("", "events", "Event", KindCategory::Cluster);
+        let crd = builtin(
+            "apiextensions.k8s.io",
+            "customresourcedefinitions",
+            "CustomResourceDefinition",
+            KindCategory::Cluster,
+        );
+        let applications = custom("argoproj.io", "applications", "Application");
+        let certificates = custom("cert-manager.io", "certificates", "Certificate");
+        let externalsecrets = ResourceKind {
+            kind: Kind::ExternalSecret,
+            ..custom("external-secrets.io", "externalsecrets", "ExternalSecret")
+        };
+        let kinds = KindList {
+            kinds: vec![
+                pods.clone(),
+                deployments.clone(),
+                jobs.clone(),
+                services.clone(),
+                configmaps,
+                nodes.clone(),
+                events.clone(),
+                crd.clone(),
+                applications.clone(),
+                certificates.clone(),
+                externalsecrets,
+            ],
+            ..KindList::default()
+        };
+        let tree: Vec<(KindCategory, Vec<Screen>)> = tree(&kinds)
+            .into_iter()
+            .map(|section| {
+                let screens = section.entries.iter().map(|entry| entry.screen).collect();
+                (section.category, screens)
+            })
+            .collect();
+        assert_eq!(
+            tree,
+            vec![
+                (
+                    KindCategory::Cluster,
+                    vec![
+                        Screen::Overview,
+                        Screen::Issues,
+                        Screen::Kind(nodes.id),
+                        Screen::Kind(events.id),
+                    ]
+                ),
+                (
+                    KindCategory::Workloads,
+                    vec![
+                        Screen::Pods,
+                        Screen::Kind(deployments.id),
+                        Screen::Kind(jobs.id),
+                    ]
+                ),
+                (
+                    KindCategory::Network,
+                    vec![Screen::Kind(services.id), Screen::PortForwards]
+                ),
+                (
+                    KindCategory::Custom,
+                    vec![
+                        Screen::Kind(crd.id),
+                        Screen::Kind(applications.id),
+                        Screen::Kind(certificates.id),
+                        Screen::ExternalSecrets,
+                    ]
+                ),
+            ]
+        );
+        let screens: Vec<Screen> = tree
+            .iter()
+            .flat_map(|(_, screens)| screens.clone())
+            .collect();
+        let unique: std::collections::BTreeSet<String> =
+            screens.iter().map(|screen| format!("{screen:?}")).collect();
+        assert_eq!(unique.len(), screens.len(), "one entry per screen");
+
+        // Before the discovery: the fixed entries only.
+        let empty: Vec<(KindCategory, Vec<Screen>)> = super::tree(&KindList::default())
+            .into_iter()
+            .map(|section| {
+                let screens = section.entries.iter().map(|entry| entry.screen).collect();
+                (section.category, screens)
+            })
+            .collect();
+        assert_eq!(
+            empty,
+            vec![
+                (
+                    KindCategory::Cluster,
+                    vec![Screen::Overview, Screen::Issues]
+                ),
+                (KindCategory::Workloads, vec![Screen::Pods]),
+                (KindCategory::Network, vec![Screen::PortForwards]),
+            ]
+        );
+    }
+
+    /// Every section starts open; a custom resource group starts folded, its caption a
+    /// stop of the cursor, and the screen shown opens its group (the External Secrets
+    /// view opens `external-secrets.io`); a folded section keeps only the entry of the
+    /// screen shown, and no caption.
+    #[test]
+    fn sections_start_open_and_the_screen_shown_opens_its_group() {
+        let externalsecrets = ResourceKind {
+            kind: Kind::ExternalSecret,
+            ..custom("external-secrets.io", "externalsecrets", "ExternalSecret")
+        };
         let certificates = custom("cert-manager.io", "certificates", "Certificate");
         let kinds = KindList {
-            kinds: vec![certificates.clone(), externalsecrets.clone()],
+            kinds: vec![certificates.clone(), externalsecrets],
             ..KindList::default()
         };
         let mut kinds_ui = KindsUi::default();
+        assert!(kinds_ui.folded.is_empty(), "every section starts open");
 
-        // Every section starts folded: the fixed pages (Pods pinned, the External
-        // Secrets view, the cert-manager view since Certificates are served), then the
-        // title of "Custom resources", a stop of the cursor that Enter opens.
         let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Pods);
         assert_eq!(
             entries,
             vec![
-                Screen::Issues.into(),
+                SidebarStop::Section(KindCategory::Cluster),
                 Screen::Overview.into(),
+                Screen::Issues.into(),
+                SidebarStop::Section(KindCategory::Workloads),
                 Screen::Pods.into(),
-                Screen::ExternalSecrets.into(),
-                Screen::CertManager.into(),
+                SidebarStop::Section(KindCategory::Network),
+                Screen::PortForwards.into(),
                 SidebarStop::Section(KindCategory::Custom),
-            ]
+                SidebarStop::Group("cert-manager.io".to_string()),
+                SidebarStop::Group("external-secrets.io".to_string()),
+            ],
+            "the groups start folded, their captions stops"
         );
 
-        // A folded section never hides the kind on screen.
-        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Kind(externalsecrets.id));
-        assert!(entries.contains(&Screen::Kind(externalsecrets.id).into()));
-        assert!(!entries.contains(&Screen::Kind(certificates.id).into()));
-
-        // Opened, the section shows its groups, folded: the kind on screen keeps its
-        // group open; an opened group shows its kinds.
-        kinds_ui.folded.remove(&KindCategory::Custom);
-        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Pods);
-        assert!(!entries.contains(&Screen::Kind(certificates.id).into()));
-        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Kind(externalsecrets.id));
-        assert!(entries.contains(&Screen::Kind(externalsecrets.id).into()));
+        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::ExternalSecrets);
+        assert!(entries.contains(&Screen::ExternalSecrets.into()));
         assert!(!entries.contains(&Screen::Kind(certificates.id).into()));
         kinds_ui.open_groups.insert("cert-manager.io".to_string());
         let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Pods);
-        assert!(entries.contains(&Screen::Kind(certificates.id).into()));
+        let caption = entries
+            .iter()
+            .position(|stop| *stop == SidebarStop::Group("cert-manager.io".to_string()));
+        let entry = entries
+            .iter()
+            .position(|stop| *stop == Screen::Kind(certificates.id));
+        assert_eq!(
+            entry,
+            caption.map(|at| at + 1),
+            "an open group lists its kinds under its caption"
+        );
 
-        // Folded again, the section hides every kind of it.
+        // Folded, a section keeps only the entry of the screen shown.
         kinds_ui.folded.insert(KindCategory::Custom);
-        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Pods);
+        kinds_ui.folded.insert(KindCategory::Cluster);
+        let entries = sidebar_entries(&kinds, &kinds_ui, Screen::Issues);
         assert!(!entries.contains(&Screen::Kind(certificates.id).into()));
-    }
-
-    #[test]
-    fn deployments_are_pinned_under_pods_and_left_out_of_their_section() {
-        let deployments = ResourceKind {
-            category: KindCategory::Workloads,
-            ..custom("apps", "deployments", "Deployment")
-        };
-        let jobs = ResourceKind {
-            category: KindCategory::Workloads,
-            ..custom("batch", "jobs", "Job")
-        };
-        let kinds = KindList {
-            kinds: vec![deployments.clone(), jobs.clone()],
-            ..KindList::default()
-        };
-        let mut kinds_ui = KindsUi::default();
-        kinds_ui.folded.remove(&KindCategory::Workloads);
-        assert_eq!(
-            sidebar_entries(&kinds, &kinds_ui, Screen::Pods),
-            vec![
-                Screen::Issues.into(),
-                Screen::Overview.into(),
-                Screen::Pods.into(),
-                Screen::Kind(deployments.id).into(),
-                Screen::ExternalSecrets.into(),
-                SidebarStop::Section(KindCategory::Workloads),
-                Screen::Kind(jobs.id).into(),
-            ]
-        );
-        assert_eq!(
-            section_kinds(&kinds, KindCategory::Workloads)
-                .iter()
-                .map(|kind| kind.id)
-                .collect::<Vec<_>>(),
-            vec![jobs.id]
-        );
+        assert!(entries.contains(&Screen::Issues.into()));
+        assert!(!entries.contains(&Screen::Overview.into()));
+        let custom_at = entries
+            .iter()
+            .position(|stop| *stop == SidebarStop::Section(KindCategory::Custom));
+        assert_eq!(custom_at, Some(entries.len() - 1));
     }
 }

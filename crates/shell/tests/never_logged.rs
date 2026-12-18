@@ -166,6 +166,14 @@ fn log_everything() {
         metadata_only: false,
     };
     tracing::trace!(event = ?yaml, "yaml ready");
+    // The edit of a Secret: its draft, as the UI sends it, prints its length only.
+    let review = kd_api::Command::ReviewEdit {
+        object: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
+        draft: kd_api::EditDraft::new(format!(
+            "apiVersion: v1\nkind: Secret\nstringData:\n  password: {SECRET_VALUE}\n"
+        )),
+    };
+    tracing::trace!(command = ?review, "edit reviewed");
     let proxy = ProxyUrl::new(format!("http://user:{BASIC_PASSWORD}@proxy.test:3128"));
     tracing::debug!(?proxy, "proxy selected");
 

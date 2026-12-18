@@ -17,13 +17,18 @@
 //!   from the last line received (`sinceTime`, duplicates dropped by the source);
 //! - answers of a cancelled request or stream are ignored (each has its own number);
 //! - the YAML of a Secret whose full GET was refused (403) is the metadata the host
-//!   already holds ([`held_secret`]), never a second GET.
+//!   already holds ([`held_secret`]), never a second GET;
+//! - the object of the last YAML answered (its [`EditBase`]: what an edit of the tab is
+//!   compared with) stays here, on the engine thread, never in an event, the store or a
+//!   log; a new YAML request, `OpenDetail` of another object, `CloseDetail` and the end
+//!   of the host drop it.
 
 pub(crate) mod held_secret;
 mod outbox;
 
 use kd_api::detail::{LOG_TAIL_LINES, LogLine, LogState, LogTarget};
 use kd_api::{Code, Command, Event, Generation, ObjectKey, Params, UnixMillis, YamlText};
+use kd_core::edit::EditBase;
 use kd_core::pod_logs::{LogStart, RawLogLine, ResumePoint};
 use kd_core::table::CommandOutcome;
 
@@ -93,6 +98,9 @@ pub(crate) enum YamlOutcome {
         text: YamlText,
         /// The metadata of a Secret whose full GET was refused (403), no data.
         metadata_only: bool,
+        /// The object the text shows, as it was read: kept by the host for an edit of
+        /// the tab (`None` for the metadata of a Secret: it cannot be edited).
+        base: Option<EditBase>,
     },
     /// The full GET of a Secret was refused (403). The engine thread answers with the
     /// metadata the host already holds ([`held_secret::fallback`]): a second GET would
@@ -157,6 +165,8 @@ struct LogSession {
 pub(crate) struct DetailHost {
     open: Option<ObjectKey>,
     yaml_request: Option<u64>,
+    /// The object of the last YAML answered, for an edit of its tab.
+    edit_base: Option<(ObjectKey, EditBase)>,
     session: Option<LogSession>,
     last_id: u64,
     outbox: DetailOutbox,
@@ -206,6 +216,7 @@ impl DetailHost {
         DetailHost {
             open: None,
             yaml_request: None,
+            edit_base: None,
             session: None,
             last_id: 0,
             outbox: DetailOutbox::new(),
@@ -220,6 +231,15 @@ impl DetailHost {
     /// The object of the open detail.
     pub(crate) fn open_key(&self) -> Option<&ObjectKey> {
         self.open.as_ref()
+    }
+
+    /// The object the last YAML tab of `key` showed, as it was read: what an edit of
+    /// that tab is compared with.
+    pub(crate) fn edit_base(&self, key: &ObjectKey) -> Option<&EditBase> {
+        self.edit_base
+            .as_ref()
+            .filter(|(held, _)| held == key)
+            .map(|(_, base)| base)
     }
 
     /// Handles a detail or log command (its generation already checked, see
@@ -269,6 +289,7 @@ impl DetailHost {
     /// is asked of the source.
     pub(crate) fn cancel_all(&mut self) -> Vec<DetailAction> {
         let mut actions = Vec::new();
+        self.edit_base = None;
         if self.yaml_request.take().is_some() {
             actions.push(DetailAction::CancelYaml);
         }
@@ -296,6 +317,8 @@ impl DetailHost {
         }
         let request = self.next_id();
         self.yaml_request = Some(request);
+        // A new read: the draft of the old one is never compared with it.
+        self.edit_base = None;
         self.outbox.drop_yaml();
         actions.push(DetailAction::FetchYaml {
             request,
@@ -378,15 +401,22 @@ impl DetailHost {
                     return;
                 }
                 self.yaml_request = None;
+                self.edit_base = None;
                 let event = match outcome {
                     YamlOutcome::Ready {
                         text,
                         metadata_only,
-                    } => Event::YamlReady {
-                        key,
-                        text,
-                        metadata_only,
-                    },
+                        base,
+                    } => {
+                        if let Some(base) = base.filter(|_| !metadata_only) {
+                            self.edit_base = Some((key.clone(), base));
+                        }
+                        Event::YamlReady {
+                            key,
+                            text,
+                            metadata_only,
+                        }
+                    }
                     // Not resolved by the engine thread: the key alone.
                     YamlOutcome::SecretForbidden => Event::YamlReady {
                         text: held_secret::metadata_yaml(&key, None),
@@ -681,11 +711,42 @@ mod tests {
                 outcome: YamlOutcome::Ready {
                     text: YamlText::new(text.to_string()),
                     metadata_only: false,
+                    base: None,
                 },
             });
         }
         let events = sent(&mut host);
         assert_eq!(events.len(), 1);
         assert!(matches!(&events[0], Event::YamlReady { text, .. } if text.as_str() == "new"));
+    }
+
+    #[test]
+    fn the_object_of_the_last_yaml_stays_for_an_edit_until_the_next_read() {
+        let mut host = DetailHost::new();
+        let json = r#"{"apiVersion":"v1","kind":"Pod","metadata":{"name":"api-0","namespace":"payments","uid":"u-1","resourceVersion":"7"}}"#;
+        let (text, base) = kd_core::yaml::yaml_tab_with_base(Kind::Pod, json).expect("valid JSON");
+        let actions = host.handle(&Command::RequestYaml { key: pod() });
+        let Some(DetailAction::FetchYaml { request, .. }) = actions.last() else {
+            panic!("{actions:?}");
+        };
+        host.apply(DetailInput::Yaml {
+            request: *request,
+            key: pod(),
+            outcome: YamlOutcome::Ready {
+                text,
+                metadata_only: false,
+                base: Some(base.clone()),
+            },
+        });
+        assert_eq!(host.edit_base(&pod()), Some(&base));
+        let other = ObjectKey::namespaced(Kind::Pod, "payments", "api-1");
+        assert_eq!(host.edit_base(&other), None, "only for its own object");
+        // The YAML event carries the text, never the base.
+        assert!(!format!("{:?}", sent(&mut host)).contains("EditBase"));
+        // A new read drops it; so does closing the detail.
+        host.handle(&Command::RequestYaml { key: pod() });
+        assert_eq!(host.edit_base(&pod()), None);
+        host.handle(&Command::CloseDetail);
+        assert_eq!(host.edit_base(&pod()), None);
     }
 }

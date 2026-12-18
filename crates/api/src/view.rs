@@ -237,6 +237,129 @@ impl ViewCounts {
     }
 }
 
+/// The longest namespace name (an RFC 1123 DNS label).
+pub const MAX_NAMESPACE_LEN: usize = 63;
+
+/// Whether `name` is a namespace name: an RFC 1123 DNS label (lowercase letters,
+/// digits and `-`, 63 bytes at most, no `-` at either end).
+pub fn is_namespace_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_NAMESPACE_LEN
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
+/// The namespaces a list is limited to, sorted, without duplicates. Empty means every
+/// namespace ("Tous les namespaces"). It is one choice for every namespaced list
+/// ([`crate::Command::SetNamespace`], [`crate::Command::SetKindNamespace`]); an empty
+/// name is never kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NamespaceFilter(std::collections::BTreeSet<String>);
+
+impl NamespaceFilter {
+    /// Every namespace.
+    pub fn all() -> Self {
+        NamespaceFilter::default()
+    }
+
+    /// One namespace (every namespace when `namespace` is empty).
+    pub fn one(namespace: impl Into<String>) -> Self {
+        NamespaceFilter::from_names([namespace.into()])
+    }
+
+    /// These namespaces (empty names are dropped; none left is every namespace).
+    pub fn from_names<I, S>(names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        NamespaceFilter(
+            names
+                .into_iter()
+                .map(Into::into)
+                .filter(|name| !name.is_empty())
+                .collect(),
+        )
+    }
+
+    /// Whether every namespace is shown (no namespace picked).
+    pub fn is_all(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// How many namespaces are picked (0: every namespace).
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether no namespace is picked (every namespace is shown).
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether `namespace` is picked.
+    pub fn contains(&self, namespace: &str) -> bool {
+        self.0.contains(namespace)
+    }
+
+    /// Whether a row of `namespace` (`None`: a cluster-scoped object) is shown: every
+    /// row when no namespace is picked, else a row of a namespace picked.
+    pub fn allows(&self, namespace: Option<&str>) -> bool {
+        self.0.is_empty() || namespace.is_some_and(|namespace| self.0.contains(namespace))
+    }
+
+    /// The one namespace picked, when exactly one is.
+    pub fn single(&self) -> Option<&str> {
+        match self.0.len() {
+            1 => self.0.first().map(String::as_str),
+            _ => None,
+        }
+    }
+
+    /// The namespaces picked, sorted.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
+    }
+
+    /// Adds `namespace` (an empty name changes nothing); returns whether it was added.
+    pub fn insert(&mut self, namespace: &str) -> bool {
+        !namespace.is_empty() && self.0.insert(namespace.to_string())
+    }
+
+    /// Removes `namespace`; returns whether it was picked.
+    pub fn remove(&mut self, namespace: &str) -> bool {
+        self.0.remove(namespace)
+    }
+
+    /// Adds `namespace` when it is not picked, else removes it (the last one removed
+    /// is every namespace again).
+    pub fn toggle(&mut self, namespace: &str) {
+        if !self.remove(namespace) {
+            self.insert(namespace);
+        }
+    }
+
+    /// Keeps only the namespaces `keep` accepts; returns whether one was dropped.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> bool {
+        let before = self.0.len();
+        self.0.retain(|namespace| keep(namespace));
+        self.0.len() != before
+    }
+}
+
+impl<'a> IntoIterator for &'a NamespaceFilter {
+    type Item = &'a String;
+    type IntoIter = std::collections::btree_set::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 /// Freshness and undecoded count of one namespace (or of the whole kind) shown in a table
 /// section header.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,14 +390,14 @@ pub struct TableSnapshot<R> {
     pub rows: rpds::VectorSync<R>,
     /// Number of rows before the filter.
     pub unfiltered_count: u32,
-    /// The current filter text (case-insensitive substring on name, namespace and status).
+    /// The current filter text, as the UI sent it ([`crate::search`]).
     pub filter: String,
-    /// The namespace the rows are limited to ([`crate::Command::SetNamespace`]), `None`
+    /// The namespaces the rows are limited to ([`crate::Command::SetNamespace`]), empty
     /// for every namespace. It applies with the filter text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
+    #[serde(default, skip_serializing_if = "NamespaceFilter::is_all")]
+    pub namespace: NamespaceFilter,
     /// The namespaces that hold rows, sorted (before the filters): the choices of the
-    /// namespace selector.
+    /// namespace token, with those of the other lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub namespaces: Vec<String>,
     /// The saved view the rows are limited to ([`crate::Command::SetView`]); it applies
@@ -308,7 +431,7 @@ impl<R: Clone> TableSnapshot<R> {
             rows: rpds::VectorSync::new_sync(),
             unfiltered_count: 0,
             filter: String::new(),
-            namespace: None,
+            namespace: NamespaceFilter::all(),
             namespaces: Vec::new(),
             view: ListView::All,
             view_counts: ViewCounts::default(),
@@ -406,7 +529,34 @@ mod tests {
             last_restart_at: None,
             node: None,
             created_at: 0,
+            labels: Default::default(),
             deleted: false,
+        }
+    }
+
+    /// The filter of every list: sorted, no duplicate, no empty name; empty is every
+    /// namespace; a cluster-scoped row shows only with every namespace; its JSON form
+    /// is a plain list.
+    #[test]
+    fn a_namespace_filter_is_a_sorted_set_and_empty_is_every_namespace() {
+        let all = NamespaceFilter::all();
+        assert!(all.is_all() && all.allows(Some("web")) && all.allows(None));
+        assert_eq!(NamespaceFilter::one(""), all);
+        let mut picked = NamespaceFilter::from_names(["web", "api", "", "web"]);
+        assert_eq!(picked.iter().collect::<Vec<_>>(), ["api", "web"]);
+        assert_eq!(picked.single(), None);
+        assert!(picked.allows(Some("api")) && !picked.allows(Some("db")));
+        assert!(!picked.allows(None), "a cluster-scoped row");
+        picked.toggle("api");
+        assert_eq!(picked.single(), Some("web"));
+        picked.toggle("web");
+        assert!(picked.is_all(), "the last one removed is every namespace");
+        let json =
+            serde_json::to_string(&NamespaceFilter::from_names(["b", "a"])).unwrap_or_default();
+        assert_eq!(json, r#"["a","b"]"#);
+        assert!(is_namespace_name("team-a1"));
+        for bad in ["", "-a", "a-", "Web", "a.b", &"a".repeat(64)] {
+            assert!(!is_namespace_name(bad), "{bad}");
         }
     }
 
