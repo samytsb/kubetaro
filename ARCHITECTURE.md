@@ -209,6 +209,11 @@ recorded deltas (JSON Lines)          raw Kubernetes objects (tests/fixtures/e2e
 ```
 
 Every message carries a `Generation {context_gen, view_gen}`; stale messages are dropped.
+A message from another context is stale. A table command is stale too when it claims a
+view the engine never published. An action (a port-forward, a protected action, a
+detail, the logs) is about no table: only its context counts, since the UI stamps it with
+the view it shows, and a list of the generic browser counts its views apart from the
+engine (`kd_core::table::is_stale_message`).
 
 ## Live path (v0.1)
 

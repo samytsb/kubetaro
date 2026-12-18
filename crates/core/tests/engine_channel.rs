@@ -381,6 +381,75 @@ fn a_deleted_start_keeps_its_last_chain() {
     assert_eq!(after.nodes, before.nodes);
 }
 
+/// An action names its object by key. From a drawer over a list of the generic
+/// browser (a Service, a Deployment), the UI stamps it with the view of that list,
+/// counted by the browser and never published by the engine: only another context
+/// makes it stale. A table command of the engine claiming such a view still is.
+#[test]
+fn an_action_stamped_with_a_view_of_the_generic_browser_is_not_stale() {
+    use kd_api::protected::ProtectedAction;
+    use kd_core::table::CommandOutcome;
+    let (mut engine, _handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);
+    engine.replay(&recorded_s1());
+    let browser_view = Generation {
+        context_gen: engine.context_gen(),
+        view_gen: engine.view_gen() + 100,
+    };
+    let service = ObjectKey::namespaced(
+        Kind::Resource(kd_api::ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let actions = [
+        Command::RequestPortForward {
+            object: service.clone(),
+            remote_port: Some(80),
+            local_port: None,
+        },
+        Command::RequestProtectedAction {
+            action: ProtectedAction::Delete {
+                object: service.clone(),
+            },
+        },
+        Command::RequestYaml {
+            key: service.clone(),
+        },
+    ];
+    for body in actions {
+        let message = CommandMessage {
+            generation: browser_view,
+            body,
+        };
+        assert_ne!(
+            engine.handle_command(&message),
+            CommandOutcome::Stale,
+            "{message:?}"
+        );
+    }
+    let from_another_context = CommandMessage {
+        generation: Generation {
+            context_gen: engine.context_gen() - 1,
+            ..browser_view
+        },
+        body: Command::RequestPortForward {
+            object: service,
+            remote_port: Some(80),
+            local_port: None,
+        },
+    };
+    assert_eq!(
+        engine.handle_command(&from_another_context),
+        CommandOutcome::Stale
+    );
+    let table_command = CommandMessage {
+        generation: browser_view,
+        body: Command::Reorder {
+            table: TableId::Pods,
+        },
+    };
+    assert_eq!(engine.handle_command(&table_command), CommandOutcome::Stale);
+}
+
 #[test]
 fn stale_commands_are_ignored() {
     let (mut engine, handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);

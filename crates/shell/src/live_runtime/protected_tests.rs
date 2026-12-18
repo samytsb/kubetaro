@@ -1790,16 +1790,25 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
     });
     let service = ObjectKey::namespaced(Kind::Resource(services), "payments", "api");
     let mut seen: Vec<EventMessage> = Vec::new();
+    // From the drawer of a Service, the UI stamps its commands with the view of the
+    // Services list: the generic browser counts its views apart, often ahead of the
+    // engine. Such a request was once dropped as stale, without a word.
+    let pods_view = generation_of(&host.pods().load());
+    let browser_view = Generation {
+        view_gen: pods_view.view_gen + 100,
+        ..pods_view
+    };
 
     // A request reads the Service once and runs nothing.
-    send(
-        &host,
+    host.send(
+        browser_view,
         Command::RequestPortForward {
             object: service.clone(),
             remote_port: None,
             local_port: None,
         },
-    );
+    )
+    .expect("command sent");
     let Event::PortForwardConfirmation { request } =
         next_matching(&host, &mut seen, is_forward_answer)
     else {
@@ -1822,7 +1831,8 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
         remote_port: 80,
         local_port: local,
     };
-    send(&host, confirm.clone());
+    host.send(browser_view, confirm.clone())
+        .expect("command sent");
     let started = next_matching(&host, &mut seen, is_forward_answer);
     assert!(
         matches!(started, Event::PortForwardStarted { request: number, .. } if number == request.request),

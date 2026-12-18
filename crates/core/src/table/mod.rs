@@ -52,7 +52,7 @@ use rpds::VectorSync;
 pub use build::{
     eso_state_severity, external_secret_row, external_secret_rows, failing_since, pod_row, pod_rows,
 };
-pub use command::{CommandOutcome, command_table, is_stale_command};
+pub use command::{CommandOutcome, command_table, is_stale_command, is_stale_message};
 pub use rate::{ChangeRate, HIGHLIGHT_MAX_CHANGES_PER_SECOND};
 pub use row::{TableRow, compare_rows, is_pending_status};
 pub use summary::{eso_kpis, eso_segments};

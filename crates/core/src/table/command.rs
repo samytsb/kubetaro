@@ -4,7 +4,11 @@
 //! from another context is stale and ignored. A command from an older view of the same
 //! context still applies: commands name rows by key, never by position, so they keep
 //! their meaning after the view moved on (a key that is no longer shown is ignored by
-//! [`Table::select`]). A command that claims a view never published is ignored too.
+//! [`Table::select`]). A table command that claims a view never published is ignored
+//! too. A command about no table (an action, the detail, the logs) names its object by
+//! key and may come from a view the engine does not count (a list of the generic
+//! browser has its own counter): only its context makes it stale
+//! ([`is_stale_message`]).
 
 use kd_api::view::TableId;
 use kd_api::{Command, CommandMessage, Generation};
@@ -24,6 +28,22 @@ pub enum CommandOutcome {
     OtherTable,
     /// The command is stale (another context, or a view never published): ignored.
     Stale,
+}
+
+/// Whether a command message is stale: its `context_gen` is not the current one, or it
+/// is about a table and its `view_gen` is newer than the last view published
+/// ([`is_stale_command`]). A command about no table is stale only from another context:
+/// from a drawer over a list of the generic browser, the UI stamps it with that list's
+/// view, which the engine never published.
+pub fn is_stale_message(
+    message: &CommandMessage,
+    current_context_gen: u64,
+    published_view_gen: u64,
+) -> bool {
+    if command_table(&message.body).is_none() {
+        return message.generation.context_gen != current_context_gen;
+    }
+    is_stale_command(message.generation, current_context_gen, published_view_gen)
 }
 
 /// Whether a command is stale: its `context_gen` is not the current one, or its

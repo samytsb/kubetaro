@@ -376,10 +376,12 @@ impl Engine {
 
     /// Handles one UI command.
     ///
-    /// A command whose `context_gen` is not the current one, or whose `view_gen` is newer
-    /// than the last view published, is stale and ignored ([`CommandOutcome::Stale`]),
-    /// except [`Command::CloseDetail`]: stopping is always safe, and a detail closed just
-    /// before an engine rebuild must not stay open.
+    /// A command whose `context_gen` is not the current one, or a table command whose
+    /// `view_gen` is newer than the last view published, is stale and ignored
+    /// ([`CommandOutcome::Stale`], [`crate::table::is_stale_message`]), except
+    /// [`Command::CloseDetail`]: stopping is always safe, and a detail closed just
+    /// before an engine rebuild must not stay open. An action stamped with a view of the
+    /// generic browser (its own counter) is not stale for that.
     /// A table command is published at the next tick; [`Command::RequestChain`] makes
     /// the chain of its start computed at the next tick, then kept up to date.
     pub fn handle_command(&mut self, message: &CommandMessage) -> CommandOutcome {
@@ -396,7 +398,7 @@ impl Engine {
             self.unsubscribe_issues();
             return CommandOutcome::Applied;
         }
-        if crate::table::is_stale_command(message.generation, self.context_gen, self.view_gen) {
+        if crate::table::is_stale_message(message, self.context_gen, self.view_gen) {
             return CommandOutcome::Stale;
         }
         match &message.body {
