@@ -224,6 +224,18 @@ fn a_new_size_keeps_the_last_lines_and_the_ones_that_leave() {
 }
 
 #[test]
+fn a_line_of_the_past_keeps_the_width_it_was_written_with() {
+    let mut terminal = terminal(30, 2);
+    terminal.write(b"abcdefghijklmnopqrstuvwxyz\r\n2\r\nabcdefghijklmnopqrstuvwxyz");
+    terminal.resize(TerminalSize { cols: 20, rows: 2 });
+    let view = terminal.view(Some(0));
+    let cells: Vec<u16> = view.lines.iter().map(|line| line.cells()).collect();
+    assert_eq!((view.first, view.newest, cells), (0, 1, vec![26, 1]));
+    // On the screen nothing is wider than it.
+    assert_eq!(shown(&terminal), ["2", "abcdefghijklmnopqrst"]);
+}
+
+#[test]
 fn a_terminal_says_its_size_and_never_its_text() {
     let mut terminal = terminal(20, 2);
     terminal.write(b"hunter2");
@@ -264,7 +276,11 @@ proptest! {
             for top in [None, Some(0), Some(u64::MAX)] {
                 let view = terminal.view(top);
                 prop_assert_eq!(view.lines.len(), usize::from(rows));
-                prop_assert!(view.lines.iter().all(|line| line.cells() <= cols));
+                // A line of the past keeps the width it was written with, 89 at most here.
+                for (number, line) in (view.first..).zip(&view.lines) {
+                    let widest = if number < view.newest { 89 } else { cols };
+                    prop_assert!(line.cells() <= widest);
+                }
                 prop_assert!(view.oldest <= view.first && view.first <= view.newest);
             }
             let _ = terminal.text(point(0, 0), point(u64::MAX, u16::MAX));
