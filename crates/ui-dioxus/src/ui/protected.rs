@@ -22,7 +22,7 @@ use std::time::Instant;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
-use kd_api::edit::{EditChangeKind, EditFacts};
+use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
@@ -619,7 +619,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let uid = named.map(|(_, uid)| display_safe(uid).into_owned());
     let version = edit.map(|edit| display_safe(&edit.resource_version).into_owned());
     let consequences = facts.map(|facts| delete_consequences(view, &facts.consequences));
-    let changes = edit.map(|edit| edit_changes(view, edit));
+    let changes = edit.map(|edit| change_list(view, None, &edit.changes, edit.more));
+    let rollback_rows = super::rollout::recap_rows(view, request);
+    let rollback_changes = super::rollout::changes(view, request);
     let identity = display_safe(&request.identity).into_owned();
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
@@ -703,7 +705,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         action @ (ProtectedAction::Refresh { .. }
         | ProtectedAction::Sync { .. }
         | ProtectedAction::Resync { .. }
-        | ProtectedAction::Renew { .. }) => operated
+        | ProtectedAction::Renew { .. }
+        | ProtectedAction::Rollback { .. }) => operated
             .map(|texts| super::operate::submit(view, &texts, action))
             .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
@@ -721,7 +724,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         // A delete, an edit or a write sent cannot be cancelled: the popup waits for the
         // host.
         can_cancel: !(sent && named.is_some()),
-        // A sync says what it deploys before its button takes a press.
+        // A sync and a rollback say what they do before their button takes a press.
         sent: sent || crate::operate::reads(&view.data.protected),
     };
     // The box ticked, or the Application read: another request, the same popup.
@@ -788,6 +791,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                     }
                 }
                 {sync_rows}
+                {rollback_rows}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -799,6 +803,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             }
             {consequences}
             {changes}
+            {rollback_changes}
             {notes}
             {option}
             if let Some(waiting) = waiting {
@@ -929,6 +934,14 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
                 catalog.text(kd_catalog::operate::keys::RESYNC_NO_PERIODIC)
             }
         })
+        // A rollback says Argo CD with what it read of the Deployment.
+        .chain(
+            write
+                .rollback
+                .iter()
+                .filter_map(|facts| facts.argo_cd.as_ref())
+                .map(|argo| super::rollout::argo_text(view, argo)),
+        )
         .enumerate()
         .collect();
     if lines.is_empty() {
@@ -1092,13 +1105,19 @@ struct ChangeRow {
     masked: bool,
 }
 
-/// The changed paths of an edit, in the order of the object: the path in mono, then its
+/// The changed paths of an edit, or of the Pod template of a rollback, under `heading`
+/// ("Changements" when there is none), in the order of the object: the path in mono, then its
 /// value before and after (compact JSON, cut by the host; "—" for none). A value under
 /// `data` or `stringData` of a Secret is never shown: "valeur masquée" in its place. The
 /// changes past the list are counted ("+3 autres changements").
-fn edit_changes(view: &View, edit: &EditFacts) -> Element {
+pub(super) fn change_list(
+    view: &View,
+    heading: Option<String>,
+    changes: &[EditChange],
+    more: u32,
+) -> Element {
     let catalog = view.catalog();
-    let heading = catalog.text(keys::CONFIRM_CHANGES);
+    let heading = heading.unwrap_or_else(|| catalog.text(keys::CONFIRM_CHANGES));
     let masked = catalog.text(keys::CONFIRM_MASKED);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     // A value that is not there (the "before" of an added path, the "after" of a
@@ -1111,8 +1130,7 @@ fn edit_changes(view: &View, edit: &EditFacts) -> Element {
             None => empty.clone(),
         }
     };
-    let rows: Vec<ChangeRow> = edit
-        .changes
+    let rows: Vec<ChangeRow> = changes
         .iter()
         .enumerate()
         .map(|(index, change)| ChangeRow {
@@ -1131,8 +1149,8 @@ fn edit_changes(view: &View, edit: &EditFacts) -> Element {
             masked: change.masked,
         })
         .collect();
-    let more = (edit.more > 0)
-        .then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(edit.more), &[]));
+    let more =
+        (more > 0).then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(more), &[]));
     rsx! {
         div { class: "edit-changes",
             p { class: "edit-changes-title", "{heading}" }

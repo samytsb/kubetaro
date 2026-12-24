@@ -132,6 +132,17 @@ pub fn restart(size: u32) -> Element {
     )
 }
 
+/// An arrow going back (the rollback of a Deployment).
+pub fn undo(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M6 9.3 2.7 6 6 2.7" }
+            path { d: "M2.7 6h7a3.65 3.65 0 0 1 0 7.3H7.3" }
+        },
+    )
+}
+
 /// An arrow pointing up (an edge read from the lower object to the upper one).
 pub fn arrow_up(size: u32) -> Element {
     icon(size, rsx! { path { d: "M8 13V3m-4 4 4-4 4 4" } })

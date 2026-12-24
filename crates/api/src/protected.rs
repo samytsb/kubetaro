@@ -3,7 +3,7 @@
 //! drain of one Node, and the suspend (or resume) and the trigger of one CronJob; and
 //! the requests an operator carries out: the refresh and the sync of one Argo CD
 //! Application, the resync of one ExternalSecret, the renewal of one cert-manager
-//! Certificate.
+//! Certificate; and the rollback of one Deployment.
 //!
 //! # What the UI sends and receives
 //!
@@ -16,7 +16,7 @@
 //!    "Décordonner…" and "Drainer…" on a Node, "Suspendre…" or "Reprendre…" and
 //!    "Déclencher…" on a CronJob, "Actualiser…" and "Synchroniser…" on an Argo CD
 //!    Application, "Resynchroniser…" on an ExternalSecret, "Renouveler…" on a
-//!    Certificate. An edit is asked with
+//!    Certificate, "Revenir en arrière…" on a Deployment. An edit is asked with
 //!    [`crate::Command::ReviewEdit`] instead, which carries the draft: see
 //!    [`crate::edit`] (a `RequestProtectedAction` of an edit is answered with
 //!    `protected.invalid_target`).
@@ -75,15 +75,19 @@
 //!    - refresh, sync, resync and renew: the same two events, with the `write.*` codes.
 //!      The API server accepted the request: the operator (Argo CD, External Secrets,
 //!      cert-manager) then does the work on its own time, and the list shows it;
+//!    - rollback: the same two events and the same `write.*` codes; the Deployment
+//!      controller then replaces the Pods;
 //!    - drain: the events of an exec ([`crate::Event::ExecLaunched`] and the others),
 //!      whose `pod` is the Node and whose `container` is empty: the drain runs
 //!      `kubectl drain` in the system terminal, the app sends nothing to the cluster.
 //!
-//! # The popup of a sync
+//! # The popup of a sync, and the one of a rollback
 //!
 //! It shows what the Application says now, so the host reads it first: the popup opens at
 //! once with [`WriteFacts::sync`] empty (its button cannot be pressed), then a second
-//! [`crate::Event::ConfirmationRequired`], with a new number, carries the facts. The hard
+//! [`crate::Event::ConfirmationRequired`], with a new number, carries the facts. The
+//! popup of a rollback does the same with [`WriteFacts::rollback`]: the version, and what
+//! changes in the Pod template ([`crate::rollout`]). The hard
 //! refresh and the prune are off when the popup opens; the user turns them on in it with
 //! [`crate::Command::ChangeProtectedOption`], answered the same way.
 //!
@@ -94,6 +98,7 @@ use serde::{Deserialize, Serialize};
 use crate::edit::EditFacts;
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
+use crate::rollout::RollbackFacts;
 
 /// The most replicas "Mettre à l'échelle…" accepts: a guard against a typo (the popup
 /// still shows the change, "3 → 5", before anything is sent).
@@ -125,6 +130,9 @@ const APPLICATIONS: (&str, &str) = ("argoproj.io", "applications");
 
 /// The group and the plural of the cert-manager Certificates ("Renouveler…").
 const CERTIFICATES: (&str, &str) = ("cert-manager.io", "certificates");
+
+/// The plural of the Deployments ("Revenir en arrière…"), in the group `apps`.
+const DEPLOYMENTS: &str = "deployments";
 
 /// Whether `kind` is one of the `apps` kinds of `plurals`.
 fn apps_kind(kind: Kind, plurals: &[&str]) -> bool {
@@ -167,6 +175,11 @@ pub fn is_application(kind: Kind) -> bool {
 /// Whether `kind` is the ExternalSecret of External Secrets: it can be resynced.
 pub fn is_external_secret(kind: Kind) -> bool {
     kind == Kind::ExternalSecret
+}
+
+/// Whether `kind` is the Deployment: it can be rolled back.
+pub fn is_deployment(kind: Kind) -> bool {
+    apps_kind(kind, &[DEPLOYMENTS])
 }
 
 /// Whether `kind` is the Certificate of cert-manager: it can be renewed.
@@ -278,6 +291,19 @@ pub enum ProtectedAction {
         /// The Certificate.
         object: ObjectKey,
     },
+    /// Roll one Deployment back to a version it keeps ("Revenir en arrière…", "Revenir à
+    /// cette version…"), as `kubectl rollout undo` does: once confirmed in the popup, one
+    /// read of the Deployment and of its ReplicaSets (the uid, the version and what it
+    /// changes must still be the ones shown), then one JSON `PATCH` that puts back the Pod
+    /// template of that version, carrying the uid the popup showed.
+    Rollback {
+        /// The Deployment.
+        object: ObjectKey,
+        /// The version (`deployment.kubernetes.io/revision`), as `--to-revision`. `None`:
+        /// the one before the current one, which [`WriteFacts::rollback`] names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
+    },
     /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
     /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
     /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
@@ -326,6 +352,7 @@ impl ProtectedAction {
             | ProtectedAction::Sync { object, .. }
             | ProtectedAction::Resync { object }
             | ProtectedAction::Renew { object }
+            | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::Drain { object, .. } => object,
         }
     }
@@ -340,7 +367,8 @@ impl ProtectedAction {
     /// [`scalable`] or [`restartable`] workload for a scale or a restart, a Node with no
     /// namespace for a cordon or a drain, a namespaced CronJob for a suspend or a
     /// trigger, a namespaced Application, ExternalSecret or Certificate for the request
-    /// its operator carries out) and has a non-empty container or object name; a scale
+    /// its operator carries out, a namespaced Deployment for a rollback) and has a
+    /// non-empty container or object name; a scale
     /// asks for at most
     /// [`MAX_REPLICAS`].
     pub fn has_valid_target(&self) -> bool {
@@ -377,6 +405,9 @@ impl ProtectedAction {
             ProtectedAction::Renew { object } => {
                 is_certificate(object.kind) && object.namespace.is_some() && !object.name.is_empty()
             }
+            ProtectedAction::Rollback { object, .. } => {
+                is_deployment(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
         }
     }
 
@@ -403,8 +434,9 @@ impl ProtectedAction {
         }
     }
 
-    /// Whether the action is a scale, a restart, a cordon, a suspend, a trigger, or the
-    /// request an operator carries out (refresh, sync, resync, renew): one simple write
+    /// Whether the action is a scale, a restart, a cordon, a suspend, a trigger, the
+    /// request an operator carries out (refresh, sync, resync, renew), or a rollback: one
+    /// simple write
     /// of one object whose target the host resolves from what it holds
     /// ([`ConfirmationRequest::write`]).
     pub fn is_write(&self) -> bool {
@@ -419,6 +451,7 @@ impl ProtectedAction {
                 | ProtectedAction::Sync { .. }
                 | ProtectedAction::Resync { .. }
                 | ProtectedAction::Renew { .. }
+                | ProtectedAction::Rollback { .. }
         )
     }
 }
@@ -506,6 +539,11 @@ pub struct WriteFacts {
     /// actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync: Option<SyncFacts>,
+    /// What a rollback changes, read from the ReplicaSets of the Deployment when the popup
+    /// opens. `None` for a rollback while that read is awaited (nothing can be confirmed
+    /// yet), and for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<Box<RollbackFacts>>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,
@@ -788,6 +826,28 @@ mod tests {
                 .has_valid_target(),
                 "{object:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_rollback_targets_a_deployment_only() {
+        let apps = |plural: &str| Kind::Resource(ResourceId::of("apps", plural));
+        let rollback = |object: ObjectKey| ProtectedAction::Rollback {
+            object,
+            revision: Some(3),
+        };
+        let deployment = ObjectKey::namespaced(apps("deployments"), "payments", "api");
+        let action = rollback(deployment.clone());
+        assert!(is_deployment(deployment.kind) && action.has_valid_target() && action.is_write());
+        assert_eq!((action.object(), action.option()), (&deployment, None));
+        // No StatefulSet and no DaemonSet: their versions are ControllerRevisions.
+        for object in [
+            ObjectKey::namespaced(apps("statefulsets"), "payments", "db"),
+            ObjectKey::namespaced(apps("daemonsets"), "payments", "agent"),
+            ObjectKey::cluster(apps("deployments"), "api"),
+            ObjectKey::namespaced(apps("deployments"), "payments", ""),
+        ] {
+            assert!(!rollback(object.clone()).has_valid_target(), "{object:?}");
         }
     }
 

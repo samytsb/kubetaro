@@ -32,8 +32,10 @@ use crate::host::{
 };
 use crate::port_forward::{PortForwardHost, is_port_forward_command, is_port_forward_stop_command};
 use crate::protected::{
-    ExecGate, Gate, ProtectedHost, ProtectedTask, is_protected_command, is_protected_stop_command,
+    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, is_protected_command,
+    is_protected_stop_command,
 };
+use crate::rollout::RolloutHost;
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,
@@ -144,6 +146,8 @@ pub(crate) struct EngineLoop {
     protected: ProtectedHost,
     /// "Afficher les valeurs": the values of the Secret open in the detail.
     secret_values: SecretValuesHost,
+    /// The versions of the Deployment of the open detail.
+    rollout: RolloutHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -215,6 +219,7 @@ impl EngineLoop {
             detail: DetailHost::new(),
             protected: ProtectedHost::new(),
             secret_values: SecretValuesHost::new(),
+            rollout: RolloutHost::new(),
             forwards: PortForwardHost::new(),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
             protected_context: parts.context,
@@ -316,6 +321,11 @@ impl EngineLoop {
         let values_sent = self
             .secret_values
             .flush(self.engine.generation(), &self.channels);
+        let connected = self.connection.state == ConnectionState::Connected;
+        if let Some(task) = self.rollout.tick(now, connected, &self.kinds) {
+            let _ = self.io.send(IoCommand::Rollout(task));
+        }
+        let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -341,6 +351,7 @@ impl EngineLoop {
             || detail_sent
             || protected_sent
             || values_sent
+            || rollout_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -424,7 +435,7 @@ impl EngineLoop {
                 // A scale, a restart, a cordon, a suspend or a trigger resolves its
                 // target first: its kind, the uid and the replicas its popup shows, the
                 // name of the Job of a trigger, its notes (from what the app holds). A
-                // request of an operator (refresh, sync, resync, renew) too.
+                // rollback and a request of an operator (refresh, sync, resync, renew) too.
                 let write = match &message.body {
                     Command::RequestProtectedAction { action }
                         if super::operator_target::is_operator_action(action) =>
@@ -520,6 +531,9 @@ impl EngineLoop {
             ) {
                 let tasks = self.secret_values.navigated(self.detail.open_key());
                 self.dispatch_secret_values(tasks);
+                if let Some(task) = self.rollout.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Rollout(task));
+                }
             }
         }
     }
@@ -555,7 +569,7 @@ impl EngineLoop {
     /// Sends confirmed protected actions to the I/O side.
     fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
         for task in tasks {
-            let _ = self.io.send(IoCommand::Protected(task));
+            let _ = self.io.send(IoCommand::Protected(Box::new(task)));
         }
     }
 
@@ -695,6 +709,7 @@ impl EngineLoop {
                 // A new engine: the values shown belong to the session before it.
                 let tasks = self.secret_values.session_ended();
                 self.dispatch_secret_values(tasks);
+                self.rollout.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -704,6 +719,7 @@ impl EngineLoop {
                 if let crate::kinds::KindInput::Feed { feed, .. } = &input {
                     let tasks = self.secret_values.kind_feed(feed);
                     self.dispatch_secret_values(tasks);
+                    self.rollout.kind_feed(feed);
                 }
                 self.kinds.apply(input);
             }
@@ -740,7 +756,16 @@ impl EngineLoop {
                 self.kubectl_found = Some(kubectl_found);
                 self.path_source = path_source;
             }
-            EngineInput::Protected(input) => self.protected.apply(input),
+            EngineInput::Protected(input) => {
+                if matches!(
+                    input,
+                    ProtectedInput::Write { .. } | ProtectedInput::Edit { .. }
+                ) {
+                    self.rollout.acted(now);
+                }
+                self.protected.apply(input);
+            }
+            EngineInput::Rollout(input) => self.rollout.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input),
             EngineInput::Assistant(input) => {
@@ -832,6 +857,7 @@ impl EngineLoop {
                     // The session the values were read in is over.
                     let tasks = self.secret_values.session_ended();
                     self.dispatch_secret_values(tasks);
+                    self.rollout.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the
@@ -1430,7 +1456,7 @@ mod tests {
         use kd_api::view::CheckChange;
         use kd_core::model::Delta;
 
-        use crate::protected::{DeleteResult, ProtectedInput};
+        use crate::protected::DeleteResult;
 
         let (mut engine_loop, mut io) = connected_loop();
         let mut now = system_now();
@@ -1466,7 +1492,9 @@ mod tests {
         let mut deletes = || {
             let mut ids = Vec::new();
             while let Ok(command) = io.try_recv() {
-                if let IoCommand::Protected(ProtectedTask::Delete { id, .. }) = command {
+                if let IoCommand::Protected(task) = command
+                    && let ProtectedTask::Delete { id, .. } = *task
+                {
                     ids.push(id);
                 }
             }

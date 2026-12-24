@@ -51,6 +51,7 @@ pub(crate) mod login_kubeconfig;
 mod operator_io;
 pub(crate) mod operator_target;
 mod protected_io;
+mod rollout_io;
 mod secret_values_io;
 mod setup;
 mod store_check;
@@ -74,6 +75,8 @@ mod operator_tests;
 mod plugin_folder_tests;
 #[cfg(all(test, unix))]
 mod protected_tests;
+#[cfg(all(test, unix))]
+mod rollout_tests;
 #[cfg(all(test, unix))]
 mod secret_values_tests;
 #[cfg(all(test, unix))]
@@ -153,6 +156,8 @@ pub(crate) enum EngineInput {
     Protected(crate::protected::ProtectedInput),
     /// What the read of the values of a Secret gave ("Afficher les valeurs").
     SecretValues(crate::secret_values::SecretValuesInput),
+    /// What the read of the versions of a Deployment gave.
+    Rollout(crate::rollout::RolloutInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What a reading of metrics-server gave.
@@ -229,9 +234,12 @@ pub(crate) enum IoCommand {
     /// A table, a detail or a YAML request of the generic browser.
     Kinds(crate::kinds::KindAction),
     /// A confirmed protected action (exec, delete) to run.
-    Protected(crate::protected::ProtectedTask),
+    Protected(Box<crate::protected::ProtectedTask>),
     /// The values of a Secret to read, or the read in flight to forget.
     SecretValues(crate::secret_values::SecretValuesTask),
+    /// The versions of a Deployment to read, or the read in flight to forget (dropped
+    /// outside a session: they are asked again once connected).
+    Rollout(crate::rollout::RolloutTask),
     /// The read of a port-forward object, a forward to start or one to stop.
     PortForward(crate::port_forward::ForwardTask),
     /// Stop.

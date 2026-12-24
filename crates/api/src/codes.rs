@@ -65,6 +65,8 @@ pub mod param {
     pub const JSON_PATH: &str = "json_path";
     /// A file path.
     pub const PATH: &str = "path";
+    /// The number of a version of a Deployment (`deployment.kubernetes.io/revision`).
+    pub const REVISION: &str = "revision";
     /// A process exit code.
     pub const EXIT_CODE: &str = "exit_code";
     /// The API server URL of a context (`https://host:port`), never with credentials.
@@ -146,8 +148,8 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
-    /// `write.*`: the answer to a refresh, a sync, a resync or a renewal (one family for
-    /// all of them: the parameters name the kind and the object).
+    /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
+    /// family for all of them: the parameters name the kind and the object).
     Write,
     /// `group.*`: a group action that has no popup, and why it skips an object.
     Group,
@@ -797,6 +799,17 @@ pub enum Code {
     /// cert-manager is already issuing the Certificate: nothing was sent.
     #[serde(rename = "write.renew_running")]
     WriteRenewRunning,
+    /// The rollout of the Deployment is paused, so it cannot be rolled back (as `kubectl
+    /// rollout undo` refuses it): nothing was sent.
+    #[serde(rename = "write.rollout_paused")]
+    WriteRolloutPaused,
+    /// The Deployment no longer keeps the version (`revision`), or keeps no other than the
+    /// current one: nothing was sent.
+    #[serde(rename = "write.revision_gone")]
+    WriteRevisionGone,
+    /// The version (`revision`) is the one the Deployment runs already: nothing was sent.
+    #[serde(rename = "write.revision_current")]
+    WriteRevisionCurrent,
 
     // ---- group.* ----
     /// More objects are checked than one group action takes (`count` at most, `total`
@@ -960,7 +973,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 214] = [
+    pub const ALL: [Code; 217] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1133,6 +1146,9 @@ impl Code {
         Code::WriteNoAnswer,
         Code::WriteSyncRunning,
         Code::WriteRenewRunning,
+        Code::WriteRolloutPaused,
+        Code::WriteRevisionGone,
+        Code::WriteRevisionCurrent,
         Code::GroupTooMany,
         Code::GroupRunning,
         Code::GroupNothingToSend,
@@ -1352,6 +1368,9 @@ impl Code {
             Code::WriteNoAnswer => "write.no_answer",
             Code::WriteSyncRunning => "write.sync_running",
             Code::WriteRenewRunning => "write.renew_running",
+            Code::WriteRolloutPaused => "write.rollout_paused",
+            Code::WriteRevisionGone => "write.revision_gone",
+            Code::WriteRevisionCurrent => "write.revision_current",
             Code::GroupTooMany => "group.too_many",
             Code::GroupRunning => "group.running",
             Code::GroupNothingToSend => "group.nothing_to_send",

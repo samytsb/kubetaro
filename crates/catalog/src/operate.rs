@@ -1,9 +1,11 @@
 //! The texts of the requests an operator carries out: the refresh and the sync of an Argo
 //! CD Application, the resync of an ExternalSecret, the renewal of a Certificate. The
-//! functions here pick the text of an action, for one object; a group picks its own
-//! ([`crate::group`]).
+//! functions here pick the text of an action, for one object (a rollback takes the ones of
+//! [`crate::rollout`]); a group picks its own ([`crate::group`]).
 
 use kd_api::protected::ProtectedAction;
+
+use crate::rollout;
 
 /// The keys, each with its English text.
 pub mod keys {
@@ -168,6 +170,13 @@ pub fn texts(action: &ProtectedAction) -> Option<Texts> {
             effect: keys::RENEW_EFFECT,
             option: None,
             applied: keys::RENEW_APPLIED,
+        },
+        ProtectedAction::Rollback { .. } => Texts {
+            title: rollout::keys::TITLE,
+            submit: rollout::keys::SUBMIT,
+            effect: rollout::keys::EFFECT,
+            option: None,
+            applied: rollout::keys::APPLIED,
         },
         _ => return None,
     })

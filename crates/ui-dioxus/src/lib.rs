@@ -60,6 +60,8 @@
 //! - [`edit`]: the editor of the YAML tab ("Éditer", ⌘E): its draft, "Vérifier…" (the
 //!   host checks it, then opens its popup), the answers shown in the editor, and the
 //!   question before a changed draft is left.
+//! - [`rollout`]: the versions of the Deployment open in the detail, and the rollback to
+//!   one of them;
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
 //!   read, no confirmation; the values while the Secret stays open, never sent anywhere.
 //! - [`port_forward`]: port-forward ("Redirection de port…", `⇧F`, "Rediriger…" of a
@@ -116,6 +118,7 @@ pub mod picker;
 pub mod port_forward;
 pub mod protected;
 pub mod restart;
+pub mod rollout;
 pub mod row_menu;
 pub mod secret_values;
 pub mod shortcuts;

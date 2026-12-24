@@ -38,8 +38,10 @@
 //! - A refresh, a sync, a resync and a renewal go the same way with
 //!   `kd_core::operate::send_operation` (see [`super::operator_io`]; `write.no_answer` at
 //!   the end of the session). The popup of a sync also reads its Application
-//!   ([`ProtectedTask::ReadSync`]): that read is aborted at the end of the session and
+//!   ([`ProtectedTask::ReadFacts`]): that read is aborted at the end of the session and
 //!   answered with `protected.offline` (it changes nothing).
+//! - A rollback goes the same way with `kd_core::rollout::send_rollback` (see
+//!   [`super::rollout_io`]); its popup reads the Deployment and its ReplicaSets.
 //! - An exec runs on the blocking pool (`crate::exec_run::run_exec`: it writes a file
 //!   and starts a process); it does not need the session, only the resolved
 //!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
@@ -48,6 +50,7 @@
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
+use kd_api::rollout::RollbackFacts;
 use kd_api::text::display_safe;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::Locale;
@@ -55,6 +58,7 @@ use kd_core::delete::{DeleteOutcome, delete_object};
 use kd_core::edit::{EditOutcome, send_edit};
 use kd_core::identity::CanICheck;
 use kd_core::operate::{OperatorChange, send_operation};
+use kd_core::rollout::send_rollback;
 use kd_core::trigger::{TriggerOutcome, TriggerRequest, TriggerStep, send_trigger};
 use kd_core::workload::{
     WorkloadChange, WorkloadOutcome, WorkloadRequest, restart_time, send_workload,
@@ -64,10 +68,10 @@ use tokio::task::JoinHandle;
 use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
 use super::write_target::WriteTarget;
-use super::{ClusterSession, EngineInput, operator_io};
+use super::{ClusterSession, EngineInput, operator_io, rollout_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
-use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask};
+use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask, ReadFacts};
 use crate::terminal::LauncherHandle;
 
 /// The deletes, edits and writes in flight and the launcher of the execs and drains.
@@ -80,13 +84,13 @@ pub(super) struct ProtectedTasks {
     checks: Vec<(u64, JoinHandle<()>)>,
     /// The edits sent: their numbers and tasks (never aborted).
     edits: Vec<(u64, JoinHandle<()>)>,
-    /// The writes sent (scales, restarts, cordons, suspends, triggers, and the requests of
-    /// an operator): their numbers,
+    /// The writes sent (scales, restarts, cordons, suspends, triggers, rollbacks, and the
+    /// requests of an operator): their numbers,
     /// the `*.no_answer` code of their action, and tasks (never aborted).
     writes: Vec<(u64, Code, JoinHandle<()>)>,
-    /// The reads of the popups of a sync: their numbers and tasks (aborted at the end of
-    /// the session).
-    sync_reads: Vec<(u64, JoinHandle<()>)>,
+    /// The reads of the popups of a sync and of a rollback: their numbers and tasks
+    /// (aborted at the end of the session).
+    facts_reads: Vec<(u64, JoinHandle<()>)>,
 }
 
 impl ProtectedTasks {
@@ -99,7 +103,7 @@ impl ProtectedTasks {
             checks: Vec::new(),
             edits: Vec::new(),
             writes: Vec::new(),
-            sync_reads: Vec::new(),
+            facts_reads: Vec::new(),
         }
     }
 
@@ -155,9 +159,12 @@ impl ProtectedTasks {
                 Some(session) => self.write(id, action, target, session.clone()),
                 None => refuse(&self.inputs, ProtectedTask::Write { id, action, target }),
             },
-            ProtectedTask::ReadSync { id, target } => match session {
-                Some(session) => self.read_sync(id, target, session.clone()),
-                None => refuse(&self.inputs, ProtectedTask::ReadSync { id, target }),
+            ProtectedTask::ReadFacts { id, action, target } => match session {
+                Some(session) => self.read_facts(id, action, target, session.clone()),
+                None => refuse(
+                    &self.inputs,
+                    ProtectedTask::ReadFacts { id, action, target },
+                ),
             },
             ProtectedTask::Drain { id, node, language } => match environment {
                 Some(environment) => self.drain(id, node, language, environment),
@@ -189,7 +196,7 @@ impl ProtectedTasks {
                     result,
                 }));
         }
-        for (id, task) in std::mem::take(&mut self.sync_reads) {
+        for (id, task) in std::mem::take(&mut self.facts_reads) {
             if task.is_finished() {
                 continue;
             }
@@ -197,7 +204,7 @@ impl ProtectedTasks {
             let result = Err((Code::ProtectedOffline, Params::new()));
             let _ = self
                 .inputs
-                .send(EngineInput::Protected(ProtectedInput::SyncRead {
+                .send(EngineInput::Protected(ProtectedInput::FactsRead {
                     id,
                     result,
                 }));
@@ -400,6 +407,11 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Rollback(shown) => rollout_io::rollback_answer(
+                    send_rollback(&*session.transport, &target.object(), &shown).await,
+                    &target,
+                    &session,
+                ),
             };
             let code = match &result {
                 EditResult::Accepted => "ok",
@@ -423,12 +435,28 @@ impl ProtectedTasks {
         self.writes.push((id, no_answer, task));
     }
 
-    /// Reads the Application of `target` for the popup of its sync, and answers it.
-    fn read_sync(&mut self, id: u64, target: WriteTarget, session: ClusterSession) {
-        self.sync_reads.retain(|(_, task)| !task.is_finished());
+    /// Reads what the popup of `action` on `target` says, and answers it.
+    fn read_facts(
+        &mut self,
+        id: u64,
+        action: ProtectedAction,
+        target: WriteTarget,
+        session: ClusterSession,
+    ) {
+        self.facts_reads.retain(|(_, task)| !task.is_finished());
         let inputs = self.inputs.clone();
         let task = tokio::spawn(async move {
-            let (status, result) = operator_io::sync_read(&target, &session).await;
+            let (status, result) = match action {
+                ProtectedAction::Rollback { revision, .. } => {
+                    let (status, facts) =
+                        rollout_io::rollback_read(&target, revision, &session).await;
+                    (status, facts.map(ReadFacts::Rollback))
+                }
+                _ => {
+                    let (status, facts) = operator_io::sync_read(&target, &session).await;
+                    (status, facts.map(ReadFacts::Sync))
+                }
+            };
             tracing::debug!(
                 context = %display_safe(&session.context),
                 kind = %target.kind_name,
@@ -436,14 +464,14 @@ impl ProtectedTasks {
                 name = %target.name,
                 status = ?status,
                 code = %result.as_ref().map_or_else(|(code, _)| code.as_str(), |_| "ok"),
-                "sync read answered"
+                "popup read answered"
             );
-            let _ = inputs.send(EngineInput::Protected(ProtectedInput::SyncRead {
+            let _ = inputs.send(EngineInput::Protected(ProtectedInput::FactsRead {
                 id,
                 result,
             }));
         });
-        self.sync_reads.push((id, task));
+        self.facts_reads.push((id, task));
     }
 
     fn drain(&self, id: u64, node: ObjectKey, language: Locale, environment: ExecEnvironment) {
@@ -488,6 +516,8 @@ enum Sent {
     Trigger(TriggerRequest),
     /// The request an operator carries out (a refresh, a sync, a resync, a renewal).
     Operation(OperatorChange),
+    /// The rollback of a Deployment, as its popup showed it.
+    Rollback(Box<RollbackFacts>),
 }
 
 /// The verb of the log line of `action`, the `*.no_answer` code of its end of session,
@@ -539,6 +569,11 @@ fn write_of(
             let (verb, change) = operator_io::change_of(action, target, user)?;
             (verb, Code::WriteNoAnswer, Sent::Operation(change))
         }
+        ProtectedAction::Rollback { .. } => (
+            "rollback",
+            Code::WriteNoAnswer,
+            Sent::Rollback(target.rollback.clone()?),
+        ),
         ProtectedAction::Exec { .. }
         | ProtectedAction::Delete { .. }
         | ProtectedAction::Edit { .. }
@@ -697,7 +732,7 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
             id,
             result: offline_edit(),
         },
-        ProtectedTask::ReadSync { id, .. } => ProtectedInput::SyncRead {
+        ProtectedTask::ReadFacts { id, .. } => ProtectedInput::FactsRead {
             id,
             result: Err((Code::ProtectedOffline, Params::new())),
         },

@@ -86,7 +86,7 @@ fn refusal(
     if refused.code == Code::WriteForbidden {
         let renewal = matches!(change, OperatorChange::Renew { .. });
         let verb = match refused.step {
-            WriteStep::Read => "get",
+            WriteStep::Read | WriteStep::List => "get",
             WriteStep::Write if renewal => "update",
             WriteStep::Write => "patch",
         };

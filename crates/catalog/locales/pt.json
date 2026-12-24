@@ -1500,6 +1500,23 @@
     "O cert-manager já está emitindo {kind} {name}: nada foi enviado",
     "O cert-manager já está emitindo este Certificate: nada foi enviado"
   ],
+  "code.write.revision_current.message": [
+    "{kind} {namespace}/{name} já está na versão {revision}: nada foi enviado",
+    "Já está nessa versão: nada foi enviado"
+  ],
+  "code.write.revision_gone.message": [
+    "{kind} {namespace}/{name} já não mantém a versão {revision}: nada foi enviado",
+    "{kind} {namespace}/{name} não mantém nenhuma outra versão: nada foi enviado",
+    "Essa versão já não existe: nada foi enviado"
+  ],
+  "code.write.rollout_paused.action": [
+    "Retome-o primeiro: kubectl rollout resume deployment/{name}",
+    "Retome-o primeiro com kubectl rollout resume"
+  ],
+  "code.write.rollout_paused.message": [
+    "O rollout de {kind} {namespace}/{name} está pausado: nada foi enviado",
+    "O rollout está pausado: nada foi enviado"
+  ],
   "code.write.sync_running.action": [
     "Espere que ela termine e tente de novo"
   ],
@@ -2571,6 +2588,8 @@
   "protected.action.restart": "Reiniciar os Pods (rollout restart)",
   "protected.action.resume": "Definir spec.suspend como false",
   "protected.action.resync": "Definir a anotação force-sync como a hora atual",
+  "protected.action.rollback": "Restaurar o modelo de Pod da versão anterior (kubectl rollout undo)",
+  "protected.action.rollback_to": "Restaurar o modelo de Pod da versão {revision} (kubectl rollout undo --to-revision={revision})",
   "protected.action.scale": "Escalonar para {replicas}",
   "protected.action.suspend": "Definir spec.suspend como true",
   "protected.action.sync": "Iniciar uma sincronização sem prune (argocd app sync)",
@@ -2586,6 +2605,30 @@
   "resume.applied": "Retomado: {kind} {name}",
   "resume.effect": "As execuções agendadas voltam a começar na próxima hora do seu agendamento.",
   "resume.waiting": "A retomar {name}…",
+  "rollout.action": "Reverter…",
+  "rollout.applied": "Reversão solicitada: {kind} {name}",
+  "rollout.argo": "O Argo CD gerencia este Deployment (Application {application}): vai restaurar a versão do Git, de imediato se sincronizar sozinho. Para manter a reversão, altere o Git.",
+  "rollout.argo_unnamed": "O Argo CD gerencia este Deployment: vai restaurar a versão do Git, de imediato se sincronizar sozinho. Para manter a reversão, altere o Git.",
+  "rollout.changes.one": "{count} alteração",
+  "rollout.changes.other": "{count} alterações",
+  "rollout.compared": "O que muda ao voltar à versão {revision}",
+  "rollout.current": "atual",
+  "rollout.effect": "O Kubernetes restaura o modelo de Pod dessa versão e substitui os Pods conforme a estratégia do Deployment. O número de réplicas não muda.",
+  "rollout.failed": "As versões não podem ser lidas",
+  "rollout.images": "Imagens",
+  "rollout.more.one": "{count} versão mais antiga não é mostrada",
+  "rollout.more.other": "{count} versões mais antigas não são mostradas",
+  "rollout.no_pods": "nenhum Pod",
+  "rollout.none": "Nenhuma versão é mantida",
+  "rollout.paused": "O rollout está pausado: retome-o antes de reverter (kubectl rollout resume deployment/{name})",
+  "rollout.pods": "{ready}/{pods} Pods",
+  "rollout.reading": "Lendo as versões…",
+  "rollout.submit": "Reverter",
+  "rollout.title": "Reverter {kind} {name}",
+  "rollout.to_revision": "Voltar à versão {revision}…",
+  "rollout.to_version": "Voltar a esta versão…",
+  "rollout.version": "Versão",
+  "rollout.versions": "Versões",
   "room.and_waiting.one": ", e {count} aguardando",
   "room.and_waiting.other": ", e {count} aguardando",
   "room.app_closed": "app fechado",

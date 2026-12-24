@@ -152,6 +152,7 @@ pub fn scale_confirmation(
             replicas: held,
             job: None,
             sync: None,
+            rollback: None,
             notes,
         }),
         ..confirmation(request, action)
@@ -170,6 +171,7 @@ pub fn restart_confirmation(request: u64) -> ConfirmationRequest {
             replicas: Some(3),
             job: None,
             sync: None,
+            rollback: None,
             notes: Vec::new(),
         }),
         ..confirmation(request, action)
@@ -314,6 +316,7 @@ pub fn write_confirmation(
             replicas: None,
             job,
             sync: None,
+            rollback: None,
             notes,
         }),
         ..confirmation(request, action)

@@ -28,6 +28,7 @@ pub mod overview;
 pub mod port_forward;
 pub mod protected;
 pub mod resources;
+pub mod rollout;
 pub mod rows;
 pub mod search;
 pub mod secret_values;

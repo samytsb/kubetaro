@@ -46,8 +46,10 @@
 //! - the refresh and the sync of an Argo CD Application, the resync of an ExternalSecret
 //!   and the renewal of a Certificate go the same way too (`write.no_answer` at the end of
 //!   the session). The popup of a sync opens at once, then the I/O side reads the
-//!   Application ([`ProtectedTask::ReadSync`]) and the popup comes again, with what the
+//!   Application ([`ProtectedTask::ReadFacts`]) and the popup comes again, with what the
 //!   sync deploys and a new number; before that, its confirmation is refused.
+//! - the rollback of a Deployment goes that way too: the read says the version it goes back
+//!   to and what it changes, and the confirmed rollback sends that version.
 //! - [`Command::ChangeProtectedOption`] turns the hard refresh or the prune of the pending
 //!   popup on or off: the same popup with a new number, and nothing is resolved again.
 //! - a drain of a Node is an exec of `kubectl drain` in the system terminal
@@ -72,6 +74,7 @@ use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction, SyncFacts,
 };
+use kd_api::rollout::RollbackFacts;
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
@@ -175,12 +178,14 @@ pub(crate) enum ProtectedTask {
         /// The object and the uid the popup showed (the name of the Job of a trigger).
         target: WriteTarget,
     },
-    /// Read the Application of the popup of a sync; answer [`ProtectedInput::SyncRead`]
-    /// with `id`.
-    ReadSync {
+    /// Read what the popup of `action` (a sync, a rollback) says; answer
+    /// [`ProtectedInput::FactsRead`] with `id`.
+    ReadFacts {
         /// Number of the read.
         id: u64,
-        /// The Application and its uid.
+        /// The action of the popup.
+        action: ProtectedAction,
+        /// The object and its uid.
         target: WriteTarget,
     },
     /// Run `kubectl drain` of a Node in a terminal; answer [`ProtectedInput::Exec`]
@@ -234,13 +239,30 @@ pub(crate) enum ProtectedInput {
         /// What the server answered.
         result: EditResult,
     },
-    /// The answer of the read of the popup of a sync.
-    SyncRead {
+    /// The answer of the read of the popup of a sync or of a rollback.
+    FactsRead {
         /// Number of the read.
         id: u64,
-        /// What the sync deploys, or why the popup cannot say it.
-        result: Result<SyncFacts, (Code, Params)>,
+        /// What the action does, or why the popup cannot say it.
+        result: Result<ReadFacts, (Code, Params)>,
     },
+}
+
+/// What the popup of an action needs from the cluster before it can be confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReadFacts {
+    /// What a sync deploys.
+    Sync(SyncFacts),
+    /// The version a rollback puts back, and what it changes.
+    Rollback(RollbackFacts),
+}
+
+/// Whether the popup of `action` is filled by a read.
+fn needs_facts(action: &ProtectedAction) -> bool {
+    matches!(
+        action,
+        ProtectedAction::Sync { .. } | ProtectedAction::Rollback { .. }
+    )
 }
 
 /// The answer of a `PATCH` (the dry run or the real one of an edit; a scale, a
@@ -320,8 +342,8 @@ pub(crate) struct ProtectedHost {
     edits: BTreeMap<u64, (ObjectKey, String)>,
     /// The target of the pending write confirmation, as its popup shows it.
     pending_write: Option<WriteTarget>,
-    /// The number of the read the pending popup of a sync waits for.
-    reading_sync: Option<u64>,
+    /// The number of the read the pending popup of a sync or of a rollback waits for.
+    reading_facts: Option<u64>,
     /// The writes in flight: number to action, kind name and the Job of a trigger.
     writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
     /// The group popup and the group running.
@@ -440,7 +462,7 @@ impl ProtectedHost {
         self.pending_target = None;
         self.pending_edit = None;
         self.pending_write = None;
-        self.reading_sync = None;
+        self.reading_facts = None;
         self.reviewing = None;
     }
 
@@ -491,6 +513,7 @@ impl ProtectedHost {
             | ProtectedAction::Sync { .. }
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
+            | ProtectedAction::Rollback { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -504,7 +527,8 @@ impl ProtectedHost {
             | ProtectedAction::Refresh { .. }
             | ProtectedAction::Sync { .. }
             | ProtectedAction::Resync { .. }
-            | ProtectedAction::Renew { .. } => match gate.write {
+            | ProtectedAction::Renew { .. }
+            | ProtectedAction::Rollback { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -552,23 +576,27 @@ impl ProtectedHost {
         }
     }
 
-    /// Opens the popup of `action`, or says why there is none; a sync also reads its
-    /// Application, for a second popup that says what it deploys.
+    /// Opens the popup of `action`, or says why there is none; a sync and a
+    /// rollback also read what they do, for a second popup that says it.
     fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         // A new request replaces the popup, and the dry run in flight.
         self.reviewing = None;
-        self.reading_sync = None;
+        self.reading_facts = None;
         self.group.drop_pending();
         let opened = self.ask(action, gate);
-        if !opened || !matches!(action, ProtectedAction::Sync { .. }) {
+        if !opened || !needs_facts(action) {
             return Vec::new();
         }
         let Some(target) = self.pending_write.clone() else {
             return Vec::new();
         };
         let id = self.next_id();
-        self.reading_sync = Some(id);
-        vec![ProtectedTask::ReadSync { id, target }]
+        self.reading_facts = Some(id);
+        vec![ProtectedTask::ReadFacts {
+            id,
+            action: action.clone(),
+            target,
+        }]
     }
 
     /// Turns the option of the pending popup `request` on or off: the same popup, with a
@@ -856,7 +884,8 @@ impl ProtectedHost {
             | ProtectedAction::Refresh { ref object, .. }
             | ProtectedAction::Sync { ref object, .. }
             | ProtectedAction::Resync { ref object }
-            | ProtectedAction::Renew { ref object } => {
+            | ProtectedAction::Renew { ref object }
+            | ProtectedAction::Rollback { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -1035,25 +1064,29 @@ impl ProtectedHost {
                 };
                 self.outbox.push_back(event);
             }
-            ProtectedInput::SyncRead { id, result } => self.sync_read(id, result),
+            ProtectedInput::FactsRead { id, result } => self.facts_read(id, result),
         }
     }
 
-    /// The Application of the pending sync was read: its popup comes again with what it
-    /// deploys. When it cannot be read, or runs an operation already, the popup goes.
-    fn sync_read(&mut self, id: u64, result: Result<SyncFacts, (Code, Params)>) {
-        if self.reading_sync != Some(id) {
+    /// What the pending popup waits for was read: it comes again and says it. When it cannot
+    /// be read, or the action cannot run (an operation that runs already, a version that is
+    /// gone), the popup goes.
+    fn facts_read(&mut self, id: u64, result: Result<ReadFacts, (Code, Params)>) {
+        if self.reading_facts != Some(id) {
             // The popup was closed or replaced: its answer opens nothing.
             return;
         }
-        self.reading_sync = None;
+        self.reading_facts = None;
         let (Some(pending), Some(target)) = (self.pending.take(), self.pending_write.as_mut())
         else {
             return;
         };
         match result {
             Ok(facts) => {
-                target.sync = Some(facts);
+                match facts {
+                    ReadFacts::Sync(facts) => target.sync = Some(facts),
+                    ReadFacts::Rollback(facts) => target.rollback = Some(Box::new(facts)),
+                }
                 self.show(pending);
             }
             Err((code, params)) => {
@@ -1131,18 +1164,21 @@ fn still_as_shown(
             | ProtectedAction::Refresh { object, .. }
             | ProtectedAction::Sync { object, .. }
             | ProtectedAction::Resync { object }
-            | ProtectedAction::Renew { object },
+            | ProtectedAction::Renew { object }
+            | ProtectedAction::Rollback { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
-                // A sync whose popup does not say yet what it deploys is not confirmed.
-                let said =
-                    facts.sync.is_some() || !matches!(pending.action, ProtectedAction::Sync { .. });
+                // A popup that does not say yet what its action does is not confirmed.
+                let said = !needs_facts(&pending.action)
+                    || facts.sync.is_some()
+                    || facts.rollback.is_some();
                 said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
                     && write.job == facts.job
                     && write.sync == facts.sync
+                    && write.rollback == facts.rollback
             }
             _ => false,
         },

@@ -167,6 +167,10 @@ The app sends these requests for as long as a context is connected, on any scree
   object shows over its own list, so the app also lists and watches that kind as its
   page does (above), unless that page is already shown. A Secret is the exception: it
   opens over the screen shown, so no list of Secrets starts.
+- **Opening a Deployment** also reads its versions: one `GET` of the Deployment, then one
+  `LIST` of the ReplicaSets of its namespace that match its own selector
+  (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
+  Deployment changes, 3 s apart at least, and stop when you leave it.
 - **"Show values" and the YAML tab of a Secret.** Each sends one `GET` of that one
   Secret in full. These are the only full Secret reads, and nothing asks for them but
   you. There is no confirmation dialog: your account's rights decide.
@@ -204,6 +208,14 @@ The app sends these requests for as long as a context is connected, on any scree
   `{"metadata":{"uid":"…"},"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-17T09:33:20Z"}}}}}`.
   The time is the clock of your machine, when the request leaves. The controller then
   replaces the Pods as its update strategy says.
+- **Rollback.** "Roll back…" on a Deployment reads its versions as its dialog opens (the
+  `GET` and the `LIST` above), to show what changes. Only after you press "Roll back" does
+  the app send both reads again, then one JSON `PATCH` (`application/json-patch+json`), the
+  one of `kubectl rollout undo --to-revision`: it replaces `/spec/template` with the Pod
+  template of that version, `/metadata/annotations` with the ones kubectl puts there, and
+  `/metadata/uid` with the uid shown, which the server refuses when the Deployment was
+  replaced. Nothing is sent after the reads when the version or its changes are no longer
+  the ones the dialog showed.
 - **Cordon and uncordon.** "Cordon…" or "Uncordon…" on a Node (the one that applies)
   sends, after you press "Cordon" or "Uncordon" in its confirmation dialog, one JSON
   merge `PATCH` of that Node (`/api/v1/nodes/<name>`), with no query, as `kubectl
@@ -270,8 +282,8 @@ The app sends these requests for as long as a context is connected, on any scree
   of the objects, events and Pod logs it reads. Each is read once, with no watch and no
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
-  - it never proposes, prepares, checks or sends an edit, a scale, a restart, a cordon,
-    a suspend, a trigger, a drain, a refresh, a sync, a resync or a renewal;
+  - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
+    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync or a renewal;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine

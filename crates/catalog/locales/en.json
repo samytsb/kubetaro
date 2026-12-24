@@ -1500,6 +1500,23 @@
     "cert-manager is already issuing {kind} {name}: nothing was sent",
     "cert-manager is already issuing this Certificate: nothing was sent"
   ],
+  "code.write.revision_current.message": [
+    "{kind} {namespace}/{name} already runs version {revision}: nothing was sent",
+    "It already runs that version: nothing was sent"
+  ],
+  "code.write.revision_gone.message": [
+    "{kind} {namespace}/{name} no longer keeps version {revision}: nothing was sent",
+    "{kind} {namespace}/{name} keeps no other version: nothing was sent",
+    "There is no such version: nothing was sent"
+  ],
+  "code.write.rollout_paused.action": [
+    "Resume it first: kubectl rollout resume deployment/{name}",
+    "Resume it first with kubectl rollout resume"
+  ],
+  "code.write.rollout_paused.message": [
+    "The rollout of {kind} {namespace}/{name} is paused: nothing was sent",
+    "The rollout is paused: nothing was sent"
+  ],
   "code.write.sync_running.action": [
     "Wait until it is done, then try again"
   ],
@@ -2571,6 +2588,8 @@
   "protected.action.restart": "Restart the Pods (rollout restart)",
   "protected.action.resume": "Set spec.suspend to false",
   "protected.action.resync": "Set the annotation force-sync to the current time",
+  "protected.action.rollback": "Put back the Pod template of the version before (kubectl rollout undo)",
+  "protected.action.rollback_to": "Put back the Pod template of version {revision} (kubectl rollout undo --to-revision={revision})",
   "protected.action.scale": "Scale to {replicas}",
   "protected.action.suspend": "Set spec.suspend to true",
   "protected.action.sync": "Start a sync without prune (argocd app sync)",
@@ -2586,6 +2605,30 @@
   "resume.applied": "Resumed: {kind} {name}",
   "resume.effect": "Scheduled runs start again at the next time of its schedule.",
   "resume.waiting": "Resuming {name}…",
+  "rollout.action": "Roll back…",
+  "rollout.applied": "Rollback requested: {kind} {name}",
+  "rollout.argo": "Argo CD manages this Deployment (Application {application}): it will put back the version of Git, at once when it syncs by itself. To keep the rollback, change Git.",
+  "rollout.argo_unnamed": "Argo CD manages this Deployment: it will put back the version of Git, at once when it syncs by itself. To keep the rollback, change Git.",
+  "rollout.changes.one": "{count} change",
+  "rollout.changes.other": "{count} changes",
+  "rollout.compared": "What a rollback to version {revision} changes",
+  "rollout.current": "current",
+  "rollout.effect": "Kubernetes puts back the Pod template of that version and replaces the Pods as the strategy of the Deployment says. The number of replicas stays the same.",
+  "rollout.failed": "The versions cannot be read",
+  "rollout.images": "Images",
+  "rollout.more.one": "{count} older version is not shown",
+  "rollout.more.other": "{count} older versions are not shown",
+  "rollout.no_pods": "no Pods",
+  "rollout.none": "No version is kept",
+  "rollout.paused": "Its rollout is paused: resume it before a rollback (kubectl rollout resume deployment/{name})",
+  "rollout.pods": "{ready}/{pods} Pods",
+  "rollout.reading": "Reading the versions…",
+  "rollout.submit": "Roll back",
+  "rollout.title": "Roll back {kind} {name}",
+  "rollout.to_revision": "Roll back to version {revision}…",
+  "rollout.to_version": "Roll back to this version…",
+  "rollout.version": "Version",
+  "rollout.versions": "Versions",
   "room.and_waiting.one": ", and {count} waiting",
   "room.and_waiting.other": ", and {count} waiting",
   "room.app_closed": "app closed",

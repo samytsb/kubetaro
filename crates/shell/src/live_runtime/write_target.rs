@@ -1,13 +1,13 @@
-//! What a scale, a restart, a cordon, a suspend or a trigger needs before its popup
-//! opens: the kind of the object, its uid, its replicas, the name of the Job of a
+//! What a scale, a restart, a cordon, a suspend, a trigger or a rollback needs before its
+//! popup opens: the kind of the object, its uid, its replicas, the name of the Job of a
 //! trigger and the notes of the popup. Private: it reads the generic browser. Nothing
 //! here sends a request: every fact is one the app already holds (the name of the Job
 //! comes from the clock of the host).
 //!
 //! - The kind comes from discovery ([`KindHost::kind_of_key`]); an unknown kind, a
 //!   kind the action does not apply to (a namespaced workload of `apps` for a scale or
-//!   a restart, a Node for a cordon, a namespaced CronJob of `batch` for a suspend or a
-//!   trigger), a scope that does not match the key, or a name,
+//!   a restart, a Deployment for a rollback, a Node for a cordon, a namespaced CronJob of
+//!   `batch` for a suspend or a trigger), a scope that does not match the key, or a name,
 //!   namespace, group, version or plural that cannot go in the path of the request is
 //!   `protected.invalid_target`.
 //! - The uid comes from the open generic detail (`/metadata/uid`), then the rows of the
@@ -21,16 +21,19 @@
 //!   `argocd.argoproj.io/instance` label of its detail or its row). A suspend or a
 //!   resume has the Argo CD note only (a sync may set `spec.suspend` back). A restart
 //!   has none (Argo CD does not compare the annotation it sets), nor do a cordon and a
-//!   trigger.
+//!   trigger. The popup of a rollback says Argo CD with what the cluster is asked next
+//!   ([`super::rollout_io`]).
 //! - The Job of a trigger is named `<cronjob>-manual-<suffix>` from the clock of the
 //!   host when the popup opens ([`manual_job_name`]): the popup shows that name and the
 //!   `POST` sends it.
 
 use kd_api::codes::param;
 use kd_api::protected::{
-    ProtectedAction, SyncFacts, WriteFacts, WriteNote, is_cron_job, is_node, restartable, scalable,
+    ProtectedAction, SyncFacts, WriteFacts, WriteNote, is_cron_job, is_deployment, is_node,
+    restartable, scalable,
 };
 use kd_api::resources::GenericRow;
+use kd_api::rollout::RollbackFacts;
 use kd_api::{Code, ObjectKey, Params, UnixMillis};
 use kd_core::confirmed::WriteObject;
 use kd_core::trigger::{TriggerRequest, manual_job_name};
@@ -70,6 +73,8 @@ pub(crate) struct WriteTarget {
     pub(crate) job: Option<String>,
     /// What a sync deploys, once the Application is read.
     pub(crate) sync: Option<SyncFacts>,
+    /// What a rollback changes, once the ReplicaSets are read.
+    pub(crate) rollback: Option<Box<RollbackFacts>>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -100,7 +105,7 @@ impl WriteTarget {
         })
     }
 
-    /// The object of a request an operator carries out.
+    /// The object of a request an operator carries out, or of a rollback.
     pub(crate) fn object(&self) -> WriteObject {
         WriteObject {
             group: self.group.clone(),
@@ -121,13 +126,14 @@ impl WriteTarget {
             replicas: self.replicas,
             job: self.job.clone(),
             sync: self.sync.clone(),
+            rollback: self.rollback.clone(),
             notes: self.notes.clone(),
         }
     }
 }
 
-/// The target of the scale, the restart, the cordon, the suspend or the trigger
-/// `action`, or why there is none (a code and its params); `now` names the Job of a
+/// The target of the scale, the restart, the cordon, the suspend, the trigger or the
+/// rollback `action`, or why there is none (a code and its params); `now` names the Job of a
 /// trigger. Any other action has none (`protected.invalid_target`).
 pub(crate) fn resolve(
     kinds: &KindHost,
@@ -150,6 +156,7 @@ pub(super) fn resolve_in(
     let (applies, namespaced) = match action {
         ProtectedAction::Scale { .. } => (scalable(object.kind), true),
         ProtectedAction::Restart { .. } => (restartable(object.kind), true),
+        ProtectedAction::Rollback { .. } => (is_deployment(object.kind), true),
         ProtectedAction::Cordon { .. } => (is_node(object.kind), false),
         ProtectedAction::Suspend { .. } | ProtectedAction::Trigger { .. } => {
             (is_cron_job(object.kind), true)
@@ -177,6 +184,7 @@ pub(super) fn resolve_in(
         job: matches!(action, ProtectedAction::Trigger { .. })
             .then(|| manual_job_name(&object.name, now)),
         sync: None,
+        rollback: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

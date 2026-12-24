@@ -313,7 +313,11 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::WriteNotFound
         | Code::WriteNoAnswer
         | Code::WriteSyncRunning
-        | Code::WriteRenewRunning => (&[], &[KIND, NAMESPACE, NAME]),
+        | Code::WriteRenewRunning
+        | Code::WriteRolloutPaused => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::WriteRevisionGone | Code::WriteRevisionCurrent => {
+            (&[], &[KIND, NAMESPACE, NAME, REVISION])
+        }
         Code::ScaleConflict
         | Code::ScaleInvalid
         | Code::RestartConflict
@@ -587,6 +591,7 @@ mod tests {
             param::TO_VERSION,
             param::JSON_PATH,
             param::PATH,
+            param::REVISION,
             param::EXIT_CODE,
             param::SERVER,
             param::COMMAND,

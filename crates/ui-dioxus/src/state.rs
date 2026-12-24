@@ -690,6 +690,8 @@ pub struct UiState {
     pub protected: crate::protected::ProtectedUi,
     /// The values of a Secret: the "Copié" note of a copied value.
     pub secret_values: crate::secret_values::SecretValuesUi,
+    /// The versions of a Deployment: the one whose changes are unfolded.
+    pub rollout: crate::rollout::RolloutUi,
     /// The port-forwards: the fields of the dialog, the cursor and the unfolded row of
     /// their page.
     pub port_forward: crate::port_forward::PortForwardUi,
@@ -917,6 +919,7 @@ impl Default for UiState {
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
             secret_values: crate::secret_values::SecretValuesUi::default(),
+            rollout: crate::rollout::RolloutUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),
             check_serial: 0,

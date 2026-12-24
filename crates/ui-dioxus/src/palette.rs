@@ -516,7 +516,8 @@ pub fn object_actions_in(
             | ObjectAction::Refresh
             | ObjectAction::Sync
             | ObjectAction::Resync
-            | ObjectAction::Renew => RowAction::Ask(key.clone(), *action),
+            | ObjectAction::Renew
+            | ObjectAction::Rollback => RowAction::Ask(key.clone(), *action),
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
             ObjectAction::Edit => RowAction::Edit(key.clone()),
             ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),

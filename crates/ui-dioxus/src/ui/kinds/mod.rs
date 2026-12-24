@@ -11,7 +11,8 @@
 //!   part of the group file of this folder (`workloads.rs`, `network.rs`, `config.rs`,
 //!   `storage.rs`, `cluster.rs`, `access.rs`), which draws nothing by default, then the
 //!   "Ports" section of a kind that declares ports (a Service, a Deployment, a
-//!   StatefulSet: [`super::ports`]).
+//!   StatefulSet: [`super::ports`]); the versions of a Deployment after its conditions
+//!   ([`super::rollout`]).
 
 mod access;
 mod cluster;
@@ -348,6 +349,11 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         .as_ref()
         .filter(|_| !summary.ports.is_empty())
         .map(|key| super::ports::section(view, key, &summary.ports));
+    // The versions of a Deployment, each with the way back to it.
+    let versions = key
+        .as_ref()
+        .filter(|key| kd_api::protected::is_deployment(key.kind))
+        .map(|key| super::rollout::section(view, key));
     let conditions_title = catalog.text(kind_keys::SUMMARY_CONDITIONS);
     let show_conditions = !summary.metadata_only
         && !(summary.conditions.is_empty()
@@ -372,6 +378,9 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                 h3 { "{conditions_title}" }
                 {conditions(view, &summary.conditions)}
             }
+        }
+        if let Some(versions) = versions {
+            {versions}
         }
     }
 }

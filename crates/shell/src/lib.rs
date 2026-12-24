@@ -138,6 +138,8 @@ mod palette_build;
 // The port-forwards of a live host (uses kd-core `port_forward`).
 mod port_forward;
 mod protected;
+// The versions of the Deployment open in the detail (uses kd-core `rollout`).
+mod rollout;
 // "Afficher les valeurs": the values of the Secret open in the detail (uses kd-core
 // `secret_values`).
 mod secret_values;

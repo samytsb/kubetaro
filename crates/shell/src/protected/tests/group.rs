@@ -529,6 +529,7 @@ fn a_write_group_sends_the_single_action_and_keeps_its_causes() {
         replicas: Some(2),
         job: None,
         sync: None,
+        rollback: None,
         notes: Vec::new(),
     };
     let action = GroupAction::Scale { replicas: 5 };

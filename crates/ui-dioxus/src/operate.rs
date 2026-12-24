@@ -17,7 +17,8 @@
 //! # The popup of a sync
 //!
 //! It opens at once and the host reads the Application: until then it says so and its
-//! action button is off ([`reads`]).
+//! action button is off ([`reads`]). The one of a rollback ([`crate::rollout`]) does the
+//! same.
 
 use kd_api::group::GroupAction;
 use kd_api::protected::{ProtectedAction, is_application, is_certificate, is_external_secret};
@@ -73,13 +74,14 @@ pub fn group_action(action: ObjectAction) -> Option<GroupAction> {
     }
 }
 
-/// The gate of `action`, when an operator carries it out.
+/// The gate of `action`, when an operator carries it out, or for a rollback.
 pub fn kind_of(action: &ProtectedAction) -> Option<ActionKind> {
     match action {
         ProtectedAction::Refresh { .. } => Some(ActionKind::Refresh),
         ProtectedAction::Sync { .. } => Some(ActionKind::Sync),
         ProtectedAction::Resync { .. } => Some(ActionKind::Resync),
         ProtectedAction::Renew { .. } => Some(ActionKind::Renew),
+        ProtectedAction::Rollback { .. } => Some(ActionKind::Rollback),
         _ => None,
     }
 }
@@ -115,11 +117,12 @@ pub fn option(data: &ProtectedData) -> Option<bool> {
 /// Whether the popup on screen waits for what the host reads: its action button is off.
 pub fn reads(data: &ProtectedData) -> bool {
     data.confirmation.as_ref().is_some_and(|pending| {
-        matches!(pending.action, ProtectedAction::Sync { .. })
-            && pending
-                .write
-                .as_ref()
-                .is_none_or(|facts| facts.sync.is_none())
+        let facts = pending.write.as_ref();
+        match pending.action {
+            ProtectedAction::Sync { .. } => facts.is_none_or(|facts| facts.sync.is_none()),
+            ProtectedAction::Rollback { .. } => facts.is_none_or(|facts| facts.rollback.is_none()),
+            _ => false,
+        }
     })
 }
 

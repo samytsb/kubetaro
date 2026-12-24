@@ -402,12 +402,12 @@ switch, copying text to the clipboard (a command, the chain in Markdown or JSON,
 YAML of the detail, the diagnostic report, a Secret value), opening the login URL of
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
 neither touches a cluster), and the protected actions: "Supprimer…", "Éditer",
-"Mettre à l'échelle…", "Redémarrer…", "Cordonner…" or "Décordonner…", "Drainer…",
+"Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
 "Resynchroniser…", "Renouveler…", and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
 action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
-un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordonner",
+un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Cordonner",
 "Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
 "Resynchroniser", "Renouveler", "Ouvrir le shell"). Nothing is
 typed in the popup.
@@ -422,10 +422,10 @@ the popup showed (for a delete, the same object and uid too; for an edit, the sa
 object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend or a
 trigger, the same object and uid, for a scale the same count, and for a trigger the
 same Job name), and the reasons that refuse the action are checked again. The popup is 460
-px wide, 560 px for the list of changes of an edit and for a group. The pill of the top bar says so with "Protégé"
+px wide, 560 px for the list of changes of an edit or of a rollback and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
-scale, restart, cordon, suspend, trigger, drain, refresh, sync, resync, renew and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
+scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
@@ -565,6 +565,32 @@ or 422 (with the causes of the server), any other failure and no answer in 30 s 
 banner. One log line per request: the action, the object, the count, the status and
 the code. The assistant never proposes, prepares or sends a scale or a restart.
 
+*Rollback.* A Deployment (of `apps`; never a StatefulSet or a DaemonSet) has "Revenir en
+arrière…" after "Redémarrer…" on the bar, in the menu of a row and in the palette: it goes
+back to the version before the current one, as `kubectl rollout undo`. Each version of its
+detail (D4) has "Revenir à cette version…", for that one (`--to-revision`). The gate and
+the reasons are those of a scale; there is no key and no group.
+- The popup, "Revenir en arrière : Deployment api", opens at once and reads the Deployment
+  and its ReplicaSets: "Lecture des versions…", "…" in the place of each value, and
+  "Revenir en arrière" dimmed until the answer. Then it shows "Version 4 → 2" with the age
+  of the version put back, its images, and every change of the Pod template, before and
+  after, in the list of an edit.
+- When Argo CD manages the Deployment, an amber well says that it will put the version of
+  Git back, at once when it syncs by itself, and that Git is the place to change. The
+  rollback stays possible.
+- It says that the Pods are replaced as the strategy of the Deployment says and that the
+  number of replicas does not change. The button reads both again and sends one change: the
+  Pod template of that version and its annotations, as kubectl does, which makes a new
+  version of it. The Deployment or that version changed since the popup: a conflict, nothing
+  sent.
+- Nothing is sent either, and the popup closes, when the rollout is paused (a banner with
+  `kubectl rollout resume`), when the version is no longer kept and when it is the current
+  one (a toast each).
+
+Its other answers are those of a scale; a 403 names `patch deployments.apps`, or the read
+that was refused (`get deployments.apps`, `list replicasets.apps`). The assistant never
+proposes, prepares or sends a rollback.
+
 *Cordon, drain, trigger and suspend.* A Node has "Cordonner…" or "Décordonner…" (the
 one that applies: the "SchedulingDisabled" of its detail, else the `Status` of its
 row), then "Drainer…". A CronJob (of `batch`) has "Déclencher…", then "Suspendre…" or
@@ -684,7 +710,8 @@ of the replicas, with the number of objects in its title and one count for all. 
 a sync have the box to tick of the single action, off at first, one for all; the popup of a
 group sync reads nothing, so it names neither the revisions nor what a prune deletes, and says
 that each Application is deployed at the revision of its own spec. A Certificate is renewed
-one at a time (an issuer limits how many it signs). With nothing
+one at a time (an issuer limits how many it signs), and a Deployment is rolled back one at
+a time (each has its own versions). With nothing
 left to send, or more than 1 000 objects, no popup opens and a toast says why. The popup lists
 the rows the host holds as checked: it is asked for only once the host has every check made.
 On the button, the host sends for each object the request of the single action, with the uid
@@ -962,8 +989,8 @@ en Markdown (`y`, a Pod or an ExternalSecret: the chain is shown, then copied on
 is there), Redirection de port… (`⇧F`, a Pod after Shell, a Service, Deployment or
 StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason it is
 dimmed), Mettre à l'échelle… (a Deployment, StatefulSet or ReplicaSet: its drawer and
-the dialog of the replicas; protected, L8) and Redémarrer… (a Deployment, StatefulSet
-or DaemonSet; protected, L8), Actualiser… and Synchroniser… (an Application),
+the dialog of the replicas; protected, L8), Redémarrer… (a Deployment, StatefulSet
+or DaemonSet; protected, L8) and Revenir en arrière… (a Deployment; protected, L8), Actualiser… and Synchroniser… (an Application),
 Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
 "protégée · demande une confirmation"; its drawer on the YAML tab in edit mode, L8)
 and last Supprimer… (`⌘⌫`, a trash icon, "protégée · demande une confirmation";
@@ -1221,7 +1248,7 @@ can open (the menu of the cause). A click on "⋮", a right-click on the row, or
 the menu of that row; "⋮" of the same row, a click outside, Escape, Tab or ⇧F10 again
 close it, and the focus goes back to the rows. Its items come from the model of the
 action bar (D1): the actions of the bar of the object but "Supprimer…" ("Logs",
-"Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Actualiser…",
+"Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Actualiser…",
 "Synchroniser…", "Resynchroniser…", "Renouveler…", "Éditer"), with the same gates and the same disabled reasons
 (tooltip and accessible description), then "Copier le nom" and, on the Pods and
 External Secrets lists and on an issue whose pane shows the chain of its cause,
@@ -1230,7 +1257,7 @@ item runs what the button of the bar runs: "Logs" opens the detail on its Logs t
 "Shell" starts the exec flow of `s` (the container chooser, the plugin approval, the
 confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 "Mettre à l'échelle…" opens the dialog of the replicas,
-"Redirection de port…", "Redémarrer…", the actions of an operator and "Supprimer…" only ask the host (its
+"Redirection de port…", "Redémarrer…", "Revenir en arrière…", the actions of an operator and "Supprimer…" only ask the host (its
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
 (the Why tab of its drawer, the pane of the issue) and copies it once it is there.
@@ -1310,7 +1337,8 @@ YAML tab in edit mode, L8) and "Supprimer… `⌘⌫`". A Pod has "Logs
 "Redirection de port…" (its dialog lets the user pick the port; each declared port also
 has its own "Rediriger…" in the Overview, D4). "Redirection de port…" only opens the
 dialog of L8. A Deployment, a StatefulSet or a ReplicaSet has "Mettre à l'échelle…",
-and a Deployment, a StatefulSet or a DaemonSet "Redémarrer…" (L8), before "Éditer"; so
+a Deployment, a StatefulSet or a DaemonSet "Redémarrer…", and a Deployment "Revenir en
+arrière…" (L8), before "Éditer"; so
 have an Application "Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…"
 and a Certificate "Renouveler…" (L8). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
@@ -1377,7 +1405,7 @@ and is dimmed with the reason of "Redirection de port…"); the ports of a conta
 a Pod have the same rows;
 "Conditions" (type in mono, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
-ConfigMap, a Secret, a ServiceAccount…); "Derniers événements" (the 3 newest, "Tous (n)"
+ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the drawer shows elsewhere (its
@@ -1388,6 +1416,19 @@ UI font, names, versions and dates in mono. Then (on the right in two columns): 
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
+
+*Versions.* The host reads the ReplicaSets of the Deployment open in the detail, and again
+when the Deployment changes, 3 s apart at least. One row per version it keeps (50 at most,
+then how many more), the newest first: its number, "actuelle" for the one it runs, its
+ready Pods ("1/3 Pods", or "aucun Pod"), its age, its images in mono, and its
+`kubernetes.io/change-cause` when somebody wrote one. Under each other version,
+"2 changements" unfolds what going back to it changes in the Pod template (one version at a
+time), and "Revenir à cette version…" opens the popup of L8 (it ignores clicks for 500 ms
+after the detail opened, and is dimmed with the reason of "Revenir en arrière…"). Two
+amber lines come first when they apply: Argo CD manages the Deployment, so it would undo a
+rollback; its rollout is paused, so Kubernetes rolls nothing back (the buttons are dimmed).
+A refused read is a banner in the section, with its `kubectl auth can-i` command and
+"Copier la commande".
 
 *Secret values.* The "Clés" section of a Secret (one the engine holds, or one opened
 from the generic Secrets page) has one button in its heading: "Afficher les valeurs".

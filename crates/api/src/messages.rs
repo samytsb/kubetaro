@@ -22,6 +22,7 @@ use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
 use crate::port_forward::ForwardRequest;
 use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::resources::ResourceId;
+use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
@@ -474,6 +475,14 @@ pub enum Event {
         code: Code,
         /// Its parameters (`command`: the command to copy when kubectl is missing).
         params: Params,
+    },
+    /// The versions of the Deployment open in the detail ([`crate::rollout`]): sent when it
+    /// opens, once its ReplicaSets are read, then each time they are read again.
+    RolloutUpdated {
+        /// The Deployment.
+        deployment: ObjectKey,
+        /// Where its versions stand.
+        state: RolloutState,
     },
     /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
     /// values view only (never stored, logged or put in a tooltip). Drop them when the
@@ -1485,6 +1494,7 @@ mod tests {
                 replicas: Some(3),
                 job: None,
                 sync: None,
+                rollback: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

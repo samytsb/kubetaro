@@ -23,7 +23,8 @@
 //!   `PATCH` of a scale, a restart, a cordon or a suspend, after confirmation),
 //!   [`trigger`] (the read of a CronJob and the one `POST` of its Job, after
 //!   confirmation), [`operate`] (the refresh, the sync, the resync and the renewal an
-//!   operator carries out, after confirmation; [`confirmed`] sends them),
+//!   operator carries out, after confirmation; [`confirmed`] sends them), [`rollout`]
+//!   (the versions of a Deployment and its rollback, after confirmation),
 //!   [`exec_script`] (the exec and drain scripts and their quoting) and
 //!   [`port_forward`]
 //!   (one `kubectl port-forward` as a managed child process). The live host in kd-shell wires them to the [`engine`].
@@ -95,6 +96,8 @@ pub mod trigger;
 pub mod confirmed;
 
 pub mod operate;
+
+pub mod rollout;
 
 pub mod exec_script;
 

@@ -400,7 +400,15 @@ mod tests {
         );
         assert_eq!(
             items(&deployment, false),
-            vec![PortForward, Scale, Restart, Edit, CopyName, Delete]
+            vec![
+                PortForward,
+                Scale,
+                Restart,
+                Rollback,
+                Edit,
+                CopyName,
+                Delete
+            ]
         );
         let daemon_set = ObjectKey::namespaced(
             Kind::Resource(ResourceId::of("apps", "daemonsets")),

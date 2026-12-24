@@ -574,8 +574,8 @@ impl ProtectedData {
     }
 
     /// A write that did not go through: a banner with what the cluster answered. A toast
-    /// when there is nothing to do but know it: the object is gone, its operator already
-    /// works on it.
+    /// when there is nothing to do but know it: the object or its version is gone, its
+    /// operator already works on it, it runs that version already.
     fn write_refused(&mut self, code: Code, params: Params, causes: Vec<EditCause>) {
         if matches!(
             code,
@@ -587,6 +587,8 @@ impl ProtectedData {
                 | Code::WriteNotFound
                 | Code::WriteSyncRunning
                 | Code::WriteRenewRunning
+                | Code::WriteRevisionGone
+                | Code::WriteRevisionCurrent
         ) {
             self.toast(Toast::Reason { code, params });
         } else {
@@ -815,6 +817,8 @@ pub enum ActionKind {
     Resync,
     /// "Renouveler…": the popup of the host.
     Renew,
+    /// "Revenir en arrière…": the popup of the host.
+    Rollback,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,
@@ -905,8 +909,8 @@ pub fn edit_block(
 }
 
 /// Why the write `kind` of `object` (a scale, a restart, a cordon or an uncordon, a
-/// suspend or a resume, a trigger, a request of [`crate::operate`]) is disabled: [`block_reason`], or the host refused
-/// it (the same gate on the action bar, the menu of a row and the palette). Any other
+/// suspend or a resume, a trigger, a rollback, a request of [`crate::operate`]) is
+/// disabled: [`block_reason`], or the host refused it (the same gate on the action bar, the menu of a row and the palette). Any other
 /// `kind` is not gated here.
 pub fn write_block(
     frame: &Frame,

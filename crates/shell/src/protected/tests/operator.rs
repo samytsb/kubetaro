@@ -30,6 +30,7 @@ fn target() -> WriteTarget {
         replicas: None,
         job: None,
         sync: None,
+        rollback: None,
         notes: Vec::new(),
     }
 }
@@ -64,7 +65,12 @@ fn popup(events: &[Event]) -> &ConfirmationRequest {
 /// A host whose popup of a sync is open: its number, and the number of the read.
 fn reading(host: &mut ProtectedHost, gate: &Gate<'_>) -> (u64, u64) {
     let tasks = host.handle(&Command::RequestProtectedAction { action: sync() }, gate);
-    let [ProtectedTask::ReadSync { id, target: read }] = tasks.as_slice() else {
+    let [
+        ProtectedTask::ReadFacts {
+            id, target: read, ..
+        },
+    ] = tasks.as_slice()
+    else {
         panic!("{tasks:?}");
     };
     assert_eq!(*read, target());
@@ -107,9 +113,9 @@ fn a_sync_is_confirmed_only_once_its_popup_says_what_it_deploys() {
     // Read: the popup comes again, with a new number.
     let mut host = ProtectedHost::new();
     let (first, id) = reading(&mut host, &asking);
-    host.apply(ProtectedInput::SyncRead {
+    host.apply(ProtectedInput::FactsRead {
         id,
-        result: Ok(facts()),
+        result: Ok(ReadFacts::Sync(facts())),
     });
     let events = sent(&mut host);
     let read = popup(&events).clone();
@@ -172,9 +178,9 @@ fn the_option_can_change_while_the_application_is_read() {
     let (first, id) = reading(&mut host, &asking);
     let events = change(&mut host, first, true, &gate);
     let pruned = popup(&events).request;
-    host.apply(ProtectedInput::SyncRead {
+    host.apply(ProtectedInput::FactsRead {
         id,
-        result: Ok(facts()),
+        result: Ok(ReadFacts::Sync(facts())),
     });
     let events = sent(&mut host);
     let read = popup(&events);
@@ -202,7 +208,7 @@ fn a_read_that_fails_closes_the_popup_and_a_late_one_opens_nothing() {
     let gate = live(&identity, CONTEXT);
     let mut host = ProtectedHost::new();
     let (first, id) = reading(&mut host, &asking);
-    host.apply(ProtectedInput::SyncRead {
+    host.apply(ProtectedInput::FactsRead {
         id,
         result: Err((Code::WriteSyncRunning, Params::new())),
     });
@@ -218,16 +224,16 @@ fn a_read_that_fails_closes_the_popup_and_a_late_one_opens_nothing() {
     // Closed, or replaced by another popup: the answer opens nothing.
     let (_, id) = reading(&mut host, &asking);
     host.handle(&Command::CancelProtectedAction, &gate);
-    host.apply(ProtectedInput::SyncRead {
+    host.apply(ProtectedInput::FactsRead {
         id,
-        result: Ok(facts()),
+        result: Ok(ReadFacts::Sync(facts())),
     });
     assert!(sent(&mut host).is_empty());
     let (_, id) = reading(&mut host, &asking);
     request(&mut host, exec_action(), &gate);
-    host.apply(ProtectedInput::SyncRead {
+    host.apply(ProtectedInput::FactsRead {
         id,
-        result: Ok(facts()),
+        result: Ok(ReadFacts::Sync(facts())),
     });
     assert!(sent(&mut host).is_empty());
     assert_eq!(

@@ -458,7 +458,7 @@ fn is_annotations(path: &[String]) -> bool {
 
 /// A path as the popup shows it: `spec.replicas`, `metadata.labels["app.kubernetes.io/name"]`,
 /// display-safe and cut at [`MAX_PATH_CHARS`].
-fn display_path(path: &[String]) -> String {
+pub(crate) fn display_path(path: &[String]) -> String {
     let mut text = String::new();
     for key in path {
         let safe = display_safe(key);
@@ -484,7 +484,7 @@ fn display_path(path: &[String]) -> String {
 
 /// One value as the popup shows it: a string as is, anything else in compact JSON;
 /// display-safe and cut at [`MAX_CHANGE_VALUE_CHARS`].
-fn change_value(value: &Value) -> String {
+pub(crate) fn change_value(value: &Value) -> String {
     let text = match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),

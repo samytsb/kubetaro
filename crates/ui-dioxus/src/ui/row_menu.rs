@@ -60,6 +60,9 @@ pub const TRIGGER_REASON_ID: &str = "row-menu-trigger-reason";
 /// The id of the hidden reason of "Suspendre…" or "Reprendre…" in the menu of a row.
 pub const SUSPEND_REASON_ID: &str = "row-menu-suspend-reason";
 
+/// The id of the hidden reason of "Revenir en arrière…" in the menu of a row.
+pub const ROLLBACK_REASON_ID: &str = "row-menu-rollback-reason";
+
 /// The id of the hidden reason of "Actualiser…" in the menu of a row.
 pub const REFRESH_REASON_ID: &str = "row-menu-refresh-reason";
 

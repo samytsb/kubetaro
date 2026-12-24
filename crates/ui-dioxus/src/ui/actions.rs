@@ -43,6 +43,9 @@ pub const DETAIL_TRIGGER_REASON_ID: &str = "detail-trigger-reason";
 /// detail.
 pub const DETAIL_SUSPEND_REASON_ID: &str = "detail-suspend-reason";
 
+/// The id of the hidden reason of "Revenir en arrière…" on the bar of the detail.
+pub const DETAIL_ROLLBACK_REASON_ID: &str = "detail-rollback-reason";
+
 /// The id of the hidden reason of "Actualiser…" on the bar of the detail.
 pub const DETAIL_REFRESH_REASON_ID: &str = "detail-refresh-reason";
 
@@ -72,6 +75,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Detail, ObjectAction::Drain) => DETAIL_DRAIN_REASON_ID,
         (Surface::Detail, ObjectAction::Trigger) => DETAIL_TRIGGER_REASON_ID,
         (Surface::Detail, ObjectAction::Suspend | ObjectAction::Resume) => DETAIL_SUSPEND_REASON_ID,
+        (Surface::Detail, ObjectAction::Rollback) => DETAIL_ROLLBACK_REASON_ID,
         (Surface::Detail, ObjectAction::Refresh) => DETAIL_REFRESH_REASON_ID,
         (Surface::Detail, ObjectAction::Sync) => DETAIL_SYNC_REASON_ID,
         (Surface::Detail, ObjectAction::Resync) => DETAIL_RESYNC_REASON_ID,
@@ -90,6 +94,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Row, ObjectAction::Suspend | ObjectAction::Resume) => {
             super::row_menu::SUSPEND_REASON_ID
         }
+        (Surface::Row, ObjectAction::Rollback) => super::row_menu::ROLLBACK_REASON_ID,
         (Surface::Row, ObjectAction::Refresh) => super::row_menu::REFRESH_REASON_ID,
         (Surface::Row, ObjectAction::Sync) => super::row_menu::SYNC_REASON_ID,
         (Surface::Row, ObjectAction::Resync) => super::row_menu::RESYNC_REASON_ID,
@@ -109,6 +114,7 @@ pub(super) fn label(view: &View, action: ObjectAction) -> String {
         ObjectAction::PortForward => catalog.text(keys::PORT_FORWARD_ACTION),
         ObjectAction::Scale => catalog.text(keys::SCALE_ACTION),
         ObjectAction::Restart => catalog.text(keys::RESTART_ACTION),
+        ObjectAction::Rollback => catalog.text(kd_catalog::rollout::keys::ACTION),
         ObjectAction::Cordon => catalog.text(keys::CORDON_ACTION),
         ObjectAction::Uncordon => catalog.text(keys::UNCORDON_ACTION),
         ObjectAction::Drain => catalog.text(keys::DRAIN_ACTION),
@@ -136,6 +142,7 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
         ObjectAction::PortForward => icons::forward,
         ObjectAction::Scale => icons::scale,
         ObjectAction::Restart => icons::restart,
+        ObjectAction::Rollback => icons::undo,
         ObjectAction::Cordon => icons::ban,
         ObjectAction::Uncordon => icons::check_circle,
         ObjectAction::Drain => icons::arrow_out,
@@ -182,6 +189,7 @@ pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> El
     let forward = button_for(ObjectAction::PortForward);
     let scale = button_for(ObjectAction::Scale);
     let restart = button_for(ObjectAction::Restart);
+    let rollback = button_for(ObjectAction::Rollback);
     // One of each pair is drawn: the one of the state held.
     let cordon = button_for(ObjectAction::Cordon).or_else(|| button_for(ObjectAction::Uncordon));
     let drain = button_for(ObjectAction::Drain);
@@ -198,6 +206,7 @@ pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> El
         {forward}
         {scale}
         {restart}
+        {rollback}
         {cordon}
         {drain}
         {trigger}

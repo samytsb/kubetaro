@@ -14,6 +14,7 @@
 //!   host lets the user pick the port);
 //! - a Deployment, a StatefulSet or a ReplicaSet: "Mettre à l'échelle…" (a small dialog
 //!   with the number of replicas, then the popup of the host, "3 → 5");
+//! - a Deployment: "Revenir en arrière…" (the popup of the host, [`crate::rollout`]);
 //! - a Deployment, a StatefulSet or a DaemonSet: "Redémarrer…" (the popup of the host,
 //!   as `kubectl rollout restart`);
 //! - a Node: "Cordonner…" or "Décordonner…" (the one that applies, [`ObjectState`]),
@@ -82,6 +83,9 @@ pub enum ObjectAction {
     Scale,
     /// "Redémarrer…": the confirmation popup of the host (protected).
     Restart,
+    /// "Revenir en arrière…" of a Deployment, to the version before: the confirmation popup
+    /// of the host (protected, [`crate::rollout`]).
+    Rollback,
     /// "Cordonner…" of a schedulable Node: the confirmation popup of the host
     /// (protected).
     Cordon,
@@ -142,6 +146,7 @@ impl ObjectAction {
             | ObjectAction::PortForward
             | ObjectAction::Scale
             | ObjectAction::Restart
+            | ObjectAction::Rollback
             | ObjectAction::Cordon
             | ObjectAction::Uncordon
             | ObjectAction::Drain
@@ -166,6 +171,7 @@ impl ObjectAction {
             ObjectAction::PortForward => Some(ActionKind::PortForward),
             ObjectAction::Scale => Some(ActionKind::Scale),
             ObjectAction::Restart => Some(ActionKind::Restart),
+            ObjectAction::Rollback => Some(ActionKind::Rollback),
             ObjectAction::Cordon | ObjectAction::Uncordon => Some(ActionKind::Cordon),
             ObjectAction::Drain => Some(ActionKind::Drain),
             ObjectAction::Trigger => Some(ActionKind::Trigger),
@@ -194,6 +200,7 @@ impl ObjectAction {
             ObjectAction::CopyChain => Some("y"),
             ObjectAction::Scale
             | ObjectAction::Restart
+            | ObjectAction::Rollback
             | ObjectAction::Cordon
             | ObjectAction::Uncordon
             | ObjectAction::Drain
@@ -284,7 +291,7 @@ pub fn of(key: &ObjectKey) -> Vec<ObjectAction> {
 }
 
 /// The actions of `key` in `state`, in order: the kind's own (Logs, Shell,
-/// port-forward, scale, restart, cordon or uncordon and drain, trigger and suspend or
+/// port-forward, scale, restart, rollback, cordon or uncordon and drain, trigger and suspend or
 /// resume, the values of a Secret), then Edit and Delete, then the copies.
 pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
     let mut actions = Vec::new();
@@ -300,6 +307,9 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
     }
     if key.namespace.is_some() && kd_api::protected::restartable(key.kind) {
         actions.push(ObjectAction::Restart);
+    }
+    if key.namespace.is_some() && kd_api::protected::is_deployment(key.kind) {
+        actions.push(ObjectAction::Rollback);
     }
     // A Node (cluster-scoped), a CronJob of `batch` (namespaced): kd-api decides.
     if key.namespace.is_none() && is_node(key.kind) {
@@ -369,6 +379,7 @@ pub fn block(
         ActionKind::Drain => drain_block(frame, data, key),
         kind @ (ActionKind::Scale
         | ActionKind::Restart
+        | ActionKind::Rollback
         | ActionKind::Cordon
         | ActionKind::Suspend
         | ActionKind::Trigger
@@ -392,6 +403,7 @@ pub fn command(key: &ObjectKey, action: ObjectAction, language: Locale) -> Optio
     match action {
         ObjectAction::PortForward => Some(crate::port_forward::request(key, None, None)),
         ObjectAction::Restart => Some(restart_request(key)),
+        ObjectAction::Rollback => Some(crate::rollout::request(key, None)),
         ObjectAction::Cordon => Some(cordon_request(key, true)),
         ObjectAction::Uncordon => Some(cordon_request(key, false)),
         ObjectAction::Drain => Some(drain_request(key, language)),
@@ -422,7 +434,7 @@ pub enum Surface {
 /// ([`crate::protected::exec_click`], [`crate::keys::start_exec`]); "Éditer" shows the
 /// YAML tab in edit mode ([`crate::edit::start`]); "Mettre à l'échelle…" opens its
 /// dialog ([`crate::protected::open_scale`]); "Redirection de port…", "Redémarrer…",
-/// "Cordonner…", "Décordonner…", "Drainer…", "Déclencher…", "Suspendre…",
+/// "Revenir en arrière…", "Cordonner…", "Décordonner…", "Drainer…", "Déclencher…", "Suspendre…",
 /// "Reprendre…" and "Supprimer…" only ask the host ([`command`]). The commands of a row
 /// carry the generation of its table ([`crate::row_menu::RowMenu::table`]).
 pub fn click(
@@ -531,16 +543,16 @@ mod tests {
             vec![PortForward, Edit, Delete]
         );
         assert_eq!(placed(&service, Place::Menu), vec![CopyName]);
-        // The workloads: scale and restart where kubectl has them, Delete last.
-        for workload in [
-            resource("apps", "deployments", "api"),
-            resource("apps", "statefulsets", "db"),
-        ] {
-            assert_eq!(
-                placed(&workload, Place::Bar),
-                vec![PortForward, Scale, Restart, Edit, Delete]
-            );
-        }
+        // The workloads: scale and restart where kubectl has them, the rollback of a
+        // Deployment only, Delete last.
+        assert_eq!(
+            placed(&resource("apps", "deployments", "api"), Place::Bar),
+            vec![PortForward, Scale, Restart, Rollback, Edit, Delete]
+        );
+        assert_eq!(
+            placed(&resource("apps", "statefulsets", "db"), Place::Bar),
+            vec![PortForward, Scale, Restart, Edit, Delete]
+        );
         let daemon_set = resource("apps", "daemonsets", "agent");
         assert_eq!(placed(&daemon_set, Place::Bar), vec![Restart, Edit, Delete]);
         let replica_set = resource("apps", "replicasets", "api-7d9f8c6b5");

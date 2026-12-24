@@ -1,6 +1,6 @@
 //! What the writes that read before they write have in common: one `GET` of an object, one
 //! request that changes it, and the `write.*` codes of their answers. [`crate::operate`]
-//! builds the requests; nothing here knows what they mean.
+//! and [`crate::rollout`] build the requests; nothing here knows what they mean.
 //!
 //! - **No retry**: each request leaves once, within [`REQUEST_DEADLINE`]. The transport's
 //!   own single resend after a 401 credential refresh is unchanged: the server refused
@@ -39,11 +39,17 @@ pub(crate) const JSON_MEDIA_TYPE: &str = "application/json";
 /// The media type of a JSON merge patch (RFC 7386).
 pub(crate) const MERGE_PATCH_MEDIA_TYPE: &str = "application/merge-patch+json";
 
+/// The media type of a JSON patch (RFC 6902).
+pub(crate) const JSON_PATCH_MEDIA_TYPE: &str = "application/json-patch+json";
+
 /// Which request of a confirmed write failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteStep {
     /// The read of the object: nothing was changed.
     Read,
+    /// The list of the objects it controls (a rollback: its ReplicaSets): nothing was
+    /// changed.
+    List,
     /// The request that changes it.
     Write,
 }

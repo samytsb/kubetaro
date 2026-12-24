@@ -74,6 +74,7 @@ pub(super) fn resolve_in(
         replicas: None,
         job: None,
         sync: None,
+        rollback: None,
         notes: Vec::new(),
     };
     if target.object().path().is_none() {

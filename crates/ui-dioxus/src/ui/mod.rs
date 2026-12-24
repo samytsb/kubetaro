@@ -74,6 +74,7 @@ pub mod picker;
 pub mod port_forward;
 pub mod ports;
 pub mod protected;
+pub mod rollout;
 pub mod row_menu;
 pub mod secret_values;
 pub mod shortcuts;

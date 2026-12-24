@@ -964,6 +964,8 @@ pub struct HostData {
     /// The values of the Secret open in the detail, or their read (see
     /// [`crate::secret_values`]; their `Debug` form hides them).
     pub secret_values: Option<crate::secret_values::SecretValuesData>,
+    /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
+    pub rollout: Option<crate::rollout::RolloutData>,
     /// The Secret whose full YAML was dropped because it changed or the connection
     /// ended: its YAML tab, if still open, asks again
     /// ([`crate::secret_values::yaml_again`]).
@@ -1075,6 +1077,9 @@ impl HostData {
                 if let Some(key) = crate::secret_values::apply(&mut self.secret_values, event) {
                     self.drop_full_yaml(&key);
                 }
+            }
+            event @ Event::RolloutUpdated { .. } => {
+                crate::rollout::apply(&mut self.rollout, event);
             }
             event @ (Event::PortForwardConfirmation { .. }
             | Event::PortForwardRejected { .. }
