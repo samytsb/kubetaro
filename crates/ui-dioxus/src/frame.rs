@@ -100,10 +100,94 @@ pub fn back_to_live(ui: &mut UiState) -> Vec<Effect> {
     Vec::new()
 }
 
+/// The fade at the bottom of the list of the sidebar (`.side-nav` of `frame.css`): an entry in
+/// it is not drawn in full.
+const NAV_FADE: f32 = kd_tokens::layout::SPACE_3;
+
+/// The scroll offset of the list of the sidebar that shows the stop its cursor just got to, or
+/// `None` to leave the list where it is (O9). `entry` and `list` are (top, bottom) in client
+/// pixels, `scroll_top` the offset now.
+///
+/// With the keyboard `walking` in the list, the stop comes into view in full, at the nearest
+/// edge. Otherwise the cursor followed a click, or a jump from elsewhere: a stop that shows
+/// already, even in part, does not move, and only one out of sight is brought in.
+pub fn nav_scroll_top(
+    entry: (f64, f64),
+    list: (f64, f64),
+    scroll_top: f64,
+    walking: bool,
+) -> Option<f64> {
+    let clear = (list.0, list.1 - f64::from(NAV_FADE));
+    let shows = entry.1 > list.0 && entry.0 < list.1;
+    if shows && !walking {
+        return None;
+    }
+    crate::chain::nearest_scroll_top(entry, clear, scroll_top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::WindowSize;
+
+    /// The list of the sidebar, from 100 to 600, scrolled by 200.
+    fn nav(entry: (f64, f64), walking: bool) -> Option<f64> {
+        nav_scroll_top(entry, (100.0, 600.0), 200.0, walking)
+    }
+
+    #[test]
+    fn a_click_never_scrolls_the_sidebar() {
+        // In the middle, cut at the top, cut at the bottom, in the fade: what was clicked
+        // stays under the pointer.
+        for entry in [
+            (300.0, 326.0),
+            (90.0, 116.0),
+            (590.0, 616.0),
+            (570.0, 596.0),
+        ] {
+            assert_eq!(nav(entry, false), None, "{entry:?}");
+        }
+    }
+
+    #[test]
+    fn a_jump_to_an_entry_out_of_sight_brings_it_to_the_nearest_edge() {
+        assert_eq!(nav((40.0, 66.0), false), Some(140.0));
+        assert_eq!(nav((700.0, 726.0), false), Some(338.0));
+    }
+
+    #[test]
+    fn the_keyboard_scrolls_only_what_is_not_shown_in_full() {
+        assert_eq!(nav((300.0, 326.0), true), None);
+        assert_eq!(nav((90.0, 116.0), true), Some(190.0));
+        // Above the fade.
+        assert_eq!(nav((570.0, 596.0), true), Some(208.0));
+    }
+
+    /// Dioxus 0.7.10 hands `scrollIntoView` the names `vertical` and `horizontal`, which it
+    /// does not read: whatever the options say, the element goes to the top of its list.
+    #[test]
+    fn nothing_scrolls_through_the_options_dioxus_misnames() {
+        let mut folders = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("a folder of the sources") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let source = std::fs::read_to_string(&path).unwrap_or_default();
+                    for call in [
+                        concat!(".scroll_", "to("),
+                        concat!("scroll_to_", "with_options"),
+                    ] {
+                        assert!(!source.contains(call), "{}: {call}", path.display());
+                    }
+                }
+            }
+        }
+    }
 
     fn at(width: f64) -> UiState {
         UiState {

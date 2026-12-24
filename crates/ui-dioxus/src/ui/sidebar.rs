@@ -26,7 +26,8 @@
 //! sidebar on that section.
 //!
 //! The keyboard cursor (j/k) walks the section titles, the group captions and the
-//! entries shown, and scrolls to them; Enter on a title or a caption folds or opens its
+//! entries shown, and scrolls to them; a click never scrolls the list, the entry stays under
+//! the pointer. Enter on a title or a caption folds or opens its
 //! section or group (← folds, → opens). In the rail the tooltip follows it: icons alone do
 //! not say where one is.
 //!
@@ -513,27 +514,17 @@ fn told(view: &View, name: &str, count: Option<&Count>) -> String {
 }
 
 /// The ring of the keyboard cursor, in the stop it is on. It is a new element each time the
-/// cursor gets there, so it is where the list scrolls to.
-fn cursor_ring(here: bool) -> Element {
+/// cursor gets there, so it is where the list scrolls to ([`super::reveal_in_sidebar`]).
+fn cursor_ring(view: &View, here: bool) -> Element {
     if !here {
         return rsx! {};
     }
+    let handles = view.handles;
+    let walking = view.ui.focus == Region::Sidebar;
     rsx! {
         span {
             class: "nav-ring",
-            onmounted: move |event| {
-                let element = event.data();
-                spawn(async move {
-                    // Best effort: an element gone by then has nothing to show.
-                    let _ = element
-                        .scroll_to_with_options(ScrollToOptions {
-                            behavior: ScrollBehavior::Instant,
-                            vertical: ScrollLogicalPosition::Nearest,
-                            horizontal: ScrollLogicalPosition::Nearest,
-                        })
-                        .await;
-                });
-            },
+            onmounted: move |event| super::reveal_in_sidebar(handles, event.data(), walking),
         }
     }
 }
@@ -613,7 +604,7 @@ fn entry_element(view: &View, category: KindCategory, entry: &Entry<'_>) -> Elem
     let count = screen_count(view, screen);
     let name = told(view, &label, count.as_ref());
     let icon = FrameIcon::of_entry(screen, entry.kind, category);
-    let ring = cursor_ring(view.ui.sidebar_cursor == screen);
+    let ring = cursor_ring(view, view.ui.sidebar_cursor == screen);
     let click_view = view.clone();
     let key = entry_key(screen);
     rsx! {
@@ -722,7 +713,7 @@ fn section_title(
     let title = view.catalog().category_label(category);
     // The keyboard cursor rests on the title: Enter opens or folds the section.
     let here = view.ui.sidebar_cursor == SidebarStop::Section(category);
-    let ring = cursor_ring(here);
+    let ring = cursor_ring(view, here);
     if rail(view) && !folded {
         return rsx! {
             div { class: if here { "rail-line cursor" } else { "rail-line" },
@@ -796,7 +787,7 @@ fn custom_icon(view: &View, tree_section: &super::kinds::Section<'_>) -> Element
     if stop.is_some() {
         class.push_str(" cursor");
     }
-    let ring = cursor_ring(stop.is_some());
+    let ring = cursor_ring(view, stop.is_some());
     let name = match stop.filter(|stop| *stop != title) {
         Some(stop) => stop,
         None => told(view, &title, count.as_ref()),
@@ -834,7 +825,7 @@ fn group_entry(view: &View, group: &str, open: bool, count: Option<Count>) -> El
     if here {
         class.push_str(" cursor");
     }
-    let ring = cursor_ring(here);
+    let ring = cursor_ring(view, here);
     let expanded = if open { "true" } else { "false" };
     let icon = if open {
         FrameIcon::Open

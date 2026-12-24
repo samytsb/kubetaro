@@ -279,7 +279,7 @@ void main(){
   }
   function fit() { // right before a drawing, for a new size empties the canvas. It hangs on the right edge, where the ring is cut
     if (canvas.width !== V.w || canvas.height !== V.h) { canvas.width = V.w; canvas.height = V.h }
-    style({ width: V.w / V.dpr + 'px', height: V.h / V.dpr + 'px', visibility: 'visible' });
+    style({ width: V.w / V.dpr + 'px', height: V.h / V.dpr + 'px', visibility: 'inherit' });
   }
   const paint = () => { fit(); develop(null) };
   function paintStill() { fit(); into(null); full(G.copy, still.t) }

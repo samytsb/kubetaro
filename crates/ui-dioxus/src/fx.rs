@@ -100,6 +100,26 @@ mod tests {
         assert_eq!(answer("/fx/header.js", "v=1").status, 404);
     }
 
+    /// The layer hides the picture on every other screen, and a child that says `visible` is
+    /// drawn in a hidden parent: the picture stood over the lists. So the script hides its
+    /// canvas or lets it follow the layer, and nothing else.
+    #[test]
+    fn the_canvas_follows_the_layer_out_of_sight() {
+        let said: Vec<&str> = SCRIPT.1.split("visibility: '").skip(1).collect();
+        assert!(!said.is_empty(), "the script hides its canvas somewhere");
+        for value in said {
+            assert!(
+                value.starts_with("hidden'") || value.starts_with("inherit'"),
+                "visibility: '{}",
+                value.lines().next().unwrap_or_default()
+            );
+        }
+        assert!(
+            include_str!("../assets/overview.css")
+                .contains(".header-fx[data-shown=\"false\"] { visibility: hidden; }")
+        );
+    }
+
     /// The script holds numbers of its own, those of the design: where the title is safe,
     /// from which the page lays out the headline, and the time of a change of light, which
     /// the ground of the frame takes too.

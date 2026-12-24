@@ -811,6 +811,40 @@ pub(crate) fn reveal_in_picker(handles: Handles, item: Rc<MountedData>) {
     });
 }
 
+/// Scrolls the list of the sidebar so that `stop`, where the cursor just got, is visible, at
+/// the nearest edge, without animation (best effort). Unless the keyboard is `walking` in the
+/// list, a stop that shows already, even in part, stays where it is: it was clicked, and what
+/// is under the pointer does not move ([`crate::frame::nav_scroll_top`]).
+pub(crate) fn reveal_in_sidebar(handles: Handles, stop: Rc<MountedData>, walking: bool) {
+    spawn(async move {
+        let Some(list) = handles.sidebar.peek().clone() else {
+            return;
+        };
+        let _ = scroll_sidebar(&stop, &list, walking).await;
+    });
+}
+
+/// The queries and the move of [`reveal_in_sidebar`].
+async fn scroll_sidebar(
+    stop: &Rc<MountedData>,
+    list: &Rc<MountedData>,
+    walking: bool,
+) -> Result<(), dioxus::html::MountedError> {
+    let entry = stop.get_client_rect().await?;
+    let area = list.get_client_rect().await?;
+    let offset = list.get_scroll_offset().await?;
+    if let Some(top) = crate::frame::nav_scroll_top(
+        (entry.min_y(), entry.max_y()),
+        (area.min_y(), area.max_y()),
+        offset.y,
+        walking,
+    ) {
+        list.scroll(PixelsVector2D::new(offset.x, top), ScrollBehavior::Instant)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Scrolls the list of the Issues screen so that its row (or group header) `key` is
 /// visible, at the nearest edge, without animation (best effort).
 fn reveal_issue(handles: Handles, key: &str) {
