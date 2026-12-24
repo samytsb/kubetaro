@@ -72,7 +72,7 @@ sha2 = { version = "0.11.3" }
 getrandom = { version = "0.4.4" }
 base64 = { version = "0.23.1" }
 # Client certificate subject and issuer for the partition key, never the key.
-x509-cert = { version = "0.2.5" }
+x509-cert = { version = "0.3.2" }
 # Kubeconfig parsing (read only, never written). serde_yaml is archived;
 # serde-saphyr is maintained and deserialize-focused.
 serde-saphyr = { version = "2.2.0" }

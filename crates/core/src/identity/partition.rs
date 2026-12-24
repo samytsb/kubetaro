@@ -403,13 +403,13 @@ fn certificate_names(source: &PemSource) -> Result<(Vec<u8>, Vec<u8>), IdentityE
     .map_err(|_| IdentityError::Certificate)?;
     let certificate =
         Certificate::from_der(der.as_ref()).map_err(|_| IdentityError::Certificate)?;
-    let tbs = &certificate.tbs_certificate;
+    let tbs = certificate.tbs_certificate();
     let subject = tbs
-        .subject
+        .subject()
         .to_der()
         .map_err(|_| IdentityError::Certificate)?;
     let issuer = tbs
-        .issuer
+        .issuer()
         .to_der()
         .map_err(|_| IdentityError::Certificate)?;
     Ok((subject, issuer))
