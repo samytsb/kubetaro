@@ -1170,38 +1170,40 @@ pub fn eyebrow(
         IssueSeverity::NeedsAttention => kd_catalog::why::keys::ATTENTION,
         IssueSeverity::Watching => keys::WATCHING,
     }));
-    if let Some(since) = issue.since {
-        let key = if issue.since_observed {
-            keys::SEEN_SINCE
-        } else {
-            kd_catalog::why::keys::SINCE
-        };
-        parts.push(catalog.text_with(key, &[("time", &catalog.date_time(since, now))]));
-        parts.push(duration(now - since));
+    if let (Some(at), Some(since)) = (issue.since, since(catalog, issue, now)) {
+        parts.push(since);
+        parts.push(duration(now - at));
     }
     parts.join(" · ")
 }
 
-/// "cleared at 14:02 · lasted 1h 12m": the meta of a resolved row.
-pub fn resolved_meta(catalog: &Catalog, resolved: &ResolvedIssue, now: UnixMillis) -> String {
-    let mut parts = vec![catalog.text_with(
+/// "since 06:05", or "seen since 06:05" when the cluster did not give the start; nothing
+/// when nobody knows.
+pub fn since(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> Option<String> {
+    let key = if issue.since_observed {
+        keys::SEEN_SINCE
+    } else {
+        kd_catalog::why::keys::SINCE
+    };
+    issue
+        .since
+        .map(|since| catalog.text_with(key, &[("time", &catalog.date_time(since, now))]))
+}
+
+/// "cleared at 14:02" and "lasted 1h 12m": the two times of a resolved row.
+pub fn resolved_times(
+    catalog: &Catalog,
+    resolved: &ResolvedIssue,
+    now: UnixMillis,
+) -> (String, Option<String>) {
+    let cleared = catalog.text_with(
         keys::CLEARED_AT,
         &[("time", &catalog.date_time(resolved.cleared_at, now))],
-    )];
-    if let Some(lasted) = resolved.lasted {
-        parts.push(catalog.text_with(keys::LASTED, &[("duration", &duration(lasted))]));
-    }
-    parts.join(" · ")
-}
-
-/// The short form of [`resolved_meta`] for a narrow list: "17:46 · 1h 12m" (the
-/// words are in its tooltip).
-pub fn resolved_meta_short(catalog: &Catalog, resolved: &ResolvedIssue, now: UnixMillis) -> String {
-    let mut parts = vec![catalog.date_time(resolved.cleared_at, now)];
-    if let Some(lasted) = resolved.lasted {
-        parts.push(duration(lasted));
-    }
-    parts.join(" · ")
+    );
+    let lasted = resolved
+        .lasted
+        .map(|lasted| catalog.text_with(keys::LASTED, &[("duration", &duration(lasted))]));
+    (cleared, lasted)
 }
 
 /// "Can't read Argo CD Applications: forbidden".

@@ -190,13 +190,15 @@ fn rows_say_their_area_their_affected_and_their_age() {
     assert_eq!(kind_word("Ingress", 2), "Ingresses");
     let resolved = &list.resolved[0];
     assert_eq!(
-        resolved_meta(&catalog, resolved, list.at),
-        "cleared at 21:27 · lasted 1h 12m"
+        resolved_times(&catalog, resolved, list.at),
+        (
+            "cleared at 21:27".to_string(),
+            Some("lasted 1h 12m".to_string())
+        )
     );
     assert_eq!(
-        resolved_meta_short(&catalog, resolved, list.at),
-        "21:27 · 1h 12m",
-        "a narrow list: the words are in the tooltip"
+        since(&catalog, store, list.at).as_deref(),
+        Some("since 19:06")
     );
     assert_eq!(
         eyebrow(&catalog, store, None, list.at),

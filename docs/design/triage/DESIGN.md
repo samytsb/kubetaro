@@ -446,6 +446,11 @@ other layer: no peek, no full page.
 
 ## Issues (frame A1)
 
+> History since 2026-12-24: the Issues screen follows the top-level `DESIGN.md` (its row
+> "Issue row") and the rules I1 to I8 of `docs/behaviour.md`. What follows keeps the parts
+> and the words that did not change; where a size, a letter or a colour differs, the
+> top-level file wins.
+
 `crates/ui-dioxus/assets/issues.css`, the rules in `docs/behaviour.md` (I1 to I7).
 
 - **Main bar**: "Issues", then the tabs "Open n", "Watching n", "Resolved today n" (the

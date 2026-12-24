@@ -88,8 +88,6 @@ pub const ASSISTANT_WIDTH: f32 = 440.0;
 /// Width of the issue pane of the Issues screen (Triage frame A1: 452 px), docked beside
 /// its list ([`pane_docked`]) or over it.
 pub const ISSUE_PANE_WIDTH: f32 = 452.0;
-/// Height of one issue row of the Issues screen (Triage frame A1).
-pub const ISSUE_ROW_HEIGHT: f32 = 44.0;
 /// Height of a group header of the Issues screen ("Critical 2", foldable).
 pub const GROUP_HEADER_HEIGHT: f32 = 34.0;
 /// Width of the block of the context picker (Triage frame A7: 720 px, centred in the
@@ -163,7 +161,6 @@ mod tests {
             FILTER_BAR_HEIGHT,
             ASSISTANT_WIDTH,
             ISSUE_PANE_WIDTH,
-            ISSUE_ROW_HEIGHT,
             CONTEXT_PICKER_WIDTH,
         ] {
             assert_eq!(value % SPACE_UNIT, 0.0, "{value} is off the 4 px grid");

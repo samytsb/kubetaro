@@ -99,7 +99,6 @@ fn push_sizes(css: &mut String) {
         ("fbar-h", layout::FILTER_BAR_HEIGHT),
         ("assistant-w", layout::ASSISTANT_WIDTH),
         ("issue-pane-w", layout::ISSUE_PANE_WIDTH),
-        ("issue-row-h", layout::ISSUE_ROW_HEIGHT),
         ("group-h", layout::GROUP_HEADER_HEIGHT),
         ("picker-w", layout::CONTEXT_PICKER_WIDTH),
         ("picker-top", layout::CONTEXT_PICKER_TOP),

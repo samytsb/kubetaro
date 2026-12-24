@@ -272,6 +272,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
 | Logs | One bar, in the shapes of a list: the Pod and the container are chips with a chevron; the run and the levels are quiet groups, chosen = `slab-wash-2`; the mark of the errors is full, the one of the warnings is a ring; the search is the filter field, 260 to 300 wide. At the right the toggles are icons, on `slab-wash-2` while they are on, then "Paused" and the download. When the bar is full, that right group goes to a second row. A line is mono 12 on a row of 22: time and level in `slab-ink-3`, `hot` and `amber` for the levels that count, the Pod in `slab-ink` on its first line only. "12 new lines" is a primary button that floats at the bottom right **(new)** |
 | Link of Why | A disc of 20 with its number: filled with `cause` for the cause, a ring of 1.5 in its status, dashed when it is only probable. Under it the icon and the kind, a tag ("Root cause", "Start"), the state in its colour at the right, or on its own line at the left when it does not fit; the object in mono, whole; one sentence. The raw message is a `well` of radius `row`, on the cause only. Siblings stand in one column, each with a disc of 11 without a number. The actions follow the chain; in a pane they stay at its bottom **(new)** |
+| Issue row | 58 high, the hover and the ring of a list row. The hexagon of its severity in place of a number, since no chart here answers to one **(new)**; the title of role `sub` at weight 540 over its object in mono and its area; "6 affected"; how long over "since 06:29". Groups are a line of 34 with a chevron. The four figures under the list stand on a wash of radius `table`, their number in `numeral-title` **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
 | Group dialog | The protected dialog, for several objects: every name with its namespace and the start of its UID, in a box that scrolls; then what is skipped, then the consequences. While it sends, "7 of 12" and a bar of 4 px stand on the line of the buttons, and nothing moves. The result has one well per reason, edged `hot` for a refusal, `amber` without an answer, a plain line when it was not sent **(new)** |
@@ -387,12 +388,12 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-The frame and the Overview are ported since 2026-12-23, the lists, the detail, the logs and Why since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists, the detail, the logs, Why and Issues since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
 **Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
-saved views of lists other than Pods; tabs, groups and pane of Issues; recap of the protected dialogs, scale, drain, shell;
+saved views of lists other than Pods; recap of the protected dialogs, scale, drain, shell;
 assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
@@ -418,7 +419,7 @@ assistant; port-forward rows once unfolded; the Linux title bar.
 | K1, new keys | `b` folds the sidebar, `T` shows a chart as a table, `w` on the Overview opens the main issue | This file |
 | K2, palette | 560 wide at the left, no scrim | This file for place and size. Content and Escape: Behaviour |
 | R9, chain | Left to right | This file for the direction, since 2026-12-24: ← and → move along the chain, then to the tab beside, `j` `k` ↑ ↓ keep working (R3). Dashed probable links, raw message and copy: Behaviour |
-| I1 to I7, Issues | One numbered list, rows of 58, opens the issue in the room | Behaviour for tabs, groups, limits and menus. This file for the row |
+| I1 to I7, Issues | One numbered list, rows of 58, opens the issue in the room | Behaviour for tabs, groups, limits, menus and the pane beside the list. This file for the row, since 2026-12-24 |
 | Sidebar | 19 fixed entries, nothing folds | Behaviour: every kind served, sections that fold |
 | O4, O5, O7 | Going back in time, an hour of light, the shared state of charts | Behaviour: written there since, with two lights |
 | Words | "Stale" for a late sync, "refused" for a failed one, "run now" for a CronJob | `kd-catalog`: "Late", "Failed", "Trigger…" |

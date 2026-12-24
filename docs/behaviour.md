@@ -15,7 +15,7 @@ from the language button of the sidebar foot or `--lang` (R7); the labels quoted
 are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
 live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
 menus, the shortcuts sheet, the toasts), the Overview, the lists, the detail of an object
-its logs and its "Why?" follow [DESIGN.md](../DESIGN.md). Issues, the port-forwards, the
+its logs, its "Why?" and Issues follow [DESIGN.md](../DESIGN.md). The port-forwards, the
 context picker, the banners and the assistant follow
 [design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
 are ported (Aurore, in [design/aurore/](design/aurore/), is history).
@@ -1581,17 +1581,17 @@ in one of them, and their recent events; the search keeps the issues that hold i
 terms; the tabs count what stays; a search that leaves nothing says "Aucun résultat pour
 « x » · Échap pour effacer"; the sidebar count stays the one of every namespace.
 The list: on "Ouverts", the headers "Critique n" and "À surveiller n" (34 px, folded
-and unfolded with the mouse, with Enter on a header, ← and →), then rows of 44 px: the
-severity icon (a red square with "!", an amber triangle, an eye when watched, a check
-when resolved), the title sentence, the mono `ns/name` of the cause (an ellipsis), "N
-concernés", the area (the sidebar section of the kind of the cause) and the age ("2h
-41m", "19h", "6m": kubectl units in every language), then "⋮", the menu of its cause
-(V9; none when the cause is an owner the app cannot open); on a narrow list (the pane docked
-at 1 280 px) the area gives its room to the title, which gives way first (an ellipsis;
-the `ns/name` keeps a floor, the chip and the age never move). A resolved row says
-"résolu à HH:MM · a duré 2h 41m" in place of the area and the age; on a narrow list,
-"HH:MM · 2h 41m", the words in its styled tooltip. The highlighted row
-has the selection wash and the 2 px accent bar. More issues than the list holds: the
+and unfolded with the mouse, with Enter on a header, ← and →), then rows of 58 px, on two
+lines: the severity (a full red hexagon, a hollow amber one, an eye when watched, a check
+when resolved), the title sentence over the mono `ns/name` of the cause and the area (the
+sidebar section of the kind of the cause), "N concernés", the age ("2h 41m", "19h", "6m":
+kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the cluster did not
+give the start), then "⋮", the menu of its cause (V9; none when the cause is an owner the
+app cannot open). A title or a name too long is cut in its middle, so that what is wrong
+and the end of the name stay in sight; the area is there when it fits whole; "N concernés"
+and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
+place of the age. The highlighted row has the ground and the ring of the current row of a
+list. More issues than the list holds: the
 host sends at most 100 open issues, of which at least 25 Needs attention when there are
 that many, so both groups always show; a group whose issues are not all in the list
 keeps its header and ends with "et n de plus", as do Watching (50 sent) and Résolus
@@ -1604,7 +1604,7 @@ the drawer over the row (the click guard of the lists: while it runs, the second
 does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "Vérifier
 le droit" included).
 Below the
-list, "Tout le reste va bien" and four stats in one bordered strip (Pods en exécution,
+list, "Tout le reste va bien" and four stats side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
 with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the critical
