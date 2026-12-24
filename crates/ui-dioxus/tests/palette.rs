@@ -1059,16 +1059,16 @@ fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened(
     );
 }
 
-/// The three choices of the light (O7), in the palette only for "automatic": the one in
+/// The three choices of the mode (O7), in the palette only for "automatic": the one in
 /// force says so, and Enter keeps a choice and saves it.
 #[test]
 fn the_palette_has_the_three_choices_of_the_light() {
     // The labels of the choices, in order, each with whether it says it is in force.
     let choices = |chosen: Option<Light>| -> Vec<(String, bool)> {
         let mut initial = UiState::default();
-        initial.light.choose(chosen);
+        initial.light.chosen = chosen;
         kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
-        kd_ui_dioxus::palette::set_query(&mut initial, "lumière".to_string());
+        kd_ui_dioxus::palette::set_query(&mut initial, "mode".to_string());
         let context = AppContext {
             source: Source::fixture(kd_ui_dioxus::fixture::screen_two()),
             catalog: Catalog::french_utc(),
@@ -1089,16 +1089,16 @@ fn the_palette_has_the_three_choices_of_the_light() {
             .skip(1)
             .map(|row| text(&format!("<{row}")))
             .filter_map(|row| {
-                let word = row.split("Lumière\u{a0}: ").nth(1)?;
+                let word = row.split("Mode ").nth(1)?;
                 let end = word
                     .find(|letter: char| !letter.is_alphabetic() || letter.is_uppercase())
                     .unwrap_or(word.len());
-                Some((word[..end].to_string(), word.contains("Actuelle")))
+                Some((word[..end].to_string(), word.contains("Actuel")))
             })
             .collect()
     };
     for (chosen, in_force) in [(None, 0), (Some(Light::Day), 1), (Some(Light::Night), 2)] {
-        let words = ["automatique", "jour", "nuit"];
+        let words = ["automatique", "clair", "sombre"];
         let expected: Vec<(String, bool)> = words
             .iter()
             .enumerate()
@@ -1122,7 +1122,7 @@ fn the_palette_has_the_three_choices_of_the_light() {
         assert!(!ui.palette.open);
         assert_eq!(ui.light.chosen, chosen);
         if let Some(light) = chosen {
-            assert_eq!(ui.light.shown, light);
+            assert_eq!(ui.light.shown(), light);
         }
         assert!(effects.contains(&Effect::SaveLight(chosen)), "{effects:?}");
     }

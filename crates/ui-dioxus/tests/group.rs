@@ -788,7 +788,7 @@ fn every_page_is_drawn_in_every_shape() {
         ] {
             let (fixture, mut ui) = page();
             ui.window = window;
-            ui.light.shown = light;
+            ui.light.system = light;
             let html = render_in(&format!("{name}{suffix}"), fixture, ui, locale);
             assert!(
                 !html.contains("group."),

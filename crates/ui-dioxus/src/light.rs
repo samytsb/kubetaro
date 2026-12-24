@@ -1,75 +1,48 @@
-//! The light of the frame, without drawing (O7 of `docs/behaviour.md`): day or night, by
-//! the clock of the computer or as the user chose.
+//! The mode of the app, light or dark, without drawing (O7 of `docs/behaviour.md`): the one of
+//! the system, or the one the user chose.
 //!
-//! [`LightUi::shown`] is what every render reads. It moves with a gesture or a key
-//! ([`LightUi::refresh`] is called where the state changes), never by itself: a window at
-//! rest is not drawn again because the evening came.
+//! [`LightUi::shown`] is what every render reads. The window tells when the system changes
+//! ([`LightUi::system`], written by `ui::light::follow_system`).
 
 use kd_shell::settings::LightPref;
 use kd_tokens::room::Light;
 
-/// The light of the window.
+/// The mode of the window.
 ///
-/// `Default` is day and stays there: a static page never depends on the clock. Only the
-/// launch makes one that follows it ([`LightUi::started`]).
+/// `Default` is the light mode with nothing chosen: what a static page shows, which has no
+/// window to ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LightUi {
-    /// Without a chosen light, [`LightUi::shown`] follows the clock.
-    pub follow: bool,
-    /// The light the user chose; `None`: the clock.
+    /// The mode the user chose; `None`: the one of the system.
     pub chosen: Option<Light>,
-    /// The light shown now.
-    pub shown: Light,
+    /// The mode of the system, as the window last said it.
+    pub system: Light,
 }
 
 impl Default for LightUi {
     fn default() -> Self {
         LightUi {
-            follow: false,
             chosen: None,
-            shown: Light::Day,
+            system: Light::Day,
         }
     }
 }
 
 impl LightUi {
-    /// The light a window opens in, at `minute` of the day: the saved one, else the clock.
-    pub fn started(chosen: Option<Light>, minute: u16) -> LightUi {
-        let mut light = LightUi {
-            follow: true,
-            ..LightUi::default()
-        };
-        light.choose(chosen);
-        light.refresh(minute);
-        light
+    /// The mode shown: the chosen one, else the one of the system.
+    pub fn shown(self) -> Light {
+        self.chosen.unwrap_or(self.system)
     }
 
-    /// The light to show at `minute` of the day: the chosen one, else the clock when it is
-    /// followed, else the same as before.
-    pub fn refresh(&mut self, minute: u16) {
-        if let Some(chosen) = self.chosen {
-            self.shown = chosen;
-        } else if self.follow {
-            self.shown = Light::at(minute);
-        }
-    }
-
-    /// Keeps a light, or gives it back to the clock (`None`): the [`LightUi::refresh`] that
-    /// follows every change shows the one of the hour.
-    pub fn choose(&mut self, chosen: Option<Light>) {
-        self.chosen = chosen;
-        self.shown = chosen.unwrap_or(self.shown);
-    }
-
-    /// The button: the other light than the one shown, kept. Returns it, to save.
+    /// The button: the other mode than the one shown, kept. Returns it, to save.
     pub fn toggle(&mut self) -> Light {
-        let light = self.shown.other();
-        self.choose(Some(light));
+        let light = self.shown().other();
+        self.chosen = Some(light);
         light
     }
 }
 
-/// The light a preference names.
+/// The mode a preference names.
 pub fn of_pref(pref: LightPref) -> Light {
     match pref {
         LightPref::Day => Light::Day,
@@ -77,7 +50,7 @@ pub fn of_pref(pref: LightPref) -> Light {
     }
 }
 
-/// The preference that names a light.
+/// The preference that names a mode.
 pub fn to_pref(light: Light) -> LightPref {
     match light {
         Light::Day => LightPref::Day,
@@ -89,40 +62,25 @@ pub fn to_pref(light: Light) -> LightPref {
 mod tests {
     use super::*;
 
-    const NOON: u16 = 720;
-    const EVENING: u16 = 1200;
-
     #[test]
-    fn a_static_page_stays_in_the_day_and_a_window_follows_the_clock() {
-        let mut page = LightUi::default();
-        page.refresh(EVENING);
-        assert_eq!(page.shown, Light::Day);
-        let mut window = LightUi::started(None, NOON);
-        assert_eq!(window.shown, Light::Day);
-        window.refresh(EVENING);
-        assert_eq!((window.shown, window.chosen), (Light::Night, None));
-        // A chosen light holds, whatever the clock says.
-        let mut chosen = LightUi::started(Some(Light::Day), EVENING);
-        assert_eq!(chosen.shown, Light::Day);
-        chosen.refresh(EVENING);
-        assert_eq!(chosen.shown, Light::Day);
-    }
-
-    #[test]
-    fn the_button_keeps_the_other_light_and_automatic_gives_it_back_to_the_clock() {
-        let mut light = LightUi::started(None, NOON);
-        assert_eq!(light.toggle(), Light::Night);
-        light.refresh(NOON);
-        assert_eq!(
-            (light.shown, light.chosen),
-            (Light::Night, Some(Light::Night))
-        );
+    fn the_mode_follows_the_system_until_one_is_chosen() {
+        let mut light = LightUi::default();
+        assert_eq!(light.shown(), Light::Day);
+        light.system = Light::Night;
+        assert_eq!(light.shown(), Light::Night);
+        // The button keeps the other one: the system may change, it holds.
         assert_eq!(light.toggle(), Light::Day);
-        light.choose(None);
-        light.refresh(EVENING);
-        assert_eq!((light.shown, light.chosen), (Light::Night, None));
-        light.refresh(NOON);
-        assert_eq!(light.shown, Light::Day);
+        light.system = Light::Day;
+        light.system = Light::Night;
+        assert_eq!(
+            (light.shown(), light.chosen),
+            (Light::Day, Some(Light::Day))
+        );
+        assert_eq!(light.toggle(), Light::Night);
+        // Automatic gives it back.
+        light.chosen = None;
+        light.system = Light::Day;
+        assert_eq!(light.shown(), Light::Day);
     }
 
     #[test]

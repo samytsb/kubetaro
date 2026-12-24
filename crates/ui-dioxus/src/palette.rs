@@ -171,7 +171,7 @@ pub enum RowAction {
     OpenKubeconfigFile,
     /// "Langue…": the language menu of the sidebar foot.
     Language,
-    /// "Lumière : jour", "Lumière : nuit", or "Lumière : automatique" (`None`: the clock).
+    /// "Mode clair", "Mode sombre", or "Mode automatique" (`None`: the one of the system).
     Light(Option<Light>),
     /// "Changer de namespace…": the namespace mode.
     SwitchNamespace,
@@ -837,7 +837,7 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         }
         RowAction::Language => Vec::new(),
         RowAction::Light(chosen) => {
-            ui.light.choose(chosen);
+            ui.light.chosen = chosen;
             vec![Effect::SaveLight(chosen)]
         }
         RowAction::SwitchNamespace => Vec::new(),

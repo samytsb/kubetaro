@@ -10,24 +10,19 @@ use std::time::Duration;
 use crate::fonts::{FontPlan, font_plan};
 use crate::layout;
 use crate::motion::{self, Easing, Movement};
-use crate::palette::Theme;
 use crate::typography::{self, FontRole};
 
-/// The `:root { ... }` block of a theme, with the fonts found by
-/// [`crate::fonts::font_plan`], followed by the reduce-motion rule.
-pub fn css_root(theme: Theme) -> String {
-    css_root_with_fonts(theme, &font_plan())
+/// The `:root { ... }` block, with the fonts found by [`crate::fonts::font_plan`], followed by
+/// the reduce-motion rule. It has no colour: they follow the mode, on `.app`
+/// ([`crate::room::css_room`]).
+pub fn css_root() -> String {
+    css_root_with_fonts(&font_plan())
 }
 
 /// Same as [`css_root`] with an explicit font plan (used by tests and by a UI that
 /// already computed its plan).
-pub fn css_root_with_fonts(theme: Theme, fonts: &FontPlan) -> String {
+pub fn css_root_with_fonts(fonts: &FontPlan) -> String {
     let mut css = String::from(":root {\n");
-    push(&mut css, "color-scheme", theme.css_color_scheme());
-    for token in theme.palette().tokens() {
-        push_var(&mut css, token.css_name, &token.value.to_css());
-    }
-    push_var(&mut css, "popover-shadow", &popover_shadow(theme));
     push_var(&mut css, "ui", &fonts.css_family(FontRole::Ui));
     push_var(&mut css, "mono", &fonts.css_family(FontRole::Mono));
     push_type_scale(&mut css);
@@ -37,19 +32,6 @@ pub fn css_root_with_fonts(theme: Theme, fonts: &FontPlan) -> String {
     css.push_str("}\n");
     css.push_str(&reduced_motion_rule());
     css
-}
-
-/// The composed `box-shadow` of a popover: an outer ring and a drop shadow.
-fn popover_shadow(theme: Theme) -> String {
-    let palette = theme.palette();
-    format!(
-        "0 0 0 {} {}, 0 {} {} {}",
-        px(layout::BORDER_WIDTH),
-        palette.popover_ring.to_css(),
-        px(layout::POPOVER_SHADOW_OFFSET_Y),
-        px(layout::POPOVER_SHADOW_BLUR),
-        palette.popover_shadow.to_css()
-    )
 }
 
 /// Font sizes, weights and the line height ratio.
@@ -169,11 +151,6 @@ fn push_var(css: &mut String, name: &str, value: &str) {
     let _ = writeln!(css, "  --{name}: {value};");
 }
 
-/// Appends a plain declaration `  property: value;`.
-fn push(css: &mut String, property: &str, value: &str) {
-    let _ = writeln!(css, "  {property}: {value};");
-}
-
 /// `12` to `12px`.
 fn px(value: f32) -> String {
     format!("{value}px")
@@ -195,16 +172,9 @@ mod tests {
     }
 
     #[test]
-    fn dark_root_has_the_source_values() {
-        let css = css_root_with_fonts(Theme::Dark, &system_fonts());
-        assert!(css.starts_with(":root {\n  color-scheme: dark;\n"));
-        assert!(css.contains("  --win: #0B0C0E;\n"));
-        assert!(css.contains("  --app: #111215;\n"));
-        assert!(css.contains("  --pop: #1B1C21;\n"));
-        assert!(css.contains("  --text-3: #81858F;\n"));
-        assert!(css.contains("  --line: rgba(255, 255, 255, 0.065);\n"));
-        assert!(css.contains("  --line-3: rgba(255, 255, 255, 0.16);\n"));
-        assert!(css.contains("  --critical-wash: rgba(242, 85, 90, 0.1);\n"));
+    fn the_root_has_the_source_values() {
+        let css = css_root_with_fonts(&system_fonts());
+        assert!(css.starts_with(":root {\n  --ui: "));
         assert!(css.contains("  --row-h: 34px;\n"));
         assert!(css.contains("  --header-row-h: 32px;\n"));
         assert!(css.contains("  --fbar-h: 44px;\n"));
@@ -224,31 +194,23 @@ mod tests {
         assert!(css.contains("  --dur-status-wash: 600ms;\n"));
         assert!(css.contains("  --dur-hover: 140ms;\n"));
         assert!(css.contains("  --ui: -apple-system"));
-        assert!(css.contains(
-            "  --popover-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 24px 80px rgba(0, 0, 0, 0.6);\n"
-        ));
     }
 
     #[test]
-    fn every_color_token_is_emitted() {
-        for theme in Theme::ALL {
-            let css = css_root_with_fonts(theme, &system_fonts());
-            for token in theme.palette().tokens() {
-                let line = format!("  --{}: {};\n", token.css_name, token.value.to_css());
-                assert!(css.contains(&line), "missing {line}");
-            }
-        }
+    fn the_root_has_no_colour() {
+        let css = css_root_with_fonts(&system_fonts());
+        assert!(!css.contains('#') && !css.contains("rgba("), "{css}");
     }
 
     #[test]
     fn table_grids_come_from_the_layout_fractions() {
-        let css = css_root_with_fonts(Theme::Dark, &system_fonts());
+        let css = css_root_with_fonts(&system_fonts());
         assert!(css.contains("  --cell-px: 8px;\n"));
     }
 
     #[test]
     fn reduced_motion_zeroes_durations() {
-        let css = css_root_with_fonts(Theme::Dark, &system_fonts());
+        let css = css_root_with_fonts(&system_fonts());
         let (_, reduced) = css
             .split_once("@media (prefers-reduced-motion: reduce)")
             .expect("reduce-motion rule");
@@ -266,30 +228,28 @@ mod tests {
 
     #[test]
     fn no_removed_token_in_css() {
-        for theme in Theme::ALL {
-            let css = css_root_with_fonts(theme, &system_fonts());
-            for word in [
-                "--prod",
-                "--env-",
-                "--h1-",
-                "glow",
-                "--shadow",
-                "--aurora",
-                "--glass",
-                "--tile",
-                "--chrome",
-                "--fs-display",
-                "--titlebar",
-                "--statusbar",
-                "--hints-h",
-                "--kpi-h",
-                "--history-h",
-                "--chain-w",
-                "--pods-grid",
-                "--es-grid",
-            ] {
-                assert!(!css.contains(word), "{word} found");
-            }
+        let css = css_root_with_fonts(&system_fonts());
+        for word in [
+            "--prod",
+            "--env-",
+            "--h1-",
+            "glow",
+            "--shadow",
+            "--aurora",
+            "--glass",
+            "--tile",
+            "--chrome",
+            "--fs-display",
+            "--titlebar",
+            "--statusbar",
+            "--hints-h",
+            "--kpi-h",
+            "--history-h",
+            "--chain-w",
+            "--pods-grid",
+            "--es-grid",
+        ] {
+            assert!(!css.contains(word), "{word} found");
         }
     }
 }

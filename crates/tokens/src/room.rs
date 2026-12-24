@@ -1,16 +1,14 @@
-//! Tokens of the frame and of the Overview (`DESIGN.md`, the front matter), and their CSS.
+//! The colours of the app in its two modes, its type roles, sizes and durations (`DESIGN.md`,
+//! the front matter), and their CSS.
 //!
-//! Two families of surface, chosen by the place and not by a theme. **Air** is the window
-//! (sidebar, top bar, headline) and takes the light, day or night ([`Light`]); **slab** is a
-//! sheet of smoked glass (charts, dialogs, menus, palette) and is dark in both. The
-//! family decides the ink: an element says which one it is with a class, `.on-air` or
-//! `.on-slab`.
+//! Two families of surface. **Air** is the window (sidebar, top bar, headline); **slab** is
+//! what holds data or a choice (charts, lists, details, dialogs, menus). Both take the mode,
+//! light or dark ([`Light`]). The family decides the ink: `.on-air` says that an element is
+//! on the air, and everything else in `.app` is on a slab.
 //!
-//! Every custom property is `--r-` and the name of the front matter, without `-night`, so
-//! none of them can be taken for a Triage one ([`crate::css_root`]). The two live side by
-//! side while the screens are ported one by one: `.on-air` and `.on-slab` give the 44 old
-//! names a new value, so a component written for Triage paints right inside them. When the
-//! last screen is ported, the map and the old names go away together.
+//! Every custom property is `--r-` and the name of the front matter, without `-night`. The
+//! components are written with 33 shorter names (`--text`, `--app`, `--critical`…): each
+//! family gives them its colours (`NAMES`), so that a component paints right on both.
 //!
 //! A test reads `DESIGN.md` and compares: a value changes there and here, or nowhere.
 
@@ -19,26 +17,18 @@ use std::fmt::Write as _;
 use crate::color::Rgba;
 use crate::fonts::{CSS_MONA_SANS_STACK, CSS_SPLINE_SANS_MONO_STACK};
 
-/// The light of the frame. The panels that hold data are dark in both.
+/// The mode of the app, light or dark. The code and the tokens say day and night.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Light {
-    /// From 06:12.
+    /// The light mode.
     Day,
-    /// From 18:18, through midnight.
+    /// The dark mode.
     Night,
 }
 
 impl Light {
-    /// The two lights.
+    /// The two modes.
     pub const ALL: [Light; 2] = [Light::Day, Light::Night];
-
-    /// The light of a minute of the day (0 is midnight, 1439 is 23:59).
-    pub fn at(minute: u16) -> Light {
-        match minute {
-            372..1098 => Light::Day,
-            _ => Light::Night,
-        }
-    }
 
     /// The other one.
     pub fn other(self) -> Light {
@@ -64,12 +54,37 @@ impl Light {
         }
     }
 
-    /// `--r-slab`: the ground of charts, dialogs and menus.
+    /// `--r-slab`: the ground of charts, lists and details.
     pub fn slab(self) -> Rgba {
         match self {
-            Light::Day => Rgba::hex(0x0E1A1E),
-            Light::Night => Rgba::hex(0x091115),
+            Light::Day => Rgba::hex(0xFBFCFC),
+            Light::Night => Rgba::hex(0x0A1216),
         }
+    }
+
+    /// `--r-raised`: the ground of what floats: dialogs, menus, the palette, a drawer.
+    pub fn raised(self) -> Rgba {
+        match self {
+            Light::Day => Rgba::hex(0xFFFFFF),
+            Light::Night => Rgba::hex(0x121D22),
+        }
+    }
+
+    /// The value of a colour in this mode.
+    pub fn of(self, color: &RoomColor) -> Rgba {
+        match self {
+            Light::Day => color.day,
+            Light::Night => color.night,
+        }
+    }
+
+    /// The three grounds, by their name.
+    fn grounds(self) -> [(&'static str, Rgba); 3] {
+        [
+            ("air", self.air()),
+            ("slab", self.slab()),
+            ("raised", self.raised()),
+        ]
     }
 }
 
@@ -78,18 +93,18 @@ impl Light {
 pub struct RoomColor {
     /// The name of the front matter, without `-night`.
     pub name: &'static str,
-    /// Its value by day.
+    /// Its value in the light mode.
     pub day: Rgba,
-    /// Its value by night. The same as `day` for a colour that has one value.
+    /// Its value in the dark mode. The same as `day` for a colour that has one value.
     pub night: Rgba,
 }
 
-/// A colour of the air: one value by day, one by night.
-const fn air(name: &'static str, day: Rgba, night: Rgba) -> RoomColor {
+/// A colour that has a value for each mode.
+const fn lit(name: &'static str, day: Rgba, night: Rgba) -> RoomColor {
     RoomColor { name, day, night }
 }
 
-/// A colour that has the same value in both lights.
+/// A colour that has the same value in both modes.
 const fn fixed(name: &'static str, value: Rgba) -> RoomColor {
     RoomColor {
         name,
@@ -98,98 +113,166 @@ const fn fixed(name: &'static str, value: Rgba) -> RoomColor {
     }
 }
 
-/// How many colours follow the light: the first ones of [`COLORS`].
-const AIR_COLORS: usize = 16;
-
-/// Every colour of the front matter but the two grounds, `air` and `slab` ([`Light::air`],
-/// [`Light::slab`]). The air comes first.
+/// Every colour of the front matter but the three grounds, `air`, `slab` and `raised`
+/// ([`Light::air`], [`Light::slab`], [`Light::raised`]). The colours of the air come first.
 pub const COLORS: &[RoomColor] = &[
-    air("ink", Rgba::hex(0x1B1920), Rgba::hex(0xEEF2F1)),
-    air("ink-2", Rgba::hex(0x443F49), Rgba::hex(0xBCC7C9)),
-    air("ink-3", Rgba::hex(0x575159), Rgba::hex(0xA5B2B5)),
-    air("alarm", Rgba::hex(0x902200), Rgba::hex(0xFF9468)),
-    air("on-alarm", Rgba::hex(0xFFFFFF), Rgba::hex(0x1D0B04)),
-    air("watch", Rgba::hex(0x7A4D00), Rgba::hex(0xE9C067)),
-    air("good", Rgba::hex(0x115440), Rgba::hex(0x7FD6B4)),
-    air("solid", Rgba::hex(0x17222A), Rgba::hex(0xEEF4F0)),
-    air("on-solid", Rgba::hex(0xF3F1EC), Rgba::hex(0x0B1A1F)),
-    air("solid-hover", Rgba::hex(0x2D373D), Rgba::hex(0xD7DEDB)),
-    air(
+    lit("ink", Rgba::hex(0x1B1920), Rgba::hex(0xEEF2F1)),
+    lit("ink-2", Rgba::hex(0x443F49), Rgba::hex(0xBCC7C9)),
+    lit("ink-3", Rgba::hex(0x575159), Rgba::hex(0xA5B2B5)),
+    lit("alarm", Rgba::hex(0x902200), Rgba::hex(0xFF9468)),
+    lit("on-alarm", Rgba::hex(0xFFFFFF), Rgba::hex(0x1D0B04)),
+    lit("watch", Rgba::hex(0x7A4D00), Rgba::hex(0xE9C067)),
+    lit("good", Rgba::hex(0x115440), Rgba::hex(0x7FD6B4)),
+    lit("solid", Rgba::hex(0x17222A), Rgba::hex(0xEEF4F0)),
+    lit("on-solid", Rgba::hex(0xF3F1EC), Rgba::hex(0x0B1A1F)),
+    lit("solid-hover", Rgba::hex(0x2D373D), Rgba::hex(0xD7DEDB)),
+    lit(
         "quiet",
         Rgba::hex_alpha(0xFFFDFA, 0.86),
         Rgba::hex_alpha(0x28343A, 0.9),
     ),
-    air("quiet-hover", Rgba::hex(0xFFFDFA), Rgba::hex(0x3A4A52)),
-    air(
+    lit("quiet-hover", Rgba::hex(0xFFFDFA), Rgba::hex(0x3A4A52)),
+    lit(
         "line",
         Rgba::hex_alpha(0x1B1920, 0.14),
         Rgba::hex_alpha(0xD6E6EC, 0.15),
     ),
-    air(
+    lit(
         "wash",
         Rgba::hex_alpha(0x1B1920, 0.07),
         Rgba::hex_alpha(0xD6E6EC, 0.08),
     ),
     // The faint light behind the picture of the header, mixed with the air.
-    air("band-glow", Rgba::hex(0xFFFFFF), Rgba::hex(0x6F93A0)),
-    air("sun", Rgba::hex(0xC5680E), Rgba::hex(0xEEF2F1)),
+    lit("band-glow", Rgba::hex(0xFFFFFF), Rgba::hex(0x6F93A0)),
+    lit("sun", Rgba::hex(0xC5680E), Rgba::hex(0xEEF2F1)),
     // Slab: inks, lines, washes.
-    fixed("slab-ink", Rgba::hex(0xEEF4F0)),
-    fixed("slab-ink-2", Rgba::hex(0xBAC9C7)),
-    fixed("slab-ink-3", Rgba::hex(0xA1B3B3)),
-    fixed("slab-line", Rgba::hex_alpha(0xD6ECE8, 0.13)),
-    fixed("slab-line-soft", Rgba::hex_alpha(0xD6ECE8, 0.06)),
-    fixed("slab-ring", Rgba::hex_alpha(0xD6ECE8, 0.16)),
-    fixed("slab-wash", Rgba::hex_alpha(0xD6ECE8, 0.09)),
-    fixed("slab-wash-2", Rgba::hex_alpha(0xD6ECE8, 0.16)),
-    fixed("slab-wash-3", Rgba::hex_alpha(0xD6ECE8, 0.24)),
-    fixed("row-cursor", Rgba::hex_alpha(0xD6ECE8, 0.13)),
-    fixed("row-cursor-ring", Rgba::hex_alpha(0xD6ECE8, 0.28)),
-    fixed("hot", Rgba::hex(0xFF9468)),
-    fixed("amber", Rgba::hex(0xE9C067)),
-    fixed("focus", Rgba::hex(0x9FE0D2)),
-    fixed("code-key", Rgba::hex(0x9FCFC6)),
+    lit("slab-ink", Rgba::hex(0x1B1920), Rgba::hex(0xEEF4F0)),
+    lit("slab-ink-2", Rgba::hex(0x474450), Rgba::hex(0xBAC9C7)),
+    lit("slab-ink-3", Rgba::hex(0x66636E), Rgba::hex(0xA1B3B3)),
+    lit(
+        "slab-line",
+        Rgba::hex_alpha(0x1B1920, 0.13),
+        Rgba::hex_alpha(0xD6ECE8, 0.13),
+    ),
+    lit(
+        "slab-line-soft",
+        Rgba::hex_alpha(0x1B1920, 0.07),
+        Rgba::hex_alpha(0xD6ECE8, 0.06),
+    ),
+    lit(
+        "slab-ring",
+        Rgba::hex_alpha(0x1B1920, 0.15),
+        Rgba::hex_alpha(0xD6ECE8, 0.16),
+    ),
+    lit(
+        "slab-wash",
+        Rgba::hex_alpha(0x1B252C, 0.05),
+        Rgba::hex_alpha(0xD6ECE8, 0.09),
+    ),
+    lit(
+        "slab-wash-2",
+        Rgba::hex_alpha(0x1B252C, 0.09),
+        Rgba::hex_alpha(0xD6ECE8, 0.16),
+    ),
+    lit(
+        "slab-wash-3",
+        Rgba::hex_alpha(0x1B252C, 0.15),
+        Rgba::hex_alpha(0xD6ECE8, 0.24),
+    ),
+    lit(
+        "row-cursor",
+        Rgba::hex_alpha(0x1B252C, 0.085),
+        Rgba::hex_alpha(0xD6ECE8, 0.13),
+    ),
+    lit(
+        "row-cursor-ring",
+        Rgba::hex_alpha(0x1B252C, 0.26),
+        Rgba::hex_alpha(0xD6ECE8, 0.28),
+    ),
+    lit(
+        "row-checked",
+        Rgba::hex_alpha(0x0C7A64, 0.09),
+        Rgba::hex_alpha(0x9FE0D2, 0.11),
+    ),
+    lit(
+        "row-checked-2",
+        Rgba::hex_alpha(0x0C7A64, 0.15),
+        Rgba::hex_alpha(0x9FE0D2, 0.18),
+    ),
+    lit("hot", Rgba::hex(0xB02E08), Rgba::hex(0xFF9468)),
+    lit(
+        "hot-wash",
+        Rgba::hex_alpha(0xCF4318, 0.08),
+        Rgba::hex_alpha(0xFF7038, 0.13),
+    ),
+    lit("amber", Rgba::hex(0x7D5000), Rgba::hex(0xE9C067)),
+    lit(
+        "amber-wash",
+        Rgba::hex_alpha(0xB67F00, 0.11),
+        Rgba::hex_alpha(0xE9C067, 0.12),
+    ),
+    lit("mark-good", Rgba::hex(0x1B9463), Rgba::hex(0x4CC391)),
+    lit("focus", Rgba::hex(0x0C7A64), Rgba::hex(0x9FE0D2)),
+    lit("code-key", Rgba::hex(0x17665A), Rgba::hex(0x9FCFC6)),
     fixed("cause", Rgba::hex(0xC23A14)),
     fixed("danger", Rgba::hex(0xC8421C)),
     fixed("danger-hover", Rgba::hex(0xB0340F)),
-    fixed("row-ember", Rgba::hex(0xFF6A34)),
-    fixed("row-ember-halo", Rgba::hex_alpha(0xFF6028, 0.6)),
-    fixed("well", Rgba::hex_alpha(0x000000, 0.22)),
-    fixed("scrim", Rgba::hex_alpha(0x060C10, 0.34)),
-    fixed("cast", Rgba::hex_alpha(0x040A0E, 0.55)),
+    lit("row-ember", Rgba::hex(0xDB4513), Rgba::hex(0xFF6A34)),
+    lit(
+        "row-ember-halo",
+        Rgba::hex_alpha(0xDB4513, 0.28),
+        Rgba::hex_alpha(0xFF6028, 0.6),
+    ),
+    lit(
+        "well",
+        Rgba::hex_alpha(0x1B252C, 0.045),
+        Rgba::hex_alpha(0x000000, 0.22),
+    ),
+    lit(
+        "scrim",
+        Rgba::hex_alpha(0x1B252C, 0.24),
+        Rgba::hex_alpha(0x030709, 0.52),
+    ),
+    lit(
+        "cast",
+        Rgba::hex_alpha(0x1B252C, 0.26),
+        Rgba::hex_alpha(0x020507, 0.66),
+    ),
     fixed("wire", Rgba::hex(0xFFFFFF)),
     // Marks of the charts. Never text.
-    fixed("chart-crash", Rgba::hex(0xDC4F28)),
-    fixed("chart-image", Rgba::hex(0xECD5B5)),
-    fixed("chart-other", Rgba::hex(0x8497A1)),
-    fixed("chart-pending", Rgba::hex(0xD9A21C)),
-    fixed("chart-calm", Rgba::hex(0x65797D)),
-    fixed("chart-measured", Rgba::hex(0xDBE6E3)),
-    fixed("chart-fibre", Rgba::hex(0xFF7A3C)),
-    fixed("chart-lit", Rgba::hex(0xFFDCC4)),
-    fixed("chart-heat-1", Rgba::hex(0xA84A33)),
-    fixed("chart-heat-2", Rgba::hex(0xC4522F)),
-    fixed("chart-heat-3", Rgba::hex(0xE2602F)),
-    fixed("chart-heat-4", Rgba::hex(0xFF9460)),
-    fixed("chart-cell-1", Rgba::hex(0x4A2820)),
-    fixed("chart-cell-2", Rgba::hex(0x672F22)),
-    fixed("chart-cell-3", Rgba::hex(0x8A3A26)),
-    fixed("chart-cell-4", Rgba::hex(0xAE4628)),
-    fixed("chart-body", Rgba::hex(0x1D2A31)),
-    fixed("chart-tip", Rgba::hex(0x1A2A30)),
-    fixed("chart-grid", Rgba::hex_alpha(0xF3F1EA, 0.1)),
-    fixed("chart-axis", Rgba::hex_alpha(0xF3F1EA, 0.34)),
-    fixed("chart-hatch", Rgba::hex_alpha(0xF3F1EA, 0.19)),
-];
-
-/// Night values of the air that the slab uses in both lights: its name on the slab, then
-/// the colour of [`COLORS`] it is the night value of. The selected tab, the main button
-/// and "connected" of a dark panel stay the same when the sidebar turns to the day.
-const SLAB_ALIASES: [(&str, &str); 4] = [
-    ("slab-solid", "solid"),
-    ("slab-on-solid", "on-solid"),
-    ("slab-solid-hover", "solid-hover"),
-    ("slab-good", "good"),
+    lit("chart-crash", Rgba::hex(0xCF4318), Rgba::hex(0xDC4F28)),
+    lit("chart-image", Rgba::hex(0x5A3A20), Rgba::hex(0xECD5B5)),
+    lit("chart-other", Rgba::hex(0x71858F), Rgba::hex(0x8497A1)),
+    lit("chart-pending", Rgba::hex(0xB67F00), Rgba::hex(0xD9A21C)),
+    lit("chart-calm", Rgba::hex(0x84959A), Rgba::hex(0x65797D)),
+    lit("chart-measured", Rgba::hex(0x24363D), Rgba::hex(0xDBE6E3)),
+    lit("chart-fibre", Rgba::hex(0xD8531A), Rgba::hex(0xFF7A3C)),
+    lit("chart-lit", Rgba::hex(0x6B1F08), Rgba::hex(0xFFDCC4)),
+    lit("chart-heat-1", Rgba::hex(0xEFA184), Rgba::hex(0xA84A33)),
+    lit("chart-heat-2", Rgba::hex(0xE37A52), Rgba::hex(0xC4522F)),
+    lit("chart-heat-3", Rgba::hex(0xCC4C1F), Rgba::hex(0xE2602F)),
+    lit("chart-heat-4", Rgba::hex(0x9C2F0A), Rgba::hex(0xFF9460)),
+    lit("chart-cell-1", Rgba::hex(0xFBE0D5), Rgba::hex(0x4A2820)),
+    lit("chart-cell-2", Rgba::hex(0xF7C8B5), Rgba::hex(0x672F22)),
+    lit("chart-cell-3", Rgba::hex(0xF1AB8F), Rgba::hex(0x8A3A26)),
+    lit("chart-cell-4", Rgba::hex(0xEA8C69), Rgba::hex(0xAE4628)),
+    lit("chart-body", Rgba::hex(0xE6EBEA), Rgba::hex(0x1D2A31)),
+    lit("chart-tip", Rgba::hex(0xFFFFFF), Rgba::hex(0x1A2A30)),
+    lit(
+        "chart-grid",
+        Rgba::hex_alpha(0x1B1920, 0.09),
+        Rgba::hex_alpha(0xF3F1EA, 0.1),
+    ),
+    lit(
+        "chart-axis",
+        Rgba::hex_alpha(0x1B1920, 0.34),
+        Rgba::hex_alpha(0xF3F1EA, 0.34),
+    ),
+    lit(
+        "chart-hatch",
+        Rgba::hex_alpha(0x1B1920, 0.17),
+        Rgba::hex_alpha(0xF3F1EA, 0.19),
+    ),
 ];
 
 /// The height of a line of text.
@@ -504,72 +587,58 @@ const CURVES: [(&str, &str); 3] = [
 /// A value of the map that is not one of our names.
 const TRANSPARENT: &str = "transparent";
 
-/// What the names of [`crate::Palette::tokens`] become on the new surfaces: the old names,
-/// then the new one on slab and on air. Triage has one accent and the new surfaces none, so
-/// `accent` becomes an ink there: no blue can show.
-const OLD_NAMES: &[(&[&str], &str, &str)] = &[
-    (&["win", "app", "pop"], "slab", "air"),
-    (&["raised"], "slab", "quiet"),
+/// The names the components are written with, then the colour each one takes on slab and on
+/// air. There is no accent: `accent` is an ink, so no blue can show.
+const NAMES: &[(&[&str], &str, &str)] = &[
+    (&["win", "app"], "slab", "air"),
+    (&["pop"], "raised", "air"),
+    (&["raised"], "raised", "quiet"),
     (&["text", "link", "accent"], "slab-ink", "ink"),
     (&["text-2"], "slab-ink-2", "ink-2"),
     (&["text-3"], "slab-ink-3", "ink-3"),
     (&["line"], "slab-line", "line"),
-    (&["line-strong", "popover-ring"], "slab-ring", "line"),
+    (&["line-strong"], "slab-ring", "line"),
     (&["line-3"], "slab-line-soft", "line"),
-    (&["grid"], "chart-grid", "line"),
-    (&["axis"], "chart-axis", "ink-3"),
     (&["hover-wash"], "slab-wash", "wash"),
     (&["selection-wash"], "row-cursor", "solid"),
     (&["focus-ring"], "focus", "ink"),
     (&["focus-halo"], TRANSPARENT, TRANSPARENT),
-    // No chart lies on air: one quiet ink there.
     (&["s1"], "chart-measured", "ink-3"),
-    (&["s2"], "chart-calm", "ink-3"),
-    (&["s3"], "chart-image", "ink-3"),
-    (&["s4"], "chart-other", "ink-3"),
-    (&["s5"], "chart-pending", "ink-3"),
-    (&["good", "good-text"], "slab-good", "good"),
+    (&["good"], "mark-good", "good"),
+    (&["good-text"], "good", "good"),
     (&["warning"], "chart-pending", "watch"),
     (&["warning-text"], "amber", "watch"),
     (&["critical"], "chart-crash", "alarm"),
     (&["critical-text"], "hot", "alarm"),
-    (&["critical-wash", "warning-wash"], "slab-wash-2", "wash"),
+    (&["critical-wash"], "hot-wash", "wash"),
+    (&["warning-wash"], "amber-wash", "wash"),
     (&["cell-none"], "chart-hatch", "wash"),
     (&["meter-track"], "slab-wash", "wash"),
-    (&["btn-bg"], "slab-solid", "solid"),
-    (&["btn-text"], "slab-on-solid", "on-solid"),
+    (&["btn-bg"], "solid", "solid"),
+    (&["btn-text"], "on-solid", "on-solid"),
     (&["well"], "well", "wash"),
     (&["critical-tag-bg"], "danger", "alarm"),
     (&["critical-tag-text", "on-critical"], "wire", "on-alarm"),
-    (&["scrim"], "scrim", "scrim"),
-    (&["popover-shadow-color"], "cast", "cast"),
-    (&["on-good", "on-warning"], "slab-on-solid", "air"),
 ];
 
-/// The names `css_root` writes as finished values, so that changing the ones they were made
-/// from is not enough: both families set them again.
-const OLD_COMPOSED: [(&str, &str); 3] = [
-    ("ui", "var(--r-font)"),
-    ("mono", "var(--r-mono)"),
-    (
-        "popover-shadow",
-        "0 0 0 1px var(--r-slab-ring), 0 24px 60px -12px var(--r-cast)",
-    ),
-];
+/// The shadow of what floats, in both families.
+const POPOVER_SHADOW: &str = "0 0 0 1px var(--r-slab-ring), 0 24px 60px -12px var(--r-cast)";
 
-/// The CSS of the frame and of the Overview, appended after [`crate::css_root`]: the custom
-/// properties on `.app`, what the light changes, the classes `.on-air` and `.on-slab`, and
-/// one class for each type role.
+/// The CSS of the colours, appended after [`crate::css_root`]: the custom properties on
+/// `.app`, what the mode changes, the two families of surface, and one class for each type
+/// role.
 ///
-/// `.app` carries `data-light` ([`Light::code`]), and nothing else changes with the light.
+/// `.app` carries `data-light` ([`Light::code`]), and nothing else changes with the mode.
 pub fn css_room() -> String {
     let mut css = String::new();
     push_registrations(&mut css);
     push_values(&mut css);
     push_lights(&mut css);
     push_transitions(&mut css);
-    push_family(&mut css, "on-slab", |(_, slab, _)| slab);
-    push_family(&mut css, "on-air", |(_, _, air)| air);
+    push_family(&mut css, ".app, .on-slab", |(_, slab, _)| slab);
+    push_family(&mut css, ".on-air", |(_, _, air)| air);
+    // The panels of the lists and of the details keep the letters of `css_root`.
+    css.push_str(".on-slab, .on-air { --ui: var(--r-font); --mono: var(--r-mono); }\n");
     for role in ROLES {
         push_role(&mut css, role);
     }
@@ -577,17 +646,30 @@ pub fn css_room() -> String {
     css
 }
 
-/// The colours that follow the light.
-fn air_colors() -> &'static [RoomColor] {
-    &COLORS[..AIR_COLORS]
+/// What the window shows before the first drawing of the app: the air of the mode, or of the
+/// mode of the system while it is followed (`None`).
+pub fn css_ground(light: Option<Light>) -> String {
+    let ground = |light: Light| format!("html, body {{ background: {}; }}", light.air().to_css());
+    match light {
+        Some(light) => ground(light) + "\n",
+        None => format!(
+            "{}\n@media (prefers-color-scheme: dark) {{ {} }}\n",
+            ground(Light::Day),
+            ground(Light::Night)
+        ),
+    }
 }
 
-/// Registers what fades with the light as a colour. A custom property that is not
+/// The colours that follow the mode.
+fn lit_colors() -> impl Iterator<Item = &'static RoomColor> {
+    COLORS.iter().filter(|color| color.day != color.night)
+}
+
+/// Registers what fades with the mode as a colour. A custom property that is not
 /// registered has no middle: it would jump at once.
 fn push_registrations(css: &mut String) {
-    let grounds = [("air", Light::Day.air()), ("slab", Light::Day.slab())];
-    let inks = air_colors().iter().map(|color| (color.name, color.day));
-    for (name, day) in grounds.into_iter().chain(inks) {
+    let inks = lit_colors().map(|color| (color.name, color.day));
+    for (name, day) in Light::Day.grounds().into_iter().chain(inks) {
         let _ = writeln!(
             css,
             "@property --r-{name} {{ syntax: \"<color>\"; inherits: true; initial-value: {}; }}",
@@ -599,13 +681,8 @@ fn push_registrations(css: &mut String) {
 /// Everything that has one value.
 fn push_values(css: &mut String) {
     css.push_str(".app {\n");
-    for color in &COLORS[AIR_COLORS..] {
+    for color in COLORS.iter().filter(|color| color.day == color.night) {
         push_var(css, color.name, &color.day.to_css());
-    }
-    for (name, source) in SLAB_ALIASES {
-        if let Some(color) = COLORS.iter().find(|color| color.name == source) {
-            push_var(css, name, &color.night.to_css());
-        }
     }
     for (name, value) in SIZES {
         push_var(css, &format!("size-{name}"), &px(*value));
@@ -624,30 +701,37 @@ fn push_values(css: &mut String) {
     css.push_str("}\n");
 }
 
-/// Each light: its two grounds, then the air.
+/// Each mode: the look of what the system draws (fields, scrollbars), the grounds, then
+/// every colour that has two values.
 fn push_lights(css: &mut String) {
     for light in Light::ALL {
-        let _ = writeln!(css, ".app[data-light=\"{}\"] {{", light.code());
-        push_var(css, "air", &light.air().to_css());
-        push_var(css, "slab", &light.slab().to_css());
-        for color in air_colors() {
-            let value = match light {
-                Light::Day => color.day,
-                Light::Night => color.night,
-            };
-            push_var(css, color.name, &value.to_css());
+        let scheme = match light {
+            Light::Day => "light",
+            Light::Night => "dark",
+        };
+        let _ = writeln!(
+            css,
+            ".app[data-light=\"{}\"] {{\n  color-scheme: {scheme};",
+            light.code()
+        );
+        for (name, ground) in light.grounds() {
+            push_var(css, name, &ground.to_css());
+        }
+        for color in lit_colors() {
+            push_var(css, color.name, &light.of(color).to_css());
         }
         css.push_str("}\n");
     }
 }
 
-/// The grounds fade over the whole change of light; the inks turn over in its middle.
+/// The grounds fade over the whole change of mode; the inks turn over in its middle.
 fn push_transitions(css: &mut String) {
-    let mut parts: Vec<String> = ["air", "slab"]
+    let mut parts: Vec<String> = Light::Day
+        .grounds()
         .iter()
-        .map(|name| format!("--r-{name} var(--r-t-light) ease"))
+        .map(|(name, _)| format!("--r-{name} var(--r-t-light) ease"))
         .collect();
-    parts.extend(air_colors().iter().map(|color| {
+    parts.extend(lit_colors().map(|color| {
         format!(
             "--r-{} var(--r-t-flip) linear calc(var(--r-t-light) / 2)",
             color.name
@@ -656,14 +740,14 @@ fn push_transitions(css: &mut String) {
     let _ = writeln!(css, ".app {{\n  transition: {};\n}}", parts.join(",\n    "));
 }
 
-/// One family of surface: the old names, with the new values.
+/// One family of surface: the names of the components, with its colours.
 fn push_family(
     css: &mut String,
-    class: &str,
+    selector: &str,
     pick: impl Fn((&'static [&'static str], &'static str, &'static str)) -> &'static str,
 ) {
-    let _ = writeln!(css, ".{class} {{");
-    for entry in OLD_NAMES {
+    let _ = writeln!(css, "{selector} {{");
+    for entry in NAMES {
         let new = pick(*entry);
         for old in entry.0 {
             let _ = if new == TRANSPARENT {
@@ -673,10 +757,7 @@ fn push_family(
             };
         }
     }
-    for (old, value) in OLD_COMPOSED {
-        let _ = writeln!(css, "  --{old}: {value};");
-    }
-    css.push_str("}\n");
+    let _ = writeln!(css, "  --popover-shadow: {POPOVER_SHADOW};\n}}");
 }
 
 /// The class of a type role. It sets the whole face of the text, so that a role inside
@@ -735,7 +816,6 @@ fn px(value: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::DARK;
 
     /// The front matter of `DESIGN.md`, without its comments.
     fn front_matter() -> String {
@@ -777,16 +857,6 @@ mod tests {
     }
 
     #[test]
-    fn the_light_changes_at_its_two_borders() {
-        for (before, from, light) in [(371, 372, Light::Day), (1097, 1098, Light::Night)] {
-            assert_eq!(Light::at(from), light, "{from}");
-            assert_eq!(Light::at(before), light.other(), "{before}");
-        }
-        assert_eq!(Light::at(0), Light::Night);
-        assert_eq!(Light::at(1439), Light::Night);
-    }
-
-    #[test]
     fn the_colours_are_those_of_the_design() {
         let front = front_matter();
         let colors = section(&front, "colors: {", "typography:");
@@ -797,8 +867,9 @@ mod tests {
             expected += 1;
         };
         for (light, suffix) in [(Light::Day, ""), (Light::Night, "-night")] {
-            check(&format!("air{suffix}"), light.air());
-            check(&format!("slab{suffix}"), light.slab());
+            for (name, ground) in light.grounds() {
+                check(&format!("{name}{suffix}"), ground);
+            }
         }
         for color in COLORS {
             check(color.name, color.day);
@@ -819,10 +890,6 @@ mod tests {
                 .expect("the colour is in the list")
         };
         assert_eq!(find("sun").night, find("ink").night);
-        assert_eq!(air_colors().last(), Some(find("sun")));
-        for (_, source) in SLAB_ALIASES {
-            assert!(air_colors().contains(find(source)));
-        }
     }
 
     #[test]
@@ -878,20 +945,22 @@ mod tests {
     }
 
     #[test]
-    fn both_families_give_every_old_name_a_value() {
+    fn both_families_give_the_same_names_a_colour() {
         let css = css_room();
-        for class in [".on-slab", ".on-air"] {
-            let block = block(&css, class);
-            for token in DARK.tokens() {
-                let start = format!("  --{}: ", token.css_name);
-                let lines = block.lines().filter(|line| line.starts_with(&start));
-                assert_eq!(lines.count(), 1, "{class} {}", token.css_name);
-            }
-            for name in ["ui", "mono", "popover-shadow"] {
-                assert!(block.contains(&format!("  --{name}: ")), "{class} {name}");
-            }
-            assert_eq!(block.lines().count(), 47, "{class}");
-        }
+        let names = |selector: &str| {
+            block(&css, selector)
+                .lines()
+                .filter_map(|line| line.split_once(':').map(|(name, _)| name.to_string()))
+                .collect::<Vec<_>>()
+        };
+        let slab = names(".app, .on-slab");
+        assert_eq!(slab, names(".on-air"));
+        // The 33 names, and the shadow made from two of them.
+        assert_eq!(slab.len(), 34);
+        let mut once = slab.clone();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(once.len(), slab.len(), "a name is written twice");
     }
 
     #[test]
@@ -907,14 +976,15 @@ mod tests {
     }
 
     #[test]
-    fn the_light_fades_the_air_and_nothing_moves_when_asked() {
+    fn the_mode_fades_in_and_nothing_moves_when_asked() {
         let css = css_room();
-        assert_eq!(css.matches("@property ").count(), 2 + AIR_COLORS);
+        assert_eq!(css.matches("@property ").count(), 3 + lit_colors().count());
         assert!(css.starts_with(
             "@property --r-air { syntax: \"<color>\"; inherits: true; initial-value: #E8EBEA; }\n"
         ));
         let night = block(&css, ".app[data-light=\"night\"]");
-        assert!(night.starts_with("  --r-air: #0F181D;\n  --r-slab: #091115;\n"));
+        assert!(night.starts_with("  color-scheme: dark;\n  --r-air: #0F181D;\n"));
+        assert!(block(&css, ".app[data-light=\"day\"]").starts_with("  color-scheme: light;\n"));
         assert!(night.contains("  --r-ink: #EEF2F1;"));
         assert!(css.contains("--r-t-light: 260ms;"));
         assert!(css.contains("--r-air var(--r-t-light) ease"));
@@ -925,6 +995,17 @@ mod tests {
         assert!(reduced.contains("transition: none;"));
         assert_eq!(reduced.matches(": 0ms;").count(), TIMES.len() - 1);
         assert!(!reduced.contains("fade"));
+    }
+
+    #[test]
+    fn the_window_opens_on_the_ground_of_its_mode() {
+        let day = "html, body { background: #E8EBEA; }\n";
+        assert_eq!(css_ground(Some(Light::Day)), day);
+        let followed = css_ground(None);
+        assert!(followed.starts_with(day));
+        assert!(followed.ends_with(
+            "@media (prefers-color-scheme: dark) { html, body { background: #0F181D; } }\n"
+        ));
     }
 
     #[test]

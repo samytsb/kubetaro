@@ -88,7 +88,7 @@
    namespace is picked. */
 .ns-list .box {
   flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--btn-text);
+  border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
 }
 .ns-list .box.on { background: var(--btn-bg); box-shadow: none; }
 .ns-none { margin: 0; padding: var(--space-1) var(--space-2) var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
@@ -175,11 +175,11 @@
    (`.checking`). The one of the header is always there. */
 .row > .rcheck > .box { opacity: 0; }
 .row:hover > .rcheck > .box, .row.sel > .rcheck > .box, .table.checking .row > .rcheck > .box { opacity: 1; }
-/* A checked row takes a wash of the accent, never an edge: the 2 px edge and the neutral
+/* A checked row takes a tint of mint, never an edge: the 2 px edge and the neutral
    wash stay those of the current row. */
-.center.list .row.checked { background: color-mix(in srgb, var(--accent) 11%, transparent); }
-.center.list .row.checked:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
-.center.list .row.sel.checked { background: color-mix(in srgb, var(--accent) 19%, transparent); }
+.center.list .row.checked { background: var(--r-row-checked); }
+.center.list .row.checked:hover { background: var(--r-row-checked-2); }
+.center.list .row.sel.checked { background: var(--r-row-checked-2); }
 /* Tertiary text is never drawn on a tinted row. */
 .row.checked .st.done { color: var(--text-2); }
 

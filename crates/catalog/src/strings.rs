@@ -976,13 +976,13 @@ pub mod keys {
     pub const PALETTE_SWITCH_NAMESPACE: &str = "palette.switch_namespace";
     /// "Langue…": opens the language menu of the sidebar foot.
     pub const PALETTE_LANGUAGE: &str = "palette.language";
-    /// "Lumière : automatique": the light follows the clock of the computer (O7).
+    /// "Mode automatique (comme le système)": light or dark, as the system (O7).
     pub const PALETTE_LIGHT_AUTO: &str = "palette.light_auto";
-    /// "Actuelle": beside the choice of the light in force.
+    /// "Actuel": beside the mode in force.
     pub const PALETTE_LIGHT_CURRENT: &str = "palette.light_current";
-    /// "Lumière : jour".
+    /// "Mode clair".
     pub const PALETTE_LIGHT_DAY: &str = "palette.light_day";
-    /// "Lumière : nuit".
+    /// "Mode sombre".
     pub const PALETTE_LIGHT_NIGHT: &str = "palette.light_night";
     /// "actions": the footer hint after ⇥.
     pub const PALETTE_HINT_ACTIONS: &str = "palette.hint.actions";

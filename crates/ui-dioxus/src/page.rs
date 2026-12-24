@@ -30,7 +30,8 @@ use std::path::PathBuf;
 
 use kd_catalog::Locale;
 use kd_tokens::fonts::{EMBEDDED_FONTS, css_embedded_font_faces};
-use kd_tokens::{FontFile, FontPlan, Theme};
+use kd_tokens::room::Light;
+use kd_tokens::{FontFile, FontPlan};
 
 /// The scheme of the asset protocol of this crate.
 pub const ASSET_SCHEME: &str = "kd";
@@ -61,8 +62,8 @@ base-uri 'none'; \
 form-action 'none'";
 
 /// The hand-written stylesheet of the app (layout and components). Colors, sizes and
-/// durations are `var(--...)` from [`kd_tokens::css_root`] and, for the frame and the
-/// Overview, [`kd_tokens::room::css_room`].
+/// durations are `var(--...)` from [`kd_tokens::css_root`] and
+/// [`kd_tokens::room::css_room`].
 /// The Overview has its own file (`assets/overview.css`), appended, then the lists
 /// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
@@ -95,16 +96,17 @@ pub fn index_html(language: Locale) -> String {
     )
 }
 
-/// The full stylesheet: the `@font-face` rules of the bundled fonts, the tokens of the
-/// theme as CSS custom properties (with the reduce-motion rule), those of the frame and of
-/// the Overview, then [`APP_CSS`].
-pub fn stylesheet(theme: Theme, fonts: &FontPlan) -> String {
+/// The full stylesheet: the `@font-face` rules of the bundled fonts, the tokens as CSS custom
+/// properties (with the reduce-motion rule), the ground of the window until the first drawing
+/// (the mode it opens in, or the one of the system: `None`), then [`APP_CSS`].
+pub fn stylesheet(light: Option<Light>, fonts: &FontPlan) -> String {
     let mut css = fonts.css_font_faces(font_url);
     css.push_str(&css_embedded_font_faces(|font| {
         font_file_url(font.file_name)
     }));
-    css.push_str(&kd_tokens::css_root_with_fonts(theme, fonts));
+    css.push_str(&kd_tokens::css_root_with_fonts(fonts));
     css.push_str(&kd_tokens::room::css_room());
+    css.push_str(&kd_tokens::room::css_ground(light));
     css.push_str(APP_CSS);
     css
 }
@@ -152,10 +154,11 @@ pub struct AssetServer {
 }
 
 impl AssetServer {
-    /// A server for the stylesheet of `theme` and the fonts of `fonts`.
-    pub fn new(theme: Theme, fonts: &FontPlan) -> AssetServer {
+    /// A server for the stylesheet of a window that opens in `light`, and the fonts of
+    /// `fonts`.
+    pub fn new(light: Option<Light>, fonts: &FontPlan) -> AssetServer {
         AssetServer {
-            stylesheet: stylesheet(theme, fonts),
+            stylesheet: stylesheet(light, fonts),
             fonts: fonts
                 .files
                 .iter()
@@ -267,7 +270,7 @@ mod tests {
     #[test]
     fn only_the_stylesheet_and_planned_fonts_are_served() {
         let plan = kd_tokens::font_plan();
-        let server = AssetServer::new(Theme::Dark, &plan);
+        let server = AssetServer::new(None, &plan);
         let css = server.respond("/app.css");
         assert_eq!(css.status, 200);
         assert!(String::from_utf8_lossy(&css.body).contains("--row-h: 34px;"));

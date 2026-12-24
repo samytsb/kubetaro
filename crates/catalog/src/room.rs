@@ -16,9 +16,9 @@ pub mod keys {
     pub const BACK_TO_LIVE: &str = "room.back_to_live";
     /// "Fold the sidebar": the first button of the top bar, the sidebar open (O9).
     pub const FOLD: &str = "room.fold";
-    /// "Switch to day": what the light button does by night (O7).
+    /// "Switch to light mode": what the button does in the dark mode (O7).
     pub const LIGHT_TO_DAY: &str = "room.light_to_day";
-    /// "Switch to night": what the light button does by day (O7).
+    /// "Switch to dark mode": what the button does in the light mode (O7).
     pub const LIGHT_TO_NIGHT: &str = "room.light_to_night";
     /// "{name}: {count}": an entry of the folded sidebar with a plain count.
     pub const RAIL_COUNT: &str = "room.rail_count";

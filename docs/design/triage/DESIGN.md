@@ -2,7 +2,8 @@
 
 > This is the look the app ships today. The target is described in
 > [DESIGN.md](../../../DESIGN.md) at the root of the repository, and it replaces this
-> look screen by screen. Until a surface is ported, this file is its reference. Paths
+> look screen by screen. Until a surface is ported, this file is its reference, but for the
+> colours: since 2026-12-24 every screen takes those of the root file, light or dark. Paths
 > in code font below start at the root of the repository.
 
 The design tokens of Kubetaro. The visual direction is **Triage**

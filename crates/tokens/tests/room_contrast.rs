@@ -1,33 +1,27 @@
-//! Contrast checks of the frame and of the Overview, by day and by night.
+//! Contrast checks of the two modes, light and dark.
 //!
 //! - Every ink of the air on every ground of the air it is written on, and every ink of the
-//!   slab on the slab and on its washes, reaches 4.5:1.
-//! - A mark of a chart, a focus ring and the dot of a row reach 3:1 on the slab, unless they
-//!   are in [`UNDER_ON_PURPOSE`] with what says the same thing beside them. The list holds
-//!   exactly the marks under 3:1, so it cannot go stale.
-//! - A component written with the Triage names reads inside `.on-air` and `.on-slab`.
-//!
-//! What this cannot see: the slab is translucent over the picture. `DESIGN.md` has the
-//! figures measured on the real pixels.
+//!   slab on the slab, on what floats over it and on their washes, reaches 4.5:1.
+//! - A mark of a chart, a focus ring and the dot of a row reach 3:1, unless they are in
+//!   [`UNDER_ON_PURPOSE`] with what says the same thing beside them. The list holds exactly
+//!   the marks under 3:1, so it cannot go stale.
+//! - A component written with the short names reads on both families.
 
 use kd_tokens::room::{COLORS, Light, css_room};
 use kd_tokens::{MIN_GRAPHIC_CONTRAST, MIN_TEXT_CONTRAST, Rgba, contrast_ratio};
 
-/// A colour of the list by its name, in a light.
+/// A colour of the list by its name, in a mode.
 fn color(name: &str, light: Light) -> Rgba {
     let color = COLORS
         .iter()
         .find(|color| color.name == name)
         .unwrap_or_else(|| panic!("{name} is not a colour of the list"));
-    match light {
-        Light::Day => color.day,
-        Light::Night => color.night,
-    }
+    light.of(color)
 }
 
-/// A colour that has one value.
-fn fixed(name: &str) -> Rgba {
-    color(name, Light::Day)
+/// The grounds of the slab family: the panel, and what floats over it.
+fn grounds(light: Light) -> [(&'static str, Rgba); 2] {
+    [("slab", light.slab()), ("raised", light.raised())]
 }
 
 /// Fails with a readable message when `foreground` on `background` is under `minimum`.
@@ -52,16 +46,8 @@ const SLAB_INKS: [&str; 7] = [
     "hot",
     "amber",
     "code-key",
-    "slab-good",
+    "good",
 ];
-
-/// An ink of the slab, `slab-good` included (the night value of `good`).
-fn slab_ink(name: &str) -> Rgba {
-    match name {
-        "slab-good" => color("good", Light::Night),
-        name => fixed(name),
-    }
-}
 
 #[test]
 fn every_ink_of_the_air_reads_on_the_air() {
@@ -106,59 +92,67 @@ fn every_control_of_the_air_reads() {
 }
 
 #[test]
-fn every_ink_of_the_slab_reads_on_the_slab_and_its_washes() {
+fn every_ink_of_the_slab_reads_on_its_grounds_and_their_washes() {
+    // What each tint may carry: the third one, only the first ink.
+    let washes: [(&str, &[&str]); 10] = [
+        ("slab-wash", &SLAB_INKS),
+        ("row-cursor", &SLAB_INKS),
+        ("row-checked", &SLAB_INKS),
+        ("row-checked-2", &SLAB_INKS),
+        ("well", &SLAB_INKS),
+        (
+            "hot-wash",
+            &["slab-ink", "slab-ink-2", "slab-ink-3", "hot", "amber"],
+        ),
+        (
+            "amber-wash",
+            &["slab-ink", "slab-ink-2", "slab-ink-3", "hot", "amber"],
+        ),
+        ("slab-wash-2", &["slab-ink", "slab-ink-2", "hot", "amber"]),
+        ("slab-wash-3", &["slab-ink"]),
+        (
+            "chart-tip",
+            &["slab-ink", "slab-ink-2", "slab-ink-3", "hot"],
+        ),
+    ];
     for light in Light::ALL {
-        let slab = light.slab();
-        for ink in SLAB_INKS {
-            let what = format!("{ink} on slab");
-            assert_contrast(light, &what, slab_ink(ink), slab, MIN_TEXT_CONTRAST);
-        }
-        // What each tint may carry: the third one, only the first ink.
-        let washes: [(&str, &[&str]); 6] = [
-            ("slab-wash", &SLAB_INKS),
-            ("row-cursor", &SLAB_INKS),
-            ("well", &SLAB_INKS),
-            ("slab-wash-2", &["slab-ink", "slab-ink-2", "hot", "amber"]),
-            ("slab-wash-3", &["slab-ink"]),
-            (
-                "chart-tip",
-                &["slab-ink", "slab-ink-2", "slab-ink-3", "hot"],
-            ),
-        ];
-        for (wash, inks) in washes {
-            let ground = fixed(wash).over(slab);
-            for ink in inks {
-                let what = format!("{ink} on {wash}");
-                assert_contrast(light, &what, slab_ink(ink), ground, MIN_TEXT_CONTRAST);
+        for (place, ground) in grounds(light) {
+            for ink in SLAB_INKS {
+                let what = format!("{ink} on {place}");
+                assert_contrast(light, &what, color(ink, light), ground, MIN_TEXT_CONTRAST);
             }
-        }
-        // The selected tab and the main button keep the night values on slab.
-        for ground in ["solid", "solid-hover"] {
-            let (ink, ground) = (color("on-solid", Light::Night), color(ground, Light::Night));
-            assert_contrast(light, "slab-on-solid", ink, ground, MIN_TEXT_CONTRAST);
+            for (wash, inks) in washes {
+                let under = color(wash, light).over(ground);
+                for ink in inks {
+                    let what = format!("{ink} on {wash} of {place}");
+                    assert_contrast(light, &what, color(ink, light), under, MIN_TEXT_CONTRAST);
+                }
+            }
         }
         for ground in ["cause", "danger", "danger-hover"] {
             let what = format!("wire on {ground}");
-            assert_contrast(
-                light,
-                &what,
-                fixed("wire"),
-                fixed(ground),
-                MIN_TEXT_CONTRAST,
-            );
+            let (ink, ground) = (color("wire", light), color(ground, light));
+            assert_contrast(light, &what, ink, ground, MIN_TEXT_CONTRAST);
+        }
+        // The name of a Node, written in its cell.
+        for step in 1..=4 {
+            let cell = format!("chart-cell-{step}");
+            let (ink, ground) = (color("slab-ink", light), color(&cell, light));
+            assert_contrast(light, &cell, ink, ground, MIN_TEXT_CONTRAST);
         }
     }
 }
 
-/// Marks under 3:1 on their ground, each with what carries its meaning instead
-/// (`DESIGN.md`, "Under 3:1 on purpose").
-const UNDER_ON_PURPOSE: [(&str, &str); 11] = [
+/// Marks under 3:1 on their ground in one mode at least, each with what carries its meaning
+/// instead (`DESIGN.md`, "Under 3:1 on purpose").
+const UNDER_ON_PURPOSE: [(&str, &str); 12] = [
     (
         "slab-line",
         "the text and the keycap of the field it goes round",
     ),
     ("row-cursor-ring", "the wash of the row it goes round"),
     ("chart-heat-1", "the chart-lit edge of the cell"),
+    ("chart-heat-2", "the chart-lit edge of the cell"),
     ("chart-cell-1", "the name written in the cell"),
     ("chart-cell-2", "the name written in the cell"),
     ("chart-cell-3", "the name written in the cell"),
@@ -174,9 +168,9 @@ const UNDER_ON_PURPOSE: [(&str, &str); 11] = [
 fn ground_of(mark: &str, light: Light) -> Rgba {
     let slab = light.slab();
     if mark.starts_with("chart-heat") || mark.starts_with("chart-cell") || mark == "chart-lit" {
-        fixed("chart-body")
+        color("chart-body", light)
     } else if mark == "row-cursor-ring" {
-        fixed("row-cursor").over(slab)
+        color("row-cursor", light).over(slab)
     } else {
         slab
     }
@@ -189,11 +183,17 @@ fn every_mark_shows_on_its_ground_or_says_why_not() {
         .iter()
         .map(|color| color.name)
         .filter(|name| name.starts_with("chart-") && *name != "chart-tip");
-    let others = ["slab-line", "row-cursor-ring", "row-ember", "focus"];
+    let others = [
+        "slab-line",
+        "row-cursor-ring",
+        "row-ember",
+        "mark-good",
+        "focus",
+    ];
     let mut under = Vec::new();
     for mark in others.into_iter().chain(charts) {
         let shows = |light: Light| {
-            contrast_ratio(fixed(mark), ground_of(mark, light)) >= MIN_GRAPHIC_CONTRAST
+            contrast_ratio(color(mark, light), ground_of(mark, light)) >= MIN_GRAPHIC_CONTRAST
         };
         if !Light::ALL.into_iter().all(shows) {
             under.push(mark);
@@ -205,30 +205,41 @@ fn every_mark_shows_on_its_ground_or_says_why_not() {
     assert_eq!(under, on_purpose);
 }
 
-/// What an old name gives in a family of surface, in a light: `.on-slab` or `.on-air` read
-/// back from the CSS.
+/// The more Pods of a Node fail, the further its cell is from the front of the cabinet:
+/// darker in the light mode, lighter in the dark one.
+#[test]
+fn the_steps_of_the_heat_go_one_way() {
+    for light in Light::ALL {
+        let away = |step: u8| {
+            let step = color(&format!("chart-heat-{step}"), light);
+            contrast_ratio(step, color("chart-body", light))
+        };
+        assert!(away(1) < away(2) && away(2) < away(3) && away(3) < away(4));
+    }
+}
+
+/// What a short name gives in a family of surface, in a mode: read back from the CSS.
 fn mapped(css: &str, class: &str, old: &str, light: Light) -> Rgba {
     let (_, rest) = css
-        .split_once(&format!("\n.{class} {{\n"))
+        .split_once(&format!("{class} {{\n  --win"))
         .expect("the family is written");
     let (block, _) = rest.split_once("\n}").expect("the family is closed");
+    let block = format!("  --win{block}");
     let new = block
         .lines()
         .find_map(|line| line.strip_prefix(&format!("  --{old}: var(--r-")))
         .and_then(|value| value.strip_suffix(");"))
-        .unwrap_or_else(|| panic!("--{old} has no colour in .{class}"));
+        .unwrap_or_else(|| panic!("--{old} has no colour in {class}"));
     match new {
         "air" => light.air(),
         "slab" => light.slab(),
-        "slab-good" => color("good", Light::Night),
-        "slab-solid" => color("solid", Light::Night),
-        "slab-on-solid" => color("on-solid", Light::Night),
+        "raised" => light.raised(),
         name => color(name, light),
     }
 }
 
 #[test]
-fn a_triage_component_reads_inside_both_families() {
+fn a_component_reads_on_both_families() {
     let css = css_room();
     let words = [
         "text",
@@ -245,8 +256,6 @@ fn a_triage_component_reads_inside_both_families() {
     let on_fills = [
         ("btn-text", "btn-bg"),
         ("critical-tag-text", "critical-tag-bg"),
-        ("on-good", "good"),
-        ("on-warning", "warning"),
     ];
     for light in Light::ALL {
         for class in ["on-slab", "on-air"] {
@@ -264,12 +273,8 @@ fn a_triage_component_reads_inside_both_families() {
         };
         assert!(on_critical("on-air") >= MIN_TEXT_CONTRAST, "{light:?}");
         // The one pair of the map that no text may use: `--critical` is a mark on slab
-        // (`chart-crash`), and white on it is 4.04:1. A button that destroys takes
-        // `--r-danger` there, as the design says, and never `--critical`.
+        // (`chart-crash`), and white on it is 4.04:1 in the dark mode. A button that destroys
+        // takes `--r-danger` there, as the design says, and never `--critical`.
         assert!(on_critical("on-slab") >= MIN_GRAPHIC_CONTRAST, "{light:?}");
-        assert!(
-            on_critical("on-slab") < MIN_TEXT_CONTRAST,
-            "drop this exception"
-        );
     }
 }

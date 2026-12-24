@@ -519,7 +519,7 @@ fn a_long_title_stays_beside_the_picture() {
 fn by_night_the_page_is_the_same_in_another_light() {
     let day = render("usual", broken(500), overview_ui());
     let mut ui = overview_ui();
-    ui.light.shown = Light::Night;
+    ui.light.system = Light::Night;
     let night = render("night", broken(500), ui);
     assert!(night.contains("data-light=\"night\""));
     let without_light = |html: &str, code: &str| {

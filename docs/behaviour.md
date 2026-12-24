@@ -62,7 +62,7 @@ that adds or reorders a resource leaves it where it was.
 
 **R4. Reduce motion.** The app follows the OS setting while it runs, through the
 `prefers-reduced-motion` media query. The header of the Overview follows it live too (O8):
-one still picture, no entrance, and nothing under the pointer. The light (O7) then changes
+one still picture, no entrance, and nothing under the pointer. The mode (O7) then changes
 without a fade.
 
 **R5. Status wash.** The wash of a row whose status changed plays once per row and
@@ -223,7 +223,7 @@ one stops (which kills its plugin); if it cannot start, the old one is kept (or,
 a first pick, the picker) and the sidebar foot says why. The new context opens on
 "Vue d'ensemble", the landing view, as at launch; the drawer and its chain, the
 dialogs and what is pointed at or pinned on the Overview (O4) start
-over (the width dragged for the drawer, the light, O7, and the fold of the sidebar, O9,
+over (the width dragged for the drawer, the mode, O7, and the fold of the sidebar, O9,
 stay); the filter texts and the saved views of the Pods and
 External Secrets lists are sent again to the new host (a generic table opens its kind
 again on "All"), with the namespaces picked the last time this context was open (V3;
@@ -256,7 +256,7 @@ of the Issues screen (I1). On the right, first the chips, each only when it appl
 this order: "watches périmées (n)" while some watches are possibly stale (the first one in
 its tooltip), "n non décodés" while some objects could not be decoded, the progress of a
 resync of the Pods list, and "TLS non vérifié" for a context that skips TLS verification.
-Then one pill, the last thing on the right, with three parts: the light button (O7); the
+Then one pill, the last thing on the right, with three parts: the mode button (O7); the
 state, "live · HH:MM" with a green dot, or "Hors ligne · cache local" with a grey dot
 while the host is not connected (the number of objects watched is in its tooltip), or
 "État à HH:MM" while the Overview shows a past moment (O5); and "Protégé" with its lock,
@@ -719,7 +719,7 @@ Aucun contexte" (tertiary text), "Problèmes" and "Vue d'ensemble" are dimmed an
 no other entry, no search row; the foot reads "Non connecté" with a grey dot, the `?`
 keycap (the shortcuts sheet) and the language button. ⌘K opens the palette over the
 picker with the contexts and the actions that need no cluster ("Changer de contexte…",
-"Ouvrir un fichier kubeconfig…", "Langue…", the light, "Raccourcis clavier"); every other
+"Ouvrir un fichier kubeconfig…", "Langue…", the mode, "Raccourcis clavier"); every other
 key that needs a cluster does nothing.
 
 **P3. The picker.** It fills the main panel (the sidebar stays; no top bar): a block
@@ -1773,19 +1773,17 @@ Each stop says its current mark as a sentence ("06:20 : 280 hors Running", "eu-w
 Nodes, 41 Pods en échec"). `T` shows every chart as a real table, Pods succeeded or of
 unknown state included. The keys of the window (K1) keep their meaning.
 
-**O7. The light.** The frame has two lights, day and night. The panels that hold data are dark
-in both.
-- By default it follows the clock of the computer: day from 06:12, night from 18:18. A new
-  light shows at the next click or key, never by itself: a window at rest is never drawn again
-  for it.
-- The light button, first in the pill of the top bar, shows a sun by day and a moon by night; a
-  click goes to the other one and keeps it. The palette (K2) has the three choices: automatic,
-  day, night. The button has no letter.
-- A light that was chosen is saved (`light` of `preferences.toml`) and comes back at the next
-  launch, for every context; the automatic one saves nothing. A file of an app of before, with
-  an hour (`light_minutes`), is read as the light of that hour; the next save writes `light` in
-  its place.
-- The light never means a state of the cluster, a context has none of its own, and a moment of
+**O7. The light: the mode.** The app has two modes, light and dark. The whole window takes the
+mode: the sidebar, the bars, and the panels that hold data.
+- By default it is the mode of the system, and it changes with it at once.
+- The mode button, first in the pill of the top bar, shows a sun in the light mode and a moon in
+  the dark one; a click goes to the other mode and keeps it. The palette (K2) has the three
+  choices: automatic, light, dark. The button has no letter.
+- A mode that was chosen is saved (`light` of `preferences.toml`, `day` or `night`) and comes
+  back at the next launch, for every context; the automatic one saves nothing. A file of an app
+  of before, with an hour (`light_minutes`), is read as the mode of that hour; the next save
+  writes `light` in its place.
+- The mode never means a state of the cluster, a context has none of its own, and a moment of
   the past (O5) does not change it.
 
 **O8. The picture of the header.** Behind the top bar and the headline of the Overview there
@@ -1823,7 +1821,7 @@ open sidebar a count is never cut; a name too long for its line ends with an ell
 in its tooltip.
 
 **O10. What the script of the header may receive.** Nothing of the cluster. The script reads
-whether its layer is shown, the light of the frame, the size of the window, "Reduce motion",
+whether its layer is shown, the mode, the size of the window, "Reduce motion",
 whether the window is visible and where the pointer is. It is sent no message, sends none, and
 asks for no address but its own file, which the app holds in memory. It makes no code and no
 markup, and stores nothing.

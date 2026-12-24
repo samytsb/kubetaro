@@ -117,10 +117,6 @@ pub const DETAIL_SIDE_WIDTH: f32 = 330.0;
 /// Height of one log line of the Logs tab (Triage frame A6: mono 12 px on a 22 px
 /// line). The virtual window of the lines counts in this unit.
 pub const LOG_LINE_HEIGHT: f32 = 22.0;
-/// Vertical offset of a popover's drop shadow.
-pub const POPOVER_SHADOW_OFFSET_Y: f32 = 24.0;
-/// Blur radius of a popover's drop shadow.
-pub const POPOVER_SHADOW_BLUR: f32 = 80.0;
 
 /// Minimum window width.
 pub const WINDOW_MIN_WIDTH: f32 = 1100.0;

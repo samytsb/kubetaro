@@ -53,7 +53,7 @@
 //! kubeconfig_files = ["/Users/me/work/kwok-lab.yaml", "/Users/me/Downloads/old-staging.yaml"]
 //! # Folders added with "Add folder…" (a plugin not found), searched for exec plugins.
 //! plugin_folders = ["/Users/me/tools/bin"]
-//! # The light of the frame: "day" or "night"; without it, the light follows the clock.
+//! # The mode: "day" (light) or "night" (dark); without it, the one of the system.
 //! light = "night"
 //! # The sidebar: "folded" or "open".
 //! sidebar = "folded"
@@ -90,8 +90,8 @@
 //!   its approval. The app has no button to remove one in v0.1: delete its entry here by
 //!   hand, while the app is closed (an open window keeps searching it, and counts it
 //!   toward the cap, until it quits).
-//! - `light`: the light the user chose, `day` or `night`. Absent: the clock of the
-//!   computer. An app of before wrote an hour, `light_minutes` (0 to 1439): without
+//! - `light`: the mode the user chose, `day` (light) or `night` (dark). Absent: the one of
+//!   the system. An app of before wrote an hour, `light_minutes` (0 to 1439): without
 //!   `light` it is read as the light of that hour, and it is never written again.
 //! - `sidebar`: whether the sidebar is folded to its rail. Absent: by the width of the
 //!   window.
@@ -589,7 +589,7 @@ const LAST_MINUTE_OF_DAY: u16 = 1439;
 /// The minutes of the day of `light_minutes` that were light: from 06:12 to 18:18.
 const DAY_MINUTES: std::ops::Range<u16> = 372..1098;
 
-/// The light of the frame, when the user chose one.
+/// The mode of the app, when the user chose one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LightPref {
     /// Day.
@@ -657,7 +657,7 @@ pub struct Preferences {
     /// after the login-shell `PATH` and `extra_path`
     /// ([`crate::live::LiveConfig::plugin_extra_path`]).
     pub plugin_folders: Vec<PathBuf>,
-    /// The light of the frame, day or night; `None`: the clock of the computer.
+    /// The mode, light (`day`) or dark (`night`); `None`: the one of the system.
     pub light: Option<LightPref>,
     /// The sidebar, folded or open; `None`: by the width of the window.
     pub sidebar: Option<SidebarPref>,
@@ -960,7 +960,7 @@ const PREFERENCES_HEADER: &str = "\
 # others at each launch (never their current-context).
 # plugin_folders: folders added with \"Add folder…\" (a plugin not found), searched
 # for exec plugins after the PATH and extra_path (remove one here by hand).
-# light: \"day\" or \"night\"; without it, the light follows the clock.
+# light: \"day\" (light) or \"night\" (dark); without it, the mode of the system.
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
@@ -1276,8 +1276,7 @@ impl PreferencesWriter {
         self.update(|preferences| preferences.language = language)
     }
 
-    /// Records the light the user chose, or gives it back to the clock of the computer
-    /// (`None`).
+    /// Records the mode the user chose, or gives it back to the system (`None`).
     pub fn set_light(&self, light: Option<LightPref>) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.light = light)
     }

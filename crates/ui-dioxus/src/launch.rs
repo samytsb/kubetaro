@@ -17,11 +17,11 @@ use dioxus::desktop::{Config, LogicalPosition, LogicalSize, WindowBuilder};
 use dioxus::prelude::LaunchBuilder;
 use kd_catalog::Locale;
 use kd_shell::settings::PreferencesWriter;
+use kd_tokens::FontPlan;
 use kd_tokens::room::Light;
-use kd_tokens::{APP_THEME, FontPlan};
 
 use crate::frame::SidebarFold;
-use crate::light::{LightUi, of_pref};
+use crate::light::of_pref;
 use crate::page::{ASSET_SCHEME, AssetServer, index_html};
 use crate::ui::{App, AppContext};
 
@@ -38,23 +38,23 @@ pub struct WindowPlacement {
     pub origin: Option<(f64, f64)>,
 }
 
-/// Opens the window and runs the app until it closes. Never returns on macOS. The light
-/// and the sidebar are those saved in the preferences: known before the first drawing, so
-/// that nothing changes colour or width when the window opens.
+/// Opens the window and runs the app until it closes. Never returns on macOS. The mode
+/// (without a saved one, the page asks the system) and the sidebar are those saved in the
+/// preferences: known before the first drawing, so that nothing changes colour or width when
+/// the window opens.
 pub fn launch(mut context: AppContext, placement: WindowPlacement) {
     let saved = context
         .preferences
         .as_ref()
         .map(PreferencesWriter::current)
         .unwrap_or_default();
-    let now = context.catalog.minute_of_day(context.source.frame().now);
-    context.initial.light = LightUi::started(saved.light.map(of_pref), now);
+    context.initial.light.chosen = saved.light.map(of_pref);
     context.initial.fold = SidebarFold::of(saved.sidebar);
     let config = desktop_config(
         placement,
         &kd_tokens::font_plan(),
         context.catalog.locale(),
-        context.initial.light.shown,
+        context.initial.light.chosen,
     );
     LaunchBuilder::desktop()
         .with_cfg(config)
@@ -63,24 +63,26 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement) {
 }
 
 /// The Dioxus desktop configuration; the page opens in `language`, on the air of `light`
-/// until its first drawing.
+/// (`None`: the mode of the system) until its first drawing.
 pub fn desktop_config(
     placement: WindowPlacement,
     fonts: &FontPlan,
     language: Locale,
-    light: Light,
+    light: Option<Light>,
 ) -> Config {
-    let assets = AssetServer::new(APP_THEME, fonts);
-    let air = light.air();
-    Config::new()
+    let assets = AssetServer::new(light, fonts);
+    let config = Config::new()
         .with_window(window_builder(placement))
         .with_custom_index(index_html(language))
         .with_custom_protocol(ASSET_SCHEME, move |_webview, request| {
             asset_response(&assets, request.uri().path())
         })
         .with_navigation_handler(|_url| false)
-        .with_disable_context_menu(true)
-        .with_background_color((air.r, air.g, air.b, 255))
+        .with_disable_context_menu(true);
+    match light.map(Light::air) {
+        Some(air) => config.with_background_color((air.r, air.g, air.b, 255)),
+        None => config,
+    }
 }
 
 /// The window: size, position, minimum size and title bar style.

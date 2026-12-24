@@ -362,7 +362,7 @@ pub enum Effect {
     /// Save the language picked in the language menu (off the UI thread; a failure is
     /// only logged).
     SaveLanguage(kd_catalog::Locale),
-    /// Save the light the user chose (`None`: it follows the clock). Off the UI thread; a
+    /// Save the mode the user chose (`None`: the one of the system). Off the UI thread; a
     /// failure is only logged.
     SaveLight(Option<kd_tokens::room::Light>),
     /// Save the sidebar the user chose, open or folded (`None`: the width of the window

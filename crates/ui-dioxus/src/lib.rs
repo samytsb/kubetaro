@@ -16,7 +16,7 @@
 //! - [`live`]: what live mode shows about the connection (sidebar foot sentence, the one
 //!   banner slot, access lines, dialogs), as plain data.
 //! - [`frame`]: the sidebar, open or folded to a rail (`b`), and its width.
-//! - [`light`]: the light of the frame, day or night: by the clock, or as chosen.
+//! - [`light`]: the mode, light or dark: the one of the system, or as chosen.
 //! - [`fx`]: the script of the picture of the header, and the only answers the page gets
 //!   for it.
 //! - [`state`]: the UI state (screen, focused region, context picker, table state).

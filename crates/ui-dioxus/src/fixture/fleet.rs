@@ -661,8 +661,7 @@ pub fn dump_page_at(name: &str, html: &str, catalog: &Catalog, window: WindowSiz
     // The fonts, from the source tree in place of the protocol of the app.
     let fonts = format!("file://{}/", kd_tokens::fonts::fonts_dir().display());
     let served = format!("{}{}", crate::page::ASSET_ORIGIN, crate::page::FONTS_PREFIX);
-    let mut css = crate::page::stylesheet(kd_tokens::APP_THEME, &kd_tokens::font_plan())
-        .replace(&served, &fonts);
+    let mut css = crate::page::stylesheet(None, &kd_tokens::font_plan()).replace(&served, &fonts);
     let WindowSize { width, height } = window;
     css.push_str(&format!(
         ".app {{ width: {width}px; height: {height}px; }}\n"

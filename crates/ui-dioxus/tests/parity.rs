@@ -231,7 +231,7 @@ fn r2_the_header_shows_the_keyboard_focus() {
 
 #[test]
 fn r4_reduce_motion_is_a_live_media_query() {
-    let css = stylesheet(kd_tokens::APP_THEME, &kd_tokens::font_plan());
+    let css = stylesheet(None, &kd_tokens::font_plan());
     let start = css
         .find("@media (prefers-reduced-motion: reduce)")
         .expect("the media query");

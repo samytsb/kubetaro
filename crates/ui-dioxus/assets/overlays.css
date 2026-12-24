@@ -1,8 +1,8 @@
 /* ======================================================================
    What lies over the window: the dialogs and their scrim, the diagnostic preview, the
    palette, the shortcuts sheet, the "⋯" menus, the protected actions, the dialog of a
-   port-forward, the toasts. Every one of them is `.on-slab`: a sheet of smoked glass with a
-   ring and the shadow it casts. Their layers are in the list of frame.css.
+   port-forward, the toasts. Every one of them is `.on-slab`: an opaque sheet with a ring and
+   the shadow it casts. Their layers are in the list of frame.css.
    ====================================================================== */
 
 /* The scrim covers the window; the traffic-light strip, the context switcher, the language
@@ -34,7 +34,7 @@
 .dialog .btn.small { height: var(--r-size-control); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 12.5px; }
 .dialog .btn:hover:not(:disabled) { background: var(--r-slab-wash-3); }
 .dialog .btn.primary { background: var(--btn-bg); }
-.dialog .btn.primary:hover:not(:disabled) { background: var(--r-slab-solid-hover); }
+.dialog .btn.primary:hover:not(:disabled) { background: var(--r-solid-hover); }
 .dialog .btn:disabled, .dialog .btn.primary:disabled, .dialog .btn.primary[aria-disabled="true"], .dialog .btn.primary[aria-disabled="true"]:hover {
   color: var(--text-3); background: var(--r-slab-wash); box-shadow: none;
 }
@@ -114,7 +114,7 @@
 .prow.disabled { cursor: default; }
 .prow.disabled .pname { color: var(--text-3); }
 /* The line of the keyboard is inverted, and everything on it. */
-.prow.on { background: var(--r-slab-solid); color: var(--r-slab-on-solid); }
+.prow.on { background: var(--r-solid); color: var(--r-on-solid); }
 .prow.on > .icon, .prow.on .pname, .prow.on .sub, .prow.on .end, .prow.on .end .lock, .prow.on .st { color: inherit; }
 .prow.on > .icon, .prow.on .sub, .prow.on .end { opacity: 0.82; }
 .prow.on.disabled .pname { opacity: 0.6; }
@@ -304,7 +304,7 @@
 .group-progress .line { display: flex; align-items: center; gap: var(--space-3); line-height: 16px; }
 .group-progress .n { flex: none; font-weight: 560; font-variant-numeric: tabular-nums; color: var(--text); }
 .group-progress .track { flex: 1; max-width: 200px; height: 4px; overflow: hidden; border-radius: var(--r-radius-full); background: var(--r-slab-wash-2); }
-.group-progress .fill { height: 100%; border-radius: inherit; background: var(--r-slab-solid); }
+.group-progress .fill { height: 100%; border-radius: inherit; background: var(--r-solid); }
 .group-progress .line.said { font-size: 12px; }
 .group-progress .line.said:empty { display: none; }
 .group-progress .no { color: var(--critical-text); }

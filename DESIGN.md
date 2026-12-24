@@ -1,11 +1,11 @@
 ---
 # gstack: design-md-format=spec
 name: Kubetaro, blades and slab
-description: One quiet 3D ornament in the header, then dark panels of data where only what is broken burns.
-# Names without a suffix are the day, "-night" the night. The slab family is dark in both.
+description: One quiet 3D ornament in the header, then plain panels of data, light or dark, where only what is broken burns.
+# Names without a suffix are the light mode, "-night" the dark mode.
 colors: {
   air: "#e8ebea", air-night: "#0f181d", # ground of the window, the sidebar, the top bar and the headline
-  slab: "#0e1a1e", slab-night: "#091115", # ground of charts, lists, details, dialogs
+  slab: "#fbfcfc", slab-night: "#0a1216", raised: "#ffffff", raised-night: "#121d22", # ground of charts, lists, details; of what floats over them: dialogs, menus, palette, drawers, tooltips
   ink: "#1b1920", ink-night: "#eef2f1", # air, first ink: titles, names; also the focus ring on air
   ink-2: "#443f49", ink-2-night: "#bcc7c9", ink-3: "#575159", ink-3-night: "#a5b2b5", # air: entries, counts beside a title; group titles, role
   alarm: "#902200", alarm-night: "#ff9468", on-alarm: "#ffffff", on-alarm-night: "#1d0b04", # failing, in words and counts; ground of the "State at" pill
@@ -16,22 +16,35 @@ colors: {
   line: "rgb(27 25 32 / 0.14)", line-night: "rgb(214 230 236 / 0.15)", wash: "rgb(27 25 32 / 0.07)", wash-night: "rgb(214 230 236 / 0.08)",
   band-glow: "#ffffff", band-glow-night: "#6f93a0", # faint light behind the picture of the header, mixed with the air
   sun: "#c5680e", # the sun of the light button; the moon is ink-night
-  slab-ink: "#eef4f0", slab-ink-2: "#bac9c7", slab-ink-3: "#a1b3b3", # names and values; cells and sentences; headers, ages, zeros
-  slab-line: "rgb(214 236 232 / 0.13)", slab-line-soft: "rgb(214 236 232 / 0.06)", slab-ring: "rgb(214 236 232 / 0.16)",
-  slab-wash: "rgb(214 236 232 / 0.09)", slab-wash-2: "rgb(214 236 232 / 0.16)", slab-wash-3: "rgb(214 236 232 / 0.24)", # three steps of one tint; the third carries slab-ink only
-  row-cursor: "rgb(214 236 232 / 0.13)", row-cursor-ring: "rgb(214 236 232 / 0.28)",
-  hot: "#ff9468", amber: "#e9c067", # words on slab: failing; waiting or to watch
-  focus: "#9fe0d2", code-key: "#9fcfc6", # keyboard focus on slab; keys of a YAML text
+  slab-ink: "#1b1920", slab-ink-night: "#eef4f0", slab-ink-2: "#474450", slab-ink-2-night: "#bac9c7", slab-ink-3: "#66636e", slab-ink-3-night: "#a1b3b3", # names and values; cells and sentences; headers, ages, zeros
+  slab-line: "rgb(27 25 32 / 0.13)", slab-line-night: "rgb(214 236 232 / 0.13)", slab-line-soft: "rgb(27 25 32 / 0.07)", slab-line-soft-night: "rgb(214 236 232 / 0.06)",
+  slab-ring: "rgb(27 25 32 / 0.15)", slab-ring-night: "rgb(214 236 232 / 0.16)",
+  slab-wash: "rgb(27 37 44 / 0.05)", slab-wash-night: "rgb(214 236 232 / 0.09)",
+  slab-wash-2: "rgb(27 37 44 / 0.09)", slab-wash-2-night: "rgb(214 236 232 / 0.16)",
+  slab-wash-3: "rgb(27 37 44 / 0.15)", slab-wash-3-night: "rgb(214 236 232 / 0.24)", # three steps of one tint; the third carries slab-ink only
+  row-cursor: "rgb(27 37 44 / 0.085)", row-cursor-night: "rgb(214 236 232 / 0.13)", row-cursor-ring: "rgb(27 37 44 / 0.26)", row-cursor-ring-night: "rgb(214 236 232 / 0.28)", # the current row
+  row-checked: "rgb(12 122 100 / 0.09)", row-checked-night: "rgb(159 224 210 / 0.11)", row-checked-2: "rgb(12 122 100 / 0.15)", row-checked-2-night: "rgb(159 224 210 / 0.18)", # a checked row; the same, current or under the pointer
+  hot: "#b02e08", hot-night: "#ff9468", amber: "#7d5000", amber-night: "#e9c067", # words on slab: failing; waiting or to watch
+  hot-wash: "rgb(207 67 24 / 0.08)", hot-wash-night: "rgb(255 112 56 / 0.13)", amber-wash: "rgb(182 127 0 / 0.11)", amber-wash-night: "rgb(233 192 103 / 0.12)", # ground of a banner or a message that says it
+  mark-good: "#1b9463", mark-good-night: "#4cc391", # dot of a healthy row
+  focus: "#0c7a64", focus-night: "#9fe0d2", code-key: "#17665a", code-key-night: "#9fcfc6", # keyboard focus on slab; keys of a YAML text
   cause: "#c23a14", danger: "#c8421c", danger-hover: "#b0340f", # number of the main cause; the button that destroys; both carry white text
-  row-ember: "#ff6a34", row-ember-halo: "rgb(255 96 40 / 0.6)", # dot of a failing row
-  well: "rgb(0 0 0 / 0.22)", scrim: "rgb(6 12 16 / 0.34)", cast: "rgb(4 10 14 / 0.55)",
+  row-ember: "#db4513", row-ember-night: "#ff6a34", row-ember-halo: "rgb(219 69 19 / 0.28)", row-ember-halo-night: "rgb(255 96 40 / 0.6)", # dot of a failing row
+  well: "rgb(27 37 44 / 0.045)", well-night: "rgb(0 0 0 / 0.22)",
+  scrim: "rgb(27 37 44 / 0.24)", scrim-night: "rgb(3 7 9 / 0.52)", cast: "rgb(27 37 44 / 0.26)", cast-night: "rgb(2 5 7 / 0.66)",
   wire: "#ffffff",
-  chart-crash: "#dc4f28", chart-image: "#ecd5b5", chart-other: "#8497a1", chart-pending: "#d9a21c", # marks, never text
-  chart-calm: "#65797d", chart-measured: "#dbe6e3", chart-fibre: "#ff7a3c", chart-lit: "#ffdcc4", # healthy or requested; used now; the cause; edge of a cell with a failure
-  chart-heat-1: "#a84a33", chart-heat-2: "#c4522f", chart-heat-3: "#e2602f", chart-heat-4: "#ff9460", # share of failing Pods of a Node
-  chart-cell-1: "#4a2820", chart-cell-2: "#672f22", chart-cell-3: "#8a3a26", chart-cell-4: "#ae4628", # the same steps when the cell carries a name
-  chart-body: "#1d2a31", chart-tip: "#1a2a30", # front of a cabinet; chart tooltip
-  chart-grid: "rgb(243 241 234 / 0.1)", chart-axis: "rgb(243 241 234 / 0.34)", chart-hatch: "rgb(243 241 234 / 0.19)" }
+  chart-crash: "#cf4318", chart-crash-night: "#dc4f28", chart-image: "#5a3a20", chart-image-night: "#ecd5b5", # marks, never text
+  chart-other: "#71858f", chart-other-night: "#8497a1", chart-pending: "#b67f00", chart-pending-night: "#d9a21c",
+  chart-calm: "#84959a", chart-calm-night: "#65797d", chart-measured: "#24363d", chart-measured-night: "#dbe6e3", # healthy or requested; used now
+  chart-fibre: "#d8531a", chart-fibre-night: "#ff7a3c", chart-lit: "#6b1f08", chart-lit-night: "#ffdcc4", # the cause; edge of a cell with a failure
+  chart-heat-1: "#efa184", chart-heat-1-night: "#a84a33", chart-heat-2: "#e37a52", chart-heat-2-night: "#c4522f",
+  chart-heat-3: "#cc4c1f", chart-heat-3-night: "#e2602f", chart-heat-4: "#9c2f0a", chart-heat-4-night: "#ff9460", # share of failing Pods of a Node
+  chart-cell-1: "#fbe0d5", chart-cell-1-night: "#4a2820", chart-cell-2: "#f7c8b5", chart-cell-2-night: "#672f22",
+  chart-cell-3: "#f1ab8f", chart-cell-3-night: "#8a3a26", chart-cell-4: "#ea8c69", chart-cell-4-night: "#ae4628", # the same steps when the cell carries a name
+  chart-body: "#e6ebea", chart-body-night: "#1d2a31", chart-tip: "#ffffff", chart-tip-night: "#1a2a30", # front of a cabinet; chart tooltip
+  chart-grid: "rgb(27 25 32 / 0.09)", chart-grid-night: "rgb(243 241 234 / 0.1)",
+  chart-axis: "rgb(27 25 32 / 0.34)", chart-axis-night: "rgb(243 241 234 / 0.34)",
+  chart-hatch: "rgb(27 25 32 / 0.17)", chart-hatch-night: "rgb(243 241 234 / 0.19)" }
 typography:
   headline: { fontFamily: Mona Sans, fontSize: 30px, lineHeight: 36px, fontWeight: 560, fontStretch: 102%, letterSpacing: -0.028em } # the sentence of the Overview
   numeral: { fontFamily: Mona Sans, fontSize: 58px, lineHeight: 0.86, fontWeight: 240, fontStretch: 92%, letterSpacing: -0.045em } # one per page; its unit is 0.42em, weight 300
@@ -75,18 +88,18 @@ components:
   button-secondary-hover: { backgroundColor: "{colors.quiet-hover}" }
   button-slab: { backgroundColor: "{colors.slab-wash-2}", textColor: "{colors.slab-ink}" }
   button-slab-hover: { backgroundColor: "{colors.slab-wash-3}" }
-  button-slab-primary: { backgroundColor: "{colors.solid-night}", textColor: "{colors.on-solid-night}" }
-  button-slab-primary-hover: { backgroundColor: "{colors.solid-hover-night}" }
+  button-slab-primary: { backgroundColor: "{colors.solid}", textColor: "{colors.on-solid}" }
+  button-slab-primary-hover: { backgroundColor: "{colors.solid-hover}" }
   button-danger: { backgroundColor: "{colors.danger}", textColor: "#ffffff" }
   button-danger-hover: { backgroundColor: "{colors.danger-hover}" }
   tab: { textColor: "{colors.slab-ink-2}", height: "{spacing.control}", rounded: "{rounded.control}", padding: 0 10px }
-  tab-selected: { backgroundColor: "{colors.solid-night}", textColor: "{colors.on-solid-night}" }
+  tab-selected: { backgroundColor: "{colors.solid}", textColor: "{colors.on-solid}" }
   row: { textColor: "{colors.slab-ink-2}", height: "{spacing.row}", rounded: "{rounded.row}", fontSize: "{typography.cell.fontSize}" }
   row-selected: { backgroundColor: "{colors.row-cursor}", borderColor: "{colors.row-cursor-ring}" }
   input: { backgroundColor: "{colors.slab-wash}", borderColor: "{colors.slab-line}", rounded: "{rounded.control}", height: "{spacing.control}" }
   input-focus: { borderColor: "{colors.focus}" }
   chip: { backgroundColor: "{colors.slab-wash-2}", textColor: "{colors.slab-ink}", height: "{spacing.chip}", rounded: "{rounded.control}" }
-  dialog: { backgroundColor: "{colors.slab}", borderColor: "{colors.slab-ring}", rounded: "{rounded.dialog}", width: "{spacing.dialog-width}", padding: 18px 20px }
+  dialog: { backgroundColor: "{colors.raised}", borderColor: "{colors.slab-ring}", rounded: "{rounded.dialog}", width: "{spacing.dialog-width}", padding: 18px 20px }
 ---
 
 # Kubetaro, blades and slab
@@ -118,7 +131,7 @@ opens. Options: `?f=1` to `?f=9` (views), `?n=6` or `?n=40` (Nodes), `?calm=1`, 
 - Why: Read. The chain from the cause to what it breaks.
 
 **Key characteristics:**
-- Clarity first: data lies on a plain dark slab, never on a picture.
+- Clarity first: data lies on a plain slab, light or dark with the mode, never on a picture.
 - One hot family of colour. Everything else is steel and pearl.
 - The charts are one instrument: point at one and the others answer.
 - Nothing wrong is a designed state: the page says it in three words, then shows what runs and what ended.
@@ -130,31 +143,32 @@ chart, and never sent to the assistant. Nothing is drawn at rest.
 ## Colors
 
 **Strategy:** Restrained. There is no accent colour. A selection inverts ink and ground, keyboard focus is mint, and orange means that something fails.
-**Light or dark:** both on one screen, by family of surface and not by theme. **Air** is the window (sidebar, top bar, headline) and takes the light, day or night.
-**Slab** is what holds data or a choice (charts, lists, details, dialogs) and is dark in both. The family decides the ink. Air inks are never used on slab, nor slab inks on air.
+**Two modes, light and dark**, and the whole window takes the mode: in the light mode the panels are light too, in the dark mode the window is dark too. Within a mode there are two families of surface.
+**Air** is the window (sidebar, top bar, headline). **Slab** is what holds data or a choice (charts, lists, details, dialogs): a step lighter than the air in the light mode, a step darker in the dark mode. `raised` is the slab that floats. The family decides the ink. Air inks are never used on slab, nor slab inks on air.
 
-| | Day | Night |
+| | Light | Dark |
 |---|---|---|
-| Applies from | 06:12 | 18:18 |
-| Grounds | `air`, `slab` | `air-night`, `slab-night` |
-| Air inks and lines | the names without a suffix | the `-night` names |
-| Slab inks | one set for both | the same |
+| Name in the app and in the code | light mode, `day` | dark mode, `night` |
+| Colours | the names without a suffix | the `-night` names; a colour without one is the same in both |
+| Order of the grounds, from the darkest | `air`, `slab`, `raised` | `slab`, `air`, `raised` |
 
-By default the light follows the clock of the computer; the user can choose day or night, and the choice is saved. A new light shows at the next gesture, so a window at rest never redraws for it. It never means a state of the cluster.
+By default the mode is the one of the system and changes with it, at once. The user can choose light or dark, and the choice is saved. The mode never means a state of the cluster.
 
 **What a colour says.**
-- `alarm`, `hot`: failing, in a word or a count. `watch`, `amber`: waiting or to watch. `good`: connected, live, all is well; never in a chart and never on a row.
+- `alarm`, `hot`: failing, in a word or a count. `watch`, `amber`: waiting or to watch. `good`: connected, live, all is well, in words; never in a chart. `mark-good` is the dot of a healthy row.
 - `cause`: the disc of the main cause, one per screen **(changed: the prototype also fills the second critical issue in the Issues list)**.
 - `danger`: the button that destroys. Outside the dialog, "Delete…" is only a word in `hot`.
 - `chart-*`: marks only. Text in a chart uses the slab inks.
 - `chart-other` and `chart-calm` are two greys that look alike. A failure in `chart-other` always has a second sign (height, cross, word). On the page of one workload every failing state is drawn in `chart-crash` and the word gives the reason **(changed)**.
 
-**Contrast.** Text 4.5:1 and marks 3:1, on the air and on the slab, by day and by night. A test of `kd-tokens` measures every pair in use (`tests/room_contrast.rs`). No text lies on the picture of the header but the parts of the top bar, each on its own piece of air.
+**Contrast.** Text 4.5:1 and marks 3:1, on the air, on the slab and on what floats, in both modes. A test of `kd-tokens` measures every pair in use (`tests/room_contrast.rs`). No text lies on the picture of the header but the parts of the top bar, each on its own piece of air.
 
-**Under 3:1 on purpose**, because something else carries the meaning: `chart-grid`, `chart-axis`, `chart-hatch` (their labels); `chart-body`, `chart-cell-1` to `-4` on their cabinet and a healthy cell with a name, at 0.7 (the words in it); `chart-heat-1`, 2.59:1 on its cabinet
-(the `chart-lit` edge, 11.4:1: a failure is never told by the fill alone); `slab-line` around a field (its text and keycap); `row-cursor-ring` against its own row (the wash).
+**Under 3:1 on purpose**, because something else carries the meaning: `chart-grid`, `chart-axis`, `chart-hatch` (their labels); `chart-body`, `chart-cell-1` to `-4` on their cabinet and a healthy cell with a name, at 0.7 (the words in it); `chart-heat-1` and `-2` on their cabinet
+(the `chart-lit` edge, 9.5:1 at least: a failure is never told by the fill alone); `slab-line` around a field (its text and keycap); `row-cursor-ring` against its own row (the wash).
 
-**Corrected values (changed)**: `solid-hover`, `solid-hover-night`, `quiet-hover-night`, `danger-hover`, `row-cursor-ring`, and `sun`, which is 3.27:1 on the air of the day.
+**Corrected values (changed)**: `solid-hover`, `solid-hover-night`, `quiet-hover-night`, `danger-hover`, `row-cursor-ring`, and `sun`, which is 3.27:1 on the light air.
+
+**The steps of a chart** go away from their ground: `chart-heat-1` to `-4` get darker in the light mode and lighter in the dark one. The four states told apart by colour (`chart-crash`, `-image`, `-other`, `-pending`) are checked for the three kinds of colour blindness in both modes.
 
 ## Typography
 
@@ -222,7 +236,7 @@ The interface has three levels, and none uses `backdrop-filter`. The only depth 
 | Air: the window, the sidebar, the header | `air`, opaque. Behind the picture, a faint `band-glow` at the right |
 | Pill and chips over the picture | air at 0.94; the pill has an inset 1 px `line` on every screen |
 | Slab of the Overview | slab, opaque, from edge to edge, without a radius |
-| Palette, dialog, menu, tooltip, toast | slab, opaque, 1 px `slab-ring`, shadow 0 24px 60px −12px `cast` |
+| Palette, dialog, menu, tooltip, toast | `raised`, opaque, 1 px `slab-ring`, shadow 0 24px 60px −12px `cast` |
 
 Order from back to front: air, picture of the header, headline and slab, an open chart table, top bar, sidebar, palette, tooltip, scrim, dialog, toast, skip link.
 During a dialog the strip of the traffic lights, the context block, the language button and the top right pill stay above the scrim, as today (L4) **(changed)**: one always reads which cluster, and "Protected".
@@ -245,8 +259,8 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Component | Anatomy and rules |
 |---|---|
 | Sidebar entry | Icon 15, name, count. A kind without an icon of its own takes the one of its section **(new)**. Failing counts in `alarm`, counts to watch in `watch` **(changed: one colour in the prototype)**, nothing at zero. In the past a count follows its history, or goes away if it has none |
-| Light button | First in the live pill, 28 × 24: a sun by day, a moon by night. A click goes to the other light and keeps it. The automatic light is chosen in the palette. No letter key |
-| Live pill | The light button, then a dot and "live · 08:46", then "Protected". In the past: ground `alarm`, a pause sign, "State at 06:20", and "Back to live Esc" once the moment is pinned. Offline: a grey dot and "Offline · local cache" |
+| Mode button | First in the live pill, 28 × 24: a sun in the light mode, a moon in the dark one. A click goes to the other mode and keeps it. The automatic mode is chosen in the palette. No letter key |
+| Live pill | The mode button, then a dot and "live · 08:46", then "Protected". In the past: ground `alarm`, a pause sign, "State at 06:20", and "Back to live Esc" once the moment is pinned. Offline: a grey dot and "Offline · local cache" |
 | Headline block | Since when; the title sentence of the first issue; one sentence of cause, from the issue already held and left out when it repeats the title; two buttons: "Why? W" and the failing Pods. Calm: "Checked at 09:12", "All is well", totals, two buttons. Nothing readable: what could not be read, with its check, and no count |
 | Problem row | A disc of 20 with its rank, the first filled with `cause`; the title; its object; "since 06:29" and how long. A 1 px line over it, 76 px high at most. The whole row is a button, and it lights with its number on the chart |
 | Ended row | When nothing is open: a square of 10 of the status, hollow for waiting; "13 failing Pods"; from when to when; how long. 62 px high at most |
@@ -254,8 +268,8 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Views and tabs | One object: selected = inverted. Views have a count, except "All". They are one Tab stop with arrows **(changed)**. The period (1 h, 24 h, 7 d) is a quieter radio group: selected = `slab-wash-2` |
 | Filter, chips | Field 148 wide with a `/` keycap. A chip is one filter; its cross removes it. The namespace token is always there (V3) |
 | Row | Dot, name in `slab-ink`, cells in `slab-ink-2`, zeros and ages in `slab-ink-3`, status in its colour and never cut |
-| List check | A box of 14 in a track of `list-check` before the name, the whole track is the target. Ring at rest, filled once checked, a dash for "some". Seen on hover, on the current row, on focus, and on every row once one is checked: it fades, nothing moves. A checked row takes a light wash of the accent, never the one of a hover; the current row keeps its own wash and edge **(new)** |
-| Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque slab with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. Beside a drawer that lies over the list, it stands in what is left. The list keeps its height and two margins after the last row **(new)** |
+| List check | A box of 14 in a track of `list-check` before the name, the whole track is the target. Ring at rest, filled once checked, a dash for "some". Seen on hover, on the current row, on focus, and on every row once one is checked: it fades, nothing moves. A checked row takes `row-checked`, a tint of mint, never the wash of a hover; `row-checked-2` when it is also current or under the pointer; the current row keeps its edge **(new)** |
+| Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque `raised` with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. Beside a drawer that lies over the list, it stands in what is left. The list keeps its height and two margins after the last row **(new)** |
 | Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
@@ -274,7 +288,7 @@ A ring cut into 420 thin blades, pearl on one side and brushed steel on the othe
 - It stands at the right of the headline. Nothing of it is drawn left of `fx-clear` (`fx-clear-small` in a small window), so no title ever lies on it.
 - It is never warm: a warm colour means a failure in this app.
 - Under the pointer the blades near it turn, then come back. It has no other movement after its entrance. Under a dialog, a menu or the palette it stays as it is.
-- One shape, always the same: it is a face, not a decoration that changes. By night it is the same ring in less light.
+- One shape, always the same: it is a face, not a decoration that changes. In the dark mode it is the same ring in less light.
 - It knows nothing of the cluster and says nothing of it (O10 of `docs/behaviour.md`).
 - Without WebGL 2 the header is its ground: air with a faint glow at the right. That is a finished look, not an error.
 - One picture is the mean of 160 passes. They add up in the first moments, then nothing is drawn any more. The page never waits for it.
@@ -288,7 +302,7 @@ One function gives the ordered cabinets with their Nodes: the drawing, the keybo
 
 ## Charts
 
-**Rules.** `charts.js` inside the prototype is the reference for the form of each chart. Its light palette is dead code.
+**Rules.** `charts.js` inside the prototype is the reference for the form of each chart. Its light palette is dead code: the colours of the light mode are the ones of this file.
 1. One lead chart per page, one sentence above it, small charts under it. One axis per plot; two quantities are two plots on one time axis.
 2. Healthy matter is pearl or slate; colour is for problems. Stack order never changes: CrashLoopBackOff, ImagePullBackOff, other failures, Pending.
 3. The last point of a curve equals the counter beside it, and the parts of a bar add up to its total. Labels sit on the marks; a legend carries the values. Marks are thin: lines 1.2 to 2 px, threads 0.8, bars 5 to 10 px.
@@ -342,7 +356,7 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 - Do: give every colour a second sign, a word or a shape.
 - Do: read seats, counts and order from the one shared source.
 - Do: keep the ornament in the header of the Overview.
-- Do: check a screen at 6, 40 and 500 Nodes, calm and broken, by day and by night, at 1100 × 700, and in German.
+- Do: check a screen at 6, 40 and 500 Nodes, calm and broken, in both modes, at 1100 × 700, and in German.
 - Do: take every value from `kd-tokens` and every word from `kd-catalog`.
 - Do: say in plain words what is not measured, not allowed or not known.
 - Don't: put a picture behind data, let the ornament say something of the cluster, or add a second one.
@@ -361,28 +375,28 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 | What | Time |
 |---|---|
 | The blades come in, once per launch | 1.1 s |
-| Light, from day to night or back: the picture and the grounds together | 260 ms |
+| Mode, from light to dark or back: the picture and the grounds together | 260 ms |
 | Content out; content in; sidebar | 90 ms; 340 ms after 160 ms; 340 ms |
 | Palette; toast; tooltip; scrim; dialog and menu | 220; 260; 120; 200 ms; none |
 
-- **The light**: the grounds fade and all the inks flip in one step of 50 ms at the middle. They never cross slowly: for a moment text and ground would be the same grey.
+- **The mode**: the grounds fade and all the inks flip in one step of 50 ms at the middle. They never cross slowly: for a moment text and ground would be the same grey.
 - **At rest nothing is drawn.** The picture is still once it is finished: not one frame is drawn while the pointer is elsewhere, on another screen, or in a hidden window. The wash of a row whose status changed stays as it is today (R5).
-- **Reduced motion** (R4, followed live): the header is one still picture, without an entrance and without an answer to the pointer; no breathing while loading; a plain fade of 160 ms at most. The light changes without a fade.
+- **Reduced motion** (R4, followed live): the header is one still picture, without an entrance and without an answer to the pointer; no breathing while loading; a plain fade of 160 ms at most. The mode changes without a fade.
 
 ## Status and migration
 
-On 2026-12-23 the frame and the Overview are ported. Every other screen ships Triage inside its panel: the lists, the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+On 2026-12-23 the frame and the Overview are ported. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the lists, the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
 **Not drawn yet.** The list bar with its tokens, "Columns", frozen order and sort label; context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
-saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; the boxes and the checked rows of a list, drawn on the Triage look (the selection bar and the group dialog are drawn);
+saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; the boxes and the checked rows of a list, drawn on the Triage shapes (the selection bar and the group dialog are drawn);
 log viewer; chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
 1. Structure, words and behaviour come from the Triage document and `docs/behaviour.md`. Only the skin changes.
-2. Navigation is air. Anything that holds data, text or a choice is slab. What floats is opaque slab with its ring and shadow.
-3. Map the Triage tokens: `--win` to air; `--app`, `--raised`, `--pop` to slab; `--text`, `-2`, `-3`, `--link` to the slab inks, links underlined; `--hover-wash` to `slab-wash`; the selection wash and its accent bar to `row-cursor` and its ring; `--btn-*` to `solid-night`; `--critical*` to `hot` or `chart-crash`; `--warning*` to `amber` or `chart-pending`; `--s1` to `--s5` to the `chart-*` family. `--accent` has no heir.
+2. Navigation is air. Anything that holds data, text or a choice is slab. What floats is opaque `raised` with its ring and shadow.
+3. The short names of Triage (`--app`, `--text`, `--critical`) are the ones the components are written with. The module `room` gives each one its colour of this file, once on slab and once on air. A new component uses them, and never writes a colour. `--accent` is an ink: there is no blue.
 4. If a surface needs a colour or a size that is not here, it is drawn and approved first, then added to this file.
 5. A chain of more than four links keeps the vertical rail of Triage until it is drawn.
 
@@ -408,7 +422,7 @@ log viewer; chains with other leads, a probable cause or more than four links; a
 | Words | "Stale" for a late sync, "refused" for a failed one, "run now" for a CronJob | `kd-catalog`: "Late", "Failed", "Trigger…" |
 
 **What the port changed in the code, and what is left.**
-- `kd-tokens` stays the only source: its module `room` holds the front matter of this file, and a test compares the two. The Triage palette lives beside it until the last screen is ported; then the map between the two and the old names go away together.
+- `kd-tokens` stays the only source: its module `room` holds the front matter of this file, and a test compares the two. The Triage palettes are gone since 2026-12-24.
 - The page policy did not change. It refuses remote fonts, inline styles and foreign scripts, and no worker is allowed. Fonts are bundled, styles are classes or set by code.
 - The picture of the header is drawn by one script of the app, its only one, served by the page itself from the binary. It is handed nothing of the cluster (O10 of `docs/behaviour.md`, and the README of the UI crate).
 - The module `room` of `kd-tokens` and the prefix `room.` of the catalog keep their name: it means this look, not a room.
@@ -427,3 +441,4 @@ log viewer; chains with other leads, a probable cause or more than four links; a
 | 2026-12-23 | Checked rows and group actions in every list. Sizes: track 32, bar 44, 14 over the edge, dialog 560 | Asked by the maintainer: delete several objects at once. Drawn first. A checked row has its own wash, so that it is never taken for the current row or a hover. The bar and the dialog float over the list, so they have the slab look before the list is ported |
 | 2026-12-23 | The server room leaves the page; one abstract effect, a ring of blades, in the header of the Overview | The maintainer, on the full room: beautiful, but not professional enough, and clarity is lost. On racks in the header: no, an effect that depicts nothing. The blades were chosen among four. Clarity first: data lies on plain slab |
 | 2026-12-23 | Two lights in place of four, and a list of the open problems beside the lead chart | Four hours served the room. The list takes the place the room left and says in words what the numbers on the chart are |
+| 2026-12-24 | A light mode whose panels are light, and one dark mode for the window and its panels. The slab family has two values, and every screen takes them. Automatic follows the system, no more the clock | The maintainer: "in the light mode, the contents are dark". Two families that did not agree read as a mistake. No blue is left anywhere |

@@ -7,21 +7,21 @@
    (src/ui/charts) and read by its marks. No inline style anywhere: the content security
    policy forbids it (src/page.rs); positions computed in Rust go through the CSSOM.
 
-   Flat: no gradient, no glass, no backdrop-filter, no glow. Surfaces are the window
-   (--win, behind the sidebar), the inset main panel (--app), raised menus and drawers
-   (--raised) and popped dialogs and popovers (--pop); hairlines are white 6.5, 10 and
-   16 %; only the status colors and the accent carry color. Hover feedback animates
+   The app has two modes, light and dark: a color here has a value for each, so a rule never
+   says "white" or "black". Flat: no gradient, no glass, no backdrop-filter, no glow.
+   Surfaces are the main panel (--app) and what floats over it (--raised, --pop); only the
+   status colors carry color. Hover feedback animates
    color and background only, in --dur-hover (zero under reduce motion). */
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--win); }
+/* Their ground is written before this file (kd_tokens::room::css_ground). */
+html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
   font-family: var(--ui);
   font-size: var(--fs-md);
   line-height: var(--lh);
   font-weight: var(--fw-regular);
   letter-spacing: -0.003em;
-  color: var(--text);
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;
@@ -74,10 +74,10 @@ button:disabled { cursor: default; }
 .frozen {
   display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 10px 0 var(--space-2);
   border-radius: var(--radius-md); font-size: var(--fs-sm); color: var(--text); cursor: pointer;
-  background: var(--focus-halo); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line-strong);
   transition: background-color var(--dur-hover) var(--ease-out);
 }
-.frozen:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.frozen:hover { background: var(--selection-wash); }
 .frozen i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* ---------- Table: flat on the main panel, virtualized 34 px rows ---------- */
@@ -927,7 +927,7 @@ p.warns { color: var(--warning-text); }
 .ll.err .tx { color: color-mix(in srgb, var(--critical-text) 45%, var(--text)); }
 .ll.wrn .lv { color: var(--warning-text); }
 .ll.inf .lv, .ll.dbg .lv { color: var(--text-3); }
-.ll.hit { background: var(--focus-halo); box-shadow: inset 2px 0 0 var(--accent); }
+.ll.hit { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
 .ll mark { color: inherit; background: color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 2px; }
 .ll .trunc { margin-left: var(--space-2); color: var(--warning-text); font-family: var(--ui); }
 /* On Wrap a line wraps like a terminal, at the last column that fits (any character,
@@ -942,11 +942,11 @@ p.warns { color: var(--warning-text); }
 /* "12 new lines · resume End": the bottom right of the lines while they are not followed */
 .newlines {
   position: absolute; right: var(--space-6); bottom: var(--space-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--space-2);
-  height: 30px; padding: 0 var(--space-3); border: 0; border-radius: 15px; background: var(--accent); color: var(--btn-text);
+  height: 30px; padding: 0 var(--space-3); border: 0; border-radius: 15px; background: var(--btn-bg); color: var(--btn-text);
   font-size: 12.5px; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; box-shadow: var(--popover-shadow); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out);
 }
-.newlines:hover { background: color-mix(in srgb, var(--accent) 88%, var(--btn-text)); }
+.newlines:hover { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
 .newlines .icon { color: inherit; }
 .newlines .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
 .icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }

@@ -52,8 +52,8 @@ card whose button opens the usual delete or port-forward dialog.
 The crate imports `kd-api`, `kd-shell`, `kd-tokens` and `kd-catalog` only (no Kubernetes
 type, no kd-core type). Every word on screen comes from `kd-catalog`, in the language of
 the UI: English by default, or French, Spanish, German or Brazilian Portuguese from the
-language button of the sidebar foot (`src/language.rs`) or `--lang`; the Triage panels are
-dark only; the frame takes the light, day or night. Below, a label is quoted in
+language button of the sidebar foot (`src/language.rs`) or `--lang`. The window has a
+light and a dark mode (`src/light.rs`), by default the one of the system. Below, a label is quoted in
 English where its English text is settled (Overview, Why?, Protected, Show values, Copy
 chain, Diagnostic report), else in French, as the French locale that the tests pin
 (`Catalog::french_utc()`) shows it.

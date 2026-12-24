@@ -322,7 +322,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
         .collect()
 }
 
-/// A choice of the light (O7): automatic (`None`), day or night. The one in force says so.
+/// A choice of the mode (O7): automatic (`None`), light or dark. The one in force says so.
 fn light_action(view: &View, choice: Option<Light>) -> ActionView {
     let catalog = view.catalog();
     let light = &view.ui.light;
@@ -335,8 +335,8 @@ fn light_action(view: &View, choice: Option<Light>) -> ActionView {
                 Some(Light::Night) => keys::PALETTE_LIGHT_NIGHT,
             }),
         },
-        // Automatic has the icon of the light there is now.
-        icon: match choice.unwrap_or(light.shown) {
+        // Automatic has the icon of the mode there is now.
+        icon: match choice.unwrap_or(light.shown()) {
             Light::Day => |size| FrameIcon::Sun.draw(size),
             Light::Night => |size| FrameIcon::Moon.draw(size),
         },

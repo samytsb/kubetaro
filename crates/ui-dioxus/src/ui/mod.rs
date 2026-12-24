@@ -321,9 +321,6 @@ impl View {
         let mut next = state.peek().clone();
         detail::note_failing(self, &mut next);
         let mut effects = change(&mut next);
-        // The light follows the clock at each gesture, never by itself.
-        next.light
-            .refresh(self.catalog().minute_of_day(self.frame.now));
         crate::edit::hold_leave(&state.peek(), &mut next, &mut effects);
         refocus_after_overlay(&state.peek(), &next, &mut effects);
         if next != *state.peek() {
@@ -1074,9 +1071,13 @@ pub async fn scroll_chain_item_into_view(
 pub fn App() -> Element {
     let mut app = use_context::<AppContext>();
     // The window opens in the language of the catalog it is launched with.
-    let state = use_signal(|| UiState {
-        language: app.catalog.locale(),
-        ..app.initial.clone()
+    let state = use_signal(|| {
+        let mut ui = UiState {
+            language: app.catalog.locale(),
+            ..app.initial.clone()
+        };
+        ui.light.system = light::of_window().unwrap_or(ui.light.system);
+        ui
     });
     let data = use_signal(|| app.source.initial_data());
     let revision = use_signal(|| 0_u64);
@@ -1088,6 +1089,7 @@ pub fn App() -> Element {
     let copy_scheduled = use_hook(|| CopyValue::new(None::<kd_api::ObjectKey>));
     use_hook(|| start_wake_loop(app.clone(), state, data, revision, handles));
     use_hook(protected::watch_window);
+    use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
     #[cfg(any(test, feature = "fixtures"))]
@@ -1145,9 +1147,9 @@ pub fn App() -> Element {
         app_class.push(' ');
         app_class.push_str(size);
     }
-    // The light of the frame: in the first drawing already, so nothing changes colour when
-    // the window opens.
-    let light = view.ui.light.shown.code();
+    // The mode: in the first drawing already, so nothing changes colour when the window
+    // opens.
+    let light = view.ui.light.shown().code();
     // The Overview has the picture of its header behind it. Every other screen, and the
     // context picker, keep the Triage panel.
     let over = crate::overview::in_sight(&view.ui, &view.frame);
@@ -1769,8 +1771,6 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     }
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();
-    next.light
-        .refresh(view.catalog().minute_of_day(view.frame.now));
     // A key that would leave a changed draft of the editor waits for "Abandonner les
     // modifications ?".
     crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);

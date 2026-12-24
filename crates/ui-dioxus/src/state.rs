@@ -742,7 +742,7 @@ pub struct UiState {
     /// The toast of the last download of the logs (where the file went, or why it
     /// could not be written).
     pub download: Option<DownloadNotice>,
-    /// The light of the frame: by the clock, or the one the user chose.
+    /// The mode, light or dark: the one of the system, or the one the user chose.
     pub light: crate::light::LightUi,
     /// The sidebar: open, or folded to a rail (`b`).
     pub fold: crate::frame::SidebarFold,
