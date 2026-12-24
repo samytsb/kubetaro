@@ -41,12 +41,12 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"]
 secrecy = { version = "0.10.3", optional = true }
 
 # "Copier" of a Secret value: the general pasteboard with the concealed marker and its
-# change count; the locale and the keyboard layout of the diagnostic report. Already in
-# the tree through tao and wry.
+# change count; the locale and the keyboard layout of the diagnostic report; the
+# notifications of the new problems. Already in the tree through tao and wry.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSResponder", "NSText", "NSTextInputContext", "NSTextView", "NSView"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSLocale"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSLocale", "NSString", "NSUserNotification"] }
 
 [features]
 # The hand-built screens of the tests (`fixture`, `protected::fixture`): never in a release

@@ -222,6 +222,9 @@ pub struct LiveConfig {
     /// Keychain here ([`crate::assistant::system_key_store`]). Blocking: the live host
     /// reads it off its threads (`spawn_blocking`).
     pub key_store: Arc<dyn crate::assistant::ApiKeyStore>,
+    /// Shows the notifications of the new problems ([`crate::issue_news`]); `None`: none
+    /// (`kd`, tests, a system without support).
+    pub notifier: Option<Arc<dyn crate::issue_news::IssueNotifier>>,
 }
 
 impl LiveConfig {
@@ -244,6 +247,7 @@ impl LiveConfig {
             tuning: LiveTuning::default(),
             exec: crate::terminal::ExecConfig::default(),
             key_store: Arc::new(crate::assistant::MemoryKeyStore::default()),
+            notifier: None,
         }
     }
 }

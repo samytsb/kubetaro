@@ -12,7 +12,7 @@
 //!   namespaces of interest: phase 2 computes its chains from the state only.
 
 use kd_api::UnixMillis;
-use kd_api::issues::{ISSUES_INTERVAL_MS, IssueList};
+use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 
 use super::Engine;
 use crate::issues::{IssueMemory, IssueTracker};
@@ -87,6 +87,11 @@ impl Engine {
     /// The last issue list computed (tests).
     pub fn issue_list(&self) -> &IssueList {
         self.issues.tracker.list()
+    }
+
+    /// Every open issue, the worst first ([`IssueTracker::open_issues`]).
+    pub fn open_issues(&self) -> &[Issue] {
+        self.issues.tracker.open_issues()
     }
 
     /// How many times the issue list was computed (tests).

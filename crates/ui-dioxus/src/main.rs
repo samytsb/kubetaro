@@ -77,6 +77,8 @@ fn main() -> ExitCode {
     // The API key of the assistant lives in the Keychain (the one place that builds
     // it): the settings dialog saves it there, the host reads it at each question.
     config.key_store = kd_shell::assistant::system_key_store();
+    // The notifications of the new problems, off until the user turns them on.
+    config.notifier = kd_ui_dioxus::notify::notifier(preferences.as_ref());
     let (choice, decision) = kd_shell::launch::plan(config);
     let opened = decision.context().map(str::to_string);
     // Both choices hold the configuration of this user.

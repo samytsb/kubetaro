@@ -740,6 +740,9 @@ pub struct UiState {
     pub language_menu: crate::language::LanguageMenu,
     /// The "⋯" menu of the sidebar foot ("Diagnostic report…") is open.
     pub more_menu: bool,
+    /// The notifications of the new problems: on or off; `None` where the system has none,
+    /// and the "⋯" menu no switch ([`crate::notify`]).
+    pub notifications: Option<bool>,
     /// The command palette (⌘K).
     pub palette: crate::palette::PaletteUi,
     /// The Issues screen: its tab, the highlighted issue, the folded groups, its pane.
@@ -937,6 +940,7 @@ impl Default for UiState {
             language: Locale::default(),
             language_menu: crate::language::LanguageMenu::default(),
             more_menu: false,
+            notifications: None,
             palette: crate::palette::PaletteUi::default(),
             issues: crate::issues::IssuesUi::default(),
             shortcuts_open: false,

@@ -70,6 +70,8 @@
 //!   what its composer, Stop, Retry and cards do (a card only sends the request of the
 //!   "⋯" menu), and the fields of its settings dialog; [`assistant_text`] cuts an answer
 //!   into safe blocks (no HTML, no link).
+//! - [`notify`]: the notifications of the new problems: what they say, how the system shows
+//!   them, and their switch.
 //! - [`clipboard`]: "Copier" of a Secret value, cleared after 30 s (macOS), and the
 //!   plain text of "Copier la chaîne".
 //! - [`fixture`]: the data of the Pods table (screen 2), of the ESO view, of the S1
@@ -108,6 +110,7 @@ pub mod lists;
 pub mod live;
 pub mod logs;
 pub mod matcher;
+pub mod notify;
 pub mod overview;
 pub mod page;
 pub mod palette;

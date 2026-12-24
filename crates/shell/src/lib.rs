@@ -53,7 +53,8 @@
 //!
 //! Public: [`host`] (the handles of a running host and its status), [`contexts`] (the
 //! context picker), [`launch`] (the launch rule, the no-context start and a
-//! pick), [`live`] (the live host), [`palette`] (the flat index of the command palette,
+//! pick), [`live`] (the live host), [`issue_news`] (the new problems worth a notification),
+//! [`palette`] (the flat index of the command palette,
 //! which the private `palette_build` fills on the engine thread). The v0.1 shell:
 //! [`app_startup`] (what a UI `main` calls after `early_startup`: the lock, the panic
 //! hook and the relaunch after a core panic),
@@ -83,6 +84,8 @@
 pub mod assistant;
 pub mod contexts;
 pub mod host;
+// The new problems worth a notification, and who shows it (no kd-core).
+pub mod issue_news;
 // The launch rule: which context opens at launch, the no-context start, a pick.
 pub mod launch;
 // The flat index of the command palette (plain data, built on the engine thread).
@@ -153,6 +156,7 @@ pub use host::{
     CommandSender, EventReceiver, HostError, HostPhase, HostStatus, KindCount, ListProgress,
     MAX_RECENT_ERRORS, RecentError, ScopeState, Waker, generation_of,
 };
+pub use issue_news::IssueNotifier;
 pub use live::{
     AddedKubeconfig, AddedState, ContextList, Host, HostChoice, LiveConfig, LiveHost, LiveTuning,
     NoContextHost, PluginEnv, PluginEnvSummary, can_i_list_all_namespaces, describe_plugin_env,
