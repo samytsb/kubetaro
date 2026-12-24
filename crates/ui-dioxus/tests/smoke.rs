@@ -2608,7 +2608,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         Catalog::french_utc(),
         configured(),
     );
-    assert!(html.contains("class=\"as-panel\""));
+    assert!(html.contains("class=\"as-panel on-slab\""));
     assert!(html.contains("<code>https://llm.example.internal/v1</code>"));
     assert!(html.contains(&format!(">Une question sur kind-kwok-bench{NBSP}?<")));
     assert!(html.contains(&format!(

@@ -1,10 +1,9 @@
 # Design system: Triage
 
-> This is the look the app ships today. The target is described in
-> [DESIGN.md](../../../DESIGN.md) at the root of the repository, and it replaces this
-> look screen by screen. Until a surface is ported, this file is its reference, but for the
-> colours: since 2026-12-24 every screen takes those of the root file, light or dark. Paths
-> in code font below start at the root of the repository.
+> History since 2026-12-24: every screen follows [DESIGN.md](../../../DESIGN.md) at the root
+> of the repository, which wins on sizes, letters, colours and places. This file still says
+> what the parts of a screen are and which words they hold, where the root file does not.
+> Paths in code font below start at the root of the repository.
 
 The design tokens of Kubetaro. The visual direction is **Triage**
 ([`docs/design/triage/direction-a-triage.html`](direction-a-triage.html),
@@ -923,6 +922,11 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   from the rows into these lines; Enter is "Start…".
 
 ## Assistant panel
+
+> History since 2026-12-24: the assistant follows the top-level `DESIGN.md` (its row
+> "Assistant") and C1 to C6 of `docs/behaviour.md`. What follows keeps the parts and the
+> words that did not change; where a size, a letter or a colour differs, the top-level
+> file wins.
 
 The cluster assistant reads and proposes; it never acts. Its panel (⌘J) is a drawer in
 the detail drawer's family, and its proposals are cards whose buttons open the usual

@@ -12,13 +12,11 @@ first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
-are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
-live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
-menus, the shortcuts sheet, the toasts), the Overview, the lists, the detail of an object
-its logs, its "Why?", Issues, the port-forwards, the banners and the context picker follow
-[DESIGN.md](../DESIGN.md). The assistant follows
-[design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until it is
-ported (Aurore, in [design/aurore/](design/aurore/), is history).
+are the strings of the French locale of `kd-catalog`, the one the tests pin. The look of
+every screen is in [DESIGN.md](../DESIGN.md). Triage, in
+[design/triage/](design/triage/), is the look before it: it still describes the parts of a
+screen where DESIGN.md says nothing (Aurore, in [design/aurore/](design/aurore/), is
+history).
 
 ## R1 to R9: chain, tables and flags
 
@@ -2225,8 +2223,8 @@ posez une question plus précise.", "La réponse a été coupée.").
 
 **C5. Proposals.** The assistant can only propose a delete or a port-forward (never an
 edit, a scale, a restart, a cordon, a suspend, a trigger or a drain). A proposal
-is a card in the conversation, "Proposé : supprimer <Kind> <name>" (red left border) or
-"Proposé : redirection de port vers <Kind> <name>, port <port>" (accent border), with the
+is a card in the conversation, "Proposé : supprimer <Kind> <name>" (in red) or
+"Proposé : redirection de port vers <Kind> <name>, port <port>", with the
 reason it gave and the line that nothing was done. "Supprimer…" sends exactly what ⌘⌫
 sends for that object (the confirmation popup of L8 follows, where only you can press
 "Supprimer") and "Ouvrir" opens its

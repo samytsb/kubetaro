@@ -146,7 +146,7 @@ pub fn panel(view: &View) -> Element {
     let key_view = view.clone();
     rsx! {
         aside {
-            class: "as-panel",
+            class: "as-panel on-slab",
             "aria-label": "{label}",
             // A button of the panel has the focus: Enter and Space press it, Tab moves
             // on, and the window keys do not see them (Enter would open the selected
