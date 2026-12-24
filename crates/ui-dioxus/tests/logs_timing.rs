@@ -49,6 +49,7 @@ fn lines(range: std::ops::Range<u64>, pad: usize) -> Vec<LogLine> {
                 at: Some(1_794_991_266_000 + i64::try_from(seq).unwrap_or(0)),
                 text,
                 truncated: false,
+                pod: None,
             }
         })
         .collect()

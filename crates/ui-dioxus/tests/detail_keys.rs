@@ -114,6 +114,58 @@ fn enter_and_d_open_the_detail_of_the_selected_row() {
 }
 
 #[test]
+fn the_logs_of_a_workload_start_on_every_pod_then_on_the_one_chosen() {
+    use kd_api::detail::{DetailSummary, WorkloadPods};
+    use kd_api::resources::ResourceId;
+    let kind = Kind::Resource(ResourceId::of("apps", "deployments"));
+    let key = ObjectKey::namespaced(kind, "payments", "checkout");
+    let mut ui = fixture::detail_ui(key.clone(), DetailTab::Overview);
+    let logs = |ui: &mut UiState| ui.detail.as_mut().map(|detail| detail.logs.clone());
+    press(&mut ui, KeyInput::char("l"));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| detail.tab),
+        Some(DetailTab::Logs)
+    );
+    assert!(logs(&mut ui).is_some_and(|logs| logs.start_pending));
+    let view = |container: Option<&str>| {
+        let mut view = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut view.summary {
+            summary.pods = Some(Box::new(WorkloadPods {
+                default_container: container.map(str::to_string),
+                ..WorkloadPods::default()
+            }));
+        }
+        view
+    };
+    // Its containers are not known yet: the start waits for them.
+    assert_eq!(start_pending_logs(&mut ui, Some(&view(None))), None);
+    assert!(logs(&mut ui).is_some_and(|logs| logs.start_pending));
+    let start = |object: ObjectKey| Command::StartLogs {
+        object,
+        container: "app".to_string(),
+        previous: false,
+        follow: true,
+    };
+    assert_eq!(
+        start_pending_logs(&mut ui, Some(&view(Some("app")))),
+        Some(start(key.clone()))
+    );
+    // One of its Pods: a session on that Pod.
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.pod = Some("checkout-7d9f8b6c5-k2x9p".to_string());
+        detail.logs.start_pending = true;
+    }
+    assert_eq!(
+        start_pending_logs(&mut ui, Some(&view(Some("app")))),
+        Some(start(ObjectKey::namespaced(
+            Kind::Pod,
+            "payments",
+            "checkout-7d9f8b6c5-k2x9p"
+        )))
+    );
+}
+
+#[test]
 fn l_opens_a_pod_on_its_logs_and_waits_for_its_default_container() {
     let mut ui = UiState::default();
     let outcome = press(&mut ui, KeyInput::char("l"));
@@ -129,7 +181,7 @@ fn l_opens_a_pod_on_its_logs_and_waits_for_its_default_container() {
     assert_eq!(
         command,
         Some(Command::StartLogs {
-            pod: view.key.clone(),
+            object: view.key.clone(),
             container: fixture::DETAIL_APP_CONTAINER.to_string(),
             previous: true,
             follow: true,
@@ -732,7 +784,7 @@ fn needle_lines(long: std::ops::Range<usize>, length: usize) -> kd_ui_dioxus::lo
     use kd_api::detail::{LogLine, LogTarget};
     let mut buffer = kd_ui_dioxus::logs::LogBuffer::default();
     let target = LogTarget {
-        pod: ObjectKey::namespaced(Kind::Pod, "checkout", "checkout-api-7f9c4d-x2k8q"),
+        object: ObjectKey::namespaced(Kind::Pod, "checkout", "checkout-api-7f9c4d-x2k8q"),
         container: "api".to_string(),
         previous: false,
     };
@@ -752,6 +804,7 @@ fn needle_lines(long: std::ops::Range<usize>, length: usize) -> kd_ui_dioxus::lo
                 at: None,
                 text,
                 truncated: false,
+                pod: None,
             }
         })
         .collect();

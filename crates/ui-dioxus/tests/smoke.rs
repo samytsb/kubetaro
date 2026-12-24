@@ -1200,6 +1200,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
             ports: Vec::new(),
             metadata_only: false,
             issuance: issuance.map(Box::new),
+            pods: None,
         })
     };
     let detail = |issuance| DetailView {

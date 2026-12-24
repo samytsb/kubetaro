@@ -400,7 +400,7 @@ mod tests {
         );
         assert_eq!(
             items(&deployment, false),
-            vec![PortForward, Scale, Restart, Edit, CopyName, Delete]
+            vec![Logs, PortForward, Scale, Restart, Edit, CopyName, Delete]
         );
         let daemon_set = ObjectKey::namespaced(
             Kind::Resource(ResourceId::of("apps", "daemonsets")),
@@ -409,7 +409,7 @@ mod tests {
         );
         assert_eq!(
             items(&daemon_set, false),
-            vec![Restart, Edit, CopyName, Delete]
+            vec![Logs, Restart, Edit, CopyName, Delete]
         );
         let config_map = ObjectKey::namespaced(Kind::ConfigMap, "web", "settings");
         assert_eq!(items(&config_map, false), vec![Edit, CopyName, Delete]);

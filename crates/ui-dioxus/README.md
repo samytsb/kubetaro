@@ -307,7 +307,7 @@ zero under reduce motion) and never changes layout on hover.
 | ⇧F10, the context-menu key (a list, Issues) | opens the menu of the selected row (of the cause of the issue highlighted), its first item under the cursor: ↑ ↓ (j k), Home, End move, Enter or Space runs, Escape, Tab or ⇧F10 close (the focus goes back to the rows); the other keys are held | `keys::handle_key`, `row_menu::menu_key`, `ui::row_menu_key` |
 | j/k (a list; the drawer on Overview or Events, over its own list) | select the row; an open drawer follows it (a generic kind asks once the selection rests); over Issues, the Overview or the port-forwards they do nothing in the drawer | `keys::select_row`, `drawer::follow` |
 | a click (a list) | select the row and open (or move) its drawer, the focus on the list | `drawer::click_row` |
-| Enter or `d`, `l`, `w` (a list) | open the drawer of the selected row on Overview, Logs (a Pod) or Why (a Pod, an ExternalSecret), the focus in it | `keys::table_key`, `keys::open_drawer` |
+| Enter or `d`, `l`, `w` (a list) | open the drawer of the selected row on Overview, Logs (a Pod or a workload) or Why (a Pod, an ExternalSecret), the focus in it | `keys::table_key`, `keys::open_drawer` |
 | Escape (a list, Issues, the Overview, the drawer) | closes the drawer and gives the focus back to the list (the row stays selected); in a list without a drawer, clears the filter; on the Overview gives back one step: the table, what is pinned, what is pointed at, the mark | `keys::table_key`, `issues::list_key`, `overview::overview_key`, `keys::detail_key`, `keys::close_detail` |
 | `1` `2` `3`, j/k, h/l, Space, Enter, `T`, `w` (the Overview) | the period, the stop, the mark inside it, pins it, opens it, the chart as a table, the main issue (O6) | `overview::overview_key` |
 | `b` | folds and unfolds the sidebar (O9) | `keys::handle_key` |
@@ -488,7 +488,7 @@ src/
     kinds/       the generic browser: the sidebar tree, generic table, detail hooks
     detail.rs    the detail drawer of one object: eyebrow ("⤢", ×, its edge), header,
                  action row, tabs, Overview
-    logs_tab.rs  the Logs tab of a Pod detail
+    logs_tab.rs  the Logs tab of a Pod or of a workload
     protected.rs the protected actions on screen: dialogs (the delete one with its
                  consequences, the edit one with its changed paths, the scale dialog,
                  the scale one with "3 → 5" and its notes, the restart, cordon,
@@ -775,8 +775,8 @@ The kd-tokens reduce-motion rule zeroes every duration, the stagger included; it
 ## Detail drawer and logs
 
 One layout for every kind, drawn in the drawer on the right of the list
-(`ui::detail`). Opening: a click on a row, Enter or `d` on the selected row, `l` on a
-Pod row (straight to the Logs tab), `w` (the Why tab), "Ouvrir le <kind>" or Enter on a
+(`ui::detail`). Opening: a click on a row, Enter or `d` on the selected row, `l` on the
+row of a Pod or of a workload (straight to the Logs tab), `w` (the Why tab), "Ouvrir le <kind>" or Enter on a
 node of a chain, a link. Escape closes it and gives the focus back to the row.
 `Command::OpenDetail` and `CloseDetail` carry the generation of the table shown; the
 detail drawn is `HostData::detail` only when its key is the one opened.
@@ -801,7 +801,7 @@ detail drawn is `HostData::detail` only when its key is the one opened.
   de ce Secret (403)"; the code message on a failure; the text is dropped from
   `HostData` as soon as the tab is left, and the full YAML of a Secret also when the
   host hides its values for a change or the end of the session, then asked again),
-  Logs (Pods).
+  Logs (Pods and workloads).
 - **Keys**: ←/→ move between tabs, `d` Résumé, `l` Logs, `w` Pourquoi (only while it
   is there), Escape back; in the Why tab the chain keys apply.
 
@@ -818,6 +818,12 @@ Logs (`ui::logs_tab`, pure parts in `logs`):
   (10 000 lines, 16 MB), counts host and ring drops ("n lignes plus anciennes
   retirées"), resets on a new session number and drops older sessions. It is shared
   (`SharedLogs`) so that a render reads it in place instead of copying it.
+- A workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job): one session, one
+  stream per Pod in the host (20 at once at most, `kd_shell` `detail/workload_logs.rs`).
+  `LogBuffer` places the lines by time (`merge_lines`), each line names its Pod
+  (`logs::pod_label`), `LogBuffer::pods` says what is left out (`ui::logs_tab`
+  `pod_notes`). One Pod in the Pod selector is a session on that Pod
+  (`logs::log_object`).
 - Virtualization: 18 px lines, only the visible window plus 20 lines above and below
   (`logs::line_window`); 10 000 lines render about 70 elements.
 - Follow: while following, the window is drawn at the end and the wake loop scrolls

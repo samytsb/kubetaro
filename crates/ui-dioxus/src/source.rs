@@ -1101,6 +1101,11 @@ impl HostData {
                 target,
                 state,
             } => self.logs.write().apply_state(session, &target, state),
+            Event::LogPods {
+                session,
+                target,
+                pods,
+            } => self.logs.write().apply_pods(session, &target, pods),
             Event::LogLines {
                 session,
                 target,
@@ -1428,6 +1433,7 @@ mod tests {
                 at: None,
                 text: "ready".to_string(),
                 truncated: false,
+                pod: None,
             }],
             dropped: 0,
         };

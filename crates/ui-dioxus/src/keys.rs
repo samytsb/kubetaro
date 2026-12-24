@@ -1391,9 +1391,15 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
     }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
     // ExternalSecret: the lists with a chain).
+    // `l`: the logs of a Pod, or of the Pods of a workload.
     let detail_tab = if input.is(&KeyName::Enter) || input.is_char("d") {
         Some(DetailTab::Overview)
-    } else if input.is_char("l") && table == TableId::Pods {
+    } else if input.is_char("l")
+        && ui
+            .table(table)
+            .displayed_selection(view.published_selection())
+            .is_some_and(|key| crate::actions::has_logs(&key))
+    {
         Some(DetailTab::Logs)
     } else if input.is_char("w") && ui.screen.has_chain() {
         Some(DetailTab::Why)
@@ -2071,7 +2077,7 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     }
     let wanted = if input.is_char("d") || input.is_char("o") {
         Some(DetailTab::Overview)
-    } else if input.is_char("l") && detail.key.kind == Kind::Pod {
+    } else if input.is_char("l") && detail.tabs().contains(&DetailTab::Logs) {
         Some(DetailTab::Logs)
     } else if input.is_char("w") && detail.tabs().contains(&DetailTab::Why) {
         Some(DetailTab::Why)

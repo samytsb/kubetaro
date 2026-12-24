@@ -13,7 +13,7 @@ use crate::chain::ChainDocument;
 use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
-use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
+use crate::detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText};
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
 use crate::issues::IssueList;
@@ -154,10 +154,12 @@ pub enum Command {
     },
     /// Opens a log session on one container (`l`): the last
     /// [`crate::detail::LOG_TAIL_LINES`] lines, then new ones with `follow`. A session
-    /// already open is stopped first.
+    /// already open is stopped first. On a workload
+    /// ([`crate::detail::reads_pod_logs`]), that container of every Pod the core holds
+    /// for it, the Pods that come later included.
     StartLogs {
-        /// The Pod.
-        pod: ObjectKey,
+        /// The Pod, or the workload.
+        object: ObjectKey,
         /// The container.
         container: String,
         /// The previous instance of the container (`--previous`).
@@ -420,6 +422,16 @@ pub enum Event {
         /// ([`crate::detail::LOG_RING_MAX_LINES`] lines or
         /// [`crate::detail::LOG_RING_MAX_BYTES`] bytes not yet read by the UI).
         dropped: u64,
+    },
+    /// How the Pods of the workload of a log session are read changed (never sent in a
+    /// session on one Pod).
+    LogPods {
+        /// The session.
+        session: u64,
+        /// The workload and the container read.
+        target: LogTarget,
+        /// The Pods read, left out, cut, and the last to come or go.
+        pods: LogPods,
     },
     /// The state of a log session changed.
     LogState {
@@ -1560,7 +1572,7 @@ mod tests {
         let command = CommandMessage {
             generation: Generation::default(),
             body: Command::StartLogs {
-                pod: pod.clone(),
+                object: pod.clone(),
                 container: "app".to_string(),
                 previous: true,
                 follow: true,
@@ -1577,7 +1589,7 @@ mod tests {
             body: Event::LogState {
                 session: 3,
                 target: LogTarget {
-                    pod,
+                    object: pod,
                     container: "app".to_string(),
                     previous: false,
                 },

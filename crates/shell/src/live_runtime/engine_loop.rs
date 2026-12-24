@@ -7,16 +7,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
+use kd_api::codes::param;
 use kd_api::connection::{AccessLimit, AccessLimitReason, ConnectionEvent, ConnectionState};
+use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
 use kd_api::view::TableId;
 use kd_api::{
-    Code, Command, CommandMessage, ConnectionStatus, Envelope, Event, EventMessage, Generation,
-    Kind, ObjectKey, Params, Scope, UnixMillis,
+    Code, Command, CommandMessage, ConnectionStatus, Envelope, Event, EventMessage, Freshness,
+    Generation, Kind, ObjectKey, Params, Scope, UnixMillis,
 };
 use kd_core::engine::{Engine, EngineChannels, EngineConfig};
+use kd_core::live::params_of;
 use kd_core::model::{Delta, DeltaOp};
 use kd_core::table::CommandOutcome;
+use kd_core::workload_pods;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::eviction::PartitionClaim;
@@ -26,7 +30,7 @@ use super::{
 };
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
-use crate::detail::{DetailAction, DetailHost, DetailInput, detail_host_handles};
+use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
@@ -47,6 +51,9 @@ const MAX_DELTAS_PER_STEP: usize = 5_000;
 
 /// How often the namespaces of interest are computed again.
 const INTEREST_INTERVAL_MS: i64 = 500;
+
+/// How often the Pods of the workload whose logs are read are looked at again.
+const LOG_PODS_REFRESH_MS: i64 = 250;
 
 /// How often the wall clock is compared with the monotonic clock (a 5 s tick).
 const WAKE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
@@ -138,6 +145,8 @@ pub(crate) struct EngineLoop {
     context_gen: u64,
     /// The YAML request and the log session of the detail view.
     detail: DetailHost,
+    /// When the Pods of the workload whose logs are read were last looked at.
+    log_pods_at: UnixMillis,
     /// The generic browser.
     kinds: crate::kinds::KindHost,
     /// The confirmation, exec and delete of the protected actions.
@@ -213,6 +222,7 @@ impl EngineLoop {
             last_usage_revision: 0,
             context_gen,
             detail: DetailHost::new(),
+            log_pods_at: 0,
             protected: ProtectedHost::new(),
             secret_values: SecretValuesHost::new(),
             forwards: PortForwardHost::new(),
@@ -306,6 +316,9 @@ impl EngineLoop {
         ));
         self.engine.tick(now);
         self.store_check.tick(&mut self.engine, now);
+        if now < self.log_pods_at || now >= self.log_pods_at + LOG_PODS_REFRESH_MS {
+            self.sync_log_pods(now);
+        }
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
         let kinds_sent = self.kinds.tick(now, &self.engine, &self.channels);
         self.dispatch_kinds();
@@ -503,6 +516,7 @@ impl EngineLoop {
                 }
                 self.dispatch_detail(action);
             }
+            self.sync_log_pods(system_now());
             self.dispatch_kinds();
             if matches!(
                 message.body,
@@ -606,13 +620,61 @@ impl EngineLoop {
                     update: crate::detail::StreamUpdate::Failed { code, params },
                 }
             }
-            cancel @ (DetailAction::CancelYaml | DetailAction::CancelStream) => {
+            cancel @ (DetailAction::CancelYaml | DetailAction::CancelStream { .. }) => {
                 // The I/O side may still run the request of a session that just ended.
                 let _ = self.io.send(IoCommand::Detail(cancel));
                 return;
             }
         };
         self.detail.apply(input);
+    }
+
+    /// Gives the log session of a workload the Pods the engine holds for it: the streams
+    /// of the new ones are opened, those of the ones gone closed. Nothing is asked of
+    /// the cluster to find them.
+    fn sync_log_pods(&mut self, now: UnixMillis) {
+        self.log_pods_at = now;
+        let Some(target) = self.detail.workload_logs().cloned() else {
+            return;
+        };
+        let pods = self.pods_to_read(&target);
+        let mut actions = self.detail.take_actions();
+        actions.extend(self.detail.sync_pods(pods, now));
+        // Answered at once without a connection: what that asks for in turn (the other
+        // streams closed) comes here.
+        while !actions.is_empty() {
+            for action in actions {
+                self.dispatch_detail(action);
+            }
+            actions = self.detail.take_actions();
+        }
+    }
+
+    /// The Pods of the workload `target`, as the engine holds them.
+    fn pods_to_read(&self, target: &LogTarget) -> PodsNow {
+        if self.connection.state != ConnectionState::Connected {
+            return PodsNow::Unreadable {
+                code: Code::DetailOffline,
+                params: Params::new(),
+            };
+        }
+        let namespace = target.object.namespace.as_deref();
+        match self.engine.state().freshness_for(Kind::Pod, namespace) {
+            Freshness::Live | Freshness::PossiblyStale { .. } => {
+                let pods = workload_pods::pods_of(self.engine.state(), &target.object);
+                PodsNow::Listed(workload_pods::sources(&pods, &target.container))
+            }
+            Freshness::Forbidden { .. } => PodsNow::Unreadable {
+                code: Code::RbacForbidden,
+                params: params_of([
+                    (param::VERB, Some("list".to_string())),
+                    (param::RESOURCE, Some("pods".to_string())),
+                    (param::NAMESPACE, namespace.map(str::to_string)),
+                ]),
+            },
+            // The list has not come yet.
+            _ => PodsNow::Unknown,
+        }
     }
 
     /// Keeps what must survive a rebuild, and the namespaces of interest.
@@ -1174,7 +1236,6 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use crossbeam_channel::unbounded;
-    use kd_api::detail::LogTarget;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -1247,7 +1308,7 @@ mod tests {
             &mut engine_loop,
             before,
             Command::StartLogs {
-                pod: pod.clone(),
+                object: pod.clone(),
                 container: "app".to_string(),
                 previous: false,
                 follow: true,
@@ -1286,7 +1347,10 @@ mod tests {
 
         // `PauseLogs` and `CloseDetail` of the previous generation still stop.
         ui(&mut engine_loop, before, Command::PauseLogs);
-        assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+        assert!(matches!(
+            detail_actions(&mut io).as_slice(),
+            [DetailAction::CancelStream { .. }]
+        ));
         ui(&mut engine_loop, before, Command::CloseDetail);
         assert_eq!(detail_actions(&mut io), [DetailAction::CancelYaml]);
         assert_eq!(engine_loop.detail.open_key(), None);
@@ -1303,7 +1367,7 @@ mod tests {
             &mut engine_loop,
             after,
             Command::StartLogs {
-                pod: pod.clone(),
+                object: pod.clone(),
                 container: "app".to_string(),
                 previous: false,
                 follow: true,
@@ -1311,7 +1375,7 @@ mod tests {
         );
         let again = detail_actions(&mut io);
         let target = LogTarget {
-            pod: pod.clone(),
+            object: pod.clone(),
             container: "app".to_string(),
             previous: false,
         };
@@ -1323,7 +1387,10 @@ mod tests {
         );
         assert_eq!(engine_loop.engine.detail_key(), Some(&pod));
         ui(&mut engine_loop, before, Command::StopLogs);
-        assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+        assert!(matches!(
+            detail_actions(&mut io).as_slice(),
+            [DetailAction::CancelStream { .. }]
+        ));
     }
 
     #[test]

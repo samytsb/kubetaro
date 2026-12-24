@@ -304,7 +304,7 @@ pub(crate) fn pod_owner(key: &ObjectKey, pod: &Pod) -> PodOwner {
 
 /// The Deployment of the ReplicaSet `replica_set` of `pod`: its name without the
 /// `-<pod-template-hash>` of the Pod.
-fn deployment_of<'a>(replica_set: &'a str, pod: &Pod) -> Option<&'a str> {
+pub(crate) fn deployment_of<'a>(replica_set: &'a str, pod: &Pod) -> Option<&'a str> {
     let hash = pod.meta.labels.get("pod-template-hash")?.as_str();
     if hash.is_empty() {
         return None;

@@ -1711,6 +1711,7 @@ pub fn log_lines(count: u64) -> Vec<LogLine> {
                 at: Some(NOW - seconds * 1_000),
                 text,
                 truncated: false,
+                pod: None,
             }
         })
         .collect()
@@ -1727,7 +1728,7 @@ pub fn detail_fixture(detail: DetailView) -> Fixture {
 /// then `lines`.
 pub fn with_logs(fixture: &Fixture, state: LogState, lines: Vec<LogLine>) {
     let target = LogTarget {
-        pod: detail_pod(),
+        object: detail_pod(),
         container: DETAIL_APP_CONTAINER.to_string(),
         previous: true,
     };
@@ -1960,6 +1961,7 @@ pub fn resource_detail(
             ports: Vec::new(),
             metadata_only: false,
             issuance: issuance.map(Box::new),
+            pods: None,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(key.kind),

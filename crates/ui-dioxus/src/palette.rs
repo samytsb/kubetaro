@@ -26,7 +26,7 @@
 //! button or key of the window calls: "Ouvrir" (the detail drawer over its own list,
 //! [`crate::drawer::open_object`], Enter; a Secret over the screen shown), "Pourquoi ça échoue ?" (only for an object
 //! whose severity in the index is failing; `w`: the Why tab of its drawer),
-//! "Logs" (`l`, a Pod), "Shell" (`s`, a Pod: [`crate::keys::start_exec`], so the
+//! "Logs" (`l`, a Pod or a workload), "Shell" (`s`, a Pod: [`crate::keys::start_exec`], so the
 //! container chooser, the plugin approval and the confirmation popup all follow; the
 //! row is disabled with the reason of the Shell button when exec cannot run), "Afficher
 //! les valeurs" (a Secret: its detail opens on its Overview, then its values are read
@@ -138,7 +138,7 @@ pub enum RowAction {
     Open(ObjectKey),
     /// "Pourquoi ça échoue ?": the chain or the "Pourquoi ?" panel, in its list.
     Why(ObjectKey),
-    /// "Logs": the detail of the Pod on its Logs tab.
+    /// "Logs": the detail of the Pod or of the workload on its Logs tab.
     Logs(ObjectKey),
     /// "Shell": the exec of the `s` key.
     Shell(ObjectKey),

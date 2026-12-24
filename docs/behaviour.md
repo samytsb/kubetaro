@@ -897,7 +897,8 @@ only the actions of its kind (the model of the action bar, D1), each the one its
 or key runs: Ouvrir (↵, the
 detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod or an ExternalSecret in its list;
 of an Application or a Certificate, its detail on the Why tab, R9; only for an object that fails, as the
-index of the host rates it), Logs (`l`, a Pod),
+index of the host rates it), Logs (`l`, a Pod, a Deployment, a StatefulSet, a DaemonSet,
+a ReplicaSet or a Job),
 Shell (`s`, a Pod; protected), Afficher les valeurs (a Secret: opens it and shows its
 values; one GET, not protected, D4), Copier la chaîne
 en Markdown (`y`, a Pod or an ExternalSecret: the chain is shown, then copied once it
@@ -1066,7 +1067,7 @@ and the rows always agree.
 the right of its list, as in Lens; it is the only layer of the detail (no peek, no full
 page). A click on a row selects it and opens the drawer on it, the focus staying on the
 list; Enter (or `d`), a double click on the row or a click on its name opens it with
-the focus in it; `l` opens a Pod on its Logs tab, `w` a Pod or an ExternalSecret on its
+the focus in it; `l` opens a Pod or a workload on its Logs tab (D7), `w` a Pod or an ExternalSecret on its
 Why tab. The list stays visible and usable: from 1 280 px the drawer is docked beside
 it (the list narrows, giving up columns by priority), below it lies over the list. It
 is 560 px wide (`--drawer-w`); its left edge drags its width between 440 and 960 px,
@@ -1248,7 +1249,8 @@ YAML tab in edit mode, L8) and "Supprimer… `⌘⌫`". A Pod has "Logs
 "Redirection de port… `⇧F`"; a Service, a Deployment or a StatefulSet has
 "Redirection de port…" (its dialog lets the user pick the port; each declared port also
 has its own "Rediriger…" in the Overview, D4). "Redirection de port…" only opens the
-dialog of L8. A Deployment, a StatefulSet or a ReplicaSet has "Mettre à l'échelle…",
+dialog of L8. A Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job has "Logs
+`l`" first (the lines of its Pods, D7). A Deployment, a StatefulSet or a ReplicaSet has "Mettre à l'échelle…",
 and a Deployment, a StatefulSet or a DaemonSet "Redémarrer…" (L8), before "Éditer". "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
@@ -1273,7 +1275,8 @@ Secret, its last sync; a Secret or a ConfigMap: its key count; any kind: its nam
 and its age). The Logs tab keeps the name (17 px) and the badge only.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
-(Pods), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
+(a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
+Pods), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
@@ -1433,9 +1436,35 @@ End" at the bottom right, counting only the lines the level filter shows; End or
 follows again. A previous run read to its end shows the pill only for lines that came in
 after the scroll.
 
+*The logs of a workload.* The Logs tab of a Deployment, a StatefulSet, a DaemonSet, a
+ReplicaSet or a Job reads all its Pods in one list, in time order; the lines of one Pod
+never change their order, and a line takes its level from the line before it of the same
+Pod. Its Pods are the ones the app already watches (no request finds them). The toolbar
+starts with the Pod: "Tous les Pods (3)", or one of them by its full name (its end always
+visible when it is cut), which reads that Pod alone, as its own Logs tab does; the
+containers are those of the Pod template and of the Pods, once each, and "Précédente" is
+off when no Pod restarted that container. Each line names its Pod between its time and
+its level: the random end of its name (`k2x9p`), the whole name for a StatefulSet
+(`db-0`), 14 characters at most, the end kept, the full name in the tooltip; the name is
+brighter on the first line of a Pod than on those that follow it, and never coloured. At
+most 20 Pods are read at once (`MAX_LOG_STREAMS`), running ones first, then the newest;
+the first 5 000 lines are shared between them (100 to 1 000 each), and the buffer keeps
+its bound. The state line says what is left out: "20 Pods lus sur 34, 20 flux au plus.
+Choisissez un Pod pour le lire." (a Pod left out is read when a place is free),
+the Pods whose container has not started (read once it starts), those cut (with
+"Reprendre", which opens them again), those that cannot be read. A Pod that comes (a
+rollout, a scale) joins the view, and the lines of a Pod that goes stay: "2 nouveaux
+Pods · 1 Pod parti : tj6vn, ses lignes restent", for two minutes, the full names in the
+tooltip. A container that restarts is read on, after its last line. With no Pod: "Aucun
+Pod pour l'instant. Les logs s'afficheront ici dès qu'un Pod démarre". An account without
+the right on `pods/log`, or on the list of the Pods, reads the sentence that names the
+permission, and offline the tab says so; the first refusal stops every stream, so one
+missing right is not asked once per Pod.
+
 **D8. Download.** The download writes the lines held for the container and the run
 of the session (whatever the filter and the search, each with its kubelet time when the
-stream has one, RFC 3339 UTC) to `~/Downloads/<pod>-<container>[-previous]-<yyyymmdd-hhmmss>.log`:
+stream has one, RFC 3339 UTC, then the full name of its Pod for a workload) to
+`~/Downloads/<pod or workload>-<container>[-previous]-<yyyymmdd-hhmmss>.log`:
 never over a file (`-1`, `-2`…), readable by its owner only (0600), each name part
 kept to the characters of a Kubernetes name and cut so that the name fits 255 bytes.
 A toast says where, with "Afficher dans le Finder" (`open -R <path>`, the path one

@@ -1,4 +1,4 @@
-//! The detail view of one object and the logs of a Pod.
+//! The detail view of one object and the logs of a Pod or of a workload.
 //!
 //! # What the UI sends and receives
 //!
@@ -16,6 +16,11 @@
 //!   with the session number of that `StartLogs`. `PauseLogs` closes the stream,
 //!   `ResumeLogs` opens it again from the time of the last line (no duplicate), and
 //!   `StopLogs` ends the session. Closing the detail or switching context ends it too.
+//! - A `StartLogs` on a workload ([`reads_pod_logs`]) reads that container of every Pod
+//!   the core holds for it, one stream per Pod, at most [`MAX_LOG_STREAMS`] at once:
+//!   each line names its Pod ([`LogLine::pod`]) and [`crate::Event::LogPods`] says how
+//!   many Pods are read ([`LogPods`]). The lines arrive in the order of each Pod, not
+//!   in time order across Pods: a UI places them by [`LogLine::at`].
 //!
 //! Every event carries the generations of the engine: a UI drops the events
 //! of another `context_gen`, as for the other events.
@@ -49,6 +54,9 @@ pub const LOG_RING_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Lines asked for when a log stream opens for the first time (`tailLines`).
 pub const LOG_TAIL_LINES: u32 = 1_000;
 
+/// Most log streams the host opens at once for the Pods of one workload (one per Pod).
+pub const MAX_LOG_STREAMS: usize = 20;
+
 /// Longest log line kept, in bytes; a longer line is cut on a character boundary and
 /// marked [`LogLine::truncated`].
 pub const MAX_LOG_LINE_BYTES: usize = 16 * 1024;
@@ -69,7 +77,7 @@ pub enum DetailTab {
     Why,
     /// "Events".
     Events,
-    /// "Logs" (Pods only).
+    /// "Logs": a Pod, or the Pods of a workload ([`has_logs`]).
     Logs,
     /// "YAML" (read only).
     Yaml,
@@ -86,13 +94,14 @@ impl DetailTab {
     ];
 
     /// Every tab an object of `kind` can show, in display order: Why only for the
-    /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for Pods.
+    /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for a Pod and the
+    /// workloads whose Pods are read together ([`has_logs`]).
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
             .filter(|tab| match tab {
                 DetailTab::Why => DetailTab::has_why(kind),
-                DetailTab::Logs => kind == Kind::Pod,
+                DetailTab::Logs => has_logs(kind),
                 _ => true,
             })
             .collect()
@@ -121,6 +130,29 @@ impl DetailTab {
             _ => false,
         }
     }
+}
+
+/// The workloads whose Pods are read together: `(group, plural)`.
+const LOG_WORKLOADS: [(&str, &str); 5] = [
+    ("apps", "deployments"),
+    ("apps", "statefulsets"),
+    ("apps", "daemonsets"),
+    ("apps", "replicasets"),
+    ("batch", "jobs"),
+];
+
+/// Whether the logs of an object of `kind` are those of its Pods: a Deployment, a
+/// StatefulSet, a DaemonSet, a ReplicaSet or a Job.
+pub fn reads_pod_logs(kind: Kind) -> bool {
+    LOG_WORKLOADS.iter().any(|(group, plural)| {
+        kind == Kind::Resource(crate::resources::ResourceId::of(group, plural))
+    })
+}
+
+/// Whether an object of `kind` has logs to read: a Pod, or a workload
+/// ([`reads_pod_logs`]).
+pub fn has_logs(kind: Kind) -> bool {
+    kind == Kind::Pod || reads_pod_logs(kind)
 }
 
 /// Whether the object of a detail exists.
@@ -404,6 +436,39 @@ impl PortView {
     }
 }
 
+/// The Pods of a workload ([`reads_pod_logs`]) as the core holds them, for its Logs tab:
+/// no request is made for them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WorkloadPods {
+    /// The Pods, in the order the host reads them: running before finished, then the
+    /// newest first.
+    pub pods: Vec<WorkloadPod>,
+    /// The containers of its Pod template and of its Pods, once each: init containers
+    /// (sidecars marked), regular containers, then ephemeral ones.
+    pub containers: Vec<WorkloadContainer>,
+    /// The container the logs open on: the first regular one.
+    pub default_container: Option<String>,
+}
+
+/// One Pod of a workload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkloadPod {
+    /// Its name (it is in the namespace of the workload).
+    pub name: String,
+    /// The names of its containers with a run before the current one to read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restarted: Vec<String>,
+}
+
+/// One container of the Pods of a workload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkloadContainer {
+    /// Container name.
+    pub name: String,
+    /// Init, sidecar, regular or ephemeral.
+    pub role: ContainerRole,
+}
+
 /// The `state` of a container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -575,8 +640,8 @@ impl fmt::Debug for YamlText {
 /// The container a log session reads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LogTarget {
-    /// The Pod.
-    pub pod: ObjectKey,
+    /// The Pod, or the workload whose Pods are read ([`reads_pod_logs`]).
+    pub object: ObjectKey,
     /// The container name.
     pub container: String,
     /// The previous instance of the container (`--previous`).
@@ -599,6 +664,10 @@ pub struct LogLine {
     pub text: String,
     /// The line was longer than [`MAX_LOG_LINE_BYTES`] and was cut.
     pub truncated: bool,
+    /// The name of the Pod it comes from, in a session on a workload; `None` in a
+    /// session on one Pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod: Option<String>,
 }
 
 impl fmt::Debug for LogLine {
@@ -625,7 +694,11 @@ pub enum LogState {
         /// `CreateContainerConfigError`), when it gave one.
         reason: Option<String>,
     },
-    /// Lines arrive (with `follow`, new lines keep coming).
+    /// The workload has no Pod now (none started yet, or scaled to zero): the host
+    /// reads the first one that comes.
+    NoPod,
+    /// Lines arrive (with `follow`, new lines keep coming); on a workload, those of one
+    /// Pod at least.
     Streaming,
     /// The user paused the stream (`PauseLogs`); `ResumeLogs` goes on after the last
     /// line received.
@@ -653,6 +726,37 @@ pub enum LogState {
         /// Its parameters.
         params: Params,
     },
+}
+
+/// How the Pods of a workload are read, in a session on that workload.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LogPods {
+    /// Pods of the workload now.
+    pub total: u32,
+    /// Those the session reads, or read to their end.
+    pub read: u32,
+    /// Those not read because [`MAX_LOG_STREAMS`] streams are open.
+    pub over_limit: u32,
+    /// Those whose container has not started.
+    pub waiting: u32,
+    /// Those whose stream was cut (`ResumeLogs` opens it again).
+    pub cut: u32,
+    /// Those whose logs could not be read, while others are.
+    pub unreadable: u32,
+    /// The Pods that came or went lately, since the session started.
+    pub change: Option<LogPodsChange>,
+}
+
+/// Pods that joined or left a session on a workload (a rollout, a scale), those less
+/// than a minute apart together.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LogPodsChange {
+    /// When the last of them was seen.
+    pub at: UnixMillis,
+    /// The names of the Pods that joined.
+    pub joined: Vec<String>,
+    /// The names of the Pods that left (the lines already read stay).
+    pub left: Vec<String>,
 }
 
 /// A bounded buffer of log lines: at most [`LOG_RING_MAX_LINES`] lines and
@@ -728,6 +832,14 @@ impl LogRing {
         taken
     }
 
+    /// Takes the lines from `index` on out of the buffer, oldest first (a UI puts them
+    /// back after lines that belong before them).
+    pub fn take_back(&mut self, index: usize) -> Vec<LogLine> {
+        let taken: Vec<LogLine> = self.lines.split_off(index.min(self.lines.len())).into();
+        self.bytes -= taken.iter().map(|line| line.text.len()).sum::<usize>();
+        taken
+    }
+
     /// The lines, oldest first.
     pub fn iter(&self) -> impl Iterator<Item = &LogLine> {
         self.lines.iter()
@@ -770,6 +882,7 @@ mod tests {
             at: None,
             text: text.to_string(),
             truncated: false,
+            pod: None,
         }
     }
 
@@ -807,6 +920,10 @@ mod tests {
         let taken = ring.take_front(10);
         assert_eq!(taken.len(), 10);
         assert_eq!(ring.bytes(), LOG_RING_MAX_LINES - 10);
+        let taken = ring.take_back(LOG_RING_MAX_LINES - 15);
+        assert_eq!(taken.len(), 5);
+        assert_eq!(taken.last().map(|line| line.seq), Some(10_050));
+        assert_eq!(ring.bytes(), LOG_RING_MAX_LINES - 15);
     }
 
     #[test]
@@ -847,6 +964,13 @@ mod tests {
             DetailTab::for_kind(resource("cert-manager.io", "certificates"))
                 .contains(&DetailTab::Why)
         );
+        // The logs of a workload are those of its Pods.
+        for (group, plural) in LOG_WORKLOADS {
+            assert!(DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
+        }
+        for (group, plural) in [("batch", "cronjobs"), ("example.com", "deployments")] {
+            assert!(!DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
+        }
         // Only while the object fails.
         assert_eq!(
             DetailTab::for_object(Kind::Pod, false),

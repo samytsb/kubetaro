@@ -119,7 +119,7 @@ pub enum CodeFamily {
     Fix,
     /// `detail.*`: the detail view and its YAML tab.
     Detail,
-    /// `logs.*`: the logs of a Pod.
+    /// `logs.*`: the logs of a Pod or of a workload.
     Logs,
     /// `protected.*`: the confirmation and the gates of exec and delete (and the
     /// gates of "Afficher les valeurs").

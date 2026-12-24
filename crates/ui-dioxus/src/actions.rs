@@ -10,6 +10,8 @@
 //! reference, no API path) has neither. Some kinds add their own actions, which the bar
 //! draws left of "Éditer":
 //! - a Pod: "Logs" (`l`), "Shell" (`s`) and "Redirection de port…" (`⇧F`);
+//! - a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: "Logs" (`l`), the
+//!   lines of its Pods in one list;
 //! - a Service, a Deployment or a StatefulSet: "Redirection de port…" (the dialog of the
 //!   host lets the user pick the port);
 //! - a Deployment, a StatefulSet or a ReplicaSet: "Mettre à l'échelle…" (a small dialog
@@ -69,7 +71,7 @@ use crate::state::{Region, UiState};
 /// An action of an object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectAction {
-    /// "Logs" (`l`): the detail of a Pod on its Logs tab.
+    /// "Logs" (`l`): the detail of a Pod or of a workload on its Logs tab.
     Logs,
     /// "Shell" (`s`): the exec of a Pod (protected).
     Shell,
@@ -265,8 +267,11 @@ pub fn of(key: &ObjectKey) -> Vec<ObjectAction> {
 /// resume, the values of a Secret), then Edit and Delete, then the copies.
 pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
     let mut actions = Vec::new();
+    if has_logs(key) {
+        actions.push(ObjectAction::Logs);
+    }
     if key.kind == Kind::Pod {
-        actions.extend([ObjectAction::Logs, ObjectAction::Shell]);
+        actions.push(ObjectAction::Shell);
     }
     if crate::port_forward::offered(key) {
         actions.push(ObjectAction::PortForward);
@@ -308,6 +313,12 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
         actions.push(ObjectAction::CopyChain);
     }
     actions
+}
+
+/// Whether `key` has logs to read: a Pod, or a workload whose Pods are read together
+/// (kd-api decides which kinds).
+pub fn has_logs(key: &ObjectKey) -> bool {
+    key.namespace.is_some() && kd_api::detail::has_logs(key.kind)
 }
 
 /// The actions of `key` drawn at `place`, in order.
@@ -503,20 +514,28 @@ mod tests {
             vec![PortForward, Edit, Delete]
         );
         assert_eq!(placed(&service, Place::Menu), vec![CopyName]);
-        // The workloads: scale and restart where kubectl has them, Delete last.
+        // The workloads: the logs of their Pods, scale and restart where kubectl has them, Delete last.
         for workload in [
             resource("apps", "deployments", "api"),
             resource("apps", "statefulsets", "db"),
         ] {
             assert_eq!(
                 placed(&workload, Place::Bar),
-                vec![PortForward, Scale, Restart, Edit, Delete]
+                vec![Logs, PortForward, Scale, Restart, Edit, Delete]
             );
         }
         let daemon_set = resource("apps", "daemonsets", "agent");
-        assert_eq!(placed(&daemon_set, Place::Bar), vec![Restart, Edit, Delete]);
+        assert_eq!(
+            placed(&daemon_set, Place::Bar),
+            vec![Logs, Restart, Edit, Delete]
+        );
+        let job = resource("batch", "jobs", "load-29384");
+        assert_eq!(placed(&job, Place::Bar), vec![Logs, Edit, Delete]);
         let replica_set = resource("apps", "replicasets", "api-7d9f8c6b5");
-        assert_eq!(placed(&replica_set, Place::Bar), vec![Scale, Edit, Delete]);
+        assert_eq!(
+            placed(&replica_set, Place::Bar),
+            vec![Logs, Scale, Edit, Delete]
+        );
         // Another group with the same plural has neither.
         let other = resource("example.com", "deployments", "api");
         assert_eq!(placed(&other, Place::Bar), vec![Edit, Delete]);

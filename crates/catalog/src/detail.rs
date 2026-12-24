@@ -61,6 +61,22 @@ pub mod keys {
     /// "Copy name": an item of the "⋯" menu.
     pub const MENU_COPY_NAME: &str = "detail.menu.copy_name";
 
+    /// "Pod": the accessible name of the Pod selector of the logs of a workload.
+    pub const LOGS_POD: &str = "logs.pod";
+    /// "All Pods ({count})": every Pod of the workload.
+    pub const LOGS_ALL_PODS: &str = "logs.all_pods";
+    /// "{read} of {total} Pods read, {limit} streams at most": the limit is reached.
+    pub const LOGS_PODS_LIMIT: &str = "logs.pods_limit";
+    /// "{count} new Pods": they joined the view (counted; `{pod}` names a single one).
+    pub const LOGS_PODS_JOINED: &str = "logs.pods_joined";
+    /// "{count} Pods gone, their lines stay" (counted; `{pod}` names a single one).
+    pub const LOGS_PODS_LEFT: &str = "logs.pods_left";
+    /// "{count} Pods haven't started yet" (counted).
+    pub const LOGS_PODS_WAITING: &str = "logs.pods_waiting";
+    /// "{count} Pods cut off": their stream was cut (counted).
+    pub const LOGS_PODS_CUT: &str = "logs.pods_cut";
+    /// "{count} Pods can't be read" (counted).
+    pub const LOGS_PODS_UNREADABLE: &str = "logs.pods_unreadable";
     /// "Run": the accessible name of the Current / Previous run control.
     pub const LOGS_RUN: &str = "logs.run";
     /// "Current": the run of the container that runs now.
@@ -129,6 +145,14 @@ pub const ALL_KEYS: &[&str] = &[
     keys::CHAIN_THIS_ELIDED,
     keys::WHY_FAILING,
     keys::MENU_COPY_NAME,
+    keys::LOGS_POD,
+    keys::LOGS_ALL_PODS,
+    keys::LOGS_PODS_LIMIT,
+    keys::LOGS_PODS_JOINED,
+    keys::LOGS_PODS_LEFT,
+    keys::LOGS_PODS_WAITING,
+    keys::LOGS_PODS_CUT,
+    keys::LOGS_PODS_UNREADABLE,
     keys::LOGS_RUN,
     keys::LOGS_CURRENT,
     keys::LOGS_NO_PREVIOUS,

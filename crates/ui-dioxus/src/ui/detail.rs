@@ -18,8 +18,8 @@
 //! - **Tabs**, in the order of [`kd_api::detail::DetailTab::for_object`]: Overview, Why
 //!   (only for a Pod, an ExternalSecret, an Application or a Certificate, only while it
 //!   fails or its known chain has a cause, with a red dot; kept while it is the tab
-//!   shown), Events with their count, Logs (Pods), YAML. Each tab is a keyed element;
-//!   the dot and the count are elements of their tab.
+//!   shown), Events with their count, Logs (Pods and workloads), YAML. Each tab is a
+//!   keyed element; the dot and the count are elements of their tab.
 //! - **Overview**: one column in the drawer; two in a wide drawer of a window where the
 //!   drawer docks ([`kd_tokens::layout::DETAIL_SIDE_WIDTH`] on the right). First, or
 //!   left: the cause banner
@@ -2305,6 +2305,7 @@ mod tests {
             at: Some(fixture::NOW),
             text: text.to_string(),
             truncated: false,
+            pod: None,
         }
     }
 

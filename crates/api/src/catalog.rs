@@ -137,6 +137,7 @@ pub fn log_state_key(state: &LogState) -> &'static str {
         LogState::Connecting => "logs.state.connecting",
         LogState::WaitingToStart { reason: Some(_) } => "logs.state.waiting_reason",
         LogState::WaitingToStart { reason: None } => "logs.state.waiting",
+        LogState::NoPod => "logs.state.no_pod",
         LogState::Streaming => "logs.state.streaming",
         LogState::Paused { last_at: Some(_) } => "logs.state.paused_at",
         LogState::Paused { last_at: None } => "logs.state.paused",
@@ -198,6 +199,7 @@ pub const DETAIL_KEYS: &[&str] = &[
     "logs.state.connecting",
     "logs.state.waiting_reason",
     "logs.state.waiting",
+    "logs.state.no_pod",
     "logs.state.streaming",
     "logs.state.paused_at",
     "logs.state.paused",
@@ -426,6 +428,7 @@ mod tests {
             LogState::WaitingToStart {
                 reason: Some("ContainerCreating".to_string()),
             },
+            LogState::NoPod,
             LogState::Streaming,
             LogState::Paused { last_at: Some(1) },
             LogState::Paused { last_at: None },

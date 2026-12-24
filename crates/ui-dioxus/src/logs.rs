@@ -6,6 +6,11 @@
 //! - **Buffer.** [`LogBuffer`] keeps the lines of the current session in a
 //!   [`LogRing`] (10 000 lines, 16 MB), counts the lines dropped by the host and by the
 //!   ring, and forgets everything when a new session starts.
+//! - **Several Pods.** The session of a workload gives the lines of each Pod in its
+//!   order, not in time order across Pods: the buffer places them by time
+//!   ([`LogBuffer::apply_lines`]). Only the lines newer than the ones that come move,
+//!   and the lines of one Pod never change their order. The level of a line follows the
+//!   line before it of the same Pod. Each line names its Pod ([`pod_label`]).
 //! - **Levels.** The level of a line is read once, when it arrives ([`line_level`]):
 //!   a level word near the start (`ERROR`, `WARN`, `INFO`, `DEBUG`… and their
 //!   spellings), logfmt `level=error`, JSON `"level":"error"` (or `"severity"`), a klog
@@ -40,13 +45,16 @@
 //!   of the user; a temporary folder in the tests) under a name that never overwrites
 //!   a file, readable by its owner only.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use kd_api::detail::{DetailSummary, DetailView, LogLine, LogRing, LogState, LogTarget};
-use kd_api::{Command, ObjectKey};
+use kd_api::detail::{
+    DetailSummary, DetailView, LogLine, LogPods, LogRing, LogState, LogTarget, WorkloadPods,
+};
+use kd_api::resources::ResourceId;
+use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 
 use crate::state::{DetailUi, UiState};
 use crate::text::display_safe;
@@ -202,9 +210,30 @@ struct LogView {
     matches: VecDeque<u64>,
 }
 
+/// What the next line of a Pod needs of the one before, in a session on a workload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PodTail {
+    /// Its level.
+    level: Option<Level>,
+    /// It is a panic header whose message comes on the next line
+    /// ([`announces_message`]).
+    announces: bool,
+    /// Its place in time.
+    time: UnixMillis,
+}
+
+/// A line with what was read of it when it arrived.
+#[derive(Debug, Clone)]
+struct Row {
+    line: LogLine,
+    level: Option<Level>,
+    columns: LineColumns,
+    time: UnixMillis,
+}
+
 /// The lines received for the log session shown, and its state.
 ///
-/// Each line received gets a position (0, 1, 2… in the order of arrival); the line at
+/// Each line received gets a position (0, 1, 2… in the order shown); the line at
 /// index `i` of the ring has the position `first_pos + i`. The lists of the level filter
 /// and of the search hold positions, so that dropping the oldest lines only trims
 /// their front.
@@ -224,10 +253,17 @@ pub struct LogBuffer {
     pub dropped: u64,
     /// Number of the last line received (0 before the first).
     pub last_seq: u64,
+    /// How the Pods of the workload are read, in a session on a workload.
+    pub pods: Option<LogPods>,
     /// The level of each line held, in the order of `lines`.
     levels: VecDeque<Option<Level>>,
     /// The width of each line held, in columns, in the order of `lines`.
     columns: VecDeque<LineColumns>,
+    /// Where each line held goes in time, in the order of `lines` (never decreasing); a
+    /// session on one Pod keeps the order of arrival and leaves them at 0.
+    times: VecDeque<UnixMillis>,
+    /// The last line of each Pod, in a session on a workload.
+    tails: BTreeMap<String, PodTail>,
     /// The position of the first line held.
     first_pos: u64,
     /// The lines of each level held.
@@ -283,7 +319,15 @@ impl LogBuffer {
         }
     }
 
-    /// Appends lines of `session`; `dropped` lines were lost by the host just before.
+    /// Applies how the Pods of `session` are read.
+    pub fn apply_pods(&mut self, session: u64, target: &LogTarget, pods: LogPods) {
+        if self.accept(session, target) {
+            self.pods = Some(pods);
+        }
+    }
+
+    /// Adds lines of `session`: at the end, or in time order for those of a workload
+    /// (they come Pod by Pod); `dropped` lines were lost by the host just before.
     /// Each line gets its level here, once ([`line_level`]); the counts and the lists
     /// of the filter and of the search follow, without a walk of the buffer.
     pub fn apply_lines(
@@ -297,9 +341,98 @@ impl LogBuffer {
             return;
         }
         self.dropped += dropped;
-        for line in lines {
-            self.push_line(line);
+        if target.object.kind == Kind::Pod {
+            for line in lines {
+                self.push_line(line);
+            }
+        } else {
+            self.merge_lines(lines);
         }
+    }
+
+    /// Adds lines of several Pods in time order: the lines held that are newer than the
+    /// first of them are taken out and put back at their place. The lines of a Pod keep
+    /// their order, even when its clock goes back.
+    fn merge_lines(&mut self, lines: Vec<LogLine>) {
+        let newest = self.times.back().copied().unwrap_or_default();
+        let mut rows: Vec<Row> = lines
+            .into_iter()
+            .map(|line| {
+                self.last_seq = self.last_seq.max(line.seq);
+                let before = line.pod.as_deref().and_then(|pod| self.tails.get(pod));
+                let level = level_after(
+                    &line.text,
+                    before.is_some_and(|before| before.announces),
+                    before.and_then(|before| before.level),
+                );
+                let after = before.map_or(UnixMillis::MIN, |before| before.time);
+                let time = line.at.unwrap_or(newest).max(after);
+                let tail = PodTail {
+                    level,
+                    announces: announces_message(&line.text),
+                    time,
+                };
+                match line.pod.as_deref().and_then(|pod| self.tails.get_mut(pod)) {
+                    Some(held) => *held = tail,
+                    None => {
+                        let pod = line.pod.clone().unwrap_or_default();
+                        self.tails.insert(pod, tail);
+                    }
+                }
+                let columns = LineColumns::of(&display_safe(&line.text), level, line.truncated);
+                Row {
+                    line,
+                    level,
+                    columns,
+                    time,
+                }
+            })
+            .collect();
+        // Stable: two lines of one Pod at the same time keep their order.
+        rows.sort_by_key(|row| row.time);
+        let Some(first) = rows.first().map(|row| row.time) else {
+            return;
+        };
+        let from = self.times.partition_point(|time| *time <= first);
+        let mut held = self.take_rows(from).into_iter().peekable();
+        for row in rows {
+            while let Some(earlier) = held.next_if(|held| held.time <= row.time) {
+                self.push_row(earlier);
+            }
+            self.push_row(row);
+        }
+        for row in held {
+            self.push_row(row);
+        }
+    }
+
+    /// Takes the lines from `index` on out of the buffer, oldest first, with their
+    /// counts and positions.
+    fn take_rows(&mut self, index: usize) -> Vec<Row> {
+        let lines = self.lines.take_back(index);
+        let levels = self.levels.split_off(index);
+        let columns = self.columns.split_off(index);
+        let times = self.times.split_off(index);
+        let first = self.first_pos + index as u64;
+        for list in [&mut self.view.shown, &mut self.view.matches] {
+            while list.back().is_some_and(|position| *position >= first) {
+                list.pop_back();
+            }
+        }
+        lines
+            .into_iter()
+            .zip(levels)
+            .zip(columns.into_iter().zip(times))
+            .map(|((line, level), (columns, time))| {
+                self.counts.remove(level);
+                Row {
+                    line,
+                    level,
+                    columns,
+                    time,
+                }
+            })
+            .collect()
     }
 
     /// Appends one line.
@@ -313,20 +446,36 @@ impl LogBuffer {
             .and_then(|last| self.lines.get(last))
             .map(|before| before.text.as_str());
         let level = next_line_level(&line.text, previous_text, previous);
+        let columns = LineColumns::of(&display_safe(&line.text), level, line.truncated);
+        self.push_row(Row {
+            line,
+            level,
+            columns,
+            time: 0,
+        });
+    }
+
+    /// Adds a line at the end of the buffer.
+    fn push_row(&mut self, row: Row) {
+        let Row {
+            line,
+            level,
+            columns,
+            time,
+        } = row;
         let position = self.first_pos + self.lines.len() as u64;
         self.counts.add(level);
-        let text = display_safe(&line.text);
         if self.view.level.admits(level) {
             if self.view.level != LevelFilter::All {
                 self.view.shown.push_back(position);
             }
-            if self.view.needle.found_in(&text) {
+            if self.view.needle.found_in(&display_safe(&line.text)) {
                 self.view.matches.push_back(position);
             }
         }
-        self.columns
-            .push_back(LineColumns::of(&text, level, line.truncated));
+        self.columns.push_back(columns);
         self.levels.push_back(level);
+        self.times.push_back(time);
         let lost = self.lines.push(line);
         if lost > 0 {
             self.drop_front(lost);
@@ -339,6 +488,7 @@ impl LogBuffer {
             let level = self.levels.pop_front().flatten();
             self.counts.remove(level);
             self.columns.pop_front();
+            self.times.pop_front();
         }
         self.first_pos += lost as u64;
         self.dropped += u64::try_from(lost).unwrap_or(u64::MAX);
@@ -469,10 +619,18 @@ impl LogBuffer {
     }
 
     /// The number of shown lines received after line `seq` (the lines the filter
-    /// hides are not counted): what "N new lines · resume" promises. The lines are in
-    /// the order of their numbers, so this is one binary search.
+    /// hides are not counted): what "N new lines · resume" promises. The lines of one Pod
+    /// are in the order of their numbers, so this is one binary search; those of a
+    /// workload are in time order: they are counted.
     pub fn shown_after(&self, seq: u64) -> u64 {
         let shown = self.shown_count();
+        if !self.tails.is_empty() {
+            let newer = self
+                .shown_lines(0, shown)
+                .filter(|(_, line, _)| line.seq > seq)
+                .count();
+            return u64::try_from(newer).unwrap_or(u64::MAX);
+        }
         let (mut low, mut high) = (0, shown);
         while low < high {
             let middle = low + (high - low) / 2;
@@ -487,6 +645,11 @@ impl LogBuffer {
             }
         }
         u64::try_from(shown - low).unwrap_or(u64::MAX)
+    }
+
+    /// The Pods whose lines were received, in a session on a workload.
+    pub fn pods_read(&self) -> impl Iterator<Item = &str> {
+        self.tails.keys().map(String::as_str)
     }
 
     /// The number of matches of the search among the shown lines.
@@ -1722,17 +1885,20 @@ pub fn next_line_level(
     previous_text: Option<&str>,
     previous: Option<Level>,
 ) -> Option<Level> {
-    let level = line_level(text, previous);
-    if level.is_none()
-        && previous.is_some()
-        && previous_text.is_some_and(|before| {
-            let before = before.trim();
-            is_rust_panic(before) && before.ends_with(':')
-        })
-    {
-        return previous;
-    }
-    level
+    level_after(text, previous_text.is_some_and(announces_message), previous)
+}
+
+/// Whether a line is a Rust panic header that ends with its location: its message is
+/// the next line.
+fn announces_message(text: &str) -> bool {
+    let text = text.trim();
+    is_rust_panic(text) && text.ends_with(':')
+}
+
+/// The level of a line after one of level `previous`, which `announced` its message or
+/// not ([`next_line_level`]).
+fn level_after(text: &str, announced: bool, previous: Option<Level>) -> Option<Level> {
+    line_level(text, previous).or_else(|| previous.filter(|_| announced))
 }
 
 /// The level word a line starts with, as the app wrote it, and the byte where the rest
@@ -1816,32 +1982,39 @@ impl LogsNav<'_> {
     }
 }
 
-/// The `StartLogs` of a session the UI waits to open, once the detail of its Pod
+/// The `StartLogs` of a session the UI waits to open, once the detail of its object
 /// arrived: the default container of the Pod and its "Précédent" rule the first time,
-/// the container and toggle the user chose afterwards. Updates the UI state (the
-/// session is no longer pending, the view follows the end, the search restarts).
-/// `None` while the detail has not arrived or the object has no container.
+/// the container and toggle the user chose afterwards; for a workload, every Pod or the
+/// one chosen ([`log_object`]). Updates the UI state (the session is no longer pending,
+/// the view follows the end, the search restarts). `None` while the detail has not
+/// arrived, a workload does not say its containers yet, or the object has none.
 pub fn start_pending_logs(ui: &mut UiState, detail: Option<&DetailView>) -> Option<Command> {
     let state = ui.detail.as_mut()?;
     if !state.logs.start_pending {
         return None;
     }
     let view = detail.filter(|view| view.key == state.key)?;
-    let DetailSummary::Pod(pod) = &view.summary else {
-        // Not a Pod, or not found: no session to open.
-        state.logs.start_pending = false;
-        return None;
+    let default = match &view.summary {
+        DetailSummary::Pod(pod) => pod.default_container.clone().or_else(|| {
+            pod.containers
+                .first()
+                .map(|container| container.name.clone())
+        }),
+        summary => match workload_pods(summary) {
+            Some(pods) => pods.default_container.clone(),
+            None => {
+                // Neither a Pod nor a workload, or not found: no session to open.
+                state.logs.start_pending = false;
+                return None;
+            }
+        },
     };
     let (container, previous) = match &state.logs.container {
         Some(chosen) => (chosen.clone(), state.logs.previous),
         None => {
-            let name = pod.default_container.clone().or_else(|| {
-                pod.containers
-                    .first()
-                    .map(|container| container.name.clone())
-            });
-            let Some(name) = name else {
-                state.logs.start_pending = false;
+            let Some(name) = default else {
+                // A workload just opened: its Pod template comes with its object.
+                state.logs.start_pending = workload_pods(&view.summary).is_some();
                 return None;
             };
             let previous = previous_by_default(view, &name);
@@ -1854,7 +2027,7 @@ pub fn start_pending_logs(ui: &mut UiState, detail: Option<&DetailView>) -> Opti
     state.logs.scrolled_up_at = None;
     state.logs.search.current = 0;
     Some(Command::StartLogs {
-        pod: state.key.clone(),
+        object: log_object(state),
         container,
         previous,
         follow: true,
@@ -1873,18 +2046,70 @@ pub fn previous_by_default(view: &DetailView, container: &str) -> bool {
     }
 }
 
+/// The Pods of the workload of a detail, when its logs are those of its Pods.
+pub fn workload_pods(summary: &DetailSummary) -> Option<&WorkloadPods> {
+    match summary {
+        DetailSummary::Resource(summary) => summary.pods.as_deref(),
+        _ => None,
+    }
+}
+
+/// The object whose logs a detail reads: the Pod chosen among those of a workload, else
+/// the object itself.
+pub fn log_object(detail: &DetailUi) -> ObjectKey {
+    match &detail.logs.pod {
+        Some(pod) => ObjectKey {
+            kind: Kind::Pod,
+            namespace: detail.key.namespace.clone(),
+            name: pod.clone(),
+        },
+        None => detail.key.clone(),
+    }
+}
+
 /// Whether the buffer belongs to the detail shown.
 pub fn belongs_to(buffer: &LogBuffer, detail: &DetailUi) -> bool {
     buffer
         .target
         .as_ref()
-        .is_none_or(|target| target.pod == detail.key)
+        .is_none_or(|target| target.object == log_object(detail))
+}
+
+/// The longest label of a Pod on its lines, in characters ([`pod_label`]).
+pub const POD_LABEL_MAX: usize = 14;
+
+/// The short name of a Pod on its lines: what tells it from the other Pods of
+/// `workload`, the end of its name always whole. The random end of the name for a
+/// Deployment (`k2x9p` for `checkout-7d9f8b6c5-k2x9p`), what follows the name of the
+/// workload for the others (`0-k2x9p` for an indexed Job), and the name itself for a
+/// StatefulSet, whose Pods are known by their number (`db-0`). A label longer than
+/// [`POD_LABEL_MAX`] loses its start.
+pub fn pod_label(workload: &ObjectKey, pod: &str) -> String {
+    let is = |plural: &str| workload.kind == Kind::Resource(ResourceId::of("apps", plural));
+    let after = pod
+        .strip_prefix(workload.name.as_str())
+        .and_then(|rest| rest.strip_prefix('-'))
+        .filter(|rest| !rest.is_empty());
+    let label = if is("statefulsets") {
+        pod
+    } else if is("deployments") {
+        pod.rsplit('-').next().unwrap_or(pod)
+    } else {
+        // A name too long was cut by the cluster: its random end is always there.
+        after.unwrap_or_else(|| pod.rsplit('-').next().unwrap_or(pod))
+    };
+    let length = label.chars().count();
+    if length <= POD_LABEL_MAX {
+        return label.to_string();
+    }
+    let end: String = label.chars().skip(length + 1 - POD_LABEL_MAX).collect();
+    format!("…{end}")
 }
 
 /// A log target (tests and fixtures).
-pub fn target(pod: &ObjectKey, container: &str, previous: bool) -> LogTarget {
+pub fn target(object: &ObjectKey, container: &str, previous: bool) -> LogTarget {
     LogTarget {
-        pod: pod.clone(),
+        object: object.clone(),
         container: container.to_string(),
         previous,
     }
@@ -1921,11 +2146,11 @@ const FILE_POD_MAX: usize = 150;
 const FILE_CONTAINER_MAX: usize = 63;
 
 /// The name of a downloaded log file without its extension:
-/// `<pod>-<container>[-previous]-<yyyymmdd-hhmmss>`. Each name part is cut so that
+/// `<pod or workload>-<container>[-previous]-<yyyymmdd-hhmmss>`. Each name part is cut so that
 /// `<base>-999.log` always fits the 255 bytes of a file name (the parts are ASCII).
 pub fn log_file_base(target: &LogTarget, stamp: &str) -> String {
     let previous = if target.previous { "-previous" } else { "" };
-    let mut pod = file_safe(&target.pod.name);
+    let mut pod = file_safe(&target.object.name);
     pod.truncate(FILE_POD_MAX);
     let mut container = file_safe(&target.container);
     container.truncate(FILE_CONTAINER_MAX);
@@ -1937,12 +2162,17 @@ pub fn log_file_base(target: &LogTarget, stamp: &str) -> String {
 /// The text of a download: every line the buffer holds for its container and run, in
 /// order, whatever the level filter and the search, each with the time the kubelet
 /// wrote (RFC 3339, UTC) when the stream has it, as `kubectl logs --timestamps`
-/// writes them; a cut line keeps what was kept of it.
+/// writes them, then the full name of its Pod in a session on a workload; a cut line
+/// keeps what was kept of it.
 pub fn download_text(buffer: &LogBuffer) -> String {
     let mut text = String::with_capacity(buffer.lines.bytes() + buffer.len() * 26);
     for line in buffer.lines.iter() {
         if let Some(at) = line.at {
             text.push_str(&kd_catalog::format::rfc3339_utc(at));
+            text.push(' ');
+        }
+        if let Some(pod) = &line.pod {
+            text.push_str(pod);
             text.push(' ');
         }
         text.push_str(&line.text);
@@ -2021,6 +2251,7 @@ mod tests {
             at: None,
             text: text.to_string(),
             truncated: false,
+            pod: None,
         }
     }
 
@@ -2268,6 +2499,155 @@ mod tests {
         buffer.apply_lines(5, &app, vec![line(1, "new")], 2);
         assert_eq!(buffer.len(), 1);
         assert_eq!(buffer.dropped, 2);
+    }
+
+    fn deployment() -> ObjectKey {
+        let kind = Kind::Resource(ResourceId::of("apps", "deployments"));
+        ObjectKey::namespaced(kind, "shop", "api")
+    }
+
+    /// A line of `pod` at `at` (ms).
+    fn pod_line(seq: u64, pod: &str, at: UnixMillis, text: &str) -> LogLine {
+        LogLine {
+            at: Some(at),
+            pod: Some(pod.to_string()),
+            ..line(seq, text)
+        }
+    }
+
+    /// The texts shown, in order.
+    fn texts(buffer: &LogBuffer) -> Vec<String> {
+        buffer
+            .shown_lines(0, buffer.shown_count())
+            .map(|(_, line, _)| line.text.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_lines_of_several_pods_are_placed_by_time() {
+        let app = target(&deployment(), "app", false);
+        let mut buffer = LogBuffer::default();
+        // The history of a Pod, then the one of another: they mix.
+        let first = vec![
+            pod_line(1, "api-a", 10, "a1"),
+            pod_line(2, "api-a", 30, "ERROR a2"),
+            pod_line(3, "api-a", 50, "    at a3 (x.js:1:1)"),
+        ];
+        buffer.apply_lines(1, &app, first, 0);
+        let second = vec![
+            pod_line(4, "api-b", 20, "INFO b1"),
+            pod_line(5, "api-b", 40, "b2"),
+            pod_line(6, "api-b", 60, "b3"),
+        ];
+        buffer.apply_lines(1, &app, second, 0);
+        assert_eq!(
+            texts(&buffer),
+            [
+                "a1",
+                "INFO b1",
+                "ERROR a2",
+                "b2",
+                "    at a3 (x.js:1:1)",
+                "b3"
+            ]
+        );
+        // The level goes on from the line before of the same Pod, not of the list.
+        buffer.set_view(LevelFilter::Error, "");
+        assert_eq!(texts(&buffer), ["ERROR a2", "    at a3 (x.js:1:1)"]);
+        buffer.set_view(LevelFilter::All, "");
+        // Since line 3, the three of the other Pod, wherever they went.
+        assert_eq!(buffer.shown_after(3), 3);
+        // A clock that goes back does not turn the lines of a Pod around, and a line
+        // without a time stays at the end.
+        buffer.apply_lines(1, &app, vec![pod_line(7, "api-a", 5, "a4")], 0);
+        let mut untimed = pod_line(8, "api-b", 0, "b4");
+        untimed.at = None;
+        buffer.apply_lines(1, &app, vec![untimed], 0);
+        assert_eq!(
+            texts(&buffer),
+            [
+                "a1",
+                "INFO b1",
+                "ERROR a2",
+                "b2",
+                "    at a3 (x.js:1:1)",
+                "a4",
+                "b3",
+                "b4"
+            ]
+        );
+        assert_eq!(buffer.pods_read().collect::<Vec<_>>(), ["api-a", "api-b"]);
+    }
+
+    #[test]
+    fn a_merge_keeps_the_counts_the_search_and_the_bound() {
+        let app = target(&deployment(), "app", false);
+        let mut buffer = LogBuffer::default();
+        buffer.set_view(LevelFilter::Error, "boom");
+        let of = |pod: &str, first: u64, offset: i64| -> Vec<LogLine> {
+            (0..6_000)
+                .map(|index| {
+                    let at = 1_000 + index * 10 + offset;
+                    let text = if index % 2 == 0 {
+                        "ERROR boom"
+                    } else {
+                        "INFO ok"
+                    };
+                    pod_line(first + index as u64, pod, at, text)
+                })
+                .collect()
+        };
+        buffer.apply_lines(1, &app, of("api-a", 1, 0), 0);
+        buffer.apply_lines(1, &app, of("api-b", 6_001, 5), 0);
+        // The ring holds what it always holds: the oldest lines of both went.
+        assert_eq!(buffer.len(), kd_api::detail::LOG_RING_MAX_LINES);
+        assert_eq!(
+            buffer.dropped,
+            12_000 - kd_api::detail::LOG_RING_MAX_LINES as u64
+        );
+        let times: Vec<_> = buffer.lines.iter().filter_map(|line| line.at).collect();
+        assert!(times.is_sorted());
+        assert_eq!(buffer.times.len(), buffer.len());
+        assert_eq!(buffer.shown_count(), buffer.len() / 2);
+        let errors = buffer
+            .levels
+            .iter()
+            .filter(|level| **level == Some(Level::Error))
+            .count();
+        assert_eq!(errors, buffer.shown_count());
+    }
+
+    #[test]
+    fn a_pod_is_named_by_the_end_of_its_name() {
+        let of = |group: &str, plural: &str, name: &str| {
+            let kind = Kind::Resource(ResourceId::of(group, plural));
+            ObjectKey::namespaced(kind, "shop", name)
+        };
+        let api = of("apps", "deployments", "api");
+        assert_eq!(pod_label(&api, "api-7d9f8b6c5-k2x9p"), "k2x9p");
+        let set = of("apps", "statefulsets", "db");
+        assert_eq!(pod_label(&set, "db-0"), "db-0");
+        let long = of("apps", "statefulsets", "postgres-primary-eu");
+        assert_eq!(pod_label(&long, "postgres-primary-eu-12"), "…primary-eu-12");
+        let agent = of("apps", "daemonsets", "agent");
+        assert_eq!(pod_label(&agent, "agent-x7k2p"), "x7k2p");
+        let job = of("batch", "jobs", "load");
+        assert_eq!(pod_label(&job, "load-0-k2x9p"), "0-k2x9p");
+        // A name cut by the cluster keeps its random end.
+        assert_eq!(pod_label(&job, "loa-k2x9p"), "k2x9p");
+    }
+
+    #[test]
+    fn a_download_of_several_pods_names_the_pod_of_each_line() {
+        let app = target(&deployment(), "app", false);
+        let mut buffer = LogBuffer::default();
+        let lines = vec![pod_line(1, "api-a", 1_794_991_266_118, "ERROR boom")];
+        buffer.apply_lines(1, &app, lines, 0);
+        assert_eq!(
+            download_text(&buffer),
+            "2026-11-18T08:41:06.118Z api-a ERROR boom\n"
+        );
+        assert_eq!(log_file_base(&app, "s"), "api-app-s");
     }
 
     #[test]
@@ -3034,7 +3414,7 @@ mod tests {
             "api-0-app-previous-20261118-084106"
         );
         let odd = LogTarget {
-            pod: ObjectKey::namespaced(Kind::Pod, "shop", "../etc/x y"),
+            object: ObjectKey::namespaced(Kind::Pod, "shop", "../etc/x y"),
             container: "c/d".to_string(),
             previous: false,
         };
@@ -3042,7 +3422,7 @@ mod tests {
         // The longest names a cluster allows still make a file name the system takes:
         // `<base>-999.log` fits in 255 bytes.
         let longest = LogTarget {
-            pod: ObjectKey::namespaced(Kind::Pod, "shop", &"p".repeat(253)),
+            object: ObjectKey::namespaced(Kind::Pod, "shop", &"p".repeat(253)),
             container: "c".repeat(63),
             previous: true,
         };
