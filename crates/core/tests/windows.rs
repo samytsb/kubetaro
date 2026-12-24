@@ -9,11 +9,14 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kd_api::port_forward::ForwardKind;
 use kd_core::auth::{AuthOptions, MemoryApprovals, credential_source, exec_approval};
 use kd_core::live::{
     AuthSpec, ClusterTarget, ContextSpec, ExecEnvVar, ExecInteractiveMode, ExecSpec, ResolvedEnv,
 };
-use kd_core::port_forward::{CancellationToken, ForwardCommand, ForwardEnd, kill_all, run_forward};
+use kd_core::port_forward::{
+    CancellationToken, ForwardCommand, ForwardEnd, ForwardTarget, kill_all, run_forward,
+};
 use secrecy::{ExposeSecret, SecretString};
 
 /// Writes the batch file `name` with the lines of `body` in `folder`.
@@ -119,11 +122,19 @@ async fn a_port_forward_ends_with_the_processes_it_started() {
             ),
         );
         let command = ForwardCommand::new(program, Vec::new(), &environment(), None, None);
+        let target = ForwardTarget {
+            context: "dev".to_string(),
+            namespace: "payments".to_string(),
+            kind: ForwardKind::Service,
+            name: "api".to_string(),
+            local: LOCAL,
+            remote: 80,
+        };
         let stop = CancellationToken::new();
         let (active, listens) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(run_forward(
             command,
-            LOCAL,
+            target,
             Duration::from_secs(30),
             move || {
                 let _ = active.send(());
@@ -140,7 +151,7 @@ async fn a_port_forward_ends_with_the_processes_it_started() {
             stop.cancel();
         }
         let end = task.await.expect("the forward ends");
-        assert_eq!(matches!(end, ForwardEnd::Stopped), !quit, "{end:?}");
+        assert_eq!(end, ForwardEnd::Stopped, "a quit is no failure to retry");
         assert!(!pings(address), "its child still runs");
     }
 }
