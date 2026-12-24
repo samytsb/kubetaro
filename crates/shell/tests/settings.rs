@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use kd_api::Code;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::AssistantPrefs;
+use kd_shell::new_version::{NewVersionPrefs, Version};
 use kd_shell::settings::{
     self, AppDirs, ExecShell, LightPref, Platform, PluginApprovals, Preferences, PreferencesWriter,
     Settings, SettingsError, SidebarPref, app_dirs_for,
@@ -320,6 +321,90 @@ fn the_notifications_are_off_until_they_are_turned_on() {
         std::fs::write(&path, &text).expect("write");
         let loaded = settings::load_preferences(&path);
         assert_eq!(loaded.notifications, expected, "{text}");
+        assert_eq!(loaded.language, Locale::Fr, "{text}");
+    }
+}
+
+/// `[new_version]` is absent until the switch is used, then reads back as written, value by
+/// value, and two windows merge it the same way.
+#[test]
+fn the_new_versions_are_off_and_unwritten_until_they_are_turned_on() {
+    let dir = scratch("preferences-new-version");
+    let path = dir.join("preferences.toml");
+    settings::save_preferences(&path, &language_only(Locale::Fr)).expect("save");
+    let written = std::fs::read_to_string(&path).expect("read back");
+    assert!(!written.contains("\n[new_version]\n"), "{written}");
+    assert!(!settings::load_preferences(&path).new_version.on);
+
+    let version = |text: &str| Version::parse(text).expect("a version");
+    let first = PreferencesWriter::new(path.clone());
+    let second = PreferencesWriter::new(path.clone());
+    let change = |writer: &PreferencesWriter, change: fn(&mut NewVersionPrefs)| {
+        writer
+            .update(|preferences| change(&mut preferences.new_version))
+            .expect("a write")
+            .join()
+            .expect("the writer thread");
+    };
+    change(&first, |prefs| {
+        prefs.on = true;
+        prefs.checked = Some(1_798_141_140_000);
+        prefs.latest = Version::parse("0.5.0");
+    });
+    change(&second, |prefs| {
+        prefs.dismissed = Version::parse("0.4.1");
+    });
+    let written = std::fs::read_to_string(&path).expect("read back");
+    assert!(
+        written.contains(
+            "\n[new_version]\non = true\nchecked = \"2026-12-24T19:39:00Z\"\n\
+             latest = \"0.5.0\"\ndismissed = \"0.4.1\"\n"
+        ),
+        "{written}"
+    );
+    let expected = NewVersionPrefs {
+        on: true,
+        checked: Some(1_798_141_140_000),
+        latest: Some(version("0.5.0")),
+        dismissed: Some(version("0.4.1")),
+    };
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(loaded.new_version, expected);
+    assert_eq!(loaded.language, Locale::Fr);
+
+    // Turned off, the time of the last request stays: a day holds one at most.
+    let third = PreferencesWriter::new(path.clone());
+    change(&third, |prefs| prefs.on = false);
+    let loaded = settings::load_preferences(&path).new_version;
+    assert_eq!(
+        loaded,
+        NewVersionPrefs {
+            on: false,
+            ..expected
+        }
+    );
+
+    // A value that is not one is ignored alone.
+    for (text, expected) in [
+        ("new_version = true\n", NewVersionPrefs::default()),
+        (
+            "[new_version]\non = \"yes\"\nchecked = 3\nlatest = \"v0.5.0\"\ndismissed = \"0.4.1\"\n",
+            NewVersionPrefs {
+                dismissed: Some(version("0.4.1")),
+                ..NewVersionPrefs::default()
+            },
+        ),
+        (
+            "[new_version]\non = true\nchecked = \"yesterday\"\nlatest = 5\n",
+            NewVersionPrefs {
+                on: true,
+                ..NewVersionPrefs::default()
+            },
+        ),
+    ] {
+        std::fs::write(&path, format!("language = \"fr\"\n{text}")).expect("write");
+        let loaded = settings::load_preferences(&path);
+        assert_eq!(loaded.new_version, expected, "{text}");
         assert_eq!(loaded.language, Locale::Fr, "{text}");
     }
 }

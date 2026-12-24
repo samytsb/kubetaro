@@ -10,11 +10,11 @@ was tried.
 ## Who is contacted
 
 - **Only the Kubernetes API servers of your kubeconfig, your exec authentication
-  plugins and, if you set it up, the assistant server.** The plugins are the ones your
-  kubeconfig configures (for example `aws`, `gke-gcloud-auth-plugin`, `kubelogin`). They
-  run as local processes, and whatever they contact to get you a token is their own
-  traffic. Proxies are taken from your resolved environment: `HTTPS_PROXY`, `NO_PROXY`
-  and the kubeconfig `proxy-url` are honoured.
+  plugins and, if you turn them on, the assistant server and GitHub for a new version.**
+  The plugins are the ones your kubeconfig configures (for example `aws`,
+  `gke-gcloud-auth-plugin`, `kubelogin`). They run as local processes, and whatever they
+  contact to get you a token is their own traffic. Proxies are taken from your resolved
+  environment: `HTTPS_PROXY`, `NO_PROXY` and the kubeconfig `proxy-url` are honoured.
 - **The optional assistant contacts the one server you set up.** It is off until you
   enter a base URL, a model and an API key (⌘J, then "Set up…"). Then each question
   sends the following to `<base URL>/chat/completions`:
@@ -28,6 +28,27 @@ was tried.
   is replaced with `[REDACTED]`; this is a heuristic. The key stays in the macOS
   Keychain. To the cluster the assistant sends only GETs, and it never writes: a delete
   or a port-forward it proposes goes through the usual dialog.
+- **GitHub, for a new version, only if you ask.** Off until you turn on "Tell me about new
+  versions" in the "⋯" menu. Then the app sends one
+  `GET https://github.com/samytsb/kubetaro/releases/latest`, at once and later once every 24
+  hours at most, while it is open on a context:
+  - The request has no token, no identifier and no cookie, and says neither your version nor
+    your system: its only header of its own is `User-Agent: kubetaro`. GitHub sees your IP
+    address, or the one of your proxy, as for any page you open.
+  - It is the public page and not the API: GitHub answers with an empty redirection to the
+    latest release, so there is nothing to download, and the limit of the API (60 requests
+    an hour for everyone behind one address) does not count. The redirection is not
+    followed.
+  - Only a version `vX.Y.Z` is read from the answer. The app compares it with its own, and
+    builds the address of the page itself.
+  - The time of the request is kept in `preferences.toml` before it leaves, also when the
+    switch is turned off: restarting the app or turning the switch off and on sends nothing
+    more that day. When that file cannot be written, nothing is sent.
+  - No answer, a refusal or a limit (403, 429) leaves one line in the log, and the next try
+    is the day after.
+
+  Nothing is downloaded or installed. The page of the release opens in your browser, on a
+  click only.
 - **Nothing else.** No telemetry, no account, no crash upload. Logs and the diagnostic
   report stay on your machine; you preview and copy the report yourself, and the app
   never sends it. Signed automatic updates are planned and will be opt-in. Without
@@ -294,9 +315,10 @@ The app sends these requests for as long as a context is connected, on any scree
   - the app itself, restarted after a crash of its core.
 - **Your login shell** (`$SHELL -il`, 3 s at most), to read the environment exec
   plugins get, as a terminal would see it. Only variable names and the PATH are ever
-  shown. An app started from the Finder or the Dock, without `--kubeconfig` and
-  without `KUBECONFIG`, also reads `KUBECONFIG` from it once at start, so the
-  kubeconfig files set in your shell rc are merged as in a terminal.
+  shown. The check for a new version, when it is on, reads it too, for the proxy. An app
+  started from the Finder or the Dock, without `--kubeconfig` and without `KUBECONFIG`,
+  also reads `KUBECONFIG` from it once at start, so the kubeconfig files set in your shell
+  rc are merged as in a terminal.
 - **Exec plugins, only once you approve them.** The first time a context needs one
   (`aws`, `gcloud`, `kubelogin`, ...), the app shows the plugin, the program path and
   the kubeconfig file that defines it, and waits.

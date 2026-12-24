@@ -61,6 +61,7 @@ pub mod issues;
 pub mod kinds;
 pub mod lists;
 pub mod locale;
+pub mod new_version;
 pub mod notify;
 pub mod overview;
 pub mod pod_shell;

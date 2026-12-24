@@ -23,6 +23,7 @@ use kd_shell::{HostChoice, LiveConfig};
 use kd_ui_dioxus::cli::{Launch, Options, USAGE};
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::launch::launch;
+use kd_ui_dioxus::new_version::VersionNews;
 use kd_ui_dioxus::picker::default_highlight;
 use kd_ui_dioxus::source::Source;
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
@@ -103,6 +104,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // The newer versions of the app, off until the user turns them on: nothing is asked
+    // before a context is open.
+    let versions = VersionNews::of_app(preferences.as_ref(), live.env.clone());
     let startup_notice = guard.notice().cloned();
     let may_start_engine = guard.may_start_engine();
     kd_ui_dioxus::restart::keep(guard, restart_args);
@@ -111,7 +115,14 @@ fn main() -> ExitCode {
         let notice = startup_notice
             .unwrap_or_else(|| (kd_api::Code::GenericEngineOffline, kd_api::Params::new()));
         let source = Source::offline(live, notice, now_millis());
-        return open_window(&options, source, catalog, preferences, opened.as_deref());
+        return open_window(
+            &options,
+            source,
+            catalog,
+            preferences,
+            opened.as_deref(),
+            versions,
+        );
     }
     // The first snapshot is read and published on this thread: a panic there is a core
     // panic too, so it relaunches like one from the engine thread.
@@ -138,7 +149,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    open_window(&options, source, catalog, preferences, opened.as_deref())
+    open_window(
+        &options,
+        source,
+        catalog,
+        preferences,
+        opened.as_deref(),
+        versions,
+    )
 }
 
 /// The folder the logs are downloaded to: `Downloads` in the home folder (read here);
@@ -164,6 +182,7 @@ fn open_window(
     catalog: Catalog,
     preferences: Option<PreferencesWriter>,
     opened: Option<&str>,
+    versions: Option<VersionNews>,
 ) -> ExitCode {
     let no_context = opened.is_none();
     let (width, height) = options.window_size();
@@ -201,7 +220,7 @@ fn open_window(
         initial,
         downloads: downloads_folder(),
     };
-    launch(context, options.window_placement());
+    launch(context, options.window_placement(), versions);
     ExitCode::SUCCESS
 }
 

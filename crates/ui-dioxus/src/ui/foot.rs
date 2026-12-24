@@ -1,6 +1,7 @@
 //! The foot of the sidebar: the entry of the assistant panel, the connection
 //! and the identity, the language button and the "⋯" menu; between the entry and the
-//! connection, the last notice of the host, when there is one.
+//! connection, the last notice of the host and the one of a newer version
+//! ([`super::new_version`]), when there is one.
 //!
 //! - The assistant entry: its icon, "Assistant" and its ⌘J keycap. A click opens
 //!   the assistant panel, or closes it; it looks selected while the panel is open. The
@@ -18,7 +19,8 @@
 //! - "⋯": a small menu with "Réglages de l'assistant…" (its settings dialog,
 //!   [`super::assistant_settings`]) and "Rapport de diagnostic…", which opens the
 //!   preview of the report ([`super::diagnostic`]), then the switch of the notifications
-//!   where the system has them ([`super::notify`]); ↑ and ↓ move between them.
+//!   where the system has them ([`super::notify`]) and the one of the newer versions
+//!   ([`super::new_version`]); ↑ and ↓ move between them.
 //!
 //! In the rail (O9) each of them is an icon, one under the other: the mark of the
 //! connection keeps its sentence and the identity in its tooltip, the notice too, and
@@ -60,6 +62,9 @@ pub fn render(view: &View) -> Element {
                 } else {
                     p { class: "notice", "inert": inert, title: "{notice}", "{notice}" }
                 }
+            }
+            if !view.frame.no_context() {
+                {super::new_version::notice(view, inert)}
             }
             div { class: "foot-row",
                 {connection(view, inert)}
@@ -365,8 +370,8 @@ fn language_row_class(keyboard: bool, current: bool) -> &'static str {
     }
 }
 
-/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…", and
-/// the switch of the notifications where the system has them.
+/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…", the
+/// switch of the notifications where the system has them, and the one of the newer versions.
 fn more_button(view: &View, inert: Option<&'static str>) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SIDEBAR_MORE);
@@ -460,6 +465,9 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                     if let Some(on) = view.ui.notifications {
                         {super::notify::menu_item(view, on)}
                     }
+                    if let Some(on) = view.ui.new_version.on {
+                        {super::new_version::menu_item(view, on)}
+                    }
                 }
             }
         }
@@ -484,10 +492,10 @@ fn close_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
     )]
 }
 
-/// The number of items of the "⋯" menu: the switch of the notifications is the last one,
-/// where the system has them.
+/// The number of items of the "⋯" menu: the switch of the notifications, where the system
+/// has them, then the one of the newer versions, end it.
 fn more_items(ui: &crate::state::UiState) -> usize {
-    super::notify::MORE_INDEX + usize::from(ui.notifications.is_some())
+    super::new_version::more_index(ui) + usize::from(ui.new_version.on.is_some())
 }
 
 /// The keys while the "⋯" menu is open; returns whether it was open. Escape or Tab
@@ -554,12 +562,18 @@ mod tests {
         assert_eq!(short_identity("arn:"), "arn:");
     }
 
-    /// ↑ and ↓ go through the switch of the notifications only where the menu draws it.
+    /// ↑ and ↓ go through a switch only where the menu draws it, and the one of the newer
+    /// versions takes the place the other one leaves.
     #[test]
-    fn the_keys_of_the_more_menu_know_the_switch() {
+    fn the_keys_of_the_more_menu_know_the_switches() {
+        use crate::ui::new_version::more_index;
         let mut ui = UiState::default();
         assert_eq!(super::more_items(&ui), 2);
+        ui.new_version.on = Some(false);
+        assert_eq!((more_index(&ui), super::more_items(&ui)), (2, 3));
         ui.notifications = Some(false);
+        assert_eq!((more_index(&ui), super::more_items(&ui)), (3, 4));
+        ui.new_version.on = None;
         assert_eq!(super::more_items(&ui), 3);
     }
 

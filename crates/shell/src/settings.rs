@@ -60,6 +60,13 @@
 //! # A notification for each new problem while the window is not in front.
 //! notifications = true
 //!
+//! # The newer versions of Kubetaro: the switch, the last request, what it said.
+//! [new_version]
+//! on = true
+//! checked = "2026-12-24T19:39:00Z"
+//! latest = "0.5.0"
+//! dismissed = "0.5.0"
+//!
 //! # The cluster assistant (the API key is in the Keychain, never here).
 //! [assistant]
 //! base_url = "https://llm.example.internal/v1"
@@ -99,6 +106,10 @@
 //!   window.
 //! - `notifications`: `true` once the user turned them on in the "⋯" menu; left out
 //!   otherwise.
+//! - `[new_version]`: whether the app asks GitHub for its latest version, when it last did
+//!   (kept while the switch is off: a day holds one request at most), the version it named
+//!   and the one the user dismissed ([`crate::new_version`]); left out until the switch is
+//!   turned on once.
 //! - `[assistant]`: the base URL and the model of the cluster assistant, and whether a
 //!   key was saved in the key store ([`crate::assistant`]); left out when all three are
 //!   empty. Each key is read on its own; the URL and the model are checked again each
@@ -140,6 +151,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::assistant::AssistantPrefs;
+use crate::new_version::{NewVersionPrefs, WrittenNewVersion};
 
 /// Name of the app folders. The folders of the old name move to it at startup
 /// ([`crate::migration`]).
@@ -687,6 +699,8 @@ pub struct Preferences {
     /// A notification of the system says each new problem while the window is not in front
     /// ([`crate::issue_news`]). Off until the user turns it on.
     pub notifications: bool,
+    /// The newer versions of the app (`[new_version]`). Off until the user turns it on.
+    pub new_version: NewVersionPrefs,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
     pub assistant: AssistantPrefs,
     /// The namespaces picked for every list, per context name (`[namespaces]`): each
@@ -760,6 +774,7 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         Some(toml::Value::Boolean(on)) => preferences.notifications = *on,
         Some(_) => ignored("notifications is not a boolean"),
     }
+    preferences.new_version = NewVersionPrefs::read(table.get("new_version"), &ignored);
     match table.get("assistant") {
         None => {}
         Some(toml::Value::Table(assistant)) => {
@@ -968,6 +983,8 @@ struct WrittenPreferences<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    new_version: Option<WrittenNewVersion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     namespaces: BTreeMap<&'a str, Vec<&'a str>>,
@@ -996,6 +1013,8 @@ const PREFERENCES_HEADER: &str = "\
 # light: \"day\" (light) or \"night\" (dark); without it, the mode of the system.
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # notifications: true says each new problem while the window is not in front.
+# [new_version]: on = true asks GitHub for the latest version of Kubetaro, once a day
+# at most (checked: the last time; latest: its answer; dismissed: not shown again).
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
@@ -1049,6 +1068,7 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         light: preferences.light.map(LightPref::code),
         sidebar: preferences.sidebar.map(SidebarPref::code),
         notifications: preferences.notifications,
+        new_version: preferences.new_version.written(),
         assistant,
         namespaces,
     };
@@ -1129,6 +1149,8 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     let light = pick(mine.light != base.light).light;
     let sidebar = pick(mine.sidebar != base.sidebar).sidebar;
     let notifications = pick(mine.notifications != base.notifications).notifications;
+    let new_version =
+        NewVersionPrefs::merged(&base.new_version, &mine.new_version, &theirs.new_version);
     // The assistant fields merge one by one, like `language`.
     let assistant = AssistantPrefs {
         base_url: pick(mine.assistant.base_url != base.assistant.base_url)
@@ -1173,6 +1195,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         light,
         sidebar,
         notifications,
+        new_version,
         assistant,
         namespaces,
     }

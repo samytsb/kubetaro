@@ -159,8 +159,9 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   sync sign while one reconnects); a folded section or group adds up what it hides. The foot: the "Assistant" entry ⌘J (opens and closes the
   assistant panel, marked while it is open), the connection with the identity (or
   "Cancel") on the line under it, the language button (its menu opens upward), "⋯" with
-  "Assistant settings…", "Diagnostic report…" and, on macOS, the switch "Notify me of new
-  issues" (`src/notify.rs`; ↑ ↓ between them), and the last notice above them. Folded (`b`, or under 1 350 px of width until the user chose), it is a rail
+  "Assistant settings…", "Diagnostic report…", on macOS the switch "Notify me of new
+  issues" (`src/notify.rs`) and the switch "Tell me about new versions" (`src/new_version.rs`;
+  ↑ ↓ between them), and above them the last notice and a newer version of the app (N1). Folded (`b`, or under 1 350 px of width until the user chose), it is a rail
   of icons (`ui/icons/frame.rs`: one icon, one meaning): a name is a tooltip, a count a
   dot, the custom resources one icon that opens the sidebar on them (O9).
 - **Assistant panel** (`src/assistant.rs` plain, `src/ui/assistant.rs` drawn,
@@ -411,6 +412,8 @@ src/
                its keys, the pick (UiState::language, then SaveLanguage)
   notify.rs    the notifications of the new problems (I8): what they say, how macOS shows
                them; when is the rule of kd-shell (issue_news)
+  new_version.rs  the newer versions of the app (N1): the switch, what the foot shows, and
+               the watch of kd-shell (new_version) behind them
   table.rs     virtual window math, reveal scroll, sort toggling, status tones,
                stale scopes, list progress
   chain.rs     chain layout: track items (nodes, edges, groups), tones, tags,
@@ -477,6 +480,7 @@ src/
                  notice
     notify.rs    the switch of the notifications in that menu, and whether the window is in
                  front
+    new_version.rs  the switch of the newer versions in that menu, and their notice in the foot
     mainbar.rs   the top bar of every screen: fold button, title and count, tabs, stale
                  watches, resync, TLS badge, then the pill: light, live state, "Protected"
     light.rs     the light button

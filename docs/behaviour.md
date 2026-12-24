@@ -7,7 +7,8 @@ files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, the
 views, their tokens, the detail drawer, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M5 for the CPU
 and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
-cluster assistant. A change to a rule is written here first.
+cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
+first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
@@ -302,7 +303,9 @@ At the top of the sidebar foot, once a context is open, an "Assistant" entry wit
 ⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
 while the panel is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
 de diagnostic…", then, where the system shows notifications, the switch "Notifier les nouveaux
-problèmes" (I8); it opens on the first, and ↑ ↓ move between them.
+problèmes" (I8), and the switch "Signaler les nouvelles versions" (N1); it opens on the first,
+and ↑ ↓ move between them. Over the connection, the foot shows a newer version of the app once
+that switch is on (N1).
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
 a scrim, centred over the main panel. The context switcher and the language button stay
@@ -1675,7 +1678,7 @@ protected flow). No Secret is ever listed or watched cluster-wide for this scree
 
 **I8. The notifications.** While the window is not in front, a new problem shows one
 notification of the system. Off until the user turns on "Notifier les nouveaux problèmes",
-the last item of the "⋯" menu of the sidebar foot: a checkbox, and the menu stays open to
+in the "⋯" menu of the sidebar foot: a checkbox, and the menu stays open to
 show it. It is saved (`notifications = true` in `preferences.toml`, no line while off).
 Turned on, it sends a first notification at once, so that the system asks for its
 permission now and not at the first problem.
@@ -1925,7 +1928,7 @@ saved (`sidebar` of `preferences.toml`), then holds at every width.
 | An entry | its icon, the one of its section when it has none of its own; its name in a tooltip |
 | A count | a 7 px dot in the colour of the count, the number in its tooltip and its label ("Pods : 280 en échec") |
 | Custom resources | one icon, whatever the number of API groups; a click or Enter unfolds the sidebar on that section |
-| Foot | L3: the assistant, the mark of the state, the language, "⋯", and "Annuler" when there is something to cancel |
+| Foot | L3: the assistant, the mark of the state, the language, "⋯", and "Annuler" when there is something to cancel; a newer version (N1) is its icon, with its cross under it |
 
 A click never scrolls the sidebar: the entry stays under the pointer. j/k scroll it just enough
 to show where they are, and a jump from elsewhere (⌘K, G, a link) only when the entry is out of
@@ -2196,6 +2199,40 @@ question again) and, for a key, URL or model problem, "Réglages de l'assistant�
 file logs get one line per question and per test: the turn, how it ended, the HTTP
 status, the duration and the number of rounds and reads; never the question, the
 answer, what was read or the key.
+
+## N1: the newer versions of the app
+
+**N1. A newer version.** For those who installed the app by hand: brew and apt follow the
+releases by themselves. Off until the user turns on "Signaler les nouvelles versions", the last
+item of the "⋯" menu of the sidebar foot: a checkbox with what it does under its name ("Demande
+la dernière à GitHub, une fois par jour au plus"), and the menu stays open to show it. While it
+is off nothing is sent, and no thread runs.
+
+*The request.* One GET of the public page of the latest release, whose redirection names the
+tag (what it holds and why that page: [network.md](network.md)). It leaves when the switch is
+turned on, then when 24 hours have passed since the last one, looked at every 30 minutes by the
+clock of the system while the app is open, and at each launch. Only once a context is open: P2
+holds. The time is saved before the request leaves, whatever comes back, and it stays while the
+switch is off: turned off and on the same day, the switch shows again what the app knew and
+sends nothing. When the time cannot be saved, nothing is sent; without a preferences file there
+is no switch.
+
+*What counts.* A tag `vX.Y.Z`, three numbers compared as numbers. GitHub never names a draft or
+a pre-release as the latest, and any other tag is ignored, like any other answer. Nothing of a
+failure shows: one line in the log, the version already known stays, and the next try is the day
+after.
+
+*What shows.* In the foot, over the connection: the icon of a version, "Kubetaro 0.5.0 est
+sorti", under it the button "Voir les nouveautés", which opens the page of that release in the
+browser of the system, and a cross. The address is built from the three numbers, never taken from
+the answer. The notice comes back at each launch, without a request, until the app is that
+version. The cross ("Ne plus afficher la 0.5.0") silences that version and the older ones for
+good; the next one shows. Turning the switch off takes the notice away. In the rail (O9) the
+button is the icon, its words in the tooltip, and the cross stands under it. No dialog, no
+notification of the system, no download: the app never updates itself.
+
+*What is saved*, in `[new_version]` of `preferences.toml`: `on`, `checked` (the time of the last
+request), `latest` and `dismissed`. No table until the switch is used.
 
 ## Other rules
 

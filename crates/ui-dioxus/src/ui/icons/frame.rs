@@ -92,6 +92,8 @@ pub enum FrameIcon {
     Cancel,
     /// Something the host says.
     Notice,
+    /// A newer version of the app.
+    NewVersion,
     /// The light of the day.
     Sun,
     /// The light of the night.
@@ -348,6 +350,11 @@ impl FrameIcon {
                 "M12 16v-4",
                 "M12 8h.01",
             ],
+            FrameIcon::NewVersion => &[
+                "M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0-19 0",
+                "m16 12-4-4-4 4",
+                "M12 16V8",
+            ],
             FrameIcon::Sun => &[
                 "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
                 "M12 2v2M12 20v2M2 12h2M20 12h2",
@@ -426,6 +433,8 @@ mod tests {
             Search,
             Lock,
             Fold,
+            Notice,
+            NewVersion,
         ];
         let shapes: HashSet<&[&str]> = all.iter().map(|icon| icon.paths()).collect();
         assert_eq!(shapes.len(), all.len());
