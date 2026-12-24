@@ -304,7 +304,7 @@
 
 /* A status badge: the dot and the text in the tone of the status. */
 .pbadge {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-md);
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--r-radius-row);
   font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; color: var(--text-2);
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
@@ -318,7 +318,7 @@
 
 /* The cause banner: a chain the app already holds, with a cause. */
 .pbanner {
-  margin: 14px 0 18px; padding: 10px 12px; border-radius: var(--radius-lg);
+  margin: 14px 0 18px; padding: 10px 12px; border-radius: var(--r-radius-table);
   border: var(--border) solid color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash);
 }
 .pbanner .h { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: var(--fw-medium); color: color-mix(in srgb, var(--critical-text) 55%, var(--text)); overflow-wrap: anywhere; }
