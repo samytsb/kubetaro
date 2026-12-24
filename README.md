@@ -115,15 +115,19 @@ xattr -dr com.apple.quarantine /Applications/Kubetaro.app
 ```
 
 **Linux (x86_64).** This build is newer and has seen far fewer desktops than the Mac one. On
-Ubuntu 24.04, Debian 13 or anything more recent, download the `.deb` and run this in its
-folder:
+Ubuntu 24.04, Debian 13 or anything more recent, add the
+[apt repository](https://github.com/samytsb/apt) and updates will come with the rest of your
+system:
 
 ```sh
-sudo apt install ./Kubetaro-<version>-linux-x86_64.deb
+sudo wget -O /etc/apt/keyrings/kubetaro.asc https://samytsb.github.io/apt/kubetaro.asc
+sudo wget -O /etc/apt/sources.list.d/kubetaro.sources https://samytsb.github.io/apt/kubetaro.sources
+sudo apt update
+sudo apt install kubetaro
 ```
 
-On the others, use the `.tar.gz`. You need WebKitGTK 4.1, libxdo and glibc 2.39 or later, so
-Fedora 40 or anything more recent.
+Each release also has the `.deb` on its own. On other distributions, use the `.tar.gz`. You
+need WebKitGTK 4.1, libxdo and glibc 2.39 or later, so Fedora 40 or anything more recent.
 
 <details>
 <summary>Commands for the .tar.gz</summary>

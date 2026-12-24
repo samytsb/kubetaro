@@ -38,7 +38,9 @@ major version, or the minor version before 1.0), writes [CHANGELOG.md](CHANGELOG
 creates the release commit and its tag on an up-to-date `main`. Pushing both
 (`git push --atomic origin main vX.Y.Z`) publishes the GitHub release. Then put its version
 and the SHA-256 of its macOS zip in the cask of
-[samytsb/homebrew-tap](https://github.com/samytsb/homebrew-tap).
+[samytsb/homebrew-tap](https://github.com/samytsb/homebrew-tap), and run
+`gh workflow run repository.yml --repo samytsb/apt` to add its `.deb` to the
+[apt repository](https://github.com/samytsb/apt).
 
 ## Building and testing
 
