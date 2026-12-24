@@ -48,6 +48,8 @@ pub(crate) use self::overview_io::can_i_list_all_namespaces;
 pub(crate) use self::overview_io::serve_overview_probes;
 mod layout;
 pub(crate) mod login_kubeconfig;
+mod operator_io;
+pub(crate) mod operator_target;
 mod protected_io;
 mod secret_values_io;
 mod setup;
@@ -66,6 +68,8 @@ mod fleet_tests;
 mod launch_tests;
 #[cfg(all(test, unix))]
 mod login_tests;
+#[cfg(all(test, unix))]
+mod operator_tests;
 #[cfg(all(test, unix))]
 mod plugin_folder_tests;
 #[cfg(all(test, unix))]

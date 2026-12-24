@@ -523,6 +523,7 @@ fn is_no_answer(code: Code) -> bool {
             | Code::CordonNoAnswer
             | Code::SuspendNoAnswer
             | Code::TriggerNoAnswer
+            | Code::WriteNoAnswer
     )
 }
 
@@ -544,6 +545,7 @@ fn names_its_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Write
     )
 }
 

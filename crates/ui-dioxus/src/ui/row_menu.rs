@@ -60,6 +60,18 @@ pub const TRIGGER_REASON_ID: &str = "row-menu-trigger-reason";
 /// The id of the hidden reason of "Suspendre…" or "Reprendre…" in the menu of a row.
 pub const SUSPEND_REASON_ID: &str = "row-menu-suspend-reason";
 
+/// The id of the hidden reason of "Actualiser…" in the menu of a row.
+pub const REFRESH_REASON_ID: &str = "row-menu-refresh-reason";
+
+/// The id of the hidden reason of "Synchroniser…" in the menu of a row.
+pub const SYNC_REASON_ID: &str = "row-menu-sync-reason";
+
+/// The id of the hidden reason of "Resynchroniser…" in the menu of a row.
+pub const RESYNC_REASON_ID: &str = "row-menu-resync-reason";
+
+/// The id of the hidden reason of "Renouveler…" in the menu of a row.
+pub const RENEW_REASON_ID: &str = "row-menu-renew-reason";
+
 /// The height of an item (`.pmenu-item`, overlays.css).
 const ITEM_HEIGHT: f64 = kd_tokens::room::size::MENU_ITEM as f64;
 

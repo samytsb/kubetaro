@@ -233,8 +233,32 @@ The app sends these requests for as long as a context is connected, on any scree
   `kubectl --context=<context> drain <node> --ignore-daemonsets --delete-emptydir-data`,
   with the kubeconfig files of the app, as for exec. The app itself sends nothing:
   kubectl cordons the Node and evicts its Pods.
+- **Refresh of an Argo CD Application.** "Refresh…" sends, after you press "Refresh" in its
+  confirmation dialog, one JSON merge `PATCH` of that Application, as Argo CD documents
+  it: `{"metadata":{"annotations":{"argocd.argoproj.io/refresh":"normal"},"uid":"…"}}`
+  (`hard` when you tick the hard refresh). The app never contacts an Argo CD server.
+- **Sync of an Argo CD Application.** "Sync…" sends one `GET` of that Application as its
+  dialog opens, to show the revision and what a prune would delete. Only after you press
+  "Sync" does the app send two requests:
+  - the same `GET` again: nothing more is sent when Argo CD already runs an operation, or
+    when the Application no longer asks for the revision the dialog showed;
+  - one JSON merge `PATCH` of its `operation` field, as an Argo CD server writes it: the
+    uid and the resourceVersion read, `prune` (`false` unless you ticked it), the sync
+    options and the retry of its own spec, and `initiatedBy.username`, the identity the
+    dialog showed, which Argo CD keeps in the history of the Application.
+- **Resync of an ExternalSecret.** "Resync…" sends, after you press "Resync now" in its
+  confirmation dialog, one JSON merge `PATCH` of that ExternalSecret, the command External
+  Secrets documents: `{"metadata":{"annotations":{"force-sync":"1766568800"},"uid":"…"}}`.
+  The value is the clock of your machine, in seconds. External Secrets then reads the
+  provider; the app never does.
+- **Renewal of a Certificate.** "Renew…" sends, after you press "Renew" in its confirmation
+  dialog, the two requests of `cmctl renew`: one `GET` of the Certificate, then one `PUT`
+  of its `/status` with the object read and its `Issuing` condition set to `True`
+  (`ManuallyTriggered`). Nothing is sent after the `GET` when its uid changed or when
+  cert-manager is issuing it already.
 - **The only writes** the app ever sends are these `DELETE`, `PATCH` and `POST`
-  requests: never a PUT, a strategic merge or apply patch, a `scale` subresource, an
+  requests, and the one `PUT` on the `/status` of a Certificate: never another PUT, a
+  strategic merge or apply patch, a `scale` subresource, an
   eviction, or a request on a collection (the `POST` of a Job is the creation of that
   one Job).
 - **Port-forward.** "Port-forward…" (`⇧F` on a Pod, Service, Deployment or
@@ -247,7 +271,7 @@ The app sends these requests for as long as a context is connected, on any scree
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a cordon,
-    a suspend, a trigger or a drain;
+    a suspend, a trigger, a drain, a refresh, a sync, a resync or a renewal;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine

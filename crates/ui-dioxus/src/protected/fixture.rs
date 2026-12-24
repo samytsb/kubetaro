@@ -7,7 +7,7 @@ use kd_api::connection::{ConnectionState, IdentityStatus};
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::protected::{
     ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecShellChoice, ProtectedAction,
-    WriteFacts, WriteNote,
+    SyncFacts, WriteFacts, WriteNote,
 };
 use kd_api::resources::ResourceId;
 use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
@@ -151,6 +151,7 @@ pub fn scale_confirmation(
             uid: WRITE_UID.to_string(),
             replicas: held,
             job: None,
+            sync: None,
             notes,
         }),
         ..confirmation(request, action)
@@ -168,6 +169,7 @@ pub fn restart_confirmation(request: u64) -> ConfirmationRequest {
             uid: WRITE_UID.to_string(),
             replicas: Some(3),
             job: None,
+            sync: None,
             notes: Vec::new(),
         }),
         ..confirmation(request, action)
@@ -311,10 +313,47 @@ pub fn write_confirmation(
             uid: NODE_CRON_UID.to_string(),
             replicas: None,
             job,
+            sync: None,
             notes,
         }),
         ..confirmation(request, action)
     }
+}
+
+/// The Argo CD Application `argocd/shop`.
+pub fn application() -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("argoproj.io", "applications")),
+        "argocd",
+        "shop",
+    )
+}
+
+/// The Certificate `payments/web`.
+pub fn certificate() -> ObjectKey {
+    ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("cert-manager.io", "certificates")),
+        DETAIL_NAMESPACE,
+        "web",
+    )
+}
+
+/// The popup of the sync of [`application`], with or without `prune`; `facts`: what the
+/// host read of it, none while it reads.
+pub fn sync_confirmation(
+    request: u64,
+    prune: bool,
+    facts: Option<SyncFacts>,
+) -> ConfirmationRequest {
+    let action = ProtectedAction::Sync {
+        object: application(),
+        prune,
+    };
+    let mut confirmation = write_confirmation(request, action, "Application", Vec::new());
+    if let Some(write) = confirmation.write.as_mut() {
+        write.sync = facts;
+    }
+    confirmation
 }
 
 /// The popup of the drain of [`node`], request `request` (no facts: the host sends

@@ -36,7 +36,7 @@ use crate::text::display_safe;
 // ------------------------------------------------------------------ what is offered
 
 /// The writes a list can offer, in the order of the bar and of the menu.
-const WRITES: [ObjectAction; 7] = [
+const WRITES: [ObjectAction; 10] = [
     ObjectAction::Restart,
     ObjectAction::Scale,
     ObjectAction::Cordon,
@@ -44,6 +44,9 @@ const WRITES: [ObjectAction; 7] = [
     ObjectAction::Trigger,
     ObjectAction::Suspend,
     ObjectAction::Resume,
+    ObjectAction::Refresh,
+    ObjectAction::Sync,
+    ObjectAction::Resync,
 ];
 
 /// The group action of a button, at `replicas` for a scale. `None`: not a group action.
@@ -61,7 +64,7 @@ fn group_action(action: ObjectAction, replicas: u32) -> Option<GroupAction> {
         ObjectAction::Suspend => Some(GroupAction::Suspend { suspend: true }),
         ObjectAction::Resume => Some(GroupAction::Suspend { suspend: false }),
         ObjectAction::Trigger => Some(GroupAction::Trigger),
-        _ => None,
+        _ => crate::operate::group_action(action),
     }
 }
 

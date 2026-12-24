@@ -403,15 +403,17 @@ YAML of the detail, the diagnostic report, a Secret value), opening the login UR
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
 neither touches a cluster), and the protected actions: "Supprimer…", "Éditer",
 "Mettre à l'échelle…", "Redémarrer…", "Cordonner…" or "Décordonner…", "Drainer…",
-"Déclencher…", "Suspendre…" or "Reprendre…", and exec. Each one asks for a confirmation
+"Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
+"Resynchroniser…", "Renouveler…", and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
 action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
 un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordonner",
-"Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Ouvrir le shell"). Nothing is
+"Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
+"Resynchroniser", "Renouveler", "Ouvrir le shell"). Nothing is
 typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
-between the two buttons and stay in the popup. A button that cannot act (the request is
+between the two buttons (and the box to tick, when there is one) and stay in the popup. A button that cannot act (the request is
 on its way) is dimmed, the red one too. The action button ignores every click
 and key for 500 ms after the popup opened, and it sends once: a second press does
 nothing. The host still checks the confirmation: it must answer the request it has
@@ -423,7 +425,7 @@ same Job name), and the reasons that refuse the action are checked again. The po
 px wide, 560 px for the list of changes of an edit and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
-scale, restart, cordon, suspend, trigger, drain and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
+scale, restart, cordon, suspend, trigger, drain, refresh, sync, resync, renew and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
@@ -615,18 +617,74 @@ a body. A drain has its own line (`drain answered`): the context, the Node, and
 whether the terminal opened or the command was copied (or why not), never the script
 or the command. The assistant never proposes, prepares or sends any of them.
 
+*Refresh, sync, resync and renew.* An Argo CD Application (`argoproj.io`) has
+"Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…", a cert-manager
+Certificate "Renouveler…". They are buttons of the action bar of the drawer, before
+"Éditer", items of the menu of a row and rows of the palette, with the gate of the other
+protected actions and the same reason everywhere; they have no key. They go to the
+Kubernetes API, like everything else: no Argo CD server, no `argocd`, no `cmctl`. The host
+resolves the kind and the uid as for a scale (an unknown uid is the toast "Ouvrez son
+détail, puis réessayez", nothing sent).
+- The popup of a refresh says "Actualiser Application shop", and that Argo CD compares it
+  with its source again: nothing is deployed, unless it syncs by itself. A box to tick,
+  off when the popup opens, makes it a hard refresh ("Actualisation forcée : reconstruire
+  aussi les manifestes qu'Argo CD garde en cache"). Its button sets the annotation
+  `argocd.argoproj.io/refresh` to `normal` or `hard`.
+- The popup of a sync opens at once and reads the Application (one GET): "Lecture de
+  l'Application…", "…" in the place of each value, and "Synchroniser" dimmed until the
+  answer. Then it shows, for each source, "Source" (its repository, without the user name
+  and the password a URL can hold), "Révision cible" (what the spec asks for: a sync
+  deploys what it names at that moment) and "Dernière comparaison" (the revision Argo CD
+  compared last; a commit is cut to 12 characters, whole in its tooltip). A box to tick,
+  "Supprimer aussi ce qui n'est plus dans la source (prune)", is off when the popup opens
+  and never remembered: without it nothing is deleted, and the popup names what stays on
+  the cluster (3 names, then how many more). Ticked, the same names are in a red box
+  ("5 ressources seront supprimées du cluster : …", or that the last comparison found
+  nothing to delete, which a newer revision may change), with "Une suppression ne s'annule
+  pas", and the button is a red "Synchroniser et supprimer". The button reads the
+  Application once more, then starts the sync. It refuses, with nothing sent, when Argo CD
+  already runs an operation on it (a toast, also when the popup reads it), and when its
+  spec no longer asks for the revision shown (a conflict). The sync options and the retry
+  of the spec are kept; Argo CD shows the identity of the popup as who started it.
+- The popup of a resync says "Resynchroniser ExternalSecret db", and that External Secrets
+  reads the provider now and updates the Secret when its values changed. An amber note says
+  when it may ignore the request: no periodic refresh (`refreshInterval` at 0, or a
+  `refreshPolicy` other than `Periodic`). Its button sets the annotation `force-sync` to
+  the time of the machine.
+- The popup of a renewal says "Renouveler Certificate web", and that cert-manager asks the
+  issuer for a new certificate now, the current one staying in the Secret until then. Its
+  button reads the Certificate, then sets its `Issuing` condition, as `cmctl renew` does.
+  When cert-manager is issuing it already, nothing is sent and a toast says so.
+
+Ticking or unticking the box asks the host for the popup again: the same popup, its focus
+kept, its action button waiting its 500 ms again. A sent request cannot be cancelled. Their
+answers are those of a scale: a toast on success ("Synchronisation demandée : Application
+shop"; the app does not wait for the operator, the detail follows through the watch), a
+toast for a 404, a banner for a 403 (with its `kubectl auth can-i` command: `patch
+applications.argoproj.io`, `patch externalsecrets.external-secrets.io`, `update
+certificates.cert-manager.io --subresource=status`, or `get` when the read was refused), a
+conflict, a 400 or 422, any other failure and no answer in 30 s. A 403 on the read of a sync
+closes its popup and shows the same banner. One log line per request: the action, the
+object, the status and the code. The assistant never proposes, prepares or sends any of
+them.
+
 *Group actions.* Two or more checked rows (V10) can be deleted, restarted, scaled, cordoned,
-uncordoned, suspended, resumed or triggered together. One popup asks for the whole group, with
+uncordoned, suspended, resumed, triggered, refreshed, synced or resynced together. One popup asks for the whole group, with
 the rules of the others ("Annuler" focused, 500 ms, sends once, nothing typed, 560 px):
 its title names the action and its objects ("Supprimer 12 Pods"), then come the context, the
 identity, the namespaces with their counts, the new count of replicas for a scale,
 every object in a box that scrolls (its namespace and name, the first 8 characters of its uid
 with the whole one in the tooltip, the count before and after for a scale, the Job for a
 trigger), the consequences grouped (managed by a controller, the content of the Namespaces,
-the objects of the definitions, dependents, HorizontalPodAutoscaler, Argo CD), and what will
+the objects of the definitions, dependents, HorizontalPodAutoscaler, Argo CD, the
+ExternalSecrets without a periodic refresh), and what will
 be skipped with its reason: the uid is not known yet, the name cannot be carried, or the
 object is already in the state asked for. "Mettre à l'échelle…" first opens the small dialog
-of the replicas, with the number of objects in its title and one count for all. With nothing
+of the replicas, with the number of objects in its title and one count for all. A refresh and
+a sync have the box to tick of the single action, off at first, one for all; the popup of a
+group sync reads nothing, so it names neither the revisions nor what a prune deletes, and says
+that each Application is deployed at the revision of its own spec. A Certificate is renewed
+one at a time (an issuer limits how many it signs). With nothing
 left to send, or more than 1 000 objects, no popup opens and a toast says why. The popup lists
 the rows the host holds as checked: it is asked for only once the host has every check made.
 On the button, the host sends for each object the request of the single action, with the uid
@@ -905,7 +963,8 @@ is there), Redirection de port… (`⇧F`, a Pod after Shell, a Service, Deploym
 StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason it is
 dimmed), Mettre à l'échelle… (a Deployment, StatefulSet or ReplicaSet: its drawer and
 the dialog of the replicas; protected, L8) and Redémarrer… (a Deployment, StatefulSet
-or DaemonSet; protected, L8), then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
+or DaemonSet; protected, L8), Actualiser… and Synchroniser… (an Application),
+Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
 "protégée · demande une confirmation"; its drawer on the YAML tab in edit mode, L8)
 and last Supprimer… (`⌘⌫`, a trash icon, "protégée · demande une confirmation";
 protected, L8). ⌘↵ shows the object in its
@@ -1162,7 +1221,8 @@ can open (the menu of the cause). A click on "⋮", a right-click on the row, or
 the menu of that row; "⋮" of the same row, a click outside, Escape, Tab or ⇧F10 again
 close it, and the focus goes back to the rows. Its items come from the model of the
 action bar (D1): the actions of the bar of the object but "Supprimer…" ("Logs",
-"Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer"), with the same gates and the same disabled reasons
+"Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Actualiser…",
+"Synchroniser…", "Resynchroniser…", "Renouveler…", "Éditer"), with the same gates and the same disabled reasons
 (tooltip and accessible description), then "Copier le nom" and, on the Pods and
 External Secrets lists and on an issue whose pane shows the chain of its cause,
 "Copier la chaîne", then "Supprimer…" last, after a separator, in the danger style. An
@@ -1170,7 +1230,7 @@ item runs what the button of the bar runs: "Logs" opens the detail on its Logs t
 "Shell" starts the exec flow of `s` (the container chooser, the plugin approval, the
 confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 "Mettre à l'échelle…" opens the dialog of the replicas,
-"Redirection de port…", "Redémarrer…" and "Supprimer…" only ask the host (its
+"Redirection de port…", "Redémarrer…", the actions of an operator and "Supprimer…" only ask the host (its
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
 (the Why tab of its drawer, the pane of the issue) and copies it once it is there.
@@ -1215,7 +1275,8 @@ bar stands in the part of the list it leaves. Tab goes from region to region and
 the keyboard, its actions are ⌘⌫, Escape and the menu of a checked row (⇧F10). The actions:
 "Redémarrer…" (Deployment, StatefulSet, DaemonSet); "Mettre à l'échelle…" (Deployment,
 StatefulSet, ReplicaSet, one count for all); "Cordonner…" and "Décordonner…" (Node);
-"Déclencher…", "Suspendre…" and "Reprendre…" (CronJob); "Supprimer…" (every kind). Drain,
+"Déclencher…", "Suspendre…" and "Reprendre…" (CronJob); "Actualiser…" and "Synchroniser…"
+(Application); "Resynchroniser…" (ExternalSecret); "Supprimer…" (every kind). Drain, renew,
 shell, logs, edit and port-forward take one object. With one row checked, an action is the one
 of that object (L8). With two or more it is a group action (L8), and so are ⌘⌫ and the menu
 (V9) of a checked row; on a row that is not checked, they act on that row alone. The gates are
@@ -1249,7 +1310,9 @@ YAML tab in edit mode, L8) and "Supprimer… `⌘⌫`". A Pod has "Logs
 "Redirection de port…" (its dialog lets the user pick the port; each declared port also
 has its own "Rediriger…" in the Overview, D4). "Redirection de port…" only opens the
 dialog of L8. A Deployment, a StatefulSet or a ReplicaSet has "Mettre à l'échelle…",
-and a Deployment, a StatefulSet or a DaemonSet "Redémarrer…" (L8), before "Éditer". "Supprimer…", with a trash icon and its label in
+and a Deployment, a StatefulSet or a DaemonSet "Redémarrer…" (L8), before "Éditer"; so
+have an Application "Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…"
+and a Certificate "Renouveler…" (L8). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run

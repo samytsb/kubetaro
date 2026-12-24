@@ -433,6 +433,31 @@ pub fn zap(size: u32) -> Element {
     icon(size, rsx! { path { d: "M9 2 3.5 9H8l-1 5 5.5-7H8z" } })
 }
 
+/// Two points, each with a line towards the other ("Actualiser…": Argo CD compares the
+/// cluster with the source again).
+pub fn compare(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "4", cy: "4", r: "1.75" }
+            circle { cx: "12", cy: "12", r: "1.75" }
+            path { d: "M8.7 4h2A1.3 1.3 0 0 1 12 5.3v4.9M7.3 12h-2A1.3 1.3 0 0 1 4 10.7V5.8" }
+        },
+    )
+}
+
+/// A stamp ("Renouveler…": the issuer signs a new certificate).
+pub fn stamp(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M9.3 8.7V5.8c0-1 .7-1.1.7-2.4a2 2 0 0 0-4 0c0 1.3.7 1.4.7 2.4v2.9" }
+            path { d: "M13.3 10.3a1.6 1.6 0 0 0-1.6-1.6H4.3a1.6 1.6 0 0 0-1.6 1.6v1a.7.7 0 0 0 .7.7h9.2a.7.7 0 0 0 .7-.7z" }
+            path { d: "M3.3 14.5h9.4" }
+        },
+    )
+}
+
 /// An arrow into a tray: download the log lines.
 pub fn download(size: u32) -> Element {
     icon(

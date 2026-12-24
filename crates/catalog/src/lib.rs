@@ -61,6 +61,7 @@ pub mod issues;
 pub mod kinds;
 pub mod lists;
 pub mod locale;
+pub mod operate;
 pub mod overview;
 pub mod room;
 pub mod strings;
@@ -747,6 +748,10 @@ impl Catalog {
             | kd_api::ProtectedAction::Cordon { .. }
             | kd_api::ProtectedAction::Suspend { .. }
             | kd_api::ProtectedAction::Trigger { .. }
+            | kd_api::ProtectedAction::Refresh { .. }
+            | kd_api::ProtectedAction::Sync { .. }
+            | kd_api::ProtectedAction::Resync { .. }
+            | kd_api::ProtectedAction::Renew { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }

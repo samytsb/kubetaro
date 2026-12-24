@@ -43,6 +43,13 @@
 //!   A trigger of a CronJob too: its target also names the Job, fixed when the popup
 //!   opens; the confirmation reads the CronJob (its uid must still be the one shown)
 //!   and sends the one `POST` of that Job (`trigger.no_answer`).
+//! - the refresh and the sync of an Argo CD Application, the resync of an ExternalSecret
+//!   and the renewal of a Certificate go the same way too (`write.no_answer` at the end of
+//!   the session). The popup of a sync opens at once, then the I/O side reads the
+//!   Application ([`ProtectedTask::ReadSync`]) and the popup comes again, with what the
+//!   sync deploys and a new number; before that, its confirmation is refused.
+//! - [`Command::ChangeProtectedOption`] turns the hard refresh or the prune of the pending
+//!   popup on or off: the same popup with a new number, and nothing is resolved again.
 //! - a drain of a Node is an exec of `kubectl drain` in the system terminal
 //!   ([`ProtectedTask::Drain`]): it needs no connection of the app, waits for the
 //!   kubectl lookup, and answers with the exec events (`pod` is the Node, `container`
@@ -62,7 +69,9 @@ use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
-use kd_api::protected::{ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction};
+use kd_api::protected::{
+    ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction, SyncFacts,
+};
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
@@ -166,6 +175,14 @@ pub(crate) enum ProtectedTask {
         /// The object and the uid the popup showed (the name of the Job of a trigger).
         target: WriteTarget,
     },
+    /// Read the Application of the popup of a sync; answer [`ProtectedInput::SyncRead`]
+    /// with `id`.
+    ReadSync {
+        /// Number of the read.
+        id: u64,
+        /// The Application and its uid.
+        target: WriteTarget,
+    },
     /// Run `kubectl drain` of a Node in a terminal; answer [`ProtectedInput::Exec`]
     /// with `id`.
     Drain {
@@ -217,6 +234,13 @@ pub(crate) enum ProtectedInput {
         /// What the server answered.
         result: EditResult,
     },
+    /// The answer of the read of the popup of a sync.
+    SyncRead {
+        /// Number of the read.
+        id: u64,
+        /// What the sync deploys, or why the popup cannot say it.
+        result: Result<SyncFacts, (Code, Params)>,
+    },
 }
 
 /// The answer of a `PATCH` (the dry run or the real one of an edit; a scale, a
@@ -256,6 +280,7 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         command,
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
+            | Command::ChangeProtectedOption { .. }
             | Command::CancelProtectedAction
             | Command::ReviewEdit { .. }
             | Command::RequestGroupAction { .. }
@@ -295,6 +320,8 @@ pub(crate) struct ProtectedHost {
     edits: BTreeMap<u64, (ObjectKey, String)>,
     /// The target of the pending write confirmation, as its popup shows it.
     pending_write: Option<WriteTarget>,
+    /// The number of the read the pending popup of a sync waits for.
+    reading_sync: Option<u64>,
     /// The writes in flight: number to action, kind name and the Job of a trigger.
     writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
     /// The group popup and the group running.
@@ -328,11 +355,12 @@ impl ProtectedHost {
     /// I/O side must do.
     pub(crate) fn handle(&mut self, command: &Command, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         match command {
-            Command::RequestProtectedAction { action } => {
-                self.request(action, gate);
+            Command::RequestProtectedAction { action } => self.request(action, gate),
+            Command::ConfirmProtectedAction { request } => self.confirm(*request, gate),
+            Command::ChangeProtectedOption { request, on } => {
+                self.change_option(*request, *on);
                 Vec::new()
             }
-            Command::ConfirmProtectedAction { request } => self.confirm(*request, gate),
             Command::CancelProtectedAction => {
                 // A sent delete, edit or write is not cancelled: only the popup goes
                 // (and the dry run in flight opens none).
@@ -412,6 +440,7 @@ impl ProtectedHost {
         self.pending_target = None;
         self.pending_edit = None;
         self.pending_write = None;
+        self.reading_sync = None;
         self.reviewing = None;
     }
 
@@ -458,6 +487,10 @@ impl ProtectedHost {
             | ProtectedAction::Cordon { .. }
             | ProtectedAction::Suspend { .. }
             | ProtectedAction::Trigger { .. }
+            | ProtectedAction::Refresh { .. }
+            | ProtectedAction::Sync { .. }
+            | ProtectedAction::Resync { .. }
+            | ProtectedAction::Renew { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -467,7 +500,11 @@ impl ProtectedHost {
             | ProtectedAction::Restart { .. }
             | ProtectedAction::Cordon { .. }
             | ProtectedAction::Suspend { .. }
-            | ProtectedAction::Trigger { .. } => match gate.write {
+            | ProtectedAction::Trigger { .. }
+            | ProtectedAction::Refresh { .. }
+            | ProtectedAction::Sync { .. }
+            | ProtectedAction::Resync { .. }
+            | ProtectedAction::Renew { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -515,10 +552,56 @@ impl ProtectedHost {
         }
     }
 
-    fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) {
+    /// Opens the popup of `action`, or says why there is none; a sync also reads its
+    /// Application, for a second popup that says what it deploys.
+    fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         // A new request replaces the popup, and the dry run in flight.
         self.reviewing = None;
+        self.reading_sync = None;
         self.group.drop_pending();
+        let opened = self.ask(action, gate);
+        if !opened || !matches!(action, ProtectedAction::Sync { .. }) {
+            return Vec::new();
+        }
+        let Some(target) = self.pending_write.clone() else {
+            return Vec::new();
+        };
+        let id = self.next_id();
+        self.reading_sync = Some(id);
+        vec![ProtectedTask::ReadSync { id, target }]
+    }
+
+    /// Turns the option of the pending popup `request` on or off: the same popup, with a
+    /// new number.
+    fn change_option(&mut self, request: u64, on: bool) {
+        let shown = self
+            .pending
+            .take_if(|pending| pending.request == request && pending.action.option().is_some());
+        match shown {
+            Some(mut pending) => {
+                pending.action = pending.action.with_option(on);
+                self.show(pending);
+            }
+            None => self.outbox.push_back(Event::ConfirmationRejected {
+                request,
+                code: Code::ProtectedRequestStale,
+                params: Params::new(),
+            }),
+        }
+    }
+
+    /// The popup `pending`, with a new number and what is known of its target now.
+    fn show(&mut self, mut pending: ConfirmationRequest) {
+        pending.request = self.next_id();
+        pending.write = self.pending_write.as_ref().map(WriteTarget::facts);
+        self.pending = Some(pending.clone());
+        self.outbox.push_back(Event::ConfirmationRequired {
+            request: Box::new(pending),
+        });
+    }
+
+    /// The popup of `action`, or why there is none; whether it opened.
+    fn ask(&mut self, action: &ProtectedAction, gate: &Gate<'_>) -> bool {
         if let ProtectedAction::Edit { object } = action {
             // An edit is asked with `ReviewEdit`: it needs its draft.
             self.outbox.push_back(Event::ActionUnavailable {
@@ -526,7 +609,7 @@ impl ProtectedHost {
                 code: Code::ProtectedInvalidTarget,
                 params: target_params(object),
             });
-            return;
+            return false;
         }
         if let Some((code, params)) = self.refusal(action, gate) {
             self.outbox.push_back(Event::ActionUnavailable {
@@ -534,10 +617,10 @@ impl ProtectedHost {
                 code,
                 params,
             });
-            return;
+            return false;
         }
         let (Some(context), Some(user)) = (gate.context, gate.identity.user()) else {
-            return;
+            return false;
         };
         let target = match (action, gate.delete) {
             (ProtectedAction::Delete { .. }, Some(Ok(target))) => Some(target.clone()),
@@ -547,7 +630,7 @@ impl ProtectedHost {
                     code: Code::ProtectedInvalidTarget,
                     params: target_params(object),
                 });
-                return;
+                return false;
             }
             _ => None,
         };
@@ -559,7 +642,7 @@ impl ProtectedHost {
                     code: Code::ProtectedInvalidTarget,
                     params: target_params(action.object()),
                 });
-                return;
+                return false;
             }
             (false, _) => None,
         };
@@ -585,6 +668,7 @@ impl ProtectedHost {
         self.outbox.push_back(Event::ConfirmationRequired {
             request: Box::new(request),
         });
+        true
     }
 
     /// "Vérifier…" in the YAML tab of `object`: the draft is planned (in `gate.edit`),
@@ -768,7 +852,11 @@ impl ProtectedHost {
             | ProtectedAction::Restart { ref object }
             | ProtectedAction::Cordon { ref object, .. }
             | ProtectedAction::Suspend { ref object, .. }
-            | ProtectedAction::Trigger { ref object } => {
+            | ProtectedAction::Trigger { ref object }
+            | ProtectedAction::Refresh { ref object, .. }
+            | ProtectedAction::Sync { ref object, .. }
+            | ProtectedAction::Resync { ref object }
+            | ProtectedAction::Renew { ref object } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -932,6 +1020,7 @@ impl ProtectedHost {
                                 | CodeFamily::Cordon
                                 | CodeFamily::Suspend
                                 | CodeFamily::Trigger
+                                | CodeFamily::Write
                         ) {
                             add_object_params(&mut params, action.object(), &kind_name);
                         }
@@ -945,6 +1034,35 @@ impl ProtectedHost {
                     }
                 };
                 self.outbox.push_back(event);
+            }
+            ProtectedInput::SyncRead { id, result } => self.sync_read(id, result),
+        }
+    }
+
+    /// The Application of the pending sync was read: its popup comes again with what it
+    /// deploys. When it cannot be read, or runs an operation already, the popup goes.
+    fn sync_read(&mut self, id: u64, result: Result<SyncFacts, (Code, Params)>) {
+        if self.reading_sync != Some(id) {
+            // The popup was closed or replaced: its answer opens nothing.
+            return;
+        }
+        self.reading_sync = None;
+        let (Some(pending), Some(target)) = (self.pending.take(), self.pending_write.as_mut())
+        else {
+            return;
+        };
+        match result {
+            Ok(facts) => {
+                target.sync = Some(facts);
+                self.show(pending);
+            }
+            Err((code, params)) => {
+                self.pending_write = None;
+                self.outbox.push_back(Event::ActionUnavailable {
+                    action: pending.action,
+                    code,
+                    params,
+                });
             }
         }
     }
@@ -1009,14 +1127,22 @@ fn still_as_shown(
             | ProtectedAction::Restart { object }
             | ProtectedAction::Cordon { object, .. }
             | ProtectedAction::Suspend { object, .. }
-            | ProtectedAction::Trigger { object },
+            | ProtectedAction::Trigger { object }
+            | ProtectedAction::Refresh { object, .. }
+            | ProtectedAction::Sync { object, .. }
+            | ProtectedAction::Resync { object }
+            | ProtectedAction::Renew { object },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
-                write.name == object.name
+                // A sync whose popup does not say yet what it deploys is not confirmed.
+                let said =
+                    facts.sync.is_some() || !matches!(pending.action, ProtectedAction::Sync { .. });
+                said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
                     && write.job == facts.job
+                    && write.sync == facts.sync
             }
             _ => false,
         },

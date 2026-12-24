@@ -15,6 +15,7 @@ use dioxus::prelude::*;
 use kd_api::ObjectKey;
 use kd_api::detail::DetailTab;
 use kd_catalog::keys;
+use kd_catalog::operate::keys as operated;
 
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place, Surface};
@@ -42,6 +43,18 @@ pub const DETAIL_TRIGGER_REASON_ID: &str = "detail-trigger-reason";
 /// detail.
 pub const DETAIL_SUSPEND_REASON_ID: &str = "detail-suspend-reason";
 
+/// The id of the hidden reason of "Actualiser…" on the bar of the detail.
+pub const DETAIL_REFRESH_REASON_ID: &str = "detail-refresh-reason";
+
+/// The id of the hidden reason of "Synchroniser…" on the bar of the detail.
+pub const DETAIL_SYNC_REASON_ID: &str = "detail-sync-reason";
+
+/// The id of the hidden reason of "Resynchroniser…" on the bar of the detail.
+pub const DETAIL_RESYNC_REASON_ID: &str = "detail-resync-reason";
+
+/// The id of the hidden reason of "Renouveler…" on the bar of the detail.
+pub const DETAIL_RENEW_REASON_ID: &str = "detail-renew-reason";
+
 /// The id of the hidden reason of "Éditer" on the bar of the detail.
 pub const DETAIL_EDIT_REASON_ID: &str = "detail-edit-reason";
 
@@ -59,6 +72,10 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Detail, ObjectAction::Drain) => DETAIL_DRAIN_REASON_ID,
         (Surface::Detail, ObjectAction::Trigger) => DETAIL_TRIGGER_REASON_ID,
         (Surface::Detail, ObjectAction::Suspend | ObjectAction::Resume) => DETAIL_SUSPEND_REASON_ID,
+        (Surface::Detail, ObjectAction::Refresh) => DETAIL_REFRESH_REASON_ID,
+        (Surface::Detail, ObjectAction::Sync) => DETAIL_SYNC_REASON_ID,
+        (Surface::Detail, ObjectAction::Resync) => DETAIL_RESYNC_REASON_ID,
+        (Surface::Detail, ObjectAction::Renew) => DETAIL_RENEW_REASON_ID,
         (Surface::Detail, ObjectAction::Edit) => DETAIL_EDIT_REASON_ID,
         (Surface::Detail, _) => DETAIL_DELETE_REASON_ID,
         (Surface::Row, ObjectAction::Shell) => super::row_menu::EXEC_REASON_ID,
@@ -73,6 +90,10 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Row, ObjectAction::Suspend | ObjectAction::Resume) => {
             super::row_menu::SUSPEND_REASON_ID
         }
+        (Surface::Row, ObjectAction::Refresh) => super::row_menu::REFRESH_REASON_ID,
+        (Surface::Row, ObjectAction::Sync) => super::row_menu::SYNC_REASON_ID,
+        (Surface::Row, ObjectAction::Resync) => super::row_menu::RESYNC_REASON_ID,
+        (Surface::Row, ObjectAction::Renew) => super::row_menu::RENEW_REASON_ID,
         (Surface::Row, ObjectAction::Edit) => super::row_menu::EDIT_REASON_ID,
         (Surface::Row, _) => super::row_menu::DELETE_REASON_ID,
     }
@@ -94,6 +115,10 @@ pub(super) fn label(view: &View, action: ObjectAction) -> String {
         ObjectAction::Trigger => catalog.text(keys::TRIGGER_ACTION),
         ObjectAction::Suspend => catalog.text(keys::SUSPEND_ACTION),
         ObjectAction::Resume => catalog.text(keys::RESUME_ACTION),
+        ObjectAction::Refresh => catalog.text(operated::REFRESH_ACTION),
+        ObjectAction::Sync => catalog.text(operated::SYNC_ACTION),
+        ObjectAction::Resync => catalog.text(operated::RESYNC_ACTION),
+        ObjectAction::Renew => catalog.text(operated::RENEW_ACTION),
         ObjectAction::Edit => catalog.text(keys::EDIT_ACTION),
         ObjectAction::Delete => catalog.text(keys::DELETE_ACTION),
         ObjectAction::ShowValues => catalog.text(keys::SECRET_VALUES_SHOW),
@@ -117,6 +142,9 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
         ObjectAction::Trigger => icons::zap,
         ObjectAction::Suspend => icons::pause,
         ObjectAction::Resume => icons::play,
+        ObjectAction::Refresh => icons::compare,
+        ObjectAction::Sync | ObjectAction::Resync => icons::sync,
+        ObjectAction::Renew => icons::stamp,
         ObjectAction::Edit => icons::pencil,
         ObjectAction::Delete => icons::trash,
         ObjectAction::ShowValues | ObjectAction::CopyName | ObjectAction::CopyChain => {
@@ -159,6 +187,9 @@ pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> El
     let drain = button_for(ObjectAction::Drain);
     let trigger = button_for(ObjectAction::Trigger);
     let suspend = button_for(ObjectAction::Suspend).or_else(|| button_for(ObjectAction::Resume));
+    let refresh = button_for(ObjectAction::Refresh);
+    let sync = button_for(ObjectAction::Sync).or_else(|| button_for(ObjectAction::Resync));
+    let renew = button_for(ObjectAction::Renew);
     let edit = button_for(ObjectAction::Edit);
     let delete = button_for(ObjectAction::Delete);
     rsx! {
@@ -171,6 +202,9 @@ pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> El
         {drain}
         {trigger}
         {suspend}
+        {refresh}
+        {sync}
+        {renew}
         {edit}
         {delete}
     }

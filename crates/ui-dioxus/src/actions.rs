@@ -19,7 +19,9 @@
 //! - a Node: "Cordonner…" or "Décordonner…" (the one that applies, [`ObjectState`]),
 //!   then "Drainer…" (the popup of the host, then `kubectl drain` in a terminal);
 //! - a CronJob: "Déclencher…" (a Job now, from its template), then "Suspendre…" or
-//!   "Reprendre…" (the one that applies).
+//!   "Reprendre…" (the one that applies);
+//! - an Argo CD Application, an ExternalSecret, a Certificate: what their operator carries
+//!   out ([`crate::operate`]).
 //!
 //! The state that picks between two actions comes from what the app holds
 //! ([`state_of`]): the detail of the object, else its row of the generic list shown.
@@ -98,6 +100,15 @@ pub enum ObjectAction {
     /// "Reprendre…" of a suspended CronJob: the confirmation popup of the host
     /// (protected).
     Resume,
+    /// "Actualiser…" of an Argo CD Application: the confirmation popup of the host
+    /// (protected), as the four of an operator ([`crate::operate`]).
+    Refresh,
+    /// "Synchroniser…" of an Argo CD Application.
+    Sync,
+    /// "Resynchroniser…" of an ExternalSecret.
+    Resync,
+    /// "Renouveler…" of a Certificate.
+    Renew,
     /// "Afficher les valeurs": one read of the values of a Secret, in its detail.
     ShowValues,
     /// "Éditer" (⌘E): the YAML tab of the detail in edit mode; its "Vérifier…" opens the
@@ -137,6 +148,10 @@ impl ObjectAction {
             | ObjectAction::Trigger
             | ObjectAction::Suspend
             | ObjectAction::Resume
+            | ObjectAction::Refresh
+            | ObjectAction::Sync
+            | ObjectAction::Resync
+            | ObjectAction::Renew
             | ObjectAction::Edit
             | ObjectAction::Delete => Place::Bar,
             ObjectAction::ShowValues => Place::Body,
@@ -155,6 +170,10 @@ impl ObjectAction {
             ObjectAction::Drain => Some(ActionKind::Drain),
             ObjectAction::Trigger => Some(ActionKind::Trigger),
             ObjectAction::Suspend | ObjectAction::Resume => Some(ActionKind::Suspend),
+            ObjectAction::Refresh => Some(ActionKind::Refresh),
+            ObjectAction::Sync => Some(ActionKind::Sync),
+            ObjectAction::Resync => Some(ActionKind::Resync),
+            ObjectAction::Renew => Some(ActionKind::Renew),
             ObjectAction::Edit => Some(ActionKind::Edit),
             ObjectAction::Delete => Some(ActionKind::Delete),
             ObjectAction::Logs
@@ -181,6 +200,10 @@ impl ObjectAction {
             | ObjectAction::Trigger
             | ObjectAction::Suspend
             | ObjectAction::Resume
+            | ObjectAction::Refresh
+            | ObjectAction::Sync
+            | ObjectAction::Resync
+            | ObjectAction::Renew
             | ObjectAction::ShowValues
             | ObjectAction::CopyName => None,
         }
@@ -295,6 +318,7 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
             ObjectAction::Suspend
         });
     }
+    actions.extend(crate::operate::actions(key));
     if key.kind == Kind::Secret {
         actions.push(ObjectAction::ShowValues);
     }
@@ -347,7 +371,11 @@ pub fn block(
         | ActionKind::Restart
         | ActionKind::Cordon
         | ActionKind::Suspend
-        | ActionKind::Trigger) => write_block(frame, data, key, kind),
+        | ActionKind::Trigger
+        | ActionKind::Refresh
+        | ActionKind::Sync
+        | ActionKind::Resync
+        | ActionKind::Renew) => write_block(frame, data, key, kind),
     }
 }
 
@@ -371,7 +399,7 @@ pub fn command(key: &ObjectKey, action: ObjectAction, language: Locale) -> Optio
         ObjectAction::Suspend => Some(suspend_request(key, true)),
         ObjectAction::Resume => Some(suspend_request(key, false)),
         ObjectAction::Delete => Some(delete_request(key)),
-        _ => None,
+        _ => crate::operate::request(key, action),
     }
 }
 

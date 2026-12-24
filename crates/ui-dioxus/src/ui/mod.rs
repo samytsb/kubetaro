@@ -67,6 +67,7 @@ pub mod light;
 pub mod lists;
 pub mod logs_tab;
 pub mod mainbar;
+pub mod operate;
 pub mod overview;
 pub mod palette;
 pub mod picker;

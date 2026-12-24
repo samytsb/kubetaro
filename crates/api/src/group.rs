@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 use crate::codes::{Code, Params};
 use crate::edit::EditCause;
 use crate::key::{Kind, ObjectKey};
-use crate::protected::{ProtectedAction, is_cron_job, is_node, restartable, scalable};
+use crate::protected::{
+    ProtectedAction, is_application, is_cron_job, is_external_secret, is_node, restartable,
+    scalable,
+};
 use crate::view::TableId;
 
 /// Most objects in one group. Above it, no popup opens (`group.too_many`): a list that
@@ -58,6 +61,18 @@ pub enum GroupAction {
     },
     /// Creates a Job from each CronJob.
     Trigger,
+    /// Asks Argo CD to compare each Application with its source again.
+    Refresh {
+        /// Whether it also throws away the manifests it keeps.
+        hard: bool,
+    },
+    /// Syncs each Argo CD Application, at the revision its own spec asks for.
+    Sync {
+        /// Whether Argo CD also deletes what is no longer in the source.
+        prune: bool,
+    },
+    /// Asks External Secrets to read the provider of each ExternalSecret again.
+    Resync,
 }
 
 impl GroupAction {
@@ -73,6 +88,9 @@ impl GroupAction {
             },
             GroupAction::Suspend { suspend } => ProtectedAction::Suspend { object, suspend },
             GroupAction::Trigger => ProtectedAction::Trigger { object },
+            GroupAction::Refresh { hard } => ProtectedAction::Refresh { object, hard },
+            GroupAction::Sync { prune } => ProtectedAction::Sync { object, prune },
+            GroupAction::Resync => ProtectedAction::Resync { object },
         }
     }
 
@@ -85,6 +103,28 @@ impl GroupAction {
             GroupAction::Restart => restartable(*kind),
             GroupAction::Cordon { .. } => is_node(*kind),
             GroupAction::Suspend { .. } | GroupAction::Trigger => is_cron_job(*kind),
+            GroupAction::Refresh { .. } | GroupAction::Sync { .. } => is_application(*kind),
+            GroupAction::Resync => is_external_secret(*kind),
+        }
+    }
+
+    /// The option its popup offers, and whether it is on, as
+    /// [`ProtectedAction::option`].
+    pub fn option(self) -> Option<bool> {
+        match self {
+            GroupAction::Refresh { hard } => Some(hard),
+            GroupAction::Sync { prune } => Some(prune),
+            _ => None,
+        }
+    }
+
+    /// The same action with its option set; an action that has none is unchanged.
+    #[must_use]
+    pub fn with_option(self, on: bool) -> GroupAction {
+        match self {
+            GroupAction::Refresh { .. } => GroupAction::Refresh { hard: on },
+            GroupAction::Sync { .. } => GroupAction::Sync { prune: on },
+            other => other,
         }
     }
 
@@ -108,6 +148,11 @@ impl GroupAction {
             GroupAction::Suspend { suspend: true } => "suspend",
             GroupAction::Suspend { suspend: false } => "resume",
             GroupAction::Trigger => "trigger",
+            GroupAction::Refresh { hard: false } => "refresh",
+            GroupAction::Refresh { hard: true } => "hard refresh",
+            GroupAction::Sync { prune: false } => "sync",
+            GroupAction::Sync { prune: true } => "sync with prune",
+            GroupAction::Resync => "resync",
         }
     }
 }
@@ -232,6 +277,12 @@ pub enum GroupNote {
         /// The ones not listed.
         more: u32,
     },
+    /// Resync: these ExternalSecrets have no periodic refresh, so External Secrets may
+    /// ignore the request.
+    NoPeriodicRefresh {
+        /// The objects without one.
+        objects: u32,
+    },
 }
 
 /// The objects refused or skipped for one reason.
@@ -334,6 +385,37 @@ mod tests {
         for kind in [Kind::Pod, deployment, node, cron_job] {
             assert!(GroupAction::Delete.applies_to(&kind));
         }
+        let application = kind("argoproj.io", "applications");
+        for action in [
+            GroupAction::Refresh { hard: false },
+            GroupAction::Sync { prune: false },
+        ] {
+            assert!(action.applies_to(&application));
+            assert!(!action.applies_to(&kind("argoproj.io", "applicationsets")));
+            assert!(!action.applies_to(&Kind::ExternalSecret));
+        }
+        assert!(GroupAction::Resync.applies_to(&Kind::ExternalSecret));
+        assert!(!GroupAction::Resync.applies_to(&application));
+    }
+
+    #[test]
+    fn the_option_of_a_group_is_the_one_of_its_single_action() {
+        let object = ObjectKey::namespaced(kind("argoproj.io", "applications"), "argocd", "shop");
+        for action in [
+            GroupAction::Refresh { hard: false },
+            GroupAction::Sync { prune: false },
+        ] {
+            assert_eq!(action.option(), Some(false));
+            let on = action.with_option(true);
+            assert_eq!(on.option(), Some(true));
+            assert_eq!(
+                on.on(object.clone()),
+                action.on(object.clone()).with_option(true)
+            );
+            assert_ne!(on.name(), action.name());
+        }
+        assert_eq!(GroupAction::Resync.option(), None);
+        assert_eq!(GroupAction::Resync.with_option(true), GroupAction::Resync);
     }
 
     #[test]

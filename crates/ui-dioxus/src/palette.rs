@@ -512,7 +512,11 @@ pub fn object_actions_in(
             | ObjectAction::Drain
             | ObjectAction::Trigger
             | ObjectAction::Suspend
-            | ObjectAction::Resume => RowAction::Ask(key.clone(), *action),
+            | ObjectAction::Resume
+            | ObjectAction::Refresh
+            | ObjectAction::Sync
+            | ObjectAction::Resync
+            | ObjectAction::Renew => RowAction::Ask(key.clone(), *action),
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
             ObjectAction::Edit => RowAction::Edit(key.clone()),
             ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),
@@ -1105,14 +1109,15 @@ mod tests {
         let source = sources(&index, &found, &go_to, &actions, &namespaces);
         let shown = rows(&ui, &source);
         let groups: Vec<Group> = shown.iter().map(|row| row.group).collect();
-        // The failing ExternalSecret first, its actions (Open, Why, Edit, Copy, Delete),
-        // nothing else matches "db".
+        // The failing ExternalSecret first, its actions (Open, Why, Resync, Edit, Copy,
+        // Delete), nothing else matches "db".
         assert_eq!(
             groups,
             [
                 Group::Resources,
                 Group::Resources,
                 Group::Resources,
+                Group::ActionsOn,
                 Group::ActionsOn,
                 Group::ActionsOn,
                 Group::ActionsOn,

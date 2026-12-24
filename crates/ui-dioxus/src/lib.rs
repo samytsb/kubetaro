@@ -108,6 +108,7 @@ pub mod lists;
 pub mod live;
 pub mod logs;
 pub mod matcher;
+pub mod operate;
 pub mod overview;
 pub mod page;
 pub mod palette;

@@ -192,7 +192,8 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             // A disabled button cannot take the focus: the action once sent, "Annuler"
             // of a delete or an edit under way.
             let usable = match button {
-                ConfirmButton::Action => !ui.protected.popup.sent,
+                ConfirmButton::Action => !ui.protected.popup.sent && !crate::operate::reads(&data),
+                ConfirmButton::Option => !ui.protected.popup.sent,
                 ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
                 ConfirmButton::Names => true,
             };
@@ -487,7 +488,7 @@ pub fn dialogs(view: &View) -> Element {
         Some(ProtectedModal::Scale(dialog)) => scale_dialog(view, &dialog),
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
         Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
-        Some(ProtectedModal::Group(step)) => super::group::dialog(view, step),
+        Some(ProtectedModal::Group { step, .. }) => super::group::dialog(view, step),
         None => rsx! {},
     }
 }
@@ -538,6 +539,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let context = display_safe(&request.context).into_owned();
     let title = catalog.text_with(keys::CONFIRM_TITLE, &[("context", &context)]);
     let action = display_safe(&catalog.protected_action(&request.action)).into_owned();
+    // What an operator carries out has its own texts, and may have a box to tick.
+    let operated = kd_catalog::operate::texts(&request.action);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     let drain = matches!(request.action, ProtectedAction::Drain { .. });
     // A cluster-scoped object of a delete, an edit, a write or a drain has no namespace
@@ -587,7 +590,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             named_line(keys::CONFIRM_TRIGGER_OBJECT)
         }
         (ProtectedAction::Drain { .. }, ..) => named_line(keys::CONFIRM_DRAIN_OBJECT),
-        _ => action.clone(),
+        _ => operated.map_or_else(|| action.clone(), |texts| named_line(texts.title)),
     };
     // A trigger: the name of the Job it creates.
     let job = write
@@ -652,8 +655,14 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Trigger { .. } if sent => job
             .as_ref()
             .map(|job| catalog.text_with(keys::TRIGGER_WAITING, &[("job", job)])),
+        _ if sent && operated.is_some() => Some(catalog.text_with(
+            kd_catalog::operate::keys::WAITING,
+            &[("name", &object_name)],
+        )),
         _ => None,
     };
+    let sync_rows = super::operate::sync_rows(view, request);
+    let option = operated.map(|texts| super::operate::option(view, request, &texts));
     let labels = [
         catalog.text(keys::CONFIRM_CONTEXT),
         catalog.text(keys::CONFIRM_NAMESPACE),
@@ -691,6 +700,12 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Trigger { .. } => {
             (catalog.text(keys::CONFIRM_TRIGGER_SUBMIT), "btn primary")
         }
+        action @ (ProtectedAction::Refresh { .. }
+        | ProtectedAction::Sync { .. }
+        | ProtectedAction::Resync { .. }
+        | ProtectedAction::Renew { .. }) => operated
+            .map(|texts| super::operate::submit(view, &texts, action))
+            .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
         ProtectedAction::Drain { .. } => (catalog.text(keys::CONFIRM_DRAIN_SUBMIT), "btn danger"),
     };
@@ -706,8 +721,11 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         // A delete, an edit or a write sent cannot be cancelled: the popup waits for the
         // host.
         can_cancel: !(sent && named.is_some()),
-        sent,
+        // A sync says what it deploys before its button takes a press.
+        sent: sent || crate::operate::reads(&view.data.protected),
     };
+    // The box ticked, or the Application read: another request, the same popup.
+    let shown = popup.first.map_or(request.request, |(first, _)| first);
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -769,6 +787,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                         dd { code { class: "selectable", "{command}" } }
                     }
                 }
+                {sync_rows}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -781,11 +800,12 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {consequences}
             {changes}
             {notes}
+            {option}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
             }
-            // Drawn again for a new request: "Annuler" takes the focus again.
-            for id in std::iter::once(request.request) {
+            // Drawn again for a new popup: "Annuler" takes the focus again.
+            for id in std::iter::once(shown) {
                 {popup_buttons(view, id, &buttons)}
             }
         }
@@ -802,7 +822,7 @@ struct PopupButtons {
     action_class: String,
     /// "Annuler" is enabled (not for a delete already sent).
     can_cancel: bool,
-    /// The action was sent: its button is disabled.
+    /// The action was sent, or its popup is not complete yet: its button is disabled.
     sent: bool,
 }
 
@@ -887,7 +907,7 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
         ProtectedAction::Suspend { suspend: true, .. } => Some(keys::SUSPEND_EFFECT),
         ProtectedAction::Suspend { suspend: false, .. } => Some(keys::RESUME_EFFECT),
         ProtectedAction::Trigger { .. } => Some(keys::TRIGGER_EFFECT),
-        _ => None,
+        _ => kd_catalog::operate::texts(action).map(|texts| texts.effect),
     }
     .map(|key| effect_note(catalog.text(key)));
     let lines: Vec<(usize, String)> = write
@@ -905,6 +925,9 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
                 catalog.text_with(keys::SCALE_NOTE_ARGO_APP, &[("application", &application)])
             }
             WriteNote::ArgoCd { application: None } => catalog.text(keys::SCALE_NOTE_ARGO),
+            WriteNote::NoPeriodicRefresh => {
+                catalog.text(kd_catalog::operate::keys::RESYNC_NO_PERIODIC)
+            }
         })
         .enumerate()
         .collect();
@@ -1464,6 +1487,7 @@ fn names_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Write
     )
 }
 
@@ -1586,6 +1610,11 @@ pub fn toast(view: &View) -> Element {
                     ("replicas", &replicas),
                 ],
             )
+        }
+        Toast::Requested { text, kind, name } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(text, &[("kind", &kind), ("name", &name)])
         }
         Toast::NamesCopied { count } => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);

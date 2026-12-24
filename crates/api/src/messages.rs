@@ -194,6 +194,17 @@ pub enum Command {
         /// [`ConfirmationRequest::request`].
         request: u64,
     },
+    /// Turns the option of the popup `request` on or off ([`ProtectedAction::option`]:
+    /// the hard refresh, the prune of a sync). Nothing is sent to the cluster: the host
+    /// answers a new [`Event::ConfirmationRequired`] with a new number, which replaces the
+    /// popup, or [`Event::ConfirmationRejected`] when `request` is no longer the pending
+    /// one.
+    ChangeProtectedOption {
+        /// [`ConfirmationRequest::request`].
+        request: u64,
+        /// The option wanted.
+        on: bool,
+    },
     /// Closes the confirmation popup without running the action (also forgets an edit
     /// whose dry run is in flight: its answer opens no popup).
     CancelProtectedAction,
@@ -1473,6 +1484,7 @@ mod tests {
                 uid: "0b7c1d4e-0000-4000-8000-000000000002".to_string(),
                 replicas: Some(3),
                 job: None,
+                sync: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

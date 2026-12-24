@@ -146,6 +146,9 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
+    /// `write.*`: the answer to a refresh, a sync, a resync or a renewal (one family for
+    /// all of them: the parameters name the kind and the object).
+    Write,
     /// `group.*`: a group action that has no popup, and why it skips an object.
     Group,
     /// `port_forward.*`: a port-forward that cannot start or that ended.
@@ -548,8 +551,9 @@ pub enum Code {
     /// kind, an invalid container name).
     #[serde(rename = "protected.invalid_target")]
     ProtectedInvalidTarget,
-    /// The app does not hold the uid of the object to scale, restart, cordon, suspend or
-    /// trigger yet (neither its open detail nor the row of its list): nothing was sent.
+    /// The app does not hold the uid of the object to scale, restart, cordon, suspend,
+    /// trigger, refresh, sync, resync or renew yet (neither its open detail nor the row of
+    /// its list): nothing was sent.
     #[serde(rename = "protected.uid_unknown")]
     ProtectedUidUnknown,
 
@@ -762,6 +766,38 @@ pub enum Code {
     #[serde(rename = "trigger.no_answer")]
     TriggerNoAnswer,
 
+    // ---- write.* ----
+    /// The request was refused (403); the parameters carry the `kubectl auth can-i`
+    /// command and the user.
+    #[serde(rename = "write.forbidden")]
+    WriteForbidden,
+    /// The object is gone (404): nothing was changed.
+    #[serde(rename = "write.not_found")]
+    WriteNotFound,
+    /// The object changed since it was shown (its uid is no longer the one shown, a sync
+    /// no longer deploys the revision shown, or somebody else wrote it in between: 409):
+    /// nothing was changed.
+    #[serde(rename = "write.conflict")]
+    WriteConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "write.invalid")]
+    WriteInvalid,
+    /// The API server refused the request with another status.
+    #[serde(rename = "write.failed")]
+    WriteFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// change may have been applied.
+    #[serde(rename = "write.no_answer")]
+    WriteNoAnswer,
+    /// Argo CD already runs an operation on the Application (a sync, or a rollback):
+    /// nothing was sent.
+    #[serde(rename = "write.sync_running")]
+    WriteSyncRunning,
+    /// cert-manager is already issuing the Certificate: nothing was sent.
+    #[serde(rename = "write.renew_running")]
+    WriteRenewRunning,
+
     // ---- group.* ----
     /// More objects are checked than one group action takes (`count` at most, `total`
     /// checked).
@@ -924,7 +960,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 206] = [
+    pub const ALL: [Code; 214] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1089,6 +1125,14 @@ impl Code {
         Code::TriggerInvalid,
         Code::TriggerFailed,
         Code::TriggerNoAnswer,
+        Code::WriteForbidden,
+        Code::WriteNotFound,
+        Code::WriteConflict,
+        Code::WriteInvalid,
+        Code::WriteFailed,
+        Code::WriteNoAnswer,
+        Code::WriteSyncRunning,
+        Code::WriteRenewRunning,
         Code::GroupTooMany,
         Code::GroupRunning,
         Code::GroupNothingToSend,
@@ -1300,6 +1344,14 @@ impl Code {
             Code::TriggerInvalid => "trigger.invalid",
             Code::TriggerFailed => "trigger.failed",
             Code::TriggerNoAnswer => "trigger.no_answer",
+            Code::WriteForbidden => "write.forbidden",
+            Code::WriteNotFound => "write.not_found",
+            Code::WriteConflict => "write.conflict",
+            Code::WriteInvalid => "write.invalid",
+            Code::WriteFailed => "write.failed",
+            Code::WriteNoAnswer => "write.no_answer",
+            Code::WriteSyncRunning => "write.sync_running",
+            Code::WriteRenewRunning => "write.renew_running",
             Code::GroupTooMany => "group.too_many",
             Code::GroupRunning => "group.running",
             Code::GroupNothingToSend => "group.nothing_to_send",
@@ -1382,6 +1434,7 @@ impl Code {
             "cordon" => CodeFamily::Cordon,
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
+            "write" => CodeFamily::Write,
             "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,
             "assistant" => CodeFamily::Assistant,

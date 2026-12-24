@@ -423,8 +423,18 @@ impl EngineLoop {
                 };
                 // A scale, a restart, a cordon, a suspend or a trigger resolves its
                 // target first: its kind, the uid and the replicas its popup shows, the
-                // name of the Job of a trigger, its notes (from what the app holds).
+                // name of the Job of a trigger, its notes (from what the app holds). A
+                // request of an operator (refresh, sync, resync, renew) too.
                 let write = match &message.body {
+                    Command::RequestProtectedAction { action }
+                        if super::operator_target::is_operator_action(action) =>
+                    {
+                        Some(super::operator_target::resolve(
+                            &self.engine,
+                            &self.kinds,
+                            action,
+                        ))
+                    }
                     Command::RequestProtectedAction { action } if action.is_write() => Some(
                         super::write_target::resolve(&self.kinds, action, system_now()),
                     ),

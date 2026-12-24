@@ -35,6 +35,11 @@
 //!   its Job (`trigger.no_answer`); a 403 of the read gets the `kubectl auth can-i get
 //!   cronjobs.batch` command, of the `POST` `kubectl auth can-i create jobs.batch`. Its
 //!   log line names the Job too; the CronJob read and the Job body are never logged.
+//! - A refresh, a sync, a resync and a renewal go the same way with
+//!   `kd_core::operate::send_operation` (see [`super::operator_io`]; `write.no_answer` at
+//!   the end of the session). The popup of a sync also reads its Application
+//!   ([`ProtectedTask::ReadSync`]): that read is aborted at the end of the session and
+//!   answered with `protected.offline` (it changes nothing).
 //! - An exec runs on the blocking pool (`crate::exec_run::run_exec`: it writes a file
 //!   and starts a process); it does not need the session, only the resolved
 //!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
@@ -49,6 +54,7 @@ use kd_catalog::Locale;
 use kd_core::delete::{DeleteOutcome, delete_object};
 use kd_core::edit::{EditOutcome, send_edit};
 use kd_core::identity::CanICheck;
+use kd_core::operate::{OperatorChange, send_operation};
 use kd_core::trigger::{TriggerOutcome, TriggerRequest, TriggerStep, send_trigger};
 use kd_core::workload::{
     WorkloadChange, WorkloadOutcome, WorkloadRequest, restart_time, send_workload,
@@ -58,7 +64,7 @@ use tokio::task::JoinHandle;
 use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
 use super::write_target::WriteTarget;
-use super::{ClusterSession, EngineInput};
+use super::{ClusterSession, EngineInput, operator_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
 use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask};
@@ -74,9 +80,13 @@ pub(super) struct ProtectedTasks {
     checks: Vec<(u64, JoinHandle<()>)>,
     /// The edits sent: their numbers and tasks (never aborted).
     edits: Vec<(u64, JoinHandle<()>)>,
-    /// The writes sent (scales, restarts, cordons, suspends, triggers): their numbers,
+    /// The writes sent (scales, restarts, cordons, suspends, triggers, and the requests of
+    /// an operator): their numbers,
     /// the `*.no_answer` code of their action, and tasks (never aborted).
     writes: Vec<(u64, Code, JoinHandle<()>)>,
+    /// The reads of the popups of a sync: their numbers and tasks (aborted at the end of
+    /// the session).
+    sync_reads: Vec<(u64, JoinHandle<()>)>,
 }
 
 impl ProtectedTasks {
@@ -89,6 +99,7 @@ impl ProtectedTasks {
             checks: Vec::new(),
             edits: Vec::new(),
             writes: Vec::new(),
+            sync_reads: Vec::new(),
         }
     }
 
@@ -144,6 +155,10 @@ impl ProtectedTasks {
                 Some(session) => self.write(id, action, target, session.clone()),
                 None => refuse(&self.inputs, ProtectedTask::Write { id, action, target }),
             },
+            ProtectedTask::ReadSync { id, target } => match session {
+                Some(session) => self.read_sync(id, target, session.clone()),
+                None => refuse(&self.inputs, ProtectedTask::ReadSync { id, target }),
+            },
             ProtectedTask::Drain { id, node, language } => match environment {
                 Some(environment) => self.drain(id, node, language, environment),
                 None => refuse(&self.inputs, ProtectedTask::Drain { id, node, language }),
@@ -170,6 +185,19 @@ impl ProtectedTasks {
             let _ = self
                 .inputs
                 .send(EngineInput::Protected(ProtectedInput::EditCheck {
+                    id,
+                    result,
+                }));
+        }
+        for (id, task) in std::mem::take(&mut self.sync_reads) {
+            if task.is_finished() {
+                continue;
+            }
+            task.abort();
+            let result = Err((Code::ProtectedOffline, Params::new()));
+            let _ = self
+                .inputs
+                .send(EngineInput::Protected(ProtectedInput::SyncRead {
                     id,
                     result,
                 }));
@@ -340,7 +368,8 @@ impl ProtectedTasks {
     ) {
         self.writes.retain(|(_, _, task)| !task.is_finished());
         let inputs = self.inputs.clone();
-        let Some((verb, no_answer, sent)) = write_of(&action, &target) else {
+        let user = session.user.as_deref();
+        let Some((verb, no_answer, sent)) = write_of(&action, &target, user) else {
             let result = EditResult::Failed {
                 code: Code::ProtectedInvalidTarget,
                 params: Params::new(),
@@ -365,6 +394,12 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Operation(change) => operator_io::answer(
+                    send_operation(&*session.transport, &target.object(), &change).await,
+                    &change,
+                    &target,
+                    &session,
+                ),
             };
             let code = match &result {
                 EditResult::Accepted => "ok",
@@ -386,6 +421,29 @@ impl ProtectedTasks {
             let _ = inputs.send(EngineInput::Protected(ProtectedInput::Write { id, result }));
         });
         self.writes.push((id, no_answer, task));
+    }
+
+    /// Reads the Application of `target` for the popup of its sync, and answers it.
+    fn read_sync(&mut self, id: u64, target: WriteTarget, session: ClusterSession) {
+        self.sync_reads.retain(|(_, task)| !task.is_finished());
+        let inputs = self.inputs.clone();
+        let task = tokio::spawn(async move {
+            let (status, result) = operator_io::sync_read(&target, &session).await;
+            tracing::debug!(
+                context = %display_safe(&session.context),
+                kind = %target.kind_name,
+                namespace = target.namespace.as_deref(),
+                name = %target.name,
+                status = ?status,
+                code = %result.as_ref().map_or_else(|(code, _)| code.as_str(), |_| "ok"),
+                "sync read answered"
+            );
+            let _ = inputs.send(EngineInput::Protected(ProtectedInput::SyncRead {
+                id,
+                result,
+            }));
+        });
+        self.sync_reads.push((id, task));
     }
 
     fn drain(&self, id: u64, node: ObjectKey, language: Locale, environment: ExecEnvironment) {
@@ -428,12 +486,18 @@ enum Sent {
     Patch(WorkloadRequest),
     /// The read of a CronJob and the `POST` of its Job.
     Trigger(TriggerRequest),
+    /// The request an operator carries out (a refresh, a sync, a resync, a renewal).
+    Operation(OperatorChange),
 }
 
 /// The verb of the log line of `action`, the `*.no_answer` code of its end of session,
 /// and what it sends to `target`; `None` for an action that is not a write (or a
-/// restart whose time is out of range).
-fn write_of(action: &ProtectedAction, target: &WriteTarget) -> Option<(&'static str, Code, Sent)> {
+/// restart whose time is out of range). A sync names `user`.
+fn write_of(
+    action: &ProtectedAction,
+    target: &WriteTarget,
+    user: Option<&str>,
+) -> Option<(&'static str, Code, Sent)> {
     let patch = |change: WorkloadChange| Sent::Patch(target.request(change));
     Some(match action {
         ProtectedAction::Scale { replicas, .. } => (
@@ -468,6 +532,13 @@ fn write_of(action: &ProtectedAction, target: &WriteTarget) -> Option<(&'static 
             Code::TriggerNoAnswer,
             Sent::Trigger(target.trigger_request()?),
         ),
+        ProtectedAction::Refresh { .. }
+        | ProtectedAction::Sync { .. }
+        | ProtectedAction::Resync { .. }
+        | ProtectedAction::Renew { .. } => {
+            let (verb, change) = operator_io::change_of(action, target, user)?;
+            (verb, Code::WriteNoAnswer, Sent::Operation(change))
+        }
         ProtectedAction::Exec { .. }
         | ProtectedAction::Delete { .. }
         | ProtectedAction::Edit { .. }
@@ -563,7 +634,7 @@ fn trigger_answer(
 /// The `kubectl auth can-i <verb> <plural[.group]> [--namespace=<ns>] --context=<ctx>`
 /// command and the user of a refused delete (`delete`), edit or write (`patch`; a
 /// trigger: `get` or `create`).
-fn add_can_i(
+pub(super) fn add_can_i(
     params: &mut Params,
     verb: &str,
     group: &str,
@@ -625,6 +696,10 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
         ProtectedTask::Write { id, .. } => ProtectedInput::Write {
             id,
             result: offline_edit(),
+        },
+        ProtectedTask::ReadSync { id, .. } => ProtectedInput::SyncRead {
+            id,
+            result: Err((Code::ProtectedOffline, Params::new())),
         },
     };
     let _ = inputs.send(EngineInput::Protected(input));

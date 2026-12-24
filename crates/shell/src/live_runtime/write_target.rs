@@ -28,10 +28,11 @@
 
 use kd_api::codes::param;
 use kd_api::protected::{
-    ProtectedAction, WriteFacts, WriteNote, is_cron_job, is_node, restartable, scalable,
+    ProtectedAction, SyncFacts, WriteFacts, WriteNote, is_cron_job, is_node, restartable, scalable,
 };
 use kd_api::resources::GenericRow;
 use kd_api::{Code, ObjectKey, Params, UnixMillis};
+use kd_core::confirmed::WriteObject;
 use kd_core::trigger::{TriggerRequest, manual_job_name};
 use kd_core::workload::{WorkloadChange, WorkloadRequest};
 use serde_json::Value;
@@ -67,6 +68,8 @@ pub(crate) struct WriteTarget {
     pub(crate) replicas: Option<u32>,
     /// The name of the Job a trigger creates.
     pub(crate) job: Option<String>,
+    /// What a sync deploys, once the Application is read.
+    pub(crate) sync: Option<SyncFacts>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -97,6 +100,19 @@ impl WriteTarget {
         })
     }
 
+    /// The object of a request an operator carries out.
+    pub(crate) fn object(&self) -> WriteObject {
+        WriteObject {
+            group: self.group.clone(),
+            version: self.version.clone(),
+            plural: self.plural.clone(),
+            namespace: self.namespace.clone(),
+            name: self.name.clone(),
+            uid: self.uid.clone(),
+            kind_name: self.kind_name.clone(),
+        }
+    }
+
     /// What the popup shows.
     pub(crate) fn facts(&self) -> WriteFacts {
         WriteFacts {
@@ -104,6 +120,7 @@ impl WriteTarget {
             uid: self.uid.clone(),
             replicas: self.replicas,
             job: self.job.clone(),
+            sync: self.sync.clone(),
             notes: self.notes.clone(),
         }
     }
@@ -159,6 +176,7 @@ pub(super) fn resolve_in(
         replicas: None,
         job: matches!(action, ProtectedAction::Trigger { .. })
             .then(|| manual_job_name(&object.name, now)),
+        sync: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

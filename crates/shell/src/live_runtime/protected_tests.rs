@@ -162,7 +162,7 @@ pub(super) fn next_matching(
     panic!("timed out after {} events", seen.len());
 }
 
-fn is_protected_answer(event: &Event) -> bool {
+pub(super) fn is_protected_answer(event: &Event) -> bool {
     matches!(
         event,
         Event::ConfirmationRequired { .. }
@@ -1506,7 +1506,7 @@ fn serve_batch_discovery(server: &kd_core::live::fake::FakeApiServer) {
 }
 
 /// Asks for `action` and returns its popup.
-fn ask(
+pub(super) fn ask(
     host: &LiveHost,
     seen: &mut Vec<EventMessage>,
     action: &ProtectedAction,
@@ -1528,7 +1528,7 @@ fn ask(
 }
 
 /// Presses the action button of the popup `request` and returns the answer.
-fn press(host: &LiveHost, seen: &mut Vec<EventMessage>, request: u64) -> Event {
+pub(super) fn press(host: &LiveHost, seen: &mut Vec<EventMessage>, request: u64) -> Event {
     send(host, Command::ConfirmProtectedAction { request });
     next_matching(host, seen, |event| {
         is_protected_answer(event) && !matches!(event, Event::ConfirmationRequired { .. })
@@ -1537,7 +1537,7 @@ fn press(host: &LiveHost, seen: &mut Vec<EventMessage>, request: u64) -> Event {
 
 /// The requests that may change the cluster: every method but `GET`, except the
 /// `SelfSubjectReview` of the identity (it changes nothing).
-fn writes(
+pub(super) fn writes(
     server: &kd_core::live::fake::FakeApiServer,
 ) -> Vec<kd_core::live::fake::RecordedRequest> {
     server

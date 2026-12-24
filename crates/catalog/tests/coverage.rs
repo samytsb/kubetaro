@@ -777,6 +777,11 @@ fn protected_actions_read_as_the_plan() {
         "payments",
         "backup",
     );
+    let application = ObjectKey::namespaced(
+        Kind::Resource(kd_api::ResourceId::of("argoproj.io", "applications")),
+        "argocd",
+        "shop",
+    );
     for (action, text) in [
         (
             ProtectedAction::Cordon {
@@ -818,6 +823,20 @@ fn protected_actions_read_as_the_plan() {
                 language: "fr".to_string(),
             },
             "Lancer kubectl drain dans un terminal",
+        ),
+        (
+            ProtectedAction::Sync {
+                object: application.clone(),
+                prune: false,
+            },
+            "Lancer une synchronisation sans prune (argocd app sync)",
+        ),
+        (
+            ProtectedAction::Sync {
+                object: application,
+                prune: true,
+            },
+            "Lancer une synchronisation avec prune (argocd app sync --prune)",
         ),
     ] {
         assert_eq!(catalog.protected_action(&action), text);
