@@ -21,7 +21,8 @@ thiserror = "2.0.21"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rpds = { version = "1.2.1", features = ["serde"] }
 crossbeam-channel = "0.5.17"
-jiff = "0.2.44"
+# 0.2, like kube-core: its log parameters take a jiff `Timestamp`.
+jiff = "0.2.46"
 
 # ---- v0.1 live path ----
 # Why hyper and not `kube::Client`: see README, "Live path".
