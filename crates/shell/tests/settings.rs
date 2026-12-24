@@ -282,6 +282,48 @@ fn the_light_and_the_sidebar_are_read_merged_and_written() {
     }
 }
 
+/// The notifications of the new problems are off until the user turns them on; the file
+/// holds the switch only then, and a value that is not one never costs the other keys.
+#[test]
+fn the_notifications_are_off_until_they_are_turned_on() {
+    let dir = scratch("preferences-notifications");
+    let path = dir.join("preferences.toml");
+    assert!(!settings::load_preferences(&path).notifications);
+
+    std::fs::write(&path, "language = \"fr\"\n").expect("write");
+    let writer = PreferencesWriter::new(path.clone());
+    let turn = |on: bool| {
+        writer
+            .set_notifications(on)
+            .expect("a write")
+            .join()
+            .expect("the writer thread");
+        assert_eq!(writer.current().notifications, on);
+        std::fs::read_to_string(&path).expect("read back")
+    };
+    let text = turn(true);
+    assert!(text.contains("\nnotifications = true\n"), "{text}");
+    let loaded = settings::load_preferences(&path);
+    assert!(loaded.notifications);
+    assert_eq!(loaded.language, Locale::Fr);
+    let text = turn(false);
+    assert!(!text.contains("\nnotifications ="), "{text}");
+    assert!(!settings::load_preferences(&path).notifications);
+
+    for (value, expected) in [
+        ("true", true),
+        ("false", false),
+        ("\"yes\"", false),
+        ("1", false),
+    ] {
+        let text = format!("language = \"fr\"\nnotifications = {value}\n");
+        std::fs::write(&path, &text).expect("write");
+        let loaded = settings::load_preferences(&path);
+        assert_eq!(loaded.notifications, expected, "{text}");
+        assert_eq!(loaded.language, Locale::Fr, "{text}");
+    }
+}
+
 /// A file of an app of before, with an hour: its light holds, everything else too, and the
 /// next save of anything writes the light in place of the hour.
 #[test]

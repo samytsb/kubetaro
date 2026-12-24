@@ -61,6 +61,7 @@ pub mod issues;
 pub mod kinds;
 pub mod lists;
 pub mod locale;
+pub mod notify;
 pub mod overview;
 pub mod room;
 pub mod strings;

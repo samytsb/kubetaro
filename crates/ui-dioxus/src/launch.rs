@@ -51,6 +51,8 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement) {
         .unwrap_or_default();
     context.initial.light.chosen = saved.light.map(of_pref);
     context.initial.fold = SidebarFold::of(saved.sidebar);
+    context.initial.notifications = crate::notify::supported().then_some(saved.notifications);
+    crate::notify::speak(context.catalog.locale());
     let config = desktop_config(
         placement,
         &kd_tokens::font_plan(),

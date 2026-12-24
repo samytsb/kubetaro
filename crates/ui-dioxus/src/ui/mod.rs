@@ -67,6 +67,7 @@ pub mod light;
 pub mod lists;
 pub mod logs_tab;
 pub mod mainbar;
+pub mod notify;
 pub mod overview;
 pub mod palette;
 pub mod picker;
@@ -693,6 +694,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopyChain(format) => why::copy_chain(view, format),
             Effect::ProtectedReason { code, params } => protected::show_reason(view, code, params),
             Effect::SaveLanguage(language) => {
+                crate::notify::speak(language);
                 if let Some(writer) = &view.app.preferences {
                     // Written on a thread of its own; a failure is logged there.
                     // Only the language changes: the other preferences stay.
@@ -709,6 +711,9 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 if let Some(writer) = &view.app.preferences {
                     let _ = writer.set_sidebar(sidebar);
                 }
+            }
+            Effect::SaveNotifications(on) => {
+                crate::notify::save(view.app.preferences.as_ref(), on);
             }
             Effect::SaveNamespaces(namespaces) => {
                 save_namespaces(view.app.preferences.as_ref(), &view.frame, &namespaces);
@@ -1090,6 +1095,7 @@ pub fn App() -> Element {
     let copy_scheduled = use_hook(|| CopyValue::new(None::<kd_api::ObjectKey>));
     use_hook(|| start_wake_loop(app.clone(), state, data, revision, handles));
     use_hook(protected::watch_window);
+    use_hook(notify::watch_focus);
     use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.

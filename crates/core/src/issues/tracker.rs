@@ -249,6 +249,12 @@ impl IssueTracker {
         &self.list
     }
 
+    /// Every open issue of the last recompute that was seen in two of them, the worst first,
+    /// without its chain: all of them, where the list sends the first ones only.
+    pub fn open_issues(&self) -> &[Issue] {
+        &self.open
+    }
+
     /// How long the last recompute took.
     pub fn timing(&self) -> Option<IssueTiming> {
         self.timing

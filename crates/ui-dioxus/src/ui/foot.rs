@@ -17,7 +17,8 @@
 //!   locked while a protected action is under way, and stays usable over the dialogs.
 //! - "⋯": a small menu with "Réglages de l'assistant…" (its settings dialog,
 //!   [`super::assistant_settings`]) and "Rapport de diagnostic…", which opens the
-//!   preview of the report ([`super::diagnostic`]); ↑ and ↓ move between them.
+//!   preview of the report ([`super::diagnostic`]), then the switch of the notifications
+//!   where the system has them ([`super::notify`]); ↑ and ↓ move between them.
 //!
 //! In the rail (O9) each of them is an icon, one under the other: the mark of the
 //! connection keeps its sentence and the identity in its tooltip, the notice too, and
@@ -364,7 +365,8 @@ fn language_row_class(keyboard: bool, current: bool) -> &'static str {
     }
 }
 
-/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…".
+/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…", and
+/// the switch of the notifications where the system has them.
 fn more_button(view: &View, inert: Option<&'static str>) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SIDEBAR_MORE);
@@ -455,6 +457,9 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                             "{diagnostic}"
                         }
                     }
+                    if let Some(on) = view.ui.notifications {
+                        {super::notify::menu_item(view, on)}
+                    }
                 }
             }
         }
@@ -479,8 +484,11 @@ fn close_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
     )]
 }
 
-/// The number of items of the "⋯" menu.
-const MORE_ITEMS: usize = 2;
+/// The number of items of the "⋯" menu: the switch of the notifications is the last one,
+/// where the system has them.
+fn more_items(ui: &crate::state::UiState) -> usize {
+    super::notify::MORE_INDEX + usize::from(ui.notifications.is_some())
+}
 
 /// The keys while the "⋯" menu is open; returns whether it was open. Escape or Tab
 /// closes it; ↑ and ↓ move between its items; an item takes Enter and Space itself.
@@ -488,19 +496,20 @@ pub fn more_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bo
     if !view.state.peek().more_menu {
         return false;
     }
+    let items = more_items(&view.state.peek());
     if input.key == KeyName::Escape || input.key == KeyName::Tab {
         event.prevent_default();
         view.update(close_more_menu);
     }
     let step = match input.key {
         KeyName::ArrowDown => Some(1),
-        KeyName::ArrowUp => Some(MORE_ITEMS - 1),
+        KeyName::ArrowUp => Some(items - 1),
         _ => None,
     };
     if let Some(step) = step {
         event.prevent_default();
         let mut index = view.handles.more_index;
-        let next = (*index.peek() + step) % MORE_ITEMS;
+        let next = (*index.peek() + step) % items;
         index.set(next);
         if let Some(item) = view.handles.more_items.read().get(&next).cloned() {
             spawn(async move {
@@ -543,6 +552,15 @@ mod tests {
             "system:serviceaccount:ci:deployer"
         );
         assert_eq!(short_identity("arn:"), "arn:");
+    }
+
+    /// ↑ and ↓ go through the switch of the notifications only where the menu draws it.
+    #[test]
+    fn the_keys_of_the_more_menu_know_the_switch() {
+        let mut ui = UiState::default();
+        assert_eq!(super::more_items(&ui), 2);
+        ui.notifications = Some(false);
+        assert_eq!(super::more_items(&ui), 3);
     }
 
     /// A login waits: the rail says so in the tooltip of its mark, and "Annuler" is a button

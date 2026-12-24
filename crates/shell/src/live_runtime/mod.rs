@@ -48,6 +48,7 @@ pub(crate) use self::overview_io::can_i_list_all_namespaces;
 pub(crate) use self::overview_io::serve_overview_probes;
 mod layout;
 pub(crate) mod login_kubeconfig;
+mod news;
 mod protected_io;
 mod secret_values_io;
 mod setup;
@@ -432,6 +433,7 @@ pub(crate) fn start(
         palette: palette.clone(),
         assistant_jobs: assistant_sender,
         preferences: config.preferences.clone(),
+        notifier: config.notifier.clone(),
     });
     let panicked = Arc::new(Panicked::default());
     let engine_thread = std::thread::Builder::new()

@@ -57,6 +57,8 @@
 //! light = "night"
 //! # The sidebar: "folded" or "open".
 //! sidebar = "folded"
+//! # A notification for each new problem while the window is not in front.
+//! notifications = true
 //!
 //! # The cluster assistant (the API key is in the Keychain, never here).
 //! [assistant]
@@ -95,6 +97,8 @@
 //!   `light` it is read as the light of that hour, and it is never written again.
 //! - `sidebar`: whether the sidebar is folded to its rail. Absent: by the width of the
 //!   window.
+//! - `notifications`: `true` once the user turned them on in the "⋯" menu; left out
+//!   otherwise.
 //! - `[assistant]`: the base URL and the model of the cluster assistant, and whether a
 //!   key was saved in the key store ([`crate::assistant`]); left out when all three are
 //!   empty. Each key is read on its own; the URL and the model are checked again each
@@ -680,6 +684,9 @@ pub struct Preferences {
     pub light: Option<LightPref>,
     /// The sidebar, folded or open; `None`: by the width of the window.
     pub sidebar: Option<SidebarPref>,
+    /// A notification of the system says each new problem while the window is not in front
+    /// ([`crate::issue_news`]). Off until the user turns it on.
+    pub notifications: bool,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
     pub assistant: AssistantPrefs,
     /// The namespaces picked for every list, per context name (`[namespaces]`): each
@@ -747,6 +754,11 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         if preferences.sidebar.is_none() {
             ignored("sidebar is neither folded nor open");
         }
+    }
+    match table.get("notifications") {
+        None => {}
+        Some(toml::Value::Boolean(on)) => preferences.notifications = *on,
+        Some(_) => ignored("notifications is not a boolean"),
     }
     match table.get("assistant") {
         None => {}
@@ -953,6 +965,8 @@ struct WrittenPreferences<'a> {
     light: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sidebar: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -981,6 +995,7 @@ const PREFERENCES_HEADER: &str = "\
 # for exec plugins after the PATH and extra_path (remove one here by hand).
 # light: \"day\" (light) or \"night\" (dark); without it, the mode of the system.
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
+# notifications: true says each new problem while the window is not in front.
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
@@ -1033,6 +1048,7 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         plugin_folders,
         light: preferences.light.map(LightPref::code),
         sidebar: preferences.sidebar.map(SidebarPref::code),
+        notifications: preferences.notifications,
         assistant,
         namespaces,
     };
@@ -1112,6 +1128,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     let pick = |mine_changed: bool| if mine_changed { mine } else { theirs };
     let light = pick(mine.light != base.light).light;
     let sidebar = pick(mine.sidebar != base.sidebar).sidebar;
+    let notifications = pick(mine.notifications != base.notifications).notifications;
     // The assistant fields merge one by one, like `language`.
     let assistant = AssistantPrefs {
         base_url: pick(mine.assistant.base_url != base.assistant.base_url)
@@ -1155,6 +1172,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         plugin_folders,
         light,
         sidebar,
+        notifications,
         assistant,
         namespaces,
     }
@@ -1304,6 +1322,11 @@ impl PreferencesWriter {
     /// window (`None`).
     pub fn set_sidebar(&self, sidebar: Option<SidebarPref>) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.sidebar = sidebar)
+    }
+
+    /// Turns the notifications of the new problems on or off.
+    pub fn set_notifications(&self, on: bool) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.notifications = on)
     }
 
     /// The namespaces picked for every list in `context` (empty: every namespace, or

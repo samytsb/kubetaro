@@ -368,6 +368,9 @@ pub enum Effect {
     /// Save the sidebar the user chose, open or folded (`None`: the width of the window
     /// decides). Off the UI thread; a failure is only logged.
     SaveSidebar(Option<kd_shell::settings::SidebarPref>),
+    /// Save the switch of the notifications ([`crate::notify::save`]). Off the UI thread; a
+    /// failure is only logged.
+    SaveNotifications(bool),
     /// Save the namespaces picked for every list, for the context open (off the UI
     /// thread, in `preferences.toml` only; a failure is only logged).
     SaveNamespaces(kd_api::view::NamespaceFilter),

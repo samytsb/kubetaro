@@ -1117,6 +1117,25 @@ fn an_open_issue_that_disappears_is_resolved_today() {
     assert_eq!(tracker.list().counts.critical, 1);
 }
 
+/// The notifications read every open issue, past the first ones the list sends, once they
+/// were seen in two recomputes.
+#[test]
+fn the_open_issues_are_all_there_once_seen_twice() {
+    let names: Vec<String> = (0..ISSUES_MAX_OPEN + 20)
+        .map(|index| format!("pod-{index}"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let none = KindReadings::default();
+    let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    tracker.recompute(&crashing(&names), &none, NOW);
+    assert!(tracker.open_issues().is_empty());
+    tracker.recompute(&crashing(&names), &none, NOW + 5_000);
+    assert_eq!(tracker.list().open.len(), ISSUES_MAX_OPEN);
+    assert_eq!(tracker.open_issues().len(), names.len());
+    tracker.recompute(&crashing(&[]), &none, NOW + 10_000);
+    assert!(tracker.open_issues().is_empty());
+}
+
 #[test]
 fn merged_members_are_not_resolved() {
     let state = state(S1);

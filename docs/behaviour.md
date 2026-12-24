@@ -4,7 +4,7 @@ These rules fix how the app behaves where the screens alone do not say it. Code 
 and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 to L8
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
-views, their tokens, the detail drawer, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I7 for the
+views, their tokens, the detail drawer, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, O1 to O10 for the overview, its header and the frame, C1 to C6 for the
 cluster assistant. A change to a rule is written here first.
 
@@ -293,7 +293,8 @@ with its row.
 At the top of the sidebar foot, once a context is open, an "Assistant" entry with its
 ⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
 while the panel is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
-de diagnostic…"; it opens on the first, and ↑ ↓ move between the two.
+de diagnostic…", then, where the system shows notifications, the switch "Notifier les nouveaux
+problèmes" (I8); it opens on the first, and ↑ ↓ move between them.
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
 a scrim, centred over the main panel. The context switcher and the language button stay
@@ -1443,7 +1444,7 @@ argument, no shell). The folder is given by the app (tests use a temporary one);
 no Downloads folder the button is off and says why. It writes log lines only, never a
 Secret value.
 
-## I1 to I7: the Issues screen
+## I1 to I8: the Issues screen
 
 **I1. The Issues screen.** "Problèmes" (frame A1) is the second entry of the sidebar
 (under "Cluster", after "Vue d'ensemble"); ⌘0 and G then I show it from anywhere. The app opens on "Vue d'ensemble" (G then O),
@@ -1601,6 +1602,47 @@ gives the focus to the pane; a recent event opens
 its object on its Events tab; `s` opens a shell in the Pod of the chain (the
 protected flow). No Secret is ever listed or watched cluster-wide for this screen
 (S1/ENG-24), and phase 2 never widens the namespaces of interest.
+
+**I8. The notifications.** While the window is not in front, a new problem shows one
+notification of the system. Off until the user turns on "Notifier les nouveaux problèmes",
+the last item of the "⋯" menu of the sidebar foot: a checkbox, and the menu stays open to
+show it. It is saved (`notifications = true` in `preferences.toml`, no line while off).
+Turned on, it sends a first notification at once, so that the system asks for its
+permission now and not at the first problem.
+
+*What it says.* One issue: "Pod · payments" (the kind and the namespace of its cause), then
+the title of the issue as the screen writes it; a title that does not name the cause has its
+`ns/name` in the first line. Several: "4 nouveaux problèmes", then the first three causes
+(`Pod payments/api-0`), the worst first, and "…". In the language of the app, without a
+sound, and never a message of the cluster, a line of a log or a value.
+
+*Which ones.* The issues of "Ouverts" (Critical and Needs attention) in every namespace,
+those past the end of the list too, looked at every 5 s on the engine thread; never a
+watched one.
+- Known without a word: everything open until 2 minutes after the first lists are complete,
+  at launch, after each context pick, and after the identity of the cluster changed the
+  cache. The periodic readings (Deployments, Nodes, Applications, Certificates) come in that
+  time.
+- It must last: 1 minute Critical, or 5 minutes open for an issue that needs attention (a
+  rollout is not a problem). Away for less than 1 minute, it has not left. A kind that is
+  read and not watched is found at its next reading, about 2 minutes later at worst.
+- Once per object, whatever the reason: a Pod that goes from `Error` to `CrashLoopBackOff`,
+  or in and out of failure, is one problem. The same object is said again when it becomes
+  Critical for another reason, or when it fails after 30 minutes without a problem.
+- Once per root cause: an issue that gathers issues that were all said is not said, nor are
+  the issues of a cause that was.
+- What is due at the same time is one notification, and the next one comes 5 minutes later at
+  the earliest, with what became due meanwhile and is still open.
+- What is due while the window is in front, or while the switch is off, counts as seen: it is
+  not said later. Without a connection nothing is looked at.
+
+*The system.* macOS only, from the app (a binary started on its own has no identity for the
+system). A click brings the app forward, not the issue: only an Objective-C delegate knows
+which notification was clicked, and it takes `unsafe`. The app uses `NSUserNotification`,
+deprecated since macOS 11: its successor is not in the dependency tree and wants a signed
+app. On Linux and Windows the switch is not shown: both want the app registered first (a
+`.desktop` file named after its id, a shortcut in the Start menu). Nothing more is sent to
+the cluster, and no program is run.
 
 ## O1 to O10: the overview, its header and the frame
 

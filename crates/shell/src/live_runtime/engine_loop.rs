@@ -82,6 +82,8 @@ pub(crate) struct LoopParts {
     pub(crate) assistant_jobs: UnboundedSender<AssistantJob>,
     /// The preferences (the settings of the assistant are read at each question).
     pub(crate) preferences: Option<crate::settings::PreferencesWriter>,
+    /// Who shows the notifications of the new problems.
+    pub(crate) notifier: Option<Arc<dyn crate::issue_news::IssueNotifier>>,
 }
 
 /// One initial list followed by the status.
@@ -163,6 +165,8 @@ pub(crate) struct EngineLoop {
     kubectl_found: Option<bool>,
     /// How the resolved PATH was read.
     path_source: Option<String>,
+    /// The new problems, for the notifications.
+    news: super::news::NewsTeller,
 }
 
 impl EngineLoop {
@@ -225,6 +229,7 @@ impl EngineLoop {
             palette: crate::palette_build::PalettePublisher::new(parts.palette),
             kubectl_found: None,
             path_source: None,
+            news: super::news::NewsTeller::new(parts.notifier),
         }
     }
 
@@ -306,6 +311,9 @@ impl EngineLoop {
         ));
         self.engine.tick(now);
         self.store_check.tick(&mut self.engine, now);
+        let connected = self.connection.state == ConnectionState::Connected;
+        let loaded = self.phase() == HostPhase::Live;
+        self.news.tick(&self.engine, connected, loaded, now);
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
         let kinds_sent = self.kinds.tick(now, &self.engine, &self.channels);
         self.dispatch_kinds();
@@ -932,6 +940,7 @@ impl EngineLoop {
         self.engine = engine;
         self.claim = claim;
         self.store_check.rearm(now);
+        self.news.learn_again();
         self.context_gen = next_gen;
         self.lists.clear();
         let generation = Generation {
@@ -1211,6 +1220,7 @@ mod tests {
             palette: crate::palette::PaletteCell::new(),
             assistant_jobs: mpsc::unbounded_channel().0,
             preferences: None,
+            notifier: None,
         });
         engine_loop.apply_input(
             EngineInput::Connection(ConnectionUpdate::State(ConnectionState::Connected)),
@@ -1553,6 +1563,65 @@ mod tests {
         // The new session sends its own.
         engine_loop.apply_input(update(ConnectionUpdate::Limit(limit.clone())), now);
         assert_eq!(engine_loop.connection.limits, [limit]);
+    }
+
+    /// The notifications of the new problems (I8) through the loop: a Pod that fails once the
+    /// lists are known is announced once; the one that failed already never is.
+    #[test]
+    fn a_pod_that_starts_to_fail_is_announced_once() {
+        use kd_api::issues::Issue;
+        use kd_core::model::Delta;
+
+        #[derive(Debug, Default)]
+        struct Recorder(Mutex<Vec<String>>);
+        impl crate::issue_news::IssueNotifier for Recorder {
+            fn listening(&self) -> bool {
+                true
+            }
+            fn notify(&self, issues: Vec<Issue>, _now: UnixMillis) {
+                let mut told = self.0.lock().expect("the record");
+                told.extend(issues.iter().map(|issue| issue.cause.key.name.to_string()));
+            }
+        }
+
+        let (mut engine_loop, _io) = connected_loop();
+        let recorder = Arc::new(Recorder::default());
+        engine_loop.news = super::super::news::NewsTeller::new(Some(recorder.clone()));
+        let failing = |name: &str, uid: u8| {
+            format!(
+                r#"{{"metadata":{{"name":"{name}","namespace":"payments",
+                "uid":"00000000-0000-0000-0000-00000000000{uid}"}},
+                "spec":{{"containers":[{{"name":"app","image":"app:1"}}]}},
+                "status":{{"phase":"Running","containerStatuses":[{{"name":"app","image":"app:1",
+                "imageID":"","ready":false,"restartCount":7,
+                "state":{{"waiting":{{"reason":"CrashLoopBackOff"}}}}}}]}}}}"#
+            )
+        };
+        let mut now = system_now();
+        let mut seq = 0;
+        let mut send = |engine_loop: &mut EngineLoop, op: &str, object: &str, now: UnixMillis| {
+            seq += 1;
+            let delta: Delta = serde_json::from_str(&format!(
+                r#"{{"seq":{seq},"at_ms":{now},"kind":"Pod","op":"{op}","object":{object}}}"#
+            ))
+            .expect("a delta");
+            engine_loop.apply_input(EngineInput::Delta(delta), now);
+        };
+        let run = |engine_loop: &mut EngineLoop, now: &mut UnixMillis, minutes: i64| {
+            for _ in 0..minutes * 12 {
+                *now += 5_000;
+                engine_loop.step(*now);
+            }
+        };
+        send(&mut engine_loop, "init_started", "null", now);
+        send(&mut engine_loop, "init_applied", &failing("old-0", 1), now);
+        send(&mut engine_loop, "init_done", "null", now);
+        run(&mut engine_loop, &mut now, 10);
+        assert!(recorder.0.lock().expect("the record").is_empty());
+
+        send(&mut engine_loop, "applied", &failing("api-0", 2), now);
+        run(&mut engine_loop, &mut now, 10);
+        assert_eq!(*recorder.0.lock().expect("the record"), ["api-0"]);
     }
 
     #[test]

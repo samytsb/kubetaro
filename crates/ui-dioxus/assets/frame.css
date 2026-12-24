@@ -233,6 +233,17 @@
 .lang-menu .option .check { flex: none; width: 14px; display: flex; color: var(--accent); }
 .lang-menu .option.current .name { font-weight: 560; }
 .more-menu li { display: flex; }
+/* The switch of the notifications: the same box as in the popovers of the lists, at the
+   end of the line, so that the three names start on one edge. */
+/* Its name is wider than the sidebar: the menu starts on the edge of the foot and goes over
+   the page, never out of the window (26 px of button, 10 px of margin on each side). */
+.chooser.more-menu:has(.notify-switch) { right: auto; left: calc(46px - var(--sidebar-w)); }
+.more-menu .notify-switch { justify-content: space-between; gap: var(--space-4); }
+.more-menu .notify-switch .box {
+  flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
+}
+.more-menu .notify-switch .box.on { background: var(--btn-bg); box-shadow: none; }
 
 /* ---------- Top bar ---------- */
 /* No ground of its own: it lies on the picture, or on the air. Only its pill has one, and
