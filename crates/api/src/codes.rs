@@ -820,6 +820,34 @@ pub enum Code {
     /// kubectl could not be started (`path`).
     #[serde(rename = "port_forward.spawn_failed")]
     PortForwardSpawnFailed,
+    /// The Pod that answered is gone.
+    #[serde(rename = "port_forward.pod_gone")]
+    PortForwardPodGone,
+    /// No Pod of the object is ready (`kind`, `name`), or the Pod does not run yet.
+    #[serde(rename = "port_forward.pod_not_ready")]
+    PortForwardPodNotReady,
+    /// The object does not exist any more, or it is a Pod that ended (`kind`, `name`).
+    #[serde(rename = "port_forward.target_gone")]
+    PortForwardTargetGone,
+    /// Nothing listens on the port in the Pod.
+    #[serde(rename = "port_forward.refused")]
+    PortForwardRefused,
+    /// kubectl cannot reach the API server, or the API server the node of the Pod.
+    #[serde(rename = "port_forward.unreachable")]
+    PortForwardUnreachable,
+    /// The credentials of kubectl were refused, or their plugin failed.
+    #[serde(rename = "port_forward.sign_in")]
+    PortForwardSignIn,
+    /// The cluster refuses the forward (403).
+    #[serde(rename = "port_forward.forbidden")]
+    PortForwardForbidden,
+    /// The computer woke up: the forward runs again.
+    #[serde(rename = "port_forward.woke_up")]
+    PortForwardWokeUp,
+    /// The identity, or the cluster or user of the context (`context`), is not the one
+    /// "Démarrer" confirmed: no reconnection.
+    #[serde(rename = "port_forward.changed")]
+    PortForwardChanged,
 
     // ---- assistant.* ----
     /// The assistant is not set up (no base URL or no model).
@@ -924,7 +952,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 206] = [
+    pub const ALL: [Code; 215] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1107,6 +1135,15 @@ impl Code {
         Code::PortForwardLostConnection,
         Code::PortForwardStartTimeout,
         Code::PortForwardSpawnFailed,
+        Code::PortForwardPodGone,
+        Code::PortForwardPodNotReady,
+        Code::PortForwardTargetGone,
+        Code::PortForwardRefused,
+        Code::PortForwardUnreachable,
+        Code::PortForwardSignIn,
+        Code::PortForwardForbidden,
+        Code::PortForwardWokeUp,
+        Code::PortForwardChanged,
         Code::AssistantNotConfigured,
         Code::AssistantNoKey,
         Code::AssistantKeychainFailed,
@@ -1318,6 +1355,15 @@ impl Code {
             Code::PortForwardLostConnection => "port_forward.lost_connection",
             Code::PortForwardStartTimeout => "port_forward.start_timeout",
             Code::PortForwardSpawnFailed => "port_forward.spawn_failed",
+            Code::PortForwardPodGone => "port_forward.pod_gone",
+            Code::PortForwardPodNotReady => "port_forward.pod_not_ready",
+            Code::PortForwardTargetGone => "port_forward.target_gone",
+            Code::PortForwardRefused => "port_forward.refused",
+            Code::PortForwardUnreachable => "port_forward.unreachable",
+            Code::PortForwardSignIn => "port_forward.sign_in",
+            Code::PortForwardForbidden => "port_forward.forbidden",
+            Code::PortForwardWokeUp => "port_forward.woke_up",
+            Code::PortForwardChanged => "port_forward.changed",
             Code::AssistantNotConfigured => "assistant.not_configured",
             Code::AssistantNoKey => "assistant.no_key",
             Code::AssistantKeychainFailed => "assistant.keychain_failed",

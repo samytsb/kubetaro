@@ -181,7 +181,8 @@ the 216 px row in every language), and
   its watch count in warning text (a degraded Deployment, a NotReady node and a pending
   claim are to watch), from what the app already reads (the Applications and the
   Certificates from their periodic readings); Port-forwards the number running in
-  `--text-3`; a folded section or group adds up the counts of the entries it hides;
+  `--text-3` (in `--warning-text` with the sync icon at 11 px before it while one
+  reconnects); a folded section or group adds up the counts of the entries it hides;
   nothing otherwise. Icons are `--text-3`, the active entry `--text` on the selection
   wash; no icon has a color of its own. No "Pinned", no "Add-ons": one tree.
 - **Sidebar foot**: the **Assistant** entry on top (the chat icon and its ⌘J keycap; it
@@ -389,7 +390,10 @@ other layer: no peek, no full page.
   after the detail opened), or, while a forward of that port runs, the 7 px dot of its
   state, its address "127.0.0.1:8080" in mono `--fs-xs` (a `--link` with the external
   icon once Active, `--text-2` while Starting) and the small "Stop" button (the stop
-  icon). A UDP or SCTP port has no button (kubectl forwards TCP only). The text lines of
+  icon). While it reconnects, the sync icon (12 px, `--warning-text`) takes the place of the
+  dot, and a second line in `--fs-xs` says "Reconnecting 42s" (`--warning-text`), then the
+  last reason (`--text-3`). A UDP or SCTP port has no button (kubectl forwards TCP only).
+  The text lines of
   the ports are not repeated in the key fields. Conditions: rows of 32 px between `--line`
   rules, a grid 150 / 80 / 1fr / 70: the type in mono, the status with its dot, the
   reason and the time in `--text-3`; the message of a condition in its bad state under
@@ -877,17 +881,23 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   dot (Starting `--warning`, Active `--good`, Failed `--critical`, Stopped `--text-3`),
   the full URL in mono `--fs-sm` `--text`, "Service api → 80" in `--fs-sm` `--text-3`
   with an ellipsis, then the English state word when it is not Active (Starting
-  `--warning-text`, Failed `--critical-text`, Stopped `--text-3`). On the right the icon
+  `--warning-text`, Failed `--critical-text`, Stopped `--text-3`). While it reconnects, the
+  sync icon (13 px, `--warning-text`) takes the place of the dot, and before the word
+  ("Reconnecting 42s", `--warning-text`, tabular figures) stands the last reason in
+  `--fs-sm` `--text-2`, which gives way first (an ellipsis) and goes to the panel once the
+  row is unfolded. On the right the icon
   button: a square (Stop) while it runs, a cross (Remove) once it ended. j/k move the
   keyboard cursor over the rows (the focus ring, as on a list row); Enter or a click
   unfolds the row.
 - **Unfolded row**: under its line, in the row: the state word, the URL in mono
   (selectable) and the copy icon button (Copy URL); "Service payments/api · port 80";
-  for a failure its reason in `--critical-text`, "kubectl output" and the last
+  for a failure its reason in `--critical-text` (after retries, how long they lasted on a
+  line in `--text-3`), for a reconnection its reason in `--warning-text` and what the app
+  does in `--text-3`, "kubectl output" and the last
   sanitized lines in a `--well` box (mono `--fs-xs`, 6 lines high, wrapped anywhere,
   opened on its last line); then two small buttons on one line: Open in browser (the
-  external icon) and Stop while Active, Stop while Starting, Start again… and Remove
-  once ended. Its first button takes the focus and Tab cycles through its buttons;
+  external icon) and Stop while Active, Stop while Starting or Reconnecting, Start again…
+  and Remove once ended. Its first button takes the focus and Tab cycles through its buttons;
   while it is unfolded the window shortcuts wait; Escape, Enter on the row, ⌘1…⌘4 or
   a dialog that opens fold it.
 

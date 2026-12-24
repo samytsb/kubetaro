@@ -12,18 +12,28 @@
 //! - stdout is read line by line and dropped; the first
 //!   `Forwarding from 127.0.0.1:<local> -> ` line makes the forward active. stderr is
 //!   sanitized as the stderr of exec plugins, cut at [`STDERR_LINE_CHARS`] characters,
-//!   and its last [`STDERR_KEPT`] lines are kept for the failed state. A line that says
-//!   `lost connection` ends the forward: there is no reconnection.
+//!   and its last [`STDERR_KEPT`] lines are kept for the failed state.
+//! - One run never reconnects: it ends, and says why ([`ForwardEnd`]). The host runs
+//!   another one (rule L8). kubectl can outlive what it forwards to; two kinds of lines
+//!   say so, both on a connection the user makes, and end the run as a lost connection
+//!   does: the Pod behind it is gone (`an error occurred forwarding …: … not found`, a
+//!   sandbox or a container; kubectl before 1.23 goes on after it), and no stream can be
+//!   opened any more (`error creating error stream …: Timeout occurred`, after a sleep or
+//!   a lost network; kubectl goes on after it).
+//! - Before any connection a dead Pod shows nowhere in kubectl: [`ForwardPods`] tells it
+//!   from the Pods the app watches.
 //!
 //! Nothing here logs: the host logs one line per start, stop and failure, never an
 //! environment value, the argument list or stderr.
+
+mod pods;
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kd_api::codes::param;
@@ -37,6 +47,8 @@ use tokio::process::{Child, Command};
 use crate::auth::process::{GroupKill, own_session};
 use crate::auth::sanitize::StderrScanner;
 use crate::live::ResolvedEnv;
+
+pub use pods::ForwardPods;
 
 /// The stop signal of a forward (re-exported so that the host needs no other crate).
 pub use tokio_util::sync::CancellationToken;
@@ -235,12 +247,12 @@ impl std::fmt::Debug for ForwardCommand {
 /// How a forward ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForwardEnd {
-    /// Its stop token was cancelled.
+    /// Its stop token was cancelled, or the app quits ([`kill_all`], [`close`]).
     Stopped,
     /// It ended by itself, never listened, or could not start.
     Failed {
-        /// `port_forward.lost_connection`, `.local_port_busy`, `.exited`,
-        /// `.start_timeout` or `.spawn_failed`.
+        /// `port_forward.spawn_failed`, `.start_timeout`, what kubectl said (`Sign`),
+        /// or `.exited` when it said nothing known.
         code: Code,
         /// Its parameters.
         params: Params,
@@ -253,8 +265,22 @@ pub enum ForwardEnd {
     },
 }
 
-/// The pids of the forwards that run in this process (the leaders of their groups).
-static RUNNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// The forwards that run in this process.
+struct Group {
+    /// Their pids (the leaders of their groups).
+    pids: Vec<u32>,
+    /// The app quits: a forward that starts now is killed at once ([`close`]).
+    closed: bool,
+}
+
+static RUNNING: Mutex<Group> = Mutex::new(Group {
+    pids: Vec::new(),
+    closed: false,
+});
+
+fn running() -> MutexGuard<'static, Group> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Keeps the pid of a running forward in [`RUNNING`] until dropped.
 struct Registered {
@@ -262,38 +288,45 @@ struct Registered {
 }
 
 impl Registered {
-    fn new(pid: Option<u32>) -> Self {
-        if let Some(pid) = pid {
-            RUNNING
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(pid);
+    /// `None` once the app quits: the caller kills what it just started.
+    fn new(pid: Option<u32>) -> Option<Self> {
+        let mut group = running();
+        if group.closed {
+            return None;
         }
-        Registered { pid }
+        group.pids.extend(pid);
+        Some(Registered { pid })
+    }
+
+    /// Whether [`kill_all`] ended this forward.
+    fn killed(&self) -> bool {
+        self.pid.is_some_and(|pid| !running().pids.contains(&pid))
     }
 }
 
 impl Drop for Registered {
     fn drop(&mut self) {
         if let Some(pid) = self.pid.take() {
-            RUNNING
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .retain(|known| *known != pid);
+            running().pids.retain(|known| *known != pid);
         }
     }
 }
 
-/// Kills the process group (on Windows, the process tree) of every forward of this process
-/// (quit, relaunch after a panic); returns how many there were. Their futures then end as
-/// failed.
+/// Kills the process group (on Windows, the process tree) of every forward of this process;
+/// returns how many there were. Their futures then end as stopped.
 pub fn kill_all() -> usize {
-    let pids: Vec<u32> =
-        std::mem::take(&mut *RUNNING.lock().unwrap_or_else(PoisonError::into_inner));
+    let pids = std::mem::take(&mut running().pids);
     for pid in &pids {
         GroupKill::new(Some(*pid)).kill_now();
     }
     pids.len()
+}
+
+/// [`kill_all`] for good (quit, relaunch after a panic): no forward of this process runs
+/// any more, not even a reconnection that was about to start.
+pub fn close() -> usize {
+    running().closed = true;
+    kill_all()
 }
 
 /// Whether `port` can be bound on `127.0.0.1` now.
@@ -312,18 +345,137 @@ pub fn parse_forwarding(line: &str, local: u16) -> bool {
     line.starts_with(&format!("Forwarding from 127.0.0.1:{local} -> "))
 }
 
-/// Whether a stderr line of kubectl says that it lost the connection to the Pod.
-pub fn says_lost_connection(line: &str) -> bool {
-    line.to_lowercase().contains("lost connection")
+/// What a stderr line of kubectl says about a forward. The order is the one of the
+/// reasons: of all that the last lines say, the first one of this list is the reason of
+/// the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Sign {
+    /// The local port is taken.
+    PortBusy,
+    /// The credentials were refused, or their plugin failed.
+    SignIn,
+    /// A 403.
+    Forbidden,
+    /// The object does not exist, or it is a Pod that ended.
+    TargetGone,
+    /// Nothing listens on the port in the Pod.
+    Refused,
+    /// The Pod kubectl picked is gone.
+    PodGone,
+    /// The Pod kubectl picked does not run yet.
+    PodNotReady,
+    /// The connection to the Pod is lost.
+    Lost,
+    /// The API server, or the node of the Pod, does not answer.
+    Unreachable,
 }
 
-/// Whether a stderr line says that the local port is taken.
-fn says_port_busy(line: &str) -> bool {
-    line.to_lowercase().contains("address already in use")
+impl Sign {
+    /// What `line` says about a forward to `target`, if anything.
+    pub fn of(line: &str, target: &ForwardTarget) -> Option<Sign> {
+        let line = line.to_lowercase();
+        let says = |words: &[&str]| words.iter().any(|word| line.contains(word));
+        if says(&[
+            "lost connection",
+            "error creating error stream",
+            "error creating forwarding stream",
+        ]) {
+            return Some(Sign::Lost);
+        }
+        if says(&[
+            "address already in use",
+            "only one usage of each socket address",
+        ]) {
+            return Some(Sign::PortBusy);
+        }
+        // What the node answers on one connection of the user.
+        if says(&["an error occurred forwarding"]) {
+            if says(&["connection refused"]) {
+                return Some(Sign::Refused);
+            }
+            let gone = says(&[
+                "not found",
+                "no such container",
+                "no such file or directory",
+                "is closed",
+                "not running",
+                "does not exist",
+            ]);
+            // `socat not found`: a tool the node lacks, not the Pod.
+            return (gone && !says(&["socat"])).then_some(Sign::PodGone);
+        }
+        if says(&["must be logged in", "unauthorized", "getting credentials"]) {
+            return Some(Sign::SignIn);
+        }
+        if says(&["forbidden"]) {
+            return Some(Sign::Forbidden);
+        }
+        if says(&["pod is not running"]) {
+            let ended = says(&["status=succeeded", "status=failed"]);
+            return Some(if ended && target.kind == ForwardKind::Pod {
+                Sign::TargetGone
+            } else {
+                Sign::PodNotReady
+            });
+        }
+        if line.contains(&format!("\"{}\" not found", target.name.to_lowercase())) {
+            return Some(Sign::TargetGone);
+        }
+        if says(&["(notfound)", "pod does not exist", "pod not found"]) {
+            return Some(Sign::PodGone);
+        }
+        says(&[
+            "unable to connect to the server",
+            "the connection to the server",
+            "error dialing backend",
+            "i/o timeout",
+            "no such host",
+            "connection refused",
+            "network is unreachable",
+            "no route to host",
+        ])
+        .then_some(Sign::Unreachable)
+    }
+
+    /// Whether kubectl forwards nothing any more after it, even when it goes on.
+    fn ends(self) -> bool {
+        matches!(self, Sign::Lost | Sign::PodGone)
+    }
+
+    /// The reason to show, with its parameters.
+    fn reason(self, target: &ForwardTarget) -> (Code, Params) {
+        let object = || {
+            Params::from([
+                (param::KIND.to_string(), target.kind.name().to_string()),
+                (param::NAME.to_string(), target.name.clone()),
+            ])
+        };
+        match self {
+            Sign::PortBusy => (
+                Code::PortForwardLocalPortBusy,
+                Params::from([(param::PORT.to_string(), target.local.to_string())]),
+            ),
+            Sign::SignIn => (Code::PortForwardSignIn, Params::new()),
+            Sign::Forbidden => (Code::PortForwardForbidden, Params::new()),
+            Sign::TargetGone => (Code::PortForwardTargetGone, object()),
+            Sign::Refused => (Code::PortForwardRefused, Params::new()),
+            Sign::PodGone => (Code::PortForwardPodGone, Params::new()),
+            Sign::PodNotReady => (
+                Code::PortForwardPodNotReady,
+                if target.kind == ForwardKind::Pod {
+                    Params::new()
+                } else {
+                    object()
+                },
+            ),
+            Sign::Lost => (Code::PortForwardLostConnection, Params::new()),
+            Sign::Unreachable => (Code::PortForwardUnreachable, Params::new()),
+        }
+    }
 }
 
-/// Runs one forward until it is stopped or ends by itself. `on_active` is called once,
-/// at the first `Forwarding from 127.0.0.1:<local>` line.
+/// Runs one forward to `target` until it is stopped or ends by itself. `on_active` is
+/// called once, at the first `Forwarding from 127.0.0.1:<local>` line.
 ///
 /// Every end takes kubectl out of [`kill_all`]'s list and kills its whole process
 /// group, then reaps it; when kubectl exited by itself (already reaped), that happens
@@ -331,7 +483,7 @@ fn says_port_busy(line: &str) -> bool {
 /// group too.
 pub async fn run_forward(
     command: ForwardCommand,
-    local: u16,
+    target: ForwardTarget,
     start_timeout: Duration,
     on_active: impl FnOnce() + Send,
     stop: CancellationToken,
@@ -364,12 +516,16 @@ pub async fn run_forward(
         };
     };
     let mut group = GroupKill::new(child.id());
-    let registered = Registered::new(child.id());
-    let mut kept = Kept::default();
+    let Some(registered) = Registered::new(child.id()) else {
+        group.kill_now();
+        let _ = child.wait().await;
+        return ForwardEnd::Stopped;
+    };
+    let mut kept = Kept::new(&target);
     let mut stderr = Lines::new(child.stderr.take());
     let ended = supervise(
         &mut child,
-        local,
+        target.local,
         start_timeout,
         on_active,
         &stop,
@@ -379,6 +535,7 @@ pub async fn run_forward(
     .await;
     // No await since `supervise` returned: when kubectl exited by itself it was reaped
     // just now, and its group is killed before anything else waits (see `GroupKill`).
+    let quits = registered.killed();
     drop(registered);
     group.kill_now();
     if matches!(ended, Ended::Exited(_)) {
@@ -395,7 +552,11 @@ pub async fn run_forward(
     // otherwise already dying (and not reaped). Refused for a child already reaped.
     let _ = child.start_kill();
     let _ = child.wait().await;
-    let stderr: Vec<String> = kept.lines.into_iter().collect();
+    if quits {
+        return ForwardEnd::Stopped;
+    }
+    let said = kept.reason();
+    let stderr: Vec<String> = kept.lines.into_iter().map(|(line, _)| line).collect();
     let failed = |code: Code, params: Params, status: Option<ExitStatus>| ForwardEnd::Failed {
         code,
         params,
@@ -405,7 +566,10 @@ pub async fn run_forward(
     };
     match ended {
         Ended::Stopped => ForwardEnd::Stopped,
-        Ended::LostConnection => failed(Code::PortForwardLostConnection, Params::new(), None),
+        Ended::Lost => {
+            let (code, params) = said.unwrap_or_else(|| Sign::Lost.reason(&target));
+            failed(code, params, None)
+        }
         Ended::Timeout => failed(
             Code::PortForwardStartTimeout,
             Params::from([(
@@ -417,12 +581,10 @@ pub async fn run_forward(
             )]),
             None,
         ),
-        Ended::Exited(status) if stderr.iter().any(|line| says_port_busy(line)) => failed(
-            Code::PortForwardLocalPortBusy,
-            Params::from([(param::PORT.to_string(), local.to_string())]),
-            status,
-        ),
         Ended::Exited(status) => {
+            if let Some((code, params)) = said {
+                return failed(code, params, status);
+            }
             let mut params = Params::new();
             if let Some(code) = status.and_then(|status| status.code()) {
                 params.insert(param::EXIT_CODE.to_string(), code.to_string());
@@ -450,34 +612,50 @@ fn signal_of(_status: ExitStatus) -> Option<i32> {
 /// How the supervision of a child ended.
 enum Ended {
     Stopped,
-    LostConnection,
+    Lost,
     Timeout,
     Exited(Option<ExitStatus>),
 }
 
-/// The last sanitized stderr lines of a forward.
-#[derive(Default)]
-struct Kept {
+/// The last sanitized stderr lines of a forward, each with what it says.
+struct Kept<'a> {
+    target: &'a ForwardTarget,
     scanner: StderrScanner,
-    lines: VecDeque<String>,
+    lines: VecDeque<(String, Option<Sign>)>,
 }
 
-impl Kept {
-    /// Takes one raw stderr line; returns whether it says the connection was lost.
+impl<'a> Kept<'a> {
+    fn new(target: &'a ForwardTarget) -> Self {
+        Kept {
+            target,
+            scanner: StderrScanner::default(),
+            lines: VecDeque::new(),
+        }
+    }
+
+    /// Takes one raw stderr line; returns whether kubectl forwards nothing any more.
     fn line(&mut self, raw: &[u8]) -> bool {
-        let Some(text) = self.scanner.scan(&String::from_utf8_lossy(raw)).text else {
+        let raw = String::from_utf8_lossy(raw);
+        let Some(text) = self.scanner.scan(&raw).text else {
             return false;
         };
         let text: String = text.chars().take(STDERR_LINE_CHARS).collect();
         if text.trim().is_empty() {
             return false;
         }
-        let lost = says_lost_connection(&text);
+        // Read from the raw line: a long name is redacted in the kept one.
+        let sign = Sign::of(&raw, self.target);
         if self.lines.len() == STDERR_KEPT {
             self.lines.pop_front();
         }
-        self.lines.push_back(text);
-        lost
+        self.lines.push_back((text, sign));
+        sign.is_some_and(Sign::ends)
+    }
+
+    /// The reason the kept lines give, if any.
+    fn reason(&self) -> Option<(Code, Params)> {
+        let sign = self.lines.iter().filter_map(|(_, sign)| *sign).min()?;
+        Some(sign.reason(self.target))
     }
 }
 
@@ -491,7 +669,7 @@ async fn supervise<R: AsyncRead + Unpin>(
     on_active: impl FnOnce() + Send,
     stop: &CancellationToken,
     stderr: &mut Lines<R>,
-    kept: &mut Kept,
+    kept: &mut Kept<'_>,
 ) -> Ended {
     let mut stdout = Lines::new(child.stdout.take());
     let mut on_active = Some(on_active);
@@ -505,7 +683,7 @@ async fn supervise<R: AsyncRead + Unpin>(
                 if let Some(raw) = line
                     && kept.line(&raw)
                 {
-                    return Ended::LostConnection;
+                    return Ended::Lost;
                 }
             }
             line = stdout.next(), if !stdout.finished() => {

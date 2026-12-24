@@ -734,6 +734,15 @@ pub mod keys {
     pub const PORT_FORWARD_TARGET: &str = "port_forward.target";
     /// "Sortie de kubectl": the caption of the stderr of a failed forward.
     pub const PORT_FORWARD_OUTPUT: &str = "port_forward.output";
+    /// "Nouvelle tentative automatique, …": what the app does while a forward reconnects
+    /// (L8: `GIVE_UP_MS` of the host).
+    pub const PORT_FORWARD_RETRYING: &str = "port_forward.retrying";
+    /// "Nouvelles tentatives pendant {duration}, sans succès": under the reason of a
+    /// forward that failed after them.
+    pub const PORT_FORWARD_RETRIED: &str = "port_forward.retried";
+    /// "{count} redirections se reconnectent" (counted): the tooltip of the number of the
+    /// sidebar entry.
+    pub const PORT_FORWARD_RECONNECTING: &str = "port_forward.reconnecting";
     /// "{state} : {url} vers {kind} {name}, port {port}": the label of a row of the page
     /// of the port-forwards.
     pub const PORT_FORWARD_ROW_LABEL: &str = "port_forward.row_label";
@@ -1388,6 +1397,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PORT_FORWARD_REMOVE,
     keys::PORT_FORWARD_TARGET,
     keys::PORT_FORWARD_OUTPUT,
+    keys::PORT_FORWARD_RETRYING,
+    keys::PORT_FORWARD_RETRIED,
+    keys::PORT_FORWARD_RECONNECTING,
     keys::PORT_FORWARD_ROW_LABEL,
     keys::PORT_FORWARD_STOPPED_ON_SWITCH,
     keys::PORT_FORWARD_PORTS,

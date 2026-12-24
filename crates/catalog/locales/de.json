@@ -805,10 +805,17 @@
     "Kein vorheriger Lauf des Containers {container}",
     "Kein vorheriger Lauf"
   ],
+  "code.port_forward.changed.message": [
+    "Der Kontext {context} oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen",
+    "Der Kontext oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen"
+  ],
   "code.port_forward.exited.message": [
     "kubectl wurde mit Exit-Code {exit_code} beendet",
     "kubectl wurde durch Signal {signal} beendet",
     "kubectl wurde beendet"
+  ],
+  "code.port_forward.forbidden.message": [
+    "Zugriff verweigert (403): Sie dürfen hier keinen Port weiterleiten"
   ],
   "code.port_forward.invalid_port.message": [
     "Port {port} liegt außerhalb des Bereichs: entfernt 1 bis 65535, lokal 1024 bis 65535",
@@ -830,15 +837,28 @@
     "Der lokale Port wird auf 127.0.0.1 bereits verwendet: Wählen Sie einen anderen"
   ],
   "code.port_forward.lost_connection.message": [
-    "kubectl hat die Verbindung zum Ziel verloren: Starten Sie erneut, sobald das Ziel wieder da ist"
+    "kubectl hat die Verbindung zum Pod verloren"
   ],
   "code.port_forward.no_ports.message": [
     "{kind} {name} deklariert keinen TCP-Port",
     "Dieses Objekt deklariert keinen TCP-Port"
   ],
+  "code.port_forward.pod_gone.message": [
+    "Der Pod, der geantwortet hat, ist nicht mehr da"
+  ],
+  "code.port_forward.pod_not_ready.message": [
+    "Kein Pod von {kind} {name} ist bereit",
+    "Der Pod ist noch nicht bereit"
+  ],
   "code.port_forward.port_not_declared.message": [
     "Port {port} ist kein Port von {kind} {name}",
     "Dieser Port ist kein Port des Service"
+  ],
+  "code.port_forward.refused.message": [
+    "Der Pod lehnt die Verbindung auf diesem Port ab"
+  ],
+  "code.port_forward.sign_in.message": [
+    "kubectl konnte sich nicht am Cluster anmelden"
   ],
   "code.port_forward.spawn_failed.message": [
     "kubectl konnte nicht gestartet werden: {path}",
@@ -847,6 +867,16 @@
   "code.port_forward.start_timeout.message": [
     "kubectl hat die Weiterleitung nicht innerhalb von {seconds} s gestartet",
     "kubectl hat die Weiterleitung nicht rechtzeitig gestartet"
+  ],
+  "code.port_forward.target_gone.message": [
+    "{kind} {name} existiert nicht mehr oder ist beendet",
+    "Dieses Objekt existiert nicht mehr oder ist beendet"
+  ],
+  "code.port_forward.unreachable.message": [
+    "Der Cluster oder der Node des Pods antwortet nicht"
+  ],
+  "code.port_forward.woke_up.message": [
+    "Der Computer ist aus dem Ruhezustand aufgewacht"
   ],
   "code.protected.identity_unconfirmed.message": [
     "Deaktiviert, solange die Identität {user} nicht bestätigt ist",
@@ -2421,7 +2451,7 @@
   "palette.switch_context": "Kontext wechseln…",
   "palette.switch_namespace": "Namespace wechseln…",
   "port_forward.action": "Portweiterleitung…",
-  "port_forward.calm": "Im Cluster ändert sich nichts. kubectl port-forward lauscht nur auf 127.0.0.1, und Sie können es jederzeit auf der Seite Portweiterleitungen beenden.",
+  "port_forward.calm": "Im Cluster ändert sich nichts. kubectl port-forward lauscht nur auf 127.0.0.1. Eine verlorene Verbindung wird auf demselben Port wiederhergestellt, und Sie können sie jederzeit auf der Seite Portweiterleitungen beenden.",
   "port_forward.copy_url": "URL kopieren",
   "port_forward.declared": "Deklariert:",
   "port_forward.empty": "Keine Portweiterleitung. Starten Sie eine von einem Service, einem Pod, einem Deployment oder einem StatefulSet aus (⇧F).",
@@ -2436,9 +2466,13 @@
   "port_forward.palette_hint": "lokaler Port auf 127.0.0.1",
   "port_forward.ports": "Ports",
   "port_forward.reach": "Dieser Computer erreicht {kind} {name} von {context} unter {url}.",
+  "port_forward.reconnecting.one": "{count} Portweiterleitung wird neu verbunden",
+  "port_forward.reconnecting.other": "{count} Portweiterleitungen werden neu verbunden",
   "port_forward.remote_port": "Entfernter Port",
   "port_forward.remove": "Entfernen",
   "port_forward.restart": "Erneut starten…",
+  "port_forward.retried": "Neue Versuche über {duration}, ohne Erfolg",
+  "port_forward.retrying": "Automatischer neuer Versuch, auf demselben Port, höchstens 5 min lang",
   "port_forward.row_label": "{state}: {url} zu {kind} {name}, Port {port}",
   "port_forward.section": "Portweiterleitungen",
   "port_forward.start": "Starten",

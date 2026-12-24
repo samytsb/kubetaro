@@ -154,6 +154,8 @@
 .nav .n, .nav-title .n { flex: none; font-size: 12px; font-weight: 630; font-stretch: 93%; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .nav .n.bad, .nav-title .n.bad { color: var(--critical-text); }
 .nav .n.warn, .nav-title .n.warn { color: var(--warning-text); }
+/* Some port-forward reconnects: the sync sign before the number. */
+.nav .n:has(.icon) { display: inline-flex; align-items: center; gap: var(--space-1); }
 /* The screen shown: the wash of a selection on the air is a solid ground, and its ink goes
    with it, for the count too. */
 .nav.active { background: var(--selection-wash); color: var(--r-on-solid); font-weight: 560; }

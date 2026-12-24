@@ -9,11 +9,15 @@
 //!
 //! The page of the port-forwards (the "Port-forwards" entry of "Network") lists the
 //! forwards of the host status, newest first: a row shows its local URL, its object and
-//! remote port, and its state (Starting, Active, Failed, Stopped, in English). Its
-//! button stops it while it runs, or removes it once it ended; a click on the row (or
-//! Enter on the keyboard cursor) unfolds it (copy the URL, open it in the browser while
-//! it is active, stop it, start it again, remove it, and for a failure what kubectl
-//! said).
+//! remote port, and its state (Starting, Active, Reconnecting, Failed, Stopped, in
+//! English). Its button stops it while it runs, or removes it once it ended; a click on
+//! the row (or Enter on the keyboard cursor) unfolds it (copy the URL, open it in the
+//! browser while it is active, stop it, start it again, remove it, and for a failure or a
+//! reconnection why and what kubectl said).
+//!
+//! A forward that reconnects has the two arrows of a sync in place of its dot
+//! ([`state_sign`]) and says since when ([`state_word`]), here and in the ports of a
+//! detail ([`super::ports`]).
 
 use std::rc::Rc;
 
@@ -502,14 +506,62 @@ pub fn page(view: &View) -> Element {
     }
 }
 
-/// One forward of the page: its dot, URL, object and remote port, its state word when
-/// it is not active, and the button that stops it (running) or removes it (ended);
-/// unfolded, its panel under it.
+/// The sign of a state before a forward: its dot, or the two arrows of a sync while it
+/// reconnects (the color is never the only sign).
+pub(super) fn state_sign(state: &ForwardState, size: u32) -> Element {
+    let class = state_class(state);
+    if state.is_reconnecting() {
+        return rsx! {
+            span { class: "pf-sign {class}", {icons::sync(size)} }
+        };
+    }
+    rsx! {
+        span { class: "dot {class}" }
+    }
+}
+
+/// The word of a state, in English, and since when a forward reconnects. That time is not
+/// read out: it changes every second in a live region.
+pub(super) fn state_word(view: &View, state: &ForwardState) -> Element {
+    let class = state_class(state);
+    let word = state.word();
+    let elapsed = match state {
+        ForwardState::Reconnecting { since, .. } => {
+            Some(view.catalog().age(*since, view.frame.now.max(*since)))
+        }
+        _ => None,
+    };
+    rsx! {
+        span { class: "pf-state {class}",
+            "{word}"
+            if let Some(elapsed) = elapsed {
+                span { "aria-hidden": "true", " {elapsed}" }
+            }
+        }
+    }
+}
+
+/// Why a forward was lost, while it reconnects.
+pub(super) fn lost_reason(view: &View, state: &ForwardState) -> Option<String> {
+    match state {
+        ForwardState::Reconnecting { code, params, .. } => {
+            Some(super::protected::reason_text(view, *code, params))
+        }
+        _ => None,
+    }
+}
+
+/// One forward of the page: its sign, URL, object and remote port, its state word when
+/// it is not active (after why, while it reconnects), and the button that stops it
+/// (running) or removes it (ended); unfolded, its panel under it.
 fn forward_row(view: &View, row: Row) -> Element {
     let catalog = view.catalog();
     let id = row.forward.id;
-    let state = state_class(&row.forward.state);
-    let word = (row.forward.state != ForwardState::Active).then(|| row.forward.state.word());
+    let state = &row.forward.state;
+    let sign = state_sign(state, 13);
+    // Unfolded, its panel says it.
+    let why = lost_reason(view, state).filter(|_| !row.open);
+    let word = (*state != ForwardState::Active).then(|| state_word(view, state));
     let running = row.forward.state.is_running();
     let (action_label, command) = if running {
         (
@@ -549,12 +601,13 @@ fn forward_row(view: &View, row: Row) -> Element {
                                 Vec::new()
                             })
                     },
-                    span { class: "dot {state}" }
+                    {sign}
                     span { class: "pf-url", "{row.url}" }
                     span { class: "pf-target", "{row.target}" }
-                    if let Some(word) = word {
-                        span { class: "pf-state {state}", "{word}" }
+                    if let Some(why) = why {
+                        span { class: "pf-why", title: "{why}", "{why}" }
                     }
+                    {word}
                 }
                 button {
                     class: "icon-btn pf-act",
@@ -574,15 +627,69 @@ fn forward_row(view: &View, row: Row) -> Element {
     }
 }
 
+/// What the panel says of a failure or of a reconnection: why, what the app does or did,
+/// and the last lines of kubectl.
+fn trouble(view: &View, state: &ForwardState) -> Element {
+    let catalog = view.catalog();
+    let (code, params, stderr, note) = match state {
+        ForwardState::Reconnecting {
+            code,
+            params,
+            stderr,
+            ..
+        } => (
+            code,
+            params,
+            stderr,
+            Some(catalog.text(keys::PORT_FORWARD_RETRYING)),
+        ),
+        ForwardState::Failed {
+            code,
+            params,
+            stderr,
+            retried_for,
+        } => {
+            let note = retried_for.map(|tried| {
+                let duration = catalog.age(0, tried);
+                catalog.text_with(keys::PORT_FORWARD_RETRIED, &[("duration", &duration)])
+            });
+            (code, params, stderr, note)
+        }
+        _ => return rsx! {},
+    };
+    let class = state_class(state);
+    let why = super::protected::reason_text(view, *code, params);
+    let lines: Vec<String> = stderr
+        .iter()
+        .take(crate::port_forward::OUTPUT_LINES)
+        .map(|line| display_safe(line).into_owned())
+        .collect();
+    let output = lines.join("\n");
+    let caption = catalog.text(keys::PORT_FORWARD_OUTPUT);
+    rsx! {
+        p { class: "pf-failure {class}", "{why}" }
+        if let Some(note) = note {
+            p { class: "pf-note", "{note}" }
+        }
+        if !lines.is_empty() {
+            p { class: "pf-output-caption", "{caption}" }
+            // A reversed column: it opens scrolled to the last line.
+            pre { class: "pf-output",
+                span { "{output}" }
+            }
+        }
+    }
+}
+
 /// The panel of an unfolded row: the state and the URL, the object and its port, for a
-/// failure why and what kubectl said, then the actions. Its first button takes the
-/// focus, Tab goes round its buttons; Escape or Enter on the row folds it.
+/// failure or a reconnection why and what kubectl said ([`trouble`]), then the actions.
+/// Its first button takes the focus, Tab goes round its buttons; Escape or Enter on the
+/// row folds it.
 fn panel(view: &View, row: &Row) -> Element {
     let catalog = view.catalog();
     let forward = &row.forward;
     let id = forward.id;
-    let state = state_class(&forward.state);
-    let word = forward.state.word();
+    let word = state_word(view, &forward.state);
     let element_id = url_id(id);
     let qualified = display_safe(&super::detail::qualified(&forward.object)).into_owned();
     let port = forward.remote_port.to_string();
@@ -594,25 +701,7 @@ fn panel(view: &View, row: &Row) -> Element {
             ("port", &port),
         ],
     );
-    let (failure, output) = match &forward.state {
-        ForwardState::Failed {
-            code,
-            params,
-            stderr,
-        } => {
-            let lines: Vec<String> = stderr
-                .iter()
-                .take(crate::port_forward::OUTPUT_LINES)
-                .map(|line| display_safe(line).into_owned())
-                .collect();
-            (
-                Some(super::protected::reason_text(view, *code, params)),
-                (!lines.is_empty()).then(|| lines.join("\n")),
-            )
-        }
-        _ => (None, None),
-    };
-    let output_caption = catalog.text(keys::PORT_FORWARD_OUTPUT);
+    let trouble = trouble(view, &forward.state);
     let copy_label = catalog.text(keys::PORT_FORWARD_COPY_URL);
     let open_label = catalog.text(keys::PORT_FORWARD_OPEN);
     let stop_label = catalog.text(keys::PORT_FORWARD_STOP);
@@ -624,7 +713,8 @@ fn panel(view: &View, row: &Row) -> Element {
     let url = row.url.clone();
     let object: ObjectKey = forward.object.clone();
     let (remote, local) = (forward.remote_port, forward.local_port);
-    // The buttons in Tab order: "Copier l'URL", then two actions (one while starting).
+    // The buttons in Tab order: "Copier l'URL", then two actions (one while starting or
+    // reconnecting).
     let count = panel_buttons(&forward.state);
     let handles = view.handles;
     let copy_view = view.clone();
@@ -634,7 +724,7 @@ fn panel(view: &View, row: &Row) -> Element {
     rsx! {
         div { class: "pf-panel", role: "group", "aria-label": "{row.label}",
             p { class: "pf-panel-head",
-                span { class: "pf-state {state}", "{word}" }
+                {word}
                 code { id: "{element_id}", class: "selectable", "{url}" }
                 button {
                     class: "icon-btn",
@@ -654,16 +744,7 @@ fn panel(view: &View, row: &Row) -> Element {
                 }
             }
             p { class: "pf-panel-target", "{target}" }
-            if let Some(failure) = failure {
-                p { class: "pf-failure", "{failure}" }
-            }
-            if let Some(output) = output {
-                p { class: "pf-output-caption", "{output_caption}" }
-                // A reversed column: it opens scrolled to the last line.
-                pre { class: "pf-output",
-                    span { "{output}" }
-                }
-            }
+            {trouble}
             div { class: "pf-panel-actions",
                 if active {
                     a {
@@ -720,11 +801,11 @@ fn panel(view: &View, row: &Row) -> Element {
 }
 
 /// How many buttons the panel of a forward in `state` has: "Copier l'URL", then
-/// "Ouvrir dans le navigateur" and "Arrêter" while active, "Arrêter" while starting,
-/// "Relancer…" and "Retirer" once ended.
+/// "Ouvrir dans le navigateur" and "Arrêter" while active, "Arrêter" while starting or
+/// reconnecting, "Relancer…" and "Retirer" once ended.
 fn panel_buttons(state: &ForwardState) -> usize {
     match state {
-        ForwardState::Starting => 2,
+        ForwardState::Starting | ForwardState::Reconnecting { .. } => 2,
         ForwardState::Active | ForwardState::Failed { .. } | ForwardState::Stopped => 3,
     }
 }
@@ -864,6 +945,16 @@ mod tests {
             code: Code::PortForwardLostConnection,
             params: Params::new(),
             stderr: vec!["error: lost connection to pod".to_string()],
+            retried_for: Some(300_000),
+        }
+    }
+
+    fn reconnecting(since: kd_api::UnixMillis) -> ForwardState {
+        ForwardState::Reconnecting {
+            since,
+            code: Code::PortForwardPodGone,
+            params: Params::new(),
+            stderr: Vec::new(),
         }
     }
 
@@ -873,13 +964,14 @@ mod tests {
         dioxus_ssr::render(dom)
     }
 
-    /// Tab goes round the buttons of an unfolded row, both ways; a starting forward has
-    /// two ("Copier l'URL", "Arrêter"), the others three.
+    /// Tab goes round the buttons of an unfolded row, both ways; a starting or reconnecting
+    /// forward has two ("Copier l'URL", "Arrêter"), the others three.
     #[test]
     fn tab_goes_round_the_unfolded_row() {
         let active = panel_buttons(&ForwardState::Active);
         assert_eq!(active, 3);
         assert_eq!(panel_buttons(&ForwardState::Starting), 2);
+        assert_eq!(panel_buttons(&reconnecting(0)), 2);
         assert_eq!(panel_buttons(&failed()), 3);
         assert_eq!(cycle(0, active, false), 1);
         assert_eq!(cycle(2, active, false), 0, "past the last: the first");
@@ -942,6 +1034,33 @@ mod tests {
                 && after.contains(">Relancer…<")
                 && after.contains(">Retirer<"),
             "{after}"
+        );
+        assert!(
+            after.contains(">Nouvelles tentatives pendant 5m, sans succès<"),
+            "{after}"
+        );
+
+        // The same row while it reconnects: the sync sign in place of its dot, since when
+        // (not read out), why, and "Arrêter" alone.
+        let now = fixture::screen_two().now;
+        *rows.0.borrow_mut() = vec![forward(2, 9090, reconnecting(now - 42_000))];
+        let lost = rerender(&mut dom);
+        assert!(
+            lost.contains("class=\"pf-sign reconnecting\"") && !lost.contains("class=\"dot"),
+            "{lost}"
+        );
+        assert!(
+            lost.contains("Reconnecting<span aria-hidden=\"true\"> 42s</span>"),
+            "{lost}"
+        );
+        assert!(
+            lost.contains(">Le Pod qui répondait n&#39;est plus là<")
+                && lost.contains(">Nouvelle tentative automatique, sur le même port"),
+            "{lost}"
+        );
+        assert!(
+            lost.contains(">Arrêter<") && !lost.contains(">Relancer…<"),
+            "{lost}"
         );
 
         *rows.0.borrow_mut() = Vec::new();

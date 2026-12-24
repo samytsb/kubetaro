@@ -281,6 +281,8 @@ pub(crate) struct Count {
     pub(crate) tone: &'static str,
     /// What it counts, in its tooltip.
     pub(crate) title: Option<String>,
+    /// It counts port-forwards and some reconnect: the sync sign stands before it.
+    pub(crate) reconnecting: bool,
 }
 
 /// The count of an entry: the failing objects in the color of an alarm, else the objects to
@@ -293,12 +295,14 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
             value: failing,
             tone: "bad",
             title: Some(title),
+            reconnecting: false,
         });
     }
     (watch > 0).then(|| Count {
         value: watch,
         tone: "warn",
         title: Some(catalog.text_count(ov_keys::HEALTH_WATCH, watch, &[])),
+        reconnecting: false,
     })
 }
 
@@ -366,14 +370,23 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
                 value: open,
                 tone,
                 title: None,
+                reconnecting: false,
             })
         }
         Screen::PortForwards => {
-            let running = crate::port_forward::running(&view.frame.status.forwards);
+            let forwards = &view.frame.status.forwards;
+            let number = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
+            let running = number(crate::port_forward::running(forwards));
+            let lost = number(crate::port_forward::reconnecting(forwards));
+            let catalog = view.catalog();
             (running > 0).then(|| Count {
-                value: u64::try_from(running).unwrap_or(u64::MAX),
-                tone: "",
-                title: None,
+                value: running,
+                tone: if lost > 0 { "warn" } else { "" },
+                title: (lost > 0).then(|| {
+                    let count = catalog.count(lost);
+                    catalog.text_count(keys::PORT_FORWARD_RECONNECTING, lost, &[("count", &count)])
+                }),
+                reconnecting: lost > 0,
             })
         }
         Screen::Kind(id) => kind_count(view, id),
@@ -436,11 +449,12 @@ fn kind_count(view: &View, id: ResourceId) -> Option<Count> {
 }
 
 /// The count of a folded section or group: the counts of the entries it hides, added
-/// up (failing first, else to watch). The Issues entry counts issues, not objects: it
-/// is left out.
+/// up (failing first, else to watch). The Issues entry counts issues and Port-forwards the
+/// forwards, not objects: they are left out.
 fn hidden_count<'a>(view: &View, screens: impl Iterator<Item = &'a Screen>) -> Option<Count> {
     let (mut failing, mut watch) = (0u64, 0u64);
-    for screen in screens.filter(|screen| **screen != Screen::Issues) {
+    let objects = |screen: &&Screen| !matches!(screen, Screen::Issues | Screen::PortForwards);
+    for screen in screens.filter(objects) {
         match screen_count(view, *screen) {
             Some(Count {
                 value, tone: "bad", ..
@@ -491,17 +505,26 @@ fn count_element(view: &View, count: Option<Count>) -> Element {
     }
     let value = view.catalog().count(count.value);
     rsx! {
-        span { class: "{class}", title: count.title, "{value}" }
+        span { class: "{class}", title: count.title,
+            if count.reconnecting {
+                {super::icons::sync(11)}
+            }
+            "{value}"
+        }
     }
 }
 
 /// The name of an entry as it is drawn: alone in the open sidebar, with its count in the
-/// rail ("Pods: 280 failing"), where the dot does not say it.
+/// rail ("Pods: 280 failing"), where the dot does not say it; how many forwards reconnect
+/// rather than how many run.
 fn told(view: &View, name: &str, count: Option<&Count>) -> String {
     let Some(count) = count.filter(|_| rail(view)) else {
         return name.to_string();
     };
     let catalog = view.catalog();
+    if let Some(lost) = count.title.as_deref().filter(|_| count.reconnecting) {
+        return catalog.text_with(room_keys::RAIL_COUNT, &[("name", name), ("count", lost)]);
+    }
     let key = match count.tone {
         "bad" => room_keys::RAIL_FAILING,
         "warn" => room_keys::RAIL_WATCH,

@@ -10,10 +10,11 @@ use std::time::Duration;
 use auth_support::{FakeDir, file_complete, process_alive, wait_until};
 use kd_api::Code;
 use kd_api::codes::param;
+use kd_api::port_forward::ForwardKind;
 use kd_core::live::ResolvedEnv;
 use kd_core::port_forward::{
-    CancellationToken, ForwardCommand, ForwardEnd, kill_all, parse_forwarding, run_forward,
-    says_lost_connection,
+    CancellationToken, ForwardCommand, ForwardEnd, ForwardTarget, kill_all, parse_forwarding,
+    run_forward,
 };
 
 /// `kill_all` is process-wide: the tests of this file run one at a time.
@@ -27,6 +28,18 @@ fn fake(dir: &FakeDir, body: &str) -> ForwardCommand {
     let program = dir.script("kubectl", body);
     let env = ResolvedEnv::from_pairs([("PATH".to_string(), "/usr/bin:/bin".to_string())]);
     ForwardCommand::new(program, Vec::new(), &env, None, None)
+}
+
+/// The Service the fakes forward to.
+fn target() -> ForwardTarget {
+    ForwardTarget {
+        context: "dev".to_string(),
+        namespace: "payments".to_string(),
+        kind: ForwardKind::Service,
+        name: "api".to_string(),
+        local: LOCAL,
+        remote: 80,
+    }
 }
 
 /// The Forwarding line of the fakes.
@@ -97,7 +110,6 @@ async fn output_states() {
         8081
     ));
     assert!(!parse_forwarding("Handling connection for 8080", 8080));
-    assert!(says_lost_connection("error: lost connection to pod"));
 
     // (a) Active, then a lost connection; the witness token never stays.
     let dir = FakeDir::new();
@@ -113,7 +125,7 @@ async fn output_states() {
     let counter = std::sync::Arc::clone(&actives);
     let end = run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(10),
         move || {
             counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -130,6 +142,36 @@ async fn output_states() {
     );
     assert!(!format!("{end:?}").contains("witness"), "{end:?}");
 
+    // (a2) kubectl goes on after its Pod died and says so on a connection of the user:
+    // the run ends, and the whole group with it.
+    let dir = FakeDir::new();
+    let pid_file = dir.path("pid");
+    let command = fake(
+        &dir,
+        &format!(
+            "echo $$ > '{}'\n{}\necho 'Handling connection for {LOCAL}'\n\
+             echo 'E1224 10:00:00.000000 1 portforward.go:413] \"Unhandled Error\" err=\"an error \
+             occurred forwarding {LOCAL} -> 80: error forwarding port 80 to pod 3a9f, uid : \
+             failed to find sandbox in store: not found\"' >&2\nexec sleep 300",
+            pid_file.display(),
+            forwarding_line()
+        ),
+    );
+    let end = run_forward(
+        command,
+        target(),
+        Duration::from_secs(10),
+        || {},
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(failure(&end).0, Code::PortForwardPodGone);
+    let leader = pid_in(&pid_file);
+    assert!(
+        wait_until(Duration::from_secs(5), || !process_alive(leader)).await,
+        "kubectl {leader} outlived its Pod"
+    );
+
     // (b) The local port is taken: kubectl says so and exits 1.
     let dir = FakeDir::new();
     let command = fake(
@@ -142,7 +184,7 @@ async fn output_states() {
     );
     let end = run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(10),
         || {},
         CancellationToken::new(),
@@ -162,7 +204,7 @@ async fn output_states() {
     );
     let end = run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(10),
         || {},
         CancellationToken::new(),
@@ -187,7 +229,7 @@ async fn output_states() {
     );
     let end = run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_millis(300),
         || {},
         CancellationToken::new(),
@@ -246,7 +288,7 @@ async fn stop_drop_and_quit() {
     let stop = CancellationToken::new();
     let task = tokio::spawn(run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(30),
         || {},
         stop.clone(),
@@ -262,7 +304,7 @@ async fn stop_drop_and_quit() {
     let (command, child_file, leader_file) = sleeper(&dir);
     let task = tokio::spawn(run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(30),
         || {},
         CancellationToken::new(),
@@ -277,7 +319,7 @@ async fn stop_drop_and_quit() {
     let (command, child_file, leader_file) = sleeper(&dir);
     let task = tokio::spawn(run_forward(
         command,
-        LOCAL,
+        target(),
         Duration::from_secs(30),
         || {},
         CancellationToken::new(),
@@ -289,5 +331,5 @@ async fn stop_drop_and_quit() {
         "kill_all left the group"
     );
     let end = task.await.expect("the forward task ends");
-    assert!(matches!(end, ForwardEnd::Failed { .. }), "{end:?}");
+    assert_eq!(end, ForwardEnd::Stopped, "a quit is no failure to retry");
 }
