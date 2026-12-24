@@ -6,6 +6,6 @@ professional enough, and clarity is lost. One abstract picture in the header of 
 its place ([DESIGN.md](../../../DESIGN.md),
 [pictures](../header/)).
 
-The file stays as the reference of what is not ported yet: the frame, the dark slab, the lists,
-the details, Why and the dialogs. Do not follow its room, its four hours of light, the wires and
+The file stays as the first drawing of the frame, the lists, the details, Why and the dialogs,
+which the app has since 2026-12-24. Do not follow its room, its four hours of light, the wires and
 tags between the room and the page, nor its Overview.

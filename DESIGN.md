@@ -108,8 +108,8 @@ components:
 
 | Question | Document |
 |---|---|
-| What does a screen not ported yet look like, and every surface not drawn here? | [docs/design/triage/DESIGN.md](docs/design/triage/DESIGN.md) |
-| What are we building? | this file. The [prototype](docs/design/server-room/index.html) stays the reference of the lists, the details, Why and the dialogs not ported yet; **its server room and its four hours are no longer followed** ([why](docs/design/server-room/README.md)) |
+| What are the parts and the words of a surface this file does not draw? | [docs/design/triage/DESIGN.md](docs/design/triage/DESIGN.md) |
+| What are we building? | this file. The [prototype](docs/design/server-room/index.html) is where the lists, the details, Why and the dialogs were first drawn; **its server room and its four hours are no longer followed** ([why](docs/design/server-room/README.md)) |
 | How does the app behave? | [docs/behaviour.md](docs/behaviour.md). It wins over this file on behaviour. The exceptions are listed in [Status and migration](#status-and-migration) |
 
 ![The Overview by day, 500 Nodes, five problems](docs/design/header/day.jpg)
@@ -408,7 +408,7 @@ the Linux title bar.
 4. If a surface needs a colour or a size that is not here, it is drawn and approved first, then added to this file.
 5. A chain of more than four links keeps a vertical rail, with the discs and the letters of a link of Why. So do a page under 900 and the pane of Issues.
 
-**Where the prototype contradicts `docs/behaviour.md`.** "Behaviour" means the prototype is not followed. "This file" means the rule is rewritten there first, before the screen is ported; until then the rule stands. A size, a face, a colour or a place written in `docs/behaviour.md` is the Triage look: this file wins once the screen is ported.
+**Where the prototype contradicts `docs/behaviour.md`.** "Behaviour" means the prototype is not followed. "This file" means the rule is rewritten there first, before the screen is ported; until then the rule stands. Where a size, a face or a colour written in `docs/behaviour.md` differs from this file, this file wins.
 
 | Rule | Prototype | Wins |
 |---|---|---|
