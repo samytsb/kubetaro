@@ -7,7 +7,7 @@
 //! two spacer elements that give the scroll area its full height. Filter, saved view,
 //! sort, freeze and reorder are computed by the core; the UI sends commands and shows
 //! the published result. The columns are as wide as what they hold (the rows drawn);
-//! a narrower table (the drawer docked next to it) gives up columns by priority before it
+//! a narrower table (a small window) gives up columns by priority before it
 //! cuts a value, and cuts the names last ([`crate::table::fit_columns`]).
 
 use std::rc::Rc;
@@ -763,8 +763,8 @@ fn row_element<T: TableKind>(
                 click_view
                     .update(move |ui| {
                         let table = snapshot.table;
-                        // The drawer opens on the row, or follows it (over the list under
-                        // 1 280 px, where the second click of a double click lands).
+                        // The detail of the row takes the place of the list (the second click
+                        // of a double click lands on it).
                         let mut effects = crate::drawer::click_row(
                             ui,
                             snapshot.as_ref(),

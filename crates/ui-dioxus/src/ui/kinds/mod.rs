@@ -303,8 +303,8 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
 /// The Overview part of an object of the generic browser: its API version and the key
 /// fields of its kind (those the page shows nowhere else; prose in the UI font), the
 /// part of its group file, its declared ports (each with its forward), then its
-/// conditions (for a kind that has some). The kind itself is in the eyebrow of the
-/// drawer and the meta line.
+/// conditions (for a kind that has some). The kind itself is in the line of
+/// facts of the detail.
 pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let catalog = view.catalog();
     let key = view.ui.detail.as_ref().map(|detail| detail.key.clone());

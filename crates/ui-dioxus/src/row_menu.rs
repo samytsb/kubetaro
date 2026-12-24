@@ -162,18 +162,13 @@ pub fn is_menu_key(input: &KeyInput) -> bool {
     }
 }
 
-/// Opens `menu`: the other menus close (one menu at a time), and so does a drawer
-/// (the detail, the issue pane) lying over the end of the rows; the rows take the
-/// focus. The row is not selected.
+/// Opens `menu`: the other menus close (one menu at a time), and so does the issue pane
+/// lying over the end of the rows; the rows take the focus. The row is not selected.
 pub fn open(ui: &mut UiState, menu: RowMenu) -> Vec<Effect> {
     close_other_menus(ui);
     let mut effects = Vec::new();
-    if !ui.drawer_docked() {
-        if ui.detail.is_some() {
-            effects = crate::keys::close_detail(ui);
-        } else if ui.pane_visible() {
-            effects = crate::issues::close_pane(ui);
-        }
+    if !ui.pane_docked() && ui.pane_visible() {
+        effects = crate::issues::close_pane(ui);
     }
     ui.row_menu = Some(menu);
     ui.focus = Region::Table;

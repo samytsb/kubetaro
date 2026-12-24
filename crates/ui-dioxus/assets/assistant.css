@@ -5,7 +5,7 @@
    its left. Sizes that are not tokens: the 6 px dot, the 3 px card border, the 160 px
    field, the 24 px follow threshold (in Rust). */
 .as-panel {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--drawer-min-w);
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--assistant-w);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   background: var(--raised); border-left: var(--border) solid var(--line); box-shadow: var(--popover-shadow);
   animation: drawer-in var(--dur-panel) var(--ease-out);

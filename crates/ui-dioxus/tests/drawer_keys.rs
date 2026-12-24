@@ -1,10 +1,8 @@
-//! The keys of the lists and of the detail drawer (Triage, frames A2 and A3), on the
-//! reducer with the screen 2 fixture: `1` to `4` show the saved views; Enter opens the
-//! drawer on the row with the focus in it, j/k move the selection and the drawer
-//! follows (a generic kind asks the cluster once, where the selection rests); Escape
-//! closes the drawer and gives the focus back to the list; `z` gives the drawer the
-//! whole panel and back; `w` opens the Why tab of the row; ⌘⌫ and `⇧F` ask for the
-//! object of the drawer.
+//! The keys of the lists and of a detail, on the reducer with the screen 2 fixture: `1` to
+//! `4` show the saved views; Enter opens the detail of the row in the place of the list,
+//! j/k go to the next and the previous row (a generic kind asks the cluster once, where
+//! the selection rests); Escape goes back to the list, the row still selected; `w` opens
+//! the Why tab of the row; ⌘⌫ and `⇧F` ask for the object of the detail.
 
 use std::time::{Duration, Instant};
 
@@ -190,9 +188,9 @@ fn digits_show_the_saved_views_of_the_list() {
     assert_eq!(ui.focus, Region::Table);
 }
 
-/// j/k alone select rows without a request; Enter opens the drawer of the row with the
-/// focus in it; from then on j/k (in the list or in the drawer) move the selection and
-/// the drawer follows, a Pod asked at once (the core builds it from its own state).
+/// j/k alone select rows without a request; Enter opens the detail of the row; from then on
+/// j/k go to the next and the previous row, a Pod asked at once (the core builds it from
+/// its own state), and the list left there is scrolled to the row to come back to.
 #[test]
 fn enter_opens_the_drawer_and_j_k_move_it_with_the_selection() {
     let view = pods();
@@ -214,7 +212,7 @@ fn enter_opens_the_drawer_and_j_k_move_it_with_the_selection() {
     assert_eq!(opens(&outcome), vec![row(&view, 0)]);
     assert_eq!(shown(&ui), Some((&row(&view, 0), DetailTab::Overview)));
     assert_eq!(ui.focus, Region::Detail);
-    assert!(!ui.list_covered(), "the list stays beside the drawer");
+    assert!(ui.list_covered(), "in the place of the list");
     // j in the drawer: the next row, the drawer on it, the focus stays in the drawer.
     let outcome = press(&mut ui, &view, KeyInput::char("j"));
     assert!(sent(&outcome).contains(&Command::Select {
@@ -222,21 +220,24 @@ fn enter_opens_the_drawer_and_j_k_move_it_with_the_selection() {
         key: Some(row(&view, 1)),
     }));
     assert_eq!(opens(&outcome), vec![row(&view, 1)]);
+    assert!(outcome.effects.contains(&Effect::RevealRow {
+        table: TableId::Pods,
+        index: 1
+    }));
     assert_eq!(shown(&ui), Some((&row(&view, 1), DetailTab::Overview)));
     assert_eq!(ui.focus, Region::Detail);
-    // j/k in the list too (⌘2), the focus left there.
+    // ⌘2, the region of the list, is the detail that stands in its place.
     press(&mut ui, &view, KeyInput::command_digit(2));
-    assert_eq!(ui.focus, Region::Table);
+    assert_eq!(ui.focus, Region::Detail);
     let outcome = press(&mut ui, &view, KeyInput::char("k"));
     assert_eq!(opens(&outcome), vec![row(&view, 0)]);
     assert_eq!(shown(&ui), Some((&row(&view, 0), DetailTab::Overview)));
-    assert_eq!(ui.focus, Region::Table);
     assert_eq!(ui.chain.start, None, "no chain asked for on j/k");
     assert_eq!(ui.history.len(), 1, "following adds no place to ⌘[");
 }
 
 /// On a generic list each row is a cluster read: j/k pressed fast send one `OpenDetail`,
-/// for the row where they stop, once the selection rests; Enter there sends it at once.
+/// for the row where they stop, once the selection rests.
 #[test]
 fn a_generic_drawer_asks_once_where_the_selection_rests() {
     let view = Deployments::new();
@@ -276,13 +277,16 @@ fn a_generic_drawer_asks_once_where_the_selection_rests() {
         ))
     );
     assert_eq!(kd_ui_dioxus::drawer::take_due(&mut ui), None);
-    // In the list (⌘2), up one, then Enter at once: the read goes with the Enter.
-    press_on(&mut ui, &view, KeyInput::command_digit(2));
+    // Up one and back to the list at once: the detail left is never read.
     let outcome = press_on(&mut ui, &view, KeyInput::char("k"));
     assert!(opens(&outcome).is_empty());
-    let outcome = press_on(&mut ui, &view, key(KeyName::Enter));
-    assert_eq!(opens(&outcome), vec![view.0[2].clone()]);
+    press_on(&mut ui, &view, key(KeyName::Escape));
     assert_eq!(kd_ui_dioxus::drawer::take_due(&mut ui), None);
+    assert_eq!(
+        ui.table(TableId::Resources).displayed_selection(None),
+        Some(view.0[2].clone()),
+        "back on the row of the detail"
+    );
 }
 
 #[test]
@@ -307,53 +311,9 @@ fn escape_closes_the_drawer_and_gives_the_focus_back_to_the_list() {
         ui.pods.filter_draft, "api",
         "the filter is cleared only after"
     );
-    // The drawer open with the focus in the list: Escape closes the drawer first.
-    press(&mut ui, &view, key(KeyName::Enter));
-    press(&mut ui, &view, KeyInput::command_digit(2));
-    let outcome = press(&mut ui, &view, key(KeyName::Escape));
-    assert_eq!(sent(&outcome), vec![Command::CloseDetail]);
-    assert_eq!(ui.pods.filter_draft, "api");
-    // Then the filter.
+    // The next Escape, in the list.
     press(&mut ui, &view, key(KeyName::Escape));
     assert_eq!(ui.pods.filter_draft, "");
-}
-
-/// `z` (the "⤢" of the drawer) gives the drawer the whole main panel and back, from the
-/// drawer and from the list (whose focus then goes to the drawer, the list gone).
-#[test]
-fn z_gives_the_drawer_the_whole_panel_and_back() {
-    let view = pods();
-    let mut ui = UiState::default();
-    press(&mut ui, &view, KeyInput::char("j"));
-    assert!(
-        !press(&mut ui, &view, KeyInput::char("z")).handled,
-        "no drawer"
-    );
-    press(&mut ui, &view, key(KeyName::Enter));
-    assert!(press(&mut ui, &view, KeyInput::char("z")).handled);
-    assert!(ui.list_covered());
-    assert!(!ui.available_regions().contains(&Region::Table));
-    press(&mut ui, &view, KeyInput::char("z"));
-    assert!(!ui.list_covered());
-    // From the list.
-    press(&mut ui, &view, KeyInput::command_digit(2));
-    let outcome = press(&mut ui, &view, KeyInput::char("z"));
-    assert!(ui.list_covered());
-    assert_eq!(ui.focus, Region::Detail);
-    assert!(
-        outcome
-            .effects
-            .contains(&Effect::Focus(FocusTarget::Detail))
-    );
-    // Wide, the list is not drawn: j does not move its selection.
-    let outcome = press(&mut ui, &view, KeyInput::char("j"));
-    assert!(opens(&outcome).is_empty());
-    assert_eq!(shown(&ui).map(|(key, _)| key.clone()), Some(row(&view, 0)));
-    // Escape closes it; the next drawer opens beside the list.
-    press(&mut ui, &view, key(KeyName::Escape));
-    assert!(!ui.list_covered());
-    press(&mut ui, &view, key(KeyName::Enter));
-    assert!(ui.detail.is_some() && !ui.list_covered());
 }
 
 /// `w` opens the drawer of the row on its Why tab (a Pod, an ExternalSecret), which asks
@@ -471,34 +431,24 @@ fn an_overlay_closed_without_a_focus_move_gives_the_focus_back() {
     assert_eq!(effects, vec![Effect::Focus(FocusTarget::Table)]);
 }
 
-/// The column chooser opens beside a drawer (`c` in the rows): the list and its filter
-/// row stay drawn. Under a wide drawer the list is gone, and so is its chooser.
+/// The column chooser belongs to the list: under a detail there is none.
 #[test]
-fn c_opens_the_column_chooser_beside_a_drawer() {
+fn the_column_chooser_does_not_open_under_a_detail() {
     let view = pods();
     let mut ui = UiState::default();
     press(&mut ui, &view, KeyInput::char("j"));
-    press(&mut ui, &view, key(KeyName::Enter));
-    press(&mut ui, &view, KeyInput::command_digit(2));
-    assert!(ui.detail.is_some() && ui.focus == Region::Table);
     assert!(press(&mut ui, &view, KeyInput::char("c")).handled);
-    assert!(
-        ui.columns.menu.is_some(),
-        "the chooser opens beside the drawer"
-    );
+    assert!(ui.columns.menu.is_some());
     ui.columns.menu = None;
-    // Wide, the list is not drawn: no chooser.
-    press(&mut ui, &view, KeyInput::char("z"));
-    assert!(ui.list_covered());
+    press(&mut ui, &view, key(KeyName::Enter));
     kd_ui_dioxus::columns::open_menu(&mut ui);
     assert_eq!(ui.columns.menu, None);
 }
 
-/// A Pod drawer over a screen without its list (Issues: `s` or the row menu on an
-/// issue; the dashboard): j/k in the drawer never walk the hidden Pods list, and
-/// Escape in the content region closes the drawer first, as in a list.
+/// The detail of a Pod opened from a screen without its list (Issues, the Overview): j/k
+/// never walk the hidden Pods list, and Escape goes back to that screen.
 #[test]
-fn a_drawer_over_issues_or_the_dashboard_stays_put_and_escape_closes_it() {
+fn a_detail_opened_from_issues_or_the_overview_stays_put_and_escape_goes_back() {
     let view = pods();
     for screen in [Screen::Issues, Screen::Overview] {
         let mut ui = UiState::default();
@@ -512,12 +462,12 @@ fn a_drawer_over_issues_or_the_dashboard_stays_put_and_escape_closes_it() {
             assert_eq!(
                 shown(&ui),
                 Some((&pod, DetailTab::Overview)),
-                "{screen:?} {name}: the drawer stays on its Pod"
+                "{screen:?} {name}: the detail stays on its Pod"
             );
         }
-        // In the content region (⌘2), Escape closes the drawer and keeps the focus there.
+        // ⌘2, the region of the content, is the detail; Escape goes back to the screen.
         press(&mut ui, &view, KeyInput::command_digit(2));
-        assert_eq!(ui.focus, Region::Table);
+        assert_eq!(ui.focus, Region::Detail);
         let outcome = press(&mut ui, &view, key(KeyName::Escape));
         assert!(outcome.handled && ui.detail.is_none(), "{screen:?}");
         assert_eq!(sent(&outcome), vec![Command::CloseDetail], "{screen:?}");

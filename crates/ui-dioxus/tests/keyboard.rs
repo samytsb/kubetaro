@@ -252,7 +252,7 @@ fn command_digits_follow_the_physical_key() {
     press(&mut ui, &view, azerty);
     assert_eq!(ui.focus, Region::Table);
 
-    // No drawer yet: Cmd+4 is ours but moves nothing; so is Cmd+3 without the issue
+    // No detail yet: Cmd+4 is ours but moves nothing; so is Cmd+3 without the issue
     // pane.
     for digit in [3, 4] {
         let outcome = press(&mut ui, &view, KeyInput::command_digit(digit));
@@ -261,15 +261,16 @@ fn command_digits_follow_the_physical_key() {
         assert_eq!(ui.focus, Region::Table);
     }
 
-    // Once Enter opened the drawer, Cmd+2 goes back to the list and Cmd+4 to the
-    // drawer.
+    // Once Enter opened the detail in the place of the list, Cmd+2 and Cmd+4 both go to
+    // it.
     press(&mut ui, &view, KeyInput::char("j"));
     press(&mut ui, &view, key(KeyName::Enter));
-    assert_eq!(ui.focus, Region::Detail);
-    press(&mut ui, &view, KeyInput::command_digit(2));
-    assert_eq!(ui.focus, Region::Table);
-    press(&mut ui, &view, KeyInput::command_digit(4));
-    assert_eq!(ui.focus, Region::Detail);
+    for digit in [2, 4] {
+        press(&mut ui, &view, KeyInput::command_digit(1));
+        assert_eq!(ui.focus, Region::Sidebar);
+        press(&mut ui, &view, KeyInput::command_digit(digit));
+        assert_eq!(ui.focus, Region::Detail, "Cmd+{digit}");
+    }
 }
 
 #[test]
@@ -722,10 +723,9 @@ fn selecting_an_external_secret_asks_for_its_chain() {
         Some((&second, DetailTab::Why))
     );
     assert_eq!(requested_chain(&outcome), None);
-    // Back in the list, k moves the selection: the chain is asked for the new row (its
-    // cause banner reads it) and the drawer follows, on its Overview (the tabs that
-    // ask the cluster again are not reopened at every row).
-    press_with(&mut ui, &view, &[], KeyInput::command_digit(2));
+    // On its Overview, k goes to the previous row: the chain is asked for the new object
+    // (its cause banner reads it), which opens on its Overview too.
+    press_with(&mut ui, &view, &[], KeyInput::char("o"));
     let outcome = press_with(&mut ui, &view, &[], KeyInput::char("k"));
     assert_eq!(requested_chain(&outcome), Some(first.clone()));
     assert_eq!(
@@ -735,17 +735,16 @@ fn selecting_an_external_secret_asks_for_its_chain() {
 }
 
 #[test]
-fn escape_in_the_list_closes_the_drawer_before_the_filter() {
+fn escape_goes_back_to_the_list_before_it_clears_the_filter() {
     let view = eso_view();
     let mut ui = fixture::eso_ui();
-    ui.window.width = 1_200.0;
     ui.focus = Region::Table;
     ui.external_secrets.filter_draft = "db".to_string();
     assert!(ui.chain_shown());
     let outcome = press_with(&mut ui, &view, &[], key(KeyName::Escape));
     assert!(outcome.handled);
-    assert!(ui.detail.is_none(), "the drawer closes first");
-    assert_eq!(ui.focus, Region::Table, "the focus stays on the row");
+    assert!(ui.detail.is_none(), "back to the list first");
+    assert_eq!(ui.focus, Region::Table, "the focus is on the list");
     assert_eq!(ui.external_secrets.filter_draft, "db");
     press_with(&mut ui, &view, &[], key(KeyName::Escape));
     assert!(ui.external_secrets.filter_draft.is_empty());
@@ -805,13 +804,16 @@ fn the_why_tab_of_the_drawer_moves_between_its_nodes() {
 fn y_in_the_why_tab_copies_the_chain_in_markdown() {
     use ChainFocus::Node;
     let view = eso_view();
-    let mut ui = fixture::eso_ui();
-    ui.focus = Region::Table;
     let nodes = [Node(0), Node(1), Node(2), Node(3)];
     // In the list, `y` is not a shortcut.
-    let outcome = press_with(&mut ui, &view, &nodes, KeyInput::char("y"));
+    let mut list = UiState {
+        screen: Screen::ExternalSecrets,
+        ..UiState::default()
+    };
+    let outcome = press_with(&mut list, &view, &[], KeyInput::char("y"));
     assert!(!outcome.handled && outcome.effects.is_empty());
 
+    let mut ui = fixture::eso_ui();
     press_with(&mut ui, &view, &nodes, KeyInput::command_digit(4));
     assert_eq!(ui.focus, Region::Detail);
     let before = ui.clone();
@@ -1074,16 +1076,15 @@ fn an_external_secret_chain_does_not_follow_to_the_pods_screen() {
 
 // ------------------------------------------------------------------ drawer click guard
 
-/// The ESO view at `width` px, after a click at `t0` on its first row, as
-/// `ui::tables` handles it: the row is selected and the drawer opens on it.
-fn clicked_eso_row(width: f64, t0: Instant) -> (UiState, ObjectKey) {
+/// The ESO view after a click at `t0` on its first row, as `ui::tables` handles it: the row
+/// is selected and its detail opens in the place of the list.
+fn clicked_eso_row(t0: Instant) -> (UiState, ObjectKey) {
     let view = eso_view();
     let mut ui = UiState {
         screen: Screen::ExternalSecrets,
         clock: Clock::Fixed(t0),
         ..UiState::default()
     };
-    ui.window.width = width;
     let row = view.rows.first().expect("a row").key.clone();
     kd_ui_dioxus::drawer::click_row(&mut ui, &view, 0, row.clone());
     note_row_click(&mut ui, TableId::ExternalSecrets, row.clone());
@@ -1107,25 +1108,19 @@ fn open_store(ui: &mut UiState) -> Vec<Effect> {
 }
 
 #[test]
-fn a_double_click_on_an_external_secret_row_focuses_its_drawer_and_clicks_nothing_in_it() {
+fn a_double_click_on_a_row_opens_its_detail_and_clicks_nothing_in_it() {
     let t0 = Instant::now();
-    let (mut ui, row) = clicked_eso_row(1_200.0, t0);
-    assert!(!ui.drawer_docked());
+    let (mut ui, row) = clicked_eso_row(t0);
     assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&row));
-    assert_eq!(
-        ui.focus,
-        Region::Table,
-        "a click leaves the focus on the list"
-    );
-    // The second click and the dblclick land in the drawer 150 ms later.
+    assert_eq!(ui.focus, Region::Detail);
+    // The second click and the dblclick land in the detail 150 ms later.
     ui.clock = Clock::Fixed(t0 + Duration::from_millis(150));
     assert_eq!(ui.drawer_click_origin().map(|click| &click.key), Some(&row));
     assert!(open_store(&mut ui).is_empty(), "the link does not open");
     let copy = chain_click(&mut ui, |_| vec![Effect::CopyChain(CopyFormat::Json)]);
     assert!(copy.is_empty(), "the clipboard is left alone");
     assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&row));
-    // The dblclick of the drawer focuses the row's drawer, as the row's own would, and
-    // Escape goes back to the row.
+    // The dblclick keeps the detail of the row, and Escape goes back to the row.
     let outcome = drawer_double_click(&mut ui);
     assert!(outcome.contains(&Effect::Focus(FocusTarget::Detail)));
     assert_eq!(ui.focus, Region::Detail);
@@ -1135,9 +1130,9 @@ fn a_double_click_on_an_external_secret_row_focuses_its_drawer_and_clicks_nothin
 }
 
 #[test]
-fn the_drawer_takes_clicks_after_the_guard_and_a_docked_drawer_has_none() {
+fn the_detail_takes_clicks_after_the_guard() {
     let t0 = Instant::now();
-    let (mut ui, _) = clicked_eso_row(1_200.0, t0);
+    let (mut ui, _) = clicked_eso_row(t0);
     ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
     assert!(ui.drawer_click_origin().is_none());
     assert!(drawer_double_click(&mut ui).is_empty());
@@ -1148,17 +1143,8 @@ fn the_drawer_takes_clicks_after_the_guard_and_a_docked_drawer_has_none() {
         command: Command::OpenDetail { key: store() },
     }));
 
-    // From 1 280 px the drawer is docked next to the list: no guard at all.
-    let (mut ui, _) = clicked_eso_row(1_440.0, t0);
-    assert!(ui.drawer_docked());
-    assert!(ui.row_click.is_none());
-    ui.clock = Clock::Fixed(t0 + Duration::from_millis(150));
-    assert!(ui.drawer_click_origin().is_none());
-    assert!(drawer_double_click(&mut ui).is_empty());
-    assert!(!open_store(&mut ui).is_empty());
-
-    // A drawer closed and opened again with `w` is not guarded.
-    let (mut ui, _) = clicked_eso_row(1_200.0, t0);
+    // A detail left and opened again with `w` is not guarded.
+    let (mut ui, _) = clicked_eso_row(t0);
     kd_ui_dioxus::keys::close_detail(&mut ui);
     assert!(ui.row_click.is_none());
 }

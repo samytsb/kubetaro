@@ -11,17 +11,11 @@
 /// Keys of the detail drawer and its Logs tab, so that the UI never spells a key by
 /// hand.
 pub mod keys {
-    /// "Show the {list} of {namespace}": the title of the namespace in the eyebrow of the
-    /// drawer.
+    /// "Show the {list} of {namespace}": the title of the namespace among the facts of
+    /// a detail.
     pub const CRUMB_NAMESPACE: &str = "detail.crumb.namespace";
-    /// "Full width": the "⤢" button of the drawer (`z`).
-    pub const DRAWER_WIDE: &str = "detail.drawer.wide";
-    /// "Back beside the list": the "⤢" button of a wide drawer (`z`).
-    pub const DRAWER_NARROW: &str = "detail.drawer.narrow";
-    /// "Close details": the close button of the drawer (Escape).
+    /// "Back": the arrow at the start of a detail (Escape).
     pub const DRAWER_CLOSE: &str = "detail.drawer.close";
-    /// "Drag to resize the details": the left edge of the drawer.
-    pub const DRAWER_RESIZE: &str = "detail.drawer.resize";
     /// "More actions": the "⋯" button of the drawer and of the "Why?".
     pub const MORE: &str = "detail.more";
     /// "Properties": the section of the fields of the object.
@@ -122,10 +116,7 @@ pub mod keys {
 /// Every key of [`keys`] (counted keys without their `.one` / `.other` suffix).
 pub const ALL_KEYS: &[&str] = &[
     keys::CRUMB_NAMESPACE,
-    keys::DRAWER_WIDE,
-    keys::DRAWER_NARROW,
     keys::DRAWER_CLOSE,
-    keys::DRAWER_RESIZE,
     keys::MORE,
     keys::PROPERTIES,
     keys::FIELD_READY,

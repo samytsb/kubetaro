@@ -434,7 +434,7 @@ pub fn filter_command(table: TableId, text: String, language: Locale) -> Command
 }
 
 /// Whether `screen` draws the namespace token (a namespaced list, Issues), with no
-/// wide drawer over it (`covered`): the dashboard, the page of the port-forwards and a
+/// detail in its place (`covered`): the dashboard, the page of the port-forwards and a
 /// kind without namespaces have none. `namespaced` says whether a generic kind has
 /// namespaces (`None`: not known yet, the token shows).
 pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<bool>) -> bool {

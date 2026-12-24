@@ -1,8 +1,7 @@
 /* ======================================================================
-   Lists (Triage, frame A2): the saved-view tabs of the main bar, the filter row
-   (tokens, the "/" field, the sort label), the table edge to edge (34 px rows under a
-   32 px header) and the detail drawer on its right (560 px at first, docked from 1 280 px,
-   over the list below). Colors and shared sizes are kd-tokens variables.
+   Lists: the saved-view tabs of the main bar, the filter row (tokens, the "/" field, the
+   sort label), the table edge to edge (34 px rows under a 32 px header), and the place of
+   the detail and of the issue pane. Colors and shared sizes are kd-tokens variables.
    ====================================================================== */
 
 /* ---------- Saved views in the main bar ---------- */
@@ -178,7 +177,7 @@
    menu of a row has its catcher there. Under the menu of a row (6). When the drawer lies over
    the list, its right edge is the one of the drawer (set by Rust). */
 .selbar-slot {
-  position: absolute; z-index: 3; left: 0; bottom: var(--r-size-md); padding: 0 var(--space-3);
+  position: absolute; z-index: 3; left: 0; right: 0; bottom: var(--r-size-md); padding: 0 var(--space-3);
   display: flex; justify-content: center; container-type: inline-size; pointer-events: none;
 }
 .selbar {
@@ -288,28 +287,19 @@
 .row:hover > .rmenu > .icon-btn, .row.sel > .rmenu > .icon-btn, .irow:hover > .rmenu > .icon-btn,
 .irow.on > .rmenu > .icon-btn, .rmenu.open > .icon-btn { opacity: 1; }
 .rmenu.open > .icon-btn { background: var(--hover-wash); color: var(--text); }
-/* ---------- Columns of the main panel with the drawer docked ---------- */
-/* The drawer brings its own width, set by Rust. */
-.cols.with-drawer { grid-template-columns: minmax(0, 1fr) auto; }
 
-/* ---------- Side panels: the detail drawer and the issue pane ---------- */
+/* ---------- The detail, in the place of the list, and the issue pane beside the issues ---------- */
 .drawer, .pane {
   position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--app); border-left: var(--border) solid var(--line); outline: none;
+  background: var(--app); outline: none;
 }
+.pane { border-left: var(--border) solid var(--line); }
 .drawer:focus-visible, .pane:focus-visible { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-.drawer.docked, .pane.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
-.drawer.over, .pane.over {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: var(--drawer-w); background: var(--raised);
+.pane.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
+.pane.over {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; background: var(--raised);
   box-shadow: var(--popover-shadow); animation: drawer-in var(--dur-panel) var(--ease-out);
 }
-/* A wide drawer fills the main panel: the list is not drawn under it. */
-.drawer.wide { border-left: 0; }
-/* The left edge drags the width of the drawer, within its bounds. */
-.drawer-edge { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: var(--space-1); cursor: col-resize; }
-.drawer-edge:hover { box-shadow: inset 2px 0 0 var(--line-strong); }
-/* While the edge is dragged, the whole window follows the pointer. */
-.drag-shield { position: fixed; inset: 0; z-index: 100; cursor: col-resize; }
 
 /* A status badge: the dot and the text in the tone of the status. */
 .pbadge {

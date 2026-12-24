@@ -97,9 +97,7 @@ fn push_sizes(css: &mut String) {
         ("content-pad", layout::CONTENT_PADDING),
         ("section-gap", layout::SECTION_GAP),
         ("fbar-h", layout::FILTER_BAR_HEIGHT),
-        ("drawer-w", layout::DRAWER_WIDTH),
-        ("drawer-min-w", layout::DRAWER_MIN_WIDTH),
-        ("drawer-max-w", layout::DRAWER_MAX_WIDTH),
+        ("assistant-w", layout::ASSISTANT_WIDTH),
         ("issue-pane-w", layout::ISSUE_PANE_WIDTH),
         ("issue-row-h", layout::ISSUE_ROW_HEIGHT),
         ("group-h", layout::GROUP_HEADER_HEIGHT),
@@ -178,8 +176,7 @@ mod tests {
         assert!(css.contains("  --row-h: 34px;\n"));
         assert!(css.contains("  --header-row-h: 27px;\n"));
         assert!(css.contains("  --fbar-h: 44px;\n"));
-        assert!(css.contains("  --drawer-w: 560px;\n"));
-        assert!(css.contains("  --drawer-min-w: 440px;\n"));
+        assert!(css.contains("  --assistant-w: 440px;\n"));
         assert!(css.contains("  --detail-side-w: 330px;\n"));
         assert!(css.contains("  --log-line-h: 22px;\n"));
         assert!(css.contains("  --fs-md: 13px;\n"));

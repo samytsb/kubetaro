@@ -91,9 +91,9 @@ fn the_live_host_feeds_the_detail_and_its_logs() {
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    // The drawer of the Pod: its name in the header, its namespace in the eyebrow.
+    // The detail of the Pod: its name, its namespace among its facts.
     assert!(html.contains(&format!(
-        "id=\"detail-name\" class=\"mono\" title=\"{0}\">{0}</h2>",
+        "id=\"detail-name\" title=\"{0}\">{0}</h2>",
         pod.name
     )));
     assert!(html.contains(">payments</button>"));

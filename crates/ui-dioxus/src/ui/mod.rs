@@ -19,10 +19,9 @@
 //! (`.main.over`): the picture shows through it. On the other screens (`.main.triage`) it is
 //! inset by 8 px at the top, right and bottom. Its main bar ([`mainbar`], with the saved views
 //! of a list, [`lists`], and the light of the frame, [`light`]) is on top, then the one banner
-//! slot (rule L6), then the screen with the detail drawer of an object on its right,
-//! docked from 1 280 px (over the list below), or the whole panel when it is wide
-//! ([`detail`], [`crate::drawer`]); on the Issues screen, the issue pane takes that
-//! place while no drawer is open ([`issues`]).
+//! slot (rule L6), then the screen, or the detail of an object in its place ([`detail`],
+//! [`crate::drawer`]); the Issues screen has the issue pane on its right, docked from
+//! 1 280 px and over the issues below ([`issues`]).
 //!
 //! # Focus
 //!
@@ -1150,23 +1149,19 @@ pub fn App() -> Element {
     copy_chain_when_shown(&view, copy_scheduled);
     let key_view = view.clone();
     let resize_view = view.clone();
-    // The detail drawer (else the issue pane): docked beside the list from 1 280 px,
-    // over it below; a wide drawer takes the whole panel, the list is not drawn.
-    let drawer = view.ui.detail.is_some();
-    let wide = view.ui.list_covered();
+    // A detail stands in the place of the screen. The issue pane is docked beside the
+    // issues from 1 280 px, over them below.
+    let covered = view.ui.list_covered();
     let pane = view.ui.pane_visible();
-    let docked = view.ui.drawer_docked();
-    let columns = match (drawer, wide, pane, docked) {
+    let docked = view.ui.pane_docked();
+    let columns = if view.ui.shells.covers() {
         // An enlarged panel of shells takes the place of the screen.
-        _ if view.ui.shells.covers() => "cols covered",
-        (true, false, _, true) => "cols with-drawer",
-        (false, _, true, true) => "cols with-pane",
-        _ => "cols",
+        "cols covered"
+    } else if pane && docked {
+        "cols with-pane"
+    } else {
+        "cols"
     };
-    let dragging = view.ui.drawer_drag.is_some();
-    let drag_view = view.clone();
-    let release_view = view.clone();
-    let leave_view = view.clone();
     let mut app_handle = view.handles.app;
     // While a dialog is open, everything under its scrim is inert: Tab cannot reach it
     // and it takes no click (rule L4). The context switcher and the language button stay
@@ -1216,18 +1211,17 @@ pub fn App() -> Element {
                     {mainbar::render(&view)}
                     {banner::render(&view)}
                     div { class: columns,
-                        if !wide {
+                        if covered {
+                            {detail::render(&view)}
+                        } else {
                             {screen(&view)}
                         }
-                        // One slot for the drawer and the issue pane: crossing the
-                        // breakpoint changes the class of the same element, so the focus
-                        // it holds stays.
-                        if drawer {
-                            {detail::render(&view)}
-                        } else if pane {
+                        // One slot for the issue pane: crossing the breakpoint changes the
+                        // class of the same element, so the focus it holds stays.
+                        if pane {
                             {issues::pane(&view, !docked)}
                         }
-                        // The assistant panel, over the drawer (absent while closed).
+                        // The assistant panel, over the screen (absent while closed).
                         if view.ui.assistant.open {
                             {assistant::panel(&view)}
                         }
@@ -1251,32 +1245,6 @@ pub fn App() -> Element {
             {assistant_settings::dialog(&view)}
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
-            // While the left edge of the drawer is dragged, the whole window follows the
-            // pointer (it may leave the edge).
-            if dragging {
-                div {
-                    class: "drag-shield",
-                    onmousemove: move |event: MouseEvent| {
-                        let x = event.client_coordinates().x;
-                        drag_view.update(|ui| {
-                            crate::drawer::resize_to(ui, x);
-                            Vec::new()
-                        });
-                    },
-                    onmouseup: move |_| {
-                        release_view.update(|ui| {
-                            crate::drawer::end_resize(ui);
-                            Vec::new()
-                        });
-                    },
-                    onmouseleave: move |_| {
-                        leave_view.update(|ui| {
-                            crate::drawer::end_resize(ui);
-                            Vec::new()
-                        });
-                    },
-                }
-            }
         }
     }
 }
@@ -1482,21 +1450,17 @@ fn on_window_resize(view: &View, width: f64, height: f64) {
         return;
     }
     view.update(|ui| {
-        let docked = ui.drawer_docked();
+        let docked = ui.pane_docked();
         ui.window = WindowSize { width, height };
         // A pane that just became docked (or the reverse) keeps the focus only while
         // it is on screen; when it is, the focus goes to it again (the same element,
-        // whatever its place: never `<body>`). So does the detail drawer.
+        // whatever its place: never `<body>`).
         if ui.focus == Region::Chain && !ui.pane_visible() {
             ui.focus = Region::Table;
             return vec![Effect::Focus(FocusTarget::Table)];
         }
-        if ui.drawer_docked() != docked {
-            match ui.focus {
-                Region::Chain => return vec![Effect::Focus(FocusTarget::Chain)],
-                Region::Detail => return vec![Effect::Focus(FocusTarget::Detail)],
-                _ => {}
-            }
+        if ui.pane_docked() != docked && ui.focus == Region::Chain {
+            return vec![Effect::Focus(FocusTarget::Chain)];
         }
         Vec::new()
     });
@@ -1655,7 +1619,7 @@ fn columns_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
         if ui.columns.menu.is_none() {
             return false;
         }
-        // A chooser whose list left the screen (under a wide drawer) holds nothing.
+        // A chooser whose list left the screen (a detail in its place) holds nothing.
         (crate::columns::has_chooser(ui.screen) && !ui.list_covered())
             .then(|| crate::columns::menu_rows(crate::columns::shown_list(&ui, &view.frame)))
     };
@@ -1678,7 +1642,7 @@ fn columns_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
 
 /// A key while the menu of a row is open: it keeps them but the shortcuts of the window
 /// ([`crate::row_menu::menu_key`]); returns whether it is open. A menu whose row left
-/// the list (gone, filtered out, another screen, under a wide drawer) closes and holds
+/// the list (gone, filtered out, another screen, a detail in its place) closes and holds
 /// nothing.
 fn row_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
     let enabled = {

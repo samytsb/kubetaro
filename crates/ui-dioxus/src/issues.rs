@@ -44,7 +44,7 @@
 //!   it, Enter keeps it; both give the focus back to the list);
 //! - Enter (or `d`): the detail of the cause; `w`: the full "Why?" of an Application or
 //!   a Certificate (or the pane, for another cause); `y`: "Copy chain"; Escape closes
-//!   a detail drawer opened over the list (`s`, the row menu), else the pane drawn as
+//!   a detail opened from the list (`s`, the row menu), else the pane drawn as
 //!   a drawer (the focus goes back to the list).
 //! - In the pane: the chain keys ([`crate::keys`]), `w`, `y`, Escape back to the list.
 
@@ -613,7 +613,10 @@ pub fn set_folded(ui: &mut UiState, group: IssueGroup, folded: bool) {
 /// ([`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
     let key = issue.cause.key.clone();
-    crate::keys::note_row_click(ui, table_of(&key), key);
+    // A docked pane covers nothing.
+    if !ui.pane_docked() {
+        crate::keys::note_row_click(ui, table_of(&key), key);
+    }
 }
 
 /// A double click in the issue drawer: while the click guard of the row runs, it opens
@@ -779,7 +782,7 @@ fn tab_key(input: &KeyInput) -> Option<Option<IssueTab>> {
 
 /// Keys while the list has the focus (see the module documentation).
 pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
-    // A detail drawer opened over the list (`s` or the row menu on an issue) closes
+    // A detail opened from the list (`s` or the row menu on an issue) closes
     // first on Escape, as on the other lists: the focus goes back to where it was
     // opened from, and the pane of the issue shows again.
     if input.is(&KeyName::Escape) && ui.detail.is_some() {
@@ -866,7 +869,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(vec![Effect::CopyChain(CopyFormat::Markdown)]);
     }
     if input.is(&KeyName::Escape) {
-        if ui.pane.open && !ui.drawer_docked() {
+        if ui.pane.open && !ui.pane_docked() {
             return KeyOutcome::handled(close_pane(ui));
         }
         if ui.issues.header.take().is_some() {

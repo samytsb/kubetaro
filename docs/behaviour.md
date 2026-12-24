@@ -4,7 +4,7 @@ These rules fix how the app behaves where the screens alone do not say it. Code 
 and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 to L8
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
-views, their tokens, the detail drawer, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
+views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M5 for the CPU
 and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
 cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
@@ -14,9 +14,9 @@ The UI speaks English by default, and French, Spanish, German or Brazilian Portu
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
 are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
 live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
-menus, the shortcuts sheet, the toasts) and the Overview follow
-[DESIGN.md](../DESIGN.md). The panel of every other screen, the context picker, the
-banners, the detail drawer and the assistant follow
+menus, the shortcuts sheet, the toasts), the Overview, the lists and the detail of an
+object follow [DESIGN.md](../DESIGN.md). The logs, "Why?", Issues, the port-forwards, the
+context picker, the banners and the assistant follow
 [design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
 are ported (Aurore, in [design/aurore/](design/aurore/), is history).
 
@@ -53,7 +53,7 @@ unfolded, its rows. j or ↓ and k or ↑ step through it, Home and End jump to 
 The focused item is always scrolled into view, to the nearest edge (no scroll when it is
 already visible), without animation under "Reduce motion"; this holds for every one of
 these keys, even at an end, and when the chain is entered from the keyboard (Tab, ⌘3
-for the issue pane, ⌘4 for the drawer on its Why tab).
+for the issue pane, ⌘4 for the detail on its Why tab).
 Enter on a group header folds or unfolds it, as on "Autres pistes". Folding a group
 while the cursor is on one of its hidden members moves the cursor to the header. A click
 on a group header moves the cursor there too. Enter on a node of a chain of the core
@@ -225,7 +225,7 @@ one stops (which kills its plugin); if it cannot start, the old one is kept (or,
 a first pick, the picker) and the sidebar foot says why. The new context opens on
 "Vue d'ensemble", the landing view, as at launch; the drawer and its chain, the
 dialogs and what is pointed at or pinned on the Overview (O4) start
-over (the width dragged for the drawer, the mode, O7, and the fold of the sidebar, O9,
+over (the mode, O7, and the fold of the sidebar, O9,
 stay); the filter texts and the saved views of the Pods and
 External Secrets lists are sent again to the new host (a generic table opens its kind
 again on "All"), with the namespaces picked the last time this context was open (V3;
@@ -929,7 +929,7 @@ host. The diagnostic report never names an opened file. `settings.toml`
 opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context picker
 (P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
 popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
-(V2), from the list or the sidebar (not in a text field, not under a wide drawer); on
+(V2), from the list or the sidebar (not in a text field, not under a detail); on
 the Overview `1` to `3` set the period of the charts, and `T` and `w` show a chart as a
 table and open the main issue (O6); `b` folds and unfolds the sidebar on every screen, but
 in a text field (O9);
@@ -1018,7 +1018,7 @@ namespace and name only (S1/ENG-24).
 **K3. Namespace mode.** "Changer de namespace…" (and ⌘⇧N where no namespace token
 shows) lists "Tous les namespaces" and the namespaces the token offers (V3); picking
 one sets that namespace alone for every list, as the token does. On a screen without
-the namespace token (the dashboard, the port-forwards, a wide drawer, a kind without
+the namespace token (the dashboard, the port-forwards, a detail, a kind without
 namespaces) the palette says "Pas de filtre de namespace sur cet écran".
 
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
@@ -1066,27 +1066,27 @@ barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period 
 "Graphique suivant ou précédent", "Déplacer le repère dans un graphique", "Épingler le
 repère", "Ouvrir ce qui est marqué", "Le graphique en tableau `T`", "Problème principal
 `w`" and "Relâcher, pas à pas" (esc); the same test presses them on the Overview, and `b`
-in every place. "Listes" holds "Ouvrir le détail ↵", "Fermer le détail
-esc", "Pleine largeur et retour `z`", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`",
+in every place. "Listes" holds "Ouvrir le détail ↵", "Quitter le détail
+esc", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`",
 "Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), "Cocher la ligne `x`", "Étendre la sélection ⇧↑ ⇧↓",
 "Cocher toutes les lignes affichées ⌘A" and "Tout désélectionner esc" (V10), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
 ou déplier un groupe" (← →), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
 and a test presses every key it lists in every place it says the key works (the Pods,
 ESO and Applications lists and the sidebar for the views, where each digit must show its
 view, or keep it on a list with fewer; the Pods and ESO lists for
-`w`; a list with its drawer open for Escape and `z`; the Why tab of the drawer of a Pod
+`w`; the detail of a selected row for Escape; the Why tab of the detail of a Pod
 and of an ExternalSecret for `y`; the detail of a failing Pod for the "Objet"
 keys (and of a running one, where `w` does nothing and `y` asks for the chain) and
 its Logs tab for the "Logs" keys): it lists only keys that work. "Partout" has "Aller à
 Problèmes" (G then I) first.
 
-## V1 to V10: lists, saved views, tokens, the detail drawer, search, columns, the row menu and the checked rows
+## V1 to V10: lists, saved views, tokens, the detail, search, columns, the row menu and the checked rows
 
 **V1. A list page.** Pods, External Secrets and every generic kind (Applications and
 Certificates included): the top bar (the title, the count, the saved views, then the
 chips and the pill with "Protégé", L3), the filter row (the tokens, the filter field with its `/` keycap,
-"Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge, and the
-detail drawer of a row on the right once it is opened (V4). The count is the rows the list holds ("49 870");
+"Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge. The
+detail of a row takes the place of the list once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
 over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no strip of figures, no chart, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard and in
@@ -1130,7 +1130,7 @@ default namespace of the context and the namespaces seen in the rows of every li
 the namespaces picked always stay choices. The namespaces are one choice for every
 list: Pods, External Secrets, every namespaced kind (Events included) and the Issues
 screen show the same token with the same value. Every pick (the popover, the palette,
-the namespace of the eyebrow of a drawer, a namespace row of the dashboard) sends one command
+the namespace among the facts of a detail, a namespace row of the dashboard) sends one command
 per table of the host (`SetNamespace` to the Pods and External Secrets tables,
 `SetKindNamespace` to the generic tables). The choice stays when another kind opens.
 It belongs to the context: each pick is saved for it in `preferences.toml`, and the
@@ -1155,46 +1155,39 @@ context switch sends the namespaces of the new context, and the views of the Pod
 External Secrets lists with their filters, to the new host (L2): the tab, the token
 and the rows always agree.
 
-**V4. The detail drawer.** The detail of an object (D1 to D8) opens in one drawer on
-the right of its list, as in Lens; it is the only layer of the detail (no peek, no full
-page). A click on a row selects it and opens the drawer on it, the focus staying on the
-list; Enter (or `d`), a double click on the row or a click on its name opens it with
-the focus in it; `l` opens a Pod or a workload on its Logs tab (D7), `w` a Pod or an ExternalSecret on its
-Why tab. The list stays visible and usable: from 1 280 px the drawer is docked beside
-it (the list narrows, giving up columns by priority), below it lies over the list. It
-is 560 px wide (`--drawer-w`); its left edge drags its width between 440 and 960 px,
-the list keeping 400 px at least; the width lasts for the session (a context switch
-keeps it) and is never saved. "⤢" or `z` gives it the whole main panel and back (the
-list is not drawn under a wide drawer; closing the drawer ends the wide mode). j/k in
-the list move the selection and the drawer follows the row (so do j/k in the drawer on
-its Overview or Events tab, while its own list shows; over Issues, the dashboard or the
-port-forwards they do nothing there): Overview and Events stay, the other
-tabs go back to Overview, which asks nothing again. A click on another row moves the
-drawer there. The list does not move: its scroll stays, the selected row is scrolled
-into view only when it left the view. Escape (in the list or in the drawer, also on
-the Issues screen and the dashboard under a drawer) closes the drawer and gives the
-focus back to the list, the row still selected; in the list it first clears the checked
-rows (V10), then closes the drawer, and clears the filter only when no drawer is open. The drawer is the region of ⌘4 and Tab.
+**V4. The detail.** The detail of an object (D1 to D8) opens in the place of its list, as
+a page; it is the only layer of the detail (no peek, no panel beside the rows). The code
+still calls it the drawer. A click on a row selects it and opens its detail, and so do
+Enter (or `d`), a double click on the row and a click on its name; `l` opens a Pod or a
+workload on its Logs tab (D7), `w` a Pod or an ExternalSecret on its Why tab. The list is
+not drawn under it: its filter, its saved view, its checked rows (V10) and its scroll stay
+as they were. The back arrow at the left of the name, or Escape, goes back to the list,
+the row still selected and on screen; the next Escape clears the checked rows, then the
+filter. j/k in the Overview or the Events tab go to the next and the previous row of the
+list, without coming back to it: the tab stays, the list keeps up so that the way back
+lands on the row of the object shown. On the other tabs they are the keys of that tab; in
+a detail opened from Issues, the dashboard or the port-forwards they do nothing. The
+detail is the region of ⌘4, of ⌘2 (it stands in the place of the list) and of Tab.
 Everything that opens an object (the palette, the Issues screen, a node of a chain, a
-link of "Liés" or of a message, the dashboard) opens its drawer over the list of its
-kind when it has one: that list is shown, its row selected once the list holds it (the
-filter text, the namespace and the saved view are cleared once if they hide it);
-without such a list the drawer opens over the screen shown, and so does a Secret (its
-list would read the Secrets of every namespace; its drawer reads that Secret alone). Under 1 280 px a drawer
-opened by a click on a row ignores clicks for 500 ms, so the second click of a double
-click on the row cannot press what the drawer shows under the pointer; the double click
-then gives the drawer the focus, as the row's own double click does.
+link of "Liés" or of a message, the dashboard) opens its detail in the place of the list
+of its kind when it has one: Escape then shows that list, its row selected once the list
+holds it (the filter text, the namespace and the saved view are cleared once if they hide
+it); without such a list the detail takes the place of the screen shown, and Escape goes
+back to it, and so does a Secret (its list would read the Secrets of every namespace; its
+detail reads that Secret alone). A detail opened by a click on a row ignores clicks for
+500 ms, so the second click of a double click on the row cannot press what the detail
+shows under the pointer.
 
 **V5. What a selection may cost.** Moving the selection (a click, j/k, a view, a token)
-sends `Select`, as before the drawer existed, and, while the drawer is open, the detail
-of the new row (`OpenDetail`). For a row of the Pods or External Secrets list the core
+sends `Select`, and, while a detail is open (j/k in it, V4), the detail of the new row
+(`OpenDetail`). For a row of the Pods or External Secrets list the core
 builds it from its own state, never a request to the cluster: it goes at once. A row of
 a generic table (an ExternalSecret listed with the custom resources, an Application, a
 Certificate, any other kind) is a GET to the cluster: j/k wait until the selection rests
 for 250 ms (`FOLLOW_DEBOUNCE`) and then send one `OpenDetail`, for the row where they
 stopped, never one for each row passed over; a click or Enter sends at once. The index
-of what the host holds is kept up to date while the drawer is open (memory only, as the
-palette's). Without a drawer, a selection sends `Select` alone. A selection never starts
+of what the host holds is kept up to date while a detail is open (memory only, as the
+palette's). Without a detail, a selection sends `Select` alone. A selection never starts
 a watch or a LIST that `Select` alone did not, and never asks for the chain of a Pod.
 The Secrets whose metadata is watched (the interest of the engine) stay what they were:
 the namespaces that hold ExternalSecrets, the namespace of the selected Pod (`Select`
@@ -1202,7 +1195,7 @@ of a Pod always made it interesting, so that its chain is ready: one namespace a
 time, replaced by the next selection, metadata only, never cluster-wide, S1/ENG-24),
 and the namespace of a chain asked for (`w`). The External Secrets list keeps asking
 for the chain of its selected ExternalSecret (its namespace already holds
-ExternalSecrets; the cause banner of its drawer reads it). The detail of an Application
+ExternalSecrets; the cause banner of its detail reads it). The detail of an Application
 or a Certificate shows the summary lines of its kind (health and operation messages,
 Ready message, issuer) once it is read.
 `tests/drawer_live.rs` walks the Pods list (a namespace with ExternalSecrets, the
@@ -1210,7 +1203,7 @@ namespace of the testkit with none, every namespace), the External Secrets list 
 generic table of ExternalSecrets in a namespace the engine does not watch (one read per
 stop of the selection).
 
-**V6. The cause banner.** The Overview of the drawer of a Pod or an ExternalSecret
+**V6. The cause banner.** The Overview of a Pod or an ExternalSecret
 starts with the cause banner (D4), drawn only from a chain the app already holds for
 that object (the last chain the core sent, when it starts there) that found an anomaly.
 With no such chain there is no banner until the user asks for the chain (`w`).
@@ -1237,8 +1230,7 @@ carries more than its metadata. The core parses the text once per change and mat
 each row once per update, never at a render. On Issues a term matches the title, the
 area, the kind, state, name and namespace of the cause and the objects an issue names
 (an issue has no labels); Escape clears the field. "Colonnes" (or `c` in the rows)
-opens the column chooser of the list, beside a drawer too (not under a wide drawer,
-which hides the list): "Colonnes par défaut", the name (always shown,
+opens the column chooser of the list (not under a detail, which hides the list): "Colonnes par défaut", the name (always shown,
 it cannot be hidden), then one checkbox per column; ↑ ↓ move, Space toggles, Enter,
 Escape and `c` close, a click toggles, each toggle applies at once. The default columns
 are every column of the Pods and External Secrets tables, and the priority-0 columns of
@@ -1266,10 +1258,10 @@ confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 "Redirection de port…", "Redémarrer…" and "Supprimer…" only ask the host (its
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
-(the Why tab of its drawer, the pane of the issue) and copies it once it is there.
-Opening the menu does not select the row; a drawer lying over the list (under 1 280
-px: the detail, the issue pane) closes (it would cover the end of the rows). One menu is
-open at a time in the app: opening it closes the "⋯" menus of the drawer and of the
+(the Why tab of its detail, the pane of the issue) and copies it once it is there.
+Opening the menu does not select the row; the issue pane lying over the issues (under
+1 280 px, I5) closes (it would cover the end of the rows). One menu is
+open at a time in the app: opening it closes the "⋯" menus of the detail and of the
 issue pane, the popovers of the filter row and the
 menus of the sidebar foot, and opening one of those closes it. ↑ ↓ (j k), Home and End
 move its cursor (a disabled item can hold it; Enter does nothing there), Enter or
@@ -1283,15 +1275,15 @@ that is not checked it stays the menu of that row alone.
 every generic kind; not Problems, not the overview) starts with a box, seen on hover, on the
 current row, and on every row once one is checked. The box of the header checks every row
 shown, or unchecks them when they all are; it shows none, some or all. The current row (the
-cursor, the drawer) and the checked rows are two things, drawn in two ways: the current row
+cursor, the detail) and the checked rows are two things, drawn in two ways: the current row
 keeps its wash and its 2 px edge, a checked row has a filled box and a light wash of the
-accent. A click on the box toggles the row and moves nothing else: it never opens the drawer;
+accent. A click on the box toggles the row and moves nothing else: it never opens the detail;
 ⌘click on a row (Ctrl+click outside macOS) does the same; ⇧click gives the rows between the
 last one toggled and this one the state of the last one (it toggles this one alone when there
 is none, or when that row left the list); a plain click selects the row as before and keeps
 the checks. `x` toggles the current row, ⇧↓ and ⇧↑ extend from it (going back unchecks), ⌘A
-(Ctrl+A) checks every row shown, Escape in the list clears the checks before it closes the
-drawer or clears the filter. None of these keys acts in the drawer.
+(Ctrl+A) checks every row shown, Escape in the list clears the checks before it clears the
+filter. None of these keys acts in the detail.
 The checks belong to one list. They stay when the filter, the view, the namespaces or the sort
 change, and the bar then says how many are hidden. They go away with a context switch, an
 identity change, or when another kind opens. An object that goes away, or comes back under the
@@ -1303,8 +1295,7 @@ per line, in the order of the list, the hidden ones last), "Supprimer…" last i
 style, and a cross that clears. The list keeps room for it: the last row scrolls clear of it,
 no key leaves the current row under it, and a toast goes above it. A click never scrolls the
 list. In a narrow list its words give way before its numbers: how many are checked, how many
-are hidden and "Supprimer…" never go. When the drawer lies over the list (under 1 280 px), the
-bar stands in the part of the list it leaves. Tab goes from region to region and not into the bar: from
+are hidden and "Supprimer…" never go. Tab goes from region to region and not into the bar: from
 the keyboard, its actions are ⌘⌫, Escape and the menu of a checked row (⇧F10). The actions:
 "Redémarrer…" (Deployment, StatefulSet, DaemonSet); "Mettre à l'échelle…" (Deployment,
 StatefulSet, ReplicaSet, one count for all); "Cordonner…" and "Décordonner…" (Node);
@@ -1314,28 +1305,26 @@ of that object (L8). With two or more it is a group action (L8), and so are ⌘�
 (V9) of a checked row; on a row that is not checked, they act on that row alone. The gates are
 those of the single action (offline, identity not confirmed), with the same reasons. Above
 1 000 checked rows the actions are dimmed with the reason; "Copier les noms" is never dimmed.
-Under a wide drawer the list and its bar are not drawn; the checks stay.
+Under a detail the list and its bar are not drawn; the checks stay for the way back.
 
 **Focus.** The keys of the window are read on `.app`: every focus move checks that its
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
-that closes without saying where the focus goes (the palette, the sheet, a menu, the
-drawer, a dialog) gives it back to the region of the state. The docked drawer and the
-drawer over the list are one element whose class changes at the breakpoint: a resize
+that closes without saying where the focus goes (the palette, the sheet, a menu, a
+detail, a dialog) gives it back to the region of the state. The issue pane docked and
+over the issues is one element whose class changes at the breakpoint: a resize
 across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
-from a wide drawer, back from another screen) scrolls back to the offset of its
+from a detail, back from another screen) scrolls back to the offset of its
 state, so its selected row is on screen.
 
-## D1 to D8: the detail drawer and its logs
+## D1 to D8: the detail and its logs
 
-**D1. The eyebrow and the action bar.** The drawer (V4) starts with its eyebrow: the
-kind icon, the kind and its namespace (a button: the list of the object with the
-namespace of every list set to it, as the token sets it, V3, the drawer staying open;
-none for a cluster-scoped object), then "⤢" (`z`, V4) and × (Escape). The top bar
-stays the list's: its title, count, saved views, state chips and "Protégé". ⌘[ goes
-back one place (K4): the drawer of the object opened before it (on its Overview), then
-the list with the row still selected. Under the header (D2) comes the action bar of the
-object (one model for the drawer, the menu of a row, the palette and the keys:
-`crate::actions`): the buttons of its kind, then "Éditer `⌘E`" (a pencil icon: the
+**D1. The top line: the way back, the name, the actions.** The detail (V4) starts with one
+line: the back arrow (Escape), the name (D2), then the actions of the object. The top bar
+above it stays the one of the list: its title, its count, the state chips and "Protégé";
+the saved views go with the list. ⌘[ goes back one place (K4): the detail of the object
+opened before it (on its Overview), then the list with the row still selected. The
+actions of the object (one model for the detail, the menu of a row, the palette and the keys:
+`crate::actions`) are the buttons of its kind, then "Éditer `⌘E`" (a pencil icon: the
 YAML tab in edit mode, L8) and "Supprimer… `⌘⌫`". A Pod has "Logs
 `l`" (off its Logs tab), "Shell `s`" (protected: the same flow as everywhere) and
 "Redirection de port… `⇧F`"; a Service, a Deployment or a StatefulSet has
@@ -1349,22 +1338,25 @@ protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
 (Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
 or refused by the host for this object) is dimmed, its reason its tooltip and the
-accessible description of its button, not a line of the bar. The buttons wrap in the
-drawer; "⋯" ("Copier le nom", "Copier la chaîne `y`" where a chain applies) ends the
-row. The protected buttons ignore clicks for 500 ms after the drawer opened or moved
-to another row. Escape closes the "⋯" menu first (wherever the focus is: the search of
-the logs keeps its text), then the drawer; while the menu is open the window keys wait
-(K5); a press in the drawer, the search or the container selector closes it, and so
-does the focus leaving the drawer (Tab, ⌘1…⌘4, a click on the sidebar): the menu never
+accessible description of its button, not a line of the bar. "⋯" ("Copier le nom",
+"Copier la chaîne `y`" where a chain applies) ends the line. The line never wraps: the
+actions it has no room for go into "⋯", above the copies, from the right, "Supprimer…"
+after all the others, each with its key and its reason; a long name leaves room for them
+down to 300 px and is cut in its middle. The protected buttons ignore clicks for 500 ms
+after the detail opened or moved to another object. Escape closes the "⋯" menu first (wherever the focus is: the search of
+the logs keeps its text), then the detail; while the menu is open the window keys wait
+(K5); a press in the detail, the search or the container selector closes it, and so
+does the focus leaving the detail (Tab, ⌘1…⌘4, a click on the sidebar): the menu never
 holds the window keys from a region the user left. The "⋯" menu of the issue pane
-closes the same way when the focus goes to the sidebar or the drawer.
+closes the same way when the focus goes to the sidebar or a detail.
 
-**D2. The header.** The name in mono 20 px, the status badge ("CrashLoopBackOff · 38
-redémarrages" for a Pod that restarted), the freshness badge when the source is not
-live, then one meta line in `--text-2` 12.5 px: "Pod dans payments · Nœud
-kwok-node-4307 · Prêt 0/1 · Créé il y a 2h 41m" (an ExternalSecret: its store, its
-Secret, its last sync; a Secret or a ConfigMap: its key count; any kind: its namespace
-and its age). The Logs tab keeps the name (17 px) and the badge only.
+**D2. The header.** The name, whole in its tooltip, the freshness badge beside it when the
+source is not live, then one line of facts: the status ("CrashLoopBackOff · 38
+redémarrages" for a Pod that restarted), "Pod dans payments" (the namespace is a button:
+the list of the object with the namespace of every list set to it, as the token sets it,
+V3; none for a cluster-scoped object), "Nœud kwok-node-4307", "Prêts 0/1", "Créé il y a
+2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
+its key count; any kind: its namespace and its age). It is the same on every tab.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
@@ -1391,15 +1383,14 @@ an Application or a Certificate (R9) reads its detail and asks for nothing. The 
 draws the shared "Why?" in a column of 640 px at most, so that its lines stay
 readable.
 
-**D4. Overview.** One column in the drawer; two columns, the right one 330 px
-(`--detail-side-w`), when the drawer is wide and docked (from 1 280 px). First: the
-cause banner (the sentence of the cause as its title, the chain in one line ending with
+**D4. Overview.** Two columns, the right one 330 px (`--detail-side-w`), on a page of
+900 px or more; one below. First, across the page: the cause banner (the sentence of the cause as its title, the chain in one line ending with
 "ce Pod", "Voir la chaîne `w`", "Copier la chaîne `y`"), drawn only from a chain the
-app already holds for the object (V6); "Conteneurs" (name, image in mono `--text-3`, the state at
+app already holds for the object (V6), then "Consommation" (M4) of a Pod, a Node or a
+workload. Then "Conteneurs" (name, image in mono, the state at
 the right in its tone, "en attente · CreateContainerConfigError", the last termination,
 the raw message with the names of the objects the app holds as links, V7, its CPU and
-memory, M3, and its ports), then "Consommation" (M4), which comes first for a Node and a
-workload; or the key fields of the kind ("Synchronisation" of an ExternalSecret, the
+memory, M3, and its ports); or the key fields of the kind ("Synchronisation" of an ExternalSecret, the
 provider of a store, the keys of a Secret with "Afficher les valeurs", the fields of a
 generic kind); "Ports" for a Service (its `spec.ports`), a Deployment or a StatefulSet
 (the container ports of its Pod template, each with its container): one row per port
@@ -1409,14 +1400,14 @@ and is dimmed with the reason of "Redirection de port…"); a port whose forward
 has the two arrows of a sync in place of the dot, its address and "Arrêter", and under
 them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
-"Conditions" (type in mono, a status dot, the reason, the time; the message of a
+"Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
-in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the drawer shows elsewhere (its
-kind, in the eyebrow and the meta line; the sync and health of an Application in the
-header badges; a condition in the Conditions section; the ports of a Service in its
+in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
+kind, in the line of facts; the sync and health of an Application in the
+line of facts; a condition in the Conditions section; the ports of a Service in its
 Ports section) and set prose (a message) in the
 UI font, names, versions and dates in mono. Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
@@ -1439,7 +1430,7 @@ deleted ("Le Secret a changé : valeurs masquées", and the button again). A Sec
 without data says "Ce Secret ne contient aucune valeur". A 403 is a red banner in
 place, with the user, the `kubectl auth can-i get secrets --namespace <ns> --context
 <ctx>` command and "Copier la commande"; offline, the banner says so. The button is in
-the drawer of the Secret only, never in a list, a menu or the palette's list. The values are never given to the assistant (C3).
+the detail of the Secret only, never in a list, a menu or the palette's list. The values are never given to the assistant (C3).
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
@@ -1453,9 +1444,9 @@ related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of 
 kind); for any other its owner. A state comes from the chain the app holds (its node label and tone), else from
 the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
-the width of the drawer), counted in the widest mono font (SF Mono in WebKit, 0.62 em), so that a cut
+the width of the page), counted in the letters of the font they are drawn in, so that a cut
 name never overflows its box; when a name and its state do not fit on one line, the
-name is cut in its middle down to 18 characters, then the state goes under it, whole. With nothing to show:
+name is cut in its middle, then the state goes under it, whole. With nothing to show:
 "Aucun objet lié connu". A Secret is a name and a link, never a value. 12 lines at
 most, then "n de plus".
 
@@ -1896,8 +1887,8 @@ at, and what is pinned. It is a moment, a status, a namespace, a Node or an issu
 - What follows: a status or a namespace dims the others in the charts and the cabinets, where
   the zones count again; an issue joins its row and its number on the chart; a moment is O5.
 - Escape gives back one step at a time: the table of a chart, then what is pinned, then what
-  is pointed at, then the mark of the keyboard; a drawer open over the page closes first
-  (V4).
+  is pointed at, then the mark of the keyboard. From a detail opened there, Escape first
+  goes back to the page (V4).
 - When a cabinet is added (O2), a pinned moment, status or namespace stays. On another
   screen what was pointed at is forgotten and what is pinned waits. A context switch forgets
   all of it (L2).
@@ -2020,9 +2011,9 @@ of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
 for and its limit are written instead. Nothing when nothing is known.
 
-**M4. "Consommation".** In the Overview of the drawer of a Pod (after its containers), of a
-Node and of a workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job; first): two
-charts side by side, one above the other when the drawer is narrow, for the CPU and the
+**M4. "Consommation".** In the Overview of a Pod (after its cause), of a Node and of a
+workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job), before the rest: two
+charts side by side, one above the other when the page is narrow, for the CPU and the
 memory. Above each, what is used now and what that is of the limit ("82 % de la limite"),
 of what a Node offers, or of what is asked for when there is no limit. The curve covers the
 last 5, 15, 30 or 60 minutes, the shortest that holds every reading; a thin vertical line
@@ -2065,7 +2056,7 @@ the sentence "Seules les releases des namespaces suivis par l'app sont listées.
 deployed by Argo CD usually has none, since Argo CD applies the chart itself. On a cluster
 that serves the Applications of Argo CD, "Cherchez-la dans Applications." follows.
 
-**H3. A release.** The drawer (V4) with its Overview only: no Events, no YAML. Its status in
+**H3. A release.** A detail (V4) with its Overview only: no Events, no YAML. Its status in
 the header; its history, the last revision first, each with its number, its status and its
 date (100 at most, then how many are older); then its content. No Edit, no Delete, no
 install, no upgrade, no rollback: the app reads the releases and never runs `helm`.
@@ -2153,18 +2144,18 @@ shell either.
 **C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (at the top
 of its foot) and the palette row "Assistant" open the panel; the "⋯" menu of the sidebar
 foot and the palette row "Réglages de l'assistant…" open its settings (C2). The panel is a
-440 px drawer at the right of the main panel, above the detail drawer, in its family; it is
-not modal: the list on its left stays usable, and it goes inert with the rest under a
+440 px panel at the right of the main panel, above the list or the detail; it is
+not modal: what is on its left stays usable, and it goes inert with the rest under a
 dialog. Its header holds "Assistant · <context>", then the settings (a gear), "Nouvelle
 conversation" (dimmed while there is nothing to clear), close and `esc`. Escape closes it
-(after an open menu, before the detail drawer), ⌘J too; the draft stays. Before a
+(after an open menu, before the detail), ⌘J too; the draft stays. Before a
 pick it says "Ouvrez un contexte pour poser des questions." over a disabled field, and
 the palette rows are not listed. Not set up, it says "L'assistant est désactivé", what it
 would send and where, and "Configurer…". Set up and empty, it shows "Une question sur
 <context> ?", the read-only note and three suggestions (the first names the object of the
-open drawer when there is one); a suggestion fills the field and sends nothing.
+open detail when there is one); a suggestion fills the field and sends nothing.
 The question field takes at most 4 000 characters; "Envoyer" (or Enter) sends it, with
-the object of the open drawer, as what the user is looking at. While
+the object of the open detail, as what the user is looking at. While
 a question runs, "En cours…" and "Arrêter" replace the hint and "Envoyer": one question
 at a time. The conversation follows its end while the user is within 24 px of the
 bottom (reopening the panel shows its end), and stops following once they scroll up to
@@ -2285,17 +2276,16 @@ request), `latest` and `dismissed`. No table until the switch is used.
 
 ## Other rules
 
-### The Why tab of the drawer
+### The Why tab of a detail
 
-- `w` opens the drawer of the selected Pod or ExternalSecret on its Why tab, which asks
-  for its chain (R9, V5); in the drawer `w` picks the tab. When the drawer follows the
-  selection to another row (V4), it goes back to Overview: the Why tab of the new row is
-  one `w` away. On the External Secrets list the selection keeps asking for the chain of
-  its ExternalSecret, so the cause banner of the drawer reads it at once. The "Why?" of
-  an Application or a Certificate is the Why tab of its drawer (from the palette,
+- `w` opens the detail of the selected Pod or ExternalSecret on its Why tab, which asks
+  for its chain (R9, V5); in the detail `w` picks the tab. `j` and `k` there move along
+  the chain (R3), not to another row. On the External Secrets list the selection keeps asking for the chain of
+  its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
+  an Application or a Certificate is the Why tab of its detail (from the palette,
   "Pourquoi ça échoue ?"); `w` in their table does nothing.
-- `w` works on the selected row of the Pods and ESO lists, and in their drawer.
-  Switching screens closes the drawer; the chain of the External Secrets list stays
+- `w` works on the selected row of the Pods and ESO lists, and in their detail.
+  Switching screens closes the detail; the chain of the External Secrets list stays
   with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de
   la chaîne…", so that the title does not move when the chain arrives.
@@ -2325,7 +2315,7 @@ request), `latest` and `dismissed`. No table until the switch is used.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,
   `TABLE_HEADER_HEIGHT`), the names in mono 12 px. The box of a row (V10) stands in a first
 track of 32 px, 16 px from the edge; the name starts at 42 px. A
-  narrower table (the drawer docked next to it) gives up columns by priority before it
+  narrower table (a small window) gives up columns by priority before it
   cuts the names (`table::fit_columns`): on the Pods list Node goes first, then the
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
   the "24 h" column, then the store; on a generic list its IP columns, then its last

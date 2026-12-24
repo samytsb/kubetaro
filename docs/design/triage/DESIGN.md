@@ -133,9 +133,7 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 | `SWITCHER_HEIGHT` | 34 | `NAV_ITEM_HEIGHT` | 28 |
 | `CONTENT_PADDING` | 16 | `SECTION_GAP` | 12 |
 | `TABLE_ROW_HEIGHT` | 34 | `TABLE_HEADER_HEIGHT` | 32 |
-| `FILTER_BAR_HEIGHT` | 44 | `DRAWER_WIDTH` (`--drawer-w`) | 560 |
-| `DRAWER_MIN_WIDTH` (`--drawer-min-w`) | 440 | `DRAWER_MAX_WIDTH` (`--drawer-max-w`) | 960 |
-| `DRAWER_LIST_MIN_WIDTH` | 400 | | |
+| `FILTER_BAR_HEIGHT` | 44 | `ASSISTANT_WIDTH` (`--assistant-w`) | 440 |
 | `CONTROL_HEIGHT`, `BUTTON_HEIGHT` | 28 | `KEYCAP_SIZE` | 18 (on white 7 %) |
 | `CONTEXT_PICKER_WIDTH` (`--picker-w`) | 720 | `ICON_BUTTON_SIZE` | 24 |
 | `CONTEXT_PICKER_TOP` (`--picker-top`) | 92 | `CONTEXT_PICKER_ROW_HEIGHT` (`--picker-row-h`) | 54 |
@@ -146,10 +144,8 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 `main_panel_width(window)` and `main_body_height(window)` give the size of the pages
 inside the main panel. Radii: 6 to 8 for controls (`RADIUS_MD`, `RADIUS_LG`), 10 the
 main panel (`RADIUS_PANEL`), 12 dialogs, popovers and menus (`RADIUS_XL`), 4 keycaps and
-tags. Breakpoints: window 1100 x 700 minimum, the detail drawer docked beside the
-list from 1280 px (`DRAWER_DOCKED_MIN_WIDTH`, `drawer_docked`), over the list below.
-`drawer_width(wanted, window)` keeps a dragged width between the drawer's bounds and
-leaves the list 400 px at least.
+tags. Breakpoints: window 1100 x 700 minimum, the issue pane docked beside the issues
+from 1280 px (`PANE_DOCKED_MIN_WIDTH`, `pane_docked`), over them below.
 
 ## The window
 
@@ -312,6 +308,11 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
   Home and End move, Enter or Space runs, Escape closes. A click outside closes it.
 
 ## Detail drawer (frames A2, A3)
+
+> History since 2026-12-24: the detail opens in the place of its list and follows the
+> top-level `DESIGN.md` (rules V4 and D1 to D8 of `docs/behaviour.md`). What follows is
+> the drawer as it was, kept for the parts whose words did not change; its width tokens
+> are gone. The Logs tab stays below until it is ported.
 
 The detail of one object, every kind (Pods, ExternalSecrets, stores, Secrets and
 ConfigMaps, Argo CD Applications, Certificates, the generic kinds), in one drawer on
@@ -925,7 +926,7 @@ the detail drawer's family, and its proposals are cards whose buttons open the u
 dialogs.
 
 ```
-┌──────────────────────────── 440 px (--drawer-min-w) ─┐
+┌──────────────────────────── 440 px (--assistant-w) ──┐
 │ [chat] Assistant · prod-eu-1        ⚙   ⊕   ✕  esc │  .as-head, --mainbar-h
 ├─────────────────────────────────────────────────────┤
 │ ↗ Sent to https://llm.example.internal/v1: your     │  .as-notice: --well, --fs-xs
@@ -954,7 +955,7 @@ dialogs.
 ```
 
 - **Frame**: the last child of the columns, `position: absolute` at the right, 440 px
-  (`--drawer-min-w`), `z-index` 5 (above the detail drawer's 4), on `--raised` with a 1 px
+  (`--assistant-w`), `z-index` 5 (above the issue pane's 4), on `--raised` with a 1 px
   `--line` on its left and `--popover-shadow`; it slides in with `--dur-panel` and
   `--ease-out` (none under reduce motion). It is not modal, and inert with the rest under
   a dialog. The header is the main bar's height: the chat icon, "Assistant" in `--fs-md`

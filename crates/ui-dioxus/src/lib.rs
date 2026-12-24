@@ -39,9 +39,9 @@
 //!   and its filter tokens.
 //! - [`columns`]: the column chooser of each list ("Colonnes", `c`): the columns shown
 //!   per list for the session, its rows and keys.
-//! - [`drawer`]: the detail drawer on the right of a list: how it follows the
-//!   selection (one request for a generic kind, after a pause of j/k), "⤢" (the whole
-//!   panel), the drag of its left edge, and where an object opens (its own list).
+//! - [`drawer`]: the detail in the place of a list: how it follows the selection (one
+//!   request for a generic kind, after a pause of j/k), and where an object opens (its own
+//!   list).
 //! - [`linkify`]: object names in raw messages as links, when the app holds them.
 //! - [`chain`]: the layout of the "Why?" chain of the core (items, tones, tags, reveal
 //!   key), the cause of a known chain, and the text of "Copier la chaîne".

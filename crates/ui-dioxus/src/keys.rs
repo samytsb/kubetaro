@@ -39,13 +39,11 @@
 //! - while the context picker is open, it gets every key ([`crate::picker`]): ↑ ↓
 //!   move, Enter opens the highlighted context, Escape and ⌘O close it when a context
 //!   is open (with none open, it cannot close);
-//! - a click on a row opens the detail drawer on it ([`crate::drawer`]): docked beside
-//!   the list from 1 280 px, over it below; the focus stays on the list. While the
-//!   drawer is open, j/k move the selection and the drawer follows (a generic kind
-//!   asks the cluster once the selection rests); `z` (or "⤢") gives it the whole
-//!   main panel and back; selecting an ExternalSecret asks for its chain (its cause
-//!   banner reads it); each screen keeps its own chain; showing a screen closes the
-//!   drawer;
+//! - a click on a row opens its detail in the place of the list ([`crate::drawer`]). In
+//!   the detail, j/k go to the next and the previous row (a generic kind asks the cluster
+//!   once the selection rests) and Escape goes back to the list; selecting an
+//!   ExternalSecret asks for its chain (its cause banner reads it); each screen keeps its
+//!   own chain; showing a screen closes the detail;
 //! - `1` to `4` show the n-th saved view of the list ([`crate::lists`]), but in a text
 //!   field; a list with fewer views takes the key and does nothing;
 //! - `c` in the rows of a list opens its column chooser ([`crate::columns`]), which
@@ -624,7 +622,12 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if input.command
         && let Some(digit) = input.digit
     {
-        return match Region::from_digit(digit) {
+        // A detail stands in the place of the list: Cmd+2 goes to it.
+        let region = Region::from_digit(digit).map(|region| match region {
+            Region::Table if ui.list_covered() => Region::Detail,
+            region => region,
+        });
+        return match region {
             Some(region) if ui.available_regions().contains(&region) => {
                 KeyOutcome::handled(focus_region_and_reveal(ui, region, cx.chain_focus))
             }
@@ -641,6 +644,10 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if input.key == KeyName::Tab && !input.command && !input.alt {
         let region = next_region(ui, !input.shift);
         return KeyOutcome::handled(focus_region_and_reveal(ui, region, cx.chain_focus));
+    }
+    // A detail stands in the place of the list: the keys of the list are its own.
+    if ui.focus == Region::Table && ui.list_covered() {
+        ui.focus = Region::Detail;
     }
     let table = ui.active_table();
     if ui.focus == Region::Table && ui.table(table).filter_focused {
@@ -967,6 +974,12 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     if region == Region::Chain && !ui.pane_visible() {
         return Vec::new();
     }
+    // A detail stands in the place of the list: it takes the focus the list would.
+    let region = if region == Region::Table && ui.list_covered() {
+        Region::Detail
+    } else {
+        region
+    };
     // A "⋯" menu closes when the focus leaves its region (Tab, ⌘1…⌘4, a click on the
     // sidebar): it never holds the window shortcuts from a region the user left. So
     // does the unfolded row of a port-forward, whatever the region, and the menu of a
@@ -1077,7 +1090,7 @@ fn filter_key(ui: &mut UiState, input: &KeyInput, table: TableId) -> KeyOutcome 
 }
 
 /// Keys while the sidebar has the focus. `1` to `4` show a saved view of the list on
-/// screen, as from the list (its tabs are in the main bar; not under a wide drawer,
+/// screen, as from the list (its tabs are in the main bar; not under a detail,
 /// which hides them).
 fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
     if ui.screen == Screen::Issues
@@ -1407,9 +1420,6 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         let views = crate::lists::views(ui.screen, cx.kind_views);
         return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
     }
-    if input.is_char("z") && ui.detail.is_some() {
-        return KeyOutcome::handled(crate::drawer::toggle_wide(ui));
-    }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
     // ExternalSecret: the lists with a chain).
     // `l`: the logs of a Pod, or of the Pods of a workload.
@@ -1438,15 +1448,11 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
     }
     if input.is(&KeyName::Escape) {
         // The checked rows go first: a group must never outlive the wish to leave it.
-        // Then the drawer closes (the row stays selected); the filter is cleared only
-        // without a drawer.
+        // Then the filter is cleared.
         if rows_shown(ui)
             && let Some(effects) = crate::checks::clear(ui, view)
         {
             return KeyOutcome::handled(effects);
-        }
-        if ui.detail.is_some() {
-            return KeyOutcome::handled(close_detail(ui));
         }
         let state = ui.table_mut(table);
         if state.filter_draft.is_empty() {
@@ -1604,7 +1610,7 @@ pub fn select_row(
     if table == TableId::ExternalSecrets {
         effects.extend(request_chain(ui, table, key.clone()));
     }
-    effects.extend(crate::drawer::follow(ui, table, &key, true));
+    effects.extend(crate::drawer::follow(ui, table, &key));
     effects
 }
 
@@ -1626,21 +1632,19 @@ pub fn request_chain(ui: &mut UiState, table: TableId, start: ObjectKey) -> Vec<
     }]
 }
 
-/// A click on a row of a list (`ui::tables`, the generic table, the Issues list): a
-/// drawer opens on it, over the list under 1 280 px. The second click of a double click
-/// on the row then lands in that drawer, so the row and the time are kept for the
-/// drawer's click guard ([`UiState::drawer_click_origin`], [`chain_click`],
-/// [`drawer_double_click`]).
+/// A click on a row of a list (`ui::tables`, the generic table): its detail takes the place
+/// of the list. The second click of a double click on the row then lands in that detail, so
+/// the row and the time are kept for its click guard ([`UiState::drawer_click_origin`],
+/// [`chain_click`], [`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, table: TableId, key: ObjectKey) {
     let at = ui.clock.now();
-    ui.row_click = (!ui.drawer_docked()).then_some(RowClick { table, key, at });
+    ui.row_click = Some(RowClick { table, key, at });
 }
 
-/// A click in a drawer over the list (a node of a chain, a group, "Autres pistes",
-/// "Ouvrir", "Copier la chaîne", a link of a message, its close button): ignored while
-/// the drawer's click guard runs, since it is the second click of a double click on the
-/// row that opened the drawer ([`UiState::drawer_click_origin`]). Otherwise `click`
-/// runs.
+/// A click in a detail, or in the issue pane over the issues (a node of a chain, a group,
+/// "Autres pistes", "Ouvrir", "Copier la chaîne", a link of a message, the way back):
+/// ignored while its click guard runs, since it is the second click of a double click on
+/// the row that opened it ([`UiState::drawer_click_origin`]). Otherwise `click` runs.
 pub fn chain_click(
     ui: &mut UiState,
     click: impl FnOnce(&mut UiState) -> Vec<Effect>,
@@ -1651,10 +1655,9 @@ pub fn chain_click(
     click(ui)
 }
 
-/// A double click in a drawer over the list. While its click guard runs, the double
-/// click started on the row whose click opened the drawer: the drawer of that row takes
-/// the focus, as the row's own double click does (Escape goes back to the list).
-/// Otherwise it does nothing here.
+/// A double click in a detail. While its click guard runs, the double click started on the
+/// row whose click opened it: the detail of that row stays, with the focus. Otherwise it
+/// does nothing here.
 pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
     let Some(origin) = ui.drawer_click_origin().cloned() else {
         return Vec::new();
@@ -1795,7 +1798,7 @@ pub(crate) fn chain_move_key(
     KeyOutcome::handled(vec![Effect::RevealChainItem(next)])
 }
 
-/// Opens the detail drawer of `key` on `tab` with the focus in it ([`open_drawer`]).
+/// Opens the detail of `key` on `tab` with the focus in it ([`open_drawer`]).
 pub fn open_detail(
     ui: &mut UiState,
     table: TableId,
@@ -1805,12 +1808,12 @@ pub fn open_detail(
     open_drawer(ui, table, key, tab, true)
 }
 
-/// Opens the detail drawer of `key` on `tab`: `OpenDetail` goes to the core (tagged
-/// with the generation of `table`), the drawer shows on the right of the list (the
-/// list stays), with the focus when `focus` (Enter, a double click, a link) or not (a
-/// click on a row). The drawer already on `key` only shows `tab` (and sends the
-/// `OpenDetail` a move of the selection left waiting). Opening another object from the
-/// drawer keeps where Escape goes back to, and its width. A caller that asks for the Why
+/// Opens the detail of `key` on `tab`: `OpenDetail` goes to the core (tagged with the
+/// generation of `table`), the detail takes the place of the screen shown, with the focus
+/// when `focus` (always, but for the Job of a trigger, which leaves it where it is). A
+/// detail already on `key` only shows `tab` (and sends the `OpenDetail` a move of the
+/// selection left waiting). Opening another object from a detail keeps where Escape goes
+/// back to. A caller that asks for the Why
 /// tab saw the object fail: the detail starts with [`DetailUi::failing`] (a kind
 /// without a Why tab opens on its Overview).
 pub fn open_drawer(
@@ -1837,10 +1840,10 @@ pub fn open_drawer(
         return effects;
     }
     let before = ui.place();
-    let (return_focus, saved_chain, wide) = match ui.detail.take() {
-        Some(previous) => (previous.return_focus, previous.saved_chain, previous.wide),
-        None if ui.focus == Region::Chain => (Region::Chain, None, false),
-        None => (Region::Table, None, false),
+    let (return_focus, saved_chain) = match ui.detail.take() {
+        Some(previous) => (previous.return_focus, previous.saved_chain),
+        None if ui.focus == Region::Chain => (Region::Chain, None),
+        None => (Region::Table, None),
     };
     let tabs = DetailTab::for_kind(key.kind);
     let tab = if tabs.contains(&tab) {
@@ -1856,7 +1859,6 @@ pub fn open_drawer(
     let mut detail = DetailUi::new(key.clone(), DetailTab::Overview, return_focus);
     detail.saved_chain = saved_chain;
     detail.failing = failing;
-    detail.wide = wide;
     // The second click of a double click lands on the drawer: its protected buttons
     // ignore clicks for a moment (`UiState::detail_click_guarded`).
     detail.opened_at = Some(ui.clock.now());
@@ -1977,10 +1979,10 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
     effects
 }
 
-/// Closes the detail drawer (Escape, its ×): `CloseDetail` goes to the core (it stops
+/// Leaves the detail (Escape, its arrow back): `CloseDetail` goes to the core (it stops
 /// the YAML request and the log session), the chain of the screen comes back as it was
 /// (asked for again when the Why tab replaced it) and the focus goes back to where the
-/// drawer was opened from (the list).
+/// detail was opened from (the list, drawn again at its scroll with its row selected).
 pub fn close_detail(ui: &mut UiState) -> Vec<Effect> {
     let Some(detail) = ui.detail.take() else {
         return Vec::new();
@@ -2072,9 +2074,6 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     if input.is(&KeyName::Escape) {
         return KeyOutcome::handled(close_detail(ui));
     }
-    if input.is_char("z") {
-        return KeyOutcome::handled(crate::drawer::toggle_wide(ui));
-    }
     // The arrows pass over the tabs without asking for the chain ([`browse_tab`]).
     let arrow = if input.is(&KeyName::ArrowRight) {
         Some(next_tab(detail, true))
@@ -2130,15 +2129,13 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
             }
             KeyOutcome::handled(Vec::new())
         }
-        // j/k move the selection of the list under a drawer that shows one of its rows,
-        // as in the list (the drawer follows); the arrows and the page keys scroll. The
-        // list must be on screen: on Issues, the dashboard or the port-forwards
-        // `cx.table` is the hidden Pods list, and the drawer must not walk it. (The
+        // j/k go to the next and the previous row of the list the detail stands in the
+        // place of; the arrows and the page keys scroll. On Issues, the dashboard or the
+        // port-forwards `cx.table` is the Pods list, and the detail must not walk it. (The
         // kind of the key does not say which list: the generic table of the
         // ExternalSecrets holds ExternalSecret keys too.)
         DetailTab::Overview | DetailTab::Events
             if (input.is_char("j") || input.is_char("k"))
-                && !ui.list_covered()
                 && ui.screen.has_table()
                 && ui
                     .detail
@@ -2200,9 +2197,9 @@ pub fn close_detail_menu(ui: &mut UiState) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::Detail)]
 }
 
-/// The namespace of the eyebrow of the drawer: the list of the object (`screen`) with
+/// The namespace among the facts of a detail: the list of the object (`screen`) with
 /// the namespace of every list set to `namespace`, as the token itself sets it
-/// ([`crate::lists::set_namespace`]). The drawer stays over its own list.
+/// ([`crate::lists::set_namespace`]). The detail stays over its own list.
 pub fn drawer_namespace(ui: &mut UiState, screen: Screen, namespace: String) -> Vec<Effect> {
     if ui.detail.is_none() {
         return Vec::new();

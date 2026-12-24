@@ -25,27 +25,27 @@ context, `lists::set_namespace`; the token of a saved view, the `/` filter, the 
 label). The charts are on the Overview only (no chart band, no KPI tiles, no key-hint
 strip on a list).
 
-The **detail drawer** (frames A2 and A3, `src/drawer.rs` plain, `src/ui/detail.rs`
-drawn, rules V4, V5 and D1 to D8 of `docs/behaviour.md`): the one layer of the detail,
-on the right of the list, which stays usable (560 px, `--drawer-w`; docked beside the
-list from 1 280 px, over it below; its left edge drags its width for the session; "⤢"
-or `z` gives it the whole main panel). A click on a row or Enter opens it, j/k move it
-with the selection (a generic kind reads the cluster once, where the selection rests),
-Escape closes it and gives the focus back to the list. It holds an eyebrow (the kind,
-the namespace, "⤢", ×), a header with the status badge and one meta line, the action
-bar of the object with "⋯", and the tabs Overview, Why (its red dot), Events (their
-count), Logs and YAML. The Overview has the cause banner, the containers, the
-conditions, the latest events, then the related objects with their states, the
-properties and the labels (in a 330 px column on the right when the drawer is wide and
-docked); it reads only what the app holds. The **Logs
+The **detail** (`src/drawer.rs` plain, `src/ui/detail.rs` drawn, rules V4, V5 and D1 to
+D8 of `docs/behaviour.md`; the code still calls it the drawer, from when it stood beside
+the list): the one layer of the detail, a page in the place of its list. A click on a row
+or Enter opens it, j/k go to the next and the previous row (a generic kind reads the
+cluster once, where the selection rests), Escape and the back arrow go back to the list,
+the row still selected. Its top line has the way back, the name, and the actions of the
+object with "⋯" (which takes the actions the line has no room for); under it the facts
+(the status, the kind, the namespace…), then the tabs Overview, Why (its red dot), Events
+(their count), Logs and YAML. The Overview has the cause banner and the consumption across
+the page, then the containers, the conditions and the latest events, and the related
+objects with their states, the properties and the labels (in a 330 px column on the right
+from 900 px of page);
+it reads only what the app holds. The **Logs
 tab** (frame A6, `src/ui/logs_tab.rs` on the buffer of `src/logs.rs`): Current or
 Previous run, the levels with their counts (read once per line, stack traces keeping
 their level), the search "3 / 9", Timestamps, Wrap, Follow, Paused, the download
 (`~/Downloads`, never over a file, 0600) and "N new lines · resume End".
 
 The **assistant panel** (⌘J, rules C1 to C6 of `docs/behaviour.md`,
-`docs/design/triage/DESIGN.md` "Assistant panel"): a 440 px drawer over the right of the
-screen, above the detail drawer, that asks an OpenAI-compatible server about the open
+`docs/design/triage/DESIGN.md` "Assistant panel"): a 440 px panel over the right of the
+screen, that asks an OpenAI-compatible server about the open
 context once the user set it up. It reads and proposes, never acts: a proposal is a
 card whose button opens the usual delete or port-forward dialog.
 
@@ -122,9 +122,9 @@ fonts first (SF Pro Text, SF Mono); Inter Tight and JetBrains Mono
 (variable files in `crates/tokens/assets/fonts/`, `kd_tokens::font_plan()`) are its
 bundled fallback off macOS, then the generic families.
 
-## The window, the Overview, the lists, the drawer and the mouse
+## The window, the Overview, the lists, the detail and the mouse
 
-The frame and the Overview follow `DESIGN.md`; the panels of the other screens follow
+The frame, the Overview, the lists and the detail follow `DESIGN.md`; the other screens follow
 `docs/design/triage/` (its DESIGN.md has the tokens; Aurore, in
 `docs/design/aurore/`, is history). The class of an element says which: `.on-air` and
 `.on-slab` give the Triage names the values of the new look inside them, `.main.triage`
@@ -133,9 +133,8 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
 - **Window** (`src/ui/mod.rs`): the layer of the picture of the header behind everything
   (`ui/header.rs`, seen on the Overview only), the sidebar on air (`ui/sidebar.rs`,
   its foot in `ui/foot.rs`), then the main panel: the top bar without a ground of its own
-  (`ui/mainbar.rs`), the one banner slot, the screen in its inset panel and the detail
-  drawer (docked beside it from 1 280 px, over it below; a window-wide `.drag-shield`
-  while its edge is dragged). While
+  (`ui/mainbar.rs`), the one banner slot, then the screen, or the detail in its place.
+  While
   a dialog is open, the main panel, the sidebar entries and the foot are `inert`; the
   context switcher and the language button stay usable (L4).
 - **Light** (`src/light.rs` plain, `src/ui/light.rs` drawn, O7): day or night, by the clock
@@ -166,7 +165,7 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   dot, the custom resources one icon that opens the sidebar on them (O9).
 - **Assistant panel** (`src/assistant.rs` plain, `src/ui/assistant.rs` drawn,
   `assets/assistant.css`): the last child of the columns, absolute at the right
-  (`--drawer-min-w`, above the detail drawer), not modal, inert under a dialog. The header
+  (`--assistant-w`, above the list or the detail), not modal, inert under a dialog. The header
   (context, settings, new conversation, close), the notice of where the data goes
   (always shown while set up), the conversation as a keyed list on `MessageKey`
   (questions, reads, answer text, proposal cards, end notes; it follows the end while
@@ -249,21 +248,19 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   (`UiState::row_menu`). A table draws it once, over the rows, at the row of the window
   that holds it (found while the rows of the window are drawn: no search of the whole
   list at a render); Issues draws it in the row.
-- **Detail drawer** (`src/drawer.rs` plain, `src/ui/detail.rs` drawn, rules V4 and V5):
-  opened by a click on a row (`drawer::click_row`, the focus left on the list), Enter,
-  `l`, `w` or a double click (`keys::open_drawer`), from anywhere else through
+- **Detail** (`src/drawer.rs` plain, `src/ui/detail.rs` drawn, rules V4 and V5): opened
+  in the place of the list by a click on a row (`drawer::click_row`), Enter, `l`, `w` or a double click (`keys::open_drawer`), from anywhere else through
   `drawer::open_object` (its list shown, the row selected once the list holds it:
-  `drawer::show_list_of`); closed by Escape or ×. It follows the selection
+  `drawer::show_list_of`); left by Escape or the back arrow. It follows the selection
   (`drawer::follow`): a row of the Pods or External Secrets list asks the core at once
   (`drawer::detail_from_state`, built from its state, never a request); a row of a
   generic table waits until j/k rest (`state::FOLLOW_DEBOUNCE`, 250 ms) and asks once,
   where the selection stopped (`drawer::take_due`, sent by `ui::after_drawer`, woken by
   the timer of `ui::protected`). `tests/drawer_live.rs` walks the Pods list (also the
   Pod of the testkit's namespace without ExternalSecrets), the External Secrets list
-  and a generic table of ExternalSecrets in a namespace the engine does not watch. "⤢"
-  or `z` toggles the whole main panel (`drawer::toggle_wide`); the left edge drags the
-  width (`drawer::start_resize`, `resize_to`, `end_resize`, within
-  `kd_tokens::layout::drawer_width`), kept in `UiState::drawer_width` for the session.
+  and a generic table of ExternalSecrets in a namespace the engine does not watch. Its
+  actions are shared between its line and its "⋯" by their measured widths
+  (`ui::actions::bar`).
   The cause banner reads a known chain (`chain::known_chain`, `chain::cause`), the links
   of raw messages come from `src/linkify.rs`, the badges of a generic row from
   `ui::badges`.
@@ -277,10 +274,10 @@ Mouse navigation (the keyboard is unchanged, `tests/keyboard.rs`):
 | Sidebar | the context switcher opens the picker; "Search or run…" opens the command palette (as ⌘K); an entry opens its screen ("Assistant" opens or closes the assistant panel); a section title folds or opens it; the language button opens the language menu (a click picks, a click outside closes); "⋯" opens its menu | the top 44 px drag the window; the chevron of a section shows on hover; smooth scrolling |
 | Top bar | the fold button of the sidebar; the light button goes to the other light, day or night; "Revenir au direct" while a past moment is pinned | the bar but its controls drags the window; "Protected", the live state and the stale watches chip have a hover title |
 | Overview | the buttons of the headline open Issues or the Pods; a moment, a status or a namespace is pinned, a second click on a status or a namespace opens its Pods; a lane opens its list; a cell opens its Node, a problem or its number on the chart its issue; a click on nothing releases | hover shows the same thing in all the charts (O4); the blades of the header turn near the pointer (O8) |
-| Tables | a header sorts; a row selects and opens its drawer (the focus stays on the list); the name opens the drawer with the focus; "⋮" opens the menu of the row (a click outside closes it) | double click on a row focuses its drawer, also when its second click lands in the drawer the first one opened; a right-click on a row (or a row of Issues) opens its menu |
+| Tables | a header sorts; a row selects and opens its detail in the place of the list; "⋮" opens the menu of the row (a click outside closes it) | the second click of a double click lands in the detail the first one opened, and does nothing there; a right-click on a row (or a row of Issues) opens its menu |
 | Lists | a view tab shows its view; the namespace token opens its popover (a row toggles its namespace, a click outside closes it), a × removes its filter; the sort label goes back to the default sort | |
-| Assistant panel | the gear (settings), new conversation, close; a suggestion fills the composer; "Envoyer", "Arrêter"; "Copier" under a code block; a card's "Ouvrir" (the drawer), "Supprimer…" and "Redirection de port…" (the usual dialog); "Réessayer" | the answer text is selectable; the conversation follows its end until the user scrolls up |
-| Drawer | the namespace of the eyebrow (sets it for every list), "⤢" (full width and back), × (close), the buttons of the action bar ("Logs", "Shell", "Port-forward…", "Edit", "Delete…"), "⋯", tabs, "Edit", "Check…", "Cancel" and "Reload" of the YAML tab, "See the chain", "Copy chain", "All n", related links and linked names, a node of the chain (focuses), "Forward…" of a declared TCP port (the dialog with that remote port) or "Stop" and the address of its running forward (`ui::ports`), the logs controls (run, levels, search arrows, toggles, download, the new-lines pill) | a drag of its left edge resizes it; double click on a node of a chain of the core opens its drawer (as Enter); hover and press states; "Afficher les valeurs", "Shell", "Port-forward…", "Forward…", "Edit", "Delete…" and "Terminal" ignore clicks and take no pointer event for 500 ms after the drawer opened or moved to another row (`state::CLICK_GUARD`); below 1 280 px a drawer opened by a row click ignores every click for 500 ms (`keys::chain_click`) |
+| Assistant panel | the gear (settings), new conversation, close; a suggestion fills the composer; "Envoyer", "Arrêter"; "Copier" under a code block; a card's "Ouvrir" (the detail), "Supprimer…" and "Redirection de port…" (the usual dialog); "Réessayer" | the answer text is selectable; the conversation follows its end until the user scrolls up |
+| Detail | the back arrow, the namespace among the facts (sets it for every list), the actions ("Logs", "Shell", "Port-forward…", "Edit", "Delete…"), "⋯", tabs, "Edit", "Check…", "Cancel" and "Reload" of the YAML tab, "See the chain", "Copy chain", "All n", related links and linked names, a node of the chain (focuses), "Forward…" of a declared TCP port (the dialog with that remote port) or "Stop" and the address of its running forward (`ui::ports`), the logs controls (run, levels, search arrows, toggles, download, the new-lines pill) | double click on a node of a chain of the core opens its detail (as Enter); hover and press states; "Afficher les valeurs", "Shell", "Port-forward…", "Forward…", "Edit", "Delete…" and "Terminal" ignore clicks and take no pointer event for 500 ms after the detail opened or moved to another row (`state::CLICK_GUARD`); a detail opened by a row click ignores every click for 500 ms (`keys::chain_click`) |
 
 Every clickable thing has `cursor: pointer`, a hover state over `--dur-hover` (140 ms,
 zero under reduce motion) and never changes layout on hover.
@@ -293,7 +290,7 @@ zero under reduce motion) and never changes layout on hover.
 | `?` | opens the shortcuts sheet; Escape or `?` closes it | `keys::handle_key`, `shortcuts::sheet_key` |
 | ⌘O | opens the context picker on the current context, and closes it (only while a context is open) | `keys::Chord`, `picker::picker_key` |
 | ⌘J | opens the assistant panel, the focus in its composer, and closes it (the focus goes back to its region); Escape closes it too | `keys::Chord`, `assistant::toggle` |
-| Enter, ⇧Enter, Escape (the composer) | sends the question (with the object of the open drawer as its focus), a new line, closes the panel and keeps the draft; the window chords still work, every other key types | `ui::assistant::on_composer_key`, `assistant::composer_key` |
+| Enter, ⇧Enter, Escape (the composer) | sends the question (with the object of the open detail as its focus), a new line, closes the panel and keeps the draft; the window chords still work, every other key types | `ui::assistant::on_composer_key`, `assistant::composer_key` |
 | Enter, Space, Tab, ⇧Tab (a button of the assistant panel) | the webview's own: press the button, move to the next or previous control; the window keys do not see them (Enter never opens the selected row from there); Escape closes the panel | `ui::assistant::panel`, `assistant::panel_button_key` |
 | ↑ ↓, Enter, Escape (the picker) | move across Recent and Others, open the context (L2), close the picker; ↓ past the last row onto the files box, Enter there forgets the file (P6) | `picker::picker_key` |
 | ⌘⇧N | on a list, the popover of the namespace token (↑ ↓ move, Space toggles, Enter, Escape and ⌘⇧N close, the focus going back to the filter field when it had it; its search field types the other keys); elsewhere the palette on the namespaces, Enter sets that namespace alone for every list | `keys::Chord`, `lists::namespace_menu_key`, `palette::run_row`, `lists::set_namespace` |
@@ -301,20 +298,19 @@ zero under reduce motion) and never changes layout on hover.
 | ⌘[ | back one place of the navigation history (20 places); the produced `[` whatever Alt and Shift (⌥⇧( on a French Mac) or the physical key right of P | `keys::Chord`, `keys::go_back` |
 | `o` / `d`, `w`, `e`, `l`, `v` (detail) | the Overview, Why, Events, Logs and YAML tabs; ← → the next tab without asking for the chain (`w` or Enter on Why asks); `y` copies the chain; Escape closes "⋯" first | `keys::detail_key`, `keys::browse_tab`, `keys::request_why` |
 | `/`, `n` `N`, End, `⇧E` (logs) | search, next and previous match, follow the end, errors only | `keys::logs_key` |
-| ⌘E (the drawer, a list row) | opens the drawer of the object of the drawer or the selected row on its YAML tab in edit mode, the text field focused once the YAML is read; disabled actions say their reason as a toast; the text field types every key but Escape (the focus back to the drawer) and Tab | `keys::handle_key`, `edit::start`, `keys::detail_key` |
-| `⇧F` (the drawer, a list row) | asks for a port-forward of the object of the drawer or the selected row (a Pod, Service, Deployment or StatefulSet): the host answers with the dialog, nothing starts before Start | `keys::handle_key`, `port_forward::request` |
+| ⌘E (the detail, a list row) | opens the detail of its object or of the selected row on its YAML tab in edit mode, the text field focused once the YAML is read; disabled actions say their reason as a toast; the text field types every key but Escape (the focus back to the detail) and Tab | `keys::handle_key`, `edit::start`, `keys::detail_key` |
+| `⇧F` (the detail, a list row) | asks for a port-forward of the object of the detail or the selected row (a Pod, Service, Deployment or StatefulSet): the host answers with the dialog, nothing starts before Start | `keys::handle_key`, `port_forward::request` |
 | j/k, Enter (a row of the port-forwards page), Tab ⇧Tab Escape (its unfolded row) | move over the rows; Enter unfolds the row, its first button focused; Tab goes round its buttons, every other key is held, Escape or Enter folds it (the focus goes back to its row) | `port_forward::page_key` |
 | `1` to `4` (a list) | the n-th saved view of the list (a list with fewer views takes the key and does nothing) | `lists::digit`, `lists::set_view_at` |
 | `/` (a list, Issues) | focuses the filter field (the search of Issues); Escape clears it, Enter keeps it, both give the focus back to the rows | `keys::table_key`, `issues::list_key`, `keys::filter_key` |
-| `c` (a list, beside a drawer too) | opens the column chooser (↑ ↓ or j k move, Space toggles, Enter, Escape and `c` close; the other keys are held) | `keys::table_key`, `columns::menu_key`, `ui::columns_menu_key` |
+| `c` (a list) | opens the column chooser (↑ ↓ or j k move, Space toggles, Enter, Escape and `c` close; the other keys are held) | `keys::table_key`, `columns::menu_key`, `ui::columns_menu_key` |
 | ⇧F10, the context-menu key (a list, Issues) | opens the menu of the selected row (of the cause of the issue highlighted), its first item under the cursor: ↑ ↓ (j k), Home, End move, Enter or Space runs, Escape, Tab or ⇧F10 close (the focus goes back to the rows); the other keys are held | `keys::handle_key`, `row_menu::menu_key`, `ui::row_menu_key` |
-| j/k (a list; the drawer on Overview or Events, over its own list) | select the row; an open drawer follows it (a generic kind asks once the selection rests); over Issues, the Overview or the port-forwards they do nothing in the drawer | `keys::select_row`, `drawer::follow` |
-| a click (a list) | select the row and open (or move) its drawer, the focus on the list | `drawer::click_row` |
-| Enter or `d`, `l`, `w` (a list) | open the drawer of the selected row on Overview, Logs (a Pod or a workload) or Why (a Pod, an ExternalSecret), the focus in it | `keys::table_key`, `keys::open_drawer` |
-| Escape (a list, Issues, the Overview, the drawer) | closes the drawer and gives the focus back to the list (the row stays selected); in a list without a drawer, clears the filter; on the Overview gives back one step: the table, what is pinned, what is pointed at, the mark | `keys::table_key`, `issues::list_key`, `overview::overview_key`, `keys::detail_key`, `keys::close_detail` |
+| j/k (a list; the detail on Overview or Events, over its own list) | select the row; in the detail, go to the next and the previous row (a generic kind asks once the selection rests); in a detail opened from Issues, the Overview or the port-forwards they do nothing | `keys::select_row`, `drawer::follow` |
+| a click (a list) | selects the row and opens its detail | `drawer::click_row` |
+| Enter or `d`, `l`, `w` (a list) | open the detail of the selected row on Overview, Logs (a Pod or a workload) or Why (a Pod, an ExternalSecret) | `keys::table_key`, `keys::open_drawer` |
+| Escape (the detail, a list, Issues, the Overview) | goes back from the detail to the list (the row stays selected); in a list, clears the filter; on the Overview gives back one step: the table, what is pinned, what is pointed at, the mark | `keys::table_key`, `issues::list_key`, `overview::overview_key`, `keys::detail_key`, `keys::close_detail` |
 | `1` `2` `3`, j/k, h/l, Space, Enter, `T`, `w` (the Overview) | the period, the stop, the mark inside it, pins it, opens it, the chart as a table, the main issue (O6) | `overview::overview_key` |
 | `b` | folds and unfolds the sidebar (O9) | `keys::handle_key` |
-| `z` (a list, the drawer) | the drawer takes the whole main panel, and back | `drawer::toggle_wide` |
 
 Single letters and `?` type in text fields (filter, log search, palette field, picker
 field, the composer of the assistant, the editor of the YAML tab); during a protected flow or under a dialog, menu or the
@@ -341,8 +337,8 @@ lets every other command chord edit its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←�
 - **Sheet** (`src/shortcuts.rs` table, `src/ui/shortcuts.rs` drawn): `COLUMNS` is the
   one source; `shortcuts::tests` presses every listed key through `handle_key` in every
   place the sheet says it works (the Pods and ESO lists for `w`,
-  the Why tab of the drawer for `y`, which the sheet tags "in
-  the chain"; a list with its drawer open for Escape and `z`; the Pods, ESO and Applications lists
+  the Why tab of the detail for `y`, which the sheet tags "in
+  the chain"; the detail of a selected row for Escape; the Pods, ESO and Applications lists
   for `1` to `4` and ⇧F10; the detail of a Pod for the Object keys, its Logs tab for `⇧E`),
   so it never lists a dead key.
 - Timings (release): `cargo test --release --test palette_timing -- --ignored
@@ -390,9 +386,9 @@ src/
                popover and its keys, saved per context)
   columns.rs   the column chooser as plain data: the columns of each list, those
                shown for the session (ColumnsUi), its rows and keys
-  drawer.rs    the detail drawer as plain data: how it follows the selection (and
-               the read it waits for on a generic kind), a click on a row, the
-               whole-panel mode, the drag of its width, opening an object over its list
+  drawer.rs    the detail as plain data: how it follows the selection (and the read
+               it waits for on a generic kind), a click on a row, opening an object
+               in the place of its list
                (a Secret over the screen shown: its list reads every namespace)
   linkify.rs   object names in raw messages as links, when the app holds them
   keys.rs      KeyInput, the pure keyboard reducer (handle_key) and its Effects; the
@@ -494,9 +490,9 @@ src/
                  (the namespace token and its popover, the search field, the column
                  chooser; the filter row of Issues: the token and its search field)
     badges.rs    the status badges of a row of a generic kind, the links of a raw
-                 message, a link that opens the drawer of an object over its list
-    actions.rs   the action bar of an object (the drawer): its buttons and their
-                 reasons
+                 message, a link that opens the detail of an object over its list
+    actions.rs   the actions of an object on the line of its detail: its buttons, their
+                 reasons, and what goes into its "⋯"
     row_menu.rs  the "⋮" of a row, its right-click, and its menu (over the rows of a
                  table, in the row of an issue)
     tables.rs    TableKind (PodsTable, ExternalSecretsTable), freshness
@@ -505,8 +501,8 @@ src/
     eso_history.rs  the "24 h" column of the ESO table, one cell per hour
     cert_manager.rs  the expiry text of a Certificate
     kinds/       the generic browser: the sidebar tree, generic table, detail hooks
-    detail.rs    the detail drawer of one object: eyebrow ("⤢", ×, its edge), header,
-                 action row, tabs, Overview
+    detail.rs    the detail of one object: the way back, name, actions and facts, tabs,
+                 Overview
     logs_tab.rs  the Logs tab of a Pod or of a workload
     protected.rs the protected actions on screen: dialogs (the delete one with its
                  consequences, the edit one with its changed paths, the scale dialog,
@@ -544,8 +540,8 @@ assets/app.css   layout and components; colors, durations and shared sizes are k
                  CSS variables, one-off sizes are px values
 assets/fx/header.js  the script that draws the picture of the header, held in the binary
 assets/overview.css  the Overview, appended to app.css (page.rs)
-assets/lists.css     the lists: saved views, filter row, table, the detail drawer and the
-                     issue pane; appended after it
+assets/lists.css     the lists: saved views, filter row, table, and the place of the detail and of
+                     the issue pane; appended after it
 assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
@@ -581,13 +577,13 @@ what the Overview opens set it, and `ui::screen()` picks the
 page. Regions (`Region::Sidebar`, `Table`, `Chain`, `Detail`) follow Tab and Cmd+1 to
 Cmd+4 by physical key (`KeyInput::digit` comes from `Code::DigitN`, so AZERTY works);
 `UiState::available_regions()` lists the regions on screen (the issue pane of the
-Issues screen as `Chain` when `UiState::pane_visible()`, the detail drawer as `Detail`
-when it is open; the table is not a region under a wide drawer, `list_covered()`).
+Issues screen as `Chain` when `UiState::pane_visible()`, the detail as `Detail`
+when it is open; the table is not a region under a detail, `list_covered()`).
 
 The window size is UI state (`UiState::window`, from the root `onresize`; `main` sets
-the start size from `--window`). It decides where the drawer and the issue pane lie
-(`UiState::drawer_docked()`, from `kd_tokens::layout::drawer_docked`: docked beside the
-list from 1 280 px, over it below).
+the start size from `--window`). It decides where the issue pane lies
+(`UiState::pane_docked()`, from `kd_tokens::layout::pane_docked`: docked beside the
+issues from 1 280 px, over them below).
 
 ### Table virtualization
 
@@ -701,13 +697,12 @@ wash under 20 changes/s, middle truncation), its "24 h" column one cell per hour
 chain, `w` the whole chain in its Why tab. The KPI row and the history band are
 gone with the list redesign: the Overview keeps a lane of the syncs.
 
-## Chain "Why?" (the Why tab of the drawer)
+## Chain "Why?" (the Why tab of the detail)
 
-The Why tab of the detail drawer (`w` on a row of the Pods or External Secrets list, or
-in the drawer; `keys::request_why`), and the issue pane of the Issues screen. When the
-drawer follows the selection to another row it goes back to Overview (V4); on the
+The Why tab of the detail (`w` on a row of the Pods or External Secrets list, or
+in the detail; `keys::request_why`), and the issue pane of the Issues screen. On the
 External Secrets list the selection keeps asking for the chain of the ExternalSecret,
-so its cause banner is ready. Showing a screen closes the drawer; Escape closes it.
+so its cause banner is ready. Showing a screen closes the detail; Escape goes back to the list.
 
 The panel draws the received `ChainDocument` only when its `start` is the object asked
 for (otherwise "Calcul de la chaîne…"). `chain::main_items` lays out the main track:
@@ -785,7 +780,7 @@ and nodes) and never holds its position. Dioxus 0.7 diffs only the keys of list 
 the trace on a new conclusion; a unit test checks it on a `VirtualDom`. The reveal, 60 ms
 stagger (`animation-delay: calc(var(--dur-chain-stagger) * n)`) and 180 ms ease-out,
 plays once per new conclusion and never on a live update of the same one; the panel
-opens in 160 ms (fade docked, slide as a drawer); the status wash is 600 ms and only
+opens in 160 ms (a fade; the issue pane over the issues slides); the status wash is 600 ms and only
 when the core says `highlight_changes` (under 20 changes/s), once per (row key,
 change): `ui::WashTracker` forgets a row that leaves the rendered window, so a row
 scrolled out and back does not wash again (rule R5); charts have no entry animation.
@@ -793,19 +788,19 @@ The kd-tokens reduce-motion rule zeroes every duration, the stagger included; it
 `prefers-reduced-motion` media query, so it follows the OS setting while the app runs
 (rule R4).
 
-## Detail drawer and logs
+## Detail and logs
 
-One layout for every kind, drawn in the drawer on the right of the list
-(`ui::detail`). Opening: a click on a row, Enter or `d` on the selected row, `l` on the
+One layout for every kind, a page in the place of the list (`ui::detail`). Opening: a click on a row, Enter or `d` on the selected row, `l` on the
 row of a Pod or of a workload (straight to the Logs tab), `w` (the Why tab), "Ouvrir le <kind>" or Enter on a
 node of a chain, a link. Escape closes it and gives the focus back to the row.
 `Command::OpenDetail` and `CloseDetail` carry the generation of the table shown; the
 detail drawn is `HostData::detail` only when its key is the one opened.
 
-- **Eyebrow and header**: the kind icon, the kind and the namespace (a button for the
-  namespace of every list), "⤢" and ×; the name in mono, the status (Pod status with
-  Ready and restarts, ExternalSecret state, store `Ready`, the badges of a generic row),
-  the freshness badge when not live, the meta line; then the action bar and "⋯".
+- **Header**: the way back, the name (cut in its middle when it must be), the freshness
+  badge when not live, the actions and "⋯"; under the name the facts: the status (Pod
+  status with Ready and restarts, ExternalSecret state, store `Ready`, the badges of a
+  generic row), the kind, the namespace (a button for the namespace of every list), then
+  what the kind says of itself.
 - **Tabs** (`DetailTab::for_object`: Why only while the object fails, and only on a
   Pod, an ExternalSecret, an Application or a Certificate; `DetailUi::tabs` keeps it
   while it is the tab shown): Résumé (phase and node, conditions, containers with

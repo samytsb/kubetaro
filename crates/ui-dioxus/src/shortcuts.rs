@@ -192,8 +192,7 @@ pub enum Place {
     List,
     /// A list with a checked row.
     Checked,
-    /// A list with the detail drawer open on its selected row (the focus on the row or
-    /// in the drawer).
+    /// The detail of the selected row of a list.
     Drawer,
     /// A list of the "Pourquoi" group (Pods, External Secrets) with a selected row.
     WhyList,
@@ -317,7 +316,7 @@ const ANYWHERE: [Shortcut; 13] = [
 ];
 
 /// "Listes".
-const LISTS: [Shortcut; 13] = [
+const LISTS: [Shortcut; 12] = [
     line(
         Label::Text(text::SHORTCUTS_MOVE),
         Keys::Or(
@@ -334,11 +333,6 @@ const LISTS: [Shortcut; 13] = [
     line(
         Label::Text(kd_catalog::lists::keys::SHORTCUTS_CLOSE_DRAWER),
         Keys::One(Stroke::Escape),
-        Place::Drawer,
-    ),
-    line(
-        Label::Text(kd_catalog::lists::keys::SHORTCUTS_WIDE_DRAWER),
-        Keys::One(Stroke::Char("z")),
         Place::Drawer,
     ),
     line(
@@ -764,16 +758,13 @@ mod tests {
             shells: base.shells.clone(),
             ..crate::fixture::detail_ui(crate::fixture::detail_pod(), tab)
         };
-        // The drawer of the selected Pod, the focus on its row or in it.
+        // The detail of the selected Pod.
         let pod = crate::fixture::screen_two_pods()
             .selected
             .expect("a selected Pod");
         let mut drawer = base.clone();
-        let _ =
-            crate::keys::open_drawer(&mut drawer, TableId::Pods, pod, DetailTab::Overview, false);
-        let mut drawer_focused = drawer.clone();
-        drawer_focused.focus = Region::Detail;
-        // The ESO view, wide: the Why tab of the drawer of the selected ExternalSecret,
+        let _ = crate::keys::open_detail(&mut drawer, TableId::Pods, pod, DetailTab::Overview);
+        // The ESO view, wide: the Why tab of the detail of the selected ExternalSecret,
         // its chain there.
         let failing = ObjectKey::namespaced(Kind::ExternalSecret, "checkout", "db-creds");
         let mut eso_why = UiState {
@@ -804,7 +795,7 @@ mod tests {
                 assert_eq!(checked.pods.pending_checks.len(), 1);
                 vec![(checked, List::Pods)]
             }
-            Place::Drawer => vec![(drawer, List::Pods), (drawer_focused, List::Pods)],
+            Place::Drawer => vec![(drawer, List::Pods)],
             Place::WhyList => vec![
                 (table, List::Pods),
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),

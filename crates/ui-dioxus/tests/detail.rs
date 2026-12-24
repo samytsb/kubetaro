@@ -73,28 +73,27 @@ fn params(pairs: &[(&str, &str)]) -> Params {
 }
 
 #[test]
-fn the_drawer_shows_beside_the_list_with_its_header_its_actions_and_its_tabs() {
+fn a_detail_stands_in_the_place_of_the_list_with_its_header_its_actions_and_its_tabs() {
     let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
     ui.screen = kd_ui_dioxus::state::Screen::Pods;
     let html = render(detail_fixture(pod_detail()), ui);
     assert!(html.contains("aria-label=\"Détail\""));
-    assert!(
-        html.contains("role=\"grid\""),
-        "the list stays beside the drawer"
-    );
+    assert!(!html.contains("role=\"grid\""), "the list is not drawn");
     assert!(
         html.contains("<h1>Pods</h1>"),
         "the main bar stays the list's"
     );
-    // The eyebrow: the kind, its namespace (a link to the list on it), "⤢" and ×.
-    assert!(html.contains("<span class=\"ew\" title=\"Pod\">Pod</span>"));
+    // One line: the way back, the name, then the actions (Logs l, Shell s, "Redirection de
+    // port… ⇧F", "Supprimer… ⌘⌫", "⋯"); the namespace of the facts leads to the list on it.
     assert!(html.contains(">payments</button>"));
-    assert!(html.contains("aria-label=\"Pleine largeur\""));
-    assert!(html.contains("aria-label=\"Fermer le détail\""));
-    // The action bar: Logs l, Shell s, "Redirection de port… ⇧F", "Supprimer… ⌘⌫",
-    // then ⋯.
+    let name = format!(
+        "id=\"detail-name\" title=\"{0}\">{0}</h2>",
+        fixture::DETAIL_POD
+    );
     let mut last = 0;
     for part in [
+        "title=\"Retour (esc)\" aria-label=\"Retour\"",
+        name.as_str(),
         ">Logs<span class=\"kbd\">l</span>",
         "class=\"kbd\">s</span>",
         ">Redirection de port…<span class=\"kbd\">⇧F</span>",
@@ -106,13 +105,11 @@ fn the_drawer_shows_beside_the_list_with_its_header_its_actions_and_its_tabs() {
             .unwrap_or_else(|| panic!("{part} missing or out of order"));
         last += at;
     }
-    // Header: the name in mono, the status badge with the restarts, the meta line.
-    assert!(html.contains(&format!(
-        "id=\"detail-name\" class=\"mono\" title=\"{0}\">{0}</h2>",
-        fixture::DETAIL_POD
-    )));
-    assert!(html.contains(">CrashLoopBackOff · 4 redémarrages<"));
-    assert!(html.contains("<b>payments</b>"));
+    // The facts: the status with the restarts first, then the others.
+    let status = html
+        .find(">CrashLoopBackOff · 4 redémarrages<")
+        .expect("the status");
+    assert!(status < html.find(">payments</button>").expect("the namespace"));
     assert!(html.contains(">1/2<"));
     assert!(html.contains(">4 redémarrages<"));
     // A live source shows no freshness badge.
@@ -137,49 +134,38 @@ fn the_drawer_shows_beside_the_list_with_its_header_its_actions_and_its_tabs() {
         html.contains("aria-label=\"En échec\""),
         "the dot says why it is there"
     );
-    // One column in the drawer: the related objects, the properties and the labels
-    // under the main part.
-    assert!(html.contains("class=\"ov one\""));
+    // Two columns: the related objects, the properties and the labels at the right.
+    assert!(html.contains("class=\"ov\""));
     assert!(html.contains("class=\"ov-side\""));
 }
 
-/// From 1 280 px the drawer is docked beside the list (the list narrows); below, it lies
-/// over the list. Wide ("⤢", `z`), it takes the whole main panel and the list is not
-/// drawn; its Overview has two columns where the drawer docks.
+/// In a small window the page has one column, and a long name is cut once, in its middle,
+/// whole in its tooltip.
 #[test]
-fn the_drawer_docks_from_1280_px_and_lies_over_the_list_below() {
-    let at = |width: f64, wide: bool| {
-        let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
-        ui.screen = kd_ui_dioxus::state::Screen::Pods;
+fn a_small_window_has_one_column_and_cuts_the_name_in_its_middle() {
+    let long = "ingest-worker-eu-west-1-shard-07-5d8f7c9b6-q2w9x-with-a-long-tail-7f9c4d-m4q7r";
+    let page = |width: f64| {
+        let mut key = detail_pod();
+        key.name = long.to_string();
+        let mut detail = pod_detail();
+        detail.key = key.clone();
+        let mut ui = detail_ui(key, DetailTab::Overview);
         ui.window.width = width;
-        if let Some(detail) = ui.detail.as_mut() {
-            detail.wide = wide;
-        }
-        render(detail_fixture(pod_detail()), ui)
+        // The rail of a small window leaves two columns: here the sidebar was kept open.
+        ui.fold = kd_ui_dioxus::frame::SidebarFold::Open;
+        render(detail_fixture(detail), ui)
     };
-    let docked = at(1280.0, false);
-    assert!(docked.contains("class=\"cols with-drawer\""), "{docked}");
-    assert!(docked.contains("<aside class=\"drawer docked\""));
-    assert!(docked.contains("style=\"width:560px;\""));
+    assert!(page(1440.0).contains("class=\"ov\""));
+    let html = page(1100.0);
+    assert!(html.contains("class=\"ov one\""));
+    let title = format!("id=\"detail-name\" title=\"{long}\">");
+    let shown = &html[html.find(&title).expect("the name") + title.len()..];
+    let shown = &shown[..shown.find('<').expect("its end")];
+    assert_eq!(shown.matches('…').count(), 1, "{shown}");
     assert!(
-        docked.contains("class=\"drawer-edge\""),
-        "its edge drags its width"
+        shown.starts_with("ingest-") && shown.ends_with("m4q7r"),
+        "{shown}"
     );
-    assert!(docked.contains("role=\"grid\""));
-    let over = at(1279.0, false);
-    assert!(!over.contains("with-drawer"), "{over}");
-    assert!(over.contains("<aside class=\"drawer over\""));
-    assert!(over.contains("role=\"grid\""), "the list stays under it");
-    // Wide: no list, two columns in the Overview where the drawer docks.
-    let wide = at(1440.0, true);
-    assert!(wide.contains("<aside class=\"drawer wide\""));
-    assert!(!wide.contains("role=\"grid\""), "the list is not drawn");
-    assert!(!wide.contains("drawer-edge"));
-    assert!(wide.contains("class=\"ov\""));
-    assert!(wide.contains("aria-label=\"Revenir à côté de la liste\""));
-    assert!(wide.contains("aria-pressed=\"true\""));
-    let wide_narrow_window = at(1279.0, true);
-    assert!(wide_narrow_window.contains("class=\"ov one\""));
 }
 
 #[test]
@@ -191,7 +177,7 @@ fn the_pod_summary_shows_conditions_and_every_container() {
     for text in [
         ">Phase<",
         ">Running<",
-        "Nœud <b class=\"mono\">ip-10-0-3-17.eu-west-1.compute.internal</b>",
+        "Nœud <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
         ">Conditions<",
         ">Initialized<",
         ">ContainersNotReady<",
@@ -229,9 +215,7 @@ fn the_pod_summary_shows_conditions_and_every_container() {
         assert!(html.contains(text), "{text} missing");
     }
     // A related object the app knows the kind of is a link to its detail.
-    assert!(
-        html.contains("class=\"rlink mono\" href=\"#\" title=\"Ouvrir Secret db-credentials\"")
-    );
+    assert!(html.contains("class=\"rlink\" href=\"#\" title=\"Ouvrir Secret db-credentials\""));
     // The meta line ends with the age.
     assert!(html.contains("Créé il y a"));
 }
@@ -300,7 +284,7 @@ fn a_missing_or_deleted_object_says_so() {
         detail_fixture(deleted),
         detail_ui(detail_pod(), DetailTab::Overview),
     );
-    assert!(html.contains("<aside class=\"drawer docked deleted\""));
+    assert!(html.contains("<aside class=\"drawer on-slab deleted\""));
     assert!(html.contains(&format!("{} supprimé à", fixture::DETAIL_POD)));
 }
 
@@ -312,7 +296,7 @@ fn a_late_detail_of_another_object_is_never_drawn() {
     );
     assert!(!html.contains(">SecretStore vault-backend<"));
     assert!(html.contains(&format!(
-        "id=\"detail-name\" class=\"mono\" title=\"{0}\">{0}</h2>",
+        "id=\"detail-name\" title=\"{0}\">{0}</h2>",
         fixture::DETAIL_POD
     )));
 }
@@ -1524,7 +1508,7 @@ fn one_pod_of_a_workload_keeps_the_selector_and_drops_the_column() {
     assert!(!html.contains("class=\"pd"), "one Pod: no column");
 }
 
-/// The same page by night, wide, wrapped and at the smallest width, for a look.
+/// The same page by night, in the smallest window and wrapped, for a look.
 #[test]
 fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
     for (name, change) in [
@@ -1532,8 +1516,9 @@ fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
             "night",
             (|ui| ui.light.system = Light::Night) as fn(&mut UiState),
         ),
-        ("wide", |ui| {
-            ui.detail.as_mut().expect("a detail").wide = true
+        ("small", |ui| {
+            ui.window.width = 1100.0;
+            ui.window.height = 700.0;
         }),
         ("wrap", |ui| {
             let logs = &mut ui.detail.as_mut().expect("a detail").logs;

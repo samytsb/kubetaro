@@ -352,15 +352,17 @@ fn r6_a_chain_without_track_has_no_lede_and_no_open_of_its_own_drawer() {
 
 #[test]
 fn r6_the_main_bar_title_and_no_key_hint_strip_on_the_lists() {
-    let eso = render(fixture::eso_view(), fixture::eso_ui());
+    let mut ui = fixture::eso_ui();
+    ui.detail = None;
+    let eso = render(fixture::eso_view(), ui);
     let pods = render(fixture::screen_two(), UiState::default());
     // The main bar: the title of the screen and its object count (no page head).
     assert!(eso.contains("<h1>External Secrets</h1><span class=\"count\">64</span>"));
     assert!(pods.contains(&format!(
         "<h1>Pods</h1><span class=\"count\">49{NBSP}870</span>"
     )));
-    // Triage: no key-hint strip over a list; the keys are on the buttons (the `/` of
-    // the filter field, the `w` of the Why tab of the drawer) and in the shortcuts sheet.
+    // No key-hint strip over a list; the keys are on the buttons (the `/` of the filter
+    // field) and in the shortcuts sheet.
     for html in [&eso, &pods] {
         assert!(!html.contains("class=\"hints\""));
         assert!(!html.contains(">naviguer<"));

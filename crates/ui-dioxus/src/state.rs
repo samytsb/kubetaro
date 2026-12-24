@@ -46,8 +46,8 @@ impl Clock {
     }
 }
 
-/// A click on a row that opened a drawer over its list (the detail drawer, the issue
-/// pane), under [`kd_tokens::layout::DRAWER_DOCKED_MIN_WIDTH`].
+/// A click on a row that covered it: the detail took the place of its list, or the issue
+/// pane lies over the issues, under [`kd_tokens::layout::PANE_DOCKED_MIN_WIDTH`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowClick {
     /// The table of the row.
@@ -320,7 +320,7 @@ fn default_viewport_height() -> f64 {
 }
 
 /// The width of the table of a 1440 px window before the first resize event: the whole
-/// main panel (the table runs edge to edge; a docked drawer takes its own column).
+/// main panel (the table runs edge to edge; the docked issue pane takes its own column).
 fn default_viewport_width() -> f64 {
     f64::from(layout::main_panel_width(
         layout::DEFAULT_WINDOW_WIDTH,
@@ -378,15 +378,6 @@ pub struct ChainUi {
     /// presse-papiers" shows next to its buttons until the next navigation (another
     /// object, the tab left, another screen).
     pub copied: Option<crate::chain::CopyFormat>,
-}
-
-/// A drag of the left edge of the detail drawer, under way.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DrawerDrag {
-    /// Where the pointer pressed the edge (client x, CSS pixels).
-    pub start_x: f64,
-    /// The width of the drawer then.
-    pub start_width: f32,
 }
 
 /// How long the detail drawer waits on a generic kind before it asks the cluster for
@@ -526,9 +517,6 @@ pub struct DetailUi {
     /// render before each key and click ([`crate::ui::detail::note_failing`]); a detail
     /// opened on its Why tab starts with it.
     pub failing: bool,
-    /// The drawer takes the whole main panel ("⤢", `z`), for long logs and YAML; the
-    /// list is not drawn under it. Kept while the drawer follows the selection.
-    pub wide: bool,
     /// The `OpenDetail` of this object waits until then, for the table of the list
     /// ([`FOLLOW_DEBOUNCE`]): the selection of a generic list moved the drawer, and its
     /// detail is a request to the cluster. `None`: asked for already.
@@ -564,7 +552,6 @@ impl DetailUi {
             why_menu: false,
             copied: false,
             failing: false,
-            wide: false,
             due: None,
             edit: None,
             usage: UsageUi::default(),
@@ -669,16 +656,10 @@ pub struct UiState {
     /// screen has its own chain, so the ESO view never shows the chain of a Pod, and
     /// the Pods screen never shows the chain of an ExternalSecret.
     pub hidden_chain: ChainUi,
-    /// The detail drawer, when open: on the right of the list, docked from 1 280 px,
-    /// over the list below.
+    /// The detail, when open: a page in the place of the screen it was opened from.
     pub detail: Option<DetailUi>,
-    /// The width the user dragged the detail drawer to, for the session (kept between
-    /// the bounds of [`kd_tokens::layout::drawer_width`]); `None`: the default width.
-    pub drawer_width: Option<f32>,
-    /// A drag of the left edge of the drawer, under way.
-    pub drawer_drag: Option<DrawerDrag>,
-    /// The row whose click opened a drawer over its list (under 1 280 px), and when.
-    /// The second click of a double click on that row lands in the drawer
+    /// The row whose click covered its list (a detail, the issue pane over the issues),
+    /// and when. The second click of a double click on that row lands there
     /// ([`UiState::drawer_click_origin`]).
     pub row_click: Option<RowClick>,
     /// The window content size (root resize events).
@@ -921,8 +902,6 @@ impl Default for UiState {
             chain: ChainUi::default(),
             hidden_chain: ChainUi::default(),
             detail: None,
-            drawer_width: None,
-            drawer_drag: None,
             row_click: None,
             window: WindowSize::default(),
             live: LiveUi::default(),
@@ -1043,29 +1022,19 @@ impl UiState {
         self.screen.table()
     }
 
-    /// The detail drawer (and the issue pane) is docked beside the list at this window
-    /// width (from 1 280 px); below, it lies over the list.
-    pub fn drawer_docked(&self) -> bool {
-        layout::drawer_docked(self.window.width as f32)
+    /// The issue pane is docked beside the issues at this window width (from 1 280 px);
+    /// below, it lies over them.
+    pub fn pane_docked(&self) -> bool {
+        layout::pane_docked(self.window.width as f32)
     }
 
-    /// The width of the detail drawer: the width the user dragged it to, kept within
-    /// its bounds for this window ([`layout::drawer_width`]).
-    pub fn drawer_width(&self) -> f32 {
-        layout::drawer_width(
-            self.drawer_width,
-            self.window.width as f32,
-            crate::frame::sidebar_width(self),
-        )
-    }
-
-    /// The list is not drawn: the detail drawer takes the whole main panel ("⤢").
+    /// The list (or the screen shown) is not drawn: a detail is in its place.
     pub fn list_covered(&self) -> bool {
-        self.detail.as_ref().is_some_and(|detail| detail.wide)
+        self.detail.is_some()
     }
 
     /// The width of the rows of `table`: as its resize event measured it, else (before
-    /// the first one, a still page) the main panel less the docked drawer or pane.
+    /// the first one, a still page) the main panel less the docked issue pane.
     pub fn table_width(&self, table: TableId) -> f64 {
         let state = self.table(table);
         if state.resized {
@@ -1075,11 +1044,7 @@ impl UiState {
             self.window.width as f32,
             crate::frame::sidebar_width(self),
         ));
-        if !self.drawer_docked() || self.list_covered() {
-            panel
-        } else if self.detail.is_some() {
-            panel - f64::from(self.drawer_width())
-        } else if self.pane_visible() {
+        if self.pane_docked() && self.pane_visible() {
             panel - f64::from(layout::ISSUE_PANE_WIDTH)
         } else {
             panel
@@ -1087,13 +1052,13 @@ impl UiState {
     }
 
     /// The issue pane of the Issues screen is on screen: always there while an issue
-    /// is highlighted from 1 280 px (docked), a drawer opened by a selection below. The
-    /// detail drawer takes its place while it is open.
+    /// is highlighted from 1 280 px (docked), a drawer opened by a selection below. Not
+    /// under a detail, which covers the screen.
     pub fn pane_visible(&self) -> bool {
         self.detail.is_none()
             && self.screen == Screen::Issues
             && self.issues.selected.is_some()
-            && (self.pane.open || self.drawer_docked())
+            && (self.pane.open || self.pane_docked())
     }
 
     /// When the click guard of the detail ends, while it runs: the detail opened less
@@ -1111,16 +1076,15 @@ impl UiState {
         self.detail_click_guard_end().is_some()
     }
 
-    /// The row whose click opened a drawer over its list (the detail drawer, the issue
-    /// pane) less than [`CLICK_GUARD`] ago. Until then the clicks in the drawer are
-    /// ignored, and its double click gives it the focus, as the row's own double click
-    /// does ([`crate::keys::drawer_double_click`]). `None` once the guard has passed,
-    /// and for a docked drawer.
+    /// The row whose click covered it (a detail in the place of its list, the issue pane
+    /// over the issues) less than [`CLICK_GUARD`] ago. Until then the clicks there are
+    /// ignored, and a double click is the row's own ([`crate::keys::drawer_double_click`]).
+    /// `None` once the guard has passed, and for a docked pane.
     pub fn drawer_click_origin(&self) -> Option<&RowClick> {
         let click = self.row_click.as_ref()?;
         let end = click.at.checked_add(CLICK_GUARD)?;
-        let over = self.detail.as_ref().is_some_and(|detail| !detail.wide) || self.pane_visible();
-        (over && !self.drawer_docked() && self.clock.now() < end).then_some(click)
+        let covered = self.list_covered() || (self.pane_visible() && !self.pane_docked());
+        (covered && self.clock.now() < end).then_some(click)
     }
 
     /// A chain is on screen: the Why tab of the drawer shows the chain of its object
@@ -1164,7 +1128,6 @@ impl UiState {
         // The seats of the Nodes are those of the context that was left.
         self.marks = crate::overview::marks::MarksUi::default();
         self.detail = None;
-        self.drawer_drag = None;
         self.row_click = None;
         // The namespaces belong to the context: the caller picks those saved for the
         // new one.
@@ -1261,7 +1224,6 @@ impl UiState {
             .into_iter()
             .filter(|region| match region {
                 Region::Sidebar => true,
-                // The list stays beside the drawer, but under a wide one.
                 Region::Table => !self.list_covered(),
                 Region::Chain => self.pane_visible(),
                 Region::Detail => self.detail.is_some(),
@@ -1314,14 +1276,9 @@ mod tests {
             screen: Screen::ExternalSecrets,
             ..UiState::default()
         };
+        assert_eq!(ui.available_regions(), vec![Region::Sidebar, Region::Table]);
+        // A detail stands in the place of the list.
         ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
-        assert_eq!(
-            ui.available_regions(),
-            vec![Region::Sidebar, Region::Table, Region::Detail]
-        );
-        if let Some(detail) = ui.detail.as_mut() {
-            detail.wide = true;
-        }
         assert!(ui.list_covered());
         assert_eq!(
             ui.available_regions(),
@@ -1417,27 +1374,21 @@ mod tests {
     }
 
     #[test]
-    fn the_drawer_docks_from_1280_px_and_narrows_the_rows() {
+    fn the_rows_take_the_whole_panel_whether_a_detail_is_open_or_not() {
         let mut ui = UiState {
             screen: Screen::ExternalSecrets,
             ..UiState::default()
         };
-        assert!(ui.drawer_docked());
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 1224.0);
         ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
-        // 1 440 px: the main panel (1 224 px) less the drawer (560 px).
-        assert_eq!(ui.table_width(TableId::ExternalSecrets), 664.0);
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 1224.0);
         // The rail gives its room to the list.
         ui.fold = crate::frame::SidebarFold::Folded;
-        assert_eq!(ui.table_width(TableId::ExternalSecrets), 824.0);
-        ui.fold = crate::frame::SidebarFold::Open;
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 1384.0);
+        // The issue pane docks from 1 280 px.
+        assert!(ui.pane_docked());
         ui.window.width = 1_279.0;
-        assert!(!ui.drawer_docked(), "over the list under 1 280 px");
-        assert_eq!(
-            ui.table_width(TableId::ExternalSecrets),
-            f64::from(layout::main_panel_width(1_279.0, layout::SIDEBAR_WIDTH))
-        );
-        ui.window.width = 1_280.0;
-        assert!(ui.drawer_docked());
+        assert!(!ui.pane_docked(), "over the issues under 1 280 px");
     }
 
     /// A context switch keeps the filters and the viewports only, and opens the new
@@ -1456,7 +1407,6 @@ mod tests {
         });
         ui.chain.start = Some(key("a"));
         ui.pane.open = true;
-        ui.drawer_width = Some(600.0);
         ui.pods.view = ListView::Failing;
         ui.focus = Region::Chain;
         ui.live.confirm_switch = Some("dev".to_string());
@@ -1521,7 +1471,6 @@ mod tests {
             "the generic table opens its kind again on All"
         );
         assert_eq!(ui.pane, PaneUi::default());
-        assert_eq!(ui.drawer_width, Some(600.0), "the width is the session's");
         assert_eq!(ui.pods.filter_draft, "api");
         assert_eq!(ui.pods.viewport_height, 500.0);
         assert!(ui.pods.resized);

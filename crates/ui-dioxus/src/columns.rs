@@ -300,9 +300,8 @@ pub fn menu_rows(columns: Vec<Column>) -> Vec<MenuRow> {
 /// The row of the chooser the keyboard opens it on: its first column.
 const FIRST_COLUMN_ROW: usize = 2;
 
-/// Opens the chooser of the list shown, on its first column: beside a drawer too,
-/// whose list and filter row stay drawn; none on a screen without one, nor under a wide
-/// drawer that hides the list. Nothing is sent.
+/// Opens the chooser of the list shown, on its first column; none on a screen without one,
+/// nor under a detail, which stands in the place of the list. Nothing is sent.
 pub fn open_menu(ui: &mut UiState) -> Vec<Effect> {
     if has_chooser(ui.screen) && !ui.list_covered() {
         ui.namespace_menu = None;

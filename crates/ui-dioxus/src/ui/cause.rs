@@ -109,26 +109,24 @@ fn detail_banner(
         .enumerate()
         .map(|(index, step)| {
             rsx! {
-                span { key: "{index}",
+                span { key: "{index}", class: if index == 0 { "step cause" } else { "step" },
                     "{step.kind} "
-                    code { "{step.name}" }
+                    b { "{step.name}" }
                     if let Some(state) = step.state {
-                        " ({state})"
+                        " "
+                        em { "{state}" }
                     }
-                    " → "
                 }
+                i { class: "to", "aria-hidden": "true", {icons::arrow_right(13)} }
             }
         })
         .collect();
     rsx! {
         div { class: "pbanner dbanner", role: "status",
-            div { class: "h",
-                {icons::alert_circle(16)}
-                span { "{title}" }
-            }
-            p { class: "chainline",
+            p { class: "lede", "{title}" }
+            div { class: "path",
                 {items.into_iter()}
-                span { "{this}." }
+                span { class: "step own", "{this}" }
             }
             div { class: "go",
                 button {

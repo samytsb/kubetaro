@@ -663,7 +663,7 @@ fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
     let issue = list.open[3].clone();
     select(&mut ui, issue.id.clone());
     note_row_click(&mut ui, &issue);
-    assert!(ui.pane_visible() && !ui.drawer_docked());
+    assert!(ui.pane_visible() && !ui.pane_docked());
     // The second click lands in the drawer: a click there is ignored, its double click
     // opens the cause of the row.
     assert!(

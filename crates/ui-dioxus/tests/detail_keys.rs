@@ -104,10 +104,10 @@ fn enter_and_d_open_the_detail_of_the_selected_row() {
         assert_eq!(detail.key, key);
         assert_eq!(detail.tab, DetailTab::Overview);
         assert_eq!(ui.focus, Region::Detail);
-        // The drawer opens beside the list.
+        // The detail opens in the place of the list.
         assert_eq!(
             ui.available_regions(),
-            vec![Region::Sidebar, Region::Table, Region::Detail]
+            vec![Region::Sidebar, Region::Detail]
         );
         assert!(!ui.pane_visible());
     }

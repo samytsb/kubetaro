@@ -157,14 +157,6 @@ fn the_content_shows_one_part_at_a_time() {
     // A kind the app cannot list is a name, with its namespace when it is another one.
     assert!(html.contains("shared/checkout-banner"));
     assert!(!html.contains(WITNESS));
-    // A wide drawer puts the history beside the content.
-    render("helm-wide", || {
-        let (fixture, mut ui) = shown(ContentTab::Set);
-        if let Some(detail) = ui.detail.as_mut() {
-            detail.wide = true;
-        }
-        (fixture, ui)
-    });
 }
 
 #[test]

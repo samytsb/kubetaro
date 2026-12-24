@@ -268,7 +268,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Filter, chips | Field 148 wide with a `/` keycap. A chip is one filter; its cross removes it. The namespace token is always there (V3) |
 | Row | Dot, name in `slab-ink`, cells in `slab-ink-2`, zeros and ages in `slab-ink-3`, status in its colour and never cut |
 | List check | A box of 14 in a track of `list-check` before the name, the whole track is the target. Ring at rest, filled once checked, a dash for "some". Seen on hover, on the current row, on focus, and on every row once one is checked: it fades, nothing moves. A checked row takes `row-checked`, a tint of mint, never the wash of a hover; `row-checked-2` when it is also current or under the pointer; the current row keeps its edge **(new)** |
-| Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque `raised` with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. Beside a drawer that lies over the list, it stands in what is left. The list keeps its height and two margins after the last row **(new)** |
+| Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque `raised` with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. The list keeps its height and two margins after the last row **(new)** |
 | Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
@@ -385,12 +385,12 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-The frame and the Overview are ported since 2026-12-23, the lists since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists and the detail since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the logs, Why, Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
 **Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
-saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; 
+saved views of lists other than Pods; tabs, groups and pane of Issues; recap of the protected dialogs, scale, drain, shell;
 log viewer; chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
@@ -409,7 +409,7 @@ log viewer; chains with other leads, a probable cause or more than four links; a
 | L8, port-forward | `localhost`, one field, Enter confirms | Behaviour: `127.0.0.1`, recap, two ports, "Start" |
 | L8, actions | "Synchronize" on an ExternalSecret; a refused action answers with a toast | Behaviour: the first is a new write, not drawn until L8 has it; the second is dimmed, with its reason |
 | D3, V5: Why only while failing, asked only when picked | Every Pod has the tab; a failing one opens on it | Behaviour: asking widens the watches on Secrets. A detail opens on Overview; the Why button and `w` are a pick |
-| V4, detail | Takes the place of the list | This file: a page in the place of the list. Kept from V4: `j` `k` to the next object, Escape back to the same row and scroll; and what a selection may cost (V5) |
+| V4, detail | Takes the place of the list | This file, since 2026-12-24: a page in the place of the list. Kept from V4: `j` `k` to the next object, Escape back to the same row and scroll; and what a selection may cost (V5) |
 | V1, no chart outside the dashboard | Strip above every list, charts under short ones | Behaviour, since 2026-12-24: neither |
 | V2, views; V3, namespace token | Views only on Pods, with a count on "All"; chips only when a filter is set | Behaviour |
 | K1: `l` is Logs, `1` to `4` are the views of the list shown, Escape | `L` changes the light, `1` to `4` always go to Pods, Escape also leaves the list | Behaviour. The light has no letter; on the Overview `1` to `3` keep setting the period |
@@ -426,7 +426,7 @@ log viewer; chains with other leads, a probable cause or more than four links; a
 - The page policy did not change. It refuses remote fonts, inline styles and foreign scripts, and no worker is allowed. Fonts are bundled, styles are classes or set by code.
 - The picture of the header is drawn by one script of the app, its only one, served by the page itself from the binary. It is handed nothing of the cluster (O10 of `docs/behaviour.md`, and the README of the UI crate).
 - The module `room` of `kd-tokens` and the prefix `room.` of the catalog keep their name: it means this look, not a room.
-- Left: the type sizes, the durations and the drawer change with their screens.
+- Left: the type sizes and the durations change with their screens.
 - Defects of the prototype, not to copy: the two broken hovers, the two width jumps, "1 Nodes" and unspoken refused syncs in the spoken text, the sentence about metrics read twice.
 
 ## Decisions Log

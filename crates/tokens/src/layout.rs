@@ -83,20 +83,10 @@ pub const CONTENT_PADDING: f32 = SPACE_4;
 pub const FILTER_BAR_HEIGHT: f32 = crate::room::size::LIST_BAR;
 /// Vertical gap between the sections of a page (the dashboard cards).
 pub const SECTION_GAP: f32 = SPACE_3;
-/// Width of the detail drawer on the right of a list, before the user drags its left
-/// edge: docked beside the list from [`DRAWER_DOCKED_MIN_WIDTH`], over it below.
-pub const DRAWER_WIDTH: f32 = 560.0;
-/// The narrowest the detail drawer gets when its left edge is dragged (also the width of
-/// the assistant panel, in the drawer's family).
-pub const DRAWER_MIN_WIDTH: f32 = 440.0;
-/// The widest the detail drawer gets when its left edge is dragged ("⤢" gives it the
-/// whole main panel instead).
-pub const DRAWER_MAX_WIDTH: f32 = 960.0;
-/// The narrowest the list gets beside a docked detail drawer: a drag of the drawer's
-/// edge stops there.
-pub const DRAWER_LIST_MIN_WIDTH: f32 = 400.0;
-/// Width of the issue pane of the Issues screen (Triage frame A1: 452 px), docked or as
-/// a drawer, from the same breakpoint as the detail drawer.
+/// Width of the assistant panel, over the right of the screen.
+pub const ASSISTANT_WIDTH: f32 = 440.0;
+/// Width of the issue pane of the Issues screen (Triage frame A1: 452 px), docked beside
+/// its list ([`pane_docked`]) or over it.
 pub const ISSUE_PANE_WIDTH: f32 = 452.0;
 /// Height of one issue row of the Issues screen (Triage frame A1).
 pub const ISSUE_ROW_HEIGHT: f32 = 44.0;
@@ -120,9 +110,9 @@ pub const LOG_LINE_HEIGHT: f32 = 22.0;
 pub const WINDOW_MIN_WIDTH: f32 = 1100.0;
 /// Minimum window height.
 pub const WINDOW_MIN_HEIGHT: f32 = 700.0;
-/// From this window width up, the detail drawer (and the issue pane) is docked beside
-/// the list; below, it lies over the list.
-pub const DRAWER_DOCKED_MIN_WIDTH: f32 = 1280.0;
+/// From this window width up, the issue pane is docked beside the issues; below, it lies
+/// over them.
+pub const PANE_DOCKED_MIN_WIDTH: f32 = 1280.0;
 
 /// The width of the main panel in a window `window_width` wide, beside a sidebar of
 /// `sidebar` pixels: it takes the rest, from edge to edge.
@@ -143,23 +133,9 @@ pub const DEFAULT_WINDOW_WIDTH: f32 = 1440.0;
 /// The UI state assumes it until the first resize event, so the SSR renders have it.
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 900.0;
 
-/// True when the detail drawer (and the issue pane) is docked beside the list at this
-/// window width (else it lies over the list).
-pub fn drawer_docked(window_width: f32) -> bool {
-    window_width >= DRAWER_DOCKED_MIN_WIDTH
-}
-
-/// The width of the detail drawer in a window `window_width` wide, beside a sidebar of
-/// `sidebar` pixels: the width the user dragged it to (`wanted`, else [`DRAWER_WIDTH`]),
-/// kept between [`DRAWER_MIN_WIDTH`] and [`DRAWER_MAX_WIDTH`], and narrow enough to leave
-/// the list [`DRAWER_LIST_MIN_WIDTH`] of the main panel (never under the minimum).
-pub fn drawer_width(wanted: Option<f32>, window_width: f32, sidebar: f32) -> f32 {
-    let room = main_panel_width(window_width, sidebar) - DRAWER_LIST_MIN_WIDTH;
-    let max = DRAWER_MAX_WIDTH.min(room).max(DRAWER_MIN_WIDTH);
-    wanted
-        .unwrap_or(DRAWER_WIDTH)
-        .round()
-        .clamp(DRAWER_MIN_WIDTH, max)
+/// True when the issue pane is docked beside the issues at this window width.
+pub fn pane_docked(window_width: f32) -> bool {
+    window_width >= PANE_DOCKED_MIN_WIDTH
 }
 
 #[cfg(test)]
@@ -185,10 +161,7 @@ mod tests {
             CONTENT_PADDING,
             SECTION_GAP,
             FILTER_BAR_HEIGHT,
-            DRAWER_WIDTH,
-            DRAWER_MIN_WIDTH,
-            DRAWER_MAX_WIDTH,
-            DRAWER_LIST_MIN_WIDTH,
+            ASSISTANT_WIDTH,
             ISSUE_PANE_WIDTH,
             ISSUE_ROW_HEIGHT,
             CONTEXT_PICKER_WIDTH,
@@ -220,26 +193,10 @@ mod tests {
     }
 
     #[test]
-    fn the_drawer_docks_from_1280_px() {
-        assert!(drawer_docked(1440.0));
-        assert!(drawer_docked(1280.0));
-        assert!(!drawer_docked(1279.0));
-        assert!(!drawer_docked(WINDOW_MIN_WIDTH));
-    }
-
-    #[test]
-    fn a_dragged_drawer_stays_between_its_bounds_and_leaves_the_list_its_room() {
-        let open = |wanted, window| drawer_width(wanted, window, SIDEBAR_WIDTH);
-        assert_eq!(open(None, 1440.0), DRAWER_WIDTH);
-        assert_eq!(open(Some(100.0), 1440.0), DRAWER_MIN_WIDTH);
-        assert_eq!(open(Some(5000.0), 2560.0), DRAWER_MAX_WIDTH);
-        // 1 280 px: a main panel of 1 064 px leaves at most 664 px to a docked drawer.
-        assert_eq!(open(Some(900.0), 1280.0), 664.0);
-        assert_eq!(open(Some(612.4), 1440.0), 612.0);
-        // The smallest window (a main panel of 884 px) leaves the list 400 px.
-        assert_eq!(open(Some(900.0), WINDOW_MIN_WIDTH), 484.0);
-        assert_eq!(open(Some(100.0), WINDOW_MIN_WIDTH), DRAWER_MIN_WIDTH);
-        // The rail gives its room to the drawer.
-        assert_eq!(drawer_width(Some(900.0), WINDOW_MIN_WIDTH, RAIL), 644.0);
+    fn the_issue_pane_docks_from_1280_px() {
+        assert!(pane_docked(1440.0));
+        assert!(pane_docked(1280.0));
+        assert!(!pane_docked(1279.0));
+        assert!(!pane_docked(WINDOW_MIN_WIDTH));
     }
 }

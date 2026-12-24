@@ -761,8 +761,8 @@ fn row_element(
                 let snapshot = Arc::clone(&click_snapshot);
                 click_view
                     .update(move |ui| {
-                        // The drawer opens on the row, or follows it (over the list under
-                        // 1 280 px); a click asks for its detail at once.
+                        // The detail of the row takes the place of the list; a click asks for
+                        // it at once.
                         let mut effects = crate::drawer::click_row(
                             ui,
                             &snapshot.table,

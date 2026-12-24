@@ -33,7 +33,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
 
 /// The saved-view tabs of the list shown, for its main bar: "All", then each view with
 /// its count (`--text-3`, 12 px); the active one on the white 5 % wash with a `--line`
-/// ring. None on the dashboard, under a wide drawer, or for a list with only "All".
+/// ring. None on the dashboard, under a detail, or for a list with only "All".
 pub fn view_tabs(view: &View) -> Option<Element> {
     if view.ui.list_covered() {
         return None;
@@ -916,20 +916,16 @@ mod tests {
             handles,
             wash,
         };
+        // As the window does: a detail in the place of the list.
         let page = match view.ui.screen {
+            _ if view.ui.list_covered() => crate::ui::detail::render(&view),
             Screen::Kind(kind) => crate::ui::kinds::table::list_page(&view, kind),
             _ => crate::ui::tables::pods_screen(&view),
         };
-        let drawer = view
-            .ui
-            .detail
-            .is_some()
-            .then(|| crate::ui::detail::render(&view));
         rsx! {
             div {
                 {view_tabs(&view)}
                 {page}
-                {drawer}
             }
         }
     }
@@ -1152,8 +1148,8 @@ mod tests {
     }
 
     /// The drawer follows the selection from one object to another and swaps its
-    /// Overview for its Why tab and back, diffed in place beside the list (its
-    /// containers, its banner and its chain are keyed lists).
+    /// Overview for its Why tab and back, diffed in place (its containers, its banner and
+    /// its chain are keyed lists).
     #[test]
     fn the_drawer_follows_the_selection_and_switches_tabs_in_place() {
         let pod = ObjectKey::namespaced(Kind::Pod, "checkout", fixture::SELECTED_POD);
@@ -1163,14 +1159,14 @@ mod tests {
             kd_api::view::TableId::Pods,
             pod.clone(),
             kd_api::detail::DetailTab::Overview,
-            false,
+            true,
         );
         let (mut dom, shown, change) = harness(ui);
         let content = rerender(&mut dom);
-        assert!(content.contains("class=\"drawer docked\""), "{content}");
+        assert!(content.contains("class=\"drawer on-slab\""), "{content}");
         assert!(
-            content.contains("class=\"row grid"),
-            "the list stays: {content}"
+            !content.contains("class=\"row"),
+            "the detail is in the place of the list: {content}"
         );
         assert!(content.contains(&format!("title=\"{}\"", pod.name)));
         assert!(!content.contains("pbanner"), "no chain known: no banner");
@@ -1218,10 +1214,17 @@ mod tests {
         let other = ObjectKey::namespaced(Kind::Pod, "batch", "report-29384710-abcde");
         let other_key = other.clone();
         set(&change, move |ui| {
-            let _ = crate::drawer::follow(ui, kd_api::view::TableId::Pods, &other_key, true);
+            let _ = crate::drawer::follow(ui, kd_api::view::TableId::Pods, &other_key);
         });
         let moved = rerender(&mut dom);
         assert!(moved.contains(&format!("title=\"{}\"", other.name)));
         assert!(!moved.contains("pbanner"));
+
+        // Escape: the list again, in the place of the detail.
+        set(&change, |ui| {
+            let _ = crate::keys::close_detail(ui);
+        });
+        let list = rerender(&mut dom);
+        assert!(list.contains("class=\"row grid") && !list.contains("class=\"drawer"));
     }
 }

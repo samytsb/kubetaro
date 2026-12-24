@@ -1,28 +1,23 @@
-//! The detail drawer of one object (Triage, frame A3, as a drawer): one layout for every
-//! kind, on the right of the list shown ([`crate::drawer`]). Docked beside the list from
-//! 1 280 px, over it below, the whole main panel when it is wide ("⤢", `z`). Its width
-//! is its own ([`kd_tokens::layout::DRAWER_WIDTH`] first); its left edge drags it within
-//! its bounds for the session.
+//! The detail of one object ("Detail" of `DESIGN.md`): one layout for every kind, a page in
+//! the place of the list or the screen it was opened from ([`crate::drawer`]).
 //!
-//! - **Top**: the eyebrow (the icon and kind of the object, its namespace: the list of
-//!   the kind on that namespace), "⤢" and the close button (Escape); then the header;
-//!   then the action bar of the object ([`super::actions`]: its kind's buttons, "Logs l"
-//!   off the Logs tab, "Shell s", "Redirection de port… ⇧F" for a Pod; "Redirection de
-//!   port…" for a Service, Deployment or StatefulSet, then "Éditer ⌘E" and "Supprimer…
-//!   ⌘⌫" on every listed kind, each disabled with its reason as everywhere; they wrap
-//!   in a narrow drawer) and "⋯" with the copies (the name, the chain `y` where a chain
-//!   applies).
-//! - **Header**: the name in mono 20 px and the status badge ("CrashLoopBackOff · 38
-//!   restarts"), the freshness badge when the source is not live, then one meta line by
-//!   kind ("Pod in payments · Node kwok-node-4307 · Ready 0/1 · Created 2h 41m ago").
+//! - **Top**, one line: the way back (Escape), the name with the freshness badge when the
+//!   source is not live, then the actions of the object ([`super::actions`]: its kind's
+//!   buttons, "Logs l" off the Logs tab, "Shell s", "Redirection de port… ⇧F" for a Pod;
+//!   "Redirection de port…" for a Service, Deployment or StatefulSet, then "Éditer ⌘E" and
+//!   "Supprimer… ⌘⌫" on every listed kind, each disabled with its reason as everywhere)
+//!   and "⋯" with the copies (the name, the chain `y` where a chain applies).
+//! - **Facts**, under it: the status first ("CrashLoopBackOff · 38 restarts"), then by kind
+//!   ("Pod in payments · Node kwok-node-4307 · Ready 0/1 · Created 2h 41m ago"); the
+//!   namespace leads to the list of the kind on it.
 //! - **Tabs**, in the order of [`kd_api::detail::DetailTab::for_object`]: Overview, Why
 //!   (only for a Pod, an ExternalSecret, an Application or a Certificate, only while it
 //!   fails or its known chain has a cause, with a red dot; kept while it is the tab
 //!   shown), Events with their count, Logs (Pods and workloads), YAML. Each tab is a
 //!   keyed element; the dot and the count are elements of their tab.
-//! - **Overview**: one column in the drawer; two in a wide drawer of a window where the
-//!   drawer docks ([`kd_tokens::layout::DETAIL_SIDE_WIDTH`] on the right). First, or
-//!   left: the cause banner
+//! - **Overview**: the cause in one sentence, the charts of its CPU and memory, then two
+//!   columns ([`kd_tokens::layout::DETAIL_SIDE_WIDTH`] on the right), one in a narrow page.
+//!   First, or left: the cause
 //!   ([`super::cause`], only from a chain the app already holds), the containers of a
 //!   Pod with their ports (or the key fields of the kind and its declared ports, each
 //!   TCP port with its own "Rediriger…": [`super::ports`]), the conditions, the three
@@ -68,7 +63,7 @@ use kd_tokens::layout;
 
 use super::usage::Subject;
 use super::{View, icons};
-use crate::actions::{ObjectAction, Place, Surface};
+use crate::actions::{ObjectAction, Place};
 use crate::keys::{
     Effect, FocusTarget, chain_click, close_detail, copy_detail_chain, drawer_namespace, has_chain,
     request_why, select_tab, why_requested,
@@ -76,9 +71,7 @@ use crate::keys::{
 use crate::source::YamlAnswer;
 use crate::state::{DetailUi, Region};
 use crate::table::{StatusTone, pod_status_tone};
-use crate::text::{
-    Weight, display_safe, middle_truncate, mono_fit_chars, mono_fit_width, ui_text_width,
-};
+use crate::text::{Face, Weight, display_safe, face_width, middle_fit, ui_text_width};
 
 /// The id of the element that holds the YAML text ("Copier" copies it).
 pub const YAML_ELEMENT_ID: &str = "detail-yaml";
@@ -97,8 +90,9 @@ const RELATED_KIND_MAX: f64 = 140.0;
 /// The gap between the kind, the name and the state of a related line.
 const RELATED_GAP: f64 = 10.0;
 
-/// The fewest characters a related name is cut to before its state goes under it.
-const RELATED_NAME_FLOOR: usize = 18;
+/// The narrowest a related name is cut to before its state goes under it, about 18
+/// letters.
+const RELATED_NAME_FLOOR: f64 = 112.0;
 
 /// How many events "Latest events" shows.
 pub const LATEST_EVENTS: usize = 3;
@@ -183,105 +177,105 @@ pub fn qualified(key: &ObjectKey) -> String {
 
 // ------------------------------------------------------------------ top
 
-/// The top of the drawer: the eyebrow (the icon and kind of the object, its namespace
-/// as a link to the list of its kind on that namespace), "⤢" (`z`) and the close
-/// button (Escape); the header ([`head`]); then the action bar of the object
-/// ([`super::actions`]) and "⋯". A click there right after the click on the row that
-/// opened the drawer over the list does nothing ([`chain_click`]).
+/// The font size of the name of a detail (the role `object-name`).
+const NAME_FONT_SIZE: f64 = 20.0;
+
+/// What the line of the name holds beside the name, its badge and its actions: its paddings,
+/// the way back, "⋯" and the gaps between them (`.dtop`, app.css), and a few pixels kept so
+/// that a rounding never lets the browser cut the name a second time.
+const TOP_CHROME: f64 = 12.0 + 28.0 + 8.0 + 8.0 + 28.0 + 18.0 + 6.0;
+
+/// The dot, the paddings and the gap of the freshness badge beside the name.
+const BADGE_CHROME: f64 = 44.0;
+
+/// The top of a detail: the way back to the list, its name and the actions of the object
+/// ([`super::actions::bar`]) with "⋯" on one line, its facts under them ([`meta_line`]), the
+/// same on every tab. The name is cut in its middle, whole in its tooltip. A click there
+/// right after the click on the row that opened the detail does nothing ([`chain_click`]).
 fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
-    let catalog = view.catalog();
     let key = state.key.clone();
-    let kind_name = super::kinds::kind_name(view, key.kind);
-    let screen = crate::palette::list_screen(&key, &view.frame.kinds);
-    let namespace = key
-        .namespace
-        .as_deref()
-        .map(|namespace| display_safe(namespace).into_owned());
-    // The namespace opens the list of the kind on it, when the kind has a list.
-    let namespace_link = screen.zip(namespace.clone()).map(|(screen, namespace)| {
-        let list = super::mainbar::screen_title(view, screen);
-        let title = catalog.text_with(
-            dkeys::CRUMB_NAMESPACE,
-            &[("list", &list), ("namespace", &namespace)],
-        );
-        (screen, title)
-    });
-    let wide = state.wide;
-    let wide_label = catalog.text(if wide {
-        dkeys::DRAWER_NARROW
-    } else {
-        dkeys::DRAWER_WIDE
-    });
-    let close_label = catalog.text(dkeys::DRAWER_CLOSE);
+    let back_label = view.catalog().text(dkeys::DRAWER_CLOSE);
     let logs_shown = state.tab != DetailTab::Logs;
     let name = display_safe(&key.name).into_owned();
-    let actions = super::actions::buttons(view, &key, Surface::Detail, logs_shown);
-    let menu = more_menu(view, state, &name);
-    let wide_view = view.clone();
-    let close_view = view.clone();
-    let namespace_view = view.clone();
-    let namespace_value = key.namespace.clone().unwrap_or_default();
+    let badge = detail
+        .and_then(|detail| {
+            view.catalog()
+                .badge_if_not_live(&detail.header.freshness, view.frame.now)
+        })
+        .map(|badge| display_safe(&badge).into_owned());
+    let badge_width = badge.as_deref().map_or(0.0, |badge| {
+        crate::table::status_width(badge) + BADGE_CHROME
+    });
+    let room = page_width(view) - TOP_CHROME - badge_width;
+    let name_width = face_width(&name, NAME_FONT_SIZE, Face::Strong);
+    let bar = super::actions::bar(view, &key, logs_shown, room, name_width);
+    let shown = middle_fit(&name, bar.name_room, NAME_FONT_SIZE, Face::Strong).into_owned();
+    let actions = super::actions::buttons(view, &key, &bar);
+    let menu = more_menu(view, state, &name, bar.folded);
+    let back_view = view.clone();
     rsx! {
         div { class: "dtop",
-            div { class: "eyebrow",
-                {super::palette::object_icon(&key)}
-                span { class: "ew", title: "{kind_name}", "{kind_name}" }
-                if let Some(namespace) = namespace {
-                    span { class: "sep", "·" }
-                    if let Some((screen, title)) = namespace_link {
-                        button {
-                            class: "ns",
-                            r#type: "button",
-                            title: "{title}",
-                            onclick: move |_| {
-                                let namespace = namespace_value.clone();
-                                namespace_view
-                                    .update(move |ui| {
-                                        chain_click(ui, |ui| drawer_namespace(ui, screen, namespace))
-                                    })
-                            },
-                            "{namespace}"
-                        }
-                    } else {
-                        span { class: "ns", title: "{namespace}", "{namespace}" }
-                    }
-                }
-                div { class: "dtools",
-                    button {
-                        class: "icon-btn",
-                        r#type: "button",
-                        title: "{wide_label} (z)",
-                        "aria-label": "{wide_label}",
-                        "aria-pressed": if wide { "true" } else { "false" },
-                        onclick: move |_| {
-                            wide_view.update(|ui| chain_click(ui, crate::drawer::toggle_wide))
-                        },
-                        if wide {
-                            {icons::collapse(14)}
-                        } else {
-                            {icons::expand(14)}
-                        }
-                    }
-                    button {
-                        class: "icon-btn",
-                        r#type: "button",
-                        title: "{close_label} (esc)",
-                        "aria-label": "{close_label}",
-                        onclick: move |_| close_view.update(|ui| chain_click(ui, close_detail)),
-                        {icons::close(14)}
-                    }
+            button {
+                class: "icon-btn dback",
+                r#type: "button",
+                title: "{back_label} (esc)",
+                "aria-label": "{back_label}",
+                onclick: move |_| back_view.update(|ui| chain_click(ui, close_detail)),
+                {icons::arrow_left(16)}
+            }
+            div { class: "oname",
+                h2 { id: NAME_ELEMENT_ID, title: "{name}", "{shown}" }
+                if let Some(badge) = badge {
+                    span { class: "pbadge done fresh", i {} "{badge}" }
                 }
             }
-            {head(view, state, detail)}
+            {meta_line(view, state, detail)}
             div { class: "dactions", {actions} {menu} }
         }
     }
 }
 
-/// The "⋯" menu of the drawer: the copy actions of the object
-/// ([`crate::actions::Place::Menu`]): "Copier le nom", then "Copier la chaîne `y`" where a
-/// chain applies. The actions that ask the cluster are buttons of the bar.
-fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
+/// The namespace of an object: a link to the list of its kind on it, when the kind has a
+/// list.
+fn namespace_link(view: &View, key: &ObjectKey, namespace: &str) -> Element {
+    let Some(screen) = crate::palette::list_screen(key, &view.frame.kinds) else {
+        return rsx! {
+            b { "{namespace}" }
+        };
+    };
+    let list = super::mainbar::screen_title(view, screen);
+    let title = view.catalog().text_with(
+        dkeys::CRUMB_NAMESPACE,
+        &[("list", &list), ("namespace", namespace)],
+    );
+    let open_view = view.clone();
+    let value = key.namespace.clone().unwrap_or_default();
+    rsx! {
+        button {
+            class: "ns",
+            r#type: "button",
+            title: "{title}",
+            onclick: move |_| {
+                let namespace = value.clone();
+                open_view
+                    .update(move |ui| {
+                        chain_click(ui, |ui| drawer_namespace(ui, screen, namespace))
+                    })
+            },
+            "{namespace}"
+        }
+    }
+}
+
+/// The "⋯" menu of the detail: the actions its line has no room for (`folded`), then the
+/// copies of the object ([`crate::actions::Place::Menu`]: "Copier le nom", then "Copier la
+/// chaîne `y`" where a chain applies), then "Supprimer…" alone when it left the line too.
+fn more_menu(
+    view: &View,
+    state: &DetailUi,
+    name: &str,
+    folded: Vec<(ObjectAction, Option<String>)>,
+) -> Element {
     let catalog = view.catalog();
     let more = catalog.text(dkeys::MORE);
     let open = state.menu;
@@ -296,6 +290,13 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
     let chain_view = view.clone();
     let name_view = view.clone();
     let name = name.to_string();
+    let (delete, folded): (Vec<_>, Vec<_>) = folded
+        .into_iter()
+        .partition(|(action, _)| *action == ObjectAction::Delete);
+    let item = |(action, reason)| super::actions::folded_item(view, &state.key, action, reason);
+    let folded: Vec<Element> = folded.into_iter().map(item).collect();
+    let delete = delete.into_iter().next().map(item);
+    let actions_first = !folded.is_empty();
     rsx! {
         div { class: "pmore dmore",
             button {
@@ -325,6 +326,10 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
             }
             if open {
                 div { class: "pmenu on-slab", role: "menu",
+                    {folded.into_iter()}
+                    if actions_first {
+                        div { class: "pmenu-sep", role: "separator" }
+                    }
                     if copy_name_item {
                         button {
                             class: "pmenu-item",
@@ -346,16 +351,19 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                             span { class: "kbd", "y" }
                         }
                     }
+                    if let Some(delete) = delete {
+                        div { class: "pmenu-sep", role: "separator" }
+                        {delete}
+                    }
                 }
             }
         }
     }
 }
 
-// ------------------------------------------------------------------ drawer
+// ------------------------------------------------------------------ page
 
-/// The detail drawer: docked beside the list from 1 280 px, over it below, the whole
-/// main panel when it is wide; its left edge drags its width.
+/// The detail, in the place of the screen it was opened from.
 pub fn render(view: &View) -> Element {
     let Some(state) = view.ui.detail.clone() else {
         return rsx! {};
@@ -377,20 +385,11 @@ pub fn render(view: &View) -> Element {
             ],
         )
     });
-    let mut class = String::from("drawer");
-    class.push_str(if state.wide {
-        " wide"
-    } else if view.ui.drawer_docked() {
-        " docked"
+    let class = if deleted.is_some() {
+        "drawer on-slab deleted"
     } else {
-        " over"
-    });
-    if deleted.is_some() {
-        class.push_str(" deleted");
-    }
-    let resize_label = catalog.text(dkeys::DRAWER_RESIZE);
-    let drawer_width = view.ui.drawer_width();
-    let resize_view = view.clone();
+        "drawer on-slab"
+    };
     let double_view = view.clone();
     let body_class = if state.tab == DetailTab::Logs {
         "detail-body logs-body"
@@ -410,15 +409,12 @@ pub fn render(view: &View) -> Element {
         .flatten();
     rsx! {
         aside {
-            class: "{class}",
-            // The width the user dragged it to: a property of the element, since the
-            // policy of the page refuses a style attribute.
-            width: if !state.wide { "{drawer_width}px" },
+            class: class,
             tabindex: "0",
             role: "region",
             "aria-label": "{region}",
-            // The second half of a double click on the row that just opened the drawer
-            // over the list gives it the focus (nothing once the guard has passed).
+            // The second half of a double click on the row that just opened the detail
+            // (nothing once the guard has passed).
             ondoubleclick: move |_| double_view.update(crate::keys::drawer_double_click),
             onmounted: move |event| {
                 let element = event.data();
@@ -444,23 +440,6 @@ pub fn render(view: &View) -> Element {
                         Vec::new()
                     })
             },
-            if !state.wide {
-                div {
-                    class: "drawer-edge",
-                    role: "separator",
-                    "aria-orientation": "vertical",
-                    "aria-label": "{resize_label}",
-                    onmousedown: move |event: MouseEvent| {
-                        event.prevent_default();
-                        let x = event.client_coordinates().x;
-                        resize_view
-                            .update(|ui| {
-                                crate::drawer::start_resize(ui, x);
-                                Vec::new()
-                            })
-                    },
-                }
-            }
             {top(view, &state, detail)}
             if let Some(text) = deleted_text {
                 p { class: "detail-deleted", role: "status", "{text}" }
@@ -471,37 +450,6 @@ pub fn render(view: &View) -> Element {
             }
             if let Some(sources) = copy_sources {
                 {sources}
-            }
-        }
-    }
-}
-
-/// The header: the name in mono, the status badge, the freshness badge when the source
-/// is not live, then the meta line of the kind (the Logs tab keeps the name and the
-/// badge only, as frame A6, to leave the lines their room).
-fn head(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
-    let catalog = view.catalog();
-    let now = view.frame.now;
-    let name = display_safe(&state.key.name).into_owned();
-    let status = detail.map(|detail| status_badge(view, detail));
-    let badge = detail
-        .and_then(|detail| catalog.badge_if_not_live(&detail.header.freshness, now))
-        .map(|badge| display_safe(&badge).into_owned());
-    let compact = state.tab == DetailTab::Logs;
-    let meta = (!compact).then(|| meta_line(view, state, detail));
-    rsx! {
-        div { class: if compact { "ohead compact" } else { "ohead" },
-            div { class: "oname",
-                h2 { id: NAME_ELEMENT_ID, class: "mono", title: "{name}", "{name}" }
-                if let Some(status) = status {
-                    {status}
-                }
-                if let Some(badge) = badge {
-                    span { class: "pbadge done fresh", i {} "{badge}" }
-                }
-            }
-            if let Some(meta) = meta {
-                {meta}
             }
         }
     }
@@ -609,18 +557,18 @@ fn condition_tone(state: &ConditionState) -> StatusTone {
     }
 }
 
-/// One item of the meta line: a label in `--text-3` and its value in `--text-2` (mono
-/// for a name), and its tooltip (the date and time of an age).
+/// One fact: its label, its value in the first ink, and its tooltip (the date and time of
+/// an age).
 struct Meta {
     label: String,
     value: String,
-    mono: bool,
     title: Option<String>,
 }
 
-/// The meta line: "Pod in payments", then the fields of the kind, then "Created 2h 41m
+/// The facts: the status, "Pod in payments", then the fields of the kind, then "Created 2h 41m
 /// ago".
 fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
+    let status = detail.map(|detail| status_badge(view, detail));
     let catalog = view.catalog();
     let now = view.frame.now;
     let kind = super::kinds::kind_name(view, state.key.kind);
@@ -650,14 +598,12 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     items.push(Meta {
                         label: catalog.text(keys::DETAIL_NODE),
                         value: display_safe(node).into_owned(),
-                        mono: true,
                         title: None,
                     });
                 }
                 items.push(Meta {
                     label: catalog.text(dkeys::FIELD_READY),
                     value: catalog.ready(*ready),
-                    mono: false,
                     title: None,
                 });
             }
@@ -666,7 +612,6 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     items.push(Meta {
                         label: catalog.text(keys::DETAIL_STORE),
                         value: display_safe(&store.name).into_owned(),
-                        mono: true,
                         title: None,
                     });
                 }
@@ -674,14 +619,12 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     items.push(Meta {
                         label: Kind::Secret.as_str().to_string(),
                         value: display_safe(&summary.target_secret).into_owned(),
-                        mono: true,
                         title: None,
                     });
                 }
                 items.push(Meta {
                     label: catalog.text(dkeys::FIELD_LAST_SYNC),
                     value: catalog.last_success(summary.refresh_time, now),
-                    mono: false,
                     title: summary.refresh_time.map(|at| catalog.date_time(at, now)),
                 });
             }
@@ -690,7 +633,6 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                     items.push(Meta {
                         label: catalog.text(keys::DETAIL_PROVIDER),
                         value: display_safe(provider).into_owned(),
-                        mono: true,
                         title: None,
                     });
                 }
@@ -703,7 +645,6 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
             ) => items.push(Meta {
                 label: String::new(),
                 value: catalog.text_count(dkeys::META_KEYS, names.len() as u64, &[]),
-                mono: false,
                 title: None,
             }),
             _ => {}
@@ -716,17 +657,17 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                 label: String::new(),
                 value: catalog
                     .text_with(dkeys::META_CREATED, &[("age", &catalog.age(created, now))]),
-                mono: false,
                 title: Some(catalog.date_time(created, now)),
             });
         }
     }
     rsx! {
         div { class: "ometa",
+            {status}
             span { key: "in",
                 for (index , (text , value)) in first.into_iter().enumerate() {
                     if value {
-                        b { key: "{index}", "{text}" }
+                        Fragment { key: "{index}", {namespace_link(view, &state.key, &text)} }
                     } else {
                         span { key: "{index}", "{text}" }
                     }
@@ -734,10 +675,12 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
             }
             for (index , item) in items.into_iter().enumerate() {
                 span { key: "{index}", title: item.title,
-                    if !item.label.is_empty() {
+                    if item.label.is_empty() {
+                        "{item.value}"
+                    } else {
                         "{item.label} "
+                        b { "{item.value}" }
                     }
-                    b { class: if item.mono { "mono" } else { "" }, "{item.value}" }
                 }
             }
         }
@@ -960,8 +903,9 @@ fn fields(list: Vec<Field>) -> Element {
     }
 }
 
-/// The "Overview" tab: the cause banner and what the kind has on the left; the related
-/// objects, the properties and the labels on the right.
+/// The "Overview" tab: the sentence of the cause, then the charts that lead; under them
+/// what the kind has on the left, and the related objects, the properties and the labels on
+/// the right.
 fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     if detail.presence == DetailPresence::NotFound {
@@ -975,6 +919,14 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         return super::helm::overview(view, detail);
     }
     let banner = has_chain(key).then(|| super::cause::banner(view, key));
+    let subject = match &detail.summary {
+        DetailSummary::Pod(_) => Some(Subject::Pod(key)),
+        DetailSummary::Resource(summary) => {
+            Subject::of(key, &summary.kind_name, &summary.api_version)
+        }
+        _ => None,
+    };
+    let lead = subject.map(|subject| super::usage::section(view, subject));
     let main = match &detail.summary {
         DetailSummary::Empty => {
             let text = catalog.text(keys::DETAIL_NOT_FOUND);
@@ -984,7 +936,6 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         }
         DetailSummary::Pod(pod) => rsx! {
             {containers_part(view, key, pod)}
-            {super::usage::section(view, Subject::Pod(key))}
             {conditions_part(view, &pod.conditions)}
         },
         DetailSummary::ExternalSecret(summary) => rsx! {
@@ -998,25 +949,21 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         DetailSummary::Keys(keys_summary) => keys_part(view, key, keys_summary),
         DetailSummary::Other => rsx! {},
         // The key fields of its kind, the part of its group, its conditions.
-        DetailSummary::Resource(summary) => {
-            let usage = Subject::of(key, &summary.kind_name, &summary.api_version)
-                .map(|subject| super::usage::section(view, subject));
-            rsx! {
-                if let Some(usage) = usage {
-                    {usage}
-                }
-                div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
-            }
-        }
+        DetailSummary::Resource(summary) => rsx! {
+            div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
+        },
     };
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
     rsx! {
+        if let Some(banner) = banner {
+            {banner}
+        }
+        if let Some(lead) = lead {
+            {lead}
+        }
         div { class: if one_column { "ov one" } else { "ov" },
             div { class: "ov-main",
-                if let Some(banner) = banner {
-                    {banner}
-                }
                 {main}
                 {events}
             }
@@ -1150,6 +1097,7 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
         }
     });
     let message = message.map(|message| display_safe(&message).into_owned());
+    let dot = tone.code();
     let tone = tone.css_class();
     // Its ports, each with its own forward of the Pod.
     let ports =
@@ -1158,7 +1106,8 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
     rsx! {
         div { key: "{name}", class: "ctr",
             div { class: "top",
-                span { class: "mono nm", "{name}" }
+                i { class: "d0 {dot}", "aria-hidden": "true" }
+                span { class: "nm", "{name}" }
                 if let Some(role) = role {
                     span { class: "tag start", "{role}" }
                 }
@@ -1166,7 +1115,6 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
                     span { class: "mono img", title: "{image}", "{image}" }
                 }
                 span { class: "{tone} cst",
-                    i {}
                     span { "{state}" }
                     if let Some(reason) = reason {
                         span { class: "sep", "·" }
@@ -1213,7 +1161,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.status).css_class();
+            let tone = condition_tone(&condition.status).code();
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -1234,8 +1182,8 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                     key: "{index}",
                     class: "cond",
                     title: message.clone().unwrap_or_default(),
-                    span { class: "mono ct", "{kind}" }
-                    span { class: "{tone}", i {} span { "{status}" } }
+                    span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
+                    span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }
                     span { class: "at", "{at}" }
                     if let Some(message) = shown_message {
@@ -1744,14 +1692,20 @@ pub struct RelatedFit {
 }
 
 /// Fits a related line in `room` pixels (the column less its kind and the gap after
-/// it): the name in mono 12 px (counted in the widest mono font, so that a cut name
-/// never overflows its box) and the state in the UI font 12 px stay on one line when
-/// they fit; else the name is cut in its middle down to [`RELATED_NAME_FLOOR`]
-/// characters; else the state goes under the name, whole, and the name keeps the line.
+/// it): the name and the state stay on one line when they fit; else the name is cut in its
+/// middle down to [`RELATED_NAME_FLOOR`]; else the state goes under the name, whole, and
+/// the name keeps the line.
 pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
-    let chars = name.chars().count();
-    let name_width = mono_fit_width(chars, 12.0);
-    let cut = |width: f64| middle_truncate(name, mono_fit_chars(width, 12.0).max(8)).into_owned();
+    let name_width = crate::table::name_width(name) + 1.0;
+    let cut = |width: f64| {
+        middle_fit(
+            name,
+            width - 1.0,
+            crate::table::CELL_FONT_SIZE,
+            Face::Strong,
+        )
+        .into_owned()
+    };
     let Some(state) = state else {
         return RelatedFit {
             name: if name_width <= room {
@@ -1762,7 +1716,7 @@ pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
             state_below: false,
         };
     };
-    let state_width = ui_text_width(state, 12.0, Weight::Regular) + 1.0;
+    let state_width = crate::table::status_width(state) + 1.0;
     let left = room - RELATED_GAP - state_width;
     if name_width <= left {
         return RelatedFit {
@@ -1770,7 +1724,7 @@ pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
             state_below: false,
         };
     }
-    if mono_fit_chars(left, 12.0) >= RELATED_NAME_FLOOR.min(chars) {
+    if left >= RELATED_NAME_FLOOR.min(name_width) {
         return RelatedFit {
             name: cut(left),
             state_below: false,
@@ -1786,25 +1740,29 @@ pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
     }
 }
 
-/// Whether the Overview has two columns: a wide drawer in a window where the drawer
-/// docks (the whole main panel); one column otherwise.
+/// Whether the Overview has two columns: from [`TWO_COLUMNS_FROM`], one below.
 pub(super) fn two_columns(view: &View) -> bool {
-    view.ui.list_covered() && view.ui.drawer_docked()
+    page_width(view) >= TWO_COLUMNS_FROM
 }
 
-/// The width of the column of Related: the right column of the Overview, or the whole
-/// drawer in one column less its paddings.
+/// The narrowest page with two columns: the left one keeps about 500 px.
+const TWO_COLUMNS_FROM: f64 = 900.0;
+
+/// The width of the main panel, which a detail fills.
+fn page_width(view: &View) -> f64 {
+    f64::from(layout::main_panel_width(
+        view.ui.window.width as f32,
+        crate::frame::sidebar_width(&view.ui),
+    ))
+}
+
+/// The width of the column of Related: the right column of the Overview, or in one column
+/// the whole page less the paddings of its body (`.detail-body`, app.css).
 fn related_column_width(view: &View) -> f64 {
-    // The paddings of the drawer (24 px each side).
     if two_columns(view) {
         f64::from(layout::DETAIL_SIDE_WIDTH)
-    } else if view.ui.list_covered() {
-        f64::from(layout::main_panel_width(
-            view.ui.window.width as f32,
-            crate::frame::sidebar_width(&view.ui),
-        )) - 48.0
     } else {
-        f64::from(view.ui.drawer_width()) - 48.0
+        page_width(view) - 52.0
     }
 }
 
@@ -1825,7 +1783,7 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
         let more = (more > 0).then(|| catalog.text_count(dkeys::RELATED_MORE, more, &[]));
         let kind_width = lines
             .iter()
-            .map(|line| ui_text_width(&line.kind, 12.5, Weight::Regular) + 1.0)
+            .map(|line| crate::table::cell_width(&line.kind) + 1.0)
             .fold(0.0, f64::max)
             .min(RELATED_KIND_MAX)
             .ceil();
@@ -1886,7 +1844,7 @@ fn related_row(
             span { class: "kd", width: "{kind_width}px", title: "{kind_title}", "{line.kind}" }
             if let Some(key) = line.key {
                 a {
-                    class: "rlink mono",
+                    class: "rlink",
                     max_width: "calc(100% - {start}px)",
                     href: "#",
                     title: "{title}",
@@ -1898,7 +1856,7 @@ fn related_row(
                 }
             } else {
                 span {
-                    class: "rname mono",
+                    class: "rname",
                     max_width: "calc(100% - {start}px)",
                     title: "{line.name}",
                     "{shown}"
@@ -2400,26 +2358,24 @@ mod tests {
         assert_eq!(lines[5].rest, "plain");
     }
 
-    /// A related name cut to its room fits it as WebKit draws SF Mono (7.42 px at
-    /// 12 px): one ellipsis, in its middle, its end kept; with a state too.
+    /// A related name cut to its room fits it as it is drawn: one ellipsis, in its middle,
+    /// its end kept; with a state too.
     #[test]
-    fn a_cut_related_name_fits_its_box_in_the_widest_mono_font() {
+    fn a_cut_related_name_fits_its_room() {
         let name = "ip-10-0-3-17.eu-west-1.compute.internal";
-        let sf_mono = |text: &str| text.chars().count() as f64 * 7.42;
-        // The Node line of a 330 px column (kind "Node" and its gap), at 1 280 and
-        // 1 440 px, and narrower rooms.
-        for room in [225.0, 230.0, 260.0, 200.0, 160.0] {
+        let width = crate::table::name_width;
+        for room in [210.0, 200.0, 180.0, 160.0, 140.0] {
             let fit = fit_related(room, name, None);
-            assert!(sf_mono(&fit.name) <= room, "{room}: {}", fit.name);
-            assert_eq!(fit.name.matches('…').count(), 1, "{}", fit.name);
+            assert!(width(&fit.name) <= room, "{room}: {}", fit.name);
+            assert_eq!(fit.name.matches('…').count(), 1, "{room}: {}", fit.name);
             assert!(fit.name.ends_with("internal"), "{}", fit.name);
             assert!(!fit.state_below);
             // With a state that pushes it under the name: the name keeps the line.
             let fit = fit_related(room, name, Some("SchedulingDisabled"));
-            assert!(sf_mono(&fit.name) <= room, "{room}: {}", fit.name);
+            assert!(width(&fit.name) <= room, "{room}: {}", fit.name);
         }
-        // Whole when it fits in SF Mono.
-        let whole = fit_related(sf_mono(name) + 1.0, name, None);
+        // Whole when it fits.
+        let whole = fit_related(width(name) + 1.0, name, None);
         assert_eq!(whole.name, name);
     }
 }

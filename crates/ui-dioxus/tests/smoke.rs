@@ -1431,7 +1431,7 @@ fn eso_with_chain(chain: kd_api::chain::ChainDocument) -> Fixture {
 #[test]
 fn the_four_screens_render() {
     // Screen 1 (the picker, the whole main panel), screen 2 (Pods table), screens 3 + 4
-    // (ESO view with the drawer of the failing ExternalSecret on its Why tab).
+    // (the detail of the failing ExternalSecret on its Why tab, in the place of its list).
     let fixture = fixture::screen_two();
     let ui = picker_open(&fixture);
     let screen_one = render(fixture, ui, "four-1");
@@ -1440,9 +1440,8 @@ fn the_four_screens_render() {
     assert!(screen_two.contains(fixture::SELECTED_POD));
     let eso = render(fixture::eso_view(), fixture::eso_ui(), "eso");
     for part in [
-        "class=\"vtabs\"",
-        "class=\"fbar\"",
-        "drawer docked",
+        "<h1>External Secrets</h1>",
+        "drawer on-slab",
         "chain inline",
     ] {
         assert!(eso.contains(part), "{part} missing from the ESO view");
@@ -1451,10 +1450,11 @@ fn the_four_screens_render() {
 
 #[test]
 fn the_eso_view_follows_the_mockup_order() {
-    // Triage, frame A2: the main bar (title, count, saved views), the filter row, the
-    // table, then the drawer of the selected ExternalSecret (here its Why tab). No KPI
+    // The main bar (title, count, saved views), the filter row, then the table. No KPI
     // tiles, no chart band, no key-hint strip, no count repeated in the filter row.
-    let html = render(fixture::eso_view(), fixture::eso_ui(), "eso-order");
+    let mut ui = fixture::eso_ui();
+    ui.detail = None;
+    let html = render(fixture::eso_view(), ui, "eso-order");
     let order = [
         ">External Secrets</h1>",
         "class=\"vtabs\"",
@@ -1463,8 +1463,6 @@ fn the_eso_view_follows_the_mockup_order() {
         ">En retard<",
         "class=\"fbar\"",
         "class=\"table\"",
-        "class=\"drawer docked\"",
-        "class=\"chain inline\"",
     ];
     let mut last = 0;
     for part in order {
@@ -1473,7 +1471,7 @@ fn the_eso_view_follows_the_mockup_order() {
             .unwrap_or_else(|| panic!("{part} missing or out of order"));
         last += at;
     }
-    assert!(html.contains("class=\"cols with-drawer\""));
+    assert!(html.contains("class=\"cols\""));
     for gone in [
         "card kpis",
         "class=\"band",
@@ -1603,9 +1601,8 @@ fn the_s1_pod_chain_matches_the_reference_frame() {
     assert_eq!(count(&html, "M8 3v10"), 1);
     // The group is folded: only the start Pod is drawn.
     assert!(!html.contains("checkout-api-7f9c4d-m4q7r</div>"));
-    assert!(html.contains("class=\"cols with-drawer\""));
     // The start node holds the keyboard focus ring.
-    let selected = html.find(" sel\"").unwrap();
+    let selected = html.find(" start sel").unwrap();
     assert!(html[selected..].contains("class=\"tag start\">Départ · +2 Pods<"));
 }
 
@@ -1686,20 +1683,19 @@ fn an_expanded_group_and_the_other_leads_open() {
 }
 
 #[test]
-fn the_drawer_lies_over_the_list_on_narrow_windows() {
+fn a_detail_takes_the_place_of_the_list_and_gives_it_back() {
     let mut ui = fixture::eso_ui();
-    ui.window.width = 1_200.0;
     let html = render(fixture::eso_view(), ui.clone(), "eso-drawer");
-    assert!(html.contains("<aside class=\"drawer over\""));
-    assert!(html.contains("class=\"cols\""));
+    assert!(html.contains("<aside class=\"drawer on-slab\""));
     assert!(html.contains("class=\"chain inline\""));
-    // It closes with its ×, named by the catalog.
-    assert!(html.contains("aria-label=\"Fermer le détail\""));
-    // Closed, the drawer is gone.
+    assert!(!html.contains("class=\"table") && !html.contains("class=\"fbar"));
+    // Its arrow goes back, named by the catalog.
+    assert!(html.contains("aria-label=\"Retour\""));
     ui.detail = None;
     let html = render(fixture::eso_view(), ui, "eso-drawer-closed");
     assert!(!html.contains("class=\"drawer"));
     assert!(!html.contains("class=\"chain"));
+    assert!(html.contains("class=\"table") && html.contains("class=\"fbar"));
 }
 
 #[test]
@@ -1949,7 +1945,7 @@ fn the_live_host_feeds_the_eso_view_and_the_s1_chain() {
         kd_shell::stories::S1_EXTERNAL_SECRET
     )));
     assert!(html.contains("class=\"tag start\">Départ<"));
-    assert!(html.contains("class=\"vtabs\""));
+    assert!(html.contains("class=\"drawer on-slab\""));
     assert!(!html.contains(">Calcul de la chaîne…<"));
 }
 
@@ -2593,7 +2589,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         kd_api::view::TableId::Pods,
         fixture::screen_two_pods().selected.expect("a selected Pod"),
         kd_api::detail::DetailTab::Overview,
-        false,
+        true,
     );
     let html = render_with(
         fixture::screen_two(),
