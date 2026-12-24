@@ -74,7 +74,7 @@ pub(crate) fn proxy_route(
             .build()
             .intercept(server)
             .ok_or_else(|| failure("the proxy-url of the kubeconfig is not a usable proxy URL"))?;
-        return route_from(&intercept).map_err(&failure);
+        return route_from(&intercept).map_err(failure);
     }
 
     let (proxy_url, variable, default_port) = match server.scheme_str() {
@@ -108,7 +108,7 @@ pub(crate) fn proxy_route(
     );
     match matcher(&no_proxy).intercept(server) {
         None => Ok(ProxyRoute::Direct),
-        Some(intercept) => route_from(&intercept).map_err(&failure),
+        Some(intercept) => route_from(&intercept).map_err(failure),
     }
 }
 
