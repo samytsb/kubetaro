@@ -18,6 +18,8 @@
 //! A forward that reconnects has the two arrows of a sync in place of its dot
 //! ([`state_sign`]) and says since when ([`state_word`]), here and in the ports of a
 //! detail ([`super::ports`]).
+//!
+//! Under its rows the page lists those used before ([`super::saved_forwards`]).
 
 use std::rc::Rc;
 
@@ -419,7 +421,8 @@ struct Row {
 }
 
 /// The page of the port-forwards (the "Port-forwards" entry of "Network"): one row per
-/// forward of the host, newest first, or a line saying there is none. A row shows its
+/// forward of the host, newest first, then those used before
+/// ([`super::saved_forwards::section`]), or a line saying there is none. A row shows its
 /// state dot, its local URL, its object and remote port and its state word; its button
 /// stops it while it runs, or removes it once it ended. A click on the row (or Enter on
 /// the cursor) unfolds it: the URL (selectable, with "Copier l'URL"), the object and
@@ -428,15 +431,12 @@ pub fn page(view: &View) -> Element {
     let catalog = view.catalog();
     let forwards = &view.frame.status.forwards;
     let has_focus = view.ui.focus == Region::Table;
-    // The row under the cursor ([`crate::port_forward::PortForwardUi::cursor_row`]),
-    // from the forwards of this frame.
-    let cursor = view
-        .ui
-        .port_forward
-        .cursor
-        .filter(|id| forwards.iter().any(|forward| forward.id == *id))
-        .or_else(|| forwards.first().map(|forward| forward.id));
-    let open = view.ui.port_forward.open;
+    // The rows and the cursor ([`crate::port_forward::PortForwardUi::cursor_row`]), from
+    // the forwards of this frame.
+    let mut listed = view.ui.port_forward.clone();
+    listed.follow(forwards, &view.frame.status.saved_forwards);
+    let cursor = listed.cursor_row();
+    let open = listed.open;
     let rows: Vec<Row> = forwards
         .iter()
         .map(|forward| {
@@ -466,6 +466,8 @@ pub fn page(view: &View) -> Element {
         .collect();
     let caption = catalog.text(keys::PORT_FORWARD_SECTION);
     let empty = catalog.text(keys::PORT_FORWARD_EMPTY);
+    let nothing = rows.is_empty() && listed.saved.lines.is_empty();
+    let saved = super::saved_forwards::section(view, &listed, has_focus);
     let mut handle = view.handles.table;
     // A screen change asked for the focus before the page was mounted.
     let focus_on_mount = has_focus && !view.ui.picker.open;
@@ -493,15 +495,17 @@ pub fn page(view: &View) -> Element {
                         Vec::new()
                     })
             },
-            if rows.is_empty() {
+            if nothing {
                 p { class: "pf-empty", "{empty}" }
-            } else {
+            }
+            if !rows.is_empty() {
                 div { class: "pf-list", role: "list", "aria-live": "polite",
                     for row in rows {
                         {forward_row(view, row)}
                     }
                 }
             }
+            {saved}
         }
     }
 }
@@ -596,6 +600,7 @@ fn forward_row(view: &View, row: Row) -> Element {
                             .update(move |ui| {
                                 ui.focus = Region::Table;
                                 ui.port_forward.cursor = Some(id);
+                                ui.port_forward.saved.cursor = None;
                                 let open = ui.port_forward.open == Some(id);
                                 ui.port_forward.open = (!open).then_some(id);
                                 Vec::new()

@@ -35,7 +35,9 @@ use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
-use crate::port_forward::{PortForwardHost, is_port_forward_command, is_port_forward_stop_command};
+use crate::port_forward::{
+    PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
+};
 use crate::protected::{
     ExecGate, Gate, ProtectedHost, ProtectedTask, is_protected_command, is_protected_stop_command,
 };
@@ -92,6 +94,8 @@ pub(crate) struct LoopParts {
     pub(crate) preferences: Option<crate::settings::PreferencesWriter>,
     /// Who shows the notifications of the new problems.
     pub(crate) notifier: Option<Arc<dyn crate::issue_news::IssueNotifier>>,
+    /// The port-forwards used before in the context.
+    pub(crate) saved_forwards: SavedForwards,
 }
 
 /// One initial list followed by the status.
@@ -233,7 +237,7 @@ impl EngineLoop {
             protected: ProtectedHost::new(),
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
-            forwards: PortForwardHost::new(),
+            forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
             protected_context: parts.context,
             claim: parts.claim,
@@ -1210,6 +1214,7 @@ impl EngineLoop {
             scopes: scope_states(state),
             errors: self.errors.iter().cloned().collect(),
             forwards: self.forwards.forwards().to_vec(),
+            saved_forwards: self.forwards.saved(),
         };
         let changed = self.last_status.as_ref() != Some(&status);
         if changed {
@@ -1342,6 +1347,7 @@ mod tests {
             assistant_jobs: mpsc::unbounded_channel().0,
             preferences: None,
             notifier: None,
+            saved_forwards: SavedForwards::default(),
         });
         engine_loop.apply_input(
             EngineInput::Connection(ConnectionUpdate::State(ConnectionState::Connected)),

@@ -299,6 +299,14 @@ buttons; every other key is held. Escape, Enter on the row, leaving the region
 (⌘1…⌘4) or a dialog that shows folds it, and the focus goes back to its row; it is gone
 with its row.
 
+Under them, "Utilisées récemment" lists the port-forwards used before in this context (L8),
+without those that have a row above; with none, the title is not there, and the sentence of
+the empty page shows only when both lists are empty. A line: its pin (filled once pinned),
+`127.0.0.1:<port>` in mono, "<Kind> <namespace>/<name> → <remote port>", "n'existe plus" when
+the object is gone, then "Démarrer…" and "Retirer" (a cross). j/k go on from the rows above
+into these lines and back; Enter on one is its "Démarrer…". The number in the top bar and in
+the sidebar never counts them.
+
 At the top of the sidebar foot, once a context is open, an "Assistant" entry with its
 ⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
 while the panel is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
@@ -720,6 +728,42 @@ was edited so that the context leads to another cluster or user: the forward is 
 and says so. "Arrêter" ends the retries at once, and so do a context switch and a quit. The
 dialog says that a lost connection is made again on the same port.
 
+*Port-forwards used before.* A context remembers its port-forwards after a quit. The page of
+the port-forwards lists them under those of the run, as "Utilisées récemment" ("Recently
+used"). Nothing in that list ever starts by itself, and there is no "start all". What it
+holds:
+
+- A forward enters it the first time it is Active: one that never listened is not kept.
+- One line per object and remote port, with the local port used last. A Service, a
+  Deployment or a StatefulSet is kept under its own name, never the Pod kubectl picked; a
+  forward opened on a Pod keeps the name of that Pod.
+- The pinned ones come first, then the others; in both, the one used last is first.
+- At most 12 are not pinned: when one enters, the oldest past that leave. A pinned one never
+  leaves by itself. At most 20 are pinned: the pin of the others is then dimmed and says
+  so. Taking a pin off removes nothing at once.
+- The cross ("Retirer") removes one, pinned or not, in one click and without a question:
+  nothing runs, and it comes back the next time it is used.
+- One that has a row above (it runs, or it ended in this run) is not listed twice.
+
+"Démarrer…" sends the request "Relancer…" sends: the object is read once, then the same dialog
+opens, with its recap and the two ports filled in, and nothing runs before its "Démarrer". A
+local port taken meanwhile is said there, as for any forward. The button is dimmed, with the
+reason, while the identity is unconfirmed or offline, and for the moment the kinds of the
+cluster are not read yet. An object that no longer exists is said by the usual toast, and its
+line reads "n'existe plus" until it is found again; for a Pod, the live list of Pods the app
+holds says it without a request. The line stays: only you remove it.
+
+*On disk:* one file per context, `contexts/<context tag>.forwards.toml` in the data folder of
+the app (0600), beside the fingerprint of its environment. `<context tag>` is an HMAC of the
+context name: that name is in the file, never in a file name. For each line it holds the
+kind, the namespace, the name, the two ports and the pin; never an address, an identity nor
+anything else read from the cluster. It is read when the context opens and written when the
+list changes; `settings.toml` and `preferences.toml` know nothing of it. A file that is missing,
+damaged or names another context gives an empty list, and a line that is not valid is skipped:
+one warning in the log, without its text, never an error on screen. A file of a later version
+gives the lines this version understands and is never written over: the changes then hold for
+the run, as they do when the file cannot be written.
+
 "Supprimer ce cache" and "Choisir…" are drawn dimmed and do nothing until the
 features behind them exist.
 
@@ -918,7 +962,7 @@ of the window, without a scrim: the page stays readable beside it, but it is ine
 click outside the palette closes it, as Escape does. With an empty
 query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Pods,
 Deployments, External Secrets, Applications and Certificates when served, Redirections
-de port while one exists, with their counts and G keys) and "Actions" (Changer de
+de port while one exists or was used before in this context, with their counts and G keys) and "Actions" (Changer de
 contexte… ⌘O, Changer de namespace… ⌘⇧N, Ouvrir un fichier kubeconfig…, Rapport de
 diagnostic…, Langue…, "Lumière : automatique", "Lumière : jour" and "Lumière : nuit", O7,
 "Actuelle" beside the one in force, Raccourcis clavier `?`, and, once a context is open,

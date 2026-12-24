@@ -24,15 +24,19 @@
 //!   number: what an older run still says is dropped. A forward is lost when its kubectl
 //!   ends, when every Pod it could have picked is gone from the watched ones
 //!   ([`ForwardPods`]), and when the computer wakes up ([`PortForwardHost::woke`]).
+//! - A forward enters the list of those used before in the context ([`saved`]) the first
+//!   time it listens. That list starts nothing: one of its lines is asked for as any
+//!   forward ([`Command::RequestPortForward`]).
 
 mod retry;
+mod saved;
 
 use std::collections::{BTreeMap, VecDeque};
 
 use kd_api::codes::param;
 use kd_api::port_forward::{
     DeclaredPort, ForwardKind, ForwardRequest, ForwardState, MAX_FORWARDS, MIN_LOCAL_PORT,
-    PortForward, valid_local, valid_remote,
+    PortForward, SavedForward, valid_local, valid_remote,
 };
 use kd_api::resources::ResourceKind;
 use kd_api::text::display_safe;
@@ -43,6 +47,7 @@ use kd_core::port_forward::{
 };
 
 use self::retry::{Outage, SETTLED_MS};
+pub(crate) use self::saved::SavedForwards;
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
 use crate::protected::Gate;
@@ -116,17 +121,21 @@ pub(crate) fn is_port_forward_command(command: &Command) -> bool {
             | Command::CancelPortForward
             | Command::StopPortForward { .. }
             | Command::RemovePortForward { .. }
+            | Command::PinSavedForward { .. }
+            | Command::ForgetSavedForward { .. }
     )
 }
 
-/// Whether a port-forward command only closes or stops something: handled whatever its
-/// generation.
+/// Whether a port-forward command only closes or stops something, or changes the list of
+/// those used before: handled whatever its generation.
 pub(crate) fn is_port_forward_stop_command(command: &Command) -> bool {
     matches!(
         command,
         Command::CancelPortForward
             | Command::StopPortForward { .. }
             | Command::RemovePortForward { .. }
+            | Command::PinSavedForward { .. }
+            | Command::ForgetSavedForward { .. }
     )
 }
 
@@ -283,13 +292,23 @@ pub(crate) struct PortForwardHost {
     signed_in: Option<String>,
     /// When [`PortForwardHost::tick`] ran last.
     ticked_at: Option<UnixMillis>,
+    /// Those used before in the context.
+    saved: SavedForwards,
     outbox: VecDeque<Event>,
 }
 
 impl PortForwardHost {
-    /// No forward.
-    pub(crate) fn new() -> Self {
-        PortForwardHost::default()
+    /// No forward; `saved` are those used before in the context.
+    pub(crate) fn new(saved: SavedForwards) -> Self {
+        PortForwardHost {
+            saved,
+            ..PortForwardHost::default()
+        }
+    }
+
+    /// Those used before in the context, as the host status shows them.
+    pub(crate) fn saved(&self) -> Vec<SavedForward> {
+        self.saved.rows()
     }
 
     /// The rows of the host status, newest first.
@@ -343,6 +362,14 @@ impl PortForwardHost {
             Command::RemovePortForward { id } => {
                 self.rows
                     .retain(|row| row.id != *id || row.state.is_running());
+                Vec::new()
+            }
+            Command::PinSavedForward { target, pinned } => {
+                self.saved.pin(target, *pinned);
+                Vec::new()
+            }
+            Command::ForgetSavedForward { target } => {
+                self.saved.forget(target);
                 Vec::new()
             }
             _ => Vec::new(),
@@ -588,6 +615,11 @@ impl PortForwardHost {
                 held.active_at = Some(now);
                 held.look_at = now;
                 row.state = ForwardState::Active;
+                // A reconnection is not another use.
+                let used = (run == 1).then(|| row.clone());
+                if let Some(forward) = used {
+                    self.saved.used(&forward);
+                }
             }
             ForwardInput::Ended { id, run, end } => {
                 let Some((row, held)) = self.current(id, run) else {
@@ -716,6 +748,7 @@ impl PortForwardHost {
             }
         }
         self.forget_ended();
+        self.saved.look(state, now);
         tasks
     }
 
@@ -766,6 +799,11 @@ impl PortForwardHost {
             return;
         }
         let pending = pending.clone();
+        match &outcome {
+            Ok(_) => self.saved.found(&pending.object, true),
+            Err((Code::DetailNotFound, _)) => self.saved.found(&pending.object, false),
+            Err(_) => {}
+        }
         let declared = match outcome {
             Err((code, params)) => {
                 self.pending = None;

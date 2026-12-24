@@ -174,14 +174,15 @@ pub fn model(view: &View) -> Model {
 /// its order, with its count and its G keys: the dashboard, Issues, every kind the user
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, Pods, Deployments, External Secrets, Applications and
-/// Certificates when served, the port-forwards while there is one. None before the
-/// first pick (no context open).
+/// Certificates when served, the port-forwards while there is one, running or used
+/// before. None before the first pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
         return Vec::new();
     }
     let deployments = crate::overview::kinds::deployments();
-    let forwards = !view.frame.status.forwards.is_empty();
+    let status = &view.frame.status;
+    let forwards = !status.forwards.is_empty() || !status.saved_forwards.is_empty();
     super::kinds::tree(&view.frame.kinds)
         .iter()
         .flat_map(|section| {

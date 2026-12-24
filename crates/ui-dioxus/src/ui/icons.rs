@@ -175,6 +175,17 @@ pub fn stop(size: u32) -> Element {
     )
 }
 
+/// A drawing pin ("Épingler"): its body is the first path, filled by CSS once pinned.
+pub fn pin(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M6 2.5h4M6.5 2.5h3v3.8l2 2.2v1.3h-7V8.5l2-2.2z" }
+            path { d: "M8 9.8v3.7" }
+        },
+    )
+}
+
 /// An arrow leaving a box ("Ouvrir dans le navigateur").
 pub fn external(size: u32) -> Element {
     icon(

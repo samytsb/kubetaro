@@ -102,6 +102,9 @@ pub struct HostStatus {
     /// The port-forwards of this host, newest first (at most
     /// [`kd_api::port_forward::MAX_FORWARDS`]); empty in a new host.
     pub forwards: Vec<kd_api::port_forward::PortForward>,
+    /// The port-forwards used before in this context, those that run included: the
+    /// pinned ones first, then the one used last first.
+    pub saved_forwards: Vec<kd_api::port_forward::SavedForward>,
 }
 
 /// How many errors [`HostStatus::errors`] keeps.

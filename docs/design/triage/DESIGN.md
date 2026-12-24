@@ -725,8 +725,8 @@ the language button and the main bar ("Protected") stay above the scrim.
 - **Go to**: every entry of the sidebar, in its order (each kind the user can list
   included), with its count and its G keys. With an empty query only the suggested
   ones show (Overview, Issues, Pods, Deployments, External Secrets, Applications and
-  Certificates when served, Port-forwards while one exists); a query finds any of them
-  by name ("Services").
+  Certificates when served, Port-forwards while one exists or was used before); a query
+  finds any of them by name ("Services").
 - **Footer**, 40 px, a `--line` above it, 12 px `--text-3`: ↑ ↓ move, ↵ open, ⇥ actions
   and ⌘ ↵ show in list (these two only when an object is listed), and on the right
   "All shortcuts", a button that opens the sheet.
@@ -909,6 +909,14 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   and Remove once ended. Its first button takes the focus and Tab cycles through its buttons;
   while it is unfolded the window shortcuts wait; Escape, Enter on the row, ⌘1…⌘4 or
   a dialog that opens fold it.
+- **Recently used** (under the rows; not there when it has no line): its title, then one
+  line per port-forward used before in this context, at the height and padding of a row.
+  In place of the dot the pin (an icon button: filled once pinned, dimmed with its reason
+  at the limit); `127.0.0.1:3000` in mono `--text-3`, never a link, since nothing listens
+  there; "Service monitoring/grafana → 80" in `--fs-sm` `--text` with an ellipsis; "no
+  longer exists" in `--text-3`; on the right "Start…" (small button) and the cross
+  (Remove). No state word and no dot, so that it never reads as one that runs. j/k go on
+  from the rows into these lines; Enter is "Start…".
 
 ## Assistant panel
 
