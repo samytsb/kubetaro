@@ -253,6 +253,15 @@ fn action_items(view: &View) -> Vec<ActionView> {
         },
         ActionView {
             item: ActionItem {
+                action: RowAction::Create,
+                label: catalog.text(kd_catalog::create::keys::ACTION),
+            },
+            icon: icons::file_plus,
+            sub: None,
+            keys: &[],
+        },
+        ActionView {
+            item: ActionItem {
                 action: RowAction::OpenKubeconfigFile,
                 label: catalog.text(keys::CONTEXT_OPEN_FILE),
             },
@@ -315,6 +324,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 || !matches!(
                     item.item.action,
                     RowAction::SwitchNamespace
+                        | RowAction::Create
                         | RowAction::Diagnostic
                         | RowAction::Assistant
                         | RowAction::AssistantSettings
@@ -484,6 +494,7 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::SwitchContext) => "context".to_string(),
         (_, RowAction::OpenContext(name)) => format!("ctx-{name}"),
         (_, RowAction::OpenKubeconfigFile) => "kubeconfig-file".to_string(),
+        (_, RowAction::Create) => "create".to_string(),
         (_, RowAction::Language) => "language".to_string(),
         (_, RowAction::Light(None)) => "light-auto".to_string(),
         (_, RowAction::Light(Some(light))) => format!("light-{}", light.code()),

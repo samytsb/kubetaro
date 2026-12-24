@@ -1,6 +1,9 @@
 //! Protected actions: exec into a container, the delete of one object, the edit of one
 //! object, the scale and the restart of one workload, the cordon (or uncordon) and the
-//! drain of one Node, and the suspend (or resume) and the trigger of one CronJob.
+//! drain of one Node, and the suspend (or resume) and the trigger of one CronJob; and
+//! the requests an operator carries out: the refresh and the sync of one Argo CD
+//! Application, the resync of one ExternalSecret, the renewal of one cert-manager
+//! Certificate; and the rollback of one Deployment.
 //!
 //! # What the UI sends and receives
 //!
@@ -11,7 +14,9 @@
 //!    StatefulSet or a ReplicaSet (with the replicas typed in its dialog),
 //!    "Redémarrer…" on a Deployment, a StatefulSet or a DaemonSet, "Cordonner…" or
 //!    "Décordonner…" and "Drainer…" on a Node, "Suspendre…" or "Reprendre…" and
-//!    "Déclencher…" on a CronJob. An edit is asked with
+//!    "Déclencher…" on a CronJob, "Actualiser…" and "Synchroniser…" on an Argo CD
+//!    Application, "Resynchroniser…" on an ExternalSecret, "Renouveler…" on a
+//!    Certificate, "Revenir en arrière…" on a Deployment. An edit is asked with
 //!    [`crate::Command::ReviewEdit`] instead, which carries the draft: see
 //!    [`crate::edit`] (a `RequestProtectedAction` of an edit is answered with
 //!    `protected.invalid_target`).
@@ -71,9 +76,24 @@
 //!      API server accepted its one `POST`) or [`crate::Event::WriteFailed`]
 //!      (`trigger.*`, the same reasons; `conflict` also when a Job of that name
 //!      exists). It cannot be cancelled once sent;
+//!    - refresh, sync, resync and renew: the same two events, with the `write.*` codes.
+//!      The API server accepted the request: the operator (Argo CD, External Secrets,
+//!      cert-manager) then does the work on its own time, and the list shows it;
+//!    - rollback: the same two events and the same `write.*` codes; the Deployment
+//!      controller then replaces the Pods;
 //!    - drain: the events of an exec ([`crate::Event::ExecLaunched`] and the others),
 //!      whose `pod` is the Node and whose `container` is empty: the drain runs
 //!      `kubectl drain` in the system terminal, the app sends nothing to the cluster.
+//!
+//! # The popup of a sync, and the one of a rollback
+//!
+//! It shows what the Application says now, so the host reads it first: the popup opens at
+//! once with [`WriteFacts::sync`] empty (its button cannot be pressed), then a second
+//! [`crate::Event::ConfirmationRequired`], with a new number, carries the facts. The
+//! popup of a rollback does the same with [`WriteFacts::rollback`]: the version, and what
+//! changes in the Pod template ([`crate::rollout`]). The hard
+//! refresh and the prune are off when the popup opens; the user turns them on in it with
+//! [`crate::Command::ChangeProtectedOption`], answered the same way.
 //!
 //! The values of a Secret are not a protected action: see [`crate::secret_values`].
 
@@ -82,6 +102,7 @@ use serde::{Deserialize, Serialize};
 use crate::edit::EditFacts;
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
+use crate::rollout::RollbackFacts;
 
 /// The most replicas "Mettre à l'échelle…" accepts: a guard against a typo (the popup
 /// still shows the change, "3 → 5", before anything is sent).
@@ -106,6 +127,16 @@ const NODES: (&str, &str) = ("", "nodes");
 
 /// The group and the plural of the CronJobs ("Suspendre…", "Déclencher…").
 const CRON_JOBS: (&str, &str) = ("batch", "cronjobs");
+
+/// The group and the plural of the Argo CD Applications ("Actualiser…",
+/// "Synchroniser…").
+const APPLICATIONS: (&str, &str) = ("argoproj.io", "applications");
+
+/// The group and the plural of the cert-manager Certificates ("Renouveler…").
+const CERTIFICATES: (&str, &str) = ("cert-manager.io", "certificates");
+
+/// The plural of the Deployments ("Revenir en arrière…"), in the group `apps`.
+const DEPLOYMENTS: &str = "deployments";
 
 /// Whether `kind` is one of the `apps` kinds of `plurals`.
 fn apps_kind(kind: Kind, plurals: &[&str]) -> bool {
@@ -138,6 +169,26 @@ pub fn is_node(kind: Kind) -> bool {
 /// triggered.
 pub fn is_cron_job(kind: Kind) -> bool {
     kind == Kind::Resource(ResourceId::of(CRON_JOBS.0, CRON_JOBS.1))
+}
+
+/// Whether `kind` is the Application of Argo CD: it can be refreshed and synced.
+pub fn is_application(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(APPLICATIONS.0, APPLICATIONS.1))
+}
+
+/// Whether `kind` is the ExternalSecret of External Secrets: it can be resynced.
+pub fn is_external_secret(kind: Kind) -> bool {
+    kind == Kind::ExternalSecret
+}
+
+/// Whether `kind` is the Deployment: it can be rolled back.
+pub fn is_deployment(kind: Kind) -> bool {
+    apps_kind(kind, &[DEPLOYMENTS])
+}
+
+/// Whether `kind` is the Certificate of cert-manager: it can be renewed.
+pub fn is_certificate(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(CERTIFICATES.0, CERTIFICATES.1))
 }
 
 /// A dangerous action of v0.1: it always asks for a confirmation in a popup.
@@ -204,6 +255,59 @@ pub enum ProtectedAction {
         /// The CronJob.
         object: ObjectKey,
     },
+    /// Ask Argo CD to compare one Application with its source again ("Actualiser…"), as
+    /// `argocd app get --refresh` does: once confirmed in the popup, one JSON merge
+    /// `PATCH` of that Application setting its `argocd.argoproj.io/refresh` annotation,
+    /// carrying the uid the popup showed. Argo CD removes the annotation when it is done.
+    /// Nothing is deployed, unless the Application syncs by itself.
+    Refresh {
+        /// The Application.
+        object: ObjectKey,
+        /// Whether Argo CD also throws away the manifests it keeps (`hard`), instead of
+        /// only asking whether the source changed (`normal`).
+        hard: bool,
+    },
+    /// Sync one Argo CD Application ("Synchroniser…"), as `argocd app sync` does: once
+    /// confirmed in the popup, one read of the Application (its uid must still be the one
+    /// shown, no operation may run), then one JSON merge `PATCH` setting its `operation`
+    /// field, carrying the uid and the resourceVersion read. Argo CD then deploys the
+    /// revision its spec asks for.
+    Sync {
+        /// The Application.
+        object: ObjectKey,
+        /// Whether Argo CD also deletes what is no longer in the source. False unless the
+        /// user turned it on in the popup.
+        prune: bool,
+    },
+    /// Ask External Secrets to read the provider of one ExternalSecret again
+    /// ("Resynchroniser…"): once confirmed in the popup, one JSON merge `PATCH` of that
+    /// ExternalSecret setting its `force-sync` annotation to the time of the host (Unix
+    /// seconds), carrying the uid the popup showed.
+    Resync {
+        /// The ExternalSecret.
+        object: ObjectKey,
+    },
+    /// Ask cert-manager to issue one Certificate again now ("Renouveler…"), as `cmctl
+    /// renew` does: once confirmed in the popup, one read of the Certificate (its uid must
+    /// still be the one shown), then one `PUT` of its `/status` with the `Issuing`
+    /// condition set.
+    Renew {
+        /// The Certificate.
+        object: ObjectKey,
+    },
+    /// Roll one Deployment back to a version it keeps ("Revenir en arrière…", "Revenir à
+    /// cette version…"), as `kubectl rollout undo` does: once confirmed in the popup, one
+    /// read of the Deployment and of its ReplicaSets (the uid, the version and what it
+    /// changes must still be the ones shown), then one JSON `PATCH` that puts back the Pod
+    /// template of that version, carrying the uid the popup showed.
+    Rollback {
+        /// The Deployment.
+        object: ObjectKey,
+        /// The version (`deployment.kubernetes.io/revision`), as `--to-revision`. `None`:
+        /// the one before the current one, which [`WriteFacts::rollback`] names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
+    },
     /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
     /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
     /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
@@ -248,6 +352,11 @@ impl ProtectedAction {
             | ProtectedAction::Cordon { object, .. }
             | ProtectedAction::Suspend { object, .. }
             | ProtectedAction::Trigger { object }
+            | ProtectedAction::Refresh { object, .. }
+            | ProtectedAction::Sync { object, .. }
+            | ProtectedAction::Resync { object }
+            | ProtectedAction::Renew { object }
+            | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::Drain { object, .. } => object,
         }
     }
@@ -261,7 +370,10 @@ impl ProtectedAction {
     /// an owner known by its name only for a delete or an edit, a namespaced
     /// [`scalable`] or [`restartable`] workload for a scale or a restart, a Node with no
     /// namespace for a cordon or a drain, a namespaced CronJob for a suspend or a
-    /// trigger) and has a non-empty container or object name; a scale asks for at most
+    /// trigger, a namespaced Application, ExternalSecret or Certificate for the request
+    /// its operator carries out, a namespaced Deployment for a rollback) and has a
+    /// non-empty container or object name; a scale
+    /// asks for at most
     /// [`MAX_REPLICAS`].
     pub fn has_valid_target(&self) -> bool {
         match self {
@@ -286,11 +398,50 @@ impl ProtectedAction {
             ProtectedAction::Suspend { object, .. } | ProtectedAction::Trigger { object } => {
                 is_cron_job(object.kind) && object.namespace.is_some() && !object.name.is_empty()
             }
+            ProtectedAction::Refresh { object, .. } | ProtectedAction::Sync { object, .. } => {
+                is_application(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
+            ProtectedAction::Resync { object } => {
+                is_external_secret(object.kind)
+                    && object.namespace.is_some()
+                    && !object.name.is_empty()
+            }
+            ProtectedAction::Renew { object } => {
+                is_certificate(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
+            ProtectedAction::Rollback { object, .. } => {
+                is_deployment(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
         }
     }
 
-    /// Whether the action is a scale, a restart, a cordon, a suspend or a trigger: one
-    /// simple write of one object whose target the host resolves from what it holds
+    /// The option the popup of the action offers, and whether it is on: the hard refresh
+    /// of a refresh, the prune of a sync. `None` for the other actions.
+    pub fn option(&self) -> Option<bool> {
+        match self {
+            ProtectedAction::Refresh { hard, .. } => Some(*hard),
+            ProtectedAction::Sync { prune, .. } => Some(*prune),
+            _ => None,
+        }
+    }
+
+    /// The same action with its option set ([`ProtectedAction::option`]); an action that
+    /// has none is unchanged.
+    #[must_use]
+    pub fn with_option(self, on: bool) -> ProtectedAction {
+        match self {
+            ProtectedAction::Refresh { object, .. } => {
+                ProtectedAction::Refresh { object, hard: on }
+            }
+            ProtectedAction::Sync { object, .. } => ProtectedAction::Sync { object, prune: on },
+            other => other,
+        }
+    }
+
+    /// Whether the action is a scale, a restart, a cordon, a suspend, a trigger, the
+    /// request an operator carries out (refresh, sync, resync, renew), or a rollback: one
+    /// simple write
+    /// of one object whose target the host resolves from what it holds
     /// ([`ConfirmationRequest::write`]).
     pub fn is_write(&self) -> bool {
         matches!(
@@ -300,6 +451,11 @@ impl ProtectedAction {
                 | ProtectedAction::Cordon { .. }
                 | ProtectedAction::Suspend { .. }
                 | ProtectedAction::Trigger { .. }
+                | ProtectedAction::Refresh { .. }
+                | ProtectedAction::Sync { .. }
+                | ProtectedAction::Resync { .. }
+                | ProtectedAction::Renew { .. }
+                | ProtectedAction::Rollback { .. }
         )
     }
 }
@@ -351,10 +507,12 @@ pub struct ConfirmationRequest {
     /// is unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<EditFacts>,
-    /// What the popup of a scale, a restart, a cordon, a suspend or a trigger adds: the
+    /// What the popup of a scale, a restart, a cordon, a suspend, a trigger, a refresh, a
+    /// sync, a resync or a renewal adds: the
     /// real kind name, the uid the write carries, the replicas the object asks for now
-    /// (a scale: "3 → 5"), the name of the Job a trigger creates, and what may undo the
-    /// change. `None` for the other actions (their JSON form is unchanged).
+    /// (a scale: "3 → 5"), the name of the Job a trigger creates, what a sync deploys, and
+    /// what may undo the change. `None` for the other actions (their JSON form is
+    /// unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<WriteFacts>,
     /// Where the shell of an exec can open. `None` for the other actions.
@@ -391,7 +549,7 @@ impl ExecFacts {
 /// What the popup of a scale, a restart, a cordon, a suspend or a trigger shows besides
 /// the common recap. Everything comes from what the app already holds (the name of the
 /// Job from the clock of the host): no request is sent to fill it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WriteFacts {
     /// The real Kubernetes kind name (`Deployment`).
     pub kind_name: String,
@@ -409,13 +567,65 @@ pub struct WriteFacts {
     /// the popup opens: the `POST` sends this name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<String>,
+    /// What a sync deploys, read from the Application when the popup opens. `None` for a
+    /// sync while that read is awaited (nothing can be confirmed yet), and for the other
+    /// actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncFacts>,
+    /// What a rollback changes, read from the ReplicaSets of the Deployment when the popup
+    /// opens. `None` for a rollback while that read is awaited (nothing can be confirmed
+    /// yet), and for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<Box<RollbackFacts>>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,
 }
 
-/// Something the popup of a scale (or a suspend) warns about: it may set the value
-/// back.
+/// Most resources named in [`SyncFacts::prunable`]; its `more` counts the rest.
+pub const SYNC_PRUNE_NAMES: usize = 5;
+
+/// What the sync of an Argo CD Application does, as the Application said it when the popup
+/// opened.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SyncFacts {
+    /// Its sources, in the order of its spec: one, or several (`spec.sources`).
+    pub sources: Vec<SyncSource>,
+    /// The first [`SYNC_PRUNE_NAMES`] resources that are no longer in the source
+    /// (`ConfigMap payments/old-config`): a sync deletes them only when it prunes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prunable: Vec<String>,
+    /// The ones not named.
+    #[serde(default)]
+    pub more: u32,
+}
+
+impl SyncFacts {
+    /// How many resources a prune deletes.
+    pub fn prunable_count(&self) -> u32 {
+        u32::try_from(self.prunable.len())
+            .unwrap_or(u32::MAX)
+            .saturating_add(self.more)
+    }
+}
+
+/// One source of an Argo CD Application.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SyncSource {
+    /// Its repository (`repoURL`), without the user name or the password an URL can carry.
+    pub repository: String,
+    /// The revision its spec asks for (`targetRevision`: a branch, a tag, a commit, a
+    /// chart version). `None` when it sets none: Argo CD then takes `HEAD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The commit (or the chart version) Argo CD compared the cluster with last. A sync
+    /// deploys what the target points to when it runs, which can be newer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compared: Option<String>,
+}
+
+/// Something the popup of a write warns about: what may set the value back, or why
+/// nothing may happen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "note", rename_all = "snake_case")]
 pub enum WriteNote {
@@ -432,6 +642,9 @@ pub enum WriteNote {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         application: Option<String>,
     },
+    /// The ExternalSecret to resync has no periodic refresh (`refreshInterval: 0`, or a
+    /// `refreshPolicy` other than `Periodic`): External Secrets may ignore the request.
+    NoPeriodicRefresh,
 }
 
 /// What the popup of a delete shows besides the common recap.
@@ -647,6 +860,101 @@ mod tests {
                 "{object:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_rollback_targets_a_deployment_only() {
+        let apps = |plural: &str| Kind::Resource(ResourceId::of("apps", plural));
+        let rollback = |object: ObjectKey| ProtectedAction::Rollback {
+            object,
+            revision: Some(3),
+        };
+        let deployment = ObjectKey::namespaced(apps("deployments"), "payments", "api");
+        let action = rollback(deployment.clone());
+        assert!(is_deployment(deployment.kind) && action.has_valid_target() && action.is_write());
+        assert_eq!((action.object(), action.option()), (&deployment, None));
+        // No StatefulSet and no DaemonSet: their versions are ControllerRevisions.
+        for object in [
+            ObjectKey::namespaced(apps("statefulsets"), "payments", "db"),
+            ObjectKey::namespaced(apps("daemonsets"), "payments", "agent"),
+            ObjectKey::cluster(apps("deployments"), "api"),
+            ObjectKey::namespaced(apps("deployments"), "payments", ""),
+        ] {
+            assert!(!rollback(object.clone()).has_valid_target(), "{object:?}");
+        }
+    }
+
+    #[test]
+    fn the_requests_of_an_operator_target_their_kind_only() {
+        let of = |kind: Kind| ObjectKey::namespaced(kind, "payments", "shop");
+        let application = of(Kind::Resource(ResourceId::of(
+            "argoproj.io",
+            "applications",
+        )));
+        let external_secret = of(Kind::ExternalSecret);
+        let certificate = of(Kind::Resource(ResourceId::of(
+            "cert-manager.io",
+            "certificates",
+        )));
+        let refresh = |object: &ObjectKey| ProtectedAction::Refresh {
+            object: object.clone(),
+            hard: false,
+        };
+        let sync = |object: &ObjectKey| ProtectedAction::Sync {
+            object: object.clone(),
+            prune: false,
+        };
+        let resync = |object: &ObjectKey| ProtectedAction::Resync {
+            object: object.clone(),
+        };
+        let renew = |object: &ObjectKey| ProtectedAction::Renew {
+            object: object.clone(),
+        };
+        let objects = [&application, &external_secret, &certificate];
+        type Build<'a> = &'a dyn Fn(&ObjectKey) -> ProtectedAction;
+        let builds: [(Build<'_>, &ObjectKey); 4] = [
+            (&refresh, &application),
+            (&sync, &application),
+            (&resync, &external_secret),
+            (&renew, &certificate),
+        ];
+        for (build, target) in builds {
+            for object in objects {
+                let action = build(object);
+                assert!(action.is_write() && action.object() == object);
+                assert_eq!(action.has_valid_target(), object == target, "{action:?}");
+            }
+            let action = build(target);
+            let json = serde_json::to_string(&action).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<ProtectedAction>(&json).ok(),
+                Some(action),
+                "{json}"
+            );
+            for object in [
+                ObjectKey::namespaced(target.kind, "payments", ""),
+                ObjectKey::cluster(target.kind, "shop"),
+            ] {
+                assert!(!build(&object).has_valid_target(), "{object:?}");
+            }
+        }
+        // Only a refresh and a sync have an option; it changes nothing else.
+        assert_eq!(refresh(&application).option(), Some(false));
+        assert_eq!(
+            sync(&application).with_option(true),
+            ProtectedAction::Sync {
+                object: application.clone(),
+                prune: true
+            }
+        );
+        assert_eq!(renew(&certificate).option(), None);
+        assert_eq!(renew(&certificate).with_option(true), renew(&certificate));
+        let facts = SyncFacts {
+            prunable: vec!["ConfigMap payments/old".to_string()],
+            more: 2,
+            ..SyncFacts::default()
+        };
+        assert_eq!(facts.prunable_count(), 3);
     }
 
     #[test]

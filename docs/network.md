@@ -198,6 +198,10 @@ The app sends these requests for as long as a context is connected, on any scree
   object shows over its own list, so the app also lists and watches that kind as its
   page does (above), unless that page is already shown. A Secret is the exception: it
   opens over the screen shown, so no list of Secrets starts.
+- **Opening a Deployment** also reads its versions: one `GET` of the Deployment, then one
+  `LIST` of the ReplicaSets of its namespace that match its own selector
+  (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
+  Deployment changes, 3 s apart at least, and stop when you leave it.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.
@@ -239,6 +243,17 @@ The app sends these requests for as long as a context is connected, on any scree
   object (a Secret's data); the app drops it unread. Once the change is applied, the
   YAML tab sends one GET of the object again; "Reload" in the editor does the same.
   Typing in the editor sends nothing.
+- **Create from YAML.** "Check…" in its editor reads the manifests you pasted and sends one
+  `POST` per object to the collection of its kind
+  (`/apis/apps/v1/namespaces/<ns>/deployments`, `/api/v1/namespaces`), with
+  `dryRun=All&fieldValidation=Strict`: the API server checks it and creates nothing. An
+  object whose Namespace is in the same text has no dry run. Only after you press "Create"
+  in the confirmation dialog does the app send the same `POST`s with
+  `fieldValidation=Strict` alone, one at a time, and it stops at the first refusal. The body
+  is your manifest as JSON, with the namespace the dialog shows; what only the server writes in `metadata` (`uid`,
+  `resourceVersion`, `creationTimestamp`, `generation`, `managedFields`, `selfLink`) is left
+  out. An object that exists is refused by the server (409): the app sends no `PATCH`, no
+  `PUT` and no `DELETE`. The answers are dropped unread. Typing in the editor sends nothing.
 - **Scale.** "Scale…" on a Deployment, StatefulSet or ReplicaSet opens a small dialog
   with the number of replicas. It sends nothing: the count it starts from is the one
   the app already holds (the detail or the row). Only after you press "Scale" in its
@@ -255,6 +270,14 @@ The app sends these requests for as long as a context is connected, on any scree
   `{"metadata":{"uid":"…"},"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-17T09:33:20Z"}}}}}`.
   The time is the clock of your machine, when the request leaves. The controller then
   replaces the Pods as its update strategy says.
+- **Rollback.** "Roll back…" on a Deployment reads its versions as its dialog opens (the
+  `GET` and the `LIST` above), to show what changes. Only after you press "Roll back" does
+  the app send both reads again, then one JSON `PATCH` (`application/json-patch+json`), the
+  one of `kubectl rollout undo --to-revision`: it replaces `/spec/template` with the Pod
+  template of that version, `/metadata/annotations` with the ones kubectl puts there, and
+  `/metadata/uid` with the uid shown, which the server refuses when the Deployment was
+  replaced. Nothing is sent after the reads when the version or its changes are no longer
+  the ones the dialog showed.
 - **Cordon and uncordon.** "Cordon…" or "Uncordon…" on a Node (the one that applies)
   sends, after you press "Cordon" or "Uncordon" in its confirmation dialog, one JSON
   merge `PATCH` of that Node (`/api/v1/nodes/<name>`), with no query, as `kubectl
@@ -284,10 +307,34 @@ The app sends these requests for as long as a context is connected, on any scree
   `kubectl --context=<context> drain <node> --ignore-daemonsets --delete-emptydir-data`,
   with the kubeconfig files of the app, as for exec. The app itself sends nothing:
   kubectl cordons the Node and evicts its Pods.
+- **Refresh of an Argo CD Application.** "Refresh…" sends, after you press "Refresh" in its
+  confirmation dialog, one JSON merge `PATCH` of that Application, as Argo CD documents
+  it: `{"metadata":{"annotations":{"argocd.argoproj.io/refresh":"normal"},"uid":"…"}}`
+  (`hard` when you tick the hard refresh). The app never contacts an Argo CD server.
+- **Sync of an Argo CD Application.** "Sync…" sends one `GET` of that Application as its
+  dialog opens, to show the revision and what a prune would delete. Only after you press
+  "Sync" does the app send two requests:
+  - the same `GET` again: nothing more is sent when Argo CD already runs an operation, or
+    when the Application no longer asks for the revision the dialog showed;
+  - one JSON merge `PATCH` of its `operation` field, as an Argo CD server writes it: the
+    uid and the resourceVersion read, `prune` (`false` unless you ticked it), the sync
+    options and the retry of its own spec, and `initiatedBy.username`, the identity the
+    dialog showed, which Argo CD keeps in the history of the Application.
+- **Resync of an ExternalSecret.** "Resync…" sends, after you press "Resync now" in its
+  confirmation dialog, one JSON merge `PATCH` of that ExternalSecret, the command External
+  Secrets documents: `{"metadata":{"annotations":{"force-sync":"1766568800"},"uid":"…"}}`.
+  The value is the clock of your machine, in seconds. External Secrets then reads the
+  provider; the app never does.
+- **Renewal of a Certificate.** "Renew…" sends, after you press "Renew" in its confirmation
+  dialog, the two requests of `cmctl renew`: one `GET` of the Certificate, then one `PUT`
+  of its `/status` with the object read and its `Issuing` condition set to `True`
+  (`ManuallyTriggered`). Nothing is sent after the `GET` when its uid changed or when
+  cert-manager is issuing it already.
 - **The only writes** the app ever sends are these `DELETE`, `PATCH` and `POST`
-  requests: never a PUT, a strategic merge or apply patch, a `scale` subresource, an
-  eviction, or a request on a collection (the `POST` of a Job is the creation of that
-  one Job).
+  requests, and the one `PUT` on the `/status` of a Certificate: never another PUT, a
+  strategic merge or apply patch, a `scale` subresource, an eviction, or a request on a
+  whole collection (a `POST` creates one object: the Job of a trigger, or one of the
+  manifests you pasted).
 - **Port-forward.** "Port-forward…" (`⇧F` on a Pod, Service, Deployment or
   StatefulSet) sends one GET of that object for its dialog.
   - After "Start", the app runs `kubectl port-forward --address=127.0.0.1` as a child
@@ -302,8 +349,9 @@ The app sends these requests for as long as a context is connected, on any scree
   of the objects, events and Pod logs it reads. Each is read once, with no watch and no
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
-  - it never proposes, prepares, checks or sends an edit, a scale, a restart, a cordon,
-    a suspend, a trigger or a drain;
+  - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
+    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal or a
+    creation;
   - it never opens a shell, and cannot read the ones you open;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 

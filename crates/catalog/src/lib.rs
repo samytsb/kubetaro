@@ -54,6 +54,7 @@
 pub mod chain_copy;
 pub mod chain_look;
 pub mod codes;
+pub mod create;
 pub mod detail;
 pub mod format;
 pub mod group;
@@ -63,8 +64,10 @@ pub mod lists;
 pub mod locale;
 pub mod new_version;
 pub mod notify;
+pub mod operate;
 pub mod overview;
 pub mod pod_shell;
+pub mod rollout;
 pub mod room;
 pub mod strings;
 pub mod tables;
@@ -744,12 +747,21 @@ impl Catalog {
             kd_api::ProtectedAction::Scale { replicas, .. } => {
                 self.text_with(key, &[("replicas", &replicas.to_string())])
             }
+            kd_api::ProtectedAction::Rollback {
+                revision: Some(revision),
+                ..
+            } => self.text_with(key, &[("revision", &revision.to_string())]),
             kd_api::ProtectedAction::Delete { .. }
             | kd_api::ProtectedAction::Edit { .. }
             | kd_api::ProtectedAction::Restart { .. }
             | kd_api::ProtectedAction::Cordon { .. }
             | kd_api::ProtectedAction::Suspend { .. }
             | kd_api::ProtectedAction::Trigger { .. }
+            | kd_api::ProtectedAction::Refresh { .. }
+            | kd_api::ProtectedAction::Sync { .. }
+            | kd_api::ProtectedAction::Resync { .. }
+            | kd_api::ProtectedAction::Renew { .. }
+            | kd_api::ProtectedAction::Rollback { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }

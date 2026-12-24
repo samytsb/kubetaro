@@ -22,7 +22,7 @@ use std::time::Instant;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
-use kd_api::edit::{EditChangeKind, EditFacts};
+use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
@@ -30,6 +30,7 @@ use kd_api::protected::{
 };
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
+use kd_catalog::create::keys as create_keys;
 use kd_catalog::group::{keys as group_keys, toast_key};
 use kd_catalog::keys;
 
@@ -91,6 +92,8 @@ pub fn after_change(
         let held = held_replicas(frame, detail.as_deref(), &object);
         prefill_scale(&mut next.protected, held);
     }
+    // The popup of a check cancelled as it came never opens: the host forgets it.
+    let forget_create = crate::create::reconcile(&mut next.protected, &mut protected);
     let now = next.clock.now();
     reconcile_popup(&mut next.protected, &protected, now);
     let other_dialog =
@@ -143,7 +146,7 @@ pub fn after_change(
     if hide_release {
         send(source, frame, Command::HideRelease);
     }
-    let mut commands: Vec<Command> = yaml_again.into_iter().collect();
+    let mut commands: Vec<Command> = yaml_again.into_iter().chain(forget_create).collect();
     if let Some(key) = edited {
         let command = Command::RequestYaml { key };
         // One read, even when the Secret edited also changed while its values showed.
@@ -205,7 +208,10 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             // A disabled button cannot take the focus: the action once sent, "Annuler"
             // of a delete or an edit under way.
             let usable = match button {
-                ConfirmButton::Action | ConfirmButton::Terminal => !ui.protected.popup.sent,
+                ConfirmButton::Action | ConfirmButton::Terminal => {
+                    !ui.protected.popup.sent && !crate::operate::reads(&data)
+                }
+                ConfirmButton::Option => !ui.protected.popup.sent,
                 ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
                 ConfirmButton::Names => true,
             };
@@ -246,6 +252,9 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
 /// answers. Escape on the popup of a group cancels it, stops it or closes its result
 /// ([`leave`]).
 pub fn cancel(view: &View) {
+    if super::create::cancel(view) {
+        return;
+    }
     if view.host_data.peek().protected.group.request().is_some() {
         leave(view, true);
         return;
@@ -278,6 +287,9 @@ pub fn cancel(view: &View) {
 /// sent, "Arrêter" while it runs (the popup stays until the last answer), "Fermer" on its
 /// result ([`leave_group`]). A popup that closes gives the focus back to its region.
 pub(super) fn leave(view: &View, escape: bool) {
+    if super::create::leave_button(view, escape) {
+        return;
+    }
     let protected = view.host_data.peek().protected.clone();
     let mut next = view.state.peek().clone();
     let command = match leave_group(&mut next, &protected, escape) {
@@ -345,7 +357,7 @@ pub fn press(view: &View) {
 /// Presses the button of the popup that `take` is about.
 fn press_button(view: &View, take: fn(&mut UiState, &ProtectedData) -> Option<Command>) {
     let data = view.host_data.peek().protected.clone();
-    let group = data.group.request().is_some();
+    let group = data.group.request().is_some() || data.create.request().is_some();
     let mut next = view.state.peek().clone();
     let Some(command) = take(&mut next, &data) else {
         return;
@@ -513,7 +525,8 @@ pub fn dialogs(view: &View) -> Element {
         Some(ProtectedModal::Scale(dialog)) => scale_dialog(view, &dialog),
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
         Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
-        Some(ProtectedModal::Group(step)) => super::group::dialog(view, step),
+        Some(ProtectedModal::Group { step, .. }) => super::group::dialog(view, step),
+        Some(ProtectedModal::Create(stage)) => super::create::dialog(view, stage),
         None => rsx! {},
     }
 }
@@ -564,6 +577,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let context = display_safe(&request.context).into_owned();
     let title = catalog.text_with(keys::CONFIRM_TITLE, &[("context", &context)]);
     let action = display_safe(&catalog.protected_action(&request.action)).into_owned();
+    // What an operator carries out has its own texts, and may have a box to tick.
+    let operated = kd_catalog::operate::texts(&request.action);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     let drain = matches!(request.action, ProtectedAction::Drain { .. });
     // A cluster-scoped object of a delete, an edit, a write or a drain has no namespace
@@ -613,7 +628,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             named_line(keys::CONFIRM_TRIGGER_OBJECT)
         }
         (ProtectedAction::Drain { .. }, ..) => named_line(keys::CONFIRM_DRAIN_OBJECT),
-        _ => action.clone(),
+        _ => operated.map_or_else(|| action.clone(), |texts| named_line(texts.title)),
     };
     // A trigger: the name of the Job it creates.
     let job = write
@@ -642,7 +657,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let uid = named.map(|(_, uid)| display_safe(uid).into_owned());
     let version = edit.map(|edit| display_safe(&edit.resource_version).into_owned());
     let consequences = facts.map(|facts| delete_consequences(view, &facts.consequences));
-    let changes = edit.map(|edit| edit_changes(view, edit));
+    let changes = edit.map(|edit| change_list(view, None, &edit.changes, edit.more));
+    let rollback_rows = super::rollout::recap_rows(view, request);
+    let rollback_changes = super::rollout::changes(view, request);
     let identity = display_safe(&request.identity).into_owned();
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
@@ -678,8 +695,14 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Trigger { .. } if sent => job
             .as_ref()
             .map(|job| catalog.text_with(keys::TRIGGER_WAITING, &[("job", job)])),
+        _ if sent && operated.is_some() => Some(catalog.text_with(
+            kd_catalog::operate::keys::WAITING,
+            &[("name", &object_name)],
+        )),
         _ => None,
     };
+    let sync_rows = super::operate::sync_rows(view, request);
+    let option = operated.map(|texts| super::operate::option(view, request, &texts));
     let labels = [
         catalog.text(keys::CONFIRM_CONTEXT),
         catalog.text(keys::CONFIRM_NAMESPACE),
@@ -717,6 +740,13 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Trigger { .. } => {
             (catalog.text(keys::CONFIRM_TRIGGER_SUBMIT), "btn primary")
         }
+        action @ (ProtectedAction::Refresh { .. }
+        | ProtectedAction::Sync { .. }
+        | ProtectedAction::Resync { .. }
+        | ProtectedAction::Renew { .. }
+        | ProtectedAction::Rollback { .. }) => operated
+            .map(|texts| super::operate::submit(view, &texts, action))
+            .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
         ProtectedAction::Drain { .. } => (catalog.text(keys::CONFIRM_DRAIN_SUBMIT), "btn danger"),
     };
@@ -735,8 +765,11 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         // A delete, an edit or a write sent cannot be cancelled: the popup waits for the
         // host.
         can_cancel: !(sent && named.is_some()),
-        sent,
+        // A sync and a rollback say what they do before their button takes a press.
+        sent: sent || crate::operate::reads(&view.data.protected),
     };
+    // The box ticked, or the Application read: another request, the same popup.
+    let shown = popup.first.map_or(request.request, |(first, _)| first);
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -798,6 +831,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                         dd { code { class: "selectable", "{command}" } }
                     }
                 }
+                {sync_rows}
+                {rollback_rows}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -809,13 +844,15 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             }
             {consequences}
             {changes}
+            {rollback_changes}
             {notes}
             {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
+            {option}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
             }
-            // Drawn again for a new request: "Annuler" takes the focus again.
-            for id in std::iter::once(request.request) {
+            // Drawn again for a new popup: "Annuler" takes the focus again.
+            for id in std::iter::once(shown) {
                 {popup_buttons(view, id, &buttons)}
             }
         }
@@ -834,7 +871,7 @@ struct PopupButtons {
     action_class: String,
     /// "Annuler" is enabled (not for a delete already sent).
     can_cancel: bool,
-    /// The action was sent: its button is disabled.
+    /// The action was sent, or its popup is not complete yet: its button is disabled.
     sent: bool,
 }
 
@@ -942,7 +979,7 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
         ProtectedAction::Suspend { suspend: true, .. } => Some(keys::SUSPEND_EFFECT),
         ProtectedAction::Suspend { suspend: false, .. } => Some(keys::RESUME_EFFECT),
         ProtectedAction::Trigger { .. } => Some(keys::TRIGGER_EFFECT),
-        _ => None,
+        _ => kd_catalog::operate::texts(action).map(|texts| texts.effect),
     }
     .map(|key| effect_note(catalog.text(key)));
     let lines: Vec<(usize, String)> = write
@@ -960,7 +997,18 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
                 catalog.text_with(keys::SCALE_NOTE_ARGO_APP, &[("application", &application)])
             }
             WriteNote::ArgoCd { application: None } => catalog.text(keys::SCALE_NOTE_ARGO),
+            WriteNote::NoPeriodicRefresh => {
+                catalog.text(kd_catalog::operate::keys::RESYNC_NO_PERIODIC)
+            }
         })
+        // A rollback says Argo CD with what it read of the Deployment.
+        .chain(
+            write
+                .rollback
+                .iter()
+                .filter_map(|facts| facts.argo_cd.as_ref())
+                .map(|argo| super::rollout::argo_text(view, argo)),
+        )
         .enumerate()
         .collect();
     if lines.is_empty() {
@@ -1124,13 +1172,19 @@ struct ChangeRow {
     masked: bool,
 }
 
-/// The changed paths of an edit, in the order of the object: the path in mono, then its
+/// The changed paths of an edit, or of the Pod template of a rollback, under `heading`
+/// ("Changements" when there is none), in the order of the object: the path in mono, then its
 /// value before and after (compact JSON, cut by the host; "—" for none). A value under
 /// `data` or `stringData` of a Secret is never shown: "valeur masquée" in its place. The
 /// changes past the list are counted ("+3 autres changements").
-fn edit_changes(view: &View, edit: &EditFacts) -> Element {
+pub(super) fn change_list(
+    view: &View,
+    heading: Option<String>,
+    changes: &[EditChange],
+    more: u32,
+) -> Element {
     let catalog = view.catalog();
-    let heading = catalog.text(keys::CONFIRM_CHANGES);
+    let heading = heading.unwrap_or_else(|| catalog.text(keys::CONFIRM_CHANGES));
     let masked = catalog.text(keys::CONFIRM_MASKED);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     // A value that is not there (the "before" of an added path, the "after" of a
@@ -1143,8 +1197,7 @@ fn edit_changes(view: &View, edit: &EditFacts) -> Element {
             None => empty.clone(),
         }
     };
-    let rows: Vec<ChangeRow> = edit
-        .changes
+    let rows: Vec<ChangeRow> = changes
         .iter()
         .enumerate()
         .map(|(index, change)| ChangeRow {
@@ -1163,8 +1216,8 @@ fn edit_changes(view: &View, edit: &EditFacts) -> Element {
             masked: change.masked,
         })
         .collect();
-    let more = (edit.more > 0)
-        .then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(edit.more), &[]));
+    let more =
+        (more > 0).then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(more), &[]));
     rsx! {
         div { class: "edit-changes",
             p { class: "edit-changes-title", "{heading}" }
@@ -1519,6 +1572,7 @@ fn names_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Write
     )
 }
 
@@ -1641,6 +1695,19 @@ pub fn toast(view: &View) -> Element {
                     ("replicas", &replicas),
                 ],
             )
+        }
+        Toast::Requested { text, kind, name } => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(text, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Created { kind, name, count } if *count == 1 => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(create_keys::DONE_ONE, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Created { count, .. } => {
+            catalog.text_count(create_keys::DONE, u64::from(*count), &[])
         }
         Toast::NamesCopied { count } => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);

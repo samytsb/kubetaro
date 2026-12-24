@@ -768,6 +768,38 @@ button:disabled { cursor: default; }
 .ctr .ports { margin-top: var(--space-2); }
 .ctr .ports .port, .ctr .ports .port:first-child { min-height: var(--control-h); border: 0; }
 
+/* The versions of a Deployment (src/ui/rollout.rs): the number, the Pods and the age on
+   one line, then the images and why it was made; under a version that is not the current
+   one, what going back to it changes (folded) and its button */
+.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.versions .version {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--space-2) 0;
+  border-bottom: var(--border) solid var(--line); font-size: var(--fs-sm);
+}
+.versions .version:first-child { border-top: var(--border) solid var(--line); }
+.version p { margin: 0; }
+.version .vhead { display: flex; align-items: center; gap: var(--space-2); min-height: 20px; }
+.version .vnum { flex: none; color: var(--text-2); }
+.version .vnum b { font-weight: var(--fw-medium); color: var(--text); font-variant-numeric: tabular-nums; }
+.version .vpods { min-width: 0; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.version .vage { margin-left: auto; flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.version .vimage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 18px; color: var(--text-2); }
+.version .vcause { color: var(--text-3); overflow-wrap: anywhere; }
+.version .vback { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); }
+.version .vback .dact { margin-left: auto; }
+.version .vtoggle { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-family: var(--ui); font-size: var(--fs-sm); cursor: default; }
+.version .vtoggle:hover { color: var(--text); }
+.version .vtoggle .icon { color: var(--text-3); }
+.version .vtoggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.version .edit-changes { margin-bottom: var(--space-1); }
+.version .edit-changes-title { font-size: var(--fs-sm); color: var(--text-3); }
+/* What to know before going back: Argo CD, a paused rollout */
+.versions-part .version-note {
+  margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  background: var(--warning-wash); box-shadow: inset 2px 0 0 var(--warning); font-size: var(--fs-sm); line-height: 1.5; color: var(--text); overflow-wrap: anywhere;
+}
+.versions-part .versions-more { margin: var(--space-2) 0 0; font-size: var(--fs-sm); }
+
 /* Events (Latest events, and the Events tab): icon, reason, message, ×count, age */
 .evs { display: flex; flex-direction: column; }
 .evs.all { padding-top: var(--space-2); }

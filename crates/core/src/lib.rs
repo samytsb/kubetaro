@@ -23,7 +23,10 @@
 //!   requests: the dry run, then the one confirmed), [`workload`] (the one merge
 //!   `PATCH` of a scale, a restart, a cordon or a suspend, after confirmation),
 //!   [`trigger`] (the read of a CronJob and the one `POST` of its Job, after
-//!   confirmation), [`exec_script`] (the exec and drain scripts and their quoting) and
+//!   confirmation), [`operate`] (the refresh, the sync, the resync and the renewal an
+//!   operator carries out, after confirmation; [`confirmed`] sends them), [`rollout`]
+//!   (the versions of a Deployment and its rollback, after confirmation),
+//!   [`exec_script`] (the exec and drain scripts and their quoting) and
 //!   [`port_forward`]
 //!   (one `kubectl port-forward` as a managed child process), [`exec_stream`] and
 //!   [`terminal`] (the shell of the panel: the WebSocket to the program in the container,
@@ -98,6 +101,14 @@ pub mod edit;
 pub mod workload;
 
 pub mod trigger;
+
+pub mod confirmed;
+
+pub mod operate;
+
+pub mod rollout;
+
+pub mod create;
 
 pub mod exec_script;
 

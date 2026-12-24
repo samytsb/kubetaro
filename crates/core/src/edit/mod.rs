@@ -265,7 +265,18 @@ pub fn plan_edit(base: &EditBase, draft: &str) -> Result<EditPlan, EditRefusal> 
 
 /// Parses one YAML document into JSON; a failure gives its line and column only.
 fn parse_yaml(text: &str) -> Result<Value, EditRefusal> {
+    parse_with(text, serde_saphyr::Options::default())
+}
+
+/// Parses one manifest to create, as [`parse_yaml`] does, but with the octal numbers of
+/// YAML 1.1 (`0400`), as kubectl reads them.
+pub(crate) fn parse_manifest(text: &str) -> Result<Value, EditRefusal> {
     let mut options = serde_saphyr::Options::default();
+    options.legacy_octal_numbers = true;
+    parse_with(text, options)
+}
+
+fn parse_with(text: &str, mut options: serde_saphyr::Options) -> Result<Value, EditRefusal> {
     options.duplicate_keys = serde_saphyr::DuplicateKeyPolicy::Error;
     // The error's message is never read; no snippet of the draft is kept in it.
     options.with_snippet = false;
@@ -458,7 +469,7 @@ fn is_annotations(path: &[String]) -> bool {
 
 /// A path as the popup shows it: `spec.replicas`, `metadata.labels["app.kubernetes.io/name"]`,
 /// display-safe and cut at [`MAX_PATH_CHARS`].
-fn display_path(path: &[String]) -> String {
+pub(crate) fn display_path(path: &[String]) -> String {
     let mut text = String::new();
     for key in path {
         let safe = display_safe(key);
@@ -484,7 +495,7 @@ fn display_path(path: &[String]) -> String {
 
 /// One value as the popup shows it: a string as is, anything else in compact JSON;
 /// display-safe and cut at [`MAX_CHANGE_VALUE_CHARS`].
-fn change_value(value: &Value) -> String {
+pub(crate) fn change_value(value: &Value) -> String {
     let text = match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),

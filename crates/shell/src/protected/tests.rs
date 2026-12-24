@@ -8,7 +8,10 @@ use kd_api::Kind;
 
 use super::*;
 
+mod create;
 mod group;
+mod operator;
+mod rollback;
 
 fn secret() -> ObjectKey {
     ObjectKey::namespaced(Kind::Secret, "payments", "db")
@@ -947,6 +950,8 @@ fn deployment_target() -> WriteTarget {
         uid: DEPLOYMENT_UID.to_string(),
         replicas: Some(3),
         job: None,
+        sync: None,
+        rollback: None,
         notes: vec![
             kd_api::protected::WriteNote::Autoscaler {
                 name: "api".to_string(),
@@ -1264,6 +1269,8 @@ fn a_trigger_sends_the_job_its_popup_named() {
         uid: "0b7c1d4e-0000-4000-8000-0000000000c1".to_string(),
         replicas: None,
         job: Some("backup-manual-tq6nvk".to_string()),
+        sync: None,
+        rollback: None,
         notes: Vec::new(),
     };
     let resolved = Ok(target.clone());
@@ -1285,6 +1292,8 @@ fn a_trigger_sends_the_job_its_popup_named() {
     let pending = host.pending().cloned().expect("a popup");
     let later = WriteTarget {
         job: Some("backup-manual-tq6nw0".to_string()),
+        sync: None,
+        rollback: None,
         ..target.clone()
     };
     assert!(!still_as_shown(&pending, None, None, Some(&later), &gate));

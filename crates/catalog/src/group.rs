@@ -47,6 +47,12 @@ pub mod keys {
     pub const TITLE_TRIGGER: &str = "group.title.trigger";
     /// "Create {count} Jobs" (counted): the button of a trigger.
     pub const SUBMIT_TRIGGER: &str = "group.submit.trigger";
+    /// "Refresh {count} {kind}".
+    pub const TITLE_REFRESH: &str = "group.title.refresh";
+    /// "Sync {count} {kind}".
+    pub const TITLE_SYNC: &str = "group.title.sync";
+    /// "Resync {count} {kind}".
+    pub const TITLE_RESYNC: &str = "group.title.resync";
 
     /// "Objects": the head of the box of names.
     pub const OBJECTS: &str = "group.objects";
@@ -83,6 +89,16 @@ pub mod keys {
     pub const EFFECT_RESUME: &str = "group.effect.resume";
     /// "The Jobs start now, outside the schedules."
     pub const EFFECT_TRIGGER: &str = "group.effect.trigger";
+    /// "Argo CD compares them with their source again. …"
+    pub const EFFECT_REFRESH: &str = "group.effect.refresh";
+    /// "Argo CD deploys each one at the target revision of its own spec."
+    pub const EFFECT_SYNC: &str = "group.effect.sync";
+    /// "Argo CD deletes from the cluster what is no longer in the source of each one."
+    pub const EFFECT_SYNC_PRUNE: &str = "group.effect.sync_prune";
+    /// "External Secrets reads the provider of each one again now …"
+    pub const EFFECT_RESYNC: &str = "group.effect.resync";
+    /// "{count} objects have no periodic refresh: …" (counted).
+    pub const NOTE_NO_PERIODIC: &str = "group.note.no_periodic";
 
     /// "{done} of {total}": the answers received.
     pub const PROGRESS: &str = "group.progress";
@@ -110,7 +126,7 @@ pub mod keys {
     /// (counted).
     pub const RESULT_UNANSWERED_SCALE: &str = "group.result.unanswered_scale";
     /// "{count} without an answer from the cluster: the changes may have been applied"
-    /// (counted): a cordon, a suspend and their opposites.
+    /// (counted): a cordon, a suspend and their opposites, and the requests of an operator.
     pub const RESULT_UNANSWERED_CHANGE: &str = "group.result.unanswered_change";
     /// "{count} without an answer from the cluster: the Jobs may have been created"
     /// (counted).
@@ -144,6 +160,12 @@ pub mod keys {
     pub const TOAST_RESUME: &str = "group.toast.resume";
     /// "Jobs created: {count}".
     pub const TOAST_TRIGGER: &str = "group.toast.trigger";
+    /// "Refresh requested: {count} {kind}".
+    pub const TOAST_REFRESH: &str = "group.toast.refresh";
+    /// "Sync requested: {count} {kind}".
+    pub const TOAST_SYNC: &str = "group.toast.sync";
+    /// "Resync requested: {count} {kind}".
+    pub const TOAST_RESYNC: &str = "group.toast.resync";
     /// The line of the confirmation of a context switch while a group runs.
     pub const SWITCH_NOTE: &str = "group.switch_note";
 
@@ -177,6 +199,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_RESUME,
     keys::TITLE_TRIGGER,
     keys::SUBMIT_TRIGGER,
+    keys::TITLE_REFRESH,
+    keys::TITLE_SYNC,
+    keys::TITLE_RESYNC,
     keys::OBJECTS,
     keys::NAMESPACES,
     keys::NAMESPACE_COUNT,
@@ -194,6 +219,11 @@ pub const ALL_KEYS: &[&str] = &[
     keys::EFFECT_UNCORDON,
     keys::EFFECT_RESUME,
     keys::EFFECT_TRIGGER,
+    keys::EFFECT_REFRESH,
+    keys::EFFECT_SYNC,
+    keys::EFFECT_SYNC_PRUNE,
+    keys::EFFECT_RESYNC,
+    keys::NOTE_NO_PERIODIC,
     keys::PROGRESS,
     keys::NOT_ACCEPTED,
     keys::STOP,
@@ -220,6 +250,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TOAST_SUSPEND,
     keys::TOAST_RESUME,
     keys::TOAST_TRIGGER,
+    keys::TOAST_REFRESH,
+    keys::TOAST_SYNC,
+    keys::TOAST_RESYNC,
     keys::SWITCH_NOTE,
     keys::SHORTCUTS_CHECK,
     keys::SHORTCUTS_CHECK_EXTEND,
@@ -242,6 +275,9 @@ pub fn title_key(action: GroupAction) -> &'static str {
         GroupAction::Suspend { suspend: true } => keys::TITLE_SUSPEND,
         GroupAction::Suspend { suspend: false } => keys::TITLE_RESUME,
         GroupAction::Trigger => keys::TITLE_TRIGGER,
+        GroupAction::Refresh { .. } => keys::TITLE_REFRESH,
+        GroupAction::Sync { .. } => keys::TITLE_SYNC,
+        GroupAction::Resync => keys::TITLE_RESYNC,
     }
 }
 
@@ -260,6 +296,9 @@ pub fn effect_key(action: GroupAction) -> Option<&'static str> {
         GroupAction::Suspend { suspend: true } => Some(crate::keys::SUSPEND_EFFECT),
         GroupAction::Suspend { suspend: false } => Some(keys::EFFECT_RESUME),
         GroupAction::Trigger => Some(keys::EFFECT_TRIGGER),
+        GroupAction::Refresh { .. } => Some(keys::EFFECT_REFRESH),
+        GroupAction::Sync { .. } => Some(keys::EFFECT_SYNC),
+        GroupAction::Resync => Some(keys::EFFECT_RESYNC),
         GroupAction::Delete | GroupAction::Scale { .. } => None,
     }
 }
@@ -279,6 +318,9 @@ pub fn toast_key(action: GroupAction) -> &'static str {
         GroupAction::Suspend { suspend: true } => keys::TOAST_SUSPEND,
         GroupAction::Suspend { suspend: false } => keys::TOAST_RESUME,
         GroupAction::Trigger => keys::TOAST_TRIGGER,
+        GroupAction::Refresh { .. } => keys::TOAST_REFRESH,
+        GroupAction::Sync { .. } => keys::TOAST_SYNC,
+        GroupAction::Resync => keys::TOAST_RESYNC,
     }
 }
 
@@ -290,7 +332,9 @@ pub fn unanswered_key(code: Code) -> Option<&'static str> {
         Code::DeleteNoAnswer => Some(keys::RESULT_UNANSWERED_DELETE),
         Code::RestartNoAnswer => Some(keys::RESULT_UNANSWERED_RESTART),
         Code::ScaleNoAnswer => Some(keys::RESULT_UNANSWERED_SCALE),
-        Code::CordonNoAnswer | Code::SuspendNoAnswer => Some(keys::RESULT_UNANSWERED_CHANGE),
+        Code::CordonNoAnswer | Code::SuspendNoAnswer | Code::WriteNoAnswer => {
+            Some(keys::RESULT_UNANSWERED_CHANGE)
+        }
         Code::TriggerNoAnswer => Some(keys::RESULT_UNANSWERED_TRIGGER),
         _ => None,
     }
@@ -330,13 +374,14 @@ mod tests {
     /// An unanswered request may have been applied: no language says it was refused.
     #[test]
     fn an_unanswered_request_is_never_said_refused() {
-        // A group never edits: every other action has its sentence.
+        // A group never edits, nor creates from a text: every other action has its sentence.
+        let others = [Code::EditNoAnswer, Code::CreateNoAnswer];
         let unanswered: Vec<&str> = Code::ALL
             .iter()
-            .filter(|code| code.as_str().ends_with(".no_answer") && **code != Code::EditNoAnswer)
+            .filter(|code| code.as_str().ends_with(".no_answer") && !others.contains(code))
             .map(|code| unanswered_key(*code).expect("a sentence for no answer"))
             .collect();
-        assert_eq!(unanswered.len(), 6);
+        assert_eq!(unanswered.len(), 7);
         for locale in Locale::ALL {
             let catalog = Catalog::french_utc().with_locale(locale);
             let refused = catalog.text_count(keys::RESULT_REFUSED, 2, &[("reason", "")]);

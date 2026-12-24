@@ -764,7 +764,9 @@ fn protected_actions_read_as_the_plan() {
         "Mettre à l'échelle à 5"
     );
     assert_eq!(
-        catalog.protected_action(&ProtectedAction::Restart { object: deployment }),
+        catalog.protected_action(&ProtectedAction::Restart {
+            object: deployment.clone(),
+        }),
         "Redémarrer les Pods (rollout restart)"
     );
     // A cordon and a suspend name the value they set; a trigger and a drain what runs.
@@ -776,6 +778,11 @@ fn protected_actions_read_as_the_plan() {
         Kind::Resource(kd_api::ResourceId::of("batch", "cronjobs")),
         "payments",
         "backup",
+    );
+    let application = ObjectKey::namespaced(
+        Kind::Resource(kd_api::ResourceId::of("argoproj.io", "applications")),
+        "argocd",
+        "shop",
     );
     for (action, text) in [
         (
@@ -818,6 +825,34 @@ fn protected_actions_read_as_the_plan() {
                 language: "fr".to_string(),
             },
             "Lancer kubectl drain dans un terminal",
+        ),
+        (
+            ProtectedAction::Sync {
+                object: application.clone(),
+                prune: false,
+            },
+            "Lancer une synchronisation sans prune (argocd app sync)",
+        ),
+        (
+            ProtectedAction::Sync {
+                object: application,
+                prune: true,
+            },
+            "Lancer une synchronisation avec prune (argocd app sync --prune)",
+        ),
+        (
+            ProtectedAction::Rollback {
+                object: deployment.clone(),
+                revision: None,
+            },
+            "Remettre le modèle de Pod de la version précédente (kubectl rollout undo)",
+        ),
+        (
+            ProtectedAction::Rollback {
+                object: deployment,
+                revision: Some(3),
+            },
+            "Remettre le modèle de Pod de la version 3 (kubectl rollout undo --to-revision=3)",
         ),
     ] {
         assert_eq!(catalog.protected_action(&action), text);

@@ -79,12 +79,16 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
         | Command::OpenShell { .. }
+        | Command::ChangeProtectedOption { .. }
         | Command::CancelProtectedAction
         | Command::RequestGroupAction { .. }
         | Command::ConfirmGroupAction { .. }
         | Command::CancelGroupAction
         | Command::StopGroupAction { .. }
         | Command::ReviewEdit { .. }
+        | Command::ReviewCreate { .. }
+        | Command::ConfirmCreate { .. }
+        | Command::CancelCreate
         | Command::ShowSecretValues { .. }
         | Command::HideSecretValues
         | Command::ReadRelease { .. }
@@ -151,12 +155,16 @@ impl<R: TableRow> Table<R> {
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::OpenShell { .. }
+            | Command::ChangeProtectedOption { .. }
             | Command::CancelProtectedAction
             | Command::RequestGroupAction { .. }
             | Command::ConfirmGroupAction { .. }
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
             | Command::ReviewEdit { .. }
+            | Command::ReviewCreate { .. }
+            | Command::ConfirmCreate { .. }
+            | Command::CancelCreate
             | Command::ShowSecretValues { .. }
             | Command::HideSecretValues
             | Command::ReadRelease { .. }

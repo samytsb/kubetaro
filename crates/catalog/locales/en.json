@@ -30,6 +30,28 @@
   "approval.program": "Program: {program}",
   "approval.reject": "Don't run",
   "approval.title": "Run the authentication plugin?",
+  "argo.refresh.action": "Refresh…",
+  "argo.refresh.applied": "Refresh requested: {kind} {name}",
+  "argo.refresh.effect": "Argo CD compares it with its source again. Nothing is deployed, unless it syncs by itself.",
+  "argo.refresh.hard": "Hard refresh: also rebuild the manifests Argo CD keeps in cache",
+  "argo.refresh.submit": "Refresh",
+  "argo.refresh.title": "Refresh {kind} {name}",
+  "argo.sync.action": "Sync…",
+  "argo.sync.applied": "Sync requested: {kind} {name}",
+  "argo.sync.compared": "Last compared with",
+  "argo.sync.effect": "Argo CD deploys what the target revision points to when the sync runs.",
+  "argo.sync.kept.one": "{count} resource is no longer in the source and stays on the cluster: {names}",
+  "argo.sync.kept.other": "{count} resources are no longer in the source and stay on the cluster: {names}",
+  "argo.sync.prune": "Also delete what is no longer in the source (prune)",
+  "argo.sync.pruned.one": "{count} resource will be deleted from the cluster: {names}",
+  "argo.sync.pruned.other": "{count} resources will be deleted from the cluster: {names}",
+  "argo.sync.pruned_unknown": "Argo CD found nothing to delete when it last compared. A newer revision can change that.",
+  "argo.sync.reading": "Reading the Application…",
+  "argo.sync.source": "Source",
+  "argo.sync.submit": "Sync",
+  "argo.sync.submit_prune": "Sync and prune",
+  "argo.sync.target": "Target revision",
+  "argo.sync.title": "Sync {kind} {name}",
   "assistant.card.delete_note": "Nothing has been done. Delete… opens a confirmation dialog, where you check the object and press Delete.",
   "assistant.card.delete_title": "Proposed: delete {kind} {name}",
   "assistant.card.forward_note": "Nothing has been started. Port-forward… opens the usual dialog, where you check the ports and press Start.",
@@ -102,6 +124,11 @@
   "auth_kind.oidc": "oidc · not supported",
   "auth_kind.token": "token",
   "auth_kind.unsupported": "{name} · not supported",
+  "cert.renew.action": "Renew…",
+  "cert.renew.applied": "Renewal requested: {kind} {name}",
+  "cert.renew.effect": "cert-manager asks the issuer for a new certificate now. The current one stays in the Secret until the new one is issued.",
+  "cert.renew.submit": "Renew",
+  "cert.renew.title": "Renew {kind} {name}",
   "chain.based_on": "based on the state at {time}",
   "chain.computing": "Computing the chain…",
   "chain.conclusion_updated": "Conclusion updated at {time}",
@@ -463,6 +490,96 @@
     "{kind} {namespace}/{name} is gone (404): nothing was changed",
     "{kind} {name} is gone (404): nothing was changed",
     "The object is gone (404): nothing was changed"
+  ],
+  "code.create.definition_first.action": [
+    "Create the definition alone, reconnect to the cluster, then create the rest"
+  ],
+  "code.create.definition_first.message": [
+    "{kind} is defined by a CustomResourceDefinition of this text, which must exist first",
+    "Its kind is defined by a CustomResourceDefinition of this text, which must exist first"
+  ],
+  "code.create.duplicate.action": [
+    "Keep one of the two"
+  ],
+  "code.create.duplicate.message": [
+    "{kind} {namespace}/{name} is in the text twice",
+    "{kind} {name} is in the text twice",
+    "This object is in the text twice"
+  ],
+  "code.create.empty.action": [
+    "Paste at least one object, with its apiVersion, its kind and its name"
+  ],
+  "code.create.empty.message": [
+    "The text holds no manifest"
+  ],
+  "code.create.exists.action": [
+    "Give another name, or remove it from the text. To change the one that exists, edit it in its YAML tab"
+  ],
+  "code.create.exists.message": [
+    "{kind} {namespace}/{name} already exists: it was not changed",
+    "{kind} {name} already exists: it was not changed",
+    "This object already exists: it was not changed"
+  ],
+  "code.create.failed.message": [
+    "Creation of {kind} {namespace}/{name} failed (HTTP {status})",
+    "Creation of {kind} {name} failed (HTTP {status})",
+    "Creation failed (HTTP {status})",
+    "Creation failed"
+  ],
+  "code.create.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i create"
+  ],
+  "code.create.forbidden.message": [
+    "Creation denied (403): {kind} {namespace}/{name} for {user}",
+    "Creation denied (403): {kind} {name} for {user}",
+    "Creation denied (403): {kind} {namespace}/{name}",
+    "Creation denied (403): {kind} {name}",
+    "Creation denied (403)"
+  ],
+  "code.create.invalid.action": [
+    "Correct what it names, then check again"
+  ],
+  "code.create.invalid.message": [
+    "The cluster refuses {kind} {namespace}/{name}",
+    "The cluster refuses {kind} {name}",
+    "The cluster refuses this object"
+  ],
+  "code.create.no_answer.action": [
+    "Look for it in its list before you try again"
+  ],
+  "code.create.no_answer.message": [
+    "No answer from the cluster for {kind} {namespace}/{name}: it may have been created",
+    "No answer from the cluster for {kind} {name}: it may have been created",
+    "No answer from the cluster: the object may have been created"
+  ],
+  "code.create.not_an_object.action": [
+    "Complete it, or remove it from the text"
+  ],
+  "code.create.not_an_object.message": [
+    "This document has no apiVersion, no kind or no name"
+  ],
+  "code.create.not_found.action": [
+    "Add the Namespace to the text, or correct the apiVersion"
+  ],
+  "code.create.not_found.message": [
+    "The namespace {namespace} does not exist, or the cluster does not serve this version of {kind} (404)",
+    "The cluster does not serve this version of {kind} (404)",
+    "Its namespace or the version of its kind does not exist (404)"
+  ],
+  "code.create.too_many.action": [
+    "Create them in several goes"
+  ],
+  "code.create.too_many.message": [
+    "The text holds more than {count} objects",
+    "The text holds too many objects"
+  ],
+  "code.create.unknown_kind.action": [
+    "Check its apiVersion and its kind. If its definition was just installed, reconnect to the cluster"
+  ],
+  "code.create.unknown_kind.message": [
+    "This cluster does not serve {kind} ({version})",
+    "This cluster does not serve this kind"
   ],
   "code.decode.invalid_json.message": [
     "Invalid JSON at {json_path}",
@@ -1447,6 +1564,87 @@
     "Server unreachable for {kind} objects",
     "Server unreachable"
   ],
+  "code.write.conflict.action": [
+    "Open it again to see the current object before trying again"
+  ],
+  "code.write.conflict.message": [
+    "{kind} {namespace}/{name} changed since it was shown: nothing was changed",
+    "{kind} {name} changed since it was shown: nothing was changed",
+    "The object changed since it was shown: nothing was changed"
+  ],
+  "code.write.failed.message": [
+    "The change of {kind} {namespace}/{name} failed (HTTP {status})",
+    "The change of {kind} {name} failed (HTTP {status})",
+    "The change of {kind} {namespace}/{name} failed",
+    "The change of {kind} {name} failed",
+    "The change failed (HTTP {status})",
+    "The change failed"
+  ],
+  "code.write.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i"
+  ],
+  "code.write.forbidden.message": [
+    "Change denied (403): {kind} {namespace}/{name} for {user}",
+    "Change denied (403): {kind} {name} for {user}",
+    "Change denied (403): {kind} {namespace}/{name}",
+    "Change denied (403): {kind} {name}",
+    "Change denied (403)"
+  ],
+  "code.write.invalid.action": [
+    "See the causes the cluster gave"
+  ],
+  "code.write.invalid.message": [
+    "The cluster refused the change of {kind} {namespace}/{name}: nothing was changed",
+    "The cluster refused the change of {kind} {name}: nothing was changed",
+    "The cluster refused the change: nothing was changed"
+  ],
+  "code.write.no_answer.action": [
+    "Open it again to see its state before trying again"
+  ],
+  "code.write.no_answer.message": [
+    "No answer from the cluster for {kind} {namespace}/{name}: the change may have been applied",
+    "No answer from the cluster for {kind} {name}: the change may have been applied",
+    "No answer from the cluster: the change may have been applied"
+  ],
+  "code.write.not_found.message": [
+    "{kind} {namespace}/{name} is gone (404): nothing was changed",
+    "{kind} {name} is gone (404): nothing was changed",
+    "The object is gone (404): nothing was changed"
+  ],
+  "code.write.renew_running.action": [
+    "Open its Why tab to follow the issuance"
+  ],
+  "code.write.renew_running.message": [
+    "cert-manager is already issuing {kind} {namespace}/{name}: nothing was sent",
+    "cert-manager is already issuing {kind} {name}: nothing was sent",
+    "cert-manager is already issuing this Certificate: nothing was sent"
+  ],
+  "code.write.revision_current.message": [
+    "{kind} {namespace}/{name} already runs version {revision}: nothing was sent",
+    "It already runs that version: nothing was sent"
+  ],
+  "code.write.revision_gone.message": [
+    "{kind} {namespace}/{name} no longer keeps version {revision}: nothing was sent",
+    "{kind} {namespace}/{name} keeps no other version: nothing was sent",
+    "There is no such version: nothing was sent"
+  ],
+  "code.write.rollout_paused.action": [
+    "Resume it first: kubectl rollout resume deployment/{name}",
+    "Resume it first with kubectl rollout resume"
+  ],
+  "code.write.rollout_paused.message": [
+    "The rollout of {kind} {namespace}/{name} is paused: nothing was sent",
+    "The rollout is paused: nothing was sent"
+  ],
+  "code.write.sync_running.action": [
+    "Wait until it is done, then try again"
+  ],
+  "code.write.sync_running.message": [
+    "Argo CD already runs an operation on {kind} {namespace}/{name}: nothing was sent",
+    "Argo CD already runs an operation on {kind} {name}: nothing was sent",
+    "Argo CD already runs an operation on this Application: nothing was sent"
+  ],
   "column.age": "Age",
   "column.cell": "Column",
   "column.cpu": "CPU",
@@ -1567,6 +1765,32 @@
   "cordon.applied": "Cordoned: {kind} {name}",
   "cordon.effect": "No new Pod is placed on this Node. Its Pods keep running.",
   "cordon.waiting": "Cordoning {name}…",
+  "create.action": "Create from YAML…",
+  "create.ask.one": "Create {count} object",
+  "create.ask.other": "Create {count} objects",
+  "create.ask_one": "Create {kind} {name}",
+  "create.checked": "Checked: {done} of {total}",
+  "create.created": "Created: {objects}. Remove them from the text before you check it again.",
+  "create.defaulted.one": "{count} object names no namespace: it goes to {namespace}",
+  "create.defaulted.other": "{count} objects name no namespace: they go to {namespace}",
+  "create.done.one": "{count} object created",
+  "create.done.other": "{count} objects created",
+  "create.done_one": "Created: {kind} {name}",
+  "create.in_order": "They are created one by one, in this order. If the cluster refuses one, the next ones are not sent and the ones created stay.",
+  "create.kind": "Kind",
+  "create.leave_body": "The YAML to create will be lost: the app does not keep it.",
+  "create.leave_title": "Discard this text?",
+  "create.line": "Line {line}",
+  "create.not_sent": "Not sent: {objects}",
+  "create.placeholder": "Paste one or several manifests, separated by ---",
+  "create.rejected.one": "{count} problem, nothing was created",
+  "create.rejected.other": "{count} problems, nothing was created",
+  "create.stopped": "The creation stopped before the end",
+  "create.submit": "Create",
+  "create.text": "Manifests to create",
+  "create.title": "Create from YAML",
+  "create.unchecked.one": "{count} object is not checked yet: its Namespace does not exist before this creation",
+  "create.unchecked.other": "{count} objects are not checked yet: their Namespace does not exist before this creation",
   "delete.action": "Delete…",
   "delete.consequence.definition": "Every {kind} object in the cluster is deleted with this definition",
   "delete.consequence.dependents": "Its dependent objects are deleted too, in the background",
@@ -1666,6 +1890,12 @@
   "empty.limited_view.other": "Limited to {count} namespaces (permissions)",
   "empty.no_external_secrets": "No ExternalSecrets in the tracked namespaces",
   "empty.no_pods": "No Pods in the tracked namespaces",
+  "eso.resync.action": "Resync…",
+  "eso.resync.applied": "Resync requested: {kind} {name}",
+  "eso.resync.effect": "External Secrets reads the provider again now, without waiting for the next refresh, and updates the Secret if its values changed.",
+  "eso.resync.no_periodic": "It has no periodic refresh (refreshInterval 0, or a refreshPolicy other than Periodic): External Secrets may ignore the request.",
+  "eso.resync.submit": "Resync now",
+  "eso.resync.title": "Resync {kind} {name}",
   "eso_state.failing": "Failing",
   "eso_state.late": "Late",
   "eso_state.synced": "Synced",
@@ -1705,8 +1935,12 @@
   "group.check.all": "Select every row shown",
   "group.check.row": "Select {name}",
   "group.effect.cordon": "No new Pod is placed on these Nodes. Their Pods keep running.",
+  "group.effect.refresh": "Argo CD compares them with their source again. Nothing is deployed, unless one syncs by itself.",
   "group.effect.restart": "The Pods are replaced as the update strategy of each object says.",
   "group.effect.resume": "Scheduled runs start again at the next time of each schedule.",
+  "group.effect.resync": "External Secrets reads the provider of each one again now, and updates the Secrets whose values changed.",
+  "group.effect.sync": "Argo CD deploys each one at the target revision of its own spec.",
+  "group.effect.sync_prune": "Argo CD deletes from the cluster what is no longer in the source of each one.",
   "group.effect.trigger": "The Jobs start now, outside the schedules. The concurrency policy of the CronJobs does not apply.",
   "group.effect.uncordon": "New Pods can be placed on these Nodes again.",
   "group.end.disconnected": "connection lost",
@@ -1730,6 +1964,8 @@
   "group.note.dependents_known.other": "The objects that depend on them are deleted too, in the background ({count} known to the app)",
   "group.note.namespaces.one": "Everything in this Namespace is deleted with it: {names}",
   "group.note.namespaces.other": "Everything in these {count} Namespaces is deleted with them: {names}",
+  "group.note.no_periodic.one": "{count} object has no periodic refresh: External Secrets may ignore the request",
+  "group.note.no_periodic.other": "{count} objects have no periodic refresh: External Secrets may ignore the request",
   "group.note.recreated.one": "{count} object is managed by a controller ({owners}): a new one will probably be created in its place",
   "group.note.recreated.other": "{count} objects are managed by a controller ({owners}): new ones will probably be created in their place",
   "group.objects": "Objects",
@@ -1762,18 +1998,24 @@
   "group.switch_note": "A group action is running: what is not sent yet will not be sent.",
   "group.title.cordon": "Cordon {count} {kind}",
   "group.title.delete": "Delete {count} {kind}",
+  "group.title.refresh": "Refresh {count} {kind}",
   "group.title.restart": "Restart {count} {kind}",
   "group.title.resume": "Resume {count} {kind}",
+  "group.title.resync": "Resync {count} {kind}",
   "group.title.scale": "Scale {count} {kind}",
   "group.title.suspend": "Suspend {count} {kind}",
+  "group.title.sync": "Sync {count} {kind}",
   "group.title.trigger": "Trigger {count} {kind}",
   "group.title.uncordon": "Uncordon {count} {kind}",
   "group.toast.cordon": "Cordon accepted: {count} {kind}",
   "group.toast.delete": "Delete requested: {count} {kind}",
+  "group.toast.refresh": "Refresh requested: {count} {kind}",
   "group.toast.restart": "Restart requested: {count} {kind}",
   "group.toast.resume": "Resume accepted: {count} {kind}",
+  "group.toast.resync": "Resync requested: {count} {kind}",
   "group.toast.scale": "Scale requested: {count} {kind} to {replicas}",
   "group.toast.suspend": "Suspend accepted: {count} {kind}",
+  "group.toast.sync": "Sync requested: {count} {kind}",
   "group.toast.trigger": "Jobs created: {count}",
   "group.toast.uncordon": "Uncordon accepted: {count} {kind}",
   "header.resync": "resync {received}/{expected}",
@@ -2437,6 +2679,7 @@
   "notify.several.other": "{count} new issues",
   "notify.switch": "Notify me of new issues",
   "notify.turned_on": "New issues will show here while Kubetaro is in the background.",
+  "operator.waiting": "Sending the request for {name}…",
   "overview.day_ago": "was {count} a day ago",
   "overview.day_at": "{date}, {time}",
   "overview.duration_hours": "{hours} h",
@@ -2578,10 +2821,18 @@
   "protected.action.drain": "Run kubectl drain in a terminal",
   "protected.action.edit": "Edit",
   "protected.action.exec": "Open a {shell} shell in container {container}",
+  "protected.action.refresh": "Set the annotation argocd.argoproj.io/refresh to normal",
+  "protected.action.refresh_hard": "Set the annotation argocd.argoproj.io/refresh to hard",
+  "protected.action.renew": "Set the Issuing condition of its status (cmctl renew)",
   "protected.action.restart": "Restart the Pods (rollout restart)",
   "protected.action.resume": "Set spec.suspend to false",
+  "protected.action.resync": "Set the annotation force-sync to the current time",
+  "protected.action.rollback": "Put back the Pod template of the version before (kubectl rollout undo)",
+  "protected.action.rollback_to": "Put back the Pod template of version {revision} (kubectl rollout undo --to-revision={revision})",
   "protected.action.scale": "Scale to {replicas}",
   "protected.action.suspend": "Set spec.suspend to true",
+  "protected.action.sync": "Start a sync without prune (argocd app sync)",
+  "protected.action.sync_prune": "Start a sync with prune (argocd app sync --prune)",
   "protected.action.trigger": "Create a Job from its template now (kubectl create job --from)",
   "protected.action.uncordon": "Set spec.unschedulable to false (kubectl uncordon)",
   "relogin.command": "Run again: {command}",
@@ -2593,6 +2844,30 @@
   "resume.applied": "Resumed: {kind} {name}",
   "resume.effect": "Scheduled runs start again at the next time of its schedule.",
   "resume.waiting": "Resuming {name}…",
+  "rollout.action": "Roll back…",
+  "rollout.applied": "Rollback requested: {kind} {name}",
+  "rollout.argo": "Argo CD manages this Deployment (Application {application}): it will put back the version of Git, at once when it syncs by itself. To keep the rollback, change Git.",
+  "rollout.argo_unnamed": "Argo CD manages this Deployment: it will put back the version of Git, at once when it syncs by itself. To keep the rollback, change Git.",
+  "rollout.changes.one": "{count} change",
+  "rollout.changes.other": "{count} changes",
+  "rollout.compared": "What a rollback to version {revision} changes",
+  "rollout.current": "current",
+  "rollout.effect": "Kubernetes puts back the Pod template of that version and replaces the Pods as the strategy of the Deployment says. The number of replicas stays the same.",
+  "rollout.failed": "The versions cannot be read",
+  "rollout.images": "Images",
+  "rollout.more.one": "{count} older version is not shown",
+  "rollout.more.other": "{count} older versions are not shown",
+  "rollout.no_pods": "no Pods",
+  "rollout.none": "No version is kept",
+  "rollout.paused": "Its rollout is paused: resume it before a rollback (kubectl rollout resume deployment/{name})",
+  "rollout.pods": "{ready}/{pods} Pods",
+  "rollout.reading": "Reading the versions…",
+  "rollout.submit": "Roll back",
+  "rollout.title": "Roll back {kind} {name}",
+  "rollout.to_revision": "Roll back to version {revision}…",
+  "rollout.to_version": "Roll back to this version…",
+  "rollout.version": "Version",
+  "rollout.versions": "Versions",
   "room.and_waiting.one": ", and {count} waiting",
   "room.and_waiting.other": ", and {count} waiting",
   "room.app_closed": "app closed",

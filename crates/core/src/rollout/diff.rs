@@ -1,0 +1,122 @@
+//! What changes between two Pod templates, path by path. The entries of a list are matched
+//! by the field that names them (`name` for the containers and their environment), so that
+//! a new image is one line and not the whole list of the containers.
+
+use std::collections::BTreeSet;
+
+use kd_api::edit::{EditChange, EditChangeKind, MAX_EDIT_CHANGES};
+use serde_json::{Map, Value};
+
+use crate::edit::{change_value, display_path};
+
+/// The fields that can name the entries of a list, in the order they are tried.
+const LIST_KEYS: [&str; 6] = [
+    "name",
+    "mountPath",
+    "devicePath",
+    "containerPort",
+    "topologyKey",
+    "ip",
+];
+
+/// What changes from the template `before` to the template `after`: in each mapping, the
+/// members of `before` sorted by name, then the new ones; at most [`MAX_EDIT_CHANGES`],
+/// and how many more there are.
+pub fn template_changes(before: &Value, after: &Value) -> (Vec<EditChange>, u32) {
+    let mut changes = Vec::new();
+    compare("", before, after, &mut changes);
+    let more = changes.len().saturating_sub(MAX_EDIT_CHANGES);
+    changes.truncate(MAX_EDIT_CHANGES);
+    (changes, u32::try_from(more).unwrap_or(u32::MAX))
+}
+
+fn compare(path: &str, before: &Value, after: &Value, changes: &mut Vec<EditChange>) {
+    if before == after {
+        return;
+    }
+    match (before, after) {
+        (Value::Object(old), Value::Object(new)) => {
+            compare_maps(old, new, |key| member(path, key), changes);
+        }
+        (Value::Array(old), Value::Array(new)) => {
+            let named = LIST_KEYS
+                .iter()
+                .find_map(|key| Some((named(old, key)?, named(new, key)?)));
+            let Some((old, new)) = named else {
+                return record(path, Some(before), Some(after), changes);
+            };
+            let count = changes.len();
+            compare_maps(&old, &new, |key| format!("{path}[{key}]"), changes);
+            if changes.len() == count {
+                // The same entries in another order, which can count (the environment).
+                record(path, Some(before), Some(after), changes);
+            }
+        }
+        _ => record(path, Some(before), Some(after), changes),
+    }
+}
+
+/// Compares the entries of two mappings: those of `old` in their order, then the new ones.
+fn compare_maps(
+    old: &Map<String, Value>,
+    new: &Map<String, Value>,
+    path_of: impl Fn(&str) -> String,
+    changes: &mut Vec<EditChange>,
+) {
+    for (key, before) in old {
+        match new.get(key) {
+            Some(after) => compare(&path_of(key), before, after, changes),
+            None => record(&path_of(key), Some(before), None, changes),
+        }
+    }
+    for (key, after) in new {
+        if !old.contains_key(key) {
+            record(&path_of(key), None, Some(after), changes);
+        }
+    }
+}
+
+/// The entries of `list` by the field `key` of each; `None` when one has none, or when two
+/// have the same.
+fn named(list: &[Value], key: &str) -> Option<Map<String, Value>> {
+    let mut seen = BTreeSet::new();
+    list.iter()
+        .map(|entry| {
+            let name = match entry.get(key)? {
+                Value::String(text) => change_value(&Value::String(text.clone())),
+                Value::Number(number) => number.to_string(),
+                _ => return None,
+            };
+            seen.insert(name.clone()).then(|| (name, entry.clone()))
+        })
+        .collect()
+}
+
+/// `path` with the member `key`: `spec.nodeName`, `metadata.labels["app/name"]`.
+fn member(path: &str, key: &str) -> String {
+    let part = display_path(&[key.to_string()]);
+    if path.is_empty() || part.starts_with('[') {
+        format!("{path}{part}")
+    } else {
+        format!("{path}.{part}")
+    }
+}
+
+fn record(
+    path: &str,
+    before: Option<&Value>,
+    after: Option<&Value>,
+    changes: &mut Vec<EditChange>,
+) {
+    changes.push(EditChange {
+        path: path.to_string(),
+        kind: match (before, after) {
+            (None, _) => EditChangeKind::Added,
+            (_, None) => EditChangeKind::Removed,
+            _ => EditChangeKind::Changed,
+        },
+        before: before.map(change_value),
+        after: after.map(change_value),
+        masked: false,
+    });
+}

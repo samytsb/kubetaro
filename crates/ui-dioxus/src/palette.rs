@@ -169,6 +169,8 @@ pub enum RowAction {
     OpenContext(String),
     /// "Ouvrir un fichier kubeconfig…": the picker, and the open panel.
     OpenKubeconfigFile,
+    /// "Créer depuis un YAML…": its editor opens ([`crate::create`]).
+    Create,
     /// "Langue…": the language menu of the sidebar foot.
     Language,
     /// "Mode clair", "Mode sombre", or "Mode automatique" (`None`: the one of the system).
@@ -512,7 +514,12 @@ pub fn object_actions_in(
             | ObjectAction::Drain
             | ObjectAction::Trigger
             | ObjectAction::Suspend
-            | ObjectAction::Resume => RowAction::Ask(key.clone(), *action),
+            | ObjectAction::Resume
+            | ObjectAction::Refresh
+            | ObjectAction::Sync
+            | ObjectAction::Resync
+            | ObjectAction::Renew
+            | ObjectAction::Rollback => RowAction::Ask(key.clone(), *action),
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
             ObjectAction::Edit => RowAction::Edit(key.clone()),
             ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),
@@ -825,6 +832,7 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::GoTo(screen) => go_to(ui, screen),
         RowAction::SwitchContext => open_picker(ui, current_context.map(str::to_string)),
         RowAction::OpenContext(name) => vec![Effect::PickContext(name)],
+        RowAction::Create => crate::create::open(ui),
         RowAction::OpenKubeconfigFile => {
             let mut acted = if ui.picker.open {
                 Vec::new()
@@ -848,10 +856,12 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::Shortcuts => crate::shortcuts::show_sheet(ui),
         RowAction::Namespace(namespace) => set_namespace(ui, namespace),
     };
-    // The settings dialog of the assistant gives the focus to its first empty field.
-    let moves_focus = acted
-        .iter()
-        .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
+    // The settings dialog of the assistant gives the focus to its first empty field, the
+    // editor of a creation to its text.
+    let moves_focus = row.action == RowAction::Create
+        || acted
+            .iter()
+            .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
     effects.extend(acted);
     if !moves_focus {
         effects.extend(return_focus(ui));
@@ -1105,14 +1115,15 @@ mod tests {
         let source = sources(&index, &found, &go_to, &actions, &namespaces);
         let shown = rows(&ui, &source);
         let groups: Vec<Group> = shown.iter().map(|row| row.group).collect();
-        // The failing ExternalSecret first, its actions (Open, Why, Edit, Copy, Delete),
-        // nothing else matches "db".
+        // The failing ExternalSecret first, its actions (Open, Why, Resync, Edit, Copy,
+        // Delete), nothing else matches "db".
         assert_eq!(
             groups,
             [
                 Group::Resources,
                 Group::Resources,
                 Group::Resources,
+                Group::ActionsOn,
                 Group::ActionsOn,
                 Group::ActionsOn,
                 Group::ActionsOn,

@@ -224,8 +224,9 @@ pub const DETAIL_KEYS: &[&str] = &[
 
 /// Key of the action line of the confirmation popup, which recalls the action.
 /// Placeholders: `{container}` and `{shell}` (rendered with [`exec_shell_key`]) for an
-/// exec, `{replicas}` for a scale. A cordon and a suspend name the value they set
-/// (cordon or uncordon, suspend or resume).
+/// exec, `{replicas}` for a scale, `{revision}` for a rollback to a version. A cordon and
+/// a suspend name the value they set (cordon or uncordon, suspend or resume); a refresh and a sync name their option (hard
+/// or not, with or without a prune).
 pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
     match action {
         ProtectedAction::Exec { .. } => "protected.action.exec",
@@ -244,6 +245,14 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
         ProtectedAction::Suspend { suspend: true, .. } => "protected.action.suspend",
         ProtectedAction::Suspend { suspend: false, .. } => "protected.action.resume",
         ProtectedAction::Trigger { .. } => "protected.action.trigger",
+        ProtectedAction::Refresh { hard: false, .. } => "protected.action.refresh",
+        ProtectedAction::Refresh { hard: true, .. } => "protected.action.refresh_hard",
+        ProtectedAction::Sync { prune: false, .. } => "protected.action.sync",
+        ProtectedAction::Sync { prune: true, .. } => "protected.action.sync_prune",
+        ProtectedAction::Resync { .. } => "protected.action.resync",
+        ProtectedAction::Renew { .. } => "protected.action.renew",
+        ProtectedAction::Rollback { revision: None, .. } => "protected.action.rollback",
+        ProtectedAction::Rollback { .. } => "protected.action.rollback_to",
         ProtectedAction::Drain { .. } => "protected.action.drain",
     }
 }
@@ -272,6 +281,14 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.suspend",
     "protected.action.resume",
     "protected.action.trigger",
+    "protected.action.refresh",
+    "protected.action.refresh_hard",
+    "protected.action.sync",
+    "protected.action.sync_prune",
+    "protected.action.resync",
+    "protected.action.renew",
+    "protected.action.rollback",
+    "protected.action.rollback_to",
     "protected.action.drain",
     "exec.shell.settings",
     "exec.shell.sh",
@@ -402,6 +419,36 @@ mod tests {
             ProtectedAction::Trigger {
                 object: pod.clone(),
             },
+            ProtectedAction::Refresh {
+                object: pod.clone(),
+                hard: false,
+            },
+            ProtectedAction::Refresh {
+                object: pod.clone(),
+                hard: true,
+            },
+            ProtectedAction::Sync {
+                object: pod.clone(),
+                prune: false,
+            },
+            ProtectedAction::Sync {
+                object: pod.clone(),
+                prune: true,
+            },
+            ProtectedAction::Resync {
+                object: pod.clone(),
+            },
+            ProtectedAction::Renew {
+                object: pod.clone(),
+            },
+            ProtectedAction::Rollback {
+                object: pod.clone(),
+                revision: None,
+            },
+            ProtectedAction::Rollback {
+                object: pod.clone(),
+                revision: Some(3),
+            },
             ProtectedAction::Drain {
                 object: pod,
                 language: String::new(),
@@ -412,7 +459,8 @@ mod tests {
             assert!(PROTECTED_KEYS.contains(&protected_action_key(action)));
             seen.insert(protected_action_key(action));
         }
-        // Each action, and each value of a cordon or a suspend, has its own line.
+        // Each action, and each value of a cordon, a suspend, a refresh, a sync or a
+        // rollback, has its own line.
         assert_eq!(seen.len(), actions.len());
         assert!(!PROTECTED_KEYS.iter().any(|key| key.contains("reveal")));
     }

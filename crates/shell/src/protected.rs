@@ -43,6 +43,15 @@
 //!   A trigger of a CronJob too: its target also names the Job, fixed when the popup
 //!   opens; the confirmation reads the CronJob (its uid must still be the one shown)
 //!   and sends the one `POST` of that Job (`trigger.no_answer`).
+//! - the refresh and the sync of an Argo CD Application, the resync of an ExternalSecret
+//!   and the renewal of a Certificate go the same way too (`write.no_answer` at the end of
+//!   the session). The popup of a sync opens at once, then the I/O side reads the
+//!   Application ([`ProtectedTask::ReadFacts`]) and the popup comes again, with what the
+//!   sync deploys and a new number; before that, its confirmation is refused.
+//! - the rollback of a Deployment goes that way too: the read says the version it goes back
+//!   to and what it changes, and the confirmed rollback sends that version.
+//! - [`Command::ChangeProtectedOption`] turns the hard refresh or the prune of the pending
+//!   popup on or off: the same popup with a new number, and nothing is resolved again.
 //! - a drain of a Node is an exec of `kubectl drain` in the system terminal
 //!   ([`ProtectedTask::Drain`]): it needs no connection of the app, waits for the
 //!   kubectl lookup, and answers with the exec events (`pod` is the Node, `container`
@@ -57,24 +66,29 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
+use kd_api::create::CreateProblem;
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
-    ConfirmationRequest, DeleteFacts, ExecFacts, ExecShellChoice, ProtectedAction,
+    ConfirmationRequest, DeleteFacts, ExecFacts, ExecShellChoice, ProtectedAction, SyncFacts,
 };
+use kd_api::rollout::RollbackFacts;
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
 use kd_core::exec_script::ExecProgram;
 
+use crate::create::CreateHost;
 use crate::detail::EventSink;
 use crate::exec_run::{
     ExecOutcome, drain_missing_params, kubectl_missing_params, program_for, target_for,
 };
 use crate::group::GroupHost;
+use crate::live_runtime::create_target::{CreateTarget, ResolvedCreate};
 use crate::live_runtime::delete_target::DeleteTarget;
 use crate::live_runtime::edit_target::EditTarget;
 use crate::live_runtime::group_target::ResolvedGroup;
@@ -181,6 +195,26 @@ pub(crate) enum ProtectedTask {
         /// The object and the uid the popup showed (the name of the Job of a trigger).
         target: WriteTarget,
     },
+    /// Read what the popup of `action` (a sync, a rollback) says; answer
+    /// [`ProtectedInput::FactsRead`] with `id`.
+    ReadFacts {
+        /// Number of the read.
+        id: u64,
+        /// The action of the popup.
+        action: ProtectedAction,
+        /// The object and its uid.
+        target: WriteTarget,
+    },
+    /// Send the one `POST` of an object to create; answer [`ProtectedInput::EditCheck`]
+    /// with `id` for a dry run, [`ProtectedInput::Write`] for the real one.
+    Create {
+        /// Number of the request.
+        id: u64,
+        /// The object, as the popup shows it.
+        target: Arc<CreateTarget>,
+        /// `dryRun=All`: nothing changes.
+        dry_run: bool,
+    },
     /// Run `kubectl drain` of a Node in a terminal; answer [`ProtectedInput::Exec`]
     /// with `id`.
     Drain {
@@ -237,6 +271,30 @@ pub(crate) enum ProtectedInput {
         /// What the server answered.
         result: EditResult,
     },
+    /// The answer of the read of the popup of a sync or of a rollback.
+    FactsRead {
+        /// Number of the read.
+        id: u64,
+        /// What the action does, or why the popup cannot say it.
+        result: Result<ReadFacts, (Code, Params)>,
+    },
+}
+
+/// What the popup of an action needs from the cluster before it can be confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReadFacts {
+    /// What a sync deploys.
+    Sync(SyncFacts),
+    /// The version a rollback puts back, and what it changes.
+    Rollback(RollbackFacts),
+}
+
+/// Whether the popup of `action` is filled by a read.
+fn needs_facts(action: &ProtectedAction) -> bool {
+    matches!(
+        action,
+        ProtectedAction::Sync { .. } | ProtectedAction::Rollback { .. }
+    )
 }
 
 /// The answer of a `PATCH` (the dry run or the real one of an edit; a scale, a
@@ -277,12 +335,16 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::OpenShell { .. }
+            | Command::ChangeProtectedOption { .. }
             | Command::CancelProtectedAction
             | Command::ReviewEdit { .. }
             | Command::RequestGroupAction { .. }
             | Command::ConfirmGroupAction { .. }
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
+            | Command::ReviewCreate { .. }
+            | Command::ConfirmCreate { .. }
+            | Command::CancelCreate
     )
 }
 
@@ -293,6 +355,7 @@ pub(crate) fn is_protected_stop_command(command: &Command) -> bool {
         Command::CancelProtectedAction
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
+            | Command::CancelCreate
     )
 }
 
@@ -316,10 +379,14 @@ pub(crate) struct ProtectedHost {
     edits: BTreeMap<u64, (ObjectKey, String)>,
     /// The target of the pending write confirmation, as its popup shows it.
     pending_write: Option<WriteTarget>,
+    /// The number of the read the pending popup of a sync or of a rollback waits for.
+    reading_facts: Option<u64>,
     /// The writes in flight: number to action, kind name and the Job of a trigger.
     writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
     /// The group popup and the group running.
     group: GroupHost,
+    /// The objects of a text: their check, their popup and their creation.
+    create: CreateHost,
     last_id: u64,
     outbox: VecDeque<Event>,
 }
@@ -349,8 +416,9 @@ impl ProtectedHost {
     /// I/O side must do.
     pub(crate) fn handle(&mut self, command: &Command, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         match command {
-            Command::RequestProtectedAction { action } => {
-                self.request(action, gate);
+            Command::RequestProtectedAction { action } => self.request(action, gate),
+            Command::ChangeProtectedOption { request, on } => {
+                self.change_option(*request, *on);
                 Vec::new()
             }
             Command::ConfirmProtectedAction { request } => {
@@ -377,6 +445,15 @@ impl ProtectedHost {
                 self.group.stop(*request);
                 Vec::new()
             }
+            Command::ConfirmCreate { request } => {
+                // Its requests go with `pump_create`.
+                self.create.confirm(*request, gate, &mut self.outbox);
+                Vec::new()
+            }
+            Command::CancelCreate => {
+                self.create.cancel();
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -396,14 +473,47 @@ impl ProtectedHost {
             .request(request, table, action, resolved, gate, &mut self.outbox);
     }
 
+    /// Checks what a text creates, resolved before it, or says why it cannot be created.
+    pub(crate) fn review_create(
+        &mut self,
+        resolved: Result<ResolvedCreate, Vec<CreateProblem>>,
+        gate: &Gate<'_>,
+    ) {
+        self.clear_pending();
+        self.create.review(resolved, gate, &mut self.outbox);
+    }
+
+    /// Whether a check or a creation has requests to send, or its end to say.
+    pub(crate) fn create_runs(&self) -> bool {
+        self.create.is_busy()
+    }
+
+    /// The next request of the check or of the creation.
+    pub(crate) fn pump_create(&mut self, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+        let last_id = &mut self.last_id;
+        self.create
+            .pump(
+                gate,
+                || {
+                    *last_id += 1;
+                    *last_id
+                },
+                &mut self.outbox,
+            )
+            .into_iter()
+            .collect()
+    }
+
     /// Whether a confirmed group is not finished.
     pub(crate) fn group_runs(&self) -> bool {
         self.group.is_running()
     }
 
-    /// The session changed: stops a group that was confirmed for another one.
+    /// The session changed: stops a group, or a creation, that was confirmed for another
+    /// one.
     pub(crate) fn watch_group(&mut self, gate: &Gate<'_>) {
         self.group.watch(gate);
+        self.create.watch(gate);
     }
 
     /// The next requests of the running group, or its report when it ends.
@@ -432,10 +542,12 @@ impl ProtectedHost {
     /// Forgets the pending popup (the one of a group too) and the dry run in flight.
     fn clear_pending(&mut self) {
         self.group.drop_pending();
+        self.create.drop_pending();
         self.pending = None;
         self.pending_target = None;
         self.pending_edit = None;
         self.pending_write = None;
+        self.reading_facts = None;
         self.reviewing = None;
     }
 
@@ -482,6 +594,11 @@ impl ProtectedHost {
             | ProtectedAction::Cordon { .. }
             | ProtectedAction::Suspend { .. }
             | ProtectedAction::Trigger { .. }
+            | ProtectedAction::Refresh { .. }
+            | ProtectedAction::Sync { .. }
+            | ProtectedAction::Resync { .. }
+            | ProtectedAction::Renew { .. }
+            | ProtectedAction::Rollback { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -491,7 +608,12 @@ impl ProtectedHost {
             | ProtectedAction::Restart { .. }
             | ProtectedAction::Cordon { .. }
             | ProtectedAction::Suspend { .. }
-            | ProtectedAction::Trigger { .. } => match gate.write {
+            | ProtectedAction::Trigger { .. }
+            | ProtectedAction::Refresh { .. }
+            | ProtectedAction::Sync { .. }
+            | ProtectedAction::Resync { .. }
+            | ProtectedAction::Renew { .. }
+            | ProtectedAction::Rollback { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -531,10 +653,60 @@ impl ProtectedHost {
         }
     }
 
-    fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) {
+    /// Opens the popup of `action`, or says why there is none; a sync and a
+    /// rollback also read what they do, for a second popup that says it.
+    fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         // A new request replaces the popup, and the dry run in flight.
         self.reviewing = None;
+        self.reading_facts = None;
         self.group.drop_pending();
+        let opened = self.ask(action, gate);
+        if !opened || !needs_facts(action) {
+            return Vec::new();
+        }
+        let Some(target) = self.pending_write.clone() else {
+            return Vec::new();
+        };
+        let id = self.next_id();
+        self.reading_facts = Some(id);
+        vec![ProtectedTask::ReadFacts {
+            id,
+            action: action.clone(),
+            target,
+        }]
+    }
+
+    /// Turns the option of the pending popup `request` on or off: the same popup, with a
+    /// new number.
+    fn change_option(&mut self, request: u64, on: bool) {
+        let shown = self
+            .pending
+            .take_if(|pending| pending.request == request && pending.action.option().is_some());
+        match shown {
+            Some(mut pending) => {
+                pending.action = pending.action.with_option(on);
+                self.show(pending);
+            }
+            None => self.outbox.push_back(Event::ConfirmationRejected {
+                request,
+                code: Code::ProtectedRequestStale,
+                params: Params::new(),
+            }),
+        }
+    }
+
+    /// The popup `pending`, with a new number and what is known of its target now.
+    fn show(&mut self, mut pending: ConfirmationRequest) {
+        pending.request = self.next_id();
+        pending.write = self.pending_write.as_ref().map(WriteTarget::facts);
+        self.pending = Some(pending.clone());
+        self.outbox.push_back(Event::ConfirmationRequired {
+            request: Box::new(pending),
+        });
+    }
+
+    /// The popup of `action`, or why there is none; whether it opened.
+    fn ask(&mut self, action: &ProtectedAction, gate: &Gate<'_>) -> bool {
         if let ProtectedAction::Edit { object } = action {
             // An edit is asked with `ReviewEdit`: it needs its draft.
             self.outbox.push_back(Event::ActionUnavailable {
@@ -542,7 +714,7 @@ impl ProtectedHost {
                 code: Code::ProtectedInvalidTarget,
                 params: target_params(object),
             });
-            return;
+            return false;
         }
         if let Some((code, params)) = self.refusal(action, gate) {
             self.outbox.push_back(Event::ActionUnavailable {
@@ -550,10 +722,10 @@ impl ProtectedHost {
                 code,
                 params,
             });
-            return;
+            return false;
         }
         let (Some(context), Some(user)) = (gate.context, gate.identity.user()) else {
-            return;
+            return false;
         };
         let target = match (action, gate.delete) {
             (ProtectedAction::Delete { .. }, Some(Ok(target))) => Some(target.clone()),
@@ -563,7 +735,7 @@ impl ProtectedHost {
                     code: Code::ProtectedInvalidTarget,
                     params: target_params(object),
                 });
-                return;
+                return false;
             }
             _ => None,
         };
@@ -575,7 +747,7 @@ impl ProtectedHost {
                     code: Code::ProtectedInvalidTarget,
                     params: target_params(action.object()),
                 });
-                return;
+                return false;
             }
             (false, _) => None,
         };
@@ -605,6 +777,7 @@ impl ProtectedHost {
         self.outbox.push_back(Event::ConfirmationRequired {
             request: Box::new(request),
         });
+        true
     }
 
     /// "Vérifier…" in the YAML tab of `object`: the draft is planned (in `gate.edit`),
@@ -803,7 +976,12 @@ impl ProtectedHost {
             | ProtectedAction::Restart { ref object }
             | ProtectedAction::Cordon { ref object, .. }
             | ProtectedAction::Suspend { ref object, .. }
-            | ProtectedAction::Trigger { ref object } => {
+            | ProtectedAction::Trigger { ref object }
+            | ProtectedAction::Refresh { ref object, .. }
+            | ProtectedAction::Sync { ref object, .. }
+            | ProtectedAction::Resync { ref object }
+            | ProtectedAction::Renew { ref object }
+            | ProtectedAction::Rollback { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -838,6 +1016,9 @@ impl ProtectedHost {
     pub(crate) fn apply(&mut self, input: ProtectedInput) {
         // The answers of a group go to its report: no event per object.
         let Some(input) = self.group.answer(input) else {
+            return;
+        };
+        let Some(input) = self.create.answer(input, &mut self.outbox) else {
             return;
         };
         match input {
@@ -972,6 +1153,7 @@ impl ProtectedHost {
                                 | CodeFamily::Cordon
                                 | CodeFamily::Suspend
                                 | CodeFamily::Trigger
+                                | CodeFamily::Write
                         ) {
                             add_object_params(&mut params, action.object(), &kind_name);
                         }
@@ -985,6 +1167,39 @@ impl ProtectedHost {
                     }
                 };
                 self.outbox.push_back(event);
+            }
+            ProtectedInput::FactsRead { id, result } => self.facts_read(id, result),
+        }
+    }
+
+    /// What the pending popup waits for was read: it comes again and says it. When it cannot
+    /// be read, or the action cannot run (an operation that runs already, a version that is
+    /// gone), the popup goes.
+    fn facts_read(&mut self, id: u64, result: Result<ReadFacts, (Code, Params)>) {
+        if self.reading_facts != Some(id) {
+            // The popup was closed or replaced: its answer opens nothing.
+            return;
+        }
+        self.reading_facts = None;
+        let (Some(pending), Some(target)) = (self.pending.take(), self.pending_write.as_mut())
+        else {
+            return;
+        };
+        match result {
+            Ok(facts) => {
+                match facts {
+                    ReadFacts::Sync(facts) => target.sync = Some(facts),
+                    ReadFacts::Rollback(facts) => target.rollback = Some(Box::new(facts)),
+                }
+                self.show(pending);
+            }
+            Err((code, params)) => {
+                self.pending_write = None;
+                self.outbox.push_back(Event::ActionUnavailable {
+                    action: pending.action,
+                    code,
+                    params,
+                });
             }
         }
     }
@@ -1113,14 +1328,25 @@ fn still_as_shown(
             | ProtectedAction::Restart { object }
             | ProtectedAction::Cordon { object, .. }
             | ProtectedAction::Suspend { object, .. }
-            | ProtectedAction::Trigger { object },
+            | ProtectedAction::Trigger { object }
+            | ProtectedAction::Refresh { object, .. }
+            | ProtectedAction::Sync { object, .. }
+            | ProtectedAction::Resync { object }
+            | ProtectedAction::Renew { object }
+            | ProtectedAction::Rollback { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
-                write.name == object.name
+                // A popup that does not say yet what its action does is not confirmed.
+                let said = !needs_facts(&pending.action)
+                    || facts.sync.is_some()
+                    || facts.rollback.is_some();
+                said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
                     && write.job == facts.job
+                    && write.sync == facts.sync
+                    && write.rollback == facts.rollback
             }
             _ => false,
         },

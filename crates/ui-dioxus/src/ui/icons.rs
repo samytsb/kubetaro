@@ -132,6 +132,17 @@ pub fn restart(size: u32) -> Element {
     )
 }
 
+/// An arrow going back (the rollback of a Deployment).
+pub fn undo(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M6 9.3 2.7 6 6 2.7" }
+            path { d: "M2.7 6h7a3.65 3.65 0 0 1 0 7.3H7.3" }
+        },
+    )
+}
+
 /// An arrow pointing up (an edge read from the lower object to the upper one).
 pub fn arrow_up(size: u32) -> Element {
     icon(size, rsx! { path { d: "M8 13V3m-4 4 4-4 4 4" } })
@@ -396,6 +407,18 @@ pub fn file_text(size: u32) -> Element {
     )
 }
 
+/// A sheet with a plus ("Créer depuis un YAML…").
+pub fn file_plus(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
+            path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
+            path { d: "M12 18v-6M9 15h6" }
+        },
+    )
+}
+
 /// A clipboard: the diagnostic report.
 pub fn clipboard(size: u32) -> Element {
     icon24(
@@ -442,6 +465,31 @@ pub fn ban(size: u32) -> Element {
 /// A lightning bolt ("Déclencher…": a Job now, outside the schedule).
 pub fn zap(size: u32) -> Element {
     icon(size, rsx! { path { d: "M9 2 3.5 9H8l-1 5 5.5-7H8z" } })
+}
+
+/// Two points, each with a line towards the other ("Actualiser…": Argo CD compares the
+/// cluster with the source again).
+pub fn compare(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "4", cy: "4", r: "1.75" }
+            circle { cx: "12", cy: "12", r: "1.75" }
+            path { d: "M8.7 4h2A1.3 1.3 0 0 1 12 5.3v4.9M7.3 12h-2A1.3 1.3 0 0 1 4 10.7V5.8" }
+        },
+    )
+}
+
+/// A stamp ("Renouveler…": the issuer signs a new certificate).
+pub fn stamp(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M9.3 8.7V5.8c0-1 .7-1.1.7-2.4a2 2 0 0 0-4 0c0 1.3.7 1.4.7 2.4v2.9" }
+            path { d: "M13.3 10.3a1.6 1.6 0 0 0-1.6-1.6H4.3a1.6 1.6 0 0 0-1.6 1.6v1a.7.7 0 0 0 .7.7h9.2a.7.7 0 0 0 .7-.7z" }
+            path { d: "M3.3 14.5h9.4" }
+        },
+    )
 }
 
 /// An arrow into a tray: download the log lines.

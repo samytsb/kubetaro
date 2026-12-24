@@ -30,6 +30,28 @@
   "approval.program": "Programme : {program}",
   "approval.reject": "Ne pas lancer",
   "approval.title": "Lancer le plugin d'authentification ?",
+  "argo.refresh.action": "Actualiser…",
+  "argo.refresh.applied": "Actualisation demandée : {kind} {name}",
+  "argo.refresh.effect": "Argo CD la compare de nouveau à sa source. Rien n'est déployé, sauf si elle se synchronise toute seule.",
+  "argo.refresh.hard": "Actualisation forcée : reconstruire aussi les manifestes qu'Argo CD garde en cache",
+  "argo.refresh.submit": "Actualiser",
+  "argo.refresh.title": "Actualiser {kind} {name}",
+  "argo.sync.action": "Synchroniser…",
+  "argo.sync.applied": "Synchronisation demandée : {kind} {name}",
+  "argo.sync.compared": "Dernière comparaison",
+  "argo.sync.effect": "Argo CD déploie ce que désigne la révision cible au moment de la synchronisation.",
+  "argo.sync.kept.one": "{count} ressource n'est plus dans la source et reste sur le cluster : {names}",
+  "argo.sync.kept.other": "{count} ressources ne sont plus dans la source et restent sur le cluster : {names}",
+  "argo.sync.prune": "Supprimer aussi ce qui n'est plus dans la source (prune)",
+  "argo.sync.pruned.one": "{count} ressource sera supprimée du cluster : {names}",
+  "argo.sync.pruned.other": "{count} ressources seront supprimées du cluster : {names}",
+  "argo.sync.pruned_unknown": "Argo CD n'a rien trouvé à supprimer à sa dernière comparaison. Une révision plus récente peut changer cela.",
+  "argo.sync.reading": "Lecture de l'Application…",
+  "argo.sync.source": "Source",
+  "argo.sync.submit": "Synchroniser",
+  "argo.sync.submit_prune": "Synchroniser et supprimer",
+  "argo.sync.target": "Révision cible",
+  "argo.sync.title": "Synchroniser {kind} {name}",
   "assistant.card.delete_note": "Rien n'a été fait. Supprimer… ouvre une boîte de confirmation, où vous vérifiez l'objet et appuyez sur Supprimer.",
   "assistant.card.delete_title": "Proposé : supprimer {kind} {name}",
   "assistant.card.forward_note": "Rien n'a été démarré. Redirection de port… ouvre la boîte habituelle, où vous vérifiez les ports et appuyez sur Démarrer.",
@@ -102,6 +124,11 @@
   "auth_kind.oidc": "oidc · non pris en charge",
   "auth_kind.token": "jeton",
   "auth_kind.unsupported": "{name} · non pris en charge",
+  "cert.renew.action": "Renouveler…",
+  "cert.renew.applied": "Renouvellement demandé : {kind} {name}",
+  "cert.renew.effect": "cert-manager demande maintenant un nouveau certificat à l'émetteur. L'actuel reste dans le Secret jusqu'à l'émission du nouveau.",
+  "cert.renew.submit": "Renouveler",
+  "cert.renew.title": "Renouveler {kind} {name}",
   "chain.based_on": "d'après l'état de {time}",
   "chain.computing": "Calcul de la chaîne…",
   "chain.conclusion_updated": "Conclusion mise à jour à {time}",
@@ -463,6 +490,96 @@
     "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
     "{kind} {name} n'existe plus (404) : rien n'a été modifié",
     "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
+  "code.create.definition_first.action": [
+    "Créer la définition seule, se reconnecter au cluster, puis créer le reste"
+  ],
+  "code.create.definition_first.message": [
+    "{kind} est défini par une CustomResourceDefinition de ce texte, qui doit exister d'abord",
+    "Son type est défini par une CustomResourceDefinition de ce texte, qui doit exister d'abord"
+  ],
+  "code.create.duplicate.action": [
+    "N'en garder qu'un"
+  ],
+  "code.create.duplicate.message": [
+    "{kind} {namespace}/{name} est deux fois dans le texte",
+    "{kind} {name} est deux fois dans le texte",
+    "Cet objet est deux fois dans le texte"
+  ],
+  "code.create.empty.action": [
+    "Coller au moins un objet, avec son apiVersion, son kind et son nom"
+  ],
+  "code.create.empty.message": [
+    "Le texte ne contient aucun manifeste"
+  ],
+  "code.create.exists.action": [
+    "Donner un autre nom, ou le retirer du texte. Pour changer celui qui existe, l'éditer dans son onglet YAML"
+  ],
+  "code.create.exists.message": [
+    "{kind} {namespace}/{name} existe déjà : il n'a pas été modifié",
+    "{kind} {name} existe déjà : il n'a pas été modifié",
+    "Cet objet existe déjà : il n'a pas été modifié"
+  ],
+  "code.create.failed.message": [
+    "Échec de la création de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la création de {kind} {name} (HTTP {status})",
+    "Échec de la création (HTTP {status})",
+    "Échec de la création"
+  ],
+  "code.create.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i create"
+  ],
+  "code.create.forbidden.message": [
+    "Création de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Création de {kind} {name} refusée (403) pour {user}",
+    "Création de {kind} {namespace}/{name} refusée (403)",
+    "Création de {kind} {name} refusée (403)",
+    "Création refusée (403)"
+  ],
+  "code.create.invalid.action": [
+    "Corriger ce qu'il nomme, puis vérifier de nouveau"
+  ],
+  "code.create.invalid.message": [
+    "Le cluster refuse {kind} {namespace}/{name}",
+    "Le cluster refuse {kind} {name}",
+    "Le cluster refuse cet objet"
+  ],
+  "code.create.no_answer.action": [
+    "Le chercher dans sa liste avant de réessayer"
+  ],
+  "code.create.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : il a peut-être été créé",
+    "Pas de réponse du cluster pour {kind} {name} : il a peut-être été créé",
+    "Pas de réponse du cluster : l'objet a peut-être été créé"
+  ],
+  "code.create.not_an_object.action": [
+    "Le compléter, ou le retirer du texte"
+  ],
+  "code.create.not_an_object.message": [
+    "Ce document n'a pas d'apiVersion, de kind ou de nom"
+  ],
+  "code.create.not_found.action": [
+    "Ajouter le Namespace au texte, ou corriger l'apiVersion"
+  ],
+  "code.create.not_found.message": [
+    "Le namespace {namespace} n'existe pas, ou le cluster ne sert pas cette version de {kind} (404)",
+    "Le cluster ne sert pas cette version de {kind} (404)",
+    "Son namespace ou la version de son type n'existe pas (404)"
+  ],
+  "code.create.too_many.action": [
+    "Les créer en plusieurs fois"
+  ],
+  "code.create.too_many.message": [
+    "Le texte contient plus de {count} objets",
+    "Le texte contient trop d'objets"
+  ],
+  "code.create.unknown_kind.action": [
+    "Vérifier son apiVersion et son kind. Si sa définition vient d'être installée, se reconnecter au cluster"
+  ],
+  "code.create.unknown_kind.message": [
+    "Ce cluster ne sert pas {kind} ({version})",
+    "Ce cluster ne sert pas ce type d'objet"
   ],
   "code.decode.invalid_json.message": [
     "JSON invalide à {json_path}",
@@ -1447,6 +1564,87 @@
     "Serveur injoignable pour les objets {kind}",
     "Serveur injoignable"
   ],
+  "code.write.conflict.action": [
+    "Rouvrez-le pour voir l'objet actuel avant de réessayer"
+  ],
+  "code.write.conflict.message": [
+    "{kind} {namespace}/{name} a changé depuis l'affichage : rien n'a été modifié",
+    "{kind} {name} a changé depuis l'affichage : rien n'a été modifié",
+    "L'objet a changé depuis l'affichage : rien n'a été modifié"
+  ],
+  "code.write.failed.message": [
+    "Échec de la modification de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la modification de {kind} {name} (HTTP {status})",
+    "Échec de la modification de {kind} {namespace}/{name}",
+    "Échec de la modification de {kind} {name}",
+    "Échec de la modification (HTTP {status})",
+    "Échec de la modification"
+  ],
+  "code.write.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i"
+  ],
+  "code.write.forbidden.message": [
+    "Modification de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Modification de {kind} {name} refusée (403) pour {user}",
+    "Modification de {kind} {namespace}/{name} refusée (403)",
+    "Modification de {kind} {name} refusée (403)",
+    "Modification refusée (403)"
+  ],
+  "code.write.invalid.action": [
+    "Voir les causes données par le cluster"
+  ],
+  "code.write.invalid.message": [
+    "Le cluster a refusé la modification de {kind} {namespace}/{name} : rien n'a été modifié",
+    "Le cluster a refusé la modification de {kind} {name} : rien n'a été modifié",
+    "Le cluster a refusé la modification : rien n'a été modifié"
+  ],
+  "code.write.no_answer.action": [
+    "Rouvrez-le pour voir son état avant de réessayer"
+  ],
+  "code.write.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster pour {kind} {name} : la modification a peut-être été appliquée",
+    "Pas de réponse du cluster : la modification a peut-être été appliquée"
+  ],
+  "code.write.not_found.message": [
+    "{kind} {namespace}/{name} n'existe plus (404) : rien n'a été modifié",
+    "{kind} {name} n'existe plus (404) : rien n'a été modifié",
+    "L'objet n'existe plus (404) : rien n'a été modifié"
+  ],
+  "code.write.renew_running.action": [
+    "Ouvrez son onglet Pourquoi pour suivre l'émission"
+  ],
+  "code.write.renew_running.message": [
+    "cert-manager est déjà en train d'émettre {kind} {namespace}/{name} : rien n'a été envoyé",
+    "cert-manager est déjà en train d'émettre {kind} {name} : rien n'a été envoyé",
+    "cert-manager est déjà en train d'émettre ce Certificate : rien n'a été envoyé"
+  ],
+  "code.write.revision_current.message": [
+    "{kind} {namespace}/{name} est déjà à la version {revision} : rien n'a été envoyé",
+    "C'est déjà la version actuelle : rien n'a été envoyé"
+  ],
+  "code.write.revision_gone.message": [
+    "{kind} {namespace}/{name} ne garde plus la version {revision} : rien n'a été envoyé",
+    "{kind} {namespace}/{name} ne garde aucune autre version : rien n'a été envoyé",
+    "Cette version n'existe plus : rien n'a été envoyé"
+  ],
+  "code.write.rollout_paused.action": [
+    "Relancez-le d'abord : kubectl rollout resume deployment/{name}",
+    "Relancez-le d'abord avec kubectl rollout resume"
+  ],
+  "code.write.rollout_paused.message": [
+    "Le déploiement de {kind} {namespace}/{name} est en pause : rien n'a été envoyé",
+    "Le déploiement est en pause : rien n'a été envoyé"
+  ],
+  "code.write.sync_running.action": [
+    "Attendez qu'elle se termine, puis réessayez"
+  ],
+  "code.write.sync_running.message": [
+    "Argo CD exécute déjà une opération sur {kind} {namespace}/{name} : rien n'a été envoyé",
+    "Argo CD exécute déjà une opération sur {kind} {name} : rien n'a été envoyé",
+    "Argo CD exécute déjà une opération sur cette Application : rien n'a été envoyé"
+  ],
   "column.age": "Âge",
   "column.cell": "Colonne",
   "column.cpu": "CPU",
@@ -1567,6 +1765,32 @@
   "cordon.applied": "Cordonné : {kind} {name}",
   "cordon.effect": "Aucun nouveau Pod n'est placé sur ce Node. Ses Pods continuent de tourner.",
   "cordon.waiting": "Cordonnage de {name} en cours…",
+  "create.action": "Créer depuis un YAML…",
+  "create.ask.one": "Créer {count} objet",
+  "create.ask.other": "Créer {count} objets",
+  "create.ask_one": "Créer {kind} {name}",
+  "create.checked": "Vérifiés : {done} sur {total}",
+  "create.created": "Créés : {objects}. Retirez-les du texte avant de le vérifier de nouveau.",
+  "create.defaulted.one": "{count} objet n'indique pas de namespace : il va dans {namespace}",
+  "create.defaulted.other": "{count} objets n'indiquent pas de namespace : ils vont dans {namespace}",
+  "create.done.one": "{count} objet créé",
+  "create.done.other": "{count} objets créés",
+  "create.done_one": "Créé : {kind} {name}",
+  "create.in_order": "Ils sont créés un par un, dans cet ordre. Si le cluster en refuse un, les suivants ne partent pas et ceux déjà créés restent.",
+  "create.kind": "Type",
+  "create.leave_body": "Le YAML à créer sera perdu : l'app ne le garde pas.",
+  "create.leave_title": "Abandonner ce texte ?",
+  "create.line": "Ligne {line}",
+  "create.not_sent": "Pas envoyés : {objects}",
+  "create.placeholder": "Collez un ou plusieurs manifestes, séparés par ---",
+  "create.rejected.one": "{count} problème, rien n'a été créé",
+  "create.rejected.other": "{count} problèmes, rien n'a été créé",
+  "create.stopped": "La création s'est arrêtée avant la fin",
+  "create.submit": "Créer",
+  "create.text": "Manifestes à créer",
+  "create.title": "Créer depuis un YAML",
+  "create.unchecked.one": "{count} objet n'est pas encore vérifié : son Namespace n'existe pas avant cette création",
+  "create.unchecked.other": "{count} objets ne sont pas encore vérifiés : leur Namespace n'existe pas avant cette création",
   "delete.action": "Supprimer…",
   "delete.consequence.definition": "Tous les objets {kind} du cluster sont supprimés avec cette définition",
   "delete.consequence.dependents": "Ses objets dépendants sont supprimés aussi, en arrière-plan",
@@ -1666,6 +1890,12 @@
   "empty.limited_view.other": "Vue limitée à {count} namespaces (droits)",
   "empty.no_external_secrets": "Aucun ExternalSecret dans les namespaces suivis",
   "empty.no_pods": "Aucun Pod dans les namespaces suivis",
+  "eso.resync.action": "Resynchroniser…",
+  "eso.resync.applied": "Resynchronisation demandée : {kind} {name}",
+  "eso.resync.effect": "External Secrets relit le fournisseur maintenant, sans attendre le prochain rafraîchissement, et met le Secret à jour si ses valeurs ont changé.",
+  "eso.resync.no_periodic": "Il n'a pas de rafraîchissement périodique (refreshInterval à 0, ou une refreshPolicy autre que Periodic) : External Secrets peut ignorer la demande.",
+  "eso.resync.submit": "Resynchroniser",
+  "eso.resync.title": "Resynchroniser {kind} {name}",
   "eso_state.failing": "En échec",
   "eso_state.late": "En retard",
   "eso_state.synced": "Synchronisé",
@@ -1705,8 +1935,12 @@
   "group.check.all": "Sélectionner toutes les lignes affichées",
   "group.check.row": "Sélectionner {name}",
   "group.effect.cordon": "Aucun nouveau Pod n'est placé sur ces Nodes. Leurs Pods continuent de tourner.",
+  "group.effect.refresh": "Argo CD les compare de nouveau à leur source. Rien n'est déployé, sauf si l'une se synchronise toute seule.",
   "group.effect.restart": "Les Pods sont remplacés selon la stratégie de mise à jour de chaque objet.",
   "group.effect.resume": "Les exécutions planifiées reprennent à la prochaine heure de chaque planning.",
+  "group.effect.resync": "External Secrets relit maintenant le fournisseur de chacun, et met à jour les Secrets dont les valeurs ont changé.",
+  "group.effect.sync": "Argo CD déploie chacune à la révision cible de sa propre spec.",
+  "group.effect.sync_prune": "Argo CD supprime du cluster ce qui n'est plus dans la source de chacune.",
   "group.effect.trigger": "Les Jobs démarrent maintenant, hors planning. La politique de concurrence des CronJobs ne s'applique pas.",
   "group.effect.uncordon": "De nouveaux Pods peuvent de nouveau être placés sur ces Nodes.",
   "group.end.disconnected": "connexion perdue",
@@ -1730,6 +1964,8 @@
   "group.note.dependents_known.other": "Les objets qui en dépendent seront supprimés aussi, en arrière-plan ({count} connus de l'app)",
   "group.note.namespaces.one": "Tout ce que contient ce Namespace sera supprimé avec lui : {names}",
   "group.note.namespaces.other": "Tout ce que contiennent ces {count} Namespaces sera supprimé avec eux : {names}",
+  "group.note.no_periodic.one": "{count} objet n'a pas de rafraîchissement périodique : External Secrets peut ignorer la demande",
+  "group.note.no_periodic.other": "{count} objets n'ont pas de rafraîchissement périodique : External Secrets peut ignorer la demande",
   "group.note.recreated.one": "{count} objet est géré par un contrôleur ({owners}) : un nouveau sera probablement créé à sa place",
   "group.note.recreated.other": "{count} objets sont gérés par un contrôleur ({owners}) : de nouveaux seront probablement créés à leur place",
   "group.objects": "Objets",
@@ -1762,18 +1998,24 @@
   "group.switch_note": "Une action groupée est en cours : ce qui n'est pas encore envoyé ne le sera pas.",
   "group.title.cordon": "Cordonner {count} {kind}",
   "group.title.delete": "Supprimer {count} {kind}",
+  "group.title.refresh": "Actualiser {count} {kind}",
   "group.title.restart": "Redémarrer {count} {kind}",
   "group.title.resume": "Reprendre {count} {kind}",
+  "group.title.resync": "Resynchroniser {count} {kind}",
   "group.title.scale": "Mettre à l'échelle {count} {kind}",
   "group.title.suspend": "Suspendre {count} {kind}",
+  "group.title.sync": "Synchroniser {count} {kind}",
   "group.title.trigger": "Déclencher {count} {kind}",
   "group.title.uncordon": "Décordonner {count} {kind}",
   "group.toast.cordon": "Cordonnage accepté : {count} {kind}",
   "group.toast.delete": "Suppression demandée : {count} {kind}",
+  "group.toast.refresh": "Actualisation demandée : {count} {kind}",
   "group.toast.restart": "Redémarrage demandé : {count} {kind}",
   "group.toast.resume": "Reprise acceptée : {count} {kind}",
+  "group.toast.resync": "Resynchronisation demandée : {count} {kind}",
   "group.toast.scale": "Mise à l'échelle demandée : {count} {kind} à {replicas}",
   "group.toast.suspend": "Suspension acceptée : {count} {kind}",
+  "group.toast.sync": "Synchronisation demandée : {count} {kind}",
   "group.toast.trigger": "Jobs créés : {count}",
   "group.toast.uncordon": "Décordonnage accepté : {count} {kind}",
   "header.resync": "resync {received}/{expected}",
@@ -2437,6 +2679,7 @@
   "notify.several.other": "{count} nouveaux problèmes",
   "notify.switch": "Notifier les nouveaux problèmes",
   "notify.turned_on": "Les nouveaux problèmes s'afficheront ici quand Kubetaro est en arrière-plan.",
+  "operator.waiting": "Envoi de la demande pour {name}…",
   "overview.day_ago": "{count} il y a 24 h",
   "overview.day_at": "{date}, {time}",
   "overview.duration_hours": "{hours} h",
@@ -2578,10 +2821,18 @@
   "protected.action.drain": "Lancer kubectl drain dans un terminal",
   "protected.action.edit": "Modifier",
   "protected.action.exec": "Ouvrir un shell {shell} dans le conteneur {container}",
+  "protected.action.refresh": "Mettre l'annotation argocd.argoproj.io/refresh à normal",
+  "protected.action.refresh_hard": "Mettre l'annotation argocd.argoproj.io/refresh à hard",
+  "protected.action.renew": "Mettre la condition Issuing dans son status (cmctl renew)",
   "protected.action.restart": "Redémarrer les Pods (rollout restart)",
   "protected.action.resume": "Mettre spec.suspend à false",
+  "protected.action.resync": "Mettre l'annotation force-sync à l'heure actuelle",
+  "protected.action.rollback": "Remettre le modèle de Pod de la version précédente (kubectl rollout undo)",
+  "protected.action.rollback_to": "Remettre le modèle de Pod de la version {revision} (kubectl rollout undo --to-revision={revision})",
   "protected.action.scale": "Mettre à l'échelle à {replicas}",
   "protected.action.suspend": "Mettre spec.suspend à true",
+  "protected.action.sync": "Lancer une synchronisation sans prune (argocd app sync)",
+  "protected.action.sync_prune": "Lancer une synchronisation avec prune (argocd app sync --prune)",
   "protected.action.trigger": "Créer maintenant un Job depuis son modèle (kubectl create job --from)",
   "protected.action.uncordon": "Mettre spec.unschedulable à false (kubectl uncordon)",
   "relogin.command": "Commande à relancer : {command}",
@@ -2593,6 +2844,30 @@
   "resume.applied": "Repris : {kind} {name}",
   "resume.effect": "Les exécutions planifiées reprennent à la prochaine heure de son planning.",
   "resume.waiting": "Reprise de {name} en cours…",
+  "rollout.action": "Revenir en arrière…",
+  "rollout.applied": "Retour en arrière demandé : {kind} {name}",
+  "rollout.argo": "Argo CD gère ce Deployment (Application {application}) : il remettra la version de Git, tout de suite s'il se synchronise tout seul. Pour garder le retour en arrière, changez Git.",
+  "rollout.argo_unnamed": "Argo CD gère ce Deployment : il remettra la version de Git, tout de suite s'il se synchronise tout seul. Pour garder le retour en arrière, changez Git.",
+  "rollout.changes.one": "{count} changement",
+  "rollout.changes.other": "{count} changements",
+  "rollout.compared": "Ce que change un retour à la version {revision}",
+  "rollout.current": "actuelle",
+  "rollout.effect": "Kubernetes remet le modèle de Pod de cette version et remplace les Pods selon la stratégie du Deployment. Le nombre de réplicas ne change pas.",
+  "rollout.failed": "Les versions ne peuvent pas être lues",
+  "rollout.images": "Images",
+  "rollout.more.one": "{count} version plus ancienne n'est pas affichée",
+  "rollout.more.other": "{count} versions plus anciennes ne sont pas affichées",
+  "rollout.no_pods": "aucun Pod",
+  "rollout.none": "Aucune version n'est gardée",
+  "rollout.paused": "Son déploiement est en pause : relancez-le avant de revenir en arrière (kubectl rollout resume deployment/{name})",
+  "rollout.pods": "{ready}/{pods} Pods",
+  "rollout.reading": "Lecture des versions…",
+  "rollout.submit": "Revenir en arrière",
+  "rollout.title": "Revenir en arrière : {kind} {name}",
+  "rollout.to_revision": "Revenir à la version {revision}…",
+  "rollout.to_version": "Revenir à cette version…",
+  "rollout.version": "Version",
+  "rollout.versions": "Versions",
   "room.and_waiting.one": ", et {count} en attente",
   "room.and_waiting.other": ", et {count} en attente",
   "room.app_closed": "app fermée",

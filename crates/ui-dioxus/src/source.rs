@@ -979,6 +979,8 @@ pub struct HostData {
     /// The content of the Helm release open in the detail, or its read (see
     /// [`crate::helm`]; its `Debug` form hides it).
     pub release: Option<crate::helm::ReleaseData>,
+    /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
+    pub rollout: Option<crate::rollout::RolloutData>,
     /// The Secret whose full YAML was dropped because it changed or the connection
     /// ended: its YAML tab, if still open, asks again
     /// ([`crate::secret_values::yaml_again`]).
@@ -1085,6 +1087,10 @@ impl HostData {
             | Event::GroupRejected { .. }
             | Event::GroupProgressed { .. }
             | Event::GroupFinished { .. }) => self.protected.apply_group(event),
+            event @ (Event::CreateRejected { .. }
+            | Event::CreateConfirmationRequired { .. }
+            | Event::CreateProgressed { .. }
+            | Event::CreateFinished { .. }) => self.protected.apply_create(event),
             event @ (Event::SecretValuesShown { .. }
             | Event::SecretValuesFailed { .. }
             | Event::SecretValuesHidden { .. }) => {
@@ -1095,6 +1101,9 @@ impl HostData {
             event @ (Event::ReleaseShown { .. }
             | Event::ReleaseFailed { .. }
             | Event::ReleaseHidden { .. }) => crate::helm::apply(&mut self.release, event),
+            event @ Event::RolloutUpdated { .. } => {
+                crate::rollout::apply(&mut self.rollout, event);
+            }
             event @ (Event::PortForwardConfirmation { .. }
             | Event::PortForwardRejected { .. }
             | Event::PortForwardStarted { .. }) => {

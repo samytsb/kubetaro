@@ -74,6 +74,7 @@ use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
+use super::rollout_io::RolloutTasks;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
 use super::watches::{EsoApi, WatchSet, discover_eso};
@@ -188,6 +189,8 @@ struct Io {
     protected: ProtectedTasks,
     /// The read of the values of a Secret in flight.
     secret_values: SecretValuesTasks,
+    /// The read of the versions of a Deployment.
+    rollout: RolloutTasks,
     /// The connected session the actions of the user run in, while it runs.
     cluster_session: Option<ClusterSession>,
     /// The port-forwards (they outlive a session).
@@ -208,6 +211,7 @@ impl Io {
             super::shells_io::ShellTasks::new(context.shells),
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
+        let rollout = RolloutTasks::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
         let assistant = AssistantService {
@@ -242,6 +246,7 @@ impl Io {
             usage_namespaces: tokio::sync::watch::channel(Vec::new()).0,
             protected,
             secret_values,
+            rollout,
             cluster_session: None,
             forwards,
             assistant: Some(assistant),
@@ -366,7 +371,7 @@ impl Io {
                         }
                     }
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                    Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::Protected(task)) => self.protected_task(*task),
                     Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Interest(interest)) => self.interest = interest,
@@ -464,6 +469,7 @@ impl Io {
             }
         };
         self.update(ConnectionUpdate::Context(target.name.clone()));
+        self.update(ConnectionUpdate::Namespace(target.spec.namespace.clone()));
         self.update(ConnectionUpdate::TlsVerificationDisabled(
             target.spec.target.is_insecure(),
         ));
@@ -636,6 +642,7 @@ impl Io {
             .send_modify(|session| session.transport = None);
         self.protected.end_session();
         self.secret_values.end_session();
+        self.rollout.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
         ended
@@ -682,7 +689,10 @@ impl Io {
                     Some(IoCommand::RestartWatches) => watches.restart_all(),
                     Some(IoCommand::Detail(action)) => detail.execute(action),
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
-                    Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::Rollout(task)) => {
+                        self.rollout.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Protected(task)) => self.protected_task(*task),
                     Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Connection(ConnectionCommand::Cancel)) => source.cancel(),
@@ -739,7 +749,7 @@ impl Io {
                 command = self.commands.recv() => match command {
                     None | Some(IoCommand::Shutdown) => return None,
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                    Some(IoCommand::Protected(task)) => protected_io::refuse(&self.inputs, task),
+                    Some(IoCommand::Protected(task)) => protected_io::refuse(&self.inputs, *task),
                     Some(IoCommand::SecretValues(task)) => {
                         secret_values_io::refuse(&self.inputs, task);
                     }
@@ -856,7 +866,7 @@ impl Io {
                         None | Some(IoCommand::Shutdown) => return Ok(None),
                         Some(IoCommand::Connection(ConnectionCommand::Cancel)) => source.cancel(),
                         Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                        Some(IoCommand::Protected(task)) => self.protected_task(task),
+                        Some(IoCommand::Protected(task)) => self.protected_task(*task),
                         Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                         Some(IoCommand::PortForward(task)) => self.forward_task(task),
                         Some(IoCommand::Interest(interest)) => self.interest = interest,
@@ -941,7 +951,7 @@ impl Io {
                     return Err(rejected());
                 }
                 Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                Some(IoCommand::Protected(task)) => self.protected_task(task),
+                Some(IoCommand::Protected(task)) => self.protected_task(*task),
                 Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                 Some(IoCommand::PortForward(task)) => self.forward_task(task),
                 Some(IoCommand::Interest(interest)) => self.interest = interest,
@@ -1029,7 +1039,7 @@ impl Io {
                 command = self.commands.recv() => match command {
                     None | Some(IoCommand::Shutdown) => return Ok(false),
                     Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                    Some(IoCommand::Protected(task)) => self.protected_task(task),
+                    Some(IoCommand::Protected(task)) => self.protected_task(*task),
                     Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
                     Some(IoCommand::PortForward(task)) => self.forward_task(task),
                     Some(IoCommand::Interest(interest)) => self.interest = interest,

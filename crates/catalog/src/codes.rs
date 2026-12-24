@@ -291,13 +291,15 @@ pub fn code_params(code: Code) -> ParamSpec {
         // The scale or the restart of one workload, the cordon of a Node (no
         // namespace), the suspend or the trigger of a CronJob. `command` is `kubectl
         // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `get
-        // cronjobs.batch` or `create jobs.batch`); `message` the server's
+        // cronjobs.batch` or `create jobs.batch`; a `write.*`: `get`, `patch` or `update`);
+        // `message` the server's
         // `Status.message`, display-safe and cut at 300 characters.
         Code::ScaleForbidden
         | Code::RestartForbidden
         | Code::CordonForbidden
         | Code::SuspendForbidden
-        | Code::TriggerForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
+        | Code::TriggerForbidden
+        | Code::WriteForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
         Code::ScaleNotFound
         | Code::ScaleNoAnswer
         | Code::RestartNotFound
@@ -307,7 +309,15 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::SuspendNotFound
         | Code::SuspendNoAnswer
         | Code::TriggerNotFound
-        | Code::TriggerNoAnswer => (&[], &[KIND, NAMESPACE, NAME]),
+        | Code::TriggerNoAnswer
+        | Code::WriteNotFound
+        | Code::WriteNoAnswer
+        | Code::WriteSyncRunning
+        | Code::WriteRenewRunning
+        | Code::WriteRolloutPaused => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::WriteRevisionGone | Code::WriteRevisionCurrent => {
+            (&[], &[KIND, NAMESPACE, NAME, REVISION])
+        }
         Code::ScaleConflict
         | Code::ScaleInvalid
         | Code::RestartConflict
@@ -317,12 +327,30 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::SuspendConflict
         | Code::SuspendInvalid
         | Code::TriggerConflict
-        | Code::TriggerInvalid => (&[], &[KIND, NAMESPACE, NAME, MESSAGE]),
+        | Code::TriggerInvalid
+        | Code::WriteConflict
+        | Code::WriteInvalid => (&[], &[KIND, NAMESPACE, NAME, MESSAGE]),
         Code::ScaleFailed
         | Code::RestartFailed
         | Code::CordonFailed
         | Code::SuspendFailed
-        | Code::TriggerFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        | Code::TriggerFailed
+        | Code::WriteFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        // The objects of a text to create. `version` is the `apiVersion` written, `count`
+        // the most one text creates; `command` is `kubectl auth can-i create
+        // <plural.group> --namespace=… --context=…`, `message` the server's (never for a
+        // Secret).
+        Code::CreateNotAnObject | Code::CreateEmpty => (&[], &[]),
+        Code::CreateTooMany => (&[], &[COUNT]),
+        Code::CreateUnknownKind | Code::CreateDefinitionFirst | Code::CreateDuplicate => {
+            (&[], &[KIND, VERSION, NAMESPACE, NAME])
+        }
+        Code::CreateForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
+        Code::CreateNotFound | Code::CreateExists | Code::CreateInvalid => {
+            (&[], &[KIND, NAMESPACE, NAME, MESSAGE])
+        }
+        Code::CreateFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        Code::CreateNoAnswer => (&[], &[KIND, NAMESPACE, NAME]),
         // `count` is the most one group action takes, `total` what is checked.
         Code::GroupTooMany => (&[], &[COUNT, TOTAL]),
         Code::GroupRunning
@@ -586,6 +614,7 @@ mod tests {
             param::TO_VERSION,
             param::JSON_PATH,
             param::PATH,
+            param::REVISION,
             param::EXIT_CODE,
             param::SERVER,
             param::COMMAND,

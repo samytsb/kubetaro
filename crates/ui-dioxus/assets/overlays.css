@@ -245,6 +245,19 @@
 }
 .write-notes.plain { background: var(--well); box-shadow: none; }
 .dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* The box to tick of a refresh or a sync (src/ui/operate.rs): the box of a list, then its
+   words; the whole line is the target. */
+.opt-check {
+  padding: var(--space-1) 0; display: flex; align-items: flex-start; gap: var(--space-2); border: 0; border-radius: var(--r-radius-key);
+  background: transparent; color: var(--text); font-family: var(--ui); font-size: 13px; line-height: 20px; text-align: left; cursor: default;
+}
+.opt-check > .box {
+  flex: none; width: 14px; height: 14px; margin-top: 3px; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
+}
+.opt-check:hover:not(:disabled) > .box { box-shadow: inset 0 0 0 1px var(--text-2); background: var(--hover-wash); }
+.opt-check > .box.on, .opt-check:hover:not(:disabled) > .box.on { background: var(--btn-bg); box-shadow: none; }
+.opt-check:disabled { color: var(--text-3); }
 .btn.danger { color: var(--on-critical); background: var(--critical); box-shadow: inset 0 0 0 1px var(--critical); }
 .btn.danger .icon { color: inherit; }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--critical) 88%, var(--on-critical)); }
@@ -330,6 +343,28 @@
 .group-refusal > .head { display: flex; align-items: center; gap: var(--space-3); font-size: 12.5px; color: var(--text-2); }
 .group-refusal > .head > .why { flex: 1; min-width: 0; }
 .group-refusal > .head > .btn { flex: none; }
+/* "Créer depuis un YAML…" (src/ui/create.rs): the field is as tall as its text and scrolls
+   inside the dialog, which stays in the window. What is refused comes over it and keeps
+   its height: the text gives way first. */
+.dialog.create { top: max(8%, calc(var(--r-size-topbar) + var(--space-3))); width: 760px; max-height: calc(90% - var(--space-6)); }
+.dialog.create > * { flex: none; }
+.dialog.create > .create-text {
+  flex: 0 1000 auto; min-height: 160px; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: var(--radius-lg); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+.create-text:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.create-text > .yaml.yaml-edit, .create-text > .yaml.yaml-edit:focus-within { background: none; box-shadow: none; }
+.create-text .yaml-input::placeholder { color: var(--text-3); }
+.dialog.create > .create-problems { flex: 0 1 auto; min-height: 72px; max-height: 40vh; margin: 0; gap: var(--space-2); overflow-y: auto; overscroll-behavior: contain; }
+.create-problems > * { flex: none; }
+.create-problem { display: flex; flex-direction: column; gap: 2px; }
+.create-problem + .create-problem { padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.create-problem .edit-problem-actions { margin: var(--space-1) 0; }
+.create-problem .why { color: var(--text); font-weight: 560; }
+.create-problem .line { margin-right: var(--space-2); font-weight: 400; color: var(--text-2); }
+.dialog.create .dialog-actions { align-items: center; }
+.dialog.create .dialog-actions .note { margin-right: auto; font-variant-numeric: tabular-nums; }
+.create-list .kind { flex: 0 0 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 
 /* ---------- Port-forward ---------- */
 /* The dialog: the frame of the protected confirmation (560 px, top 12 %), two port

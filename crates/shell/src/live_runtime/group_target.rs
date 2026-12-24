@@ -26,6 +26,7 @@ use kd_core::trigger::manual_job_name;
 
 use super::delete_target::{self, DeleteTarget};
 use super::held_index::{Dependents, HeldIndex, HeldRow};
+use super::operator_target;
 use super::write_target::{self, WriteTarget};
 use crate::group::Reasons;
 use crate::kinds::KindHost;
@@ -142,6 +143,10 @@ pub(crate) fn resolve(
                 GroupAction::Delete => {
                     delete_target::resolve_in(engine, kinds, &key, &held, &dependents)
                         .map(GroupTarget::Delete)
+                }
+                GroupAction::Refresh { .. } | GroupAction::Sync { .. } | GroupAction::Resync => {
+                    operator_target::resolve_in(engine, kinds, &single, &held)
+                        .map(GroupTarget::Write)
                 }
                 _ => write_target::resolve_in(kinds, &single, now, &held).map(GroupTarget::Write),
             }
@@ -263,6 +268,7 @@ struct Notes {
     autoscalers: BTreeSet<String>,
     argo_objects: u32,
     applications: BTreeSet<String>,
+    no_periodic_refresh: u32,
 }
 
 impl Notes {
@@ -298,6 +304,7 @@ impl Notes {
                     self.autoscalers.insert(name.clone());
                 }
                 WriteNote::ArgoCd { application } => self.argo(application.clone()),
+                WriteNote::NoPeriodicRefresh => self.no_periodic_refresh += 1,
             }
         }
         self.autoscaled += u32::from(autoscaled);
@@ -358,6 +365,11 @@ impl Notes {
                 objects: self.argo_objects,
                 applications,
                 more,
+            });
+        }
+        if self.no_periodic_refresh > 0 {
+            notes.push(GroupNote::NoPeriodicRefresh {
+                objects: self.no_periodic_refresh,
             });
         }
         notes

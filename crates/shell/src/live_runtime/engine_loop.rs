@@ -39,8 +39,10 @@ use crate::port_forward::{
     PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
 };
 use crate::protected::{
-    ExecGate, Gate, ProtectedHost, ProtectedTask, is_protected_command, is_protected_stop_command,
+    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, is_protected_command,
+    is_protected_stop_command,
 };
+use crate::rollout::RolloutHost;
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,
@@ -162,6 +164,8 @@ pub(crate) struct EngineLoop {
     secret_values: SecretValuesHost,
     /// "Afficher le contenu": the content of the Helm release open in the detail.
     release: ReleaseHost,
+    /// The versions of the Deployment of the open detail.
+    rollout: RolloutHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -169,6 +173,8 @@ pub(crate) struct EngineLoop {
     /// The context the host was built for: the context the protected actions and the
     /// port-forwards run in (`None`: they answer `protected.offline`).
     protected_context: Option<String>,
+    /// The namespace the context names.
+    context_namespace: Option<String>,
     /// The claim on the partition folder of the engine's store.
     claim: Option<PartitionClaim>,
     /// The `quick_check` of the engine's store.
@@ -237,9 +243,11 @@ impl EngineLoop {
             protected: ProtectedHost::new(),
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
+            rollout: RolloutHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
             protected_context: parts.context,
+            context_namespace: None,
             claim: parts.claim,
             store_check: StoreCheck::new(system_now()),
             kubeconfig_files: parts.kubeconfig_files,
@@ -312,6 +320,7 @@ impl EngineLoop {
             }
         }
         self.pump_group();
+        self.pump_create();
         if self.wake.check(now, Instant::now()) {
             tracing::info!("wall clock jump or wake-up: every watch restarts");
             self.engine.note_wake(now);
@@ -353,6 +362,11 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::PortForward(task));
         }
         let release_sent = self.release.flush(self.engine.generation(), &self.channels);
+        let connected = self.connection.state == ConnectionState::Connected;
+        if let Some(task) = self.rollout.tick(now, connected, &self.kinds) {
+            let _ = self.io.send(IoCommand::Rollout(task));
+        }
+        let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -379,6 +393,7 @@ impl EngineLoop {
             || protected_sent
             || values_sent
             || release_sent
+            || rollout_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -465,8 +480,18 @@ impl EngineLoop {
                 };
                 // A scale, a restart, a cordon, a suspend or a trigger resolves its
                 // target first: its kind, the uid and the replicas its popup shows, the
-                // name of the Job of a trigger, its notes (from what the app holds).
+                // name of the Job of a trigger, its notes (from what the app holds). A
+                // rollback and a request of an operator (refresh, sync, resync, renew) too.
                 let write = match &message.body {
+                    Command::RequestProtectedAction { action }
+                        if super::operator_target::is_operator_action(action) =>
+                    {
+                        Some(super::operator_target::resolve(
+                            &self.engine,
+                            &self.kinds,
+                            action,
+                        ))
+                    }
                     Command::RequestProtectedAction { action } if action.is_write() => Some(
                         super::write_target::resolve(&self.kinds, action, system_now()),
                     ),
@@ -505,9 +530,20 @@ impl EngineLoop {
                     self.protected.request_group(table, action, resolved, &gate);
                     return;
                 }
+                if let Command::ReviewCreate { draft } = &message.body {
+                    let resolved = super::create_target::resolve(
+                        self.kinds.kinds(),
+                        self.context_namespace.as_deref(),
+                        draft.as_str(),
+                    );
+                    self.protected.review_create(resolved, &gate);
+                    self.pump_create();
+                    return;
+                }
                 let tasks = self.protected.handle(&message.body, &gate);
                 self.dispatch_protected(tasks);
                 self.pump_group();
+                self.pump_create();
             }
             return;
         }
@@ -555,6 +591,9 @@ impl EngineLoop {
                 self.dispatch_secret_values(tasks);
                 let actions = self.release.navigated(self.detail.open_key());
                 self.dispatch_release(actions);
+                if let Some(task) = self.rollout.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Rollout(task));
+                }
             }
         }
     }
@@ -587,10 +626,20 @@ impl EngineLoop {
         }
     }
 
+    /// Sends the next request of the objects of a text, checked as the ones of a group.
+    fn pump_create(&mut self) {
+        if !self.protected.create_runs() || !self.inputs.is_empty() {
+            return;
+        }
+        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        let tasks = self.protected.pump_create(&gate);
+        self.dispatch_protected(tasks);
+    }
+
     /// Sends confirmed protected actions to the I/O side.
     fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
         for task in tasks {
-            let _ = self.io.send(IoCommand::Protected(task));
+            let _ = self.io.send(IoCommand::Protected(Box::new(task)));
         }
     }
 
@@ -803,6 +852,7 @@ impl EngineLoop {
                 self.dispatch_secret_values(tasks);
                 let actions = self.release.session_ended();
                 self.dispatch_release(actions);
+                self.rollout.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -812,6 +862,7 @@ impl EngineLoop {
                 if let crate::kinds::KindInput::Feed { feed, .. } = &input {
                     let tasks = self.secret_values.kind_feed(feed);
                     self.dispatch_secret_values(tasks);
+                    self.rollout.kind_feed(feed);
                 }
                 self.kinds.apply(input);
                 if self.kinds.take_release_changed() {
@@ -852,7 +903,16 @@ impl EngineLoop {
                 self.kubectl_found = Some(kubectl_found);
                 self.path_source = path_source;
             }
-            EngineInput::Protected(input) => self.protected.apply(input),
+            EngineInput::Protected(input) => {
+                if matches!(
+                    input,
+                    ProtectedInput::Write { .. } | ProtectedInput::Edit { .. }
+                ) {
+                    self.rollout.acted(now);
+                }
+                self.protected.apply(input);
+            }
+            EngineInput::Rollout(input) => self.rollout.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -937,6 +997,10 @@ impl EngineLoop {
                 self.connection.context = Some(context);
                 None
             }
+            ConnectionUpdate::Namespace(namespace) => {
+                self.context_namespace = namespace;
+                None
+            }
             ConnectionUpdate::State(state) => {
                 if state == self.connection.state {
                     return;
@@ -947,6 +1011,7 @@ impl EngineLoop {
                     self.dispatch_secret_values(tasks);
                     let actions = self.release.session_ended();
                     self.dispatch_release(actions);
+                    self.rollout.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the
@@ -1563,7 +1628,7 @@ mod tests {
         use kd_api::view::CheckChange;
         use kd_core::model::Delta;
 
-        use crate::protected::{DeleteResult, ProtectedInput};
+        use crate::protected::DeleteResult;
 
         let (mut engine_loop, mut io) = connected_loop();
         let mut now = system_now();
@@ -1599,7 +1664,9 @@ mod tests {
         let mut deletes = || {
             let mut ids = Vec::new();
             while let Ok(command) = io.try_recv() {
-                if let IoCommand::Protected(ProtectedTask::Delete { id, .. }) = command {
+                if let IoCommand::Protected(task) = command
+                    && let ProtectedTask::Delete { id, .. } = *task
+                {
                     ids.push(id);
                 }
             }

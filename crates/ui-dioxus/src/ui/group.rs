@@ -17,6 +17,7 @@ use kd_api::protected::MAX_REPLICAS;
 use kd_api::view::TableId;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::group::{effect_key, end_key, keys, title_key, unanswered_key};
+use kd_catalog::operate::keys as operated;
 use kd_catalog::{Catalog, keys as words};
 
 use super::protected::{
@@ -325,6 +326,7 @@ fn ask_dialog(view: &View, confirmation: &Arc<GroupConfirmation>, step: GroupSte
     let title = title(catalog, action, count, &word);
     let recap = recap(view, confirmation, true);
     let notes = notes(view, confirmation);
+    let option = option(view, action);
     let skipped = skipped(view, &confirmation.skipped);
     let head = ObjectsHead {
         objects: catalog.text(keys::OBJECTS),
@@ -336,7 +338,13 @@ fn ask_dialog(view: &View, confirmation: &Arc<GroupConfirmation>, step: GroupSte
         uid: catalog.text(words::CONFIRM_UID),
         empty: catalog.text(words::TABLE_CELL_EMPTY),
     };
-    let request = confirmation.request;
+    // The box ticked: another request, the same popup.
+    let request = view
+        .ui
+        .protected
+        .popup
+        .first
+        .map_or(confirmation.request, |(first, _)| first);
     let handles = view.handles;
     let state = view.state;
     rsx! {
@@ -362,6 +370,7 @@ fn ask_dialog(view: &View, confirmation: &Arc<GroupConfirmation>, step: GroupSte
             }
             {skipped}
             {notes}
+            {option}
             for (id , step) in std::iter::once((request, step)) {
                 {ask_buttons(view, confirmation, id, step)}
             }
@@ -386,7 +395,10 @@ fn ask_buttons(
         ""
     };
     let submit = submit_label(catalog, confirmation);
-    let style = if confirmation.action == GroupAction::Delete {
+    let style = if matches!(
+        confirmation.action,
+        GroupAction::Delete | GroupAction::Sync { prune: true }
+    ) {
         "danger"
     } else {
         "primary"
@@ -515,8 +527,35 @@ fn submit_label(catalog: &Catalog, confirmation: &GroupConfirmation) -> String {
             let count = plural(confirmation.objects.len());
             return catalog.text_count(keys::SUBMIT_TRIGGER, count, &[]);
         }
+        GroupAction::Refresh { .. } => operated::REFRESH_SUBMIT,
+        GroupAction::Sync { prune: false } => operated::SYNC_SUBMIT,
+        GroupAction::Sync { prune: true } => operated::SYNC_SUBMIT_PRUNE,
+        GroupAction::Resync => operated::RESYNC_SUBMIT,
     };
     catalog.text(key)
+}
+
+/// The box to tick of a refresh or a sync, and under it what a prune does.
+fn option(view: &View, action: GroupAction) -> Element {
+    let (label, on, prunes) = match action {
+        GroupAction::Refresh { hard } => (operated::REFRESH_HARD, hard, false),
+        GroupAction::Sync { prune } => (operated::SYNC_PRUNE, prune, prune),
+        _ => return rsx! {},
+    };
+    let tick_box = super::operate::option_box(view, label, on);
+    let prunes = prunes.then(|| {
+        [keys::EFFECT_SYNC_PRUNE, words::DELETE_CONSEQUENCE_FINAL]
+            .map(|key| view.catalog().text(key))
+    });
+    rsx! {
+        {tick_box}
+        if let Some([line, last]) = prunes {
+            div { class: "delete-consequences", role: "note",
+                p { "{line}" }
+                p { class: "final", "{last}" }
+            }
+        }
+    }
 }
 
 /// The context and the identity; with `places`, the namespaces with their counts and the
@@ -695,6 +734,9 @@ fn notes(view: &View, confirmation: &GroupConfirmation) -> Element {
                 "names",
                 &listed(catalog, applications, *more as usize),
             ),
+            GroupNote::NoPeriodicRefresh { objects } => {
+                catalog.text_count(keys::NOTE_NO_PERIODIC, u64::from(*objects), &[])
+            }
         })
         .enumerate()
         .collect();

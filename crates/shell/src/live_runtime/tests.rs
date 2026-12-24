@@ -186,7 +186,7 @@ pub(super) fn fake_server(user: &str, eso: bool) -> FakeApiServer {
 
 /// [`fake_server`], whose discovery also lists the Argo CD and cert-manager CRDs when
 /// `crds`.
-fn fake_server_with(user: &str, eso: bool, crds: bool) -> FakeApiServer {
+pub(super) fn fake_server_with(user: &str, eso: bool, crds: bool) -> FakeApiServer {
     let server = FakeApiServer::new();
     let review = json!({
         "kind": "SelfSubjectReview",

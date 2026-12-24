@@ -65,6 +65,8 @@ pub mod param {
     pub const JSON_PATH: &str = "json_path";
     /// A file path.
     pub const PATH: &str = "path";
+    /// The number of a version of a Deployment (`deployment.kubernetes.io/revision`).
+    pub const REVISION: &str = "revision";
     /// A process exit code.
     pub const EXIT_CODE: &str = "exit_code";
     /// The API server URL of a context (`https://host:port`), never with credentials.
@@ -146,6 +148,12 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
+    /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
+    /// family for all of them: the parameters name the kind and the object).
+    Write,
+    /// `create.*`: the objects created from a text of manifests (the text, the dry runs,
+    /// the `POST`s).
+    Create,
     /// `group.*`: a group action that has no popup, and why it skips an object.
     Group,
     /// `port_forward.*`: a port-forward that cannot start or that ended.
@@ -548,8 +556,9 @@ pub enum Code {
     /// kind, an invalid container name).
     #[serde(rename = "protected.invalid_target")]
     ProtectedInvalidTarget,
-    /// The app does not hold the uid of the object to scale, restart, cordon, suspend or
-    /// trigger yet (neither its open detail nor the row of its list): nothing was sent.
+    /// The app does not hold the uid of the object to scale, restart, cordon, suspend,
+    /// trigger, refresh, sync, resync or renew yet (neither its open detail nor the row of
+    /// its list): nothing was sent.
     #[serde(rename = "protected.uid_unknown")]
     ProtectedUidUnknown,
 
@@ -762,6 +771,89 @@ pub enum Code {
     #[serde(rename = "trigger.no_answer")]
     TriggerNoAnswer,
 
+    // ---- write.* ----
+    /// The request was refused (403); the parameters carry the `kubectl auth can-i`
+    /// command and the user.
+    #[serde(rename = "write.forbidden")]
+    WriteForbidden,
+    /// The object is gone (404): nothing was changed.
+    #[serde(rename = "write.not_found")]
+    WriteNotFound,
+    /// The object changed since it was shown (its uid is no longer the one shown, a sync
+    /// no longer deploys the revision shown, or somebody else wrote it in between: 409):
+    /// nothing was changed.
+    #[serde(rename = "write.conflict")]
+    WriteConflict,
+    /// The API server refused the change as invalid (400 or 422; the causes come with
+    /// the event): nothing was changed.
+    #[serde(rename = "write.invalid")]
+    WriteInvalid,
+    /// The API server refused the request with another status.
+    #[serde(rename = "write.failed")]
+    WriteFailed,
+    /// No answer in time (or the connection dropped after the request left): the
+    /// change may have been applied.
+    #[serde(rename = "write.no_answer")]
+    WriteNoAnswer,
+    /// Argo CD already runs an operation on the Application (a sync, or a rollback):
+    /// nothing was sent.
+    #[serde(rename = "write.sync_running")]
+    WriteSyncRunning,
+    /// cert-manager is already issuing the Certificate: nothing was sent.
+    #[serde(rename = "write.renew_running")]
+    WriteRenewRunning,
+    /// The rollout of the Deployment is paused, so it cannot be rolled back (as `kubectl
+    /// rollout undo` refuses it): nothing was sent.
+    #[serde(rename = "write.rollout_paused")]
+    WriteRolloutPaused,
+    /// The Deployment no longer keeps the version (`revision`), or keeps no other than the
+    /// current one: nothing was sent.
+    #[serde(rename = "write.revision_gone")]
+    WriteRevisionGone,
+    /// The version (`revision`) is the one the Deployment runs already: nothing was sent.
+    #[serde(rename = "write.revision_current")]
+    WriteRevisionCurrent,
+
+    // ---- create.* ----
+    /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
+    /// did not when the app connected: nothing was sent.
+    #[serde(rename = "create.unknown_kind")]
+    CreateUnknownKind,
+    /// The kind is defined by a CustomResourceDefinition of the same text: it must exist first.
+    /// Nothing was sent.
+    #[serde(rename = "create.definition_first")]
+    CreateDefinitionFirst,
+    /// The text holds this object twice: nothing was sent.
+    #[serde(rename = "create.duplicate")]
+    CreateDuplicate,
+    /// A document has no `apiVersion`, `kind` or name, or is not an object: nothing was sent.
+    #[serde(rename = "create.not_an_object")]
+    CreateNotAnObject,
+    /// The text holds no manifest: nothing was sent.
+    #[serde(rename = "create.empty")]
+    CreateEmpty,
+    /// The text holds more than `count` objects: nothing was sent.
+    #[serde(rename = "create.too_many")]
+    CreateTooMany,
+    /// 403: the identity may not create this kind there.
+    #[serde(rename = "create.forbidden")]
+    CreateForbidden,
+    /// 404: its namespace, or this version of its kind, does not exist.
+    #[serde(rename = "create.not_found")]
+    CreateNotFound,
+    /// 409: an object of this kind and name exists already; it was not changed.
+    #[serde(rename = "create.exists")]
+    CreateExists,
+    /// 400 or 422: the API server refuses the object, with its causes.
+    #[serde(rename = "create.invalid")]
+    CreateInvalid,
+    /// Any other refusal (`status`).
+    #[serde(rename = "create.failed")]
+    CreateFailed,
+    /// No answer came: the object may have been created.
+    #[serde(rename = "create.no_answer")]
+    CreateNoAnswer,
+
     // ---- group.* ----
     /// More objects are checked than one group action takes (`count` at most, `total`
     /// checked).
@@ -952,7 +1044,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 215] = [
+    pub const ALL: [Code; 238] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1117,6 +1209,29 @@ impl Code {
         Code::TriggerInvalid,
         Code::TriggerFailed,
         Code::TriggerNoAnswer,
+        Code::WriteForbidden,
+        Code::WriteNotFound,
+        Code::WriteConflict,
+        Code::WriteInvalid,
+        Code::WriteFailed,
+        Code::WriteNoAnswer,
+        Code::WriteSyncRunning,
+        Code::WriteRenewRunning,
+        Code::WriteRolloutPaused,
+        Code::WriteRevisionGone,
+        Code::WriteRevisionCurrent,
+        Code::CreateUnknownKind,
+        Code::CreateDefinitionFirst,
+        Code::CreateDuplicate,
+        Code::CreateNotAnObject,
+        Code::CreateEmpty,
+        Code::CreateTooMany,
+        Code::CreateForbidden,
+        Code::CreateNotFound,
+        Code::CreateExists,
+        Code::CreateInvalid,
+        Code::CreateFailed,
+        Code::CreateNoAnswer,
         Code::GroupTooMany,
         Code::GroupRunning,
         Code::GroupNothingToSend,
@@ -1337,6 +1452,29 @@ impl Code {
             Code::TriggerInvalid => "trigger.invalid",
             Code::TriggerFailed => "trigger.failed",
             Code::TriggerNoAnswer => "trigger.no_answer",
+            Code::WriteForbidden => "write.forbidden",
+            Code::WriteNotFound => "write.not_found",
+            Code::WriteConflict => "write.conflict",
+            Code::WriteInvalid => "write.invalid",
+            Code::WriteFailed => "write.failed",
+            Code::WriteNoAnswer => "write.no_answer",
+            Code::WriteSyncRunning => "write.sync_running",
+            Code::WriteRenewRunning => "write.renew_running",
+            Code::WriteRolloutPaused => "write.rollout_paused",
+            Code::WriteRevisionGone => "write.revision_gone",
+            Code::WriteRevisionCurrent => "write.revision_current",
+            Code::CreateUnknownKind => "create.unknown_kind",
+            Code::CreateDefinitionFirst => "create.definition_first",
+            Code::CreateDuplicate => "create.duplicate",
+            Code::CreateNotAnObject => "create.not_an_object",
+            Code::CreateEmpty => "create.empty",
+            Code::CreateTooMany => "create.too_many",
+            Code::CreateForbidden => "create.forbidden",
+            Code::CreateNotFound => "create.not_found",
+            Code::CreateExists => "create.exists",
+            Code::CreateInvalid => "create.invalid",
+            Code::CreateFailed => "create.failed",
+            Code::CreateNoAnswer => "create.no_answer",
             Code::GroupTooMany => "group.too_many",
             Code::GroupRunning => "group.running",
             Code::GroupNothingToSend => "group.nothing_to_send",
@@ -1428,6 +1566,8 @@ impl Code {
             "cordon" => CodeFamily::Cordon,
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
+            "write" => CodeFamily::Write,
+            "create" => CodeFamily::Create,
             "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,
             "assistant" => CodeFamily::Assistant,
@@ -1510,6 +1650,7 @@ mod tests {
         assert_eq!(Code::ScaleConflict.family(), CodeFamily::Scale);
         assert_eq!(Code::RestartNoAnswer.family(), CodeFamily::Restart);
         assert_eq!(Code::ProtectedUidUnknown.family(), CodeFamily::Protected);
+        assert_eq!(Code::CreateExists.family(), CodeFamily::Create);
         assert_eq!(Code::GroupAlreadyScaled.family(), CodeFamily::Group);
         assert_eq!(
             Code::PortForwardLostConnection.family(),
