@@ -138,6 +138,7 @@ fn fixture_of(key: ObjectKey, fields: Vec<SummaryField>, column: &str, cell: Cel
         marks: Default::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        meters: Default::default(),
         deleted: false,
     });
     view.table.unfiltered_count = 1;

@@ -100,6 +100,8 @@ pub mod port_forward;
 // The cluster overview: the dashboard summary, the periodic readings of the live host
 // and the local history of the counters.
 pub mod overview;
+// What Pods and Nodes use: the reading of metrics-server and its last hour.
+pub mod usage;
 // The issue list of the Issues screen: failing objects grouped by root cause, from the
 // state and the readings, merged on the certain causes of their chains.
 pub mod issues;

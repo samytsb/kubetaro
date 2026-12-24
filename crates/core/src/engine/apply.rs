@@ -441,7 +441,8 @@ impl Engine {
                 self.pod_index.update(&key, Some(&pod));
                 let replaced =
                     is_replaced(self.state.pods.get(&key).map(|pod| &pod.meta), &pod.meta);
-                let row = pod_row(&key, &pod);
+                let mut row = pod_row(&key, &pod);
+                row.meters = row.meters.with_used(self.usage.tracker.used(&key));
                 let restarts = self.overview.sampler.pods_mut().observe(&key, &pod, &row);
                 self.overview.sampler.note_restarts(restarts);
                 self.fleet.tracker.observe(&key, &pod, &row, now);

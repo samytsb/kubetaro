@@ -1,10 +1,12 @@
 //! "Place libre": what no Pod has asked for, on every Node or on the one marked. The bars
-//! are requests, as the scheduler counts them, never use: the app reads no metrics, and
-//! the legend says "demandé" (O1 of `docs/behaviour.md`). What is left on a Node that takes
-//! no Pod is hatched at the end of the bar, and is not counted as free.
+//! are requests, as the scheduler counts them, and the legend says "demandé" (O1 of
+//! `docs/behaviour.md`). With metrics-server a thin bar inside shows what is really used
+//! ("utilisé"): it does not change what is free. What is left on a Node that takes no Pod
+//! is hatched at the end of the bar, and is not counted as free.
 
 use dioxus::prelude::*;
 use kd_catalog::room::keys;
+use kd_catalog::usage::keys as usage_keys;
 
 use super::page::{Amounts, Free, Page, pods_word};
 use super::table::Table;
@@ -13,6 +15,7 @@ use crate::overview::deck::Rect;
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Stop};
 use crate::text::display_safe;
+use crate::ui::usage;
 
 /// One meter.
 struct Meter {
@@ -22,11 +25,13 @@ struct Meter {
     word: String,
     /// The share asked for, in percent.
     asked: f64,
+    /// The share really used, in percent, when it is measured.
+    used: Option<f64>,
     /// What is left on the Nodes that take no Pod, in percent.
     closed: f64,
-    /// The numbers of the table: free, asked for, on unavailable Nodes, offered.
-    cells: [String; 4],
-    /// What the hatched end of the bar is, when it has one.
+    /// The numbers of the table: free, asked for, used, on unavailable Nodes, offered.
+    cells: [String; 5],
+    /// What the marks of the bar are: what is used, its hatched end.
     note: Option<String>,
     /// The whole sentence, for who does not see the bar.
     say: String,
@@ -41,6 +46,7 @@ pub(super) fn render(page: &Page<'_>, free: &Free) -> Element {
         None => catalog.text(keys::FREE),
     };
     let asked = catalog.text(keys::REQUESTED);
+    let used = free.cpu.used.is_some().then(|| catalog.text(keys::USED));
     let class = page.stop_class("deck-free", Stop::FreeRoom);
     // The Pods that ask for nothing are in none of these figures: the tooltip and the table
     // say so.
@@ -67,6 +73,9 @@ pub(super) fn render(page: &Page<'_>, free: &Free) -> Element {
                     }
                     div { class: "track",
                         div { class: "asked", width: "{meter.asked:.1}%" }
+                        if let Some(used) = meter.used {
+                            div { class: "used", width: "{used:.1}%" }
+                        }
                         // Thinner than a pixel it would be a stain.
                         if meter.closed >= 0.5 {
                             div { class: "closed", width: "{meter.closed:.1}%" }
@@ -82,6 +91,12 @@ pub(super) fn render(page: &Page<'_>, free: &Free) -> Element {
             h3 { class: "f-secondary",
                 span { class: "cut", "{title}" }
                 span { class: "keys",
+                    if let Some(used) = used {
+                        span {
+                            i { class: "k-used" }
+                            "{used}"
+                        }
+                    }
                     span {
                         i { class: "k-asked" }
                         "{asked}"
@@ -117,7 +132,7 @@ fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
         let (value, count) = cores(milli);
         catalog.text_count(keys::CORES, count, &[("value", &value)])
     };
-    let memory = |mib: u64| amount(page, mib);
+    let memory = |mib: u64| usage::memory(catalog, mib);
     let places = |count: u64| catalog.count(count);
     let left = cores(free.cpu.left());
     let say_cpu = catalog.text_with(keys::FREE_CPU, &[("value", &left.0)]);
@@ -135,7 +150,7 @@ fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
             let value = memory(left);
             let say = catalog.text_with(keys::FREE_MEMORY, &[("value", &value)]);
             // The words follow the number as it is written: "11 Ti libres".
-            let count = in_unit(left).0 as u64;
+            let count = usage::in_unit(left).0 as u64;
             let name = catalog.text(keys::MEMORY);
             meter(page, name, &free.memory, &memory, count, say)
         },
@@ -162,49 +177,39 @@ fn meter(
         0 => 0.0,
         offered => (part as f64 / offered as f64 * 100.0).min(100.0),
     };
+    let used = amounts.used.map(|used| {
+        let value = text(used);
+        let name = catalog.text(usage_keys::USED);
+        let said = catalog.text_with(usage_keys::PART, &[("name", &name), ("value", &value)]);
+        (value, said)
+    });
     let closed = (amounts.closed > 0).then(|| {
         let value = text(amounts.closed);
         catalog.text_with(keys::FREE_CLOSED, &[("value", &value)])
     });
     let value = text(amounts.left());
+    let (used, said) = used.unzip();
+    let notes: Vec<String> = [said, closed].into_iter().flatten().collect();
+    let note = (!notes.is_empty()).then(|| notes.join(". "));
     Meter {
         name,
         word: catalog.text_count(keys::FREE_WORD, count, &[]),
         asked: share(amounts.asked),
+        used: amounts.used.map(share),
         closed: share(amounts.closed),
         cells: [
             value.clone(),
             text(amounts.asked),
+            used.unwrap_or_else(|| "–".to_string()),
             text(amounts.closed),
             text(amounts.offered),
         ],
-        say: match &closed {
-            Some(closed) => format!("{say}. {closed}"),
+        say: match &note {
+            Some(note) => format!("{say}. {note}"),
             None => say,
         },
         value,
-        note: closed,
-    }
-}
-
-/// An amount of memory, in the unit that keeps two or three digits: "812 Mi", "11 Ti".
-fn amount(page: &Page<'_>, mib: u64) -> String {
-    let catalog = page.catalog();
-    let (value, unit) = in_unit(mib);
-    let text = if value < 10.0 {
-        catalog.percent_number(value)
-    } else {
-        catalog.count(value.round() as u64)
-    };
-    format!("{text}\u{a0}{unit}")
-}
-
-/// `mib` in the unit it is written in.
-fn in_unit(mib: u64) -> (f64, &'static str) {
-    match mib {
-        0..1_024 => (mib as f64, "Mi"),
-        1_024..1_048_576 => (mib as f64 / 1_024.0, "Gi"),
-        _ => (mib as f64 / 1_048_576.0, "Ti"),
+        note,
     }
 }
 
@@ -225,21 +230,30 @@ pub(super) fn table(page: &Page<'_>) -> Option<Table> {
     let catalog = page.catalog();
     let free = page.free()?;
     let word = catalog.text_count(keys::FREE_WORD, 1, &[]);
+    let measured = free.cpu.used.is_some();
+    let mut head = vec![
+        String::new(),
+        word,
+        catalog.text(keys::REQUESTED),
+        catalog.text(keys::COL_CLOSED),
+        catalog.text(keys::COL_TOTAL),
+    ];
+    if measured {
+        head.insert(3, catalog.text(keys::USED));
+    }
     Some(Table {
         stop: Stop::FreeRoom,
         title: catalog.text(keys::FREE),
-        head: vec![
-            String::new(),
-            word,
-            catalog.text(keys::REQUESTED),
-            catalog.text(keys::COL_CLOSED),
-            catalog.text(keys::COL_TOTAL),
-        ],
+        head,
         rows: meters(page, &free)
             .into_iter()
             .map(|meter| {
-                let [free, asked, closed, offered] = meter.cells;
-                vec![meter.name, free, asked, closed, offered]
+                let [free, asked, used, closed, offered] = meter.cells;
+                let mut row = vec![meter.name, free, asked, closed, offered];
+                if measured {
+                    row.insert(3, used);
+                }
+                row
             })
             .collect(),
         note: silent(page, &free),

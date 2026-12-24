@@ -378,7 +378,7 @@ async fn watch_once<F: FnMut(KindFeed)>(
                 version = page.resource_version.clone().or(version);
                 converter.set_now(jiff::Timestamp::now().as_millisecond());
                 for row in converter.rows(&page) {
-                    sink(KindFeed::Upsert(row));
+                    sink(KindFeed::Upsert(Box::new(row)));
                 }
             }
             TableWatchEvent::Delete(page) => {

@@ -78,6 +78,7 @@ pub mod secret_values;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod tables;
+pub mod usage;
 pub mod why;
 
 use std::cell::RefCell;

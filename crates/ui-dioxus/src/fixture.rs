@@ -44,6 +44,7 @@ use crate::state::{DetailUi, Region, Screen, UiState};
 pub mod fleet;
 pub mod group;
 pub mod overview;
+pub mod usage;
 
 /// 13/11/2026 18:31 UTC: when the cached state was observed.
 pub const CACHE_AT: UnixMillis = 1_794_594_660_000;
@@ -125,6 +126,7 @@ pub fn pod_row(line: PodLine, now: UnixMillis) -> PodRow {
         node: node.map(str::to_string),
         created_at: now - age,
         labels: Default::default(),
+        meters: Default::default(),
         deleted: false,
     }
 }
@@ -1487,6 +1489,7 @@ pub fn pod_detail() -> DetailView {
             previous_by_default: false,
             image: Some("registry.example.io/payments/api-migrate:2.14.3".to_string()),
             ports: Vec::new(),
+            meters: Default::default(),
         },
         ContainerView {
             name: "envoy".to_string(),
@@ -1499,6 +1502,7 @@ pub fn pod_detail() -> DetailView {
             previous_by_default: false,
             image: Some("envoyproxy/envoy:v1.31.2".to_string()),
             ports: Vec::new(),
+            meters: usage::asked("envoy"),
         },
         ContainerView {
             name: DETAIL_APP_CONTAINER.to_string(),
@@ -1525,6 +1529,7 @@ pub fn pod_detail() -> DetailView {
                 node_port: None,
                 container: None,
             }],
+            meters: usage::asked(DETAIL_APP_CONTAINER),
         },
     ];
     DetailView {
@@ -1564,6 +1569,7 @@ pub fn pod_detail() -> DetailView {
                 },
             ],
             service_account: Some("api".to_string()),
+            meters: Default::default(),
         }),
         events: vec![
             DetailEvent {

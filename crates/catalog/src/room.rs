@@ -126,6 +126,8 @@ pub mod keys {
     pub const NOW: &str = "room.now";
     /// "requested": the legend of the meters of the free room (requests, not use).
     pub const REQUESTED: &str = "room.requested";
+    /// "used": the mark of what is used in the free room, and a column of its table.
+    pub const USED: &str = "room.used";
     /// "{count} Services" (counted): the last line of the charts.
     pub const SERVICES: &str = "room.services";
     /// "{count} without endpoints" (counted): after the Services, on the last line.
@@ -326,6 +328,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NOT_RUNNING,
     keys::NOW,
     keys::REQUESTED,
+    keys::USED,
     keys::SERVICES,
     keys::SERVICES_WITHOUT,
     keys::SINCE_BUCKET,

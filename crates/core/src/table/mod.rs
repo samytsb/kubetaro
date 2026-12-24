@@ -49,7 +49,8 @@ use std::collections::BTreeMap;
 use kd_api::search::{SearchQuery, ShownWords};
 use kd_api::time::DurationMillis;
 use kd_api::view::{
-    CheckChange, ListView, NamespaceFilter, SectionFreshness, SortSpec, TableId, ViewCounts,
+    CheckChange, ListView, NamespaceFilter, SectionFreshness, SortColumn, SortSpec, TableId,
+    ViewCounts,
 };
 use kd_api::{ObjectKey, TableSnapshot, UnixMillis};
 use rpds::VectorSync;
@@ -285,6 +286,37 @@ impl<R: TableRow> Table<R> {
                 .or_default() += 1;
         }
         self.rows.insert(key, row);
+        true
+    }
+
+    /// Changes a row in place for a number its object does not hold: the CPU and memory it
+    /// uses. `change` must leave the key, the namespace, the filter and the saved views of
+    /// the row as they are. Returns whether the row changed.
+    ///
+    /// In a frozen order this is not a pending update, unless the table is sorted by that
+    /// number: the order is then out of date.
+    pub fn refresh(&mut self, key: &ObjectKey, change: impl FnOnce(&mut R)) -> bool {
+        let Some(previous) = self.rows.get(key) else {
+            return false;
+        };
+        let mut row = previous.clone();
+        change(&mut row);
+        if *previous == row {
+            return false;
+        }
+        let shown = self.shows(&row);
+        match &mut self.order {
+            Order::Live(live) => {
+                live.note_upsert(shown.then_some(previous), &row, shown, self.sort);
+            }
+            Order::Frozen(frozen)
+                if matches!(self.sort.column, SortColumn::Cpu | SortColumn::Memory) =>
+            {
+                frozen.note_upsert(&row, shown);
+            }
+            Order::Frozen(frozen) => frozen.refresh(&row),
+        }
+        self.rows.insert(key.clone(), row);
         true
     }
 
@@ -704,6 +736,7 @@ mod tests {
             node: None,
             created_at: 0,
             labels: Default::default(),
+            meters: Default::default(),
             deleted: false,
         }
     }

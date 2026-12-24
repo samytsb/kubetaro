@@ -272,6 +272,8 @@ fn api_keys() -> Vec<&'static str> {
         SortColumn::Ready,
         SortColumn::Status,
         SortColumn::Restarts,
+        SortColumn::Cpu,
+        SortColumn::Memory,
         SortColumn::Node,
         SortColumn::Age,
         SortColumn::Store,
@@ -293,6 +295,7 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend_from_slice(kd_catalog::lists::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::group::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::room::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::usage::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::detail::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::why::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::issues::ALL_KEYS);

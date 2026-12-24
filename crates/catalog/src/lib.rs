@@ -66,6 +66,7 @@ pub mod room;
 pub mod strings;
 pub mod tables;
 pub mod template;
+pub mod usage;
 pub mod why;
 
 use jiff::tz::TimeZone;
@@ -96,12 +97,14 @@ pub fn sort_arrow(direction: SortDirection) -> &'static str {
 }
 
 /// Columns of the Pods table, in display order.
-pub const PODS_COLUMNS: [SortColumn; 7] = [
+pub const PODS_COLUMNS: [SortColumn; 9] = [
     SortColumn::Name,
     SortColumn::Namespace,
     SortColumn::Ready,
     SortColumn::Status,
     SortColumn::Restarts,
+    SortColumn::Cpu,
+    SortColumn::Memory,
     SortColumn::Node,
     SortColumn::Age,
 ];
@@ -575,7 +578,12 @@ impl Catalog {
         if sort == SortSpec::default() {
             return self.text(keys::TABLE_SORT_DEFAULT);
         }
-        let column = self.column(sort.column).to_lowercase();
+        let column = self.column(sort.column);
+        let column = match sort.column {
+            // An acronym keeps its capitals.
+            SortColumn::Cpu => column,
+            _ => column.to_lowercase(),
+        };
         self.text_with(
             keys::TABLE_SORT_BY,
             &[("column", &column), ("arrow", sort_arrow(sort.direction))],
@@ -828,6 +836,11 @@ impl Catalog {
             detail::keys::CHAIN_THIS
         };
         self.text_with(key, &[("kind", kind)])
+    }
+
+    /// "18:31:09" in the catalog time zone, for readings less than a minute apart.
+    pub fn time_seconds(&self, at: UnixMillis) -> String {
+        format::time_hms(at, &self.time_zone)
     }
 
     /// "18:31" in the catalog time zone.

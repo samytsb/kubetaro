@@ -33,6 +33,7 @@ pub mod search;
 pub mod secret_values;
 pub mod text;
 pub mod time;
+pub mod usage;
 pub mod view;
 
 pub use chain::ChainDocument;

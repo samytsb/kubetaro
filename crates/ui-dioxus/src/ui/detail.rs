@@ -66,6 +66,7 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{format, keys};
 use kd_tokens::layout;
 
+use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place, Surface};
 use crate::keys::{
@@ -977,6 +978,7 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         }
         DetailSummary::Pod(pod) => rsx! {
             {containers_part(view, key, pod)}
+            {super::usage::section(view, Subject::Pod(key))}
             {conditions_part(view, &pod.conditions)}
         },
         DetailSummary::ExternalSecret(summary) => rsx! {
@@ -990,9 +992,16 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         DetailSummary::Keys(keys_summary) => keys_part(view, key, keys_summary),
         DetailSummary::Other => rsx! {},
         // The key fields of its kind, the part of its group, its conditions.
-        DetailSummary::Resource(summary) => rsx! {
-            div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
-        },
+        DetailSummary::Resource(summary) => {
+            let usage = Subject::of(key, &summary.kind_name, &summary.api_version)
+                .map(|subject| super::usage::section(view, subject));
+            rsx! {
+                if let Some(usage) = usage {
+                    {usage}
+                }
+                div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
+            }
+        }
     };
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
@@ -1139,6 +1148,7 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
     // Its ports, each with its own forward of the Pod.
     let ports =
         (!container.ports.is_empty()).then(|| super::ports::rows(view, pod, &container.ports));
+    let usage = super::usage::container(view, pod, &container.name, &container.meters);
     rsx! {
         div { key: "{name}", class: "ctr",
             div { class: "top",
@@ -1163,6 +1173,9 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
             }
             if let Some(last) = last {
                 p { class: "ct-last", "{last}" }
+            }
+            if let Some(usage) = usage {
+                {usage}
             }
             if let Some(ports) = ports {
                 {ports}

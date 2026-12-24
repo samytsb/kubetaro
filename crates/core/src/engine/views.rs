@@ -81,6 +81,13 @@ impl<R: TableRow> PublishedTable<R> {
         changed
     }
 
+    /// Changes the row of `key` in place, for a number the object does not hold (what it
+    /// uses): published like a delta, but counted neither as an update nor for the
+    /// highlight rule.
+    pub(crate) fn refresh(&mut self, key: &ObjectKey, change: impl FnOnce(&mut R)) {
+        self.dirty |= self.table.refresh(key, change);
+    }
+
     /// Removes the row of `key`, deleted by a delta of `scope`.
     pub(crate) fn remove(&mut self, key: &ObjectKey, scope: &Scope) -> bool {
         let changed = self.table.remove(key);

@@ -133,6 +133,17 @@ The app sends these requests for as long as a context is connected, on any scree
       that doubles, up to 5 minutes.
   - **Secrets are never among these readings.** The app's Secret count is the count of
     the namespace watches.
+- **The CPU and memory used.** When discovery lists `metrics.k8s.io` (metrics-server), two
+  GETs, `/apis/metrics.k8s.io/v1beta1/nodes` and `/apis/metrics.k8s.io/v1beta1/pods`,
+  every 30 s, or every minute above 1 000 Pods.
+  - When discovery does not list it, no request is sent. When discovery failed, one try
+    tells; a cluster that does not serve it is asked again every 5 minutes.
+  - When the Pods of every namespace are refused (403), they are read in the namespaces the
+    app watches, one GET each (`/apis/metrics.k8s.io/v1beta1/namespaces/<ns>/pods`), at
+    most about twelve requests a minute. A refused read is asked again after skipping ten
+    of its turns.
+  - A server that pushes back gets the same pauses as for the overview readings.
+  - The numbers stay in memory, for an hour at most.
 - **Discovery and identity.** GETs for discovery and the server version, and one `POST`
   of a `SelfSubjectReview` per connection attempt to learn who you are. The API server
   stores nothing for it.

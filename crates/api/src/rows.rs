@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::key::ObjectKey;
 use crate::time::UnixMillis;
+use crate::usage::Meters;
 
 /// How bad the state of a row is. Used by the default sort (severity, then namespace,
 /// then name): the default sort puts the highest severity first.
@@ -38,7 +39,8 @@ pub struct ReadyCount {
     pub total: u32,
 }
 
-/// One row of the Pods table: Name, Namespace, Ready, Status, Restarts, Node, Age.
+/// One row of the Pods table: Name, Namespace, Ready, Status, Restarts, CPU, Memory, Node,
+/// Age.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PodRow {
     /// Key of the Pod.
@@ -62,6 +64,9 @@ pub struct PodRow {
     /// `metadata.labels`, read by the search ([`crate::search`]).
     #[serde(default, skip_serializing_if = "RowLabels::is_empty")]
     pub labels: RowLabels,
+    /// The CPU and memory of its containers: used, asked for, allowed.
+    #[serde(default, skip_serializing_if = "Meters::is_empty")]
+    pub meters: Meters,
     /// The Pod was deleted while the order is frozen: the row stays, greyed, until reorder.
     pub deleted: bool,
 }

@@ -969,7 +969,7 @@ says where its keys work (Pods and External Secrets, and the detail of an Applic
 or a Certificate: the generic lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
 Why tab of the drawer, not in the list); "Objet" has one line per tab,
 each with its key ("Pourquoi `w`" tagged "quand il échoue": the tab is there only
-then), then "Copier la chaîne `y`", "Retour ⌘[", the shell,
+then), then "Le graphique en tableau `t`" (M4), "Copier la chaîne `y`", "Retour ⌘[", the shell,
 "Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
@@ -1001,7 +1001,8 @@ chips and the pill with "Protégé", L3), the filter row (44 px: the tokens, the
 detail drawer of a row on the right once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
 over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no chart band, no KPI tiles, no key-hint
-strip, no row count repeated in the filter row: the charts are on the dashboard only.
+strip, no row count repeated in the filter row: the charts are on the dashboard and in
+the detail of an object (M4).
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
@@ -1132,8 +1133,8 @@ kind was named before it in the same sentence. Anything ambiguous stays text.
 (Pods, External Secrets, every generic kind) and on the Issues screen (`kd_api::search`).
 The text is cut into terms at the spaces; every term must match, in any case. A plain
 term matches the name, the namespace, the status and every column the list can show,
-shown or hidden (the Pods: node, ready count, restarts; the External Secrets: state,
-store; a generic kind: every cell of the server but the times), and also a label key.
+shown or hidden (the Pods: node, ready count, restarts, never the CPU and memory; the
+External Secrets: state, store; a generic kind: every cell of the server but the times), and also a label key.
 The state of an ExternalSecret matches as the table shows it, in the language of the UI
 ("échec" or "retard" in French; the UI sends the words of its State column with the
 filter), and by its English name (`failing`, `late`, `synced`, `unknown`).
@@ -1148,7 +1149,8 @@ which hides the list): "Colonnes par défaut", the name (always shown,
 it cannot be hidden), then one checkbox per column; ↑ ↓ move, Space toggles, Enter,
 Escape and `c` close, a click toggles, each toggle applies at once. The default columns
 are every column of the Pods and External Secrets tables, and the priority-0 columns of
-a generic kind (with its namespace when several namespaces show). The choice is kept
+a generic kind (with its namespace when several namespaces show), with CPU and Memory on
+the Pods and the Nodes once they are measured (M2). The choice is kept
 per list for the session, across a context switch; it is not saved in a file yet. A
 hidden column gives its room to the others; the search still reads it.
 
@@ -1300,8 +1302,9 @@ cause banner (the sentence of the cause as its title, the chain in one line endi
 "ce Pod", "Voir la chaîne `w`", "Copier la chaîne `y`"), drawn only from a chain the
 app already holds for the object (V6); "Conteneurs" (name, image in mono `--text-3`, the state at
 the right in its tone, "en attente · CreateContainerConfigError", the last termination,
-the raw message with the names of the objects the app holds as links, V7, and its
-ports) or the key fields of the kind ("Synchronisation" of an ExternalSecret, the
+the raw message with the names of the objects the app holds as links, V7, its CPU and
+memory, M3, and its ports), then "Consommation" (M4), which comes first for a Node and a
+workload; or the key fields of the kind ("Synchronisation" of an ExternalSecret, the
 provider of a store, the keys of a Secret with "Afficher les valeurs", the fields of a
 generic kind); "Ports" for a Service (its `spec.ports`), a Deployment or a StatefulSet
 (the container ports of its Pod template, each with its container): one row per port
@@ -1628,8 +1631,8 @@ wrong, and since when. From top to bottom:
   (O5).
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
   more namespaces, five and "n autres", which opens the table); "Place libre" (cores, memory and
-  Pod places that no Pod has asked for, "demandé" and not used: the app reads no metrics); and
-  a last line with the volume claims and the Services.
+  Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
+  inside it is "utilisé", M5); and a last line with the volume claims and the Services.
 
 The grid is the same in every window. A small one (under 1 240 px wide or 780 px high) has a
 lower header, smaller type and tighter rows; no part is left out. When the charts need more
@@ -1825,6 +1828,59 @@ whether its layer is shown, the mode, the size of the window, "Reduce motion",
 whether the window is visible and where the pointer is. It is sent no message, sends none, and
 asks for no address but its own file, which the app holds in memory. It makes no code and no
 markup, and stores nothing.
+
+## M1 to M5: the CPU and memory used
+
+**M1. Where the numbers come from.** metrics-server, read by the app every 30 s, every
+minute above 1 000 Pods (`docs/network.md`): it only knows the present. The app keeps the
+readings it made, an hour at most, in memory: never on disk, never sent to the assistant.
+A new connection to another cluster starts again from nothing. What an object asks for and
+its limit are in the object itself, and need no metrics-server. A Pod whose containers do
+not all have a limit has none; neither has a workload with such a Pod. A reading that
+fails keeps the last numbers for five turns, then they are not shown any more. Nothing
+that was not measured is drawn as a zero: a time without a reading is a hole in the curve.
+
+**M2. In the lists.** The Pods and the Nodes have two columns, "CPU" and "Mémoire", before
+"Nœud" and before the age. They come with the first reading: a cluster without
+metrics-server never shows two empty columns. The number is what is used ("120m", "1,5" for
+a core and a half, "812 Mi"); the bar after it ends at the limit (at what a Node offers; at
+twice the request when there is no limit), its fill is what is used and its tick what is
+asked for. An object that asks for nothing and has no limit has its number and no bar. "–"
+is a Pod that was not measured (it did not start, it ended). From 90 % of its limit on, the
+number and the bar of a Pod take the colour of a problem; a Node near what it offers is
+only busy. The tooltip says the three numbers in full. A click on a header sorts, the
+largest first; new readings never move the rows of a list in use, as any other update. Short
+of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
+
+**M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
+with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
+for and its limit are written instead. Nothing when nothing is known.
+
+**M4. "Consommation".** In the Overview of the drawer of a Pod (after its containers), of a
+Node and of a workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job; first): two
+charts side by side, one above the other when the drawer is narrow, for the CPU and the
+memory. Above each, what is used now and what that is of the limit ("82 % de la limite"),
+of what a Node offers, or of what is asked for when there is no limit. The curve covers the
+last 5, 15, 30 or 60 minutes, the shortest that holds every reading; a thin vertical line
+shows where they begin ("Mesuré depuis 08:29"). The limit is a solid line, what is asked for
+a dashed one, both named under the chart with their value. A reading above 90 % of the limit
+has a red dot. A workload is the sum of its Pods that were measured ("Somme de 3 Pods
+mesurés"); its past stays the sum of the Pods it had then. What it asks for and its limit
+count every Pod that did not end, measured or not: that much is reserved.
+
+The pointer shows the reading under it. A chart takes the focus (Tab): ← and → mark a
+reading on both charts, Home and End the first and the last, Escape releases it. `t`, or
+"En tableau" in the heading, shows the readings as a table, the last one first.
+
+Without numbers the section is one sentence, and no chart: "Première mesure en cours…", no
+metrics-server on the cluster, a refusal (403), a failure with its code (over the last
+charts while they are still shown), or "metrics-server n'a encore rien mesuré ici" (a Pod
+that did not start, a Node that is down).
+
+**M5. The free room.** On the Overview, the bars of "Place libre" for the CPU and the memory
+have a thin bar inside: what the Nodes really use, "utilisé" in the legend, in the tooltip
+and in the table. It does not change what is free: the scheduler counts what is asked for.
+It is not drawn when a Node that is ready was not measured.
 
 ## C1 to C6: the cluster assistant
 

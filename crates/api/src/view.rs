@@ -40,6 +40,10 @@ pub enum SortColumn {
     Status,
     /// Restarts (Pods).
     Restarts,
+    /// CPU used (Pods, Nodes).
+    Cpu,
+    /// Memory used (Pods, Nodes).
+    Memory,
     /// Node (Pods).
     Node,
     /// Age, from the creation time (Pods).
@@ -572,6 +576,7 @@ mod tests {
             node: None,
             created_at: 0,
             labels: Default::default(),
+            meters: Default::default(),
             deleted: false,
         }
     }

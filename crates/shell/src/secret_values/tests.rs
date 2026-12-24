@@ -122,6 +122,7 @@ fn row(key: ObjectKey, version: Option<&str>) -> GenericRow {
         marks: Default::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        meters: Default::default(),
         deleted: false,
     }
 }
@@ -357,12 +358,12 @@ fn another_resource_version_or_a_delete_hides_the_values() {
     // The generic browser's feed.
     let mut host = SecretValuesHost::new();
     shown(&mut host, &db, Some("1"));
-    host.kind_feed(&KindFeed::Upsert(row(db.clone(), Some("1"))));
-    host.kind_feed(&KindFeed::Upsert(row(db.clone(), None)));
-    host.kind_feed(&KindFeed::Upsert(row(token(), Some("7"))));
+    host.kind_feed(&KindFeed::Upsert(Box::new(row(db.clone(), Some("1")))));
+    host.kind_feed(&KindFeed::Upsert(Box::new(row(db.clone(), None))));
+    host.kind_feed(&KindFeed::Upsert(Box::new(row(token(), Some("7")))));
     host.kind_feed(&KindFeed::Delete(token()));
     assert!(sent(&mut host).is_empty());
-    host.kind_feed(&KindFeed::Upsert(row(db.clone(), Some("2"))));
+    host.kind_feed(&KindFeed::Upsert(Box::new(row(db.clone(), Some("2")))));
     assert_eq!(hidden(&sent(&mut host)), Some(HideReason::Changed));
     shown(&mut host, &db, Some("2"));
     host.kind_feed(&KindFeed::Rows(vec![
@@ -391,7 +392,7 @@ fn an_answer_older_than_a_version_seen_while_reading_is_not_shown() {
     assert_eq!(host.current(), None);
     // The same version seen while reading: shown.
     let id = read(&mut host, &db);
-    host.kind_feed(&KindFeed::Upsert(row(db.clone(), Some("5"))));
+    host.kind_feed(&KindFeed::Upsert(Box::new(row(db.clone(), Some("5")))));
     host.apply(SecretValuesInput {
         id,
         result: values(Some("5")),

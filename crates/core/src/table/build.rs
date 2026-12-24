@@ -24,6 +24,7 @@ pub fn pod_row(key: &ObjectKey, pod: &Pod) -> PodRow {
         node: pod.node_name.as_ref().map(|node| node.to_string()),
         created_at: pod.meta.created_at,
         labels: row_labels(&pod.meta.labels),
+        meters: pod.meters(),
         deleted: false,
     }
 }

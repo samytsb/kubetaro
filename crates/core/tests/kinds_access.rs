@@ -156,6 +156,7 @@ fn generic_row(plural: &str, namespace: Option<&str>, name: &str, cells: &[&str]
         marks: Default::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        meters: Default::default(),
         deleted: false,
     }
 }

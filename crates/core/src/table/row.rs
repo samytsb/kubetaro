@@ -51,6 +51,9 @@ impl TableRow for PodRow {
             SortColumn::Ready => compare_ready(self.ready, other.ready),
             SortColumn::Status => self.status.cmp(&other.status),
             SortColumn::Restarts => self.restarts.cmp(&other.restarts),
+            // A Pod that is not measured comes after every other one, the largest first.
+            SortColumn::Cpu => self.meters.cpu.used.cmp(&other.meters.cpu.used),
+            SortColumn::Memory => self.meters.memory.used.cmp(&other.meters.memory.used),
             SortColumn::Node => self.node.cmp(&other.node),
             // The column shows an age: the most recent creation has the smallest age.
             SortColumn::Age => other.created_at.cmp(&self.created_at),
@@ -109,6 +112,8 @@ impl TableRow for ExternalSecretRow {
             SortColumn::Ready
             | SortColumn::Status
             | SortColumn::Restarts
+            | SortColumn::Cpu
+            | SortColumn::Memory
             | SortColumn::Node
             | SortColumn::Age
             | SortColumn::Cell(_) => Ordering::Equal,

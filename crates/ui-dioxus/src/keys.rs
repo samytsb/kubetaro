@@ -2096,6 +2096,13 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     match tab {
         DetailTab::Logs => logs_key(ui, input, cx.logs),
         DetailTab::Why => chain_move_key(ui, input, cx),
+        // The charts of the CPU and memory as a table, and back.
+        DetailTab::Overview if input.is_char("t") || input.is_char("T") => {
+            if let Some(detail) = ui.detail.as_mut() {
+                detail.usage.table = !detail.usage.table;
+            }
+            KeyOutcome::handled(Vec::new())
+        }
         // j/k move the selection of the list under a drawer that shows one of its rows,
         // as in the list (the drawer follows); the arrows and the page keys scroll. The
         // list must be on screen: on Issues, the dashboard or the port-forwards

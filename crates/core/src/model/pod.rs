@@ -2,10 +2,11 @@
 //!
 //! A Pod is reduced at deserialization to the fields below. Never kept: env literal
 //! `value`s, the rest of the spec, probes, annotations outside the allowlist. Kept for
-//! the detail: the image and the declared ports of each container. Kept for the free
-//! room of the Overview: the sum of the requests.
+//! the detail: the image, the declared ports, the requests and the limits of each
+//! container. Kept for the free room of the Overview: the sum of the requests.
 
 use kd_api::UnixMillis;
+use kd_api::usage::{Meter, Meters};
 use serde::{Deserialize, Serialize};
 
 use super::condition::{Condition, find_condition};
@@ -123,6 +124,48 @@ pub struct ContainerSpec {
     /// `ports[]`, in spec order (the Forward buttons of the detail).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<ContainerPort>,
+    /// `resources`: the CPU and memory it asks for and may take.
+    #[serde(skip_serializing_if = "ContainerResources::is_empty")]
+    pub resources: ContainerResources,
+}
+
+/// The CPU and memory of `resources` of a container. `None`: not written, or not
+/// understood. A limit of 0 is no limit, as for the kubelet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContainerResources {
+    /// `requests.cpu`, in thousandths of a core.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_request: Option<u32>,
+    /// `limits.cpu`, in thousandths of a core.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_limit: Option<u32>,
+    /// `requests.memory`, in MiB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_request: Option<u32>,
+    /// `limits.memory`, in MiB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_limit: Option<u32>,
+}
+
+impl ContainerResources {
+    /// Whether nothing is written.
+    pub fn is_empty(&self) -> bool {
+        *self == ContainerResources::default()
+    }
+
+    /// The same numbers for the UI; what is used is not known here.
+    pub fn meters(&self) -> Meters {
+        let meter = |request, limit| Meter {
+            used: None,
+            request,
+            limit,
+        };
+        Meters {
+            cpu: meter(self.cpu_request, self.cpu_limit),
+            memory: meter(self.memory_request, self.memory_limit),
+        }
+    }
 }
 
 /// One `ports[]` entry of a container.
@@ -265,6 +308,49 @@ impl Pod {
     pub fn is_ready(&self) -> bool {
         self.condition("Ready")
             .is_some_and(|condition| condition.is_true("Ready"))
+    }
+
+    /// What the Pod asks for and may take. The requests are those the scheduler adds up;
+    /// the limit is the sum of the containers that run together (the sidecars too), and
+    /// there is none when one of them has none.
+    pub fn meters(&self) -> Meters {
+        let limit = |of: fn(&ContainerResources) -> Option<u32>| {
+            let mut running = self
+                .containers
+                .iter()
+                .chain(
+                    self.init_containers
+                        .iter()
+                        .filter(|container| container.is_restartable_init()),
+                )
+                .map(|container| of(&container.resources))
+                .peekable();
+            running.peek()?;
+            running.try_fold(0u32, |sum, own| Some(sum.saturating_add(own?)))
+        };
+        let asked = |of: fn(&PodRequests) -> u32| {
+            self.requests
+                .as_ref()
+                .map(of)
+                .filter(|request| *request > 0)
+        };
+        Meters {
+            cpu: Meter {
+                used: None,
+                request: asked(|requests| requests.cpu_milli),
+                limit: limit(|resources| resources.cpu_limit),
+            },
+            memory: Meter {
+                used: None,
+                request: asked(|requests| requests.memory_mib),
+                limit: limit(|resources| resources.memory_limit),
+            },
+        }
+    }
+
+    /// Whether the Pod ended: it uses nothing and asks for nothing any more.
+    pub fn has_ended(&self) -> bool {
+        matches!(self.phase, Some(PodPhase::Succeeded | PodPhase::Failed))
     }
 
     /// Every container spec: init, regular, then ephemeral.

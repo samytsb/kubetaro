@@ -141,6 +141,9 @@ pub struct LiveTuning {
     /// the first pass over every kind goes at most one second apart); `None` turns
     /// them off (see `kd_core::overview::probe`).
     pub overview_probe_every: Option<Duration>,
+    /// Time between two readings of the CPU and memory used (30 s); `None` turns them off
+    /// (see `kd_core::usage`).
+    pub usage_every: Option<Duration>,
 }
 
 impl Default for LiveTuning {
@@ -156,6 +159,7 @@ impl Default for LiveTuning {
             interactive_timeout: Duration::from_secs(300),
             reconnect_after: Duration::from_secs(30),
             overview_probe_every: Some(Duration::from_secs(15)),
+            usage_every: Some(Duration::from_secs(30)),
         }
     }
 }
@@ -641,6 +645,7 @@ pub struct LiveHost {
     pub(crate) kind_view: kd_api::resources::KindViewCell,
     pub(crate) palette: crate::palette::PaletteCell,
     pub(crate) fleet: kd_api::fleet::FleetCell,
+    pub(crate) usage: kd_api::usage::UsageCell,
     pub(crate) events: EventReceiver,
     pub(crate) commands: CommandSender,
     pub(crate) contexts: Vec<ContextEntry>,
@@ -710,6 +715,11 @@ impl LiveHost {
     /// ([`kd_api::fleet::FleetCell::set_wanted`]).
     pub fn fleet(&self) -> kd_api::fleet::FleetCell {
         self.fleet.clone()
+    }
+
+    /// The CPU and memory that Pods and Nodes use, published at each reading.
+    pub fn usage(&self) -> kd_api::usage::UsageCell {
+        self.usage.clone()
     }
 
     /// The event receiver (keep a single reader).
@@ -839,6 +849,7 @@ pub struct NoContextHost {
     kind_view: kd_api::resources::KindViewCell,
     palette: crate::palette::PaletteCell,
     fleet: kd_api::fleet::FleetCell,
+    usage: kd_api::usage::UsageCell,
     events: EventReceiver,
     commands: CommandSender,
     status: Box<HostStatus>,
@@ -880,6 +891,7 @@ impl NoContextHost {
             kind_view: kd_api::resources::KindViewCell::new(kd_api::resources::KindView::closed()),
             palette: crate::palette::PaletteCell::new(),
             fleet: kd_api::fleet::FleetCell::new(),
+            usage: kd_api::usage::UsageCell::new(),
             events: EventReceiver { events },
             commands: CommandSender { control },
             status: Box::new(status),
@@ -931,6 +943,11 @@ impl NoContextHost {
     /// A snapshot nothing fills.
     pub fn fleet(&self) -> kd_api::fleet::FleetCell {
         self.fleet.clone()
+    }
+
+    /// A snapshot nothing fills.
+    pub fn usage(&self) -> kd_api::usage::UsageCell {
+        self.usage.clone()
     }
 
     /// A receiver that never has an event.
@@ -1061,6 +1078,14 @@ impl Host {
         match self {
             Host::Live(host) => host.fleet(),
             Host::NoContext(host) => host.fleet(),
+        }
+    }
+
+    /// The CPU and memory that Pods and Nodes use.
+    pub fn usage(&self) -> kd_api::usage::UsageCell {
+        match self {
+            Host::Live(host) => host.usage(),
+            Host::NoContext(host) => host.usage(),
         }
     }
 

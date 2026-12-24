@@ -765,9 +765,9 @@ impl Default for ProbePacing {
 
 /// The server pushed back on a probe: 429, 5xx, or no answer within the deadline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Pushback {
+pub(crate) struct Pushback {
     /// The `Retry-After` of a 429 or a 503, at most five minutes.
-    retry_after: Option<Duration>,
+    pub(crate) retry_after: Option<Duration>,
 }
 
 /// One run of a probe: its result, and whether the server pushed back.
@@ -787,9 +787,10 @@ impl ProbeRun {
     }
 }
 
-/// The wait between two probes of the loop.
+/// The wait between two probes of the loop (and between two readings of the usage,
+/// [`crate::usage`]).
 #[derive(Debug, Default)]
-struct ProbeBackoff {
+pub(crate) struct ProbeBackoff {
     /// Consecutive runs the server pushed back.
     pushbacks: u32,
 }
@@ -800,7 +801,17 @@ impl ProbeBackoff {
     /// consecutive push back, jittered, at most [`BACKOFF_MAX`]. The first pass (`gap`
     /// of one second) thus slows down as soon as the server pushes back.
     fn wait_after(&mut self, run: &ProbeRun, gap: Duration, every: Duration) -> Duration {
-        let Some(pushback) = run.pushback else {
+        self.wait(run.pushback, gap, every)
+    }
+
+    /// The same, given how the server pushed back, if it did.
+    pub(crate) fn wait(
+        &mut self,
+        pushback: Option<Pushback>,
+        gap: Duration,
+        every: Duration,
+    ) -> Duration {
+        let Some(pushback) = pushback else {
             self.pushbacks = 0;
             return gap;
         };
@@ -850,7 +861,7 @@ pub async fn run_probes<F>(
 }
 
 /// The wall clock (outcome times, `Retry-After` given as an HTTP date).
-fn now_millis() -> UnixMillis {
+pub(crate) fn now_millis() -> UnixMillis {
     jiff::Timestamp::now().as_millisecond()
 }
 
@@ -871,7 +882,7 @@ async fn run_once(
 }
 
 /// What went wrong with one page.
-enum Failure {
+pub(crate) enum Failure {
     /// 403.
     Forbidden,
     /// The body went over [`MAX_PAGE_BYTES`].
@@ -1036,7 +1047,7 @@ async fn fetch_page(
     loop {
         let request = list_request(probe, form, *rows, continue_token)
             .ok_or(Failure::Failed(Code::WatchError, None))?;
-        match exchange(transport, scheduler, request, form).await {
+        match exchange(transport, scheduler, request, form == Form::Metadata).await {
             Err(Failure::TooLarge) if *rows > MIN_PAGE_SIZE => {
                 *rows = (*rows / 2).max(MIN_PAGE_SIZE);
             }
@@ -1089,17 +1100,16 @@ fn percent_encode(value: &str) -> String {
     encoded
 }
 
-/// Sends a page request with a permit of the LIST scheduler and reads its body. A
-/// metadata page is checked before its body is read: 406 and 415, or a `Content-Type`
-/// that is not JSON in metadata form, fail with `watch.metadata_unsupported`.
-async fn exchange(
+/// Sends a request with a permit of the LIST scheduler and reads its body. A `metadata`
+/// page is checked before its body is read: 406 and 415, or a `Content-Type` that is not
+/// JSON in metadata form, fail with `watch.metadata_unsupported`.
+pub(crate) async fn exchange(
     transport: &dyn ApiTransport,
     scheduler: &ListScheduler,
     request: ApiRequest,
-    form: Form,
+    metadata: bool,
 ) -> Result<Bytes, Failure> {
     let _permit = scheduler.acquire(ListPriority::Background).await;
-    let metadata = form == Form::Metadata;
     let read = async {
         let response = transport.send(request).await.map_err(|error| {
             let code = error.code();

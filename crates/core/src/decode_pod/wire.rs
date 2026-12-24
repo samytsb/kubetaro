@@ -138,7 +138,7 @@ pub struct WirePodSpec {
 }
 
 /// The kept part of a container: its name, its `restartPolicy`, its references, its
-/// image, its ports and its requests.
+/// image, its ports, its requests and its limits.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainer {
@@ -163,13 +163,16 @@ pub struct WireContainer {
     pub resources: WireResources,
 }
 
-/// `resources` of a container. `limits` and `claims` are skipped.
+/// `resources` of a container. `claims` is skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct WireResources {
     /// `requests`.
     #[serde(deserialize_with = "null_as_default")]
     pub requests: WireQuantities,
+    /// `limits`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub limits: WireQuantities,
 }
 
 /// The two quantities the app adds up. The others (`ephemeral-storage`, GPUs) are

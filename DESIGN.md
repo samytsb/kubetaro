@@ -324,7 +324,7 @@ the lanes for restarts, Warning Events, syncs (refused ones point down) and unav
 
 The cabinets, the namespace bars and the problems know only what is *still failing or open now*, from the moment each one began. The page says it: "The Nodes and the namespaces show only the Pods still failing now".
 
-**What each chart needs.** *Today*: the UI already receives it. *Core*: the core holds it, no message carries it. *Read*: a new read of the API server. *Metrics*: `metrics.k8s.io`, **which the app does not read at all**; container requests and limits are not decoded either. In **bold**, the pages a chart leads. Containers, conditions and related objects come after the charts, in the order of D4.
+**What each chart needs.** *Today*: the UI already receives it. *Core*: the core holds it, no message carries it. *Read*: a new read of the API server. *Metrics*: `metrics.k8s.io`, read every 30 s and kept for an hour in memory (rules M1 to M5 of docs/behaviour.md), with the requests and limits of the containers. Drawn today: the meters of the Pods and Nodes lists and of a container, usage against request and limit in the detail of a Pod, a Node and a workload, "used" in the free room. In **bold**, the pages a chart leads. Containers, conditions and related objects come after the charts, in the order of D4.
 
 | Chart | Question | Where | Data |
 |---|---|---|---|

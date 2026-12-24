@@ -36,6 +36,7 @@ use kd_api::detail::{DetailView, YamlText};
 use kd_api::fleet::{FleetCell, FleetSnapshot};
 use kd_api::resources::{KindList, KindView};
 use kd_api::rows::{ExternalSecretRow, PodRow};
+use kd_api::usage::UsageSnapshot;
 use kd_api::view::{TableId, TableSnapshot};
 use kd_api::{
     Code, Command, ConnectionCommand, Event, EventMessage, Generation, ObjectKey, Params,
@@ -227,6 +228,8 @@ pub struct Fixture {
     pub palette: kd_shell::palette::PaletteCell,
     /// The Nodes and the Pods of the Overview (nothing to draw by default).
     pub fleet: FleetCell,
+    /// The CPU and memory used (nothing read by default).
+    pub usage: Arc<UsageSnapshot>,
     /// Where the settings dialog of the assistant saves its key: a key store in memory
     /// (never the Keychain), or the one of the configuration of [`Source::offline`].
     pub key_store: Arc<dyn kd_shell::ApiKeyStore>,
@@ -258,6 +261,7 @@ impl Fixture {
             offline: None,
             palette: kd_shell::palette::PaletteCell::new(),
             fleet: FleetCell::default(),
+            usage: Arc::default(),
             key_store: Arc::new(kd_shell::MemoryKeyStore::default()),
         }
     }
@@ -454,6 +458,7 @@ impl Source {
                     kinds: slot.host.kinds().load(),
                     kind_view: slot.host.kind_view().load(),
                     fleet: slot.host.fleet().load(),
+                    usage: slot.host.usage().load(),
                     status: Arc::new(slot.host.status()),
                     now: slot.host.now(),
                     contexts: Arc::clone(&slot.contexts),
@@ -466,6 +471,7 @@ impl Source {
                 kinds: Arc::clone(&fixture.kinds),
                 kind_view: Arc::clone(&fixture.kind_view),
                 fleet: fixture.fleet.load(),
+                usage: Arc::clone(&fixture.usage),
                 status: Arc::new(fixture.status.clone()),
                 now: fixture.now,
                 contexts: fixture.contexts.clone().into(),
@@ -781,6 +787,8 @@ pub struct Frame {
     pub kind_view: Arc<KindView>,
     /// The Nodes and the Pods of the Overview.
     pub fleet: Arc<FleetSnapshot>,
+    /// The CPU and memory that Pods and Nodes use.
+    pub usage: Arc<UsageSnapshot>,
     /// A copy of the host status (with the live connection).
     pub status: Arc<HostStatus>,
     /// The host clock: every age and time of the frame uses it.

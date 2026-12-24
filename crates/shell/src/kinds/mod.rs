@@ -316,6 +316,11 @@ impl KindHost {
         self.browser.checked()
     }
 
+    /// Hands over the CPU and memory of the Nodes after a reading of metrics-server.
+    pub(crate) fn set_node_meters(&mut self, meters: Vec<(String, kd_api::usage::Meters)>) {
+        self.browser.set_node_meters(meters);
+    }
+
     /// Unchecks these rows of the open table: their group action was accepted.
     pub(crate) fn uncheck(&mut self, keys: &[ObjectKey]) {
         self.browser.uncheck(keys);
@@ -984,7 +989,7 @@ fn update_cache(cache: &mut TableCache, feed: &KindFeed) {
             cache.status = Some(KindStatus::Ok);
         }
         KindFeed::Upsert(row) => {
-            cache.rows.insert(row.key.clone(), row.clone());
+            cache.rows.insert(row.key.clone(), row.as_ref().clone());
         }
         KindFeed::Delete(key) => {
             cache.rows.remove(key);

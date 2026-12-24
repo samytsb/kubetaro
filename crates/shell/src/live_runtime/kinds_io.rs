@@ -20,8 +20,9 @@ use kd_core::kinds::builtin_kinds;
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
 use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object, run_table};
+use kd_core::usage::MetricsServed;
 use kd_core::yaml::yaml_tab_with_base;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
 use super::EngineInput;
@@ -41,11 +42,13 @@ pub(super) struct KindTasks {
 impl KindTasks {
     /// The tasks of a session; discovery starts at once. What it finds also tells the
     /// overview readings whether the Argo CD and cert-manager CRDs are served
-    /// (`served`; nothing is served after a failed discovery).
+    /// (`served`; nothing is served after a failed discovery), and whether metrics-server
+    /// can be read (`metrics`).
     pub(super) fn new(
         transport: Arc<dyn ApiTransport>,
         inputs: Sender<EngineInput>,
         served: ServedCrds,
+        metrics: watch::Sender<MetricsServed>,
     ) -> Self {
         let discovery = {
             let transport = Arc::clone(&transport);
@@ -55,11 +58,13 @@ impl KindTasks {
                 let list = match discover(&*transport).await {
                     Ok(resources) => {
                         let list = build_kind_list(&resources, now);
+                        metrics.send_replace(MetricsServed::from_resources(&resources));
                         served.note_kinds(&list.kinds);
                         list
                     }
                     Err(code) => {
                         tracing::info!(code = code.as_str(), "discovery failed: known kinds only");
+                        metrics.send_replace(MetricsServed::Maybe);
                         KindList {
                             kinds: builtin_kinds(),
                             discovered_at: None,

@@ -96,6 +96,15 @@ impl<R: TableRow> FrozenView<R> {
         }
     }
 
+    /// Replaces a row already shown, without an update waiting for a reorder.
+    pub fn refresh(&mut self, row: &R) {
+        if let Some(position) = self.position(row.key())
+            && !self.greyed.contains(row.key())
+        {
+            self.rows.set_mut(position, row.clone());
+        }
+    }
+
     /// Records that a row was deleted: a shown row stays in place, greyed.
     pub fn note_removal(&mut self, mut row: R) {
         let Some(position) = self.position(row.key()) else {
@@ -158,6 +167,7 @@ mod tests {
             node: None,
             created_at: 0,
             labels: Default::default(),
+            meters: Default::default(),
             deleted: false,
         }
     }

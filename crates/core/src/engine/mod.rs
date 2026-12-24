@@ -52,6 +52,7 @@ mod outbox;
 mod overview_request;
 pub mod persistence;
 mod relist;
+mod usage_request;
 mod views;
 pub mod watches;
 
@@ -62,6 +63,7 @@ use kd_api::charts::{EsoKpis, EsoSegments};
 use kd_api::fleet::FleetCell;
 use kd_api::resources::{KindListCell, KindViewCell};
 use kd_api::rows::{ExternalSecretRow, PodRow};
+use kd_api::usage::UsageCell;
 use kd_api::view::TableId;
 use kd_api::{
     ChainDocument, Code, Command, CommandMessage, EventMessage, Freshness, Generation, Kind,
@@ -133,6 +135,8 @@ pub struct UiHandles {
     pub kind_view: KindViewCell,
     /// The Nodes and the Pods of the Overview, published while the UI wants them.
     pub fleet: FleetCell,
+    /// The CPU and memory used, published at each reading.
+    pub usage: UsageCell,
 }
 
 /// The channels and published views of a host, shared by the successive engines of
@@ -148,6 +152,7 @@ pub struct EngineChannels {
     kinds: KindListCell,
     kind_view: KindViewCell,
     fleet: FleetCell,
+    usage: UsageCell,
 }
 
 impl EngineChannels {
@@ -166,6 +171,7 @@ impl EngineChannels {
             kinds: KindListCell::default(),
             kind_view: KindViewCell::default(),
             fleet: FleetCell::default(),
+            usage: UsageCell::default(),
         }
     }
 
@@ -189,6 +195,7 @@ impl EngineChannels {
             kinds: self.kinds.clone(),
             kind_view: self.kind_view.clone(),
             fleet: self.fleet.clone(),
+            usage: self.usage.clone(),
         }
     }
 
@@ -273,6 +280,8 @@ pub struct Engine {
     issues: issues_request::Issues,
     /// The Nodes and the Pods of the Overview.
     fleet: fleet_request::Fleet,
+    /// The CPU and memory used.
+    usage: usage_request::UsageRequest,
     persistence: Persistence,
     /// The journal purge and the WAL checkpoints of the store.
     maintenance: maintenance::Maintenance,
@@ -337,6 +346,7 @@ impl Engine {
             eso_history,
             issues: issues_request::Issues::new(now),
             fleet: fleet_request::Fleet::new(channels.fleet.clone()),
+            usage: usage_request::UsageRequest::new(channels.usage.clone()),
             persistence: Persistence::new(store),
             maintenance: maintenance::Maintenance::new(now),
             context_gen: context_gen.max(FIRST_CONTEXT_GEN),

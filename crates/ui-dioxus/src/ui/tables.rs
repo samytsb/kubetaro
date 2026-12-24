@@ -18,10 +18,12 @@ use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::detail::DetailTab;
 use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow};
+use kd_api::usage::Resource;
 use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
 use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
 
+use super::usage::{self, Top};
 use super::{View, checks, focus_table, group, icons, row_menu};
 use crate::checks::RowPress;
 use crate::keys::{Effect, note_row_click, open_detail};
@@ -63,6 +65,12 @@ pub trait TableKind: 'static {
     /// not fit (the others only when much more room is missing,
     /// [`crate::table::fit_columns`]).
     const EARLY_GIVES: usize;
+
+    /// Whether the table has `column` now: CPU and memory come with the first reading of
+    /// metrics-server.
+    fn has(_frame: &Frame, _column: SortColumn) -> bool {
+        true
+    }
 
     /// The published view of this table in a frame.
     fn snapshot(frame: &Frame) -> &Arc<TableSnapshot<Self::Row>>;
@@ -124,8 +132,15 @@ impl TableKind for PodsTable {
         &frame.pods
     }
 
+    fn has(frame: &Frame, column: SortColumn) -> bool {
+        crate::columns::pods_have(frame, column)
+    }
+
     fn is_numeric(column: SortColumn) -> bool {
-        matches!(column, SortColumn::Restarts | SortColumn::Age)
+        matches!(
+            column,
+            SortColumn::Restarts | SortColumn::Cpu | SortColumn::Memory | SortColumn::Age
+        )
     }
 
     fn status_of(row: &PodRow) -> &str {
@@ -147,6 +162,8 @@ impl TableKind for PodsTable {
             mono_width(&catalog.ready(row.ready)),
             status_width(&row.status),
             cell_width(&catalog.count(u64::from(row.restarts))),
+            usage::cell_width(catalog, Resource::Cpu, &row.meters.cpu),
+            usage::cell_width(catalog, Resource::Memory, &row.meters.memory),
             node,
             cell_width(&catalog.age(row.created_at, view.frame.now)),
         ];
@@ -196,9 +213,15 @@ impl TableKind for PodsTable {
                 div { class: "cell num", "{restarts}" }
             }
             if shown(5) {
-                div { class: "cell mono", span { "{node}" } }
+                {usage::cell(catalog, Resource::Cpu, &row.meters.cpu, Top::Limit)}
             }
             if shown(6) {
+                {usage::cell(catalog, Resource::Memory, &row.meters.memory, Top::Limit)}
+            }
+            if shown(7) {
+                div { class: "cell mono", span { "{node}" } }
+            }
+            if shown(8) {
                 div { class: "cell num", "{age}" }
             }
         }
@@ -617,7 +640,10 @@ fn fit<T: TableKind>(
     let width = columns_width(view.ui.table_width(T::TABLE));
     // The columns hidden by hand ([`crate::columns`]): the others share their room.
     let columns = crate::columns::columns(T::SCREEN, &view.frame.kind_view, false);
-    let hidden = view.ui.columns.hidden(T::SCREEN, &columns);
+    let mut hidden = view.ui.columns.hidden(T::SCREEN, &columns);
+    for (hidden, column) in hidden.iter_mut().zip(T::COLUMNS) {
+        *hidden |= !T::has(&view.frame, *column);
+    }
     let list = list_key((
         T::TABLE,
         &hidden,

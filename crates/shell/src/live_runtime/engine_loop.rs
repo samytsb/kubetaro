@@ -132,6 +132,8 @@ pub(crate) struct EngineLoop {
     last_view_gen: u64,
     /// The snapshot of the Overview published last: the UI wakes when it moved.
     last_fleet_revision: u32,
+    /// The reading of metrics-server published last: the UI wakes when it moved.
+    last_usage_revision: u32,
     /// The context generation of the current engine.
     context_gen: u64,
     /// The YAML request and the log session of the detail view.
@@ -208,6 +210,7 @@ impl EngineLoop {
             status_gen: 0,
             last_view_gen: 0,
             last_fleet_revision: 0,
+            last_usage_revision: 0,
             context_gen,
             detail: DetailHost::new(),
             protected: ProtectedHost::new(),
@@ -328,8 +331,12 @@ impl EngineLoop {
         let fleet_revision = self.engine.fleet_revision();
         let fleet_published = fleet_revision != self.last_fleet_revision;
         self.last_fleet_revision = fleet_revision;
+        let usage_revision = self.engine.usage_revision();
+        let usage_published = usage_revision != self.last_usage_revision;
+        self.last_usage_revision = usage_revision;
         view_changed
             || fleet_published
+            || usage_published
             || status_changed
             || detail_sent
             || protected_sent
@@ -737,6 +744,10 @@ impl EngineLoop {
                 self.assistant.apply(input, &held);
             }
             EngineInput::Overview(outcome) => self.engine.apply_overview_reading(&outcome),
+            EngineInput::Usage(reading) => {
+                self.engine.apply_usage_reading(&reading);
+                self.kinds.set_node_meters(self.engine.node_meters());
+            }
         }
     }
 
@@ -889,7 +900,7 @@ impl EngineLoop {
 
     /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
     /// sorts, selections, the requested chain, the overview subscription, the seats of the
-    /// Nodes and the open detail (its YAML request and log session go on: they are not engine state).
+    /// Nodes, the usage of the last hour and the open detail (its YAML request and log session go on: they are not engine state).
     fn rebuild(&mut self, store: Option<PathBuf>, now: UnixMillis) {
         // The previous engine writes its last batch first: the new engine then
         // publishes last, so the views never go back to the previous partition.
@@ -914,6 +925,8 @@ impl EngineLoop {
         if let Err(error) = engine.load_snapshot(now) {
             tracing::warn!(error = %error, "the partition snapshot could not be read");
         }
+        // So do the readings of the CPU and memory used, over the rows it built.
+        engine.restore_usage(self.engine.take_usage());
         // The issues resolved today belong to the context, not to the partition.
         engine.restore_issue_memory(self.engine.issue_memory());
         self.engine = engine;

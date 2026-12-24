@@ -151,6 +151,8 @@ pub(crate) enum EngineInput {
     SecretValues(crate::secret_values::SecretValuesInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
+    /// What a reading of metrics-server gave.
+    Usage(kd_core::usage::UsageReading),
     /// What the read of a port-forward object or a running forward gave.
     PortForward(crate::port_forward::ForwardInput),
     /// What a question or the test of the assistant gave, and its questions about what
@@ -493,6 +495,7 @@ pub(crate) fn start(
         kind_view: handles.kind_view,
         palette,
         fleet: handles.fleet,
+        usage: handles.usage,
         events: EventReceiver {
             events: handles.events,
         },

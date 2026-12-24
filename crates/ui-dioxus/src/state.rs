@@ -536,6 +536,17 @@ pub struct DetailUi {
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
+    /// The two charts of its CPU and memory.
+    pub usage: UsageUi,
+}
+
+/// What is chosen on the charts of the CPU and memory of a detail (M4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UsageUi {
+    /// The reading the arrows marked, on both charts.
+    pub mark: Option<kd_api::UnixMillis>,
+    /// The readings are shown as a table (`t`).
+    pub table: bool,
 }
 
 impl DetailUi {
@@ -556,6 +567,7 @@ impl DetailUi {
             wide: false,
             due: None,
             edit: None,
+            usage: UsageUi::default(),
         }
     }
 

@@ -32,6 +32,8 @@ impl TableRow for GenericRow {
             SortColumn::Namespace => self.key.namespace.cmp(&other.key.namespace),
             // The column shows an age: the most recent creation has the smallest age.
             SortColumn::Age => other.created_at.cmp(&self.created_at),
+            SortColumn::Cpu => self.meters.cpu.used.cmp(&other.meters.cpu.used),
+            SortColumn::Memory => self.meters.memory.used.cmp(&other.meters.memory.used),
             SortColumn::Cell(index) => {
                 let index = usize::from(index);
                 compare_cells(self.cells.get(index), other.cells.get(index))

@@ -233,6 +233,7 @@ fn a_service_shows_its_ports_and_selected_pods() {
         marks: Default::default(),
         labels: vec![("kubernetes.io/service-name".to_string(), "web".to_string())],
         owners: Vec::new(),
+        meters: Default::default(),
         deleted: false,
     };
     let found = labelled(&relations("services", &service, &state(), &[row]));

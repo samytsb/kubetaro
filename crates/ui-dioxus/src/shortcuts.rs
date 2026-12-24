@@ -435,7 +435,7 @@ const WHY: [Shortcut; 2] = [
 /// "Objet": one line per tab, each with its own key (Why tagged "quand il échoue": the
 /// tab shows only then); the chain of the object, the way back, the shell, the
 /// port-forward, the edit and the delete.
-const OBJECT: [Shortcut; 12] = [
+const OBJECT: [Shortcut; 13] = [
     line(
         Label::Tab(DetailTab::Overview),
         Keys::One(Stroke::Char("d")),
@@ -466,6 +466,11 @@ const OBJECT: [Shortcut; 12] = [
     line(
         Label::Text(text::SHORTCUTS_TABS),
         Keys::Each(&[Stroke::Left, Stroke::Right]),
+        Place::Object,
+    ),
+    line(
+        Label::Text(room::KEYS_TABLE),
+        Keys::One(Stroke::Char("t")),
         Place::Object,
     ),
     // `y` copies the chain of a Pod or an ExternalSecret from every tab (the chain the

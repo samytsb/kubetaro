@@ -178,6 +178,10 @@ struct Io {
     decided: Option<Decided>,
     /// The latest namespaces of interest from the engine thread.
     interest: Interest,
+    /// The namespace of the context of the session.
+    context_namespace: Option<String>,
+    /// The namespaces to measure when the whole cluster is refused ([`Io::plan_usage`]).
+    usage_namespaces: tokio::sync::watch::Sender<Vec<String>>,
     /// The deletes in flight and the exec launcher.
     protected: ProtectedTasks,
     /// The read of the values of a Secret in flight.
@@ -229,6 +233,8 @@ impl Io {
             connected: Arc::new(AtomicBool::new(false)),
             decided: None,
             interest: Interest::default(),
+            context_namespace: None,
+            usage_namespaces: tokio::sync::watch::channel(Vec::new()).0,
             protected,
             secret_values,
             cluster_session: None,
@@ -536,12 +542,16 @@ impl Io {
         // The generic browser: discovery now, its tables when the engine thread asks.
         // Discovery tells the readings which CRDs the cluster serves.
         let served_crds = kd_core::overview::ServedCrds::new();
+        let (metrics_found, metrics_served) =
+            tokio::sync::watch::channel(kd_core::usage::MetricsServed::Unknown);
         let mut kinds = super::kinds_io::KindTasks::new(
             Arc::clone(&transport),
             self.inputs.clone(),
             served_crds.clone(),
+            metrics_found,
         );
         let transport_for_probes = Arc::clone(&transport);
+        let transport_for_usage = Arc::clone(&transport);
         let mut watches = WatchSet::new(super::watches::WatchSetParts {
             transport,
             inputs: self.inputs.clone(),
@@ -564,6 +574,16 @@ impl Io {
             served_crds,
             self.inputs.clone(),
         );
+        self.context_namespace = target.spec.namespace.clone();
+        self.plan_usage();
+        let usage = super::overview_io::start_usage(
+            transport_for_usage,
+            watches.scheduler(),
+            self.config.tuning.usage_every,
+            metrics_served,
+            self.usage_namespaces.subscribe(),
+            self.inputs.clone(),
+        );
         let assistant_transport = Arc::clone(&transport_for_session);
         self.assistant_session
             .send_modify(|session| session.transport = Some(assistant_transport));
@@ -579,8 +599,8 @@ impl Io {
         let ended = self
             .session(&mut watches, &mut detail, &mut kinds, &source)
             .await;
-        if let Some(probes) = probes {
-            probes.abort();
+        for readings in [probes, usage].into_iter().flatten() {
+            readings.abort();
         }
         drop(kinds);
         self.cluster_session = None;
@@ -591,6 +611,26 @@ impl Io {
         detail.end(Code::WatchUnreachable);
         drop(watches);
         ended
+    }
+
+    /// The namespaces whose Pods are measured when the whole cluster is refused: those the
+    /// watches read then, in the same order and within the same cap.
+    fn plan_usage(&self) {
+        let picked: Vec<String> = self
+            .interest
+            .picked
+            .iter()
+            .chain(&self.config.fallback_namespaces)
+            .cloned()
+            .collect();
+        let others: Vec<String> = self.interest.namespaces.iter().cloned().collect();
+        let plan = kd_core::identity::plan_namespaces(
+            self.context_namespace.as_deref(),
+            &picked,
+            &others,
+            usize::try_from(self.config.settings.namespace_cap).unwrap_or(usize::MAX),
+        );
+        self.usage_namespaces.send_replace(plan.tracked().to_vec());
     }
 
     /// Runs the watches until shutdown (or [`Attempt::Again`]), handling the commands of
@@ -608,6 +648,7 @@ impl Io {
                     None | Some(IoCommand::Shutdown) => return Attempt::Shutdown,
                     Some(IoCommand::Interest(interest)) => {
                         self.interest = interest.clone();
+                        self.plan_usage();
                         watches.set_interest(interest);
                     }
                     Some(IoCommand::RestartWatches) => watches.restart_all(),

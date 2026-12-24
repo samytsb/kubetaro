@@ -38,6 +38,7 @@ use crate::freshness::Freshness;
 use crate::key::{Kind, ObjectKey};
 use crate::rows::{EsoSyncState, ReadyCount, Severity, StoreRefRow};
 use crate::time::{DurationMillis, UnixMillis};
+use crate::usage::Meters;
 
 /// Most lines a log buffer keeps (a ring buffer of 10 000 lines).
 pub const LOG_RING_MAX_LINES: usize = 10_000;
@@ -305,6 +306,10 @@ pub struct PodSummary {
     /// `spec.serviceAccountName`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_account: Option<String>,
+    /// The CPU and memory the Pod asks for and may take. What it uses is in
+    /// [`crate::usage::UsageSnapshot`].
+    #[serde(default, skip_serializing_if = "Meters::is_empty")]
+    pub meters: Meters,
 }
 
 /// A Secret or a ConfigMap a Pod references, in the namespace of the Pod.
@@ -360,6 +365,9 @@ pub struct ContainerView {
     /// `ports`: the ports the container declares, in spec order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<PortView>,
+    /// `resources`: the CPU and memory it asks for and may take.
+    #[serde(default, skip_serializing_if = "Meters::is_empty")]
+    pub meters: Meters,
 }
 
 /// One declared port: a port of a Service (`spec.ports[]`), or a port of a container

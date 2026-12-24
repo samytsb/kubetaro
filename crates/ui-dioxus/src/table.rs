@@ -115,11 +115,13 @@ pub fn next_sort(current: SortSpec, clicked: SortColumn) -> SortSpec {
     }
 }
 
-/// The first direction of a column: largest first for severity and restarts, smallest
-/// first otherwise.
+/// The first direction of a column: largest first for severity, restarts, CPU and memory,
+/// smallest first otherwise.
 pub fn natural_direction(column: SortColumn) -> SortDirection {
     match column {
-        SortColumn::Severity | SortColumn::Restarts => SortDirection::Descending,
+        SortColumn::Severity | SortColumn::Restarts | SortColumn::Cpu | SortColumn::Memory => {
+            SortDirection::Descending
+        }
         _ => SortDirection::Ascending,
     }
 }
@@ -679,22 +681,25 @@ pub fn list_key(parts: impl std::hash::Hash) -> u64 {
 }
 
 /// The columns of the Pods list ([`kd_catalog::PODS_COLUMNS`]: Name, Namespace, Ready,
-/// Status, Restarts, Node, Age). Ready, Restarts and Age are never cut; a long status
+/// Status, Restarts, CPU, Memory, Node, Age). The numbers are never cut; a long status
 /// ("CreateContainerConfigError") may be, down to the width of the common ones
 /// ("CrashLoopBackOff", "ContainerCreating").
-pub const PODS_TRACKS: [Track; 7] = [
+pub const PODS_TRACKS: [Track; 9] = [
     Track::flexible(180.0, 1.3),
     Track::flexible(92.0, 0.45),
     Track::fixed(NEVER_CUT),
     Track::flexible(150.0, 1.0),
+    Track::fixed(NEVER_CUT),
+    Track::fixed(NEVER_CUT),
     Track::fixed(NEVER_CUT),
     Track::flexible(180.0, 0.8),
     Track::fixed(NEVER_CUT),
 ];
 
 /// How the Pods list gives room: Node goes first, then the Restarts header gives up
-/// its text (both as soon as the wanted widths do not fit: [`PODS_EARLY_GIVES`]).
-pub const PODS_GIVES: [Give; 2] = [Give::Drop(5), Give::Short(4)];
+/// its text, then Memory and CPU go (all as soon as the wanted widths do not fit:
+/// [`PODS_EARLY_GIVES`]).
+pub const PODS_GIVES: [Give; 4] = [Give::Drop(7), Give::Short(4), Give::Drop(6), Give::Drop(5)];
 
 /// The steps of [`PODS_GIVES`] that apply before a value is cut.
 pub const PODS_EARLY_GIVES: usize = PODS_GIVES.len();
@@ -798,6 +803,8 @@ mod tests {
             "Ready",
             "Status",
             restarts,
+            "CPU",
+            "Memory",
             "Node",
             "Age",
         ];
@@ -813,9 +820,35 @@ mod tests {
         wants[2].grow(mono_width("0/1"));
         wants[3].grow(status_width(status));
         wants[4].grow(cell_width("36"));
-        wants[5].grow(mono_width("kwok-node-3870"));
-        wants[6].grow(cell_width("160m"));
+        // The number and its bar (`ui::usage::cell_width`).
+        wants[5].grow(cell_width("460m") + 48.0);
+        wants[6].grow(cell_width("812 Mi") + 48.0);
+        wants[7].grow(mono_width("kwok-node-3870"));
+        wants[8].grow(cell_width("160m"));
         wants
+    }
+
+    /// The columns of a cluster without metrics-server: CPU and Memory are not there.
+    const UNMEASURED: [bool; 9] = [false, false, false, false, false, true, true, false, false];
+
+    /// The Pods list of [`UNMEASURED`] in `width`.
+    fn pods_fit(wants: &[Want], width: f64) -> Fit {
+        fit_columns_hiding(
+            &PODS_TRACKS,
+            wants,
+            &PODS_GIVES,
+            PODS_EARLY_GIVES,
+            width,
+            &UNMEASURED,
+        )
+    }
+
+    /// Whether `fit` shows every column the list has.
+    fn all_shown(fit: &Fit) -> bool {
+        fit.shown
+            .iter()
+            .zip(UNMEASURED)
+            .all(|(shown, absent)| *shown != absent)
     }
 
     /// The columns of the ExternalSecrets list of the dataset ("payment-gateway",
@@ -867,8 +900,8 @@ mod tests {
         for restarts in ["Restarts", "Neustarts"] {
             let wants = pod_wants(restarts, 27, "CrashLoopBackOff");
             for width in [WIDE, NARROW] {
-                let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
-                assert!(fit.shown.iter().all(|shown| *shown), "{restarts} {width}");
+                let fit = pods_fit(&wants, width);
+                assert!(all_shown(&fit), "{restarts} {width}");
                 assert!(fit.short.iter().all(|short| !short));
                 assert!(
                     nothing_cut(&PODS_TRACKS, &wants, &fit),
@@ -881,7 +914,7 @@ mod tests {
         }
         // The template: the name takes what the others leave, the others in pixels.
         let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
-        let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, WIDE);
+        let fit = pods_fit(&wants, WIDE);
         assert!(
             fit.template.starts_with("minmax(0, 1fr) "),
             "{}",
@@ -903,7 +936,7 @@ mod tests {
         let neustarts = header_width("Neustarts", false) + 2.0 * CELL_PADDING;
         for width in [WIDE, WIDE_DRAWER, NARROW] {
             let wants = pod_wants("Neustarts", 27, "CrashLoopBackOff");
-            let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+            let fit = pods_fit(&wants, width);
             assert!(!fit.short[4], "{width}");
             assert!(fit.widths[4] >= neustarts, "{width}: {}", fit.widths[4]);
         }
@@ -957,14 +990,8 @@ mod tests {
         );
         // The names of frame A2 ("exporter-w2jwc67lwt-229lh"...): 27 characters at most.
         let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
-        let with_drawer = fit_columns(
-            &PODS_TRACKS,
-            &wants,
-            &PODS_GIVES,
-            PODS_EARLY_GIVES,
-            WIDE_DRAWER,
-        );
-        assert!(!with_drawer.shown[5], "Node goes first");
+        let with_drawer = pods_fit(&wants, WIDE_DRAWER);
+        assert!(!with_drawer.shown[7], "Node goes first");
         assert!(
             with_drawer.shown[4] && !with_drawer.short[4],
             "one step is enough"
@@ -972,15 +999,9 @@ mod tests {
         assert!(nothing_cut(&PODS_TRACKS, &wants, &with_drawer));
         // Longer names and statuses at 1 280 px with the drawer: both steps, then cuts.
         let wants = pod_wants("Neustarts", 30, "CreateContainerConfigError");
-        let docked_small = fit_columns(
-            &PODS_TRACKS,
-            &wants,
-            &PODS_GIVES,
-            PODS_EARLY_GIVES,
-            DOCKED_SMALL,
-        );
+        let docked_small = pods_fit(&wants, DOCKED_SMALL);
         assert!(
-            !docked_small.shown[5] && docked_small.short[4],
+            !docked_small.shown[7] && docked_small.short[4],
             "then the Restarts header"
         );
         assert_eq!(docked_small.template.matches("px").count(), 5);
@@ -989,10 +1010,10 @@ mod tests {
         // every other column is at its narrowest width.
         let mut width = 900.0;
         while width >= 560.0 {
-            let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+            let fit = pods_fit(&wants, width);
             let (wanted, floors) = bounds(&PODS_TRACKS, &wants, &fit.shown, &fit.short);
             if !nothing_cut(&PODS_TRACKS, &wants, &fit) {
-                assert!(!fit.shown[5] && fit.short[4], "{width}");
+                assert!(!fit.shown[7] && fit.short[4], "{width}");
             }
             if fit.first_width < wanted[0] - 0.01 {
                 for index in (1..wanted.len()).filter(|index| fit.shown[*index]) {
@@ -1058,18 +1079,18 @@ mod tests {
     #[test]
     fn columns_give_way_before_a_long_name_is_cut() {
         let long = pod_wants("Restarts", 30, "CrashLoopBackOff");
-        let fit = fit_columns(&PODS_TRACKS, &long, &PODS_GIVES, PODS_EARLY_GIVES, NARROW);
-        assert!(fit.shown.iter().all(|shown| *shown) && nothing_cut(&PODS_TRACKS, &long, &fit));
+        let fit = pods_fit(&long, NARROW);
+        assert!(all_shown(&fit) && nothing_cut(&PODS_TRACKS, &long, &fit));
         // 40 px short of the wanted widths.
         let (wanted, _) = bounds(&PODS_TRACKS, &long, &fit.shown, &fit.short);
         let tight = wanted.iter().sum::<f64>() - 40.0;
-        let pods = fit_columns(&PODS_TRACKS, &long, &PODS_GIVES, PODS_EARLY_GIVES, tight);
-        assert!(!pods.shown[5], "Node gives way for the names");
+        let pods = pods_fit(&long, tight);
+        assert!(!pods.shown[7], "Node gives way for the names");
         assert!(!pods.short[4], "one step is enough");
         assert!(name_chars_in(pods.first_width) >= 30);
         let short = pod_wants("Restarts", 14, "CrashLoopBackOff");
-        let short_names = fit_columns(&PODS_TRACKS, &short, &PODS_GIVES, PODS_EARLY_GIVES, tight);
-        assert!(short_names.shown.iter().all(|shown| *shown));
+        let short_names = pods_fit(&short, tight);
+        assert!(all_shown(&short_names));
         assert!(nothing_cut(&PODS_TRACKS, &short, &short_names));
         // Steps past `early` only make the narrowest widths fit: the ExternalSecrets
         // list with the drawer at 1 440 px keeps every column for its names of 15
@@ -1097,6 +1118,25 @@ mod tests {
         assert!(!eso.shown[5] && eso.shown[2]);
     }
 
+    /// Once metrics-server was read, CPU and Memory fit whole in a window of 1 440 px, and
+    /// Node makes room for them in the narrowest one. With the drawer open they go before a
+    /// name is cut: the drawer has the numbers of its object.
+    #[test]
+    fn cpu_and_memory_never_cut_a_name() {
+        let fit = |name: usize, width: f64| {
+            let wants = pod_wants("Restarts", name, "CrashLoopBackOff");
+            let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
+            assert!(nothing_cut(&PODS_TRACKS, &wants, &fit), "{name} {width}");
+            assert!(name_chars_in(fit.first_width) >= name, "{name} {width}");
+            fit.shown
+        };
+        assert_eq!(fit(30, WIDE), [true; 9]);
+        let narrow = fit(27, NARROW);
+        assert!(narrow[5] && narrow[6] && !narrow[7], "Node goes first");
+        let drawer = fit(27, WIDE_DRAWER);
+        assert!(!drawer[6] && !drawer[7] && drawer[4]);
+    }
+
     /// The widths come from the rows drawn, but never shrink while the same list
     /// scrolls: a long value scrolled away keeps its room; another list (here, the
     /// table narrower: the drawer opened) starts again from what it draws.
@@ -1110,13 +1150,13 @@ mod tests {
         assert_eq!(first, top);
         let scrolled = memory.remember(TableId::Pods, list, below.clone());
         assert_eq!(scrolled, top, "nothing shrinks");
-        let fit = |wants: &[Want]| fit_columns(&PODS_TRACKS, wants, &PODS_GIVES, 2, WIDE);
+        let fit = |wants: &[Want]| pods_fit(wants, WIDE);
         assert_eq!(fit(&scrolled), fit(&top));
         // A longer value further down widens its column.
         let mut longer = below.clone();
-        longer[5].grow(mono_width("kwok-node-worker-pool-b-12345"));
+        longer[7].grow(mono_width("kwok-node-worker-pool-b-12345"));
         let grown = memory.remember(TableId::Pods, list, longer);
-        assert!(grown[5].value > top[5].value);
+        assert!(grown[7].value > top[7].value);
         assert_eq!(grown[0], top[0]);
         // Another table keeps its own; the same table on another list starts again.
         let eso = memory.remember(TableId::ExternalSecrets, 7, eso_wants(12));

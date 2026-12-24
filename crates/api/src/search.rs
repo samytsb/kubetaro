@@ -346,6 +346,7 @@ mod tests {
             node: Some("kind-worker".to_string()),
             created_at: 0,
             labels: RowLabels::from_pairs(labels.iter().copied()),
+            meters: Default::default(),
             deleted: false,
         }
     }
@@ -464,6 +465,7 @@ mod tests {
             marks: crate::view::ViewMarks::NONE,
             labels: vec![("kubernetes.io/os".to_string(), "linux".to_string())],
             owners: Vec::new(),
+            meters: Default::default(),
             deleted: false,
         };
         let matches = |row: &GenericRow, text: &str| SearchQuery::parse(text).matches(row);

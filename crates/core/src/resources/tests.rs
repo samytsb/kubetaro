@@ -357,6 +357,7 @@ fn uid_row(
         marks: Default::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        meters: Default::default(),
         deleted: false,
     }
 }
@@ -436,9 +437,9 @@ fn checked_rows_follow_their_objects_across_namespaces() {
     assert_eq!(view.table.pending_updates, 0);
 
     // A replacement seen by the watch, even when the two rows look the same.
-    browser.apply(KindFeed::Upsert(row("shop", "api", "u1")));
+    browser.apply(KindFeed::Upsert(Box::new(row("shop", "api", "u1"))));
     assert_eq!(names(&browser), ["api", "front"]);
-    browser.apply(KindFeed::Upsert(row("shop", "api", "u9")));
+    browser.apply(KindFeed::Upsert(Box::new(row("shop", "api", "u9"))));
     assert_eq!(names(&browser), ["front"]);
 
     // Another kind, then another context: nothing stays checked.

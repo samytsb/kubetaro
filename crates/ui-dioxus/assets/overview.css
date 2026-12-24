@@ -146,6 +146,7 @@
 .deck-in h3 > span:first-child::before, .deck-in h3 > button::before { content: "\200b"; font-size: 22px; }
 .deck-in h3 .keys { display: flex; align-items: center; gap: 14px; font-size: 12px; }
 .deck-in h3 .keys > span { display: flex; align-items: center; gap: 6px; word-spacing: 0.1em; }
+.deck-in .k-used { width: 10px; height: 3px; border-radius: 1.5px; background: var(--r-slab-ink); }
 .deck-in .k-asked { width: 0; height: 9px; border-left: 1.5px solid var(--r-slab-ink-2); }
 .deck-in h3.tight { font-stretch: 80%; }
 .deck-cabs h3, .deck-names h3, .deck-free h3, .deck-notes h3 { margin-bottom: 6px; }
@@ -312,8 +313,10 @@
 .meter { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 4px; line-height: 20px; }
 .meter .value { font-size: 12.5px; color: var(--r-slab-ink-2); white-space: nowrap; }
 .meter .value b { margin-right: 2px; font-size: 18px; font-weight: 360; font-stretch: 92%; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--r-slab-ink); }
-.meter .track { display: flex; justify-content: space-between; grid-column: 1 / 3; height: 7px; border-radius: 3px; overflow: hidden; background: var(--r-slab-wash); }
+.meter .track { position: relative; display: flex; justify-content: space-between; grid-column: 1 / 3; height: 7px; border-radius: 3px; overflow: hidden; background: var(--r-slab-wash); }
 .meter .asked { flex: none; box-sizing: border-box; height: 7px; background: color-mix(in srgb, var(--r-chart-calm) 88%, transparent); border-right: 1.5px solid var(--r-slab-ink-2); transition: width var(--r-t-fade) linear; }
+/* What is really used: a thin bar inside, from the same start. */
+.meter .used { position: absolute; left: 0; top: 2px; height: 3px; border-radius: 0 1.5px 1.5px 0; background: var(--r-slab-ink); transition: width var(--r-t-fade) linear; }
 .meter .closed { flex: none; height: 7px; background: repeating-linear-gradient(135deg, var(--r-chart-hatch) 0 1px, transparent 1px 5px); }
 .meter.on .name { font-weight: 600; }
 .sm .meter { row-gap: 1px; font-size: 12.5px; line-height: 18px; }

@@ -22,6 +22,7 @@ use kd_api::resources::{
     ResourceKind, WATCH_ROW_LIMIT,
 };
 use kd_api::rows::Severity;
+use kd_api::usage::Resource;
 use kd_api::view::{SortColumn, TableId};
 use kd_api::{Command, TableSnapshot};
 use kd_catalog::kinds::keys as kind_keys;
@@ -37,6 +38,7 @@ use crate::table::{
     status_width, with_side_tracks,
 };
 use crate::text::{display_safe, middle_truncate};
+use crate::ui::usage::{self, Top};
 use crate::ui::{View, checks, focus_table, group, icons, row_menu};
 
 const TABLE: TableId = TableId::Resources;
@@ -48,6 +50,16 @@ enum Shown {
     Server(usize, ColumnDef),
     /// The namespace (namespaced kinds, every namespace).
     Namespace,
+    /// The CPU or the memory used (the Nodes, once metrics-server was read).
+    Usage(Resource),
+}
+
+/// The sort column of a resource.
+fn usage_sort(resource: Resource) -> SortColumn {
+    match resource {
+        Resource::Cpu => SortColumn::Cpu,
+        Resource::Memory => SortColumn::Memory,
+    }
 }
 
 /// The list page of `kind` (any kind of the generic browser): the main bar above it
@@ -199,7 +211,8 @@ pub(in crate::ui) fn banner(
 
 /// The columns shown, in order: the name, the namespace (unless one namespace alone is
 /// picked), then the columns of the server the column chooser shows
-/// ([`crate::columns`]: those of priority 0 by default).
+/// ([`crate::columns`]: those of priority 0 by default), with the CPU and the memory of a
+/// Node before its age.
 fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKind>) -> Vec<Shown> {
     let chosen = &view.ui.columns;
     let mut shown: Vec<Shown> = kind_view
@@ -209,6 +222,18 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
         .filter(|(index, _)| chosen.server_shown(kind_view, *index))
         .map(|(index, column)| Shown::Server(index, column.clone()))
         .collect();
+    if crate::columns::usage_columns(&view.frame, kind_view) {
+        let place = crate::columns::usage_place(kind_view);
+        let at = shown
+            .iter()
+            .position(|column| matches!(column, Shown::Server(index, _) if *index >= place))
+            .unwrap_or(shown.len());
+        let usage = Resource::ALL
+            .into_iter()
+            .filter(|resource| chosen.usage_shown(kind_view, usage_sort(*resource)))
+            .map(Shown::Usage);
+        shown.splice(at..at, usage);
+    }
     let namespaced = resource.is_some_and(|resource| resource.namespaced);
     if crate::columns::namespace_column(kind_view, namespaced) && chosen.namespace_shown(kind_view)
     {
@@ -219,15 +244,18 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
 }
 
 /// What makes the shown columns another set for the memory of their widths: the
-/// indexes of the columns of the server, `None` for the namespace.
-fn shown_ids(shown: &[Shown]) -> Vec<Option<usize>> {
-    shown
-        .iter()
-        .map(|column| match column {
-            Shown::Server(index, _) => Some(*index),
-            Shown::Namespace => None,
-        })
-        .collect()
+/// columns they sort by.
+fn shown_ids(shown: &[Shown]) -> Vec<SortColumn> {
+    shown.iter().map(sort_column).collect()
+}
+
+/// The column of the core a header sorts by.
+fn sort_column(column: &Shown) -> SortColumn {
+    match column {
+        Shown::Namespace => SortColumn::Namespace,
+        Shown::Usage(resource) => usage_sort(*resource),
+        Shown::Server(index, _) => SortColumn::Cell(u16::try_from(*index).unwrap_or(u16::MAX)),
+    }
 }
 
 /// Whether the cells of a column are drawn with a status dot (the sync and health of
@@ -248,6 +276,7 @@ fn tracks(shown: &[Shown]) -> Vec<Track> {
         .map(|(index, column)| match (index, column) {
             (0, _) => Track::flexible(180.0, 2.2),
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
+            (_, Shown::Usage(_)) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
             (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
             (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
@@ -309,6 +338,11 @@ fn wants(
     }
     for row in snapshot.window(start, len) {
         for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
+            if let Shown::Usage(resource) = column {
+                let meter = row.meters.of(*resource);
+                want.grow(usage::cell_width(view.catalog(), *resource, meter));
+                continue;
+            }
             let (text, tone) = cell_value(view, kind_view, column, row, &empty, now);
             want.grow(if tone.is_some() {
                 status_width(&text)
@@ -350,6 +384,8 @@ fn cell_value(
             display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned(),
             None,
         ),
+        // Drawn with its bar ([`usage::cell`]).
+        Shown::Usage(_) => (String::new(), None),
         Shown::Server(index, def) => {
             let text = cell_text(view, row.cells.get(*index), empty, now);
             let tone = crate::argo::status_tone(&def.name, &text)
@@ -568,17 +604,15 @@ pub(in crate::ui) fn table(
 
 /// The header of a column: its label, the column it sorts and whether it holds numbers.
 fn header_label(view: &View, column: &Shown) -> (String, SortColumn, bool) {
+    let sort = sort_column(column);
     match column {
         Shown::Namespace => (
             view.catalog().text(kind_keys::COLUMN_NAMESPACE),
-            SortColumn::Namespace,
+            sort,
             false,
         ),
-        Shown::Server(index, def) => (
-            display_safe(&def.name).into_owned(),
-            SortColumn::Cell(u16::try_from(*index).unwrap_or(u16::MAX)),
-            is_numeric(def),
-        ),
+        Shown::Usage(_) => (view.catalog().column(sort), sort, true),
+        Shown::Server(_, def) => (display_safe(&def.name).into_owned(), sort, is_numeric(def)),
     }
 }
 
@@ -679,6 +713,10 @@ fn row_element(
         .iter()
         .enumerate()
         .map(|(position, column)| {
+            if let Shown::Usage(resource) = column {
+                let meter = row.meters.of(*resource);
+                return usage::cell(catalog, *resource, meter, Top::Allocatable);
+            }
             let (text, status) = cell_value(view, kind_view, column, row, &empty, now);
             let numeric = matches!(column, Shown::Server(_, def) if is_numeric(def));
             let first = position == 0;

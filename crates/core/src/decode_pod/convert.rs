@@ -1,5 +1,5 @@
 //! Second decoding step: wire structs into the compact [`Pod`], interning every string
-//! (the requests of the containers are added up and their texts dropped).
+//! (the requests and limits of the containers become numbers, their texts are dropped).
 //!
 //! The only failures left at this step are timestamps that are not RFC 3339 and invalid
 //! UIDs; each one reports the JSON path of the field, in the same form as
@@ -10,13 +10,13 @@ use kd_api::{Code, UnixMillis};
 use super::wire::{
     WireCondition, WireContainer, WireContainerPort, WireContainerState, WireContainerStatus,
     WireEnvFromSource, WireEnvVar, WireKeySelector, WireKeyToPath, WireLastTerminated,
-    WireNamedSource, WirePod, WirePodSpec, WireQuantities, WireVolume,
+    WireNamedSource, WirePod, WirePodSpec, WireQuantities, WireResources, WireVolume,
 };
 use crate::model::condition::{Condition, ConditionStatus};
 use crate::model::interner::{Interner, Sym};
 use crate::model::pod::{
-    ContainerPort, ContainerSpec, ContainerState, ContainerStatus, EnvFromRef, EnvKeyRef,
-    LastTerminated, Pod, PodPhase, PodRequests, RefKind, VolumeRef,
+    ContainerPort, ContainerResources, ContainerSpec, ContainerState, ContainerStatus, EnvFromRef,
+    EnvKeyRef, LastTerminated, Pod, PodPhase, PodRequests, RefKind, VolumeRef,
 };
 use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::text::RawMessage;
@@ -181,6 +181,31 @@ fn container_spec(wire: WireContainer, interner: &mut Interner) -> ContainerSpec
         env_from: env_from_refs(wire.env_from, interner),
         image: intern_non_empty(wire.image.as_deref(), interner),
         ports: container_ports(wire.ports, interner),
+        resources: container_resources(&wire.resources),
+    }
+}
+
+/// `resources` as numbers; one that is absent, not understood or 0 is not kept.
+fn container_resources(wire: &WireResources) -> ContainerResources {
+    let cpu = |quantities: &WireQuantities| {
+        quantities
+            .cpu
+            .as_deref()
+            .and_then(cpu_milli)
+            .filter(|milli| *milli > 0)
+    };
+    let memory = |quantities: &WireQuantities| {
+        quantities
+            .memory
+            .as_deref()
+            .and_then(memory_mib)
+            .filter(|mib| *mib > 0)
+    };
+    ContainerResources {
+        cpu_request: cpu(&wire.requests),
+        cpu_limit: cpu(&wire.limits),
+        memory_request: memory(&wire.requests),
+        memory_limit: memory(&wire.limits),
     }
 }
 

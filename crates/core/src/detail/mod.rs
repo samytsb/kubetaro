@@ -210,6 +210,7 @@ fn pod_summary(state: &State, key: &ObjectKey, pod: &Pod) -> PodSummary {
             .service_account
             .as_ref()
             .map(|account| account.to_string()),
+        meters: pod.meters(),
     }
 }
 
@@ -403,6 +404,7 @@ fn container_view(
                 container: None,
             })
             .collect(),
+        meters: spec.resources.meters(),
     }
 }
 

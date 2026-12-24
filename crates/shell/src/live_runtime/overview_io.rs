@@ -4,6 +4,10 @@
 //! The Argo CD and cert-manager readings run only once discovery of the same session
 //! found their CRD ([`ServedCrds`], set by the generic browser's discovery). The end of
 //! the session aborts the task; the next session starts a new one.
+//!
+//! The readings of metrics-server ([`kd_core::usage::run_usage`]) are another task of the
+//! session, with the same rules: they start once discovery said that the cluster serves
+//! them, and go to the engine thread as [`EngineInput::Usage`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,7 +16,9 @@ use crossbeam_channel::Sender;
 use kd_core::identity::CanICheck;
 use kd_core::live::ApiTransport;
 use kd_core::overview::{ProbePacing, ServedCrds, run_probes};
+use kd_core::usage::{MetricsServed, UsagePacing, run_usage};
 use kd_core::watch::ListScheduler;
+use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use super::EngineInput;
@@ -34,6 +40,30 @@ pub(super) fn start_probes(
         served,
         move |outcome| {
             let _ = inputs.send(EngineInput::Overview(outcome));
+        },
+    ));
+    Some(task.abort_handle())
+}
+
+/// Starts the readings of metrics-server, one every `every` (`None`: no readings). When the
+/// Pods of the whole cluster are refused, those of `namespaces` are read.
+pub(super) fn start_usage(
+    transport: Arc<dyn ApiTransport>,
+    scheduler: Arc<ListScheduler>,
+    every: Option<Duration>,
+    served: watch::Receiver<MetricsServed>,
+    namespaces: watch::Receiver<Vec<String>>,
+    inputs: Sender<EngineInput>,
+) -> Option<AbortHandle> {
+    let every = every?;
+    let task = tokio::spawn(run_usage(
+        transport,
+        scheduler,
+        UsagePacing { every },
+        served,
+        namespaces,
+        move |reading| {
+            let _ = inputs.send(EngineInput::Usage(reading));
         },
     ));
     Some(task.abort_handle())

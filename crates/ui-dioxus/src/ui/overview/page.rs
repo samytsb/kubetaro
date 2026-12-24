@@ -15,6 +15,7 @@ use kd_api::issues::Issue;
 use kd_api::overview::{
     OverviewBucket, OverviewRange, OverviewSeries, OverviewSummary, PodCounts, Reading,
 };
+use kd_api::usage::UsageSnapshot;
 use kd_api::view::ListView;
 use kd_api::{Freshness, UnixMillis};
 use kd_catalog::Catalog;
@@ -161,6 +162,9 @@ pub(crate) struct Amounts {
     pub asked: u64,
     /// What is left on the Nodes that take no Pod.
     pub closed: u64,
+    /// What is really used, as metrics-server measured it. `None` when it did not, or when
+    /// a ready Node is missing: a sum with a hole would be a lie. Never for the Pod places.
+    pub used: Option<u64>,
 }
 
 impl Amounts {
@@ -173,10 +177,21 @@ impl Amounts {
 impl Free {
     /// The sum over `nodes`; `None` when one of them does not say: a sum with a hole would
     /// be a lie.
-    fn of<'a>(nodes: impl Iterator<Item = &'a FleetNode>) -> Option<Free> {
+    fn of<'a>(nodes: impl Iterator<Item = &'a FleetNode>, usage: &UsageSnapshot) -> Option<Free> {
         let mut sum = Free::default();
         let mut any = false;
+        let mut used = usage.measures_nodes().then_some((0_u64, 0_u64));
         for node in nodes {
+            let meters = usage.nodes.get(&node.name).map(|usage| usage.meters);
+            let own = meters.and_then(|meters| meters.cpu.used.zip(meters.memory.used));
+            used = match (used, own) {
+                (Some((cpu, memory)), Some(own)) => {
+                    Some((cpu + u64::from(own.0), memory + u64::from(own.1)))
+                }
+                // A Node that is down runs nothing.
+                (used, None) if node.ready == Some(false) => used,
+                _ => None,
+            };
             let asked = node.requested?;
             let offer = node.allocatable;
             let open = node.ready == Some(true) && !node.cordoned;
@@ -199,6 +214,8 @@ impl Free {
             sum.silent += u32::from(asked.without_request);
             any = true;
         }
+        sum.cpu.used = used.map(|(cpu, _)| cpu);
+        sum.memory.used = used.map(|(_, memory)| memory);
         any.then_some(sum)
     }
 }
@@ -423,9 +440,10 @@ impl<'a> Page<'a> {
         if !matches!(fleet.source, NodeSource::Read { .. }) || fleet.coverage != PodCoverage::All {
             return None;
         }
-        let all = Free::of(fleet.seats.iter().flatten().map(AsRef::as_ref))?;
+        let usage = &self.view.frame.usage;
+        let all = Free::of(fleet.seats.iter().flatten().map(AsRef::as_ref), usage)?;
         match self.marked_node() {
-            Some((_, node)) => Free::of(std::iter::once(node)).or(Some(all)),
+            Some((_, node)) => Free::of(std::iter::once(node), usage).or(Some(all)),
             None => Some(all),
         }
     }

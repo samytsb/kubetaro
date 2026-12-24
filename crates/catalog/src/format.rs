@@ -152,6 +152,14 @@ pub fn time_hm(at: UnixMillis, time_zone: &TimeZone) -> String {
     )
 }
 
+/// `"18:31:09"`: [`time_hm`] with the seconds.
+pub fn time_hms(at: UnixMillis, time_zone: &TimeZone) -> String {
+    zoned(at, time_zone).map_or_else(
+        || "--:--:--".to_string(),
+        |zoned| zoned.strftime("%H:%M:%S").to_string(),
+    )
+}
+
 /// The minute of the day of `at` in `time_zone`, 0 to 1439. An out of range time gives 0
 /// (midnight).
 pub fn minute_of_day(at: UnixMillis, time_zone: &TimeZone) -> u16 {

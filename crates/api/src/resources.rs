@@ -48,6 +48,7 @@ use crate::codes::Code;
 use crate::key::{Kind, ObjectKey};
 use crate::rows::Severity;
 use crate::time::UnixMillis;
+use crate::usage::Meters;
 use crate::view::{HasKey, ListView, NamespaceFilter, TableId, TableSnapshot, ViewMarks};
 
 /// Most rows a table is watched with; above, the table is a snapshot with "Rafraîchir".
@@ -311,6 +312,10 @@ pub struct GenericRow {
     pub labels: Vec<(String, String)>,
     /// `metadata.ownerReferences`.
     pub owners: Vec<OwnerLink>,
+    /// The CPU and memory of a Node: used, asked for by its Pods, offered. Empty for the
+    /// other kinds.
+    #[serde(default, skip_serializing_if = "Meters::is_empty")]
+    pub meters: Meters,
     /// Deleted while the order is frozen.
     pub deleted: bool,
 }
@@ -894,6 +899,7 @@ mod tests {
             marks: Default::default(),
             labels: Vec::new(),
             owners: Vec::new(),
+            meters: Default::default(),
             deleted: false,
         };
         assert_eq!(

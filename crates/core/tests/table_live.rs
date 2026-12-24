@@ -120,6 +120,7 @@ fn pod_row(pod: u8, severity: usize, status: usize, restarts: u32) -> PodRow {
         node: None,
         created_at: i64::from(pod),
         labels: Default::default(),
+        meters: Default::default(),
         deleted: false,
     }
 }

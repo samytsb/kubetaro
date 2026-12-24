@@ -664,6 +664,7 @@ fn hostile_cluster_text_is_escaped_everywhere() {
             node: Some((*text).to_string()),
             created_at: fixture::NOW,
             labels: Default::default(),
+            meters: Default::default(),
             deleted: false,
         });
     }
@@ -867,6 +868,7 @@ fn argo_fixture() -> Fixture {
             marks: Default::default(),
             labels: Vec::new(),
             owners: Vec::new(),
+            meters: Default::default(),
             deleted: false,
         });
     }
@@ -1083,6 +1085,7 @@ fn cert_manager_fixture() -> Fixture {
             marks: Default::default(),
             labels: Vec::new(),
             owners: Vec::new(),
+            meters: Default::default(),
             deleted: false,
         });
     }

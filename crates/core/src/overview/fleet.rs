@@ -35,6 +35,7 @@ use kd_api::issues::IssueReason;
 use kd_api::overview::PodCounts;
 use kd_api::rows::PodRow;
 use kd_api::time::DurationMillis;
+use kd_api::usage::{Meter, Meters};
 use kd_api::{ObjectKey, UnixMillis};
 
 use super::pods::{PodClass, key_hash, pod_class};
@@ -607,6 +608,28 @@ impl FleetTracker {
         self.nodes_are_read()
             && self.coverage == PodCoverage::All
             && self.pod_list == PodList::Complete
+    }
+
+    /// The CPU and memory of every Node read: what it offers, and what its Pods ask for
+    /// when they are all known. What it uses is not known here.
+    pub(crate) fn rooms(&self) -> impl Iterator<Item = (&Arc<str>, Meters)> {
+        let sums_hold = self.knows_every_pod();
+        let asked = move |sum: u64| sums_hold.then(|| u32::try_from(sum).unwrap_or(u32::MAX));
+        entries(&self.nodes).filter_map(move |(_, entry)| {
+            let offers = entry.facts()?.allocatable;
+            let meter = |sum: u64, limit: Option<u32>| Meter {
+                used: None,
+                request: asked(sum),
+                limit,
+            };
+            Some((
+                &entry.name,
+                Meters {
+                    cpu: meter(entry.cpu_milli, offers.cpu_milli),
+                    memory: meter(entry.memory_mib, offers.memory_mib),
+                },
+            ))
+        })
     }
 
     /// Whether a Node stands on a seat, or should.

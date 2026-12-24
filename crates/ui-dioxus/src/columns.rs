@@ -62,6 +62,31 @@ pub fn namespace_column(kind_view: &KindView, namespaced: bool) -> bool {
     namespaced && kind_view.namespace.single().is_none()
 }
 
+/// Whether the Pods list has `column` now: CPU and memory come with the first reading of
+/// metrics-server, a cluster without it never shows two empty columns.
+pub fn pods_have(frame: &Frame, column: SortColumn) -> bool {
+    !matches!(column, SortColumn::Cpu | SortColumn::Memory) || frame.usage.measures_pods()
+}
+
+/// Whether the table of `kind_view` has the columns of CPU and memory: the Nodes, once
+/// metrics-server was read.
+pub fn usage_columns(frame: &Frame, kind_view: &KindView) -> bool {
+    frame.usage.measures_nodes()
+        && kind_view
+            .kind
+            .and_then(|kind| frame.kinds.get(kind))
+            .is_some_and(|kind| kind.group.is_empty() && kind.plural == "nodes")
+}
+
+/// Where the columns of CPU and memory go among those of the server: before the age.
+pub fn usage_place(kind_view: &KindView) -> usize {
+    kind_view
+        .columns
+        .iter()
+        .position(|column| column.name.eq_ignore_ascii_case("age"))
+        .unwrap_or(kind_view.columns.len())
+}
+
 /// The columns of the list of `screen` in their order, the name excepted (it is always
 /// shown). A generic kind has none until its kind view is there (`kind_view`);
 /// `namespace` says whether it has a namespace column ([`namespace_column`]).
@@ -111,18 +136,40 @@ fn server_column(kind_view: &KindView, index: usize, name: &str) -> Column {
     }
 }
 
-/// The columns of the list shown ([`columns`]), from the kinds of `frame`.
+/// The columns of the list shown ([`columns`]), from the kinds of `frame`, with those of
+/// CPU and memory once metrics-server was read.
 pub fn shown_list(ui: &UiState, frame: &Frame) -> Vec<Column> {
     let kind_view = &frame.kind_view;
     let namespaced = match ui.screen {
         Screen::Kind(kind) => frame.kinds.get(kind).is_some_and(|kind| kind.namespaced),
         _ => false,
     };
-    columns(
-        ui.screen,
-        kind_view,
-        namespace_column(kind_view, namespaced),
-    )
+    let namespace = namespace_column(kind_view, namespaced);
+    let mut list = columns(ui.screen, kind_view, namespace);
+    match ui.screen {
+        Screen::Pods => list.retain(|column| match column.id {
+            ColumnId::Fixed(column) => pods_have(frame, column),
+            _ => true,
+        }),
+        Screen::Kind(_) if usage_columns(frame, kind_view) => {
+            // The name is not in the list, the namespace is.
+            let at = usage_place(kind_view).saturating_sub(1) + usize::from(namespace);
+            let at = at.min(list.len());
+            list.splice(at..at, USAGE_COLUMNS.map(usage_column));
+        }
+        _ => {}
+    }
+    list
+}
+
+/// The columns of CPU and memory of the Nodes.
+const USAGE_COLUMNS: [SortColumn; 2] = [SortColumn::Cpu, SortColumn::Memory];
+
+fn usage_column(column: SortColumn) -> Column {
+    Column {
+        id: ColumnId::Fixed(column),
+        default: true,
+    }
 }
 
 /// The label of a column in the chooser: the header of its table.
@@ -176,6 +223,14 @@ impl ColumnsUi {
                 Screen::Kind(kind),
                 &server_column(kind_view, index, &column.name),
             )
+    }
+
+    /// Whether the generic table of `kind_view` shows its column of CPU or memory, when it
+    /// has it ([`usage_columns`]).
+    pub fn usage_shown(&self, kind_view: &KindView, column: SortColumn) -> bool {
+        kind_view
+            .kind
+            .is_some_and(|kind| self.shown(Screen::Kind(kind), &usage_column(column)))
     }
 
     /// Whether the generic table of `kind_view` shows its namespace column, when it has

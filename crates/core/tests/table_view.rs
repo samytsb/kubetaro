@@ -157,6 +157,7 @@ fn many_rows(count: u32) -> Vec<PodRow> {
                 node: Some(format!("node-{}", index % 20)),
                 created_at: i64::from(index),
                 labels: Default::default(),
+                meters: Default::default(),
                 deleted: false,
             }
         })
