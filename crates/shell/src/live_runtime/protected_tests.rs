@@ -47,7 +47,7 @@ use base64::Engine as _;
 use http::Method;
 use kd_api::codes::param;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
-use kd_api::{Code, Command, Event, EventMessage, Generation, Kind, ObjectKey};
+use kd_api::{Code, Command, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis};
 use kd_core::live::fake::{FakeResponse, RouteMatch};
 use serde_json::{Value, json};
 
@@ -1563,7 +1563,8 @@ fn a_cordon_a_suspend_and_a_trigger_reach_the_cluster_only_after_the_button_of_t
     let node_uid = "0b7c1d4e-0000-4000-8000-0000000000b1";
     let node = json!({
         "apiVersion": "v1", "kind": "Node",
-        "metadata": {"name": "worker-1", "uid": node_uid, "resourceVersion": "12"},
+        "metadata": {"name": "worker-1", "uid": node_uid, "resourceVersion": "12",
+            "creationTimestamp": "2026-12-01T08:00:00Z"},
         "spec": {},
     })
     .to_string();
@@ -1580,7 +1581,7 @@ fn a_cordon_a_suspend_and_a_trigger_reach_the_cluster_only_after_the_button_of_t
     let cron_job = json!({
         "apiVersion": "batch/v1", "kind": "CronJob",
         "metadata": {"name": "backup", "namespace": "payments", "uid": cron_uid,
-            "resourceVersion": "77",
+            "resourceVersion": "77", "creationTimestamp": "2026-12-01T08:00:00Z",
             "annotations": {"argocd.argoproj.io/tracking-id": "ops:batch/CronJob:payments/backup"}},
         "spec": {"schedule": "0 3 * * *", "suspend": false, "jobTemplate": {
             "metadata": {"labels": {"team": "data"},
@@ -1626,13 +1627,13 @@ fn a_cordon_a_suspend_and_a_trigger_reach_the_cluster_only_after_the_button_of_t
     let node_key = ObjectKey::cluster(Kind::Resource(nodes), "worker-1");
     let cron_key = ObjectKey::namespaced(Kind::Resource(cron_jobs), "payments", "backup");
     let mut seen: Vec<EventMessage> = Vec::new();
+    // The detail once the object is read: a first one comes before, without its date.
     let opened = |host: &LiveHost, seen: &mut Vec<EventMessage>, key: &ObjectKey| {
         send(host, Command::OpenDetail { key: key.clone() });
-        next_matching(
-            host,
-            seen,
-            |event| matches!(event, Event::DetailUpdated { detail } if &detail.key == key),
-        );
+        next_matching(host, seen, |event| {
+            matches!(event, Event::DetailUpdated { detail }
+                if &detail.key == key && detail.metadata.created_at != UnixMillis::default())
+        });
     };
     let check = |sent: &kd_core::live::fake::RecordedRequest, path: &str| {
         assert_eq!(
