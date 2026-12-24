@@ -15,7 +15,7 @@ workspace = true
 kd-api = { path = "../api" }
 # `rc` lets interned `Arc<str>` symbols use serde.
 serde = { version = "1.0.229", features = ["derive", "rc"] }
-serde_json = { version = "1.0.154", features = ["raw_value"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 serde_path_to_error = "0.1.20"
 thiserror = "2.0.21"
 rusqlite = { version = "0.42.0", features = ["bundled"] }

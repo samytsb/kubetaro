@@ -18,7 +18,7 @@ kd-api = { path = "../api" }
 # `public_api`).
 kd-core = { path = "../core" }
 crossbeam-channel = "0.5.17"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 # ---- v0.1 shell: CLI, lock, panic hook, logs, settings ----
 # Logs: `tracing` with a fixed filter (`--log-level`, no raw `RUST_LOG`), HTTP crates
