@@ -219,8 +219,8 @@ pub struct LiveConfig {
     pub exec: crate::terminal::ExecConfig,
     /// Where the API key of the cluster assistant is kept: a
     /// [`crate::assistant::MemoryKeyStore`] by default; only the UI `main` puts the
-    /// Keychain here ([`crate::assistant::system_key_store`]). Blocking: the live host
-    /// reads it off its threads (`spawn_blocking`).
+    /// store of the system here ([`crate::app_key_store::AppKeyStore`]). Blocking: the live
+    /// host reads it off its threads (`spawn_blocking`).
     pub key_store: Arc<dyn crate::assistant::ApiKeyStore>,
     /// Shows the notifications of the new problems ([`crate::issue_news`]); `None`: none
     /// (`kd`, tests, a system without support).

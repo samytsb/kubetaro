@@ -57,20 +57,31 @@
   "assistant.set_up": "Configurar…",
   "assistant.settings.forget": "Olvidar",
   "assistant.settings.intro": "El asistente usa un servidor compatible con OpenAI (por ejemplo, un proxy LiteLLM).",
+  "assistant.settings.keep_in_memory": "Conservar hasta salir",
   "assistant.settings.key": "Clave de API",
   "assistant.settings.key_invalid": "La clave debe ser una línea de caracteres visibles, sin espacios.",
   "assistant.settings.key_needed": "Introduzca la clave de API.",
   "assistant.settings.key_saved": "Guardada en el llavero",
+  "assistant.settings.key_saved_linux": "Guardada en su llavero",
+  "assistant.settings.key_saved_memory": "En memoria hasta que cierre Kubetaro",
+  "assistant.settings.key_saved_windows": "Guardada en el Administrador de credenciales",
   "assistant.settings.key_where": "Se guarda solo en el llavero de macOS, nunca en un archivo ni en un registro.",
+  "assistant.settings.key_where_linux": "Se guarda solo en el llavero de su escritorio (GNOME Keyring, KWallet), nunca en un archivo ni en un registro.",
+  "assistant.settings.key_where_memory": "No se escribe en ningún sitio: la introducirá de nuevo en el próximo inicio.",
+  "assistant.settings.key_where_windows": "Se guarda solo en el Administrador de credenciales de Windows, nunca en un archivo ni en un registro.",
   "assistant.settings.keychain_failed": "El llavero se negó a guardar la clave.",
+  "assistant.settings.memory_offer": "Kubetaro puede conservar la clave en memoria hasta que lo cierre. No se escribe en ningún sitio: la introducirá de nuevo en el próximo inicio.",
   "assistant.settings.model": "Modelo",
   "assistant.settings.model_hint": "El nombre del modelo que espera el servidor, por ejemplo deepseek-chat",
   "assistant.settings.model_invalid": "Introduzca el nombre del modelo (de 1 a 200 caracteres).",
+  "assistant.settings.no_store": "Este sistema no ofrece ningún lugar seguro donde guardar la clave (en Linux, un llavero como GNOME Keyring o KWallet).",
   "assistant.settings.replace": "Reemplazar",
   "assistant.settings.save": "Guardar",
   "assistant.settings.save_test": "Guardar y probar",
   "assistant.settings.sent_body": "Sus preguntas y lo que lee el asistente en el contexto abierto: listas, objetos en YAML, eventos, líneas de log, la cadena «¿Por qué?» y las incidencias. La app nunca envía los valores de los Secrets, ni siquiera los que le muestra. Lo que escribe se envía tal cual, salvo el texto que parece un token o una contraseña, que se reemplaza por [REDACTED]: no pegue un valor en una pregunta. No se envía ningún dato del clúster antes de su primera pregunta; «Guardar y probar» envía una breve solicitud sin datos del clúster.",
   "assistant.settings.sent_title": "Qué se envía",
+  "assistant.settings.store_failed_linux": "El llavero no dio acceso: está bloqueado o se negó.",
+  "assistant.settings.store_failed_windows": "El Administrador de credenciales de Windows se negó.",
   "assistant.settings.test_needs_context": "Abra un contexto para probar.",
   "assistant.settings.test_ok": "El servidor respondió y acepta herramientas.",
   "assistant.settings.testing": "Probando…",
@@ -155,11 +166,11 @@
     "La URL del asistente en las preferencias no es válida"
   ],
   "code.assistant.keychain_failed.action": [
-    "Permita el acceso cuando macOS lo pida, o guarde de nuevo la clave en Ajustes del asistente…"
+    "Permita el acceso o desbloquee su llavero si el sistema lo pide, o introduzca de nuevo la clave en Ajustes del asistente…"
   ],
   "code.assistant.keychain_failed.message": [
-    "El llavero denegó el acceso a la clave de API (estado {status})",
-    "El llavero denegó el acceso a la clave de API"
+    "El sistema no dio acceso a la clave de API (estado {status})",
+    "El sistema no dio acceso a la clave de API"
   ],
   "code.assistant.no_key.action": [
     "Introduzca la clave de API en Ajustes del asistente…"
@@ -214,7 +225,7 @@
     "El servidor del asistente no respondió a tiempo"
   ],
   "code.assistant.tls_failed.action": [
-    "Este Mac debe confiar en el certificado del servidor (llavero del Sistema)"
+    "Este equipo debe confiar en el certificado del servidor (los certificados de confianza del sistema)"
   ],
   "code.assistant.tls_failed.message": [
     "La conexión TLS con {server} falló",

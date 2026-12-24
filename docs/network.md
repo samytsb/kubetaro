@@ -25,9 +25,12 @@ was tried.
   "Save and test" in its settings sends one short request without cluster data. Secret
   values are never read for the assistant, and the values the app shows you are never
   sent. Text that looks like a token, a password or an API key (`sk-…`)
-  is replaced with `[REDACTED]`; this is a heuristic. The key stays in the macOS
-  Keychain. To the cluster the assistant sends only GETs, and it never writes: a delete
-  or a port-forward it proposes goes through the usual dialog.
+  is replaced with `[REDACTED]`; this is a heuristic. The key stays in the safe
+  place of your system: the macOS Keychain, the keyring of your Linux desktop (the app
+  talks to it over your session bus) or the Credential Manager of Windows. Where there is
+  none, it can stay in memory until you quit. To the cluster the assistant sends only
+  GETs, and it never writes: a delete or a port-forward it proposes goes through the usual
+  dialog.
 - **Nothing else.** No telemetry, no account, no crash upload. Logs and the diagnostic
   report stay on your machine; you preview and copy the report yourself, and the app
   never sends it. Signed automatic updates are planned and will be opt-in. Without

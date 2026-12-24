@@ -57,20 +57,31 @@
   "assistant.set_up": "Configurar…",
   "assistant.settings.forget": "Esquecer",
   "assistant.settings.intro": "O assistente usa um servidor compatível com OpenAI (por exemplo, um proxy LiteLLM).",
+  "assistant.settings.keep_in_memory": "Manter até sair",
   "assistant.settings.key": "Chave de API",
   "assistant.settings.key_invalid": "A chave deve ser uma linha de caracteres visíveis, sem espaços.",
   "assistant.settings.key_needed": "Informe a chave de API.",
   "assistant.settings.key_saved": "Salva no Acesso às Chaves",
+  "assistant.settings.key_saved_linux": "Salva no seu chaveiro",
+  "assistant.settings.key_saved_memory": "Na memória até você sair do Kubetaro",
+  "assistant.settings.key_saved_windows": "Salva no Gerenciador de Credenciais",
   "assistant.settings.key_where": "Guardada apenas no Acesso às Chaves do macOS, nunca em um arquivo ou log.",
+  "assistant.settings.key_where_linux": "Guardada apenas no chaveiro da sua área de trabalho (GNOME Keyring, KWallet), nunca em um arquivo ou log.",
+  "assistant.settings.key_where_memory": "Ela não é gravada em lugar nenhum: você a informará de novo na próxima abertura.",
+  "assistant.settings.key_where_windows": "Guardada apenas no Gerenciador de Credenciais do Windows, nunca em um arquivo ou log.",
   "assistant.settings.keychain_failed": "O Acesso às Chaves recusou salvar a chave.",
+  "assistant.settings.memory_offer": "O Kubetaro pode manter a chave na memória até você sair. Ela não é gravada em lugar nenhum: você a informará de novo na próxima abertura.",
   "assistant.settings.model": "Modelo",
   "assistant.settings.model_hint": "O nome do modelo que o servidor espera, por exemplo deepseek-chat",
   "assistant.settings.model_invalid": "Informe o nome do modelo (de 1 a 200 caracteres).",
+  "assistant.settings.no_store": "Este sistema não oferece um lugar seguro para salvar a chave (no Linux, um chaveiro como o GNOME Keyring ou o KWallet).",
   "assistant.settings.replace": "Substituir",
   "assistant.settings.save": "Salvar",
   "assistant.settings.save_test": "Salvar e testar",
   "assistant.settings.sent_body": "Suas perguntas e o que o assistente lê no contexto aberto: listas, objetos em YAML, eventos, linhas de log, a cadeia “Por quê?” e os problemas. O app nunca envia os valores dos Secrets, nem mesmo os que ele mostra a você. O que você digita é enviado como foi digitado, exceto texto que parece um token ou uma senha, que é substituído por [REDACTED]: não cole um valor em uma pergunta. Nenhum dado do cluster é enviado antes da sua primeira pergunta; “Salvar e testar” envia uma requisição curta sem dados do cluster.",
   "assistant.settings.sent_title": "O que é enviado",
+  "assistant.settings.store_failed_linux": "O chaveiro não deu acesso: está bloqueado ou recusou.",
+  "assistant.settings.store_failed_windows": "O Gerenciador de Credenciais do Windows recusou.",
   "assistant.settings.test_needs_context": "Abra um contexto para testar.",
   "assistant.settings.test_ok": "O servidor respondeu e aceita ferramentas.",
   "assistant.settings.testing": "Testando…",
@@ -155,11 +166,11 @@
     "A URL do assistente nas preferências não é válida"
   ],
   "code.assistant.keychain_failed.action": [
-    "Permita o acesso quando o macOS pedir, ou salve a chave novamente em Configurações do assistente…"
+    "Permita o acesso ou desbloqueie seu chaveiro se o sistema pedir, ou informe a chave novamente em Configurações do assistente…"
   ],
   "code.assistant.keychain_failed.message": [
-    "O Acesso às Chaves recusou o acesso à chave de API (status {status})",
-    "O Acesso às Chaves recusou o acesso à chave de API"
+    "O sistema não deu acesso à chave de API (status {status})",
+    "O sistema não deu acesso à chave de API"
   ],
   "code.assistant.no_key.action": [
     "Informe a chave de API em Configurações do assistente…"
@@ -214,7 +225,7 @@
     "O servidor do assistente não respondeu a tempo"
   ],
   "code.assistant.tls_failed.action": [
-    "Este Mac precisa confiar no certificado do servidor (chaves do Sistema)"
+    "Este computador precisa confiar no certificado do servidor (os certificados confiáveis do sistema)"
   ],
   "code.assistant.tls_failed.message": [
     "A conexão TLS com {server} falhou",

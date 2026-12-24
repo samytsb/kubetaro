@@ -33,7 +33,8 @@ use serde_json::json;
 
 use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
 use super::tests::{Fixture, STEP, pods_cluster, start_live, wait_live};
-use crate::assistant::{ApiKey, AssistantPrefs, MemoryKeyStore};
+use crate::app_key_store::AppKeyStore;
+use crate::assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore, UnavailableKeyStore};
 use crate::generation_of;
 use crate::live::LiveHost;
 use crate::settings::PreferencesWriter;
@@ -1424,4 +1425,37 @@ fn a_full_answer_to_the_assistant_metadata_read_is_refused() {
         "the assistant only asks for metadata"
     );
     host.shutdown().expect("host stops");
+}
+
+/// A system without a key store: the key the user keeps in memory answers the question,
+/// though the preferences say that none is saved, and nothing of it is written.
+#[test]
+fn a_key_kept_in_memory_answers_without_a_saved_one() {
+    // Not while another test reads the captured logs (it counts the turns logged).
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = values_cluster(true);
+    serve_the_answer(&server);
+    let writer = preferences(&fixture, false);
+    let store = Arc::new(AppKeyStore::new(Arc::new(UnavailableKeyStore)));
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(writer);
+    config.key_store = store.clone();
+    let host = start_live(config, &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 2);
+    let mut seen: Vec<EventMessage> = Vec::new();
+    store
+        .keep_for_run(&ApiKey::new(KEY).expect("a valid key"))
+        .expect("kept in memory");
+    ask(&host, &mut seen, 1, QUESTION, None);
+    let sent = server.requests_to(CHAT_PATH);
+    assert_eq!(sent.len(), 1);
+    host.shutdown().expect("host stops");
+    let stored = fixture.stored_bytes();
+    assert!(
+        !stored
+            .windows(KEY.len())
+            .any(|window| window == KEY.as_bytes()),
+        "the key is in a file"
+    );
 }

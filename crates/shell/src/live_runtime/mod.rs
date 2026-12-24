@@ -441,6 +441,7 @@ pub(crate) fn start(
         palette: palette.clone(),
         assistant_jobs: assistant_sender,
         preferences: config.preferences.clone(),
+        key_store: Arc::clone(&config.key_store),
         notifier: config.notifier.clone(),
     });
     let panicked = Arc::new(Panicked::default());

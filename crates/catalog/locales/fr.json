@@ -57,20 +57,31 @@
   "assistant.set_up": "Configurer…",
   "assistant.settings.forget": "Oublier",
   "assistant.settings.intro": "L'assistant utilise un serveur compatible OpenAI (par exemple un proxy LiteLLM).",
+  "assistant.settings.keep_in_memory": "Garder jusqu'à la fermeture",
   "assistant.settings.key": "Clé d'API",
   "assistant.settings.key_invalid": "La clé doit tenir sur une ligne de caractères visibles, sans espace.",
   "assistant.settings.key_needed": "Saisissez la clé d'API.",
   "assistant.settings.key_saved": "Enregistrée dans le trousseau",
+  "assistant.settings.key_saved_linux": "Enregistrée dans votre trousseau",
+  "assistant.settings.key_saved_memory": "Gardée en mémoire jusqu'à la fermeture de Kubetaro",
+  "assistant.settings.key_saved_windows": "Enregistrée dans le Gestionnaire d'identification",
   "assistant.settings.key_where": "Gardée uniquement dans le trousseau macOS, jamais dans un fichier ni un journal.",
+  "assistant.settings.key_where_linux": "Gardée uniquement dans le trousseau de votre bureau (GNOME Keyring, KWallet), jamais dans un fichier ni un journal.",
+  "assistant.settings.key_where_memory": "Elle n'est écrite nulle part, vous la saisirez à nouveau au prochain lancement.",
+  "assistant.settings.key_where_windows": "Gardée uniquement dans le Gestionnaire d'identification de Windows, jamais dans un fichier ni un journal.",
   "assistant.settings.keychain_failed": "Le trousseau a refusé d'enregistrer la clé.",
+  "assistant.settings.memory_offer": "Kubetaro peut garder la clé en mémoire jusqu'à sa fermeture. Elle n'est écrite nulle part, vous la saisirez à nouveau au prochain lancement.",
   "assistant.settings.model": "Modèle",
   "assistant.settings.model_hint": "Le nom de modèle attendu par le serveur, par exemple deepseek-chat",
   "assistant.settings.model_invalid": "Saisissez le nom du modèle (1 à 200 caractères).",
+  "assistant.settings.no_store": "Ce système n'offre aucun endroit sûr où enregistrer la clé (sous Linux, un trousseau comme GNOME Keyring ou KWallet).",
   "assistant.settings.replace": "Remplacer",
   "assistant.settings.save": "Enregistrer",
   "assistant.settings.save_test": "Enregistrer et tester",
   "assistant.settings.sent_body": "Vos questions, et ce que l'assistant lit dans le contexte ouvert : listes, objets en YAML, événements, lignes de log, la chaîne « Pourquoi ? » et les problèmes. L'app n'envoie jamais les valeurs des Secrets, pas même celles qu'elle vous affiche. Ce que vous tapez est envoyé tel quel, sauf un texte qui ressemble à un jeton ou à un mot de passe, remplacé par [REDACTED] : ne collez pas de valeur dans une question. Aucune donnée du cluster n'est envoyée avant votre première question ; « Enregistrer et tester » envoie une courte requête sans donnée du cluster.",
   "assistant.settings.sent_title": "Ce qui est envoyé",
+  "assistant.settings.store_failed_linux": "Le trousseau n'a pas donné accès, il est verrouillé ou il a refusé.",
+  "assistant.settings.store_failed_windows": "Le Gestionnaire d'identification de Windows a refusé.",
   "assistant.settings.test_needs_context": "Ouvrez un contexte pour tester.",
   "assistant.settings.test_ok": "Le serveur a répondu et accepte les outils.",
   "assistant.settings.testing": "Test en cours…",
@@ -155,11 +166,11 @@
     "L'URL de l'assistant dans les préférences n'est pas valide"
   ],
   "code.assistant.keychain_failed.action": [
-    "Autorisez l'accès quand macOS le demande, ou enregistrez à nouveau la clé dans Réglages de l'assistant…"
+    "Autorisez l'accès ou déverrouillez votre trousseau si le système le demande, ou saisissez à nouveau la clé dans Réglages de l'assistant…"
   ],
   "code.assistant.keychain_failed.message": [
-    "Le trousseau a refusé l'accès à la clé d'API (statut {status})",
-    "Le trousseau a refusé l'accès à la clé d'API"
+    "Le système n'a pas donné accès à la clé d'API (statut {status})",
+    "Le système n'a pas donné accès à la clé d'API"
   ],
   "code.assistant.no_key.action": [
     "Saisissez la clé d'API dans Réglages de l'assistant…"
@@ -214,7 +225,7 @@
     "Le serveur de l'assistant n'a pas répondu à temps"
   ],
   "code.assistant.tls_failed.action": [
-    "Ce Mac doit faire confiance au certificat du serveur (trousseau Système)"
+    "Cet ordinateur doit faire confiance au certificat du serveur (les certificats de confiance du système)"
   ],
   "code.assistant.tls_failed.message": [
     "La connexion TLS à {server} a échoué",

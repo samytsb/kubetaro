@@ -48,6 +48,17 @@ objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSResponder", "NSText", "NSTextInputContext", "NSTextView", "NSView"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSLocale", "NSString", "NSUserNotification"] }
 
+# The API key of the assistant in the keyring of the desktop (the Secret Service, on
+# D-Bus). Already in the tree through gtk.
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.18.4"
+
+# The API key of the assistant in the Credential Manager. Without `search`, which brings
+# regex: the app names its one credential.
+[target.'cfg(windows)'.dependencies]
+keyring-core = "1.1.0"
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+
 [features]
 # The hand-built screens of the tests (`fixture`, `protected::fixture`): never in a release
 # build; the tests turn it on through the dev-dependency on this crate below.

@@ -856,7 +856,8 @@ pub enum Code {
     /// No API key is saved for the assistant.
     #[serde(rename = "assistant.no_key")]
     AssistantNoKey,
-    /// The Keychain refused access to the API key (`status`).
+    /// The key store of the system (the Keychain, the Credential Manager, a keyring) gave
+    /// no access to the API key (`status`: the number the Keychain answered).
     #[serde(rename = "assistant.keychain_failed")]
     AssistantKeychainFailed,
     /// The base URL in the preferences fails the check.

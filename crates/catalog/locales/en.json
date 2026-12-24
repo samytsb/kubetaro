@@ -57,20 +57,31 @@
   "assistant.set_up": "Set up…",
   "assistant.settings.forget": "Forget",
   "assistant.settings.intro": "The assistant uses an OpenAI-compatible server (for example a LiteLLM proxy).",
+  "assistant.settings.keep_in_memory": "Keep until I quit",
   "assistant.settings.key": "API key",
   "assistant.settings.key_invalid": "The key must be one line of visible characters, without spaces.",
   "assistant.settings.key_needed": "Enter the API key.",
   "assistant.settings.key_saved": "Saved in the Keychain",
+  "assistant.settings.key_saved_linux": "Saved in your keyring",
+  "assistant.settings.key_saved_memory": "Kept in memory until you quit Kubetaro",
+  "assistant.settings.key_saved_windows": "Saved in the Credential Manager",
   "assistant.settings.key_where": "Kept only in the macOS Keychain, never in a file or a log.",
+  "assistant.settings.key_where_linux": "Kept only in the keyring of your desktop (GNOME Keyring, KWallet), never in a file or a log.",
+  "assistant.settings.key_where_memory": "It is not written anywhere: you will enter it again at the next launch.",
+  "assistant.settings.key_where_windows": "Kept only in the Windows Credential Manager, never in a file or a log.",
   "assistant.settings.keychain_failed": "The Keychain refused to save the key.",
+  "assistant.settings.memory_offer": "Kubetaro can keep the key in memory until you quit. It is not written anywhere, so you will enter it again at the next launch.",
   "assistant.settings.model": "Model",
   "assistant.settings.model_hint": "The model name the server expects, for example deepseek-chat",
   "assistant.settings.model_invalid": "Enter the model name (1 to 200 characters).",
+  "assistant.settings.no_store": "This system offers no safe place to save the key (on Linux, a keyring such as GNOME Keyring or KWallet).",
   "assistant.settings.replace": "Replace",
   "assistant.settings.save": "Save",
   "assistant.settings.save_test": "Save and test",
   "assistant.settings.sent_body": "Your questions, and what the assistant reads in the open context: lists, objects as YAML, events, log lines, the “Why?” chain and the issues. The app never sends Secret values, not even those it shows you. What you type is sent as you typed it, except text that looks like a token or a password, which is replaced with [REDACTED]: do not paste a value into a question. No cluster data is sent before your first question; “Save and test” sends one short request without cluster data.",
   "assistant.settings.sent_title": "What is sent",
+  "assistant.settings.store_failed_linux": "The keyring gave no access: it is locked, or it refused.",
+  "assistant.settings.store_failed_windows": "The Windows Credential Manager refused.",
   "assistant.settings.test_needs_context": "Open a context to test.",
   "assistant.settings.test_ok": "The server answered and accepts tools.",
   "assistant.settings.testing": "Testing…",
@@ -155,11 +166,11 @@
     "The assistant URL in the preferences is not valid"
   ],
   "code.assistant.keychain_failed.action": [
-    "Allow the access when macOS asks, or save the key again in Assistant settings…"
+    "Allow the access or unlock your keyring if the system asks, or enter the key again in Assistant settings…"
   ],
   "code.assistant.keychain_failed.message": [
-    "The Keychain refused access to the API key (status {status})",
-    "The Keychain refused access to the API key"
+    "The system gave no access to the API key (status {status})",
+    "The system gave no access to the API key"
   ],
   "code.assistant.no_key.action": [
     "Enter the API key in Assistant settings…"
@@ -214,7 +225,7 @@
     "The assistant server did not answer in time"
   ],
   "code.assistant.tls_failed.action": [
-    "This Mac must trust the server's certificate (System Keychain)"
+    "This computer must trust the server's certificate (the trusted certificates of the system)"
   ],
   "code.assistant.tls_failed.message": [
     "The TLS connection to {server} failed",

@@ -248,7 +248,8 @@ jobs:
           ### Install on Linux (x86_64)
 
           The Linux build is new and not yet tried much on a Linux desktop. The assistant
-          cannot keep an API key there yet: it has no Keychain.
+          saves its API key in the keyring of your desktop (GNOME Keyring, KWallet). Without
+          one, it can keep it in memory until you quit.
 
           On Ubuntu 24.04, Debian 13 or later, download the \`.deb\` and let apt install it
           with what it needs:
@@ -273,8 +274,8 @@ jobs:
           The Windows build is new too. Unzip \`Kubetaro-$version-windows-x86_64.zip\` where you
           keep your programs and start \`Kubetaro.exe\`. It is not signed, so SmartScreen stops
           its first launch: choose More info, then Run anyway. It needs the WebView2 runtime,
-          which Windows 11 and Edge already have. The assistant cannot keep an API key there
-          yet.
+          which Windows 11 and Edge already have. The assistant saves its API key in the
+          Credential Manager.
           EOF
       - name: Publish the release
         env:

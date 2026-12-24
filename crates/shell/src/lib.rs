@@ -81,6 +81,8 @@
 //! (the names of the stories of the generated dataset, public), `dataset` (its generator)
 //! and `rng`.
 
+// The key store the app uses over the one of the system (no kd-core).
+pub mod app_key_store;
 // The settings of the cluster assistant: base URL, model, the API key store (no kd-core).
 pub mod assistant;
 pub mod contexts;
@@ -157,7 +159,7 @@ mod shell_sessions;
 mod rng;
 mod status_parts;
 
-pub use assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore};
+pub use assistant::{ApiKey, ApiKeyStore, AssistantPrefs, KeyPlace, MemoryKeyStore};
 pub use contexts::{AuthKind, ContextEntry};
 pub use diagnostic::ReportEnv;
 pub use host::{

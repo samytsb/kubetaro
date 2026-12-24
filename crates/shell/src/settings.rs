@@ -60,7 +60,7 @@
 //! # A notification for each new problem while the window is not in front.
 //! notifications = true
 //!
-//! # The cluster assistant (the API key is in the Keychain, never here).
+//! # The cluster assistant (the API key is never here).
 //! [assistant]
 //! base_url = "https://llm.example.internal/v1"
 //! model = "deepseek-chat"
@@ -996,8 +996,8 @@ const PREFERENCES_HEADER: &str = "\
 # light: \"day\" (light) or \"night\" (dark); without it, the mode of the system.
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # notifications: true says each new problem while the window is not in front.
-# [assistant]: base URL and model of the cluster assistant (the API key is in
-# the Keychain, never in this file).
+# [assistant]: base URL and model of the cluster assistant (the API key is
+# never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
 # the context is opened again).
 ";

@@ -361,7 +361,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::AssistantNotReady
         | Code::AssistantOffline
         | Code::AssistantInvalidCall => (&[], &[]),
-        // `status` is the OSStatus the Keychain answered.
+        // `status` is the OSStatus the Keychain answered (macOS only).
         Code::AssistantKeychainFailed => (&[], &[STATUS]),
         // `message` comes from the server's error body: display-safe, redacted, 300 chars.
         Code::AssistantForbidden | Code::AssistantToolsRefused => (&[], &[MESSAGE]),

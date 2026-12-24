@@ -525,8 +525,19 @@ pub enum KeyFieldProblem {
     Invalid,
     /// No key saved and none typed (`assistant.settings.key_needed`).
     Needed,
-    /// The key store refused (`assistant.settings.keychain_failed`).
+    /// The key store refused (`assistant.settings.keychain_failed`, or its wording for
+    /// the store of the system).
     KeychainFailed,
+    /// No key store answers on this system (`assistant.settings.no_store`).
+    NoStore,
+}
+
+impl KeyFieldProblem {
+    /// Whether the key was fine and its store was not: the dialog then offers to keep the
+    /// key in memory until the app quits.
+    pub fn is_of_the_store(self) -> bool {
+        matches!(self, Self::KeychainFailed | Self::NoStore)
+    }
 }
 
 /// The first field of the settings dialog that is empty (it takes the focus).
@@ -553,6 +564,8 @@ pub struct SettingsDraft {
     pub key: String,
     /// A key is saved in the key store.
     pub key_saved: bool,
+    /// A key is kept in memory until the app quits (it is the one in use).
+    pub kept_for_run: bool,
     /// "Remplacer" was pressed: the key field shows over a saved key.
     pub replacing: bool,
     /// The base URL was refused at the last save.
@@ -575,6 +588,7 @@ impl fmt::Debug for SettingsDraft {
             .field("model", &self.model)
             .field("key", &"[REDACTED]")
             .field("key_saved", &self.key_saved)
+            .field("kept_for_run", &self.kept_for_run)
             .field("replacing", &self.replacing)
             .field("url_problem", &self.url_problem)
             .field("model_problem", &self.model_problem)
@@ -596,9 +610,33 @@ impl SettingsDraft {
         }
     }
 
-    /// Whether the key field shows: no key saved, or "Remplacer" pressed.
+    /// The dialog as the preferences set it, with a key kept in memory for this run when
+    /// `kept_for_run`.
+    pub fn from_prefs_and_run(prefs: &AssistantPrefs, kept_for_run: bool) -> SettingsDraft {
+        SettingsDraft {
+            kept_for_run,
+            ..SettingsDraft::from_prefs(prefs)
+        }
+    }
+
+    /// Whether the assistant has a key: saved, or kept in memory for this run.
+    pub fn has_key(&self) -> bool {
+        self.key_saved || self.kept_for_run
+    }
+
+    /// Whether the key field shows: no key, or "Remplacer" pressed.
     pub fn key_field_shown(&self) -> bool {
-        !self.key_saved || self.replacing
+        !self.has_key() || self.replacing
+    }
+
+    /// Whether the dialog offers to keep the typed key in memory: its store failed to
+    /// save it.
+    pub fn offers_memory(&self) -> bool {
+        self.key_field_shown()
+            && !self.key.trim().is_empty()
+            && self
+                .key_problem
+                .is_some_and(KeyFieldProblem::is_of_the_store)
     }
 
     /// The first empty field, which takes the focus when the dialog opens.
@@ -618,7 +656,8 @@ impl SettingsDraft {
 /// What a valid save writes: the preferences, and a typed key to save first.
 #[derive(Debug, Clone)]
 pub struct SavePlan {
-    /// The preferences to write once the key is saved (`key_saved: true`).
+    /// The preferences to write once the key is saved (`key_saved: true`, unless the key
+    /// in use is only kept in memory).
     pub prefs: AssistantPrefs,
     /// The key typed, to save in the key store first.
     pub key: Option<ApiKey>,
@@ -644,7 +683,7 @@ pub fn check_settings(draft: &mut SettingsDraft) -> Option<SavePlan> {
             }
         }
     } else {
-        draft.key_problem = (!draft.key_saved).then_some(KeyFieldProblem::Needed);
+        draft.key_problem = (!draft.has_key()).then_some(KeyFieldProblem::Needed);
         None
     };
     if draft.key_problem.is_some() {
@@ -655,7 +694,7 @@ pub fn check_settings(draft: &mut SettingsDraft) -> Option<SavePlan> {
         prefs: AssistantPrefs {
             base_url: Some(base_url),
             model: Some(model),
-            key_saved: true,
+            key_saved: draft.key_saved || key.is_some(),
         },
         key,
     })
@@ -1019,5 +1058,52 @@ mod tests {
         draft.key = "two words".to_string();
         assert!(check_settings(&mut draft).is_none());
         assert_eq!(draft.key_problem, Some(KeyFieldProblem::Invalid));
+    }
+
+    /// A key kept in memory counts as a key, but it is never said to be saved: the next
+    /// launch must ask for it again.
+    #[test]
+    fn a_key_kept_in_memory_is_never_said_to_be_saved() {
+        let prefs = AssistantPrefs {
+            base_url: Some("https://llm.example.internal/v1".to_string()),
+            model: Some("deepseek-chat".to_string()),
+            key_saved: false,
+        };
+        let mut draft = SettingsDraft::from_prefs_and_run(&prefs, true);
+        assert!(draft.has_key() && !draft.key_field_shown());
+        assert_eq!(draft.first_empty_field(), None);
+        let plan = check_settings(&mut draft).expect("valid");
+        assert!(plan.key.is_none() && !plan.prefs.key_saved);
+        // A key typed over it goes to the store of the system first.
+        draft.replacing = true;
+        draft.key = "kd-witness-llm-key".to_string();
+        let plan = check_settings(&mut draft).expect("valid");
+        assert!(plan.key.is_some() && plan.prefs.key_saved);
+    }
+
+    /// The memory is offered only when the store failed to save a typed key.
+    #[test]
+    fn the_memory_is_offered_only_when_the_store_failed() {
+        let mut draft = SettingsDraft {
+            key: "kd-witness-llm-key".to_string(),
+            ..SettingsDraft::default()
+        };
+        for (problem, offered) in [
+            (None, false),
+            (Some(KeyFieldProblem::Invalid), false),
+            (Some(KeyFieldProblem::Needed), false),
+            (Some(KeyFieldProblem::KeychainFailed), true),
+            (Some(KeyFieldProblem::NoStore), true),
+        ] {
+            draft.key_problem = problem;
+            assert_eq!(draft.offers_memory(), offered, "{problem:?}");
+        }
+        // "Oublier" failed over a saved key: nothing was typed, nothing is offered.
+        let saved = SettingsDraft {
+            key_saved: true,
+            key_problem: Some(KeyFieldProblem::KeychainFailed),
+            ..SettingsDraft::default()
+        };
+        assert!(!saved.offers_memory());
     }
 }

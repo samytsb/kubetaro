@@ -175,7 +175,9 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   bullets, `code`, fenced blocks with "Copier"; no HTML, no link). Its settings dialog
   is `src/ui/assistant_settings.rs`: base URL, model, the key in a password field that
   is never drawn back (saved or forgotten on a `kd-ui-keychain` thread through
-  `Source::key_store`, the store `main.rs` gives the host), "Enregistrer et tester".
+  `Source::key_store`, the store `main.rs` gives the host; its texts name the place of the
+  key on this system, and when the system cannot save it the dialog offers to keep it in
+  memory until the app quits), "Enregistrer et tester".
 - **Top bar** (the main bar of the Triage documents and of the code): the fold button of
   the sidebar, the title and the count of the screen, its tabs, then the stale watches
   chip, "n not decoded", the resync progress, the TLS badge, and one pill with the
@@ -409,6 +411,11 @@ src/
   shortcuts.rs the one table of the shortcuts sheet and its keys
   language.rs  the language menu of the sidebar foot as plain data: open, keyboard row,
                its keys, the pick (UiState::language, then SaveLanguage)
+  key_store.rs the safe place of the system for the API key of the assistant: the
+               Keychain (kd-shell), or one of the stores below
+  key_store/keyring.rs  the steps with a Linux keyring (find, unlock, write, delete)
+  key_store/linux.rs    their calls to the Secret Service, on D-Bus through gio
+  key_store/windows.rs  the Credential Manager
   notify.rs    the notifications of the new problems (I8): what they say, how macOS shows
                them; when is the rule of kd-shell (issue_news)
   table.rs     virtual window math, reveal scroll, sort toggling, status tones,
@@ -525,8 +532,8 @@ src/
     diagnostic.rs  "Diagnostic report": the preview and "Copier le rapport"
     assistant.rs the assistant panel: header, notice, empty states, the keyed
                  conversation (reads, answer blocks, cards, end notes), the composer
-    assistant_settings.rs  the settings dialog of the assistant and its Keychain
-                 thread
+    assistant_settings.rs  the settings dialog of the assistant, the thread that
+                 saves the key and the offer to keep it in memory
     why.rs       the shared "Why?" (its model and adapters in src/why_chain.rs): the
                  Why tab of the drawer (a Pod, an ExternalSecret, an Application or a
                  Certificate) and the issue pane

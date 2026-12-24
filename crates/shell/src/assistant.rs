@@ -1,16 +1,21 @@
 //! The settings of the cluster assistant: the base URL and the model (in the preferences,
-//! [`AssistantPrefs`]), the API key (in the macOS Keychain, behind [`ApiKeyStore`]), and
-//! their checks.
+//! [`AssistantPrefs`]), the API key (in the key store of the system, behind
+//! [`ApiKeyStore`]), and their checks.
 //!
 //! The key is typed once in the settings dialog and never shown again. It is never
 //! written to a file, a log, the diagnostic report or `preferences.toml`, and it is never
 //! in a `Command` or an `Event`: the live host reads it from the store when a question
-//! starts. [`ApiKeyStore`] is blocking (the Keychain may ask the user): never call it on
+//! starts. [`ApiKeyStore`] is blocking (the system may ask the user): never call it on
 //! the UI thread.
 //!
-//! Only `crates/ui-dioxus/src/main.rs` builds the Keychain store
-//! ([`system_key_store`]); `LiveConfig::new`, the `kd` binary and every test keep a
-//! [`MemoryKeyStore`].
+//! The stores: the Keychain of macOS (here), the Credential Manager of Windows and the
+//! Secret Service of Linux (the app crate, `key_store`, which already has their
+//! libraries). [`AppKeyStore`] is the one the app uses over them: it asks the system once
+//! per run, and it can keep a key in memory until the app quits when the system has no
+//! safe place for it. There is never a file.
+//!
+//! Only `crates/ui-dioxus/src/main.rs` builds the store of the system; `LiveConfig::new`,
+//! the `kd` binary and every test keep a [`MemoryKeyStore`].
 //!
 //! The Keychain item is the one of [`KEYCHAIN_SERVICE`]. A key saved before the rename
 //! to Kubetaro is in the item of [`OLD_KEYCHAIN_SERVICE`]: [`MovedKeyStore`] copies it to
@@ -25,10 +30,12 @@ use kd_api::codes::{Params, param};
 use secrecy::{ExposeSecret, SecretString};
 use thiserror::Error;
 
-/// The Keychain account of the key (the service is [`KEYCHAIN_SERVICE`]).
+use crate::app_key_store::AppKeyStore;
+
+/// The account of the key in every store (the service is [`KEYCHAIN_SERVICE`]).
 pub const KEYCHAIN_ACCOUNT: &str = "assistant-api-key";
 
-/// The Keychain service of the key: the name of the app folders.
+/// The service of the key in every store: the name of the app folders.
 pub const KEYCHAIN_SERVICE: &str = crate::settings::APP_DIR_NAME;
 
 /// The Keychain service of the key before the rename to Kubetaro, read once to copy the
@@ -102,6 +109,12 @@ impl ApiKey {
     pub(crate) fn expose(&self) -> &str {
         self.0.expose_secret()
     }
+
+    /// The key, for the store of a system outside this crate to save it, and for nothing
+    /// else (a test of the app crate reads its sources for this name).
+    pub fn expose_to_key_store(&self) -> &str {
+        self.expose()
+    }
 }
 
 impl fmt::Debug for ApiKey {
@@ -113,7 +126,7 @@ impl fmt::Debug for ApiKey {
 /// Why the key store failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum KeyStoreError {
-    /// There is no key store on this system (off macOS).
+    /// No key store answers on this system (a Linux desktop without a keyring).
     #[error("no key store on this system")]
     Unavailable,
     /// The Keychain refused (an `OSStatus`, for example when the user denied access).
@@ -122,6 +135,10 @@ pub enum KeyStoreError {
         /// The `OSStatus`.
         status: i32,
     },
+    /// The store answered no without a number: it stayed locked, the user closed its
+    /// question, or it failed.
+    #[error("the key store gave no access")]
+    Denied,
 }
 
 impl KeyStoreError {
@@ -135,7 +152,22 @@ impl KeyStoreError {
     }
 }
 
-/// Where the API key is kept. Blocking: never call it on the UI thread.
+/// The place a store keeps the key in: what the settings dialog names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum KeyPlace {
+    /// The memory of the app, until it quits.
+    #[default]
+    Memory,
+    /// The Keychain of macOS.
+    Keychain,
+    /// The Credential Manager of Windows.
+    CredentialManager,
+    /// The keyring of a Linux desktop (the Secret Service: GNOME Keyring, KWallet).
+    Keyring,
+}
+
+/// Where the API key is kept. Blocking, except [`ApiKeyStore::place`] and
+/// [`ApiKeyStore::kept_for_run`]: never call the others on the UI thread.
 pub trait ApiKeyStore: Send + Sync + fmt::Debug + 'static {
     /// The saved key, `None` when there is none.
     fn read(&self) -> Result<Option<ApiKey>, KeyStoreError>;
@@ -143,10 +175,27 @@ pub trait ApiKeyStore: Send + Sync + fmt::Debug + 'static {
     fn save(&self, key: &ApiKey) -> Result<(), KeyStoreError>;
     /// Forgets the saved key (no key is not an error).
     fn forget(&self) -> Result<(), KeyStoreError>;
+    /// Where a saved key goes. Never blocks.
+    fn place(&self) -> KeyPlace;
+    /// Keeps `key` in memory until the app quits, for a system that cannot save it. Only
+    /// [`AppKeyStore`] does.
+    fn keep_for_run(&self, _key: &ApiKey) -> Result<(), KeyStoreError> {
+        Err(KeyStoreError::Unavailable)
+    }
+    /// Whether a key is kept in memory until the app quits. Never blocks.
+    fn kept_for_run(&self) -> bool {
+        false
+    }
+}
+
+/// Logs a failure of the key store of a system outside this crate: the step, and the name
+/// its library gives the error. Neither may hold a value or a text the store wrote.
+pub fn log_key_store_error(step: &'static str, name: &str) {
+    tracing::warn!(step, name, "the key store of the system answered an error");
 }
 
 /// Locks `mutex`, going on after a panic of another holder.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -156,6 +205,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct MemoryKeyStore {
     key: Mutex<Option<ApiKey>>,
+    place: KeyPlace,
 }
 
 impl MemoryKeyStore {
@@ -163,6 +213,16 @@ impl MemoryKeyStore {
     pub fn holding(key: ApiKey) -> MemoryKeyStore {
         MemoryKeyStore {
             key: Mutex::new(Some(key)),
+            place: KeyPlace::Memory,
+        }
+    }
+
+    /// An empty store that says it is `place`: the page tests draw the texts of each
+    /// system with it.
+    pub fn standing_for(place: KeyPlace) -> MemoryKeyStore {
+        MemoryKeyStore {
+            key: Mutex::new(None),
+            place,
         }
     }
 }
@@ -189,6 +249,10 @@ impl ApiKeyStore for MemoryKeyStore {
     fn forget(&self) -> Result<(), KeyStoreError> {
         *lock(&self.key) = None;
         Ok(())
+    }
+
+    fn place(&self) -> KeyPlace {
+        self.place
     }
 }
 
@@ -284,9 +348,13 @@ impl ApiKeyStore for KeychainStore {
         *cache = Some(None);
         Ok(())
     }
+
+    fn place(&self) -> KeyPlace {
+        KeyPlace::Keychain
+    }
 }
 
-/// The key store of a system without one (off macOS): no key, and saving fails.
+/// The key store of a system without one: no key, and saving fails.
 #[derive(Debug, Default)]
 pub struct UnavailableKeyStore;
 
@@ -301,6 +369,10 @@ impl ApiKeyStore for UnavailableKeyStore {
 
     fn forget(&self) -> Result<(), KeyStoreError> {
         Err(KeyStoreError::Unavailable)
+    }
+
+    fn place(&self) -> KeyPlace {
+        KeyPlace::Memory
     }
 }
 
@@ -362,23 +434,26 @@ impl ApiKeyStore for MovedKeyStore {
         self.old.forget()?;
         self.new.forget()
     }
+
+    fn place(&self) -> KeyPlace {
+        self.new.place()
+    }
 }
 
-/// The key store of this system: on macOS the Keychain item of [`KEYCHAIN_SERVICE`],
-/// filled from the one of [`OLD_KEYCHAIN_SERVICE`] ([`MovedKeyStore`]); else
-/// [`UnavailableKeyStore`]. Only the UI `main` calls it.
+/// The key store of the app where this crate holds the one of the system: on macOS the
+/// Keychain item of [`KEYCHAIN_SERVICE`], filled from the one of
+/// [`OLD_KEYCHAIN_SERVICE`] ([`MovedKeyStore`]); else [`UnavailableKeyStore`], so a key
+/// can only stay in memory. The app crate (`key_store::system`) calls it, and builds the
+/// stores of Linux and Windows itself.
 pub fn system_key_store() -> Arc<dyn ApiKeyStore> {
     #[cfg(target_os = "macos")]
-    {
-        Arc::new(MovedKeyStore::new(
-            Arc::new(KeychainStore::new(KEYCHAIN_SERVICE)),
-            Arc::new(KeychainStore::new(OLD_KEYCHAIN_SERVICE)),
-        ))
-    }
+    let system = MovedKeyStore::new(
+        Arc::new(KeychainStore::new(KEYCHAIN_SERVICE)),
+        Arc::new(KeychainStore::new(OLD_KEYCHAIN_SERVICE)),
+    );
     #[cfg(not(target_os = "macos"))]
-    {
-        Arc::new(UnavailableKeyStore)
-    }
+    let system = UnavailableKeyStore;
+    Arc::new(AppKeyStore::new(Arc::new(system)))
 }
 
 /// Why a base URL is refused (all shown with one message).
@@ -523,9 +598,16 @@ pub fn check_model(text: &str) -> Result<String, ModelProblem> {
     Ok(text.to_string())
 }
 
-/// Whether the assistant is set up: a valid base URL, a valid model and a saved key.
-pub fn is_configured(preferences: &AssistantPrefs) -> bool {
-    checked_settings(preferences).is_ok() && preferences.key_saved
+/// Whether the assistant has a key: a saved one (the preferences say so), or one kept in
+/// memory until the app quits. Never blocks: the system is not asked.
+pub fn has_key(preferences: &AssistantPrefs, store: &dyn ApiKeyStore) -> bool {
+    preferences.key_saved || store.kept_for_run()
+}
+
+/// Whether the assistant is set up: a valid base URL, a valid model and a key
+/// ([`has_key`]).
+pub fn is_configured(preferences: &AssistantPrefs, store: &dyn ApiKeyStore) -> bool {
+    checked_settings(preferences).is_ok() && has_key(preferences, store)
 }
 
 /// The base URL and the model of the preferences, checked.
@@ -634,11 +716,17 @@ mod tests {
             model: Some("deepseek-chat".to_string()),
             key_saved: true,
         };
-        assert!(is_configured(&prefs));
-        assert!(!is_configured(&AssistantPrefs {
+        assert!(is_configured(&prefs, &UnavailableKeyStore));
+        let no_key = AssistantPrefs {
             key_saved: false,
             ..prefs.clone()
-        }));
+        };
+        assert!(!is_configured(&no_key, &UnavailableKeyStore));
+        // A key kept in memory is a key, though the preferences say none is saved.
+        let app = AppKeyStore::new(Arc::new(UnavailableKeyStore));
+        assert!(!is_configured(&no_key, &app));
+        assert!(app.keep_for_run(&key).is_ok());
+        assert!(is_configured(&no_key, &app));
         assert_eq!(
             checked_settings(&AssistantPrefs {
                 base_url: Some("http://llm.example/v1".to_string()),
@@ -746,6 +834,10 @@ mod tests {
                 return Err(KeyStoreError::Refused { status: -128 });
             }
             self.store.forget()
+        }
+
+        fn place(&self) -> KeyPlace {
+            KeyPlace::Keychain
         }
     }
 

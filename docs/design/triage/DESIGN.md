@@ -993,9 +993,11 @@ dialogs.
 - **Settings dialog**: the frame of the protected dialog (560 px, 12 % from the top):
   the intro, three rows of a `110px | field` grid (base URL, model, API key; mono inputs
   on `--well` with a `--line-strong` ring, a helper under each, in `--critical-text`
-  when it fails), the saved key as a 6 px `--good` dot, "Saved in the Keychain",
-  "Replace" and "Forget", then the "What is sent" box on `--well`, the verdict of the
-  test (`--good-text` or `--critical-text`), and the actions: "Save and test" on the
+  when it fails), the saved key as a 6 px `--good` dot, where it is ("Saved in the
+  Keychain", "Kept in memory until you quit Kubetaro"), "Replace" and "Forget"; when the
+  system cannot save the key, under the helper that says so, the offer to keep it in memory
+  and its small button "Keep until I quit"; then the "What is sent" box on `--well`, the
+  verdict of the test (`--good-text` or `--critical-text`), and the actions: "Save and test" on the
   left, "Cancel" and the primary "Save" on the right.
 
 ## Motion
