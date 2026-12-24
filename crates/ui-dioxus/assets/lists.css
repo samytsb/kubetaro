@@ -23,6 +23,7 @@
 /* ---------- A list page: no padding, the table runs edge to edge ---------- */
 .center.list { padding: 0; }
 .center.list > .fresh { margin: var(--space-3) var(--content-pad) 0; }
+.center.list > .fresh + .access { margin-top: var(--space-2); }
 .center.list > .access, .center.list > .kind-banner { margin-left: var(--content-pad); margin-right: var(--content-pad); }
 
 /* ---------- The bar of a list ---------- */

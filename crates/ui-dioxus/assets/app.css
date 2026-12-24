@@ -59,13 +59,13 @@ button:disabled { cursor: default; }
 
 /* Freshness header: cache data at full intensity, thin progress bar */
 .fresh {
-  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3); height: 34px;
+  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3); height: 32px;
   padding: 0 var(--space-3); margin-bottom: var(--section-gap);
-  border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--fs-sm); color: var(--text-2); overflow: hidden;
+  border-radius: var(--r-radius-control); background: var(--r-slab-wash);
+  font-size: 12.5px; color: var(--text-2); overflow: hidden;
 }
 .fresh .icon { color: var(--text-3); }
-.fresh b { font-weight: var(--fw-medium); color: var(--text); }
+.fresh b { font-weight: 540; color: var(--text); }
 .fresh .num { font-variant-numeric: tabular-nums; }
 .fresh .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--meter-track); }
 .fresh .bar .fill { height: 100%; background: var(--accent); }
@@ -659,46 +659,58 @@ button:disabled { cursor: default; }
 .btn.small { height: var(--r-size-control); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 12.5px; }
 .copied { font-size: var(--fs-sm); color: var(--good-text); }
 
-/* The one banner slot at the top of the main panel, under the main bar */
+/* The one banner slot at the top of the main panel, under the main bar: a box on the wash of
+   its tone. */
 .banner {
   position: relative; flex: none; display: flex; align-items: flex-start; gap: var(--space-4);
-  padding: var(--space-3) var(--space-4); border-bottom: var(--border) solid var(--line);
-  font-size: var(--fs-sm); color: var(--text-2); max-height: 40vh; overflow-y: auto; background: var(--app);
+  margin: 10px var(--content-pad) 0; padding: 10px 10px 10px 14px; border-radius: var(--r-radius-table);
+  font-size: 12.5px; line-height: 1.5; color: var(--text-2); max-height: 40vh; overflow-y: auto; background: var(--r-slab-wash);
 }
-.banner.critical { background: var(--critical-wash); box-shadow: inset 2px 0 0 var(--critical); }
-.banner.warning { background: var(--warning-wash); box-shadow: inset 2px 0 0 var(--warning); }
-.banner.info { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
-.banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.banner.critical { background: var(--critical-wash); }
+.banner.warning { background: var(--warning-wash); }
+.banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .banner p { margin: 0; }
-.banner-title { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); overflow-wrap: anywhere; }
+.banner-title { font-size: 13.5px; font-weight: 560; letter-spacing: -0.003em; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+/* The hexagon of the status, before the words, which stay on one edge. */
+.banner:is(.critical, .warning) > .banner-body { padding-left: 18px; }
+.banner:is(.critical, .warning) .banner-title { position: relative; }
+.banner:is(.critical, .warning) .banner-title::before {
+  content: ""; position: absolute; left: -18px; top: 4px; width: 10px; height: 11px; background: var(--critical);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.banner.warning .banner-title::before {
+  background: var(--warning-text);
+  clip-path: polygon(evenodd, 50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%, 50% 0, 50% 18%, 18% 34%, 18% 66%, 50% 82%, 82% 66%, 82% 34%, 50% 18%);
+}
 .banner.critical .banner-title { color: var(--critical-text); }
 .banner.warning .banner-title { color: var(--warning-text); }
 .banner-detail { overflow-wrap: anywhere; }
 .banner code, .access code {
-  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); letter-spacing: 0;
-  padding: 1px var(--space-1); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 6%, transparent); overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: 12px; color: var(--text); letter-spacing: 0;
+  padding: 1px var(--space-1); border-radius: var(--r-radius-key); background: var(--r-slab-wash); overflow-wrap: anywhere;
 }
 .device-code { display: flex; align-items: baseline; gap: var(--space-2); color: var(--text-2); }
-.banner .device-code code { font-size: var(--fs-xl); font-weight: var(--fw-semibold); letter-spacing: 0.06em; background: transparent; padding: 0; }
+.banner .device-code code { font-size: 20px; font-weight: 600; letter-spacing: 0.06em; background: transparent; padding: 0; }
 .banner-url a { color: var(--link); overflow-wrap: anywhere; }
 .plugin-output { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-1); }
-.plugin-output-title { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-3); }
+.plugin-output-title { font-size: 12px; color: var(--text-2); }
 .plugin-output pre {
-  margin: 0; max-height: 96px; overflow: auto; padding: var(--space-2); border-radius: var(--radius-md);
-  background: var(--well); color: var(--critical-text); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 0; max-height: 96px; overflow: auto; padding: 8px 10px; border-radius: var(--r-radius-row);
+  background: var(--well); color: var(--critical-text); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .banner-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-3); font-size: var(--fs-xs); }
+.banner-actions .btn { height: var(--r-size-control); padding: 0 11px; border-radius: var(--r-radius-control); font-size: 12.5px; }
+.banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
 
 /* Access lines above a table: "Vue limitée à N namespaces (droits)", the cap line */
 .access { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
 .access-line {
   display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3);
-  padding: 6px var(--space-3); border-radius: var(--radius-lg);
-  background: var(--warning-wash); font-size: var(--fs-sm); color: var(--text-2);
+  min-height: var(--r-size-button); padding: 3px var(--space-3); border-radius: var(--r-radius-control);
+  background: var(--warning-wash); font-size: 12.5px; color: var(--text-2);
 }
-.access-line b { font-weight: var(--fw-medium); color: var(--warning-text); }
-.access-line.unreadable { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.access-line b { font-weight: 540; color: var(--warning-text); }
+.access-line.unreadable { background: var(--r-slab-wash); }
 .access-line.unreadable b { color: var(--text-2); }
 .access-line .note { color: var(--text-2); }
 
@@ -1314,4 +1326,4 @@ p.warns { color: var(--warning-text); }
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--log-line-h) * 10); overflow-y: auto;
 }
 .secret-values-note { margin-top: var(--space-1); }
-.banner.inline { margin-top: var(--space-2); border: 0; border-radius: var(--radius-lg); max-height: none; }
+.banner.inline { margin: var(--space-2) 0 0; max-height: none; }

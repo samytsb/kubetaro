@@ -53,7 +53,7 @@
 
 /* The Overview has no ground and no inset, so that the picture of the header shows. */
 /* A banner is read over the picture: it has the ground of a panel. */
-.main.over > .banner { margin: 0 14px var(--space-2) var(--space-3); border: 0; border-radius: var(--r-radius-table); background-color: var(--app); }
+.main.over > .banner { margin: 0 14px var(--space-2) var(--space-3); background-color: var(--app); }
 .main.over > .banner.critical { background: linear-gradient(var(--critical-wash), var(--critical-wash)), var(--app); }
 .main.over > .banner.warning { background: linear-gradient(var(--warning-wash), var(--warning-wash)), var(--app); }
 /* The deck: the charts of the Overview. Its height comes from Rust. */
