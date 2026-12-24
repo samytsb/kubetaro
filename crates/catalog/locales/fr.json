@@ -805,10 +805,17 @@
     "Aucun conteneur précédent pour {container}",
     "Aucun conteneur précédent"
   ],
+  "code.port_forward.changed.message": [
+    "Le contexte {context} ou votre identité a changé : relancez pour confirmer à nouveau",
+    "Le contexte ou votre identité a changé : relancez pour confirmer à nouveau"
+  ],
   "code.port_forward.exited.message": [
     "kubectl s'est arrêté avec le code de sortie {exit_code}",
     "kubectl a été arrêté par le signal {signal}",
     "kubectl s'est arrêté"
+  ],
+  "code.port_forward.forbidden.message": [
+    "Accès refusé (403) : vous n'avez pas le droit de rediriger un port ici"
   ],
   "code.port_forward.invalid_port.message": [
     "Le port {port} est hors limites : distant de 1 à 65535, local de 1024 à 65535",
@@ -830,15 +837,28 @@
     "Le port local est déjà utilisé sur 127.0.0.1 : choisissez-en un autre"
   ],
   "code.port_forward.lost_connection.message": [
-    "kubectl a perdu la connexion à la cible : relancez quand la cible est revenue"
+    "kubectl a perdu la connexion au Pod"
   ],
   "code.port_forward.no_ports.message": [
     "{kind} {name} ne déclare aucun port TCP",
     "Cet objet ne déclare aucun port TCP"
   ],
+  "code.port_forward.pod_gone.message": [
+    "Le Pod qui répondait n'est plus là"
+  ],
+  "code.port_forward.pod_not_ready.message": [
+    "Aucun Pod de {kind} {name} n'est prêt",
+    "Le Pod n'est pas encore prêt"
+  ],
   "code.port_forward.port_not_declared.message": [
     "Le port {port} n'est pas un port de {kind} {name}",
     "Ce port n'est pas un port du Service"
+  ],
+  "code.port_forward.refused.message": [
+    "Le Pod refuse la connexion sur ce port"
+  ],
+  "code.port_forward.sign_in.message": [
+    "kubectl n'a pas pu s'identifier auprès du cluster"
   ],
   "code.port_forward.spawn_failed.message": [
     "Impossible de démarrer kubectl : {path}",
@@ -847,6 +867,16 @@
   "code.port_forward.start_timeout.message": [
     "kubectl n'a pas commencé la redirection en {seconds} s",
     "kubectl n'a pas commencé la redirection à temps"
+  ],
+  "code.port_forward.target_gone.message": [
+    "{kind} {name} n'existe plus ou est terminé",
+    "Cet objet n'existe plus ou est terminé"
+  ],
+  "code.port_forward.unreachable.message": [
+    "Le cluster ou le nœud du Pod ne répond pas"
+  ],
+  "code.port_forward.woke_up.message": [
+    "L'ordinateur sort de veille"
   ],
   "code.protected.identity_unconfirmed.message": [
     "Désactivé tant que l'identité {user} n'est pas confirmée",
@@ -2437,7 +2467,7 @@
   "palette.switch_context": "Changer de contexte…",
   "palette.switch_namespace": "Changer de namespace…",
   "port_forward.action": "Redirection de port…",
-  "port_forward.calm": "Rien ne change dans le cluster. kubectl port-forward n'écoute que sur 127.0.0.1, et vous pouvez l'arrêter à tout moment depuis la page Redirections de port.",
+  "port_forward.calm": "Rien ne change dans le cluster. kubectl port-forward n'écoute que sur 127.0.0.1. Une connexion perdue est rétablie sur le même port, et vous pouvez tout arrêter à tout moment depuis la page Redirections de port.",
   "port_forward.copy_url": "Copier l'URL",
   "port_forward.declared": "Déclarés :",
   "port_forward.empty": "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un Deployment ou un StatefulSet (⇧F).",
@@ -2452,9 +2482,13 @@
   "port_forward.palette_hint": "port local sur 127.0.0.1",
   "port_forward.ports": "Ports",
   "port_forward.reach": "Cet ordinateur aura accès à {kind} {name} de {context} sur {url}.",
+  "port_forward.reconnecting.one": "{count} redirection se reconnecte",
+  "port_forward.reconnecting.other": "{count} redirections se reconnectent",
   "port_forward.remote_port": "Port distant",
   "port_forward.remove": "Retirer",
   "port_forward.restart": "Relancer…",
+  "port_forward.retried": "Nouvelles tentatives pendant {duration}, sans succès",
+  "port_forward.retrying": "Nouvelle tentative automatique, sur le même port, pendant 5 min au plus",
   "port_forward.row_label": "{state} : {url} vers {kind} {name}, port {port}",
   "port_forward.section": "Redirections de port",
   "port_forward.start": "Démarrer",

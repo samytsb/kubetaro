@@ -805,10 +805,17 @@
     "No previous run of container {container}",
     "No previous run"
   ],
+  "code.port_forward.changed.message": [
+    "The context {context} or your identity changed: start it again to confirm",
+    "The context or your identity changed: start it again to confirm"
+  ],
   "code.port_forward.exited.message": [
     "kubectl stopped with exit code {exit_code}",
     "kubectl was stopped by signal {signal}",
     "kubectl stopped"
+  ],
+  "code.port_forward.forbidden.message": [
+    "Access denied (403): you are not allowed to forward a port here"
   ],
   "code.port_forward.invalid_port.message": [
     "Port {port} is out of range: remote 1 to 65535, local 1024 to 65535",
@@ -830,15 +837,28 @@
     "The local port is already in use on 127.0.0.1: choose another one"
   ],
   "code.port_forward.lost_connection.message": [
-    "kubectl lost the connection to the target: start it again once the target is back"
+    "kubectl lost the connection to the Pod"
   ],
   "code.port_forward.no_ports.message": [
     "{kind} {name} declares no TCP port",
     "This object declares no TCP port"
   ],
+  "code.port_forward.pod_gone.message": [
+    "The Pod that answered is gone"
+  ],
+  "code.port_forward.pod_not_ready.message": [
+    "No Pod of {kind} {name} is ready",
+    "The Pod is not ready yet"
+  ],
   "code.port_forward.port_not_declared.message": [
     "Port {port} is not a port of {kind} {name}",
     "This port is not a port of the Service"
+  ],
+  "code.port_forward.refused.message": [
+    "The Pod refuses the connection on this port"
+  ],
+  "code.port_forward.sign_in.message": [
+    "kubectl could not sign in to the cluster"
   ],
   "code.port_forward.spawn_failed.message": [
     "kubectl could not be started: {path}",
@@ -847,6 +867,16 @@
   "code.port_forward.start_timeout.message": [
     "kubectl did not start forwarding within {seconds} s",
     "kubectl did not start forwarding in time"
+  ],
+  "code.port_forward.target_gone.message": [
+    "{kind} {name} no longer exists or has ended",
+    "This object no longer exists or has ended"
+  ],
+  "code.port_forward.unreachable.message": [
+    "The cluster or the node of the Pod does not answer"
+  ],
+  "code.port_forward.woke_up.message": [
+    "The computer woke up"
   ],
   "code.protected.identity_unconfirmed.message": [
     "Disabled until identity {user} is confirmed",
@@ -2437,7 +2467,7 @@
   "palette.switch_context": "Switch context…",
   "palette.switch_namespace": "Switch namespace…",
   "port_forward.action": "Port-forward…",
-  "port_forward.calm": "Nothing changes in the cluster. kubectl port-forward listens on 127.0.0.1 only, and you can stop it at any time from the Port-forwards page.",
+  "port_forward.calm": "Nothing changes in the cluster. kubectl port-forward listens on 127.0.0.1 only. A lost connection is made again on the same port, and you can stop it at any time from the Port-forwards page.",
   "port_forward.copy_url": "Copy URL",
   "port_forward.declared": "Declared:",
   "port_forward.empty": "No port-forward. Start one from a Service, a Pod, a Deployment or a StatefulSet (⇧F).",
@@ -2452,9 +2482,13 @@
   "port_forward.palette_hint": "local port on 127.0.0.1",
   "port_forward.ports": "Ports",
   "port_forward.reach": "This computer will reach {kind} {name} of {context} at {url}.",
+  "port_forward.reconnecting.one": "{count} port-forward is reconnecting",
+  "port_forward.reconnecting.other": "{count} port-forwards are reconnecting",
   "port_forward.remote_port": "Remote port",
   "port_forward.remove": "Remove",
   "port_forward.restart": "Start again…",
+  "port_forward.retried": "Tried again for {duration}, without success",
+  "port_forward.retrying": "Trying again automatically, on the same port, for 5 min at most",
   "port_forward.row_label": "{state}: {url} to {kind} {name}, port {port}",
   "port_forward.section": "Port-forwards",
   "port_forward.start": "Start",

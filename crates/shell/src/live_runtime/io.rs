@@ -276,9 +276,31 @@ impl Io {
 
     /// Runs a port-forward task (or answers that it cannot run).
     fn forward_task(&mut self, task: crate::port_forward::ForwardTask) {
+        if let crate::port_forward::ForwardTask::Start { id, run, target } = &task
+            && *run > 1
+            && self.context_moved()
+        {
+            self.forwards.refuse_changed(*id, *run, target);
+            return;
+        }
         let environment = self.exec_environment();
         let session = self.cluster_session.clone();
         self.forwards.execute(task, session.as_ref(), environment);
+    }
+
+    /// Whether the kubeconfig on disk now leads the context of this host to another
+    /// cluster or user than the one it connected to. kubectl reads it again at every
+    /// run, and nobody confirms a reconnection. A kubeconfig that cannot be read says
+    /// nothing: kubectl will say why.
+    fn context_moved(&self) -> bool {
+        let Ok(target) = &self.target else {
+            return true;
+        };
+        let read = setup::load(&self.config)
+            .and_then(|kubeconfig| setup::resolve(&kubeconfig, Some(&target.name), None));
+        read.is_ok_and(|now| {
+            now.spec.target != target.spec.target || now.spec.user_name != target.spec.user_name
+        })
     }
 
     /// Connects, runs the session, and tries again after failures, until shutdown;
@@ -1038,6 +1060,15 @@ impl Io {
                 let _ = inputs.send(EngineInput::Connection(update));
             }
         });
+        // A forward is never made again as somebody else, even when the user of the first
+        // session stays the one shown.
+        let user = match &check {
+            Some(IdentityCheck::Confirmed(identity)) => Some(identity.username.clone()),
+            _ => None,
+        };
+        let _ = self.inputs.send(EngineInput::PortForward(
+            crate::port_forward::ForwardInput::SignedIn { user },
+        ));
         if self.decided.is_none() {
             self.decide_store(check);
         }

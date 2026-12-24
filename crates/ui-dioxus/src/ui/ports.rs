@@ -9,18 +9,20 @@
 //!   chosen ([`crate::actions::forward_port`]); disabled with the reason of "Redirection
 //!   de port…" on the bar ([`crate::actions::block`]), which describes it;
 //! - a TCP port whose forward runs: its dot, its local address (a link that opens in
-//!   the browser once Active) and "Arrêter" ([`crate::actions::stop_forward`]);
+//!   the browser once Active) and "Arrêter" ([`crate::actions::stop_forward`]); while it
+//!   reconnects, the sync sign in place of the dot, and since when and why on a second
+//!   line;
 //! - a UDP or SCTP port: nothing (`kubectl port-forward` carries TCP only).
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
 use kd_api::detail::PortView;
-use kd_api::port_forward::{ForwardState, local_url};
+use kd_api::port_forward::{ForwardState, PortForward, local_url};
 use kd_catalog::keys;
 
 use super::{View, icons};
 use crate::actions::ObjectAction;
-use crate::port_forward::{running_on, state_class};
+use crate::port_forward::running_on;
 use crate::text::display_safe;
 
 /// A port as kubectl writes it: `http 80→8080/TCP` (the target only when it differs
@@ -71,7 +73,8 @@ pub fn rows(view: &View, key: &ObjectKey, ports: &[PortView]) -> Element {
     }
 }
 
-/// One port: its container (a Pod template), its text, its nodePort, then its action.
+/// One port: its container (a Pod template), its text, its nodePort, then its action; since
+/// when and why its forward was lost, on a second line, while it reconnects.
 fn row(view: &View, key: &ObjectKey, index: usize, port: &PortView) -> Element {
     let container = port
         .container
@@ -79,61 +82,88 @@ fn row(view: &View, key: &ObjectKey, index: usize, port: &PortView) -> Element {
         .map(|name| display_safe(name).into_owned());
     let text = port_text(port);
     let node_port = port.node_port.map(|node| format!("nodePort {node}"));
-    let action = port.forwardable().then(|| action(view, key, port.port));
+    let forward = port
+        .forwardable()
+        .then(|| running_on(&view.frame.status.forwards, key, port.port))
+        .flatten();
+    let action = port.forwardable().then(|| match forward {
+        Some(forward) => running(view, port.port, forward),
+        None => start(view, key, port.port),
+    });
+    let lost = forward.and_then(|forward| {
+        let why = super::port_forward::lost_reason(view, &forward.state)?;
+        Some((super::port_forward::state_word(view, &forward.state), why))
+    });
+    let line = rsx! {
+        if let Some(container) = container {
+            span { class: "mono pctr", title: "{container}", "{container}" }
+        }
+        span { class: "mono pnum", "{text}" }
+        if let Some(node_port) = node_port {
+            span { class: "mono pnode", "{node_port}" }
+        }
+        if let Some(action) = action {
+            span { class: "pact", {action} }
+        }
+    };
+    match lost {
+        Some((word, why)) => rsx! {
+            li { key: "{index}", class: "port lost",
+                div { class: "pline", {line} }
+                p { class: "pwhy",
+                    {word}
+                    " · {why}"
+                }
+            }
+        },
+        None => rsx! {
+            li { key: "{index}", class: "port", {line} }
+        },
+    }
+}
+
+/// The right of a TCP port whose `forward` runs: its state, its address and "Arrêter".
+fn running(view: &View, port: u16, forward: &PortForward) -> Element {
+    let catalog = view.catalog();
+    let id = forward.id;
+    let sign = super::port_forward::state_sign(&forward.state, 12);
+    let address = format!("127.0.0.1:{}", forward.local_port);
+    let url = local_url(forward.local_port);
+    let open = catalog.text(keys::PORT_FORWARD_OPEN);
+    let stop = catalog.text(keys::PORT_FORWARD_STOP);
+    let stop_label =
+        catalog.text_with(keys::PORT_FORWARD_STOP_PORT, &[("port", &port.to_string())]);
+    let active = forward.state == ForwardState::Active;
+    let stop_view = view.clone();
     rsx! {
-        li { key: "{index}", class: "port",
-            if let Some(container) = container {
-                span { class: "mono pctr", title: "{container}", "{container}" }
+        {sign}
+        if active {
+            a {
+                class: "mono purl",
+                href: "{url}",
+                rel: "noreferrer",
+                title: "{open}",
+                "{address}"
+                {icons::external(12)}
             }
-            span { class: "mono pnum", "{text}" }
-            if let Some(node_port) = node_port {
-                span { class: "mono pnode", "{node_port}" }
-            }
-            if let Some(action) = action {
-                span { class: "pact", {action} }
-            }
+        } else {
+            span { class: "mono purl", "{address}" }
+        }
+        button {
+            class: "btn small",
+            r#type: "button",
+            "aria-label": "{stop_label}",
+            onclick: move |_| stop_view.update(move |ui| crate::actions::stop_forward(ui, id)),
+            {icons::stop(14)}
+            "{stop}"
         }
     }
 }
 
-/// The right of a TCP port: "Rediriger…", or the running forward and "Arrêter".
-fn action(view: &View, key: &ObjectKey, port: u16) -> Element {
+/// The right of a TCP port without a forward: "Rediriger…".
+fn start(view: &View, key: &ObjectKey, port: u16) -> Element {
     let catalog = view.catalog();
     let number = port.to_string();
-    if let Some(forward) = running_on(&view.frame.status.forwards, key, port) {
-        let id = forward.id;
-        let state = state_class(&forward.state);
-        let address = format!("127.0.0.1:{}", forward.local_port);
-        let url = local_url(forward.local_port);
-        let open = catalog.text(keys::PORT_FORWARD_OPEN);
-        let stop = catalog.text(keys::PORT_FORWARD_STOP);
-        let stop_label = catalog.text_with(keys::PORT_FORWARD_STOP_PORT, &[("port", &number)]);
-        let active = forward.state == ForwardState::Active;
-        let stop_view = view.clone();
-        return rsx! {
-            span { class: "dot {state}" }
-            if active {
-                a {
-                    class: "mono purl",
-                    href: "{url}",
-                    rel: "noreferrer",
-                    title: "{open}",
-                    "{address}"
-                    {icons::external(12)}
-                }
-            } else {
-                span { class: "mono purl", "{address}" }
-            }
-            button {
-                class: "btn small",
-                r#type: "button",
-                "aria-label": "{stop_label}",
-                onclick: move |_| stop_view.update(move |ui| crate::actions::stop_forward(ui, id)),
-                {icons::stop(14)}
-                "{stop}"
-            }
-        };
-    }
     let label = catalog.text(keys::PORT_FORWARD_FORWARD);
     let name = catalog.text_with(keys::PORT_FORWARD_FORWARD_PORT, &[("port", &number)]);
     let reason = crate::actions::block(

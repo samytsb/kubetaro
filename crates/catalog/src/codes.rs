@@ -343,6 +343,14 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::PortForwardStartTimeout => (&[], &[SECONDS]),
         // `path` is the absolute path of the kubectl that could not be started.
         Code::PortForwardSpawnFailed => (&[], &[PATH]),
+        Code::PortForwardPodNotReady | Code::PortForwardTargetGone => (&[], &[KIND, NAME]),
+        Code::PortForwardChanged => (&[], &[CONTEXT]),
+        Code::PortForwardPodGone
+        | Code::PortForwardRefused
+        | Code::PortForwardUnreachable
+        | Code::PortForwardSignIn
+        | Code::PortForwardForbidden
+        | Code::PortForwardWokeUp => (&[], &[]),
         Code::AssistantNotConfigured
         | Code::AssistantNoKey
         | Code::AssistantInvalidUrl

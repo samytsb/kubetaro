@@ -153,8 +153,8 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   pending claims from the Overview summary); the Applications and the Certificates from
   their periodic readings (Applications Degraded or Missing failing, OutOfSync to watch;
   Certificates not Ready failing, ending within 30 days to watch), else from the rows of
-  their table while it is open; the number of running forwards; a folded section or group
-  adds up what it hides. The foot: the "Assistant" entry ⌘J (opens and closes the
+  their table while it is open; the number of running forwards (in warning text with the
+  sync sign while one reconnects); a folded section or group adds up what it hides. The foot: the "Assistant" entry ⌘J (opens and closes the
   assistant panel, marked while it is open), the connection with the identity (or
   "Cancel") on the line under it, the language button (its menu opens upward), "⋯" with
   "Assistant settings…" and "Diagnostic report…" (↑ ↓ between them), and the last notice
@@ -1015,7 +1015,9 @@ and sends its action button once. Plain data in `protected.rs`, components in
   the dialog. The forwards are listed on the "Redirections de port" page (the last
   entry of the Network section, `Screen::PortForwards`, `ui/port_forward.rs`): one row
   each, with its local URL, its object and port, its state and "Arrêter" (or remove
-  once it ended); Enter or a click unfolds the row. A context switch stops them with a
+  once it ended); Enter or a click unfolds the row. A forward that was lost reconnects by
+  itself (the host decides, rule L8): the sync sign in place of its dot, "Reconnecting"
+  and since when, and why, on the page and in the ports of a detail. A context switch stops them with a
   toast, quit kills them (`kd_shell::live::stop_all_port_forwards`).
 
 Tests: `tests/protected.rs` (the popup and its buttons, "Annuler" focused, Enter on the

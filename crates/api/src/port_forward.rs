@@ -15,12 +15,15 @@
 //!    [`crate::Event::PortForwardRejected`] (the dialog stays open).
 //! 3. Each forward is a row of [`PortForward`] in the host status: `starting`, then
 //!    `active` once kubectl printed `Forwarding from 127.0.0.1:<port>`, then `failed`
-//!    or `stopped`. There is no reconnection: a lost connection ends the forward.
+//!    or `stopped`. An active forward that is lost is `reconnecting`: the host runs
+//!    the same command again by itself, for a few minutes at most (rule L8 of
+//!    `docs/behaviour.md`), then it is `active` again, or `failed`.
 //!
 //! Kinds and states stay in English in the UI (they are Kubernetes words).
 
 use serde::{Deserialize, Serialize};
 
+use crate::UnixMillis;
 use crate::codes::{Code, Params};
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
@@ -136,7 +139,19 @@ pub enum ForwardState {
     Starting,
     /// kubectl listens on the local port.
     Active,
-    /// The process ended by itself or never listened.
+    /// It was active and was lost: the host runs kubectl again, now or after a pause.
+    /// Nothing listens on the local port meanwhile.
+    Reconnecting {
+        /// When it was lost.
+        since: UnixMillis,
+        /// The last reason: why it was lost, then why the last run failed.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+        /// The last sanitized stderr lines of kubectl.
+        stderr: Vec<String>,
+    },
+    /// The process ended by itself or never listened, and no other run follows.
     Failed {
         /// Why (`port_forward.*`).
         code: Code,
@@ -144,6 +159,8 @@ pub enum ForwardState {
         params: Params,
         /// The last sanitized stderr lines of kubectl.
         stderr: Vec<String>,
+        /// How long the host tried to reconnect first (milliseconds), if it did.
+        retried_for: Option<i64>,
     },
     /// Stopped by the user (or by the host going away).
     Stopped,
@@ -155,14 +172,24 @@ impl ForwardState {
         match self {
             ForwardState::Starting => "Starting",
             ForwardState::Active => "Active",
+            ForwardState::Reconnecting { .. } => "Reconnecting",
             ForwardState::Failed { .. } => "Failed",
             ForwardState::Stopped => "Stopped",
         }
     }
 
-    /// Whether the process runs (starting or active).
+    /// Whether it goes on: starting, active or reconnecting. It holds its local port and
+    /// can be stopped.
     pub fn is_running(&self) -> bool {
-        matches!(self, ForwardState::Starting | ForwardState::Active)
+        matches!(
+            self,
+            ForwardState::Starting | ForwardState::Active | ForwardState::Reconnecting { .. }
+        )
+    }
+
+    /// Whether it was lost and the host runs it again.
+    pub fn is_reconnecting(&self) -> bool {
+        matches!(self, ForwardState::Reconnecting { .. })
     }
 }
 
@@ -224,6 +251,7 @@ mod tests {
             code: Code::PortForwardLostConnection,
             params: Params::new(),
             stderr: Vec::new(),
+            retried_for: None,
         };
         assert!(!failed.is_running() && ForwardState::Starting.is_running());
         let json = serde_json::to_string(&failed).unwrap_or_default();

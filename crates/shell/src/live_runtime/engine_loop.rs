@@ -308,6 +308,9 @@ impl EngineLoop {
                 params: Params::new(),
             });
             let _ = self.io.send(IoCommand::RestartWatches);
+            for task in self.forwards.woke(now) {
+                let _ = self.io.send(IoCommand::PortForward(task));
+            }
         }
         self.apply_stream_news();
         self.engine.note_offline(matches!(
@@ -329,6 +332,10 @@ impl EngineLoop {
         let values_sent = self
             .secret_values
             .flush(self.engine.generation(), &self.channels);
+        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        for task in self.forwards.tick(now, &gate, self.engine.state()) {
+            let _ = self.io.send(IoCommand::PortForward(task));
+        }
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -794,7 +801,7 @@ impl EngineLoop {
             }
             EngineInput::Protected(input) => self.protected.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
-            EngineInput::PortForward(input) => self.forwards.apply(input),
+            EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::Assistant(input) => {
                 let held = Held {
                     engine: &self.engine,
@@ -1185,7 +1192,8 @@ fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
     }
 }
 
-/// What decides whether a running group may go on. No action of a group runs kubectl.
+/// What decides whether a running group may go on, and whether a lost port-forward may run
+/// again. No action of a group runs kubectl, and a forward that ran found it.
 fn group_gate<'a>(connection: &'a ConnectionStatus, context: Option<&'a str>) -> Gate<'a> {
     Gate {
         connected: connection.state == ConnectionState::Connected,

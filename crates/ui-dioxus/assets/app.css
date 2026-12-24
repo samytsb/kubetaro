@@ -752,6 +752,11 @@ button:disabled { cursor: default; }
 .port .pctr { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .port .pnum { flex: none; color: var(--text); }
 .port .pnode { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
+/* A port whose forward reconnects: why it was lost, on a second line. */
+.ports .port.lost { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; padding: var(--space-1) 0; }
+.port .pline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.port .pwhy { margin: 0; font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+.port .pf-state { font-size: var(--fs-xs); }
 .port .pact { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--space-2); }
 .port .purl { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-2); text-decoration: none; }
 .port a.purl { color: var(--link); }
@@ -1035,7 +1040,7 @@ p.warns { color: var(--warning-text); }
 .cell.id > .st { flex: none; margin-right: 8px; }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
-   forward of the host (dot, URL, object and remote port, state word), its stop or
+   forward of the host (sign, URL, object and remote port, state word), its stop or
    remove button; a row unfolds in place to its panel. */
 .center.pf-page { overflow-y: auto; overscroll-behavior: contain; outline: none; }
 .pf-empty { margin: 0; font-size: var(--fs-md); color: var(--text-3); }
@@ -1063,8 +1068,14 @@ p.warns { color: var(--warning-text); }
 .pf-row .dot.stopped { background: var(--text-3); }
 .pf-url { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
 .pf-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); color: var(--text-3); }
-.pf-state { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
-.pf-state.starting { color: var(--warning-text); }
+/* While it reconnects: the two arrows of a sync in place of the dot, and why it was lost
+   before the state word; that reason gives way first. */
+.pf-sign { flex: none; display: inline-flex; color: var(--warning-text); }
+.pf-main .pf-sign { margin: 0 -3px; }
+.pf-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: var(--fs-sm); color: var(--text-2); }
+.pf-main:has(.pf-why) .pf-target { flex: 0 1 auto; }
+.pf-state { flex: none; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-3); }
+.pf-state.starting, .pf-state.reconnecting { color: var(--warning-text); }
 .pf-state.failed { color: var(--critical-text); }
 .pf-state.active { color: var(--good-text); }
 .pf-act { flex: none; color: var(--text-3); }
@@ -1080,6 +1091,8 @@ p.warns { color: var(--warning-text); }
 .pf-panel-head .icon-btn { flex: none; }
 .pf-panel-target { overflow-wrap: anywhere; }
 .pf-failure { color: var(--critical-text); overflow-wrap: anywhere; }
+.pf-failure.reconnecting { color: var(--warning-text); }
+.pf-note { color: var(--text-3); }
 .pf-output-caption { font-size: var(--fs-xs); color: var(--text-3); }
 /* Six lines high; it opens on its last line (the reversed column starts scrolled to its
    end), usually the one that says what went wrong. */

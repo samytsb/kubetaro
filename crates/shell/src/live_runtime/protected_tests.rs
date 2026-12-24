@@ -36,7 +36,8 @@
 //!   (the exact kubectl line); the app sends no request for it.
 //! - Port-forward: a request reads the object once and runs nothing; "Démarrer" runs
 //!   the fake kubectl with the exact arguments and the resolved environment; its whole
-//!   group dies with the host; one log line per start and stop.
+//!   group dies with the host; one log line per start and stop. A lost one runs again with
+//!   the same arguments, never against another cluster.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,9 +47,10 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use http::Method;
 use kd_api::codes::param;
+use kd_api::port_forward::ForwardState;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::{Code, Command, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis};
-use kd_core::live::fake::{FakeResponse, RouteMatch};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
 
 use super::tests::{Fixture, STEP, dataset_pods, pods_cluster, start_live, wait_live};
@@ -2130,50 +2132,9 @@ fn wait_until(limit: Duration, mut condition: impl FnMut() -> bool) -> bool {
     condition()
 }
 
-#[test]
-fn a_forward_starts_only_after_start_and_dies_with_the_host() {
-    let _turn = capture_turn();
-    let logs = captured_logs();
-    CAPTURING.store(true, Ordering::SeqCst);
-    let logged_before = logs.lock().map(|buffer| buffer.len()).unwrap_or_default();
-
-    // The fake kubectl: its arguments, whether the witness variable came, its pid and
-    // the pid of a grandchild, then the Forwarding line, then it sleeps. PATH is the
-    // folder of the fakes only: every other program goes by its absolute path.
-    let fixture = Fixture::new();
-    let root = fixture.root().to_path_buf();
-    let argv = root.join("argv");
-    let env_file = root.join("env");
-    let pids = root.join("pids");
-    let runs = root.join("runs");
-    let kubectl = fixture.bin_dir().join("kubectl");
-    std::fs::write(
-        &kubectl,
-        format!(
-            "#!/bin/sh\n\
-             printf 'run\\n' >> '{runs}'\n\
-             for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > '{argv}'\n\
-             printf '%s\\n' \"${{KD_WITNESS_ENV:+set}}\" > '{env}'\n\
-             /bin/sleep 300 &\n\
-             printf '%s\\n%s\\n' \"$$\" \"$!\" > '{pids}'\n\
-             for last; do :; done\n\
-             printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
-             exec /bin/sleep 300\n",
-            runs = runs.display(),
-            argv = argv.display(),
-            env = env_file.display(),
-            pids = pids.display(),
-        ),
-    )
-    .expect("fake kubectl");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
-            .expect("kubectl mode");
-    }
-
-    // A cluster that serves Services, and one Service with a TCP and a UDP port.
+/// A cluster that serves Services, and one Service with a TCP and a UDP port; the path of
+/// that Service.
+fn services_cluster() -> (FakeApiServer, &'static str) {
     let pods = dataset_pods(1);
     let server = pods_cluster("jane", &pods);
     let resource = |plural: &str, kind: &str, scope: &str| {
@@ -2211,7 +2172,57 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
             .to_string(),
         ),
     );
+    (server, service_path)
+}
 
+/// Writes `script` as the fake `kubectl` of `fixture`.
+fn set_kubectl(fixture: &Fixture, script: &str) {
+    let kubectl = fixture.bin_dir().join("kubectl");
+    std::fs::write(&kubectl, script).expect("fake kubectl");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
+            .expect("kubectl mode");
+    }
+}
+
+#[test]
+fn a_forward_starts_only_after_start_and_dies_with_the_host() {
+    let _turn = capture_turn();
+    let logs = captured_logs();
+    CAPTURING.store(true, Ordering::SeqCst);
+    let logged_before = logs.lock().map(|buffer| buffer.len()).unwrap_or_default();
+
+    // The fake kubectl: its arguments, whether the witness variable came, its pid and
+    // the pid of a grandchild, then the Forwarding line, then it sleeps. PATH is the
+    // folder of the fakes only: every other program goes by its absolute path.
+    let fixture = Fixture::new();
+    let root = fixture.root().to_path_buf();
+    let argv = root.join("argv");
+    let env_file = root.join("env");
+    let pids = root.join("pids");
+    let runs = root.join("runs");
+    set_kubectl(
+        &fixture,
+        &format!(
+            "#!/bin/sh\n\
+             printf 'run\\n' >> '{runs}'\n\
+             for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > '{argv}'\n\
+             printf '%s\\n' \"${{KD_WITNESS_ENV:+set}}\" > '{env}'\n\
+             /bin/sleep 300 &\n\
+             printf '%s\\n%s\\n' \"$$\" \"$!\" > '{pids}'\n\
+             for last; do :; done\n\
+             printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
+             exec /bin/sleep 300\n",
+            runs = runs.display(),
+            argv = argv.display(),
+            env = env_file.display(),
+            pids = pids.display(),
+        ),
+    );
+
+    let (server, service_path) = services_cluster();
     let mut config = fixture.config(Some(CONTEXT));
     if let crate::live::PluginEnv::Fixed(vars) = &mut config.env {
         vars.push((
@@ -2277,7 +2288,7 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
     );
     assert!(
         host.wait_for(STEP, |status| status.forwards.first().is_some_and(|row| {
-            row.state == kd_api::port_forward::ForwardState::Active && row.local_port == local
+            row.state == ForwardState::Active && row.local_port == local
         })),
         "not active: {:?}",
         host.status().forwards
@@ -2358,4 +2369,109 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
     assert!(!logged.contains("port-forward failed"), "{logged}");
     assert!(!logged.contains(FORWARD_ENV_WITNESS), "{logged}");
     assert!(!logged.contains(&argv.display().to_string()), "{logged}");
+}
+
+/// Rule L8: a lost forward runs again by itself with the same arguments, on the same local
+/// port; when the context leads to another cluster by then, it asks for a new "Démarrer".
+#[test]
+fn a_lost_forward_comes_back_by_itself() {
+    // Its log lines must not mix with those another test counts.
+    let _turn = capture_turn();
+    // The fake kubectl loses its Pod when the file `lose` appears, and takes it away.
+    let fixture = Fixture::new();
+    let root = fixture.root().to_path_buf();
+    let (runs, lose) = (root.join("runs"), root.join("lose"));
+    set_kubectl(
+        &fixture,
+        &format!(
+            "#!/bin/sh\n\
+             printf '%s ' \"$@\" >> '{runs}'\n\
+             printf '\\n' >> '{runs}'\n\
+             for last; do :; done\n\
+             printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
+             until [ -e '{lose}' ]; do /bin/sleep 0.05; done\n\
+             /bin/rm '{lose}'\n\
+             echo 'error: lost connection to pod' >&2\n\
+             exit 1\n",
+            runs = runs.display(),
+            lose = lose.display(),
+        ),
+    );
+    let (server, _) = services_cluster();
+    let mut config = fixture.config(Some(CONTEXT));
+    let kubeconfig = root.join("kubeconfig.yaml");
+    let written = std::fs::read_to_string(&config.kubeconfig_flags[0]).expect("kubeconfig");
+    std::fs::write(&kubeconfig, &written).expect("kubeconfig");
+    config.kubeconfig_flags = vec![kubeconfig.clone()];
+    let host = start_live(config, &server);
+    let services = kd_api::ResourceId::of("", "services");
+    let kinds = host.kinds();
+    wait_live(&host, |status| {
+        status.connection.identity.is_confirmed() && kinds.load().get(services).is_some()
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    send(
+        &host,
+        Command::RequestPortForward {
+            object: ObjectKey::namespaced(Kind::Resource(services), "payments", "api"),
+            remote_port: None,
+            local_port: None,
+        },
+    );
+    let Event::PortForwardConfirmation { request } =
+        next_matching(&host, &mut seen, is_forward_answer)
+    else {
+        panic!("no popup: {:?}", seen.last());
+    };
+    send(
+        &host,
+        Command::ConfirmPortForward {
+            request: request.request,
+            remote_port: 80,
+            local_port: request.ports[0].local,
+        },
+    );
+    let reaches = |wanted: &dyn Fn(&ForwardState) -> bool| {
+        let reached = host.wait_for(STEP, |status| {
+            status
+                .forwards
+                .first()
+                .is_some_and(|row| wanted(&row.state))
+        });
+        assert!(reached, "{:?}", host.status().forwards);
+    };
+    let ran = || -> Vec<String> {
+        let runs = std::fs::read_to_string(&runs).unwrap_or_default();
+        runs.lines().map(str::to_string).collect()
+    };
+    reaches(&|state| *state == ForwardState::Active);
+
+    std::fs::write(&lose, "").expect("lose");
+    reaches(&|state| {
+        matches!(
+            state,
+            ForwardState::Reconnecting { code: Code::PortForwardLostConnection, stderr, .. }
+                if stderr.iter().any(|line| line.contains("lost connection"))
+        )
+    });
+    reaches(&|state| *state == ForwardState::Active);
+    let both = ran();
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert_eq!(both[0], both[1]);
+
+    // The context now leads elsewhere: nobody confirmed that.
+    let moved = written.replace("server: https://", "server: https://moved.");
+    assert_ne!(moved, written);
+    std::fs::write(&kubeconfig, moved).expect("kubeconfig");
+    std::fs::write(&lose, "").expect("lose");
+    reaches(&|state| {
+        matches!(
+            state,
+            ForwardState::Failed {
+                code: Code::PortForwardChanged,
+                ..
+            }
+        )
+    });
+    assert_eq!(ran().len(), 2);
 }

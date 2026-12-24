@@ -2296,6 +2296,7 @@ fn the_port_forward_pages_render() {
                         "E1207 10:42:17.201 portforward.go:413] an error occurred forwarding 9090 -> 9090: error forwarding port 9090 to pod 4f1c, uid : network namespace for sandbox \"4f1c\" is closed".to_string(),
                         "error: lost connection to pod".to_string(),
                     ],
+                    retried_for: Some(300_000),
                 },
             },
         ];
@@ -2321,7 +2322,7 @@ fn the_port_forward_pages_render() {
     assert!(urls[0] < urls[1] && urls[1] < urls[2], "newest first");
     assert!(html.contains("class=\"pf-panel\""));
     assert!(html.contains(">Sortie de kubectl<") && html.contains(">Relancer…<"));
-    assert!(html.contains("kubectl a perdu la connexion à la cible"));
+    assert!(html.contains("kubectl a perdu la connexion au Pod"));
     let (fixture, ui) = list();
     let html = render_in(fixture, ui, "port-forward-list-de", german());
     assert!(html.contains(">Portweiterleitungen<") && html.contains(">Erneut starten…<"));
@@ -2334,6 +2335,52 @@ fn the_port_forward_pages_render() {
     assert!(html.contains(">Ouvrir dans le navigateur<") && html.contains(">Arrêter<"));
     assert!(html.contains("aria-label=\"Copier l&#39;URL\""));
     assert!(html.contains("class=\"pf-row open cursor\""));
+
+    // Two forwards that reconnect, one unfolded: the sync sign on each, and beside the
+    // number of the entry of the sidebar.
+    let lost =
+        |id: u64, name: &str, port: u16, age: i64, code: Code, stderr: &[&str]| PortForward {
+            id,
+            object: resource("", "services", name),
+            kind: ForwardKind::Service,
+            local_port: port,
+            remote_port: 80,
+            state: ForwardState::Reconnecting {
+                since: fixture::screen_two().now - age,
+                code,
+                params: kd_api::Params::from([
+                    ("kind".to_string(), "Service".to_string()),
+                    ("name".to_string(), name.to_string()),
+                ]),
+                stderr: stderr.iter().map(|line| line.to_string()).collect(),
+            },
+        };
+    let reconnecting = || {
+        let (mut fixture, mut ui) = list();
+        fixture.status.forwards.splice(
+            1..1,
+            [
+                lost(5, "checkout", 8081, 42_000, Code::PortForwardPodNotReady, &[]),
+                lost(
+                    4,
+                    "payments-reconciliation-worker",
+                    8082,
+                    198_000,
+                    Code::PortForwardUnreachable,
+                    &["error: error upgrading connection: error dialing backend: dial tcp 10.0.4.17:10250: i/o timeout"],
+                ),
+            ],
+        );
+        ui.port_forward.open = Some(4);
+        (fixture, ui)
+    };
+    let (fixture, ui) = reconnecting();
+    let html = render(fixture, ui, "port-forward-reconnecting");
+    assert!(html.contains("title=\"2 redirections se reconnectent\""));
+    assert!(html.contains(">Aucun Pod de Service checkout n&#39;est prêt<"));
+    assert_eq!(count(&html, "class=\"pf-sign reconnecting\""), 2);
+    let (fixture, ui) = reconnecting();
+    let _ = render_in(fixture, ui, "port-forward-reconnecting-de", german());
 
     // The action bar of the drawer of a Pod: Logs, Shell, "Redirection de port…" (⇧F),
     // then "Supprimer…", then "⋯", each with its label and its key.
@@ -2375,6 +2422,18 @@ fn the_port_forward_pages_render() {
             port("dns", 53, "53", "UDP"),
         ];
     }
+    let mut fixture = live_fixture(detail.clone());
+    fixture.status.forwards = vec![lost(4, "api", 8080, 42_000, Code::PortForwardPodGone, &[])];
+    let html = render(
+        fixture,
+        fixture::detail_ui(service.clone(), DetailTab::Overview),
+        "detail-service-ports-reconnecting",
+    );
+    let ports = &html[html
+        .find("class=\"dsec ports-part\"")
+        .expect("the Ports section")..];
+    assert!(ports.contains(">127.0.0.1:8080<") && ports.contains(">Arrêter<"));
+    assert!(ports.contains(" · Le Pod qui répondait n&#39;est plus là</p>"));
     let mut fixture = live_fixture(detail);
     fixture.status.forwards = vec![PortForward {
         id: 4,

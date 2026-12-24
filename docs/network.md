@@ -246,6 +246,9 @@ The app sends these requests for as long as a context is connected, on any scree
   StatefulSet) sends one GET of that object for its dialog.
   - After "Start", the app runs `kubectl port-forward --address=127.0.0.1` as a child
     process. Its traffic is kubectl's, as for exec.
+  - A forward that is lost runs again by itself, with the same command: the first time
+    after 1 s, then at most every 30 s, for 5 min at most. The app sends no request of its
+    own for that, and nothing through the forward.
   - It stops on "Stop", on a context switch, at quit and on a relaunch.
 - **The assistant.** A question to the assistant (⌘J, once you set it up) may send GETs
   of the objects, events and Pod logs it reads. Each is read once, with no watch and no

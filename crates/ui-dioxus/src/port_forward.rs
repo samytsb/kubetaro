@@ -305,7 +305,8 @@ pub fn reconcile(
     }
 }
 
-/// The newest forward that runs (starting or active) to the remote `port` of `object`.
+/// The newest forward that runs (starting, active or reconnecting) to the remote `port` of
+/// `object`.
 pub fn running_on<'a>(
     forwards: &'a [PortForward],
     object: &ObjectKey,
@@ -316,7 +317,7 @@ pub fn running_on<'a>(
     })
 }
 
-/// How many forwards run (starting or active).
+/// How many forwards run (starting, active or reconnecting).
 pub fn running(forwards: &[PortForward]) -> usize {
     forwards
         .iter()
@@ -324,11 +325,20 @@ pub fn running(forwards: &[PortForward]) -> usize {
         .count()
 }
 
-/// The class word of a state (`starting`, `active`, `failed`, `stopped`).
+/// How many forwards are lost and run again by themselves (L8).
+pub fn reconnecting(forwards: &[PortForward]) -> usize {
+    forwards
+        .iter()
+        .filter(|forward| forward.state.is_reconnecting())
+        .count()
+}
+
+/// The class word of a state (`starting`, `active`, `reconnecting`, `failed`, `stopped`).
 pub fn state_class(state: &ForwardState) -> &'static str {
     match state {
         ForwardState::Starting => "starting",
         ForwardState::Active => "active",
+        ForwardState::Reconnecting { .. } => "reconnecting",
         ForwardState::Failed { .. } => "failed",
         ForwardState::Stopped => "stopped",
     }

@@ -274,17 +274,24 @@ pill is inert, like the rest of the main panel.
 "Redirections de port", the last entry of "Network" in the sidebar, opens the page of
 the port-forwards of the context (L8); the entry shows the number running. The top
 bar titles it with the number of forwards; without one, the page says how to start one
-(`⇧F` on a Service, a Pod, a Deployment or a StatefulSet). One row per forward, newest
-first: a dot (Starting amber, Active green, Failed red, Stopped grey), the full
+(`⇧F` on a Service, a Pod, a Deployment or a StatefulSet). While a forward reconnects, the
+number of the entry is amber with the two arrows of a sync beside it, and its tooltip says
+how many do. One row per forward, newest
+first: a dot (Starting amber, Active green, Failed red, Stopped grey) or, while it
+reconnects, the two arrows of a sync in amber, the full
 `http://127.0.0.1:<port>` in mono, then "<Kind> <name> → <remote port>" and the state
-word in English when it is not Active; its button is "Arrêter" (a square) while it runs
-and "Retirer" (a cross) once it ended; the list reads changes out (`aria-live`). j/k
+word in English when it is not Active ("Reconnecting 42s": the time since it was lost, with
+the last reason before it, or in the unfolded row); its button is "Arrêter" (a square) while it runs or reconnects
+and "Retirer" (a cross) once it ended; the list reads changes out (`aria-live`; the time
+that passes is not read). j/k
 move the keyboard cursor over the rows. A click on the row, or Enter on it, unfolds it:
 the state, the URL (selectable) and "Copier l'URL" (the copy icon), "Service
-payments/api · port 80", for a failure its reason and "Sortie de kubectl" (the last
-sanitized lines, opened on the last one), then "Ouvrir dans le navigateur" (only while
+payments/api · port 80", for a failure or a reconnection its reason and "Sortie de kubectl"
+(the last sanitized lines, opened on the last one), while it reconnects what the app does
+("Nouvelle tentative automatique…"), after retries how long they lasted, then "Ouvrir dans
+le navigateur" (only while
 Active: the system browser opens `http://127.0.0.1:<port>`, the only link it builds)
-and "Arrêter" while it runs, or "Relancer…" (the same request again, the dialog
+and "Arrêter" while it runs or reconnects, or "Relancer…" (the same request again, the dialog
 included) and "Retirer". Its first button takes the focus and Tab (⇧Tab) goes round its
 buttons; every other key is held. Escape, Enter on the row, leaving the region
 (⌘1…⌘4) or a dialog that shows folds it, and the focus goes back to its row; it is gone
@@ -667,16 +674,46 @@ selected row), and "Rediriger…" on each declared TCP port
 in the detail (D4: the "Ports" section of a Service, a Deployment or a StatefulSet, the
 ports of a container of a Pod), whose dialog proposes that remote port. A port whose
 forward runs shows its address ("127.0.0.1:8080", a link to it once Active) and
-"Arrêter" in place of "Rediriger…"; a UDP or SCTP port has no button (kubectl
+"Arrêter" in place of "Rediriger…" (while it reconnects too, D4); a UDP or SCTP port has no button (kubectl
 forwards TCP only). It is refused while the identity is unconfirmed or offline (the
 buttons and the palette row are dimmed with the reason, `⇧F` gets it as a toast), and
 kubectl
 missing is a banner with what to do. A forward is "Starting", then "Active" only after
-kubectl's "Forwarding from 127.0.0.1:<port>" line; an exit, a lost connection or no
-such line within 30 s make it "Failed", with no automatic reconnection. At most 20 rows
-are kept. It is killed (its whole process group) on "Arrêter", on a context switch
-(the toast says how many of the previous context stopped), on quit and on the relaunch
-after a panic.
+kubectl's "Forwarding from 127.0.0.1:<port>" line; an exit or no such line within 30 s
+before it was ever Active make it "Failed" at once. At most 20 rows are kept. It is killed
+(its whole process group) on "Arrêter", on a context switch (the toast says how many of
+the previous context stopped), on quit and on the relaunch after a panic.
+
+*A lost forward comes back by itself.* Once it was Active, a forward that is lost becomes
+"Reconnecting", and the app runs the same kubectl command again, on the same local port.
+The app never sends anything through a forward to test it. It is lost when:
+
+- kubectl ends, or says "lost connection to pod";
+- kubectl lives on, but says, on a connection the user makes, that the Pod behind it is
+  gone ("an error occurred forwarding", with a sandbox or a container not found) or that
+  it can open no stream any more ("error creating error stream");
+- every Pod kubectl could have picked is gone from the live list of Pods the app holds
+  (the Pod itself, or those the selector of the object matched when it became Active);
+  a list that is not live says nothing;
+- the computer wakes up: every forward runs again, as every watch does, since a
+  connection from before the sleep often looks alive and is not.
+
+The pause before each run is 1 s, then 2, 4, 8, 16, then 30 s. For a Service, a Deployment
+or a StatefulSet, kubectl takes a ready Pod first, and it does not run while the app sees
+Pods of the object and none is ready. A forward that stays Active for 10 s is back: the next
+loss starts again from 1 s. After 5 min without that it is "Failed", with the last reason
+and how long the app tried, and "Relancer…" as for any ended forward. While the app itself
+is not connected nothing runs, and that time does not count. It is "Failed" sooner when
+trying again cannot help: the object still does not exist 10 s later, or the Pod ended (a
+Pod of a StatefulSet comes back under its name: it is waited for); the local port was taken
+meanwhile (said, never changed for another); a 403; kubectl missing; or a sign-in refused
+twice in a row (a login plugin is not run again and again).
+
+A reconnection only repeats what "Démarrer" confirmed: the same context, identity, object
+and ports, on 127.0.0.1. It never runs after the identity changed, or after the kubeconfig
+was edited so that the context leads to another cluster or user: the forward is "Failed"
+and says so. "Arrêter" ends the retries at once, and so do a context switch and a quit. The
+dialog says that a lost connection is made again on the same port.
 
 "Supprimer ce cache" and "Choisir…" are drawn dimmed and do nothing until the
 features behind them exist.
@@ -1313,7 +1350,9 @@ generic kind); "Ports" for a Service (its `spec.ports`), a Deployment or a State
 (the container ports of its Pod template, each with its container): one row per port
 as kubectl writes it ("http 80→8080/TCP", then "nodePort 30080" when set), with
 "Rediriger…" on a TCP port (L8; it ignores clicks for 500 ms after the detail opened,
-and is dimmed with the reason of "Redirection de port…"); the ports of a container of
+and is dimmed with the reason of "Redirection de port…"); a port whose forward reconnects
+has the two arrows of a sync in place of the dot, its address and "Arrêter", and under
+them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
 "Conditions" (type in mono, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
@@ -2115,5 +2154,7 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   Certificates not Ready failing, ending within 30 days to watch, up to a few minutes
   old), or, before a reading, from the rows of their table while it is open;
   "Problèmes" its open issues, on every screen (the issue list is subscribed for the
-  session, I7; critical text when one is Critical, warning text otherwise); "Redirections de port" the number running. A
-  folded section or group adds up the counts of the entries it hides.
+  session, I7; critical text when one is Critical, warning text otherwise); "Redirections de port" the number running,
+  in warning text with the two arrows of a sync while one reconnects (L3). A
+  folded section or group adds up the counts of the entries it hides (objects only: not
+  the issues, nor the port-forwards).
