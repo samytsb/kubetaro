@@ -48,7 +48,6 @@ colors: {
 typography:
   headline: { fontFamily: Mona Sans, fontSize: 30px, lineHeight: 36px, fontWeight: 560, fontStretch: 102%, letterSpacing: -0.028em } # the sentence of the Overview
   numeral: { fontFamily: Mona Sans, fontSize: 58px, lineHeight: 0.86, fontWeight: 240, fontStretch: 92%, letterSpacing: -0.045em } # one per page; its unit is 0.42em, weight 300
-  numeral-strip: { fontFamily: Mona Sans, fontSize: 20px, lineHeight: 20px, fontWeight: 300, fontStretch: 92%, letterSpacing: -0.02em, fontFeature: tnum } # summary above a list
   numeral-title: { fontFamily: Mona Sans, fontSize: 22px, fontWeight: 320, fontStretch: 100%, letterSpacing: -0.025em } # number that opens a small chart title
   numeral-room: { fontFamily: Mona Sans, fontSize: 18px, fontWeight: 360, fontStretch: 92%, letterSpacing: -0.02em, fontFeature: tnum } # free cores, free memory
   object-name: { fontFamily: Mona Sans, fontSize: 20px, lineHeight: 30px, fontWeight: 590, fontStretch: 95%, letterSpacing: -0.02em } # title of a detail
@@ -76,7 +75,7 @@ rounded: { key: 4px, tag: 6px, row: 7px, control: 8px, button: 9px, table: 10px,
 spacing: { # rhythm first, then the fixed sizes of the frame
   hair: 1px, xs: 4px, sm: 8px, md: 14px, lg: 18px, xl: 24px, 2xl: 28px, column: 34px,
   sidebar: 216px, rail: 56px, traffic-strip: 44px, topbar: 48px, top-pill: 32px, nav-entry: 26px, search: 30px,
-  list-strip: 42px, list-bar: 44px, list-header: 27px, list-check: 32px, selection-bar: 44px, row: 34px, row-issue: 58px, row-small: 30px, control: 28px, chip: 26px, button: 34px, tag: 22px,
+  list-bar: 44px, list-header: 27px, list-check: 32px, selection-bar: 44px, row: 34px, row-issue: 58px, row-small: 30px, control: 28px, chip: 26px, button: 34px, tag: 22px,
   menu-item: 32px, palette-field: 52px, palette-line: 36px, palette-width: 560px, dialog-width: 384px, dialog-width-recap: 460px, pane-min: 560px,
   band: 230px, band-small: 188px, fx-clear: 600px, fx-clear-small: 470px }
 components:
@@ -222,7 +221,7 @@ W and H are the window. The minimum is 1100 × 700.
 - **Top bar**: transparent, `topbar` high. Left: fold button, title, count. Right: one pill of air with the light, live, and "Protected"; the chips stand before it, on air too. Where the bar has no room for their words they become their dot, with the words in the tooltip; the pill and "TLS not verified" are never cut **(new)**.
 - **Headline**: 24 px right of the sidebar, 12 under the top bar (4 when small), on the air. A banner takes its height from it: the cause goes first, then the time.
 - In a small window the shapes of NotReady and SchedulingDisabled keep their number and give their word to the tooltip when the line is short, and when one zone is too narrow for its count in words, all of them show the number alone **(new)**.
-- **List**: top bar, strip of figures, bar of views and filter, header, rows. The viewport is a whole number of rows: 21 at 1440 × 900. When the bar is full, the sort label gives way, then the word "Columns", then the tokens fold into a count; a view is never cut **(new)**. Charts fill the space under a short list, never above the rows.
+- **List**: top bar with the views, bar of tokens and filter, header, rows. No strip of figures above the rows and no chart under them **(changed: chosen by the maintainer on pictures, a list is its rows)**. The slab runs from the sidebar to the edge of the window. A row is inset by 6 at each end, so that its wash and its ring are rounded shapes on the slab. When the bar is full, the sort label gives way, then the word "Columns", then the tokens fold into a count; a view is never cut **(new)**. A name is cut once, in its middle; a status never: a long one is condensed, and the other columns give way.
 - **Detail**: back, name and actions on one line; facts under it; tabs; then one sentence about the state of the object (the cause comes only from a chain already held, as in D4), one lead chart, and what explains it on two columns, `2xl` between blocks.
 - **Why**: the links from left to right, cause first, with a hairline between them. Four links: the first is the widest (1.34, 1, 0.94, 1.14). Fewer: equal columns, and one or two are 480 px wide at most.
 - Every target is at least 24 px high **(changed: links in the facts line and header buttons were 18 and 22)**.
@@ -278,7 +277,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Other dialogs, menus | `dialog-width`; menus from 230, items `menu-item`. First item focused. Focus goes back to the button that opened them |
 | Palette | 24 px right of the sidebar, 58 from the top, no scrim. The headline hides under it **(changed)**. Match underlined in `focus`, not bold |
 | Tooltip, toast | 16 right and 18 below the pointer. Toast: weight 520, one at a time, 3.4 s, bottom centre, above a bottom bar if there is one **(changed)** |
-| Empty list | Title, one sentence, "Clear the filter" when a filter is on. Loading: the chart or the rows breathe once every 1.8 s. The Overview that waits for its first Pods has its title in its place and the axes of the chart to come, and no figure |
+| Empty list | Title, one sentence when it adds something, "Clear the filter" when a filter, a view or a namespace hides the rows. Loading: the chart or the rows to come breathe once every 1.8 s. The Overview that waits for its first Pods has its title in its place and the axes of the chart to come, and no figure |
 
 Accessibility: the picture of the header says nothing, so it is hidden from a screen reader. Every mark of a chart has its words: a sentence when it is pointed at, and a row in the table of the chart. Screens that are not shown are `inert`. A skip link comes first. In a list, a screen reader must reach the columns (the prototype hides them). The box of a row is a `checkbox`, the one of the header can be `mixed`, and `aria-selected` stays the current row; the selection bar is a `toolbar` and its count is announced politely. No screen reader has been tried.
 
@@ -346,7 +345,7 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 | Age of the last sync | How stale | **ExternalSecret**, **Secret** | Today for the strip of 24 hours of an ExternalSecret. Core for the exact time of each success. The time of a refused try is recorded nowhere: do not draw it |
 | Open since | For how long | **Issues** | Today. A start the cluster did not give reads "seen since" |
 | Expiry; ready or not, one square each | What is next, how many are broken | **Certificates**, **TLS Secret**, **Ingresses**, **Applications**, **Services** (list) | Today on their own lists; Services: Read |
-| Strip above a list, meters and 24 h strips in rows | The list in one line | Every list but Port-forwards | Counts today; CPU and memory: Metrics |
+| Meters and 24 h strips in rows | The object in one line | Every list but Port-forwards | Counts today; CPU and memory: Metrics |
 
 - A chart ships when its data is true. Until then it has no empty place: the others close up. The app counts in whole hours in UTC with a partial last one. Until the core gives rolling hours, a label says "since 08:00", from the start of the bucket, not "last hour". It also counts Succeeded and Unknown Pods, which have no place in the threads yet.
 - Thresholds of the prototype, still to be confirmed: 90 % of a limit, a quota or a Node; 1.25 × the sync period; 1.3 × the median run; 7, 15 and 30 days for a certificate.
@@ -386,12 +385,12 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-On 2026-12-23 the frame and the Overview are ported. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the lists, the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
-**Not drawn yet.** The list bar with its tokens, "Columns", frozen order and sort label; context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
-saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; the boxes and the checked rows of a list, drawn on the Triage shapes (the selection bar and the group dialog are drawn);
+**Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
+saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; 
 log viewer; chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
@@ -411,7 +410,7 @@ log viewer; chains with other leads, a probable cause or more than four links; a
 | L8, actions | "Synchronize" on an ExternalSecret; a refused action answers with a toast | Behaviour: the first is a new write, not drawn until L8 has it; the second is dimmed, with its reason |
 | D3, V5: Why only while failing, asked only when picked | Every Pod has the tab; a failing one opens on it | Behaviour: asking widens the watches on Secrets. A detail opens on Overview; the Why button and `w` are a pick |
 | V4, detail | Takes the place of the list | This file: a page in the place of the list. Kept from V4: `j` `k` to the next object, Escape back to the same row and scroll; and what a selection may cost (V5) |
-| V1, no chart outside the dashboard | Strip above every list, charts under short ones | This file |
+| V1, no chart outside the dashboard | Strip above every list, charts under short ones | Behaviour, since 2026-12-24: neither |
 | V2, views; V3, namespace token | Views only on Pods, with a count on "All"; chips only when a filter is set | Behaviour |
 | K1: `l` is Logs, `1` to `4` are the views of the list shown, Escape | `L` changes the light, `1` to `4` always go to Pods, Escape also leaves the list | Behaviour. The light has no letter; on the Overview `1` to `3` keep setting the period |
 | K1, new keys | `b` folds the sidebar, `T` shows a chart as a table, `w` on the Overview opens the main issue | This file |

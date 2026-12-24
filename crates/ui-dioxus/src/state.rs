@@ -313,13 +313,9 @@ impl TableUi {
 }
 
 /// The height of the rows area of a 1440 x 900 window before the first resize event:
-/// the pages of the main panel minus the filter row (and its line) and the header row
-/// (and its line).
+/// the pages of the main panel minus the filter row and the header row (and its line).
 fn default_viewport_height() -> f64 {
-    let chrome = layout::FILTER_BAR_HEIGHT
-        + layout::BORDER_WIDTH
-        + layout::TABLE_HEADER_HEIGHT
-        + layout::BORDER_WIDTH;
+    let chrome = layout::FILTER_BAR_HEIGHT + layout::TABLE_HEADER_HEIGHT + layout::BORDER_WIDTH;
     f64::from(layout::main_body_height(layout::DEFAULT_WINDOW_HEIGHT) - chrome)
 }
 
@@ -1428,11 +1424,11 @@ mod tests {
         };
         assert!(ui.drawer_docked());
         ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
-        // 1 440 px: the main panel (1 214 px) less the drawer (560 px).
-        assert_eq!(ui.table_width(TableId::ExternalSecrets), 654.0);
+        // 1 440 px: the main panel (1 224 px) less the drawer (560 px).
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 664.0);
         // The rail gives its room to the list.
         ui.fold = crate::frame::SidebarFold::Folded;
-        assert_eq!(ui.table_width(TableId::ExternalSecrets), 814.0);
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 824.0);
         ui.fold = crate::frame::SidebarFold::Open;
         ui.window.width = 1_279.0;
         assert!(!ui.drawer_docked(), "over the list under 1 280 px");
@@ -1548,11 +1544,11 @@ mod tests {
     #[test]
     fn the_default_viewport_fits_the_default_window() {
         let table = TableUi::default();
-        // 842 px of page, minus the 44 px filter row and the 32 px header and their
-        // lines: 22 rows of 34 px.
-        assert_eq!(table.viewport_height, 764.0);
+        // 852 px of page, minus the 44 px filter row, the 27 px header and its line: 22
+        // rows of 34 px.
+        assert_eq!(table.viewport_height, 780.0);
         assert_eq!(crate::table::page_rows(table.viewport_height), 22);
-        // The main panel (1440 - 216 sidebar - 8 inset - 2 ring), edge to edge.
-        assert_eq!(table.viewport_width, 1214.0);
+        // The main panel (1440 - 216 sidebar), edge to edge.
+        assert_eq!(table.viewport_width, 1224.0);
     }
 }

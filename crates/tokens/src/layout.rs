@@ -1,13 +1,11 @@
 //! Spacing, radii, borders and fixed sizes, in logical pixels (points on macOS).
 //!
 //! Spacing sits on a 4 px base. Fixed sizes come from the ESO layout and the design
-//! mockups, rounded to the 4 px grid, except the 10 px radius of the main panel, which is
-//! the value of the Triage mockup (`docs/design/triage/direction-a-triage.html`). The
-//! sidebar and the main bar have the sizes of the frame ([`crate::room::size`]).
+//! mockups, rounded to the 4 px grid. The sidebar, the main bar and the lists have the sizes
+//! of `DESIGN.md` ([`crate::room::size`]).
 //!
 //! The window: the sidebar on the air, full height; beside it the [`MAIN_BAR_HEIGHT`] main
-//! bar, on the air too, and under it the main panel, inset by [`MAIN_INSET`] at the right
-//! and at the bottom, with a 1 px ring.
+//! bar, on the air too, and under it the slab, from edge to edge.
 
 /// The spacing base: every spacing is a multiple of it.
 pub const SPACE_UNIT: f32 = 4.0;
@@ -57,9 +55,9 @@ pub const FOCUS_RING_OFFSET: f32 = 2.0;
 pub const FOCUS_HALO_WIDTH: f32 = 3.0;
 
 /// Height of a table row (Triage: 34 px).
-pub const TABLE_ROW_HEIGHT: f32 = 34.0;
+pub const TABLE_ROW_HEIGHT: f32 = crate::room::size::ROW;
 /// Height of a table header row.
-pub const TABLE_HEADER_HEIGHT: f32 = 32.0;
+pub const TABLE_HEADER_HEIGHT: f32 = crate::room::size::LIST_HEADER;
 /// Horizontal padding of a table cell (`padding: 0 8px`).
 pub const TABLE_CELL_PADDING_X: f32 = SPACE_2;
 
@@ -75,14 +73,14 @@ pub const KEYCAP_SIZE: f32 = 18.0;
 /// Width of the open sidebar. Folded, it takes [`crate::room::size::RAIL`]: whoever
 /// computes a width asks the UI which one it is.
 pub const SIDEBAR_WIDTH: f32 = crate::room::size::SIDEBAR;
-/// Margin of the main panel from the window edges (right, bottom).
+/// Margin of the context picker, which has no bar over it, from the window edges.
 pub const MAIN_INSET: f32 = SPACE_2;
 /// Height of the main bar over the main panel (the title of the screen, live, Protected).
 pub const MAIN_BAR_HEIGHT: f32 = crate::room::size::TOPBAR;
 /// Padding of the pages inside the main panel (top, left, right).
 pub const CONTENT_PADDING: f32 = SPACE_4;
 /// Height of the filter row of a list (tokens, filter field, sort label).
-pub const FILTER_BAR_HEIGHT: f32 = 44.0;
+pub const FILTER_BAR_HEIGHT: f32 = crate::room::size::LIST_BAR;
 /// Vertical gap between the sections of a page (the dashboard cards).
 pub const SECTION_GAP: f32 = SPACE_3;
 /// Width of the detail drawer on the right of a list, before the user drags its left
@@ -127,17 +125,15 @@ pub const WINDOW_MIN_HEIGHT: f32 = 700.0;
 pub const DRAWER_DOCKED_MIN_WIDTH: f32 = 1280.0;
 
 /// The width of the main panel in a window `window_width` wide, beside a sidebar of
-/// `sidebar` pixels: the window minus the sidebar, the right inset and the two sides of
-/// the panel ring.
+/// `sidebar` pixels: it takes the rest, from edge to edge.
 pub fn main_panel_width(window_width: f32, sidebar: f32) -> f32 {
-    window_width - sidebar - MAIN_INSET - 2.0 * BORDER_WIDTH
+    window_width - sidebar
 }
 
 /// The height of the pages of the main panel in a window `window_height` high: the
-/// window minus the main bar, which lies on the air over the panel, the two sides of the
-/// panel ring and the inset under it.
+/// window minus the main bar, which lies on the air over the panel.
 pub fn main_body_height(window_height: f32) -> f32 {
-    window_height - MAIN_BAR_HEIGHT - 2.0 * BORDER_WIDTH - MAIN_INSET
+    window_height - MAIN_BAR_HEIGHT
 }
 
 /// Width of the window content size a launch opens with (1440 x 900; `--window` overrides it).
@@ -212,15 +208,15 @@ mod tests {
         assert_eq!(LOG_LINE_HEIGHT, 22.0);
         assert_eq!(CONTEXT_PICKER_TOP, 92.0);
         assert_eq!(CONTEXT_PICKER_ROW_HEIGHT, 54.0);
-        assert_eq!(main_panel_width(1440.0, SIDEBAR_WIDTH), 1214.0);
-        assert_eq!(main_panel_width(1440.0, RAIL), 1374.0);
-        assert_eq!(main_body_height(900.0), 842.0);
+        assert_eq!(main_panel_width(1440.0, SIDEBAR_WIDTH), 1224.0);
+        assert_eq!(main_panel_width(1440.0, RAIL), 1384.0);
+        assert_eq!(main_body_height(900.0), 852.0);
     }
 
     #[test]
-    fn rows_are_34px_under_a_32px_header() {
+    fn rows_are_34px_under_a_27px_header() {
         assert_eq!(TABLE_ROW_HEIGHT, 34.0);
-        assert_eq!(TABLE_HEADER_HEIGHT, 32.0);
+        assert_eq!(TABLE_HEADER_HEIGHT, 27.0);
     }
 
     #[test]
@@ -237,13 +233,13 @@ mod tests {
         assert_eq!(open(None, 1440.0), DRAWER_WIDTH);
         assert_eq!(open(Some(100.0), 1440.0), DRAWER_MIN_WIDTH);
         assert_eq!(open(Some(5000.0), 2560.0), DRAWER_MAX_WIDTH);
-        // 1 280 px: a main panel of 1 054 px leaves at most 654 px to a docked drawer.
-        assert_eq!(open(Some(900.0), 1280.0), 654.0);
+        // 1 280 px: a main panel of 1 064 px leaves at most 664 px to a docked drawer.
+        assert_eq!(open(Some(900.0), 1280.0), 664.0);
         assert_eq!(open(Some(612.4), 1440.0), 612.0);
-        // The smallest window (a main panel of 874 px) leaves the list 400 px.
-        assert_eq!(open(Some(900.0), WINDOW_MIN_WIDTH), 474.0);
+        // The smallest window (a main panel of 884 px) leaves the list 400 px.
+        assert_eq!(open(Some(900.0), WINDOW_MIN_WIDTH), 484.0);
         assert_eq!(open(Some(100.0), WINDOW_MIN_WIDTH), DRAWER_MIN_WIDTH);
         // The rail gives its room to the drawer.
-        assert_eq!(drawer_width(Some(900.0), WINDOW_MIN_WIDTH, RAIL), 634.0);
+        assert_eq!(drawer_width(Some(900.0), WINDOW_MIN_WIDTH, RAIL), 644.0);
     }
 }

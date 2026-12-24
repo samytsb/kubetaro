@@ -101,8 +101,12 @@ pub mod keys {
     pub const TABLE_SORT_DEFAULT_SHORT: &str = "table.sort_default_short";
     /// "Tri : {column} {arrow}": the sort chip under a column sort ("Tri : nom ↑").
     pub const TABLE_SORT_BY: &str = "table.sort_by";
-    /// "Aucun résultat pour « {text} » · Échap pour effacer".
+    /// "Effacer le filtre": the button of a list its filter leaves empty.
+    pub const EMPTY_FILTER_CLEAR: &str = "empty.filter_clear";
+    /// "Aucun résultat pour « {text} »".
     pub const EMPTY_FILTER_NO_RESULT: &str = "empty.filter_no_result";
+    /// What the filter looks in, under "Aucun résultat pour « {text} »".
+    pub const EMPTY_FILTER_WHERE: &str = "empty.filter_where";
     /// "Aucun ExternalSecret dans les namespaces suivis".
     pub const EMPTY_NO_EXTERNAL_SECRETS: &str = "empty.no_external_secrets";
     /// "Aucun Pod dans les namespaces suivis".
@@ -1126,7 +1130,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TABLE_SORT_DEFAULT,
     keys::TABLE_SORT_DEFAULT_SHORT,
     keys::TABLE_SORT_BY,
+    keys::EMPTY_FILTER_CLEAR,
     keys::EMPTY_FILTER_NO_RESULT,
+    keys::EMPTY_FILTER_WHERE,
     keys::EMPTY_NO_EXTERNAL_SECRETS,
     keys::EMPTY_NO_PODS,
     keys::EMPTY_LIMITED_VIEW,

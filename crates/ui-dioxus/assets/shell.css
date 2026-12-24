@@ -12,13 +12,7 @@
 .shells.tall { flex: 1; height: auto; border-top: 0; }
 .cols.covered { display: none; }
 
-/* On a Triage panel it is the bottom of the panel; on the Overview, a panel of its own. */
-.main.triage > .cols:has(+ .shells) { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.main.triage > .shells {
-  margin-bottom: calc(var(--main-inset) + var(--border));
-  border-bottom-left-radius: calc(var(--radius-panel) - var(--border)); border-bottom-right-radius: calc(var(--radius-panel) - var(--border));
-}
-.main.triage > .shells.tall { margin-top: var(--border); border-radius: calc(var(--radius-panel) - var(--border)); }
+/* On the Overview it is a panel of its own. */
 .main.over > .shells { margin: var(--space-2) var(--main-inset) var(--main-inset) 0; border: var(--border) solid var(--line); border-radius: var(--radius-panel); }
 
 /* The tabs, then what the panel does. */

@@ -139,6 +139,141 @@ pub fn ui_text_width(text: &str, font_size: f64, weight: Weight) -> f64 {
     (f64::from(thousandths) / 1_000.0 * font_size * medium * size + 1.0).ceil()
 }
 
+/// The letters of a list, in Mona Sans. The width axis of the font is what lets a table hold
+/// this much, so each face has its own advances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Face {
+    /// A plain cell and the header of a column (the role `cell`).
+    Cell,
+    /// The name of a row, and a status that fails or waits.
+    Strong,
+    /// A status of more than [`LONG_STATUS`] letters, condensed (the role `cell-long`).
+    Condensed,
+}
+
+/// A status with more letters than this one is condensed.
+pub const LONG_STATUS: usize = 20;
+
+/// The advances of Mona Sans in thousandths of an em, of the printable ASCII characters
+/// (space to `~`), measured at 1 000 px: `wght` 440, `wdth` 89, tabular figures.
+const CELL_ADVANCES: [u16; 95] = [
+    // ' ' to '/'
+    219, 221, 344, 573, 553, 759, 672, 169, 298, 298, 288, 548, 182, 352, 173, 334,
+    // '0' to '?'
+    548, 548, 548, 548, 548, 548, 548, 548, 548, 548, 173, 182, 548, 548, 548, 460,
+    // '@' to 'O'
+    801, 584, 568, 621, 613, 497, 485, 652, 636, 229, 319, 565, 442, 749, 636, 649,
+    // 'P' to '_'
+    549, 670, 587, 540, 494, 610, 586, 836, 584, 559, 512, 313, 330, 313, 548, 415,
+    // '`' to 'o'
+    235, 514, 514, 473, 514, 463, 268, 503, 513, 212, 212, 465, 212, 813, 513, 500,
+    // 'p' to '~'
+    514, 514, 315, 434, 295, 513, 441, 636, 461, 437, 402, 342, 243, 342, 548,
+];
+
+/// The same at `wght` 540.
+const STRONG_ADVANCES: [u16; 95] = [
+    // ' ' to '/'
+    211, 230, 365, 587, 559, 769, 680, 178, 309, 309, 288, 548, 192, 362, 183, 355,
+    // '0' to '?'
+    548, 548, 548, 548, 548, 548, 548, 548, 548, 548, 183, 192, 548, 548, 548, 473,
+    // '@' to 'O'
+    802, 598, 576, 626, 619, 504, 493, 658, 643, 242, 331, 582, 451, 761, 640, 652,
+    // 'P' to '_'
+    557, 677, 595, 548, 503, 614, 598, 853, 602, 577, 520, 323, 348, 323, 548, 422,
+    // '`' to 'o'
+    254, 527, 527, 484, 527, 478, 289, 516, 526, 225, 225, 488, 225, 826, 526, 509,
+    // 'p' to '~'
+    527, 527, 329, 447, 312, 526, 462, 665, 487, 457, 417, 353, 249, 353, 548,
+];
+
+/// The same at `wght` 540, `wdth` 78, figures as they are.
+const CONDENSED_ADVANCES: [u16; 95] = [
+    // ' ' to '/'
+    199, 203, 329, 510, 455, 684, 583, 158, 267, 267, 265, 495, 175, 319, 164, 293,
+    // '0' to '?'
+    468, 287, 416, 436, 462, 441, 460, 427, 452, 460, 164, 175, 495, 495, 495, 402,
+    // '@' to 'O'
+    692, 474, 452, 481, 489, 380, 367, 504, 499, 212, 255, 465, 339, 618, 504, 499,
+    // 'P' to '_'
+    450, 519, 474, 441, 385, 495, 466, 709, 471, 459, 410, 279, 295, 279, 495, 379,
+    // '`' to 'o'
+    254, 432, 432, 398, 432, 400, 245, 427, 437, 197, 197, 396, 197, 685, 437, 419,
+    // 'p' to '~'
+    432, 432, 273, 373, 243, 437, 376, 577, 389, 368, 319, 303, 214, 303, 495,
+];
+
+/// The advance of `ch` in `face`, in thousandths of an em.
+fn face_advance(ch: char, face: Face) -> u32 {
+    let table = match face {
+        Face::Cell => &CELL_ADVANCES,
+        Face::Strong => &STRONG_ADVANCES,
+        Face::Condensed => &CONDENSED_ADVANCES,
+    };
+    let ascii = |byte: u8| u32::from(table[usize::from(byte - b' ')]);
+    match ch {
+        ' '..='~' => ascii(ch as u8),
+        '\u{a0}' | '\u{202f}' => ascii(b' '),
+        '\u{c0}'..='\u{ff}' => ascii(LATIN1_LIKE[ch as usize - 0xc0]),
+        '·' => 201,
+        '–' => 483,
+        '—' => 655,
+        ELLIPSIS => 624,
+        '←' | '→' => 702,
+        '↑' | '↓' => 507,
+        '↻' => 603,
+        // Other scripts come from another font: as wide as a CJK character, never short.
+        _ => 1_000,
+    }
+}
+
+/// The width `text` takes in `face` at `font_size` px, with one pixel more for the kerning
+/// and the rounding: never short.
+pub fn face_width(text: &str, font_size: f64, face: Face) -> f64 {
+    let thousandths: u32 = text.chars().map(|ch| face_advance(ch, face)).sum();
+    f64::from(thousandths) / 1_000.0 * font_size + 1.0
+}
+
+/// The letters at the end of a name that always show: they tell two Pods of a workload
+/// apart.
+pub const NAME_TAIL: usize = 6;
+
+/// `text` cut in its middle so that it fits in `width` px of `face`: as many letters as the
+/// room takes, half of them from each end, never less than [`NAME_TAIL`] at its end. Text
+/// that fits is returned as is.
+pub fn middle_fit(text: &str, width: f64, font_size: f64, face: Face) -> Cow<'_, str> {
+    if face_width(text, font_size, face) <= width {
+        return Cow::Borrowed(text);
+    }
+    let letters: Vec<char> = text.chars().collect();
+    let advance = |ch: char| f64::from(face_advance(ch, face)) / 1_000.0 * font_size;
+    let tail_floor = NAME_TAIL.min(letters.len());
+    let mut room = width - 1.0 - advance(ELLIPSIS);
+    let (mut head, mut tail) = (0, 0);
+    // The end first, then one letter from each side in turn.
+    while head + tail < letters.len() {
+        let from_end = tail < tail_floor || tail <= head;
+        let ch = if from_end {
+            letters[letters.len() - 1 - tail]
+        } else {
+            letters[head]
+        };
+        room -= advance(ch);
+        if room < 0.0 && tail >= tail_floor {
+            break;
+        }
+        if from_end {
+            tail += 1;
+        } else {
+            head += 1;
+        }
+    }
+    let mut out: String = letters[..head].iter().collect();
+    out.push(ELLIPSIS);
+    out.extend(&letters[letters.len() - tail..]);
+    Cow::Owned(out)
+}
+
 /// How many lines `text` takes in a box of `width` mono characters, wrapped like the
 /// webview wraps it with `overflow-wrap: anywhere`: runs of white space are one space,
 /// lines break between words, and a word longer than the line breaks inside itself.
@@ -371,6 +506,45 @@ mod tests {
             "Latin-1 letters advance like their ASCII stand-in"
         );
         assert_eq!(mono_text_width(10, 12.0), 72.0);
+    }
+
+    /// The widths the webview measures in Mona Sans: the estimate is never short, and long
+    /// by little.
+    #[test]
+    fn the_letters_of_a_list_are_measured_with_the_advances_of_the_font() {
+        for (text, face, measured) in [
+            ("CreateContainerConfigError", Face::Condensed, 116.6),
+            ("CrashLoopBackOff", Face::Strong, 96.4),
+            ("checkout-api-7f9c4d-x2k8q", Face::Strong, 145.7),
+            ("ip-10-0-15-120", Face::Cell, 81.6),
+            ("Redémarrages", Face::Cell, 73.9),
+            ("214 Mi", Face::Cell, 35.3),
+        ] {
+            let estimate = face_width(text, 12.5, face);
+            assert!(
+                estimate >= measured && estimate <= measured + 3.0,
+                "{text}: {estimate} for {measured}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_is_cut_in_its_middle_to_fill_its_room() {
+        let name = "ingest-worker-eu-west-1-shard-07-5d8f7c9b6-q2w9x";
+        let cut = |width: f64| middle_fit(name, width, 12.5, Face::Strong).into_owned();
+        assert_eq!(cut(400.0), name);
+        for width in [90.0, 140.0, 200.0, 260.0] {
+            let short = cut(width);
+            let wide = face_width(&short, 12.5, Face::Strong);
+            assert!(
+                wide <= width && wide > width - 11.0,
+                "{short}: {wide} in {width}"
+            );
+            assert!(short.starts_with("in") && short.ends_with("-q2w9x"));
+        }
+        // Narrower than its end: the end is still there, whole.
+        assert_eq!(cut(10.0), "…-q2w9x");
+        assert_eq!(middle_fit("redis-0", 10.0, 12.5, Face::Strong), "…edis-0");
     }
 
     #[test]

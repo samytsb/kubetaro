@@ -1623,7 +1623,7 @@ mod tests {
         assert_eq!(catalog.header_resync(12_000, 50_000), "resync 12k/50k");
         assert_eq!(
             catalog.filter_no_result("xyz"),
-            "Aucun résultat pour «\u{a0}xyz\u{a0}» · Échap pour effacer"
+            "Aucun résultat pour «\u{a0}xyz\u{a0}»"
         );
         assert_eq!(
             catalog.text(keys::CHART_LEGEND_FAILURE_WINDOW),

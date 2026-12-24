@@ -14,7 +14,7 @@ use kd_catalog::lists::{keys as list_keys, view_key};
 
 use super::{View, icons};
 use crate::keys::Effect;
-use crate::lists::{has_tabs, set_view, shown_views};
+use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
 use crate::state::{Region, Screen, UiState};
 
 /// The counts of the views of the list shown, and the view the core applied: from the
@@ -710,6 +710,112 @@ fn columns_row(
     }
 }
 
+/// What an empty list says in the place of its rows (DESIGN.md, "Empty list"): a title,
+/// one sentence when it adds something, and the button that takes away what hides the
+/// rows.
+pub struct EmptyList {
+    /// "No results for “api”", "Nothing in “Failing”", "No Pods in the watched namespaces".
+    pub title: String,
+    /// One sentence under it.
+    pub note: Option<String>,
+    /// What "Clear the filter" takes away; without it there is no button.
+    pub clear: Option<Clear>,
+}
+
+/// What "Clear the filter" of an empty list takes away: the one the title names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clear {
+    /// The text of the filter field.
+    Text,
+    /// The saved view: back to "All".
+    View,
+    /// The namespaces picked: back to every namespace.
+    Namespaces,
+}
+
+impl EmptyList {
+    /// Why a list that was read shows no row: its filter text, else its saved view, else
+    /// its namespaces, else it holds nothing (`nothing`).
+    pub fn of(
+        view: &View,
+        filter: &str,
+        list_view: ListView,
+        namespace: &NamespaceFilter,
+        nothing: String,
+    ) -> Self {
+        let catalog = view.catalog();
+        let (title, note, clear) = if !filter.is_empty() {
+            let note = catalog.text(keys::EMPTY_FILTER_WHERE);
+            let title = catalog.filter_no_result(filter);
+            (title, Some(note), Some(Clear::Text))
+        } else if let Some(title) = empty_view_text(view, list_view) {
+            (title, None, Some(Clear::View))
+        } else if let Some(title) = empty_namespace_text(catalog, namespace) {
+            (title, None, Some(Clear::Namespaces))
+        } else {
+            (nothing, None, None)
+        };
+        Self { title, note, clear }
+    }
+}
+
+/// How many rows a list draws while its first rows are read.
+const GHOST_ROWS: usize = 8;
+
+/// The rows to come of a list still read, without a word: the line over the table says
+/// what is read and how far. They breathe (DESIGN.md, "Empty list").
+pub fn ghost_rows() -> Element {
+    rsx! {
+        div { class: "ghosts", "aria-hidden": "true",
+            for index in 0..GHOST_ROWS {
+                div { key: "{index}", class: "ghost",
+                    i {}
+                    b {}
+                    b {}
+                    b {}
+                }
+            }
+        }
+    }
+}
+
+/// "Clear the filter" pressed on the empty list of `table`: `clear` goes away, the rest
+/// stays.
+fn clear_filter(ui: &mut UiState, table: TableId, clear: Clear) -> Vec<Effect> {
+    match clear {
+        Clear::Text => set_table_filter(ui, table, String::new()),
+        Clear::View => set_view(ui, table, ListView::All),
+        Clear::Namespaces => set_namespace(ui, NamespaceFilter::all()),
+    }
+}
+
+/// Draws an empty list. The button does what the × of the token, or Escape in the field,
+/// does.
+pub fn empty_list(view: &View, table: TableId, empty: EmptyList) -> Element {
+    let EmptyList { title, note, clear } = empty;
+    let button = clear.map(|clear| {
+        let label = view.catalog().text(keys::EMPTY_FILTER_CLEAR);
+        let click_view = view.clone();
+        rsx! {
+            button {
+                class: "btn",
+                r#type: "button",
+                onclick: move |_| click_view.update(move |ui| clear_filter(ui, table, clear)),
+                "{label}"
+            }
+        }
+    });
+    rsx! {
+        div { class: "empty", role: "status",
+            p { class: "empty-title", "{title}" }
+            if let Some(note) = note {
+                p { class: "empty-note", "{note}" }
+            }
+            {button}
+        }
+    }
+}
+
 /// The empty state of a list whose saved view holds no row: "Nothing in “Failing”".
 pub fn empty_view_text(view: &View, list_view: ListView) -> Option<String> {
     (list_view != ListView::All).then(|| {
@@ -1021,6 +1127,28 @@ mod tests {
         assert!(!back.contains("class=\"x clear\""));
         assert!(back.contains("class=\"tok ns\""));
         assert!(!back.contains("class=\"ns-menu on-slab\""));
+    }
+
+    /// The button of an empty list takes away what its title names, and nothing else.
+    #[test]
+    fn clear_the_filter_takes_away_the_one_that_hides_the_rows() {
+        let filtered = || {
+            let mut ui = UiState::default();
+            ui.pods.filter_draft = "api".to_string();
+            ui.pods.view = ListView::Pending;
+            ui.namespace = NamespaceFilter::from_names(["web"]);
+            ui
+        };
+        let left = |clear: Clear| {
+            let mut ui = filtered();
+            assert!(!clear_filter(&mut ui, TableId::Pods, clear).is_empty());
+            let table = &ui.pods;
+            let (text, view) = (table.filter_draft.is_empty(), table.view);
+            (text, view == ListView::All, ui.namespace.is_all())
+        };
+        assert_eq!(left(Clear::Text), (true, false, false));
+        assert_eq!(left(Clear::View), (false, true, false));
+        assert_eq!(left(Clear::Namespaces), (false, false, true));
     }
 
     /// The drawer follows the selection from one object to another and swaps its

@@ -20,8 +20,8 @@ use kd_ui_dioxus::lists::NamespaceMenu;
 use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::UiState;
-use kd_ui_dioxus::table::{NAME_TARGET_CHARS, name_chars_in};
-use kd_ui_dioxus::text::middle_truncate;
+use kd_ui_dioxus::table::{CELL_FONT_SIZE, NAME_CAP, ROW_INSET, name_room};
+use kd_ui_dioxus::text::{Face, middle_fit};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// No-break space, as the catalog writes it in numbers and before `:` `?` `»`.
@@ -196,17 +196,26 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
 
     // Middle truncation with the full name in the tooltip.
     assert!(html.contains(&format!("title=\"{}\"", fixture::LONG_POD_NAME)));
-    // The rows of a 1440 px window run edge to edge in the main panel (1 214 px): the
-    // name column takes what the other columns (in pixels) leave, and shows at least
-    // the target of the name column (its longest name is past it: one ellipsis).
-    let first_width = 1214.0 - other_columns_width(&html);
-    assert!(
-        name_chars_in(first_width) >= NAME_TARGET_CHARS,
-        "{first_width}"
-    );
-    let short = middle_truncate(fixture::LONG_POD_NAME, name_chars_in(first_width));
-    assert!(short.contains('…'));
-    assert!(html.contains(&format!(">{short}<")));
+    // The rows of a 1440 px window run edge to edge in the panel (1 224 px, less the
+    // inset of a row at each end): the name column takes what the other columns (in
+    // pixels) leave, at least what it asks for. The longest name shows whole there, and
+    // is cut once, in its middle, in a list short of room.
+    let mut narrow_ui = UiState::default();
+    narrow_ui.pods.viewport_width = 700.0;
+    narrow_ui.pods.resized = true;
+    let narrow = render(fixture::screen_two(), narrow_ui, "screen-2-narrow");
+    for (page, width, cuts) in [(&html, 1224.0, 0), (&narrow, 700.0, 1)] {
+        let first_width = width - 2.0 * ROW_INSET - other_columns_width(page);
+        assert!(first_width >= NAME_CAP, "{first_width}");
+        let shown = middle_fit(
+            fixture::LONG_POD_NAME,
+            name_room(first_width),
+            CELL_FONT_SIZE,
+            Face::Strong,
+        );
+        assert_eq!(shown.matches('…').count(), cuts, "{shown}");
+        assert!(page.contains(&format!(">{shown}<")), "{shown}");
+    }
 
     // Status colors.
     for tone in ["st crit", "st warn", "st prog", "st done", "st ok"] {
@@ -294,7 +303,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
             .count(),
         6
     );
-    assert!(template.ends_with(" 36px"), "{template}");
+    assert!(template.ends_with(" 30px"), "{template}");
     // The popover: "Colonnes par défaut" unchecked, the name always shown, Node off.
     let menu = &html[html
         .find("class=\"ns-menu cols-menu on-slab\"")
@@ -605,9 +614,11 @@ fn an_empty_table_shows_why() {
     let mut fixture = fixture::screen_two();
     fixture.pods = TableSnapshot::empty(kd_api::view::TableId::Pods).into();
     let html = render(fixture, UiState::default(), "cold-start");
-    assert!(html.contains(&format!("Chargement des Pods · 12{NBSP}000 / ~50{NBSP}000")));
+    let loading = format!("Chargement des Pods · 12{NBSP}000 / ~50{NBSP}000");
+    assert_eq!(html.matches(&loading).count(), 1, "said once");
+    assert!(html.contains("class=\"ghosts\"") && !html.contains("class=\"empty\""));
 
-    // A filter without result.
+    // A filter without result: what it looks in, and the button that clears it.
     let mut fixture = fixture::screen_two();
     let mut pods = TableSnapshot::empty(kd_api::view::TableId::Pods);
     pods.filter = "zzzz".to_string();
@@ -617,8 +628,9 @@ fn an_empty_table_shows_why() {
     fixture.status.lists.clear();
     let html = render(fixture, UiState::default(), "no-result");
     assert!(html.contains(&format!(
-        "Aucun résultat pour «{NBSP}zzzz{NBSP}» · Échap pour effacer"
+        "<p class=\"empty-title\">Aucun résultat pour «{NBSP}zzzz{NBSP}»</p><p class=\"empty-note\">"
     )));
+    assert!(html.contains(">Effacer le filtre</button>") && !html.contains("ghosts"));
     // The count is in the main bar only: the rows shown over the total while the
     // filter hides rows, the whole sentence in its tooltip (the views count the scope).
     assert!(html.contains(&format!(
@@ -639,6 +651,7 @@ fn an_empty_table_shows_why() {
     let html = render(fixture, ui, "empty-view");
     assert!(html.contains(&format!("Rien dans «{NBSP}En attente{NBSP}»")));
     assert!(html.contains("<span class=\"n\">En attente</span><span class=\"c\">0</span>"));
+    assert!(html.contains(">Effacer le filtre</button>"));
     // Its "Statut" token, with its ×.
     assert!(html.contains("<span class=\"k\">Statut</span><span class=\"v\">En attente</span>"));
     assert!(html.contains("title=\"Retirer le filtre Statut En attente\""));

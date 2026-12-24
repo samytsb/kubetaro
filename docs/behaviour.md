@@ -1084,13 +1084,18 @@ Problèmes" (G then I) first.
 
 **V1. A list page.** Pods, External Secrets and every generic kind (Applications and
 Certificates included): the top bar (the title, the count, the saved views, then the
-chips and the pill with "Protégé", L3), the filter row (44 px: the tokens, the filter field with its `/` keycap,
+chips and the pill with "Protégé", L3), the filter row (the tokens, the filter field with its `/` keycap,
 "Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge, and the
 detail drawer of a row on the right once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
-over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no chart band, no KPI tiles, no key-hint
+over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no strip of figures, no chart, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard and in
-the detail of an object (M4).
+the detail of an object (M4). A list without a row says why, once: the filter text finds
+nothing (with what it looks in), the saved view holds nothing, the namespaces hold
+nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
+(the text, the view or the namespaces), as Escape in the field or the × of its token does.
+While the first rows are read, the line over the table says how far it is and the rows to
+come are drawn without a word.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods

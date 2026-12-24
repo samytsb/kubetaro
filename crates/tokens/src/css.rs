@@ -176,7 +176,7 @@ mod tests {
         let css = css_root_with_fonts(&system_fonts());
         assert!(css.starts_with(":root {\n  --ui: "));
         assert!(css.contains("  --row-h: 34px;\n"));
-        assert!(css.contains("  --header-row-h: 32px;\n"));
+        assert!(css.contains("  --header-row-h: 27px;\n"));
         assert!(css.contains("  --fbar-h: 44px;\n"));
         assert!(css.contains("  --drawer-w: 560px;\n"));
         assert!(css.contains("  --drawer-min-w: 440px;\n"));

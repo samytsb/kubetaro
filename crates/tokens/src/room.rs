@@ -356,7 +356,6 @@ impl Role {
 pub const ROLES: &[Role] = &[
     Role::ui("headline", 30.0, Some(Line::Px(36.0)), 560, 102, -0.028),
     Role::ui("numeral", 58.0, Some(Line::Ratio(0.86)), 240, 92, -0.045),
-    Role::ui("numeral-strip", 20.0, Some(Line::Px(20.0)), 300, 92, -0.02).tabular(),
     Role::ui("numeral-title", 22.0, None, 320, 100, -0.025),
     Role::ui("numeral-room", 18.0, None, 360, 92, -0.02).tabular(),
     Role::ui("object-name", 20.0, Some(Line::Px(30.0)), 590, 95, -0.02),
@@ -425,8 +424,6 @@ pub mod size {
     pub const NAV_ENTRY: f32 = 26.0;
     /// The search row of the sidebar.
     pub const SEARCH: f32 = 30.0;
-    /// The summary above a list.
-    pub const LIST_STRIP: f32 = 42.0;
     /// The filter bar of a list.
     pub const LIST_BAR: f32 = 44.0;
     /// The header of a table.
@@ -495,7 +492,6 @@ const SIZES: &[(&str, f32)] = &[
     ("top-pill", size::TOP_PILL),
     ("nav-entry", size::NAV_ENTRY),
     ("search", size::SEARCH),
-    ("list-strip", size::LIST_STRIP),
     ("list-bar", size::LIST_BAR),
     ("list-header", size::LIST_HEADER),
     ("list-check", size::LIST_CHECK),
@@ -1012,8 +1008,8 @@ mod tests {
     fn a_role_class_sets_the_whole_face() {
         let css = css_room();
         assert!(css.contains(
-            ".f-numeral-strip { font-family: var(--r-font); font-size: 20px; line-height: 20px; \
-             font-weight: 300; font-stretch: 92%; letter-spacing: -0.02em; \
+            ".f-numeral-room { font-family: var(--r-font); font-size: 18px; line-height: 1.4; \
+             font-weight: 360; font-stretch: 92%; letter-spacing: -0.02em; \
              font-variant-numeric: tabular-nums; }\n"
         ));
         assert!(css.contains(

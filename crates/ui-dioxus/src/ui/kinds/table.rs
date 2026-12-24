@@ -13,6 +13,7 @@
 //! `KindBrowser`), as for the other tables; the UI sends the same commands with
 //! [`TableId::Resources`].
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use dioxus::html::geometry::PixelsVector2D;
@@ -23,7 +24,7 @@ use kd_api::resources::{
 };
 use kd_api::rows::Severity;
 use kd_api::usage::Resource;
-use kd_api::view::{SortColumn, TableId};
+use kd_api::view::{ListView, SortColumn, TableId};
 use kd_api::{Command, TableSnapshot};
 use kd_catalog::kinds::helm::keys as helm_keys;
 use kd_catalog::kinds::keys as kind_keys;
@@ -35,10 +36,12 @@ use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
     Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, columns_width, fit_columns,
-    header_width, list_key, name_chars_in, name_want, next_sort, row_window, sort_arrow,
-    status_width, with_side_tracks,
+    header_width, list_key, name_want, next_sort, row_window, sort_arrow, status_width,
+    with_side_tracks,
 };
-use crate::text::{display_safe, middle_truncate};
+use crate::text::display_safe;
+use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
+use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
 use crate::ui::{View, checks, focus_table, group, icons, row_menu};
 
@@ -71,7 +74,7 @@ pub fn list_page(view: &View, kind: ResourceId) -> Element {
     let kind_view = Arc::clone(&view.frame.kind_view);
     let open = kind_view.kind == Some(kind);
     rsx! {
-        main { class: "center list kinds",
+        main { class: "center list kinds on-slab",
             if open {
                 {banner(view, &kind_view, resource.as_ref())}
                 {table_bar(view, &kind_view, resource.as_ref())}
@@ -340,11 +343,8 @@ fn wants(
             ))
         })
         .collect();
-    // The dot of a row with a tone takes room before its name.
     if let Some(name) = wants.first_mut() {
-        name.value = name_want(snapshot.window(start, len).map(|row| {
-            row.key.name.chars().count() + if name_tone(row).is_some() { 3 } else { 0 }
-        }));
+        name.value = name_want(snapshot.window(start, len).map(|row| row.key.name.as_ref()));
     }
     for row in snapshot.window(start, len) {
         for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
@@ -489,11 +489,6 @@ pub(in crate::ui) fn table(
         .map(|(_, column)| column)
         .collect();
     let template = fit.template.clone();
-    // A row with a tone draws its severity dot before the name: fewer characters fit.
-    let name_chars = NameChars {
-        plain: name_chars_in(fit.first_width),
-        toned: name_chars_in(fit.first_width - NAME_DOT_WIDTH),
-    };
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
     let checked = table_ui.checks(&snapshot.checks);
     let checking = checked.any();
@@ -512,9 +507,7 @@ pub(in crate::ui) fn table(
                 selected: selected.as_ref() == Some(&row.key),
                 checked: checking && checked.contains(&row.key),
             };
-            row_element(
-                view, kind_view, &shown, &template, index, row, marks, name_chars,
-            )
+            row_element(view, kind_view, &shown, &fit, index, row, marks)
         })
         .collect();
     let headers: Vec<Element> = shown
@@ -528,43 +521,21 @@ pub(in crate::ui) fn table(
     let bottom = window.bottom_spacer();
     let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
     let empty = (snapshot.row_count() == 0).then(|| {
-        if let KindMode::Loading { received } = kind_view.mode {
-            catalog.text_with(
-                kind_keys::LOADING,
-                &[("count", &catalog.count(u64::from(received)))],
-            )
-        } else if !snapshot.filter.is_empty() {
-            catalog.filter_no_result(&snapshot.filter)
-        } else if let Some(text) = crate::ui::lists::empty_view_text(view, snapshot.view) {
-            text
-        } else if let Some(text) =
-            crate::ui::lists::empty_namespace_text(catalog, &kind_view.namespace)
-        {
-            text
-        } else if releases {
-            catalog.text(helm_keys::EMPTY)
-        } else {
-            catalog.text(kind_keys::EMPTY)
+        if matches!(kind_view.mode, KindMode::Loading { .. }) {
+            return ghost_rows();
         }
-    });
-    // An application Argo CD deploys has no release: nothing is broken.
-    let empty_argo = (releases
-        && empty.is_some()
-        && snapshot.filter.is_empty()
-        && snapshot.view == kd_api::view::ListView::All
-        && !matches!(kind_view.mode, KindMode::Loading { .. }))
-    .then(|| {
-        let argo = catalog.text(helm_keys::EMPTY_ARGO);
-        let here = view
-            .frame
-            .kinds
-            .get(kd_api::resources::argo::applications())
-            .is_some_and(|kind| kind.can_list);
-        if here {
-            format!("{argo} {}", catalog.text(helm_keys::EMPTY_ARGO_HERE))
+        let nothing = catalog.text(if releases {
+            helm_keys::EMPTY
         } else {
-            argo
+            kind_keys::EMPTY
+        });
+        let (filter, namespace) = (&snapshot.filter, &kind_view.namespace);
+        let mut empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+        // An application Argo CD deploys has no release: nothing is broken.
+        if releases && filter.is_empty() && snapshot.view == ListView::All {
+            empty.note = Some(argo_note(view));
         }
+        empty_list(view, TABLE, empty)
     });
     let mut table_handle = view.handles.table;
     let focus_on_mount =
@@ -621,14 +592,7 @@ pub(in crate::ui) fn table(
                             Vec::new()
                         })
                 },
-                if let Some(empty) = empty {
-                    div { class: "empty",
-                        "{empty}"
-                        if let Some(argo) = empty_argo {
-                            p { class: "empty-note", "{argo}" }
-                        }
-                    }
-                }
+                {empty}
                 div { class: "spacer", height: "{top}px" }
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
@@ -636,6 +600,23 @@ pub(in crate::ui) fn table(
             {bar}
             {menu}
         }
+    }
+}
+
+/// Why the list of releases may be empty while the cluster runs applications: Argo CD
+/// deploys them without a release, and where to look when the cluster has it.
+fn argo_note(view: &View) -> String {
+    let catalog = view.catalog();
+    let argo = catalog.text(helm_keys::EMPTY_ARGO);
+    let here = view
+        .frame
+        .kinds
+        .get(kd_api::resources::argo::applications())
+        .is_some_and(|kind| kind.can_list);
+    if here {
+        format!("{argo} {}", catalog.text(helm_keys::EMPTY_ARGO_HERE))
+    } else {
+        argo
     }
 }
 
@@ -657,7 +638,7 @@ fn header_label(view: &View, column: &Shown) -> (String, SortColumn, bool) {
 fn header_cell(view: &View, snapshot: &TableSnapshot<GenericRow>, column: &Shown) -> Element {
     let (label, sort_column, numeric) = header_label(view, column);
     let arrow = sort_arrow(snapshot.sort, sort_column);
-    let class = if numeric { "th num" } else { "th" };
+    let class = header_class(numeric, arrow.is_some());
     let current = snapshot.sort;
     let click_view = view.clone();
     rsx! {
@@ -686,18 +667,6 @@ fn header_cell(view: &View, snapshot: &TableSnapshot<GenericRow>, column: &Shown
     }
 }
 
-/// How many mono characters of a name fit in the name column: alone, or after the
-/// severity dot of a row with a tone ([`NAME_DOT_WIDTH`]).
-#[derive(Debug, Clone, Copy)]
-struct NameChars {
-    plain: usize,
-    toned: usize,
-}
-
-/// The width the severity dot takes before a name (7 px and its 8 px margin, `.cell.id >
-/// .st` in app.css).
-const NAME_DOT_WIDTH: f64 = 15.0;
-
 /// How a row is drawn.
 #[derive(Debug, Clone, Copy)]
 struct RowMarks {
@@ -708,20 +677,16 @@ struct RowMarks {
 }
 
 /// One row.
-#[allow(clippy::too_many_arguments)]
 fn row_element(
     view: &View,
     kind_view: &Arc<KindView>,
     shown: &[Shown],
-    template: &str,
+    fit: &Fit,
     index: usize,
     row: &GenericRow,
     marks: RowMarks,
-    name_chars: NameChars,
 ) -> Element {
-    let catalog = view.catalog();
-    let now = view.frame.now;
-    let empty = catalog.text(keys::TABLE_CELL_EMPTY);
+    let empty = view.catalog().text(keys::TABLE_CELL_EMPTY);
     let key = row.key.clone();
     let dom_key = format!(
         "{}/{}",
@@ -738,81 +703,26 @@ fn row_element(
     if row.deleted {
         class.push_str(" deleted");
     }
-    let tone = name_tone(row).map(StatusTone::css_class);
-    let name_chars = if tone.is_some() {
-        name_chars.toned
-    } else {
-        name_chars.plain
-    };
+    let template = &fit.template;
     let name_view = view.clone();
     let name_key = key.clone();
+    let open: OpenRow = Rc::new(move || {
+        let key = name_key.clone();
+        name_view
+            .update(move |ui| open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview));
+    });
     let cells: Vec<Element> = shown
         .iter()
         .enumerate()
         .map(|(position, column)| {
-            if let Shown::Usage(resource) = column {
-                let meter = row.meters.of(*resource);
-                return usage::cell(catalog, *resource, meter, Top::Allocatable);
-            }
-            let (text, status) = cell_value(view, kind_view, column, row, &empty, now);
-            let numeric = matches!(column, Shown::Server(_, def) if is_numeric(def));
-            let first = position == 0;
-            let short = if first {
-                middle_truncate(&text, name_chars).into_owned()
+            let cell = if position == 0 {
+                let name = cell_value(view, kind_view, column, row, &empty, view.frame.now).0;
+                name_cell(&name, name_tone(row), fit.first_width, Rc::clone(&open))
             } else {
-                text.clone()
+                value_cell(view, kind_view, column, row, &empty)
             };
-            let class = match (first, numeric) {
-                (true, _) => "cell id",
-                (false, true) => "cell num",
-                (false, false) => "cell",
-            };
-            if first {
-                // The name opens the detail (mouse navigation); the click does
-                // not reach the row, which would only select it.
-                let open_view = name_view.clone();
-                let open_key = name_key.clone();
-                return rsx! {
-                    div { key: "{position}", class: class, title: "{text}",
-                        if let Some(tone) = tone {
-                            span { class: tone, i {} }
-                        }
-                        span {
-                            class: "open",
-                            onclick: move |event: MouseEvent| {
-                                // With a modifier the click is for the row, which
-                                // checks it.
-                                if RowPress::with(event.modifiers()).checks() {
-                                    return;
-                                }
-                                event.stop_propagation();
-                                let key = open_key.clone();
-                                open_view
-                                    .update(move |ui| {
-                                        open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview)
-                                    });
-                            },
-                            "{short}"
-                        }
-                    }
-                };
-            }
-            // A status is drawn with its tone ([`cell_value`]).
-            if let Some(status) = status {
-                let tone = status.css_class();
-                return rsx! {
-                    div { key: "{position}", class: class, title: "{text}",
-                        span { class: tone,
-                            i {}
-                            span { "{short}" }
-                        }
-                    }
-                };
-            }
             rsx! {
-                div { key: "{position}", class: class, title: "{text}",
-                    span { "{short}" }
-                }
+                Fragment { key: "{position}", {cell} }
             }
         })
         .collect();
@@ -874,6 +784,39 @@ fn row_element(
             {check}
             {cells.into_iter()}
             {more}
+        }
+    }
+}
+
+/// A cell after the name: an amount with its bar, a status in its tone ([`cell_value`]),
+/// or a text; ages and zeros are quieter than what one reads first.
+fn value_cell(
+    view: &View,
+    kind_view: &KindView,
+    column: &Shown,
+    row: &GenericRow,
+    empty: &str,
+) -> Element {
+    if let Shown::Usage(resource) = column {
+        let meter = row.meters.of(*resource);
+        return usage::cell(view.catalog(), *resource, meter, Top::Allocatable);
+    }
+    let (text, tone) = cell_value(view, kind_view, column, row, empty, view.frame.now);
+    if let Some(tone) = tone {
+        return status_cell(&text, tone);
+    }
+    let (numeric, age) = match column {
+        Shown::Server(_, def) => (is_numeric(def), def.column_type == ColumnType::Date),
+        _ => (false, false),
+    };
+    let class = match (numeric, age || text == "0") {
+        (true, true) => "cell num z",
+        (true, false) => "cell num",
+        (false, _) => "cell",
+    };
+    rsx! {
+        div { class: class, title: "{text}",
+            span { "{text}" }
         }
     }
 }

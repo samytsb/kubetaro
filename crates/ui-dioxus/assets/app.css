@@ -72,56 +72,63 @@ button:disabled { cursor: default; }
 
 /* Frozen order pill: a click reorders */
 .frozen {
-  display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 10px 0 var(--space-2);
-  border-radius: var(--radius-md); font-size: var(--fs-sm); color: var(--text); cursor: pointer;
-  background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background-color var(--dur-hover) var(--ease-out);
+  display: inline-flex; align-items: center; gap: var(--space-2); height: var(--r-size-chip); padding: 0 10px 0 var(--space-2);
+  border-radius: var(--r-radius-control); font-size: 12.5px; font-weight: 540; color: var(--text); cursor: pointer; background: var(--r-slab-wash-2);
 }
-.frozen:hover { background: var(--selection-wash); }
-.frozen i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.frozen:hover { background: var(--r-slab-wash-3); }
+.frozen i { width: 6px; height: 6px; border-radius: 50%; background: var(--r-focus); }
 
-/* ---------- Table: flat on the main panel, virtualized 34 px rows ---------- */
-.table {
-  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line);
-}
+/* ---------- A list: its header and its virtualized rows (the role `cell`) ---------- */
+/* Its rows stand a little inside the slab (ROW_INSET, src/table.rs), so that the ground of
+   the current row has its corners. No column line, a soft line between two rows. */
+.table { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .grid { display: grid; align-items: center; }
 /* The columns of a list: an inline grid template from crate::table::fit_columns. */
-.thead { flex: none; height: var(--header-row-h); border-bottom: var(--border) solid var(--line); }
+.thead { flex: none; height: var(--header-row-h); padding: 0 6px; border-bottom: var(--border) solid var(--line); box-sizing: content-box; }
 .th {
-  height: 100%; display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--cell-px);
-  text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-3);
-  white-space: nowrap; overflow: hidden; border: 0; background: transparent; cursor: pointer;
-  transition: color var(--dur-hover) var(--ease-out);
+  height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-1); padding: 0 10px; overflow: hidden; border: 0; background: transparent;
+  text-align: left; font-size: 12px; font-weight: 440; font-stretch: 89%; color: var(--text-3); white-space: nowrap;
 }
-.th:hover { color: var(--text); }
+.th:first-child, .th:nth-child(2) { padding-left: 20px; }
+.th:hover, .th.sorted { color: var(--text); }
+.th.sorted { font-weight: 590; }
 .th.num { justify-content: flex-end; }
 .th .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.th .arrow { flex: none; color: var(--text-2); }
+.th .arrow { flex: none; }
 .th.static { cursor: default; }
 .th.static:hover { color: var(--text-3); }
 /* No padding: the content box its resize event reports is the rectangle the rows are
    drawn in. */
 .table-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.table-scroll:focus-visible { outline-offset: -2px; }
+.table-scroll:focus-visible { outline: none; }
 .spacer { width: 100%; }
 .row {
-  height: var(--row-h); border-bottom: var(--border) solid var(--line); color: var(--text-2); cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out);
+  position: relative; height: var(--row-h); margin: 0 6px; border-radius: var(--r-radius-row); color: var(--text-2); cursor: pointer;
+  font-size: 12.5px; font-weight: 440; font-stretch: 89%; font-variant-numeric: tabular-nums;
 }
+.row::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
 .row:hover { background: var(--hover-wash); }
-.cell { height: 100%; display: flex; align-items: center; padding: 0 var(--cell-px); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.row > .cell:first-child, .thead > .th:first-child { padding-left: 14px; }
+.cell { height: 100%; display: flex; align-items: center; padding: 0 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cell.z { color: var(--text-3); }
+/* The name after the dot of its row: the place of the dot is always there. */
+.cell.id { position: relative; padding-left: 20px; overflow: visible; font-weight: 540; color: var(--text); }
+/* A disc is an object. It burns when it fails, a ring waits, a plain one is well. */
+.d0 { position: absolute; left: 2px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--text-3); }
+.d0.crit { background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
+.d0.warn { background: none; box-shadow: inset 0 0 0 1.75px var(--r-amber); }
+.d0.prog { background: none; box-shadow: inset 0 0 0 1.75px var(--text-3); }
+.d0.ok { background: var(--good); scale: 0.72; }
+.d0.done { scale: 0.72; }
 /* CPU and memory (src/ui/usage.rs). A bar ends at the limit: its fill is what is used, its
    tick what is asked for. Its place alone stays when there is nothing to draw. */
-.use-bar { position: relative; flex: none; display: inline-block; width: 40px; height: 5px; border-radius: 2px; background: var(--meter-track); }
+.use-bar { position: relative; flex: none; display: inline-block; width: 40px; height: 5px; border-radius: 2px; background: var(--r-slab-wash-2); }
 .use-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px 0 0 2px; background: var(--text-3); }
 .use-bar u { position: absolute; top: -2px; bottom: -2px; width: 0; margin-left: -0.75px; border-left: 1.5px solid var(--text-2); }
 .use-bar.none { background: none; }
 .use-bar.hot i { background: var(--critical); }
 .cell.use { gap: 8px; }
-.cell.use.hot > span:first-child { color: var(--critical-text); font-weight: var(--fw-medium); }
-.use-lines { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; font-size: var(--fs-sm); color: var(--text-2); }
+.cell.use.hot > span:first-child { color: var(--critical-text); font-weight: 540; }
+.use-lines { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 4px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
 .use-line { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .use-line .nm, .use-line .of { color: var(--text-3); }
 .use-line b { font-weight: var(--fw-medium); color: var(--text); }
@@ -131,7 +138,7 @@ button:disabled { cursor: default; }
 .use-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; }
 .use-chart { min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .use-chart .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; white-space: nowrap; }
-.use-chart .head b { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); font-variant-numeric: tabular-nums; }
+.use-chart .head b { font-size: 13.5px; font-weight: 560; color: var(--text); font-variant-numeric: tabular-nums; }
 .use-chart .head .of { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .use-chart.hot .head b, .use-chart.hot .head .of { color: var(--critical-text); }
 .use-chart .plot { position: relative; height: 84px; border-bottom: 1px solid var(--line); }
@@ -176,14 +183,12 @@ button:disabled { cursor: default; }
 .es-history .h.pre { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
-.cell.id { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); letter-spacing: 0; }
 /* The name opens the detail: a link on hover. */
-.cell.id .open { cursor: pointer; text-underline-offset: 3px; text-decoration-thickness: 1px; transition: color var(--dur-hover) var(--ease-out); }
-.cell.id .open:hover { color: var(--link); text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
-.cell.mono { font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; }
-.cell.ready { font-family: var(--mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.cell.id .open { cursor: pointer; }
+.cell.id .open:hover { box-shadow: 0 1px 0 currentColor; }
 .cell.ready.partial { color: var(--text); }
-.row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.row.sel { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.row.sel::after, .row:has(+ .row.sel)::after { display: none; }
 /* Possibly stale data: the only desaturated data. The check of a row keeps its color. */
 .row.stale { color: var(--text-3); }
 .row.stale > .cell { filter: saturate(0); }
@@ -195,7 +200,11 @@ button:disabled { cursor: default; }
   from { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   to { background: transparent; }
 }
+/* A state in words. In a list the dot of the row is before its name (`.d0`). */
 .st { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sm); min-width: 0; }
+.cell > .st { font-size: inherit; }
+.cell > .st.crit, .cell > .st.warn { font-weight: 540; }
+.cell > .st.lg { font-stretch: 78%; font-variant-numeric: normal; }
 .st i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 /* The label next to the dot needs its own ellipsis ("CreateContainerConfi…"). */
 .st > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -208,11 +217,28 @@ button:disabled { cursor: default; }
 .st.prog i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-2); }
 .st.done { color: var(--text-3); }
 .st.done i { background: var(--text-3); }
-.empty {
-  padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-3); font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
+/* A list without a row: a title, one sentence, the button that brings the rows back. */
+.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; color: var(--text-2); }
+.empty-title { margin: 0; max-width: 560px; font: 590 18px/1.35 var(--r-font); font-stretch: 95%; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
+.empty-note { max-width: 460px; margin: 6px 0 0; line-height: var(--lh); }
+.empty .btn { margin-top: 18px; }
+/* The rows to come while a list is read. */
+.ghosts { pointer-events: none; }
+.ghost { display: flex; align-items: center; gap: 14px; height: var(--row-h); margin: 0 6px; padding: 0 12px; }
+.ghost i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.ghost b { height: 8px; border-radius: 4px; background: var(--line); }
+.ghost b:nth-of-type(1) { width: 26%; }
+.ghost b:nth-of-type(2) { width: 12%; margin-left: 10%; }
+.ghost b:nth-of-type(3) { width: 16%; }
+.ghost:nth-child(2n) b:nth-of-type(1) { width: 19%; margin-right: 7%; }
+.ghost:nth-child(3n) b:nth-of-type(1) { width: 32%; margin-right: -6%; }
+.ghost:nth-child(5) { opacity: 0.75; }
+.ghost:nth-child(6) { opacity: 0.55; }
+.ghost:nth-child(7) { opacity: 0.35; }
+.ghost:nth-child(8) { opacity: 0.18; }
+@media (prefers-reduced-motion: no-preference) {
+  .ghosts { animation: breathe 1.8s ease-in-out infinite; }
 }
-.empty-note { max-width: 420px; margin: var(--space-2) auto 0; line-height: var(--lh); }
 
 /* Menus, popovers and dialogs open with a short rise. */
 @keyframes popover-in {
