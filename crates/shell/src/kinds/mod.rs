@@ -32,6 +32,11 @@
 //!   only, listed then watched) while it is open, then [`KIND_LINGER_MS`] more: its
 //!   summary carries the issuance chain linked from their rows, and is read again when
 //!   the row of the Certificate changes;
+//! - the releases of Helm are listed in every namespace too; when that is refused and no
+//!   namespace is picked, in the namespaces whose Secrets the app already follows
+//!   ([`KindHost::set_followed`]), and the table keeps saying that its view is limited. The
+//!   detail of a release is read again when any of its revisions changes; its content never
+//!   comes here (`crate::helm_content`), since the assistant reads this host;
 //! - answers of a stopped table or of a closed detail are ignored.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +52,7 @@ use kd_api::{
     Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis,
 };
 use kd_core::engine::{Engine, EngineChannels};
+use kd_core::helm::{is_releases, summary_of};
 use kd_core::kinds::RelationContext;
 use kd_core::kinds::cert_manager::{ChainRows, issuance_chain};
 use kd_core::resources::{KindBrowser, KindFeed, ObjectOutcome, ObjectState, resource_detail_view};
@@ -104,6 +110,18 @@ pub(crate) enum KindAction {
         /// The object.
         key: ObjectKey,
     },
+    /// Read the content of one revision of a Helm release; the answer goes to the host of
+    /// the contents (`crate::helm_content`), never to this one.
+    ReadRelease {
+        /// Number of the read.
+        id: u64,
+        /// The release.
+        release: ObjectKey,
+        /// The revision.
+        revision: u32,
+    },
+    /// Forget the read of a content in flight.
+    CancelRelease,
 }
 
 /// What a source read.
@@ -221,6 +239,13 @@ pub(crate) struct KindHost {
     /// refused (403 on `list`) or too big to watch (a snapshot). With namespaces
     /// picked, each of them is listed alone ([`KindHost::tables_for`]).
     narrow: BTreeSet<ResourceId>,
+    /// The Helm release open in the detail changed since the last
+    /// [`KindHost::take_release_changed`].
+    release_changed: bool,
+    /// The namespaces whose Secrets the app follows.
+    followed: BTreeSet<String>,
+    /// Listing the releases of every namespace was refused.
+    releases_refused: bool,
 }
 
 /// Whether a command is for the generic browser (its table commands included).
@@ -260,6 +285,9 @@ impl KindHost {
             pending: Vec::new(),
             revision: 0,
             narrow: BTreeSet::new(),
+            release_changed: false,
+            followed: BTreeSet::new(),
+            releases_refused: false,
         };
         host.list.publish(host.kinds.clone());
         host.hold_namespace_source();
@@ -366,6 +394,8 @@ impl KindHost {
         }
         self.connected = connected;
         if connected {
+            // Another session: the rights may have changed.
+            self.releases_refused = false;
             for table in self.caches.keys().cloned().collect::<Vec<_>>() {
                 if let Some(kind) = self.kinds.get(table.kind).cloned() {
                     self.pending.push(KindAction::Start { table, kind });
@@ -381,6 +411,50 @@ impl KindHost {
             // The held tables of a chain have a cache: started again above.
         } else if !self.open.is_empty() {
             self.browser.apply(KindFeed::Status(KindStatus::Offline));
+        }
+    }
+
+    /// Whether `release` is the one open in the detail and its history holds `revision`.
+    pub(crate) fn shows_revision(&self, release: &ObjectKey, revision: u32) -> bool {
+        kd_api::helm::is_release(release.kind)
+            && self
+                .detail_object(release)
+                .and_then(summary_of)
+                .is_some_and(|summary| summary.holds(revision))
+    }
+
+    /// Whether the release open in the detail changed since the last call: its content is
+    /// no longer the one shown.
+    pub(crate) fn take_release_changed(&mut self) -> bool {
+        std::mem::take(&mut self.release_changed)
+    }
+
+    /// The namespaces whose Secrets the app follows now: where the releases are listed
+    /// when their list of every namespace is refused.
+    pub(crate) fn set_followed(&mut self, namespaces: BTreeSet<String>) {
+        self.followed = namespaces;
+    }
+
+    /// Whether the open table lists the releases of the namespaces followed, for want of
+    /// every namespace.
+    fn limited(&self) -> bool {
+        self.releases_refused
+            && self.browser.namespace().is_all()
+            && self.browser.kind().is_some_and(is_releases)
+            && self.open.iter().any(|table| table.namespace.is_some())
+    }
+
+    /// A limited list says so, unless one of its tables has something else to say.
+    fn say_limited(&mut self) {
+        let fine = self.open.iter().all(|table| {
+            self.caches
+                .get(table)
+                .is_none_or(|cache| matches!(cache.status, None | Some(KindStatus::Ok)))
+        });
+        if fine && self.limited() {
+            self.browser.apply(KindFeed::Status(KindStatus::Forbidden {
+                verb: "list".to_string(),
+            }));
         }
     }
 
@@ -412,9 +486,24 @@ impl KindHost {
     }
 
     /// The tables that list `kind` now: every namespace, or each namespace picked
-    /// alone for a kind of [`KindHost::narrow`].
+    /// alone for a kind of [`KindHost::narrow`]. The releases refused in every namespace
+    /// are listed in each namespace followed while none is picked.
     fn tables_for(&self, kind: &ResourceKind) -> Vec<TableRef> {
         let picked = self.browser.namespace();
+        if self.releases_refused
+            && picked.is_all()
+            && is_releases(kind)
+            && !self.followed.is_empty()
+        {
+            return self
+                .followed
+                .iter()
+                .map(|namespace| TableRef {
+                    kind: kind.id,
+                    namespace: Some(namespace.clone()),
+                })
+                .collect();
+        }
         if kind.namespaced && self.narrow.contains(&kind.id) && !picked.is_all() {
             return picked
                 .iter()
@@ -486,6 +575,7 @@ impl KindHost {
             tables => merged_cache(tables.iter().filter_map(|table| self.caches.get(table))),
         };
         replay_into(&mut self.browser, &cache);
+        self.say_limited();
     }
 
     fn leave_open(&mut self, now: UnixMillis) {
@@ -720,7 +810,23 @@ impl KindHost {
             // A table stopped meanwhile.
             return;
         };
+        // The version of the release open in the detail, before and after.
+        let open_release = self
+            .detail
+            .as_ref()
+            .filter(|detail| detail.kind.id == table.kind && is_releases(&detail.kind))
+            .map(|detail| detail.key.clone());
+        let version = |cache: &TableCache| {
+            open_release
+                .as_ref()
+                .and_then(|release| cache.rows.get(release))
+                .and_then(|row| row.resource_version.clone())
+        };
+        let before = version(cache);
         update_cache(cache, &feed);
+        // The first list of a table is no news of the release: its detail was just read.
+        let first_seen = before.is_none() && matches!(feed, KindFeed::ListDone { .. });
+        let release_changed = version(cache) != before && !first_seen;
         self.revision += 1;
         // Whether the list of every namespace can serve one namespace (the next tick
         // moves the open kind to the table it needs).
@@ -728,6 +834,7 @@ impl KindHost {
             match &feed {
                 KindFeed::Status(KindStatus::Forbidden { verb }) if verb == "list" => {
                     self.narrow.insert(table.kind);
+                    self.releases_refused |= table.kind == kd_api::helm::releases();
                 }
                 KindFeed::ListDone {
                     mode: KindMode::Snapshot { .. },
@@ -749,8 +856,10 @@ impl KindHost {
                 detail.dirty = true;
             }
             // A Certificate changed: read it again, so that its summary agrees with the
-            // chain (watched); the last object stays shown meanwhile.
-            if own_row && chain.is_some() && self.connected {
+            // chain (watched); the last object stays shown meanwhile. A release: its
+            // history is read again, and its content goes.
+            self.release_changed |= release_changed;
+            if (release_changed || own_row && chain.is_some()) && self.connected {
                 self.last_request += 1;
                 detail.request = self.last_request;
                 self.pending.push(KindAction::FetchDetail {
@@ -767,7 +876,11 @@ impl KindHost {
             return;
         }
         if self.open.len() == 1 {
+            let settles = matches!(feed, KindFeed::ListDone { .. } | KindFeed::Status(_));
             self.browser.apply(feed);
+            if settles {
+                self.say_limited();
+            }
             return;
         }
         // One table of several (one per namespace picked): a watch change passes

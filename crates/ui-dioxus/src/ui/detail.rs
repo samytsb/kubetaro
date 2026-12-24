@@ -557,6 +557,9 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some(row) = super::badges::find_row(&kind_view.table, &detail.key, scroll_top) {
         return super::badges::generic_badges(view, &kind_view, Some(row));
     }
+    if let Some(release) = &summary.release {
+        return super::helm::badge(release, summary.severity);
+    }
     let ready = summary
         .conditions
         .iter()
@@ -968,6 +971,9 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         };
     }
     let key = &detail.key;
+    if kd_api::helm::is_release(key.kind) {
+        return super::helm::overview(view, detail);
+    }
     let banner = has_chain(key).then(|| super::cause::banner(view, key));
     let main = match &detail.summary {
         DetailSummary::Empty => {
@@ -1782,7 +1788,7 @@ pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
 
 /// Whether the Overview has two columns: a wide drawer in a window where the drawer
 /// docks (the whole main panel); one column otherwise.
-fn two_columns(view: &View) -> bool {
+pub(super) fn two_columns(view: &View) -> bool {
     view.ui.list_covered() && view.ui.drawer_docked()
 }
 
@@ -1951,7 +1957,7 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
 }
 
 /// "Labels" (chips, mono) and the annotations, each when there are some.
-fn labels_part(view: &View, metadata: &MetadataView) -> Element {
+pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
     let catalog = view.catalog();
     let pairs = |pairs: &[(String, String)]| -> Vec<String> {
         pairs

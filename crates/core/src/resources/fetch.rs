@@ -15,6 +15,9 @@
 //!    410 relists; a 403 is a limited view (the list is tried again every minute);
 //!    other failures back off (1 s to 30 s).
 //!
+//! The releases of Helm are not a resource of the cluster: their table and their detail
+//! come from [`crate::helm`], which reads the labels of its Secrets.
+//!
 //! Every answer goes to the caller as a [`KindFeed`]; nothing is stored or logged
 //! (no body, no header value, no query).
 
@@ -129,6 +132,9 @@ pub async fn run_table<F>(
 ) where
     F: FnMut(KindFeed) + Send,
 {
+    if crate::helm::is_releases(&kind) {
+        return crate::helm::run_releases(transport, kind, namespace, sink, refresh).await;
+    }
     let spec = resource_spec(&kind);
     let namespace = namespace.filter(|_| kind.namespaced);
     let Ok(collection) = spec.collection_path(namespace.as_deref()) else {
@@ -552,6 +558,9 @@ pub async fn fetch_object(
     kind: &ResourceKind,
     key: &ObjectKey,
 ) -> ObjectOutcome {
+    if crate::helm::is_releases(kind) {
+        return crate::helm::fetch_release(transport, key).await;
+    }
     let spec = resource_spec(kind);
     let namespace = key.namespace.as_deref().filter(|_| kind.namespaced);
     let metadata_only = kind.is_secret() || key.kind == Kind::Secret;

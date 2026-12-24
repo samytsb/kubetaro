@@ -110,7 +110,7 @@
 pub(crate) mod backoff;
 pub(crate) mod media;
 mod object;
-mod request;
+pub(crate) mod request;
 mod scheduler;
 mod watcher;
 

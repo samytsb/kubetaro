@@ -1992,6 +1992,47 @@ have a thin bar inside: what the Nodes really use, "utilisé" in the legend, in 
 and in the table. It does not change what is free: the scheduler counts what is asked for.
 It is not drawn when a Node that is ready was not measured.
 
+## H1 to H4: the Helm releases
+
+**H1. The list.** "Helm" is a section of the sidebar, after "Storage", with one entry,
+"Releases": there when the cluster lets the account list Secrets, as any entry. Helm keeps
+one Secret per revision of a release; the app lists the labels of those Secrets and never
+their content. One row per release and namespace: its name, its status, its last revision,
+when that revision was written. There is no "Chart" column: the chart is in the content.
+Every rule of a list holds (V1, V3, V8). "failed" is critical; a revision that has been
+pending or uninstalling for more than 15 minutes is a warning, since Helm was most likely
+stopped in the middle; a release removed with its history kept is quiet.
+
+An account that may not list the Secrets of every namespace sees the releases of the
+namespaces whose Secrets the app already follows, under the banner of a refused list and
+the sentence "Seules les releases des namespaces suivis par l'app sont listées."
+
+**H2. No release.** "Aucune release Helm", then why that may be right: an application
+deployed by Argo CD usually has none, since Argo CD applies the chart itself. On a cluster
+that serves the Applications of Argo CD, "Cherchez-la dans Applications." follows.
+
+**H3. A release.** The drawer (V4) with its Overview only: no Events, no YAML. Its status in
+the header; its history, the last revision first, each with its number, its status and its
+date (100 at most, then how many are older); then its content. No Edit, no Delete, no
+install, no upgrade, no rollback: the app reads the releases and never runs `helm`.
+
+**H4. Its content.** The chart and its version, the version of the application, the
+description, the values, the notes and the objects are in the Secret of a revision. The
+values often hold passwords, so they follow the rules of the values of a Secret (D4):
+"Afficher le contenu" reads the last revision, a click on a line of the history reads that
+one, each with one GET of one Secret, without a confirmation; the button ignores clicks
+for 500 ms after the detail opened. Then four tabs: "Valeurs définies" (what was given at the
+install or the upgrade), "Toutes les valeurs" (the same over the defaults of the chart, as
+`helm get values --all` says them), "Notes" and "Objets". An object of a kind the app
+opens is a link; the others are written as text. The manifest itself is not shown. "Copier"
+copies the values shown, with the rule of the clipboard of D4.
+
+The content goes with "Masquer", when you leave the release (a tab change keeps it), when
+the connection ends, and when the release changes ("La release a changé : contenu
+masqué"). A 403 is the banner of D4, with its command. A content of more than 32 MiB once unpacked is
+not read, and the section says so. The content is never given to the assistant, a log, the
+disk or the diagnostic report: the assistant reads what the list shows.
+
 ## C1 to C6: the cluster assistant
 
 **C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (at the top
@@ -2166,8 +2207,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
 - The page of a screen has no head: its title and its object count are in the top bar.
 - The sidebar is one tree, as in Lens: "Cluster" (Vue d'ensemble, Problèmes (I1),
   Nodes, Namespaces, Events), "Workloads" (Pods first), "Config", "Network" (its kinds,
-  then "Redirections de port", L3), "Storage", "Contrôle d'accès" and "Ressources
-  personnalisées" (the CustomResourceDefinitions, then one caption per API group, folded
+  then "Redirections de port", L3), "Storage", "Helm" (H1), "Contrôle d'accès" and
+  "Ressources personnalisées" (the CustomResourceDefinitions, then one caption per API group, folded
   until opened). Each screen has one entry: ExternalSecrets opens the External Secrets
   view, Applications and Certificates their tables; no "Épinglés", no "Modules". The
   less common built-in kinds have their entry too, mostly after the others of their

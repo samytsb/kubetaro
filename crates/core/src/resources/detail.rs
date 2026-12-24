@@ -98,6 +98,7 @@ pub fn resource_detail_view(
                 metadata_only,
                 issuance: None,
                 pods: workload_pods(None),
+                release: None,
             };
             (
                 DetailPresence::Present,
@@ -139,6 +140,10 @@ pub fn resource_detail_view(
                 metadata_only,
                 issuance: None,
                 pods: workload_pods(Some(object)),
+                release: crate::helm::is_releases(kind)
+                    .then(|| crate::helm::summary_of(object))
+                    .flatten()
+                    .map(Box::new),
             };
             (
                 DetailPresence::Present,

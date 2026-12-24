@@ -64,6 +64,8 @@ pub enum FrameIcon {
     Network,
     /// "Storage", as above.
     Storage,
+    /// "Helm": the releases.
+    Helm,
     /// "Access control", as above.
     Access,
     /// "Custom resources", as above.
@@ -179,6 +181,7 @@ impl FrameIcon {
             KindCategory::Config => FrameIcon::Config,
             KindCategory::Network => FrameIcon::Network,
             KindCategory::Storage => FrameIcon::Storage,
+            KindCategory::Helm => FrameIcon::Helm,
             KindCategory::Access => FrameIcon::Access,
             KindCategory::Custom => FrameIcon::Custom,
         }
@@ -293,6 +296,19 @@ impl FrameIcon {
                 "M21.95 12.01H2.05",
                 "M6 16h.01M10 16h.01",
             ],
+            // The wheel of a ship.
+            FrameIcon::Helm => &[
+                "M20 12a8 8 0 1 1-16 0a8 8 0 0 1 16 0z",
+                "M14.5 12a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0z",
+                "M12 2v7.5",
+                "M12 14.5V22",
+                "M2 12h7.5",
+                "M14.5 12H22",
+                "m5 5 5.23 5.23",
+                "m13.77 13.77 5.23 5.23",
+                "m19 5-5.23 5.23",
+                "M10.23 13.77 5 19",
+            ],
             FrameIcon::Access => &[
                 "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
                 "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
@@ -401,6 +417,7 @@ mod tests {
             Config,
             Network,
             Storage,
+            Helm,
             Access,
             Custom,
             Assistant,

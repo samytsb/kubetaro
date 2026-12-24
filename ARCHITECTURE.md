@@ -117,6 +117,10 @@ kinds/        the per-kind hooks of the generic browser, one file per sidebar gr
               plus Argo CD and cert-manager
 resources/    the generic browser: `Table` lists, watches and details of any kind, the
               406 fallback, the sanitizer of a full object
+helm/         the Helm releases, read from the Secrets Helm keeps: the list and the
+              history from their labels (metadata LIST and WATCH, `owner=helm`), the
+              content of one revision from one full GET when asked, unpacked with a
+              limit, its texts in `RevealedValue`
 secret_values/ "Show values" and the YAML tab of a Secret: one full GET, every data
                key decoded into SecretString (zeroizing buffers), UTF-8 text or
                labelled base64; the YAML keeps data in base64
@@ -335,10 +339,10 @@ the confirmed identity.
 No Secret value, no `last-applied-configuration`, no provider configuration value, no
 template body and no env literal value is ever stored in a core type, a store payload, a
 log, a `Debug` output or the chain JSON, except the values the user asks to see, which go
-only from `kd_core::secret_values` to the UI's events, never to a core state, the store, a
-log or the assistant. Wire structs declare only kept fields; the core never asks for full
-Secrets on its own: only "Show values" and the YAML tab do (a full object on a metadata
-watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
+only from `kd_core::secret_values` and `kd_core::helm` to the UI's events, never to a core
+state, the store, a log or the assistant. Wire structs declare only kept fields; the core never asks for full
+Secrets on its own: only "Show values", the YAML tab and the content of a Helm release do
+(a full object on a metadata watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
 
 The script that draws the picture of the header (`crates/ui-dioxus/assets/fx/header.js`) is

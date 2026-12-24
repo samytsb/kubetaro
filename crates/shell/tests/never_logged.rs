@@ -166,6 +166,27 @@ fn log_everything() {
         metadata_only: false,
     };
     tracing::trace!(event = ?yaml, "yaml ready");
+    // The content of a Helm release: its event prints counts only.
+    let text = || {
+        Some(RevealedValue::new(
+            RevealedEncoding::Text,
+            SECRET_VALUE.to_string().into(),
+        ))
+    };
+    let release = Event::ReleaseShown {
+        release: kd_api::helm::release_key("payments", "ledger"),
+        revision: 3,
+        content: Box::new(kd_api::helm::ReleaseContent {
+            chart: None,
+            description: text(),
+            notes: text(),
+            user_values: text(),
+            all_values: text(),
+            objects: Vec::new(),
+            more_objects: 0,
+        }),
+    };
+    tracing::trace!(event = ?release, "helm release shown");
     // The edit of a Secret: its draft, as the UI sends it, prints its length only.
     let review = kd_api::Command::ReviewEdit {
         object: ObjectKey::namespaced(Kind::Secret, "payments", "db"),

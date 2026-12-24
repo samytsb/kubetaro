@@ -81,6 +81,8 @@ pub fn build_kind_list(resources: &[DiscoveredResource], now: UnixMillis) -> Kin
             dedicated_page: has_dedicated_page(&resource.group, &resource.plural),
         });
     }
+    // The releases of Helm, read from the Secrets.
+    crate::helm::add_releases(&mut kinds);
     kinds.sort_by_key(sidebar_rank);
     KindList {
         kinds,

@@ -53,6 +53,10 @@ was tried.
   second GET: RBAC refuses `get secrets` whatever the `Accept`. The values stay in
   memory while the Secret is open; they go when you leave it, press "Hide", or the
   Secret changes.
+- **Helm releases.** Helm keeps a release in Secrets, one per revision. The list and the
+  history come from the labels of those Secrets, in metadata form. "Show content", or a
+  click on a revision, sends one `GET` of the Secret of that revision in full, under the
+  same rules as "Show values". The app never runs `helm`.
 - **Where Secrets are watched.** Only in these namespaces:
   - the namespaces that contain ExternalSecrets;
   - the namespace of the selected Pod, or of the last "Why?" chain you asked for;
@@ -62,9 +66,10 @@ was tried.
   default). The app never watches Secrets cluster-wide on its own initiative; its Secret
   counts come from those watches. ConfigMaps are watched, metadata only, in the same
   namespaces. The app sends no GET of a single Secret or ConfigMap unless you open it.
-  The one cluster-wide read of Secrets is yours: opening the generic Secrets page lists
-  and watches their metadata in every namespace, in `Table` form. Opening one Secret
-  from elsewhere (a chain, a related object, a link, an issue, the palette, the
+  The cluster-wide reads of Secrets are yours. Opening the generic Secrets page lists
+  and watches their metadata in every namespace, in `Table` form. Opening the Helm
+  releases does the same for the Secrets labelled `owner=helm`, in the metadata list form.
+  Opening one Secret from elsewhere (a chain, a related object, a link, an issue, the palette, the
   assistant) does not open that page: its drawer opens over the screen shown and GETs
   that Secret alone, in metadata form. A namespace picked
   only filters those rows in the app; only when that list is refused (403) or too big
@@ -172,9 +177,16 @@ The app sends these requests for as long as a context is connected, on any scree
   object shows over its own list, so the app also lists and watches that kind as its
   page does (above), unless that page is already shown. A Secret is the exception: it
   opens over the screen shown, so no list of Secrets starts.
-- **"Show values" and the YAML tab of a Secret.** Each sends one `GET` of that one
-  Secret in full. These are the only full Secret reads, and nothing asks for them but
-  you. There is no confirmation dialog: your account's rights decide.
+- **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
+  `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
+  in each namespace whose Secrets the app already watches, or in each one you pick.
+  Opening a release sends one more metadata LIST, `labelSelector=owner=helm,name=<release>`
+  in its namespace, again each time the release changes. All of them show as `list` and
+  `watch` on Secrets in the audit logs.
+- **"Show values", the YAML tab of a Secret and the content of a Helm release.** Each
+  sends one `GET` of that one Secret in full. These are the only full Secret reads, and
+  nothing asks for them but you. There is no confirmation dialog: your account's rights
+  decide.
 - **Exec.** `s` on a Pod opens `kubectl exec` in your system terminal. That request is
   kubectl's, not the app's.
 - **Delete.** After you press "Delete" in its confirmation dialog, the app sends one

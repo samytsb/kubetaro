@@ -17,7 +17,8 @@
 //! - [`live`]: the contract of the v0.1 live path, and its modules: [`kubeconfig`],
 //!   [`auth`], [`transport`], [`watch`], [`identity`], [`pod_logs`], [`secret_values`]
 //!   (the full read of one Secret, on the user's request: "Show values" and the YAML
-//!   tab), [`delete`] (one `DELETE` of one object, after
+//!   tab), [`helm`] (the releases of Helm, from the labels of its Secrets, and the content
+//!   of one revision on request), [`delete`] (one `DELETE` of one object, after
 //!   confirmation), [`edit`] (the merge patch of an edited YAML tab and its two `PATCH`
 //!   requests: the dry run, then the one confirmed), [`workload`] (the one merge
 //!   `PATCH` of a scale, a restart, a cordon or a suspend, after confirmation),
@@ -83,6 +84,10 @@ pub mod kinds;
 pub mod resources;
 
 pub mod secret_values;
+
+// The releases of Helm: their list from the labels of its Secrets, the content of one
+// revision on the user's request.
+pub mod helm;
 
 pub mod delete;
 

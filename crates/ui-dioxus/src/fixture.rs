@@ -43,6 +43,7 @@ use crate::state::{DetailUi, Region, Screen, UiState};
 
 pub mod fleet;
 pub mod group;
+pub mod helm;
 pub mod overview;
 pub mod usage;
 
@@ -1962,6 +1963,7 @@ pub fn resource_detail(
             metadata_only: false,
             issuance: issuance.map(Box::new),
             pods: None,
+            release: None,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(key.kind),

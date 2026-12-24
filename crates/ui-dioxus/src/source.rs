@@ -964,6 +964,9 @@ pub struct HostData {
     /// The values of the Secret open in the detail, or their read (see
     /// [`crate::secret_values`]; their `Debug` form hides them).
     pub secret_values: Option<crate::secret_values::SecretValuesData>,
+    /// The content of the Helm release open in the detail, or its read (see
+    /// [`crate::helm`]; its `Debug` form hides it).
+    pub release: Option<crate::helm::ReleaseData>,
     /// The Secret whose full YAML was dropped because it changed or the connection
     /// ended: its YAML tab, if still open, asks again
     /// ([`crate::secret_values::yaml_again`]).
@@ -1076,6 +1079,9 @@ impl HostData {
                     self.drop_full_yaml(&key);
                 }
             }
+            event @ (Event::ReleaseShown { .. }
+            | Event::ReleaseFailed { .. }
+            | Event::ReleaseHidden { .. }) => crate::helm::apply(&mut self.release, event),
             event @ (Event::PortForwardConfirmation { .. }
             | Event::PortForwardRejected { .. }
             | Event::PortForwardStarted { .. }) => {
@@ -1201,7 +1207,7 @@ impl HostData {
     /// it changed since the last call. A change means the engine was rebuilt (the live
     /// host moved to the partition of the identity): the commands the UI sent just
     /// before, and the answers the host sent just before, were dropped as stale. The
-    /// values of a Secret go then: the host ended their session, and a read sent just
+    /// values of a Secret and the content of a Helm release go then: the host ended their session, and a read sent just
     /// before is never answered.
     pub fn note_context(&mut self, context_gen: u64) -> bool {
         let changed = self
@@ -1210,6 +1216,7 @@ impl HostData {
         self.seen_context_gen = Some(context_gen);
         if changed {
             self.secret_values = None;
+            self.release = None;
         }
         changed
     }

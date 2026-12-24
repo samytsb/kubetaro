@@ -25,6 +25,7 @@ use kd_api::rows::Severity;
 use kd_api::usage::Resource;
 use kd_api::view::{SortColumn, TableId};
 use kd_api::{Command, TableSnapshot};
+use kd_catalog::kinds::helm::keys as helm_keys;
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{keys, sort_arrow as arrow_of};
 
@@ -93,7 +94,13 @@ pub(in crate::ui) fn banner(
     resource: Option<&ResourceKind>,
 ) -> Element {
     let catalog = view.catalog();
-    let plural = resource.map_or("", |resource| resource.plural.as_str());
+    // The releases of Helm are read from the Secrets: the permission is theirs.
+    let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
+    let plural = match resource {
+        Some(_) if releases => "secrets",
+        Some(resource) => resource.plural.as_str(),
+        None => "",
+    };
     let mut lines: Vec<(String, Option<String>)> = Vec::new();
     let mut refresh = false;
     match &kind_view.mode {
@@ -166,6 +173,9 @@ pub(in crate::ui) fn banner(
                 ),
             };
             lines.push(line);
+            if releases && picked.is_all() && kind_view.mode == KindMode::Watching {
+                lines.push((catalog.text(helm_keys::FOLLOWED_ONLY), None));
+            }
         }
         KindStatus::Offline => lines.push((catalog.text(kind_keys::OFFLINE), None)),
         KindStatus::Failed { code } => lines.push((
@@ -516,6 +526,7 @@ pub(in crate::ui) fn table(
     let bar = group::selection_bar(view, TABLE);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
+    let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
     let empty = (snapshot.row_count() == 0).then(|| {
         if let KindMode::Loading { received } = kind_view.mode {
             catalog.text_with(
@@ -530,8 +541,29 @@ pub(in crate::ui) fn table(
             crate::ui::lists::empty_namespace_text(catalog, &kind_view.namespace)
         {
             text
+        } else if releases {
+            catalog.text(helm_keys::EMPTY)
         } else {
             catalog.text(kind_keys::EMPTY)
+        }
+    });
+    // An application Argo CD deploys has no release: nothing is broken.
+    let empty_argo = (releases
+        && empty.is_some()
+        && snapshot.filter.is_empty()
+        && snapshot.view == kd_api::view::ListView::All
+        && !matches!(kind_view.mode, KindMode::Loading { .. }))
+    .then(|| {
+        let argo = catalog.text(helm_keys::EMPTY_ARGO);
+        let here = view
+            .frame
+            .kinds
+            .get(kd_api::resources::argo::applications())
+            .is_some_and(|kind| kind.can_list);
+        if here {
+            format!("{argo} {}", catalog.text(helm_keys::EMPTY_ARGO_HERE))
+        } else {
+            argo
         }
     });
     let mut table_handle = view.handles.table;
@@ -590,7 +622,12 @@ pub(in crate::ui) fn table(
                         })
                 },
                 if let Some(empty) = empty {
-                    div { class: "empty", "{empty}" }
+                    div { class: "empty",
+                        "{empty}"
+                        if let Some(argo) = empty_argo {
+                            p { class: "empty-note", "{argo}" }
+                        }
+                    }
                 }
                 div { class: "spacer", height: "{top}px" }
                 {rows.into_iter()}
