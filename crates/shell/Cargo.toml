@@ -24,22 +24,22 @@ serde_json = "1.0.157"
 # Logs: `tracing` with a fixed filter (`--log-level`, no raw `RUST_LOG`), HTTP crates
 # capped at `warn`, rotated files.
 thiserror = "2.0.21"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "registry"] }
 file-rotate = "0.8.0"
 # Settings: a hand-editable TOML file.
-serde = { version = "1.0.229", features = ["derive"] }
-toml = "1.2.1"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
 # Timestamps of `panic-<time>.txt` and log retention.
 jiff = "0.2.44"
 
 # ---- v0.1 live host: a tokio runtime on its own thread, I/O only ----
 # Same versions as kd-core. `rt` only: the runtime is a current-thread runtime on the
 # `kd-io` thread.
-tokio = { version = "1.54.1", features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1.54.2", features = ["rt", "sync", "time", "macros"] }
 futures-util = "0.3.34"
 # The ESO discovery request of the live host.
-http = "1.5.0"
+http = "1.6.0"
 # The lines the exec script prints in the terminal are user-facing text: they come from
 # the catalog, like every word a UI shows.
 kd-catalog = { path = "../catalog" }

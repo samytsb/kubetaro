@@ -30,7 +30,7 @@ kd-catalog = { path = "../catalog" }
 dioxus = { version = "=0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch"] }
 # The engine thread wakes the UI through a `Notify` (coalesces wake-ups, never blocks).
 # Already in the tree through dioxus-desktop.
-tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+tokio = { version = "1.54.2", default-features = false, features = ["sync"] }
 # "Open a kubeconfig file…" of the context picker: the native open panel, with no
 # file-type filter (a kubeconfig is often `config`, without extension). The exact
 # version dioxus-desktop already uses for its file inputs, with its features: no new
