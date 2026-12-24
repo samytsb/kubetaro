@@ -54,6 +54,7 @@ use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis}
 
 use kd_catalog::Locale;
 
+use crate::create::{CreateData, CreateStage, CreateUi};
 use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
 use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
@@ -81,6 +82,8 @@ pub struct ProtectedUi {
     pub popup: ConfirmPopup,
     /// The group actions: the dialog of the replicas, the request that waits.
     pub group: GroupUi,
+    /// The editor of "Créer depuis un YAML…", while it is open.
+    pub create: Option<CreateUi>,
 }
 
 /// The dialog of "Mettre à l'échelle…": one number field, prefilled with the replicas
@@ -285,6 +288,15 @@ pub enum Toast {
         /// The name of the object.
         name: String,
     },
+    /// "Créé : Deployment api", or "4 objets créés" ([`crate::create`]).
+    Created {
+        /// The Kubernetes kind of the first one.
+        kind: String,
+        /// Its name.
+        name: String,
+        /// How many.
+        count: u32,
+    },
     /// "12 noms copiés".
     NamesCopied {
         /// How many.
@@ -394,6 +406,8 @@ pub struct ProtectedData {
     pub answers: u64,
     /// The popup of a group action, its progress, its result.
     pub group: GroupData,
+    /// What the host said about a text to create.
+    pub create: CreateData,
 }
 
 impl ProtectedData {
@@ -607,6 +621,17 @@ impl ProtectedData {
             self.confirmation = None;
         }
         if let Some(toast) = self.group.apply(event) {
+            self.toast(toast);
+        }
+    }
+
+    /// Folds one event of the host about a text to create.
+    pub fn apply_create(&mut self, event: Event) {
+        // To check the text, the host forgot the check of an edit: it ends here too.
+        if let Event::CreateRejected { .. } | Event::CreateConfirmationRequired { .. } = &event {
+            self.answers += 1;
+        }
+        if let Some(toast) = self.create.apply(event) {
             self.toast(toast);
         }
     }
@@ -992,10 +1017,11 @@ pub fn cancel_commands(ui: &ProtectedUi, data: &ProtectedData) -> Vec<Command> {
     vec![Command::CancelProtectedAction]
 }
 
-/// The request of the popup on screen: a group, else one object. The host numbers them
-/// all with one counter.
+/// The request of the popup on screen: a text to create, a group, else one object. The host
+/// numbers them all with one counter.
 pub fn pending_request(data: &ProtectedData) -> Option<u64> {
-    data.group.request().or_else(|| {
+    let several = data.create.request().or_else(|| data.group.request());
+    several.or_else(|| {
         data.confirmation
             .as_ref()
             .map(|confirmation| confirmation.request)
@@ -1081,7 +1107,9 @@ pub fn press_action(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
     }
     ui.protected.popup.sent = true;
     ui.protected.popup.focus = None;
-    Some(if data.group.request().is_some() {
+    Some(if data.create.request().is_some() {
+        Command::ConfirmCreate { request }
+    } else if data.group.request().is_some() {
         Command::ConfirmGroupAction { request }
     } else {
         Command::ConfirmProtectedAction { request }
@@ -1393,17 +1421,25 @@ pub enum ProtectedModal {
         /// It has a box to tick.
         option: bool,
     },
+    /// "Créer depuis un YAML…": its editor, or its popup.
+    Create(CreateStage),
 }
 
 /// The protected dialog to show: the confirmation popup comes over the scale dialog
 /// and the chooser.
 pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
+    if let Some(step) = crate::create::step(&ui.protected, data) {
+        return Some(ProtectedModal::Create(CreateStage::Popup(step)));
+    }
     if let Some(step) = crate::group::step(&ui.protected, data) {
         let option = crate::operate::option(data).is_some();
         return Some(ProtectedModal::Group { step, option });
     }
     if let Some(request) = &data.confirmation {
         return Some(ProtectedModal::Confirm(request.clone()));
+    }
+    if let Some(stage) = crate::create::editor_stage(&ui.protected) {
+        return Some(ProtectedModal::Create(stage));
     }
     if let Some(dialog) = &ui.protected.scale {
         return Some(ProtectedModal::Scale(dialog.clone()));
@@ -1458,8 +1494,17 @@ pub fn modal_key(
 ) -> ProtectedKey {
     let key = &input.key;
     match (modal, key) {
-        (ProtectedModal::Group { .. }, KeyName::Escape) if input.repeat => ProtectedKey::Hold,
+        (ProtectedModal::Group { .. } | ProtectedModal::Create(_), KeyName::Escape)
+            if input.repeat =>
+        {
+            ProtectedKey::Hold
+        }
         (_, KeyName::Escape) => ProtectedKey::Cancel,
+        (ProtectedModal::Create(CreateStage::Popup(step)), _) => {
+            group_key(*step, false, focus, input)
+        }
+        // The field types every key, and Tab goes round what is not inert.
+        (ProtectedModal::Create(_), _) => ProtectedKey::Pass,
         (ProtectedModal::Group { step, option }, _) => group_key(*step, *option, focus, input),
         (ProtectedModal::Confirm(_), _) if input.repeat => ProtectedKey::Hold,
         (ProtectedModal::Confirm(_), KeyName::Enter) => match focus {

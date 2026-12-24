@@ -8,6 +8,7 @@ use kd_api::Kind;
 
 use super::*;
 
+mod create;
 mod group;
 mod operator;
 mod rollback;

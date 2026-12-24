@@ -374,10 +374,11 @@ mod tests {
     /// An unanswered request may have been applied: no language says it was refused.
     #[test]
     fn an_unanswered_request_is_never_said_refused() {
-        // A group never edits: every other action has its sentence.
+        // A group never edits, nor creates from a text: every other action has its sentence.
+        let others = [Code::EditNoAnswer, Code::CreateNoAnswer];
         let unanswered: Vec<&str> = Code::ALL
             .iter()
-            .filter(|code| code.as_str().ends_with(".no_answer") && **code != Code::EditNoAnswer)
+            .filter(|code| code.as_str().ends_with(".no_answer") && !others.contains(code))
             .map(|code| unanswered_key(*code).expect("a sentence for no answer"))
             .collect();
         assert_eq!(unanswered.len(), 7);

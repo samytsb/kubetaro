@@ -51,6 +51,7 @@ pub mod cause;
 pub mod cert_manager;
 pub mod charts;
 pub mod checks;
+pub mod create;
 pub mod detail;
 pub mod diagnostic;
 pub mod dialogs;
@@ -1364,7 +1365,11 @@ pub fn pick_context(view: &View, name: &str) {
         });
     // What a running group did not send yet would never be sent.
     let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
-        || view.host_data.peek().protected.group.runs();
+        || view.host_data.peek().protected.group.runs()
+        || crate::create::holds(
+            &view.state.peek().protected,
+            &view.host_data.peek().protected,
+        );
     let mut choice = ContextChoice::Stay;
     view.update(|ui| {
         choice = choose_context(ui, context.as_ref(), dialog_open);

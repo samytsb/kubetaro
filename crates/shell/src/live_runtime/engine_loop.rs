@@ -155,6 +155,8 @@ pub(crate) struct EngineLoop {
     /// The context the host was built for: the context the protected actions and the
     /// port-forwards run in (`None`: they answer `protected.offline`).
     protected_context: Option<String>,
+    /// The namespace the context names.
+    context_namespace: Option<String>,
     /// The claim on the partition folder of the engine's store.
     claim: Option<PartitionClaim>,
     /// The `quick_check` of the engine's store.
@@ -223,6 +225,7 @@ impl EngineLoop {
             forwards: PortForwardHost::new(),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
             protected_context: parts.context,
+            context_namespace: None,
             claim: parts.claim,
             store_check: StoreCheck::new(system_now()),
             kubeconfig_files: parts.kubeconfig_files,
@@ -294,6 +297,7 @@ impl EngineLoop {
             }
         }
         self.pump_group();
+        self.pump_create();
         if self.wake.check(now, Instant::now()) {
             tracing::info!("wall clock jump or wake-up: every watch restarts");
             self.engine.note_wake(now);
@@ -484,9 +488,20 @@ impl EngineLoop {
                     self.protected.request_group(table, action, resolved, &gate);
                     return;
                 }
+                if let Command::ReviewCreate { draft } = &message.body {
+                    let resolved = super::create_target::resolve(
+                        self.kinds.kinds(),
+                        self.context_namespace.as_deref(),
+                        draft.as_str(),
+                    );
+                    self.protected.review_create(resolved, &gate);
+                    self.pump_create();
+                    return;
+                }
                 let tasks = self.protected.handle(&message.body, &gate);
                 self.dispatch_protected(tasks);
                 self.pump_group();
+                self.pump_create();
             }
             return;
         }
@@ -564,6 +579,16 @@ impl EngineLoop {
                 TableId::Pods | TableId::ExternalSecrets => self.engine.uncheck(table, &keys),
             }
         }
+    }
+
+    /// Sends the next request of the objects of a text, checked as the ones of a group.
+    fn pump_create(&mut self) {
+        if !self.protected.create_runs() || !self.inputs.is_empty() {
+            return;
+        }
+        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        let tasks = self.protected.pump_create(&gate);
+        self.dispatch_protected(tasks);
     }
 
     /// Sends confirmed protected actions to the I/O side.
@@ -847,6 +872,10 @@ impl EngineLoop {
         let event = match update {
             ConnectionUpdate::Context(context) => {
                 self.connection.context = Some(context);
+                None
+            }
+            ConnectionUpdate::Namespace(namespace) => {
+                self.context_namespace = namespace;
                 None
             }
             ConnectionUpdate::State(state) => {

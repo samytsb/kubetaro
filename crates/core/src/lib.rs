@@ -99,6 +99,8 @@ pub mod operate;
 
 pub mod rollout;
 
+pub mod create;
+
 pub mod exec_script;
 
 pub mod assistant;

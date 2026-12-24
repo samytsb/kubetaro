@@ -169,6 +169,8 @@ pub enum RowAction {
     OpenContext(String),
     /// "Ouvrir un fichier kubeconfig…": the picker, and the open panel.
     OpenKubeconfigFile,
+    /// "Créer depuis un YAML…": its editor opens ([`crate::create`]).
+    Create,
     /// "Langue…": the language menu of the sidebar foot.
     Language,
     /// "Mode clair", "Mode sombre", or "Mode automatique" (`None`: the one of the system).
@@ -830,6 +832,7 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::GoTo(screen) => go_to(ui, screen),
         RowAction::SwitchContext => open_picker(ui, current_context.map(str::to_string)),
         RowAction::OpenContext(name) => vec![Effect::PickContext(name)],
+        RowAction::Create => crate::create::open(ui),
         RowAction::OpenKubeconfigFile => {
             let mut acted = if ui.picker.open {
                 Vec::new()
@@ -853,10 +856,12 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::Shortcuts => crate::shortcuts::show_sheet(ui),
         RowAction::Namespace(namespace) => set_namespace(ui, namespace),
     };
-    // The settings dialog of the assistant gives the focus to its first empty field.
-    let moves_focus = acted
-        .iter()
-        .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
+    // The settings dialog of the assistant gives the focus to its first empty field, the
+    // editor of a creation to its text.
+    let moves_focus = row.action == RowAction::Create
+        || acted
+            .iter()
+            .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
     effects.extend(acted);
     if !moves_focus {
         effects.extend(return_focus(ui));

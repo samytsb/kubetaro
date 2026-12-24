@@ -336,6 +336,21 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::SuspendFailed
         | Code::TriggerFailed
         | Code::WriteFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        // The objects of a text to create. `version` is the `apiVersion` written, `count`
+        // the most one text creates; `command` is `kubectl auth can-i create
+        // <plural.group> --namespace=… --context=…`, `message` the server's (never for a
+        // Secret).
+        Code::CreateNotAnObject | Code::CreateEmpty => (&[], &[]),
+        Code::CreateTooMany => (&[], &[COUNT]),
+        Code::CreateUnknownKind | Code::CreateDefinitionFirst | Code::CreateDuplicate => {
+            (&[], &[KIND, VERSION, NAMESPACE, NAME])
+        }
+        Code::CreateForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
+        Code::CreateNotFound | Code::CreateExists | Code::CreateInvalid => {
+            (&[], &[KIND, NAMESPACE, NAME, MESSAGE])
+        }
+        Code::CreateFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        Code::CreateNoAnswer => (&[], &[KIND, NAMESPACE, NAME]),
         // `count` is the most one group action takes, `total` what is checked.
         Code::GroupTooMany => (&[], &[COUNT, TOTAL]),
         Code::GroupRunning

@@ -456,8 +456,12 @@ pub enum GroupStep {
     Result,
 }
 
-/// The step of the popup of the group, while there is one.
+/// The step of the popup of the group, or of a text to create ([`crate::create`]), while
+/// there is one.
 pub fn step(ui: &ProtectedUi, data: &ProtectedData) -> Option<GroupStep> {
+    if let Some(step) = crate::create::step(ui, data) {
+        return Some(step);
+    }
     let request = data.group.request()?;
     Some(if data.group.report.is_some() {
         GroupStep::Result

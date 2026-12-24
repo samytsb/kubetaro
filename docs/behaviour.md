@@ -215,8 +215,9 @@ a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
 the last context before its start returns (P1). When a dialog (plugin approval) or the
-chain of an object is on screen (the Why tab of a drawer), or while a group action runs
-(L8, the dialog then says that the rest will not be sent), a confirmation comes first:
+chain of an object is on screen (the Why tab of a drawer), while a group action or a
+creation runs, or while the editor of "Créer depuis un YAML…" holds a text
+(L8, the dialog then says what is lost), a confirmation comes first:
 the context name and server in mono, its auth type and when it was last opened as in
 the picker, "Ouvrir" (Enter) and "Annuler" (Escape). The new host starts before the old
 one stops (which kills its plugin); if it cannot start, the old one is kept (or, before
@@ -292,8 +293,9 @@ with its row.
 
 At the top of the sidebar foot, once a context is open, an "Assistant" entry with its
 ⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
-while the panel is open. The "⋯" menu of the foot lists "Réglages de l'assistant…" (C2) above "Rapport
-de diagnostic…"; it opens on the first, and ↑ ↓ move between the two.
+while the panel is open. The "⋯" menu of the foot lists "Créer depuis un YAML…" (L8),
+"Réglages de l'assistant…" (C2) and "Rapport de diagnostic…"; it opens on the first, and
+↑ ↓ move between them.
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
 a scrim, centred over the main panel. The context switcher and the language button stay
@@ -401,7 +403,8 @@ actions are the connection answers (approve, reject, cancel, retry), the context
 switch, copying text to the clipboard (a command, the chain in Markdown or JSON, the
 YAML of the detail, the diagnostic report, a Secret value), opening the login URL of
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
-neither touches a cluster), and the protected actions: "Supprimer…", "Éditer",
+neither touches a cluster), and the protected actions: "Créer depuis un YAML…",
+"Supprimer…", "Éditer",
 "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
 "Resynchroniser…", "Renouveler…", and exec. Each one asks for a confirmation
@@ -425,7 +428,7 @@ same Job name), and the reasons that refuse the action are checked again. The po
 px wide, 560 px for the list of changes of an edit or of a rollback and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
-scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
+scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
@@ -529,6 +532,41 @@ n'a été modifié" when the Secret changed) and "Recharger". An answer of the h
 object deleted, the read failed) is never silent: it shows as the banner of a failed
 write (its causes, the `kubectl auth can-i` command of a 403), a 404 as a toast. The
 draft lives in the webview only, never in the store, a log or the assistant.
+
+*Create.* "Créer depuis un YAML…" is a row of the palette (K2) and the first item of the "⋯"
+menu of the sidebar foot, on every screen once a context is open; there is no key.
+- Its editor is a dialog, 760 px wide, with the context and an empty text field: the one of
+  the YAML tab, with its line numbers, which scrolls inside the dialog. Paste one or several
+  manifests, separated by `---`; the items of a `List` count as many. Nothing is sent while
+  you type. "Vérifier…" is dimmed without a text, and with the reason of the other protected
+  actions (offline, identity not confirmed).
+- "Vérifier…" reads the text, 100 objects at most. A YAML that cannot be read, a document
+  without `apiVersion`, `kind` or name, an object written twice, a kind the cluster does not
+  serve, or whose CustomResourceDefinition is in the same text: nothing is sent, and every
+  problem is listed over the text with its line and what to do.
+- Then each object goes once as a dry run, one at a time ("Vérifiés : 2 sur 5"): the API
+  server checks it and creates nothing. Every refusal is listed the same way, with the
+  causes of the server and, for a 403, the `kubectl auth can-i create …` command with
+  "Copier la commande". An object that exists already is one of them, "existe déjà : il n'a
+  pas été modifié": it is never changed.
+- When all pass, the popup "Créer 4 objets" (or "Créer Deployment api") lists the kind, the
+  namespace and the name of each one, in the order of the creation: the Namespaces, the
+  CustomResourceDefinitions, then the order of the text. It says how many objects name no
+  namespace and where they go (the namespace of the context, else `default`), and how many
+  could not be checked because the text creates their Namespace. "Annuler" goes back to the
+  text.
+- "Créer" creates them one by one ("2 sur 5") and stops at the first refusal; "Arrêter" stops
+  before the next one. What is created stays. When all are created the editor closes with the
+  toast "4 objets créés". Otherwise the text is back, with what stopped it, what was created
+  (to remove from the text before another check) and what was not sent. No answer in 30 s
+  says that the object may have been created.
+- "Annuler" and Escape stop a check, then close the editor; a text is not dropped without
+  "Abandonner ce texte ?", where "Continuer l'édition" has the focus.
+
+The text lives in the webview and in the check of the host only: never in the store, a log,
+the diagnostic report or the assistant. The messages of the server about a Secret are
+dropped, since they may quote a value. The assistant never proposes, prepares, checks or
+sends a creation.
 
 *Scale and restart.* "Mettre à l'échelle…" is on a Deployment, a StatefulSet or a
 ReplicaSet (of `apps`); "Redémarrer…" on a Deployment, a StatefulSet or a DaemonSet.
@@ -962,7 +1000,8 @@ click outside the palette closes it, as Escape does. With an empty
 query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Pods,
 Deployments, External Secrets, Applications and Certificates when served, Redirections
 de port while one exists, with their counts and G keys) and "Actions" (Changer de
-contexte… ⌘O, Changer de namespace… ⌘⇧N, Ouvrir un fichier kubeconfig…, Rapport de
+contexte… ⌘O, Changer de namespace… ⌘⇧N, Créer depuis un YAML… (protected, L8), Ouvrir un
+fichier kubeconfig…, Rapport de
 diagnostic…, Langue…, "Lumière : automatique", "Lumière : jour" and "Lumière : nuit", O7,
 "Actuelle" beside the one in force, Raccourcis clavier `?`, and, once a context is open,
 "Assistant" ⌘J, "Poser une question sur ce contexte", which opens the panel, and "Réglages

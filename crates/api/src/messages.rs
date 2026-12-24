@@ -13,6 +13,7 @@ use crate::chain::ChainDocument;
 use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
+use crate::create::{CreateConfirmation, CreateProblem, CreateProgress, CreateReport};
 use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
@@ -246,6 +247,22 @@ pub enum Command {
         /// [`GroupConfirmation::request`].
         request: u64,
     },
+    /// Checks a text of manifests to create ("Vérifier…"): the host reads it, then sends
+    /// each object once as a dry run (nothing changes). It answers
+    /// [`Event::CreateConfirmationRequired`] or [`Event::CreateRejected`]. Nothing is
+    /// created before [`Command::ConfirmCreate`]. See [`crate::create`].
+    ReviewCreate {
+        /// The text (never logged: its `Debug` shows its length only).
+        draft: EditDraft,
+    },
+    /// "Créer" of the popup `request`: one `POST` per object, one at a time.
+    ConfirmCreate {
+        /// [`CreateConfirmation::request`].
+        request: u64,
+    },
+    /// Forgets the check or the popup, and stops a creation before its next object. Never
+    /// stale.
+    CancelCreate,
     /// Reads every value of the Secret open in the detail ("Afficher les valeurs"): one
     /// `GET`, no confirmation. The host answers [`Event::SecretValuesShown`] or
     /// [`Event::SecretValuesFailed`]. See [`crate::secret_values`].
@@ -702,6 +719,27 @@ pub enum Event {
     GroupFinished {
         /// What was accepted, refused and not sent.
         report: Box<GroupReport>,
+    },
+    /// The text cannot be created as written ([`Command::ReviewCreate`]), or a creation
+    /// could not start ([`Command::ConfirmCreate`]): nothing was created.
+    CreateRejected {
+        /// Every reason, in the order of the text (at least one).
+        problems: Vec<CreateProblem>,
+    },
+    /// Every dry run passed: the popup of the creation.
+    CreateConfirmationRequired {
+        /// The objects.
+        confirmation: Box<CreateConfirmation>,
+    },
+    /// An object of a check or of a creation was answered.
+    CreateProgressed {
+        /// The numbers.
+        progress: CreateProgress,
+    },
+    /// The creation ended: what was created, what stopped it and what was not sent.
+    CreateFinished {
+        /// The report.
+        report: Box<CreateReport>,
     },
     /// The discovered kinds changed: read the host's
     /// [`crate::resources::KindListCell`] again.
@@ -1423,6 +1461,93 @@ mod tests {
             serde_json::from_str::<ConfirmationRequest>(&json).ok(),
             Some(exec)
         );
+    }
+
+    #[test]
+    fn create_messages_round_trip_and_the_text_stays_out_of_debug() {
+        use crate::create::{CreateObject, CreateStep, DefaultedNamespace};
+
+        let review = Command::ReviewCreate {
+            draft: EditDraft::new("kind: Secret\n".to_string()),
+        };
+        assert!(!format!("{review:?}").contains("Secret"));
+        for body in [
+            review,
+            Command::ConfirmCreate { request: 7 },
+            Command::CancelCreate,
+        ] {
+            let command = CommandMessage {
+                generation: Generation::default(),
+                body,
+            };
+            let json = serde_json::to_string(&command).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<CommandMessage>(&json).ok(),
+                Some(command),
+                "{json}"
+            );
+        }
+        let object = CreateObject {
+            kind_name: "Deployment".to_string(),
+            api_version: "apps/v1".to_string(),
+            namespace: Some("payments".to_string()),
+            name: "api".to_string(),
+            generated: false,
+            line: 1,
+            unchecked: false,
+        };
+        let problem = CreateProblem {
+            object: Some(object.clone()),
+            line: Some(1),
+            code: Code::CreateExists,
+            params: Params::new(),
+            causes: Vec::new(),
+        };
+        let report = CreateReport {
+            request: 7,
+            created: vec![object.clone()],
+            stopped: Some(problem.clone()),
+            not_sent: Vec::new(),
+        };
+        assert!(!report.is_complete());
+        for body in [
+            Event::CreateRejected {
+                problems: vec![problem],
+            },
+            Event::CreateConfirmationRequired {
+                confirmation: Box::new(CreateConfirmation {
+                    request: 7,
+                    context: "ctx".to_string(),
+                    identity: "jane".to_string(),
+                    objects: vec![object],
+                    defaulted: Some(DefaultedNamespace {
+                        namespace: "payments".to_string(),
+                        objects: 1,
+                    }),
+                }),
+            },
+            Event::CreateProgressed {
+                progress: CreateProgress {
+                    step: CreateStep::Check,
+                    done: 1,
+                    total: 2,
+                },
+            },
+            Event::CreateFinished {
+                report: Box::new(report),
+            },
+        ] {
+            let event = EventMessage {
+                generation: Generation::default(),
+                body,
+            };
+            let json = serde_json::to_string(&event).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<EventMessage>(&json).ok(),
+                Some(event),
+                "{json}"
+            );
+        }
     }
 
     #[test]

@@ -85,6 +85,9 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::CancelGroupAction
         | Command::StopGroupAction { .. }
         | Command::ReviewEdit { .. }
+        | Command::ReviewCreate { .. }
+        | Command::ConfirmCreate { .. }
+        | Command::CancelCreate
         | Command::ShowSecretValues { .. }
         | Command::HideSecretValues
         | Command::OpenKind { .. }
@@ -153,6 +156,9 @@ impl<R: TableRow> Table<R> {
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
             | Command::ReviewEdit { .. }
+            | Command::ReviewCreate { .. }
+            | Command::ConfirmCreate { .. }
+            | Command::CancelCreate
             | Command::ShowSecretValues { .. }
             | Command::HideSecretValues
             | Command::OpenKind { .. }

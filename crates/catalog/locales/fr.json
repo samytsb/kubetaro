@@ -491,6 +491,96 @@
     "{kind} {name} n'existe plus (404) : rien n'a été modifié",
     "L'objet n'existe plus (404) : rien n'a été modifié"
   ],
+  "code.create.definition_first.action": [
+    "Créer la définition seule, se reconnecter au cluster, puis créer le reste"
+  ],
+  "code.create.definition_first.message": [
+    "{kind} est défini par une CustomResourceDefinition de ce texte, qui doit exister d'abord",
+    "Son type est défini par une CustomResourceDefinition de ce texte, qui doit exister d'abord"
+  ],
+  "code.create.duplicate.action": [
+    "N'en garder qu'un"
+  ],
+  "code.create.duplicate.message": [
+    "{kind} {namespace}/{name} est deux fois dans le texte",
+    "{kind} {name} est deux fois dans le texte",
+    "Cet objet est deux fois dans le texte"
+  ],
+  "code.create.empty.action": [
+    "Coller au moins un objet, avec son apiVersion, son kind et son nom"
+  ],
+  "code.create.empty.message": [
+    "Le texte ne contient aucun manifeste"
+  ],
+  "code.create.exists.action": [
+    "Donner un autre nom, ou le retirer du texte. Pour changer celui qui existe, l'éditer dans son onglet YAML"
+  ],
+  "code.create.exists.message": [
+    "{kind} {namespace}/{name} existe déjà : il n'a pas été modifié",
+    "{kind} {name} existe déjà : il n'a pas été modifié",
+    "Cet objet existe déjà : il n'a pas été modifié"
+  ],
+  "code.create.failed.message": [
+    "Échec de la création de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la création de {kind} {name} (HTTP {status})",
+    "Échec de la création (HTTP {status})",
+    "Échec de la création"
+  ],
+  "code.create.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i create"
+  ],
+  "code.create.forbidden.message": [
+    "Création de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Création de {kind} {name} refusée (403) pour {user}",
+    "Création de {kind} {namespace}/{name} refusée (403)",
+    "Création de {kind} {name} refusée (403)",
+    "Création refusée (403)"
+  ],
+  "code.create.invalid.action": [
+    "Corriger ce qu'il nomme, puis vérifier de nouveau"
+  ],
+  "code.create.invalid.message": [
+    "Le cluster refuse {kind} {namespace}/{name}",
+    "Le cluster refuse {kind} {name}",
+    "Le cluster refuse cet objet"
+  ],
+  "code.create.no_answer.action": [
+    "Le chercher dans sa liste avant de réessayer"
+  ],
+  "code.create.no_answer.message": [
+    "Pas de réponse du cluster pour {kind} {namespace}/{name} : il a peut-être été créé",
+    "Pas de réponse du cluster pour {kind} {name} : il a peut-être été créé",
+    "Pas de réponse du cluster : l'objet a peut-être été créé"
+  ],
+  "code.create.not_an_object.action": [
+    "Le compléter, ou le retirer du texte"
+  ],
+  "code.create.not_an_object.message": [
+    "Ce document n'a pas d'apiVersion, de kind ou de nom"
+  ],
+  "code.create.not_found.action": [
+    "Ajouter le Namespace au texte, ou corriger l'apiVersion"
+  ],
+  "code.create.not_found.message": [
+    "Le namespace {namespace} n'existe pas, ou le cluster ne sert pas cette version de {kind} (404)",
+    "Le cluster ne sert pas cette version de {kind} (404)",
+    "Son namespace ou la version de son type n'existe pas (404)"
+  ],
+  "code.create.too_many.action": [
+    "Les créer en plusieurs fois"
+  ],
+  "code.create.too_many.message": [
+    "Le texte contient plus de {count} objets",
+    "Le texte contient trop d'objets"
+  ],
+  "code.create.unknown_kind.action": [
+    "Vérifier son apiVersion et son kind. Si sa définition vient d'être installée, se reconnecter au cluster"
+  ],
+  "code.create.unknown_kind.message": [
+    "Ce cluster ne sert pas {kind} ({version})",
+    "Ce cluster ne sert pas ce type d'objet"
+  ],
   "code.decode.invalid_json.message": [
     "JSON invalide à {json_path}",
     "JSON invalide"
@@ -1645,6 +1735,32 @@
   "cordon.applied": "Cordonné : {kind} {name}",
   "cordon.effect": "Aucun nouveau Pod n'est placé sur ce Node. Ses Pods continuent de tourner.",
   "cordon.waiting": "Cordonnage de {name} en cours…",
+  "create.action": "Créer depuis un YAML…",
+  "create.ask.one": "Créer {count} objet",
+  "create.ask.other": "Créer {count} objets",
+  "create.ask_one": "Créer {kind} {name}",
+  "create.checked": "Vérifiés : {done} sur {total}",
+  "create.created": "Créés : {objects}. Retirez-les du texte avant de le vérifier de nouveau.",
+  "create.defaulted.one": "{count} objet n'indique pas de namespace : il va dans {namespace}",
+  "create.defaulted.other": "{count} objets n'indiquent pas de namespace : ils vont dans {namespace}",
+  "create.done.one": "{count} objet créé",
+  "create.done.other": "{count} objets créés",
+  "create.done_one": "Créé : {kind} {name}",
+  "create.in_order": "Ils sont créés un par un, dans cet ordre. Si le cluster en refuse un, les suivants ne partent pas et ceux déjà créés restent.",
+  "create.kind": "Type",
+  "create.leave_body": "Le YAML à créer sera perdu : l'app ne le garde pas.",
+  "create.leave_title": "Abandonner ce texte ?",
+  "create.line": "Ligne {line}",
+  "create.not_sent": "Pas envoyés : {objects}",
+  "create.placeholder": "Collez un ou plusieurs manifestes, séparés par ---",
+  "create.rejected.one": "{count} problème, rien n'a été créé",
+  "create.rejected.other": "{count} problèmes, rien n'a été créé",
+  "create.stopped": "La création s'est arrêtée avant la fin",
+  "create.submit": "Créer",
+  "create.text": "Manifestes à créer",
+  "create.title": "Créer depuis un YAML",
+  "create.unchecked.one": "{count} objet n'est pas encore vérifié : son Namespace n'existe pas avant cette création",
+  "create.unchecked.other": "{count} objets ne sont pas encore vérifiés : leur Namespace n'existe pas avant cette création",
   "delete.action": "Supprimer…",
   "delete.consequence.definition": "Tous les objets {kind} du cluster sont supprimés avec cette définition",
   "delete.consequence.dependents": "Ses objets dépendants sont supprimés aussi, en arrière-plan",

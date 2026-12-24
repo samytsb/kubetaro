@@ -491,6 +491,96 @@
     "{kind} {name} já não existe (404): nada foi alterado",
     "O objeto já não existe (404): nada foi alterado"
   ],
+  "code.create.definition_first.action": [
+    "Criar só a definição, reconectar ao cluster e depois criar o resto"
+  ],
+  "code.create.definition_first.message": [
+    "{kind} é definido por uma CustomResourceDefinition deste texto, que tem de existir primeiro",
+    "O tipo é definido por uma CustomResourceDefinition deste texto, que tem de existir primeiro"
+  ],
+  "code.create.duplicate.action": [
+    "Manter só um dos dois"
+  ],
+  "code.create.duplicate.message": [
+    "{kind} {namespace}/{name} está duas vezes no texto",
+    "{kind} {name} está duas vezes no texto",
+    "Este objeto está duas vezes no texto"
+  ],
+  "code.create.empty.action": [
+    "Colar pelo menos um objeto, com o apiVersion, o kind e o nome"
+  ],
+  "code.create.empty.message": [
+    "O texto não contém nenhum manifesto"
+  ],
+  "code.create.exists.action": [
+    "Dar outro nome, ou retirá-lo do texto. Para alterar o que existe, editá-lo na aba YAML"
+  ],
+  "code.create.exists.message": [
+    "{kind} {namespace}/{name} já existe: não foi alterado",
+    "{kind} {name} já existe: não foi alterado",
+    "Este objeto já existe: não foi alterado"
+  ],
+  "code.create.failed.message": [
+    "Falha ao criar {kind} {namespace}/{name} (HTTP {status})",
+    "Falha ao criar {kind} {name} (HTTP {status})",
+    "Falha ao criar (HTTP {status})",
+    "Falha ao criar"
+  ],
+  "code.create.forbidden.action": [
+    "Verificar as permissões: {command}",
+    "Verificar as permissões com kubectl auth can-i create"
+  ],
+  "code.create.forbidden.message": [
+    "Criação negada (403): {kind} {namespace}/{name} para {user}",
+    "Criação negada (403): {kind} {name} para {user}",
+    "Criação negada (403): {kind} {namespace}/{name}",
+    "Criação negada (403): {kind} {name}",
+    "Criação negada (403)"
+  ],
+  "code.create.invalid.action": [
+    "Corrigir o que ele indica e verificar de novo"
+  ],
+  "code.create.invalid.message": [
+    "O cluster recusa {kind} {namespace}/{name}",
+    "O cluster recusa {kind} {name}",
+    "O cluster recusa este objeto"
+  ],
+  "code.create.no_answer.action": [
+    "Procurá-lo na sua lista antes de tentar outra vez"
+  ],
+  "code.create.no_answer.message": [
+    "Sem resposta do cluster para {kind} {namespace}/{name}: pode ter sido criado",
+    "Sem resposta do cluster para {kind} {name}: pode ter sido criado",
+    "Sem resposta do cluster: o objeto pode ter sido criado"
+  ],
+  "code.create.not_an_object.action": [
+    "Completá-lo ou retirá-lo do texto"
+  ],
+  "code.create.not_an_object.message": [
+    "Falta apiVersion, kind ou o nome neste documento"
+  ],
+  "code.create.not_found.action": [
+    "Adicionar o Namespace ao texto, ou corrigir o apiVersion"
+  ],
+  "code.create.not_found.message": [
+    "O namespace {namespace} não existe, ou o cluster não serve esta versão de {kind} (404)",
+    "O cluster não serve esta versão de {kind} (404)",
+    "O namespace ou a versão do tipo não existe (404)"
+  ],
+  "code.create.too_many.action": [
+    "Criá-los em várias vezes"
+  ],
+  "code.create.too_many.message": [
+    "O texto contém mais de {count} objetos",
+    "O texto contém objetos demais"
+  ],
+  "code.create.unknown_kind.action": [
+    "Verificar o apiVersion e o kind. Se a definição acabou de ser instalada, reconectar ao cluster"
+  ],
+  "code.create.unknown_kind.message": [
+    "Este cluster não serve {kind} ({version})",
+    "Este cluster não serve este tipo de objeto"
+  ],
   "code.decode.invalid_json.message": [
     "JSON inválido em {json_path}",
     "JSON inválido"
@@ -1645,6 +1735,32 @@
   "cordon.applied": "Isolado: {kind} {name}",
   "cordon.effect": "Nenhum Pod novo é colocado neste Node. Os seus Pods continuam a correr.",
   "cordon.waiting": "A isolar {name}…",
+  "create.action": "Criar a partir de um YAML…",
+  "create.ask.one": "Criar {count} objeto",
+  "create.ask.other": "Criar {count} objetos",
+  "create.ask_one": "Criar {kind} {name}",
+  "create.checked": "Verificados: {done} de {total}",
+  "create.created": "Criados: {objects}. Retire-os do texto antes de o verificar de novo.",
+  "create.defaulted.one": "{count} objeto não indica namespace: vai para {namespace}",
+  "create.defaulted.other": "{count} objetos não indicam namespace: vão para {namespace}",
+  "create.done.one": "{count} objeto criado",
+  "create.done.other": "{count} objetos criados",
+  "create.done_one": "Criado: {kind} {name}",
+  "create.in_order": "São criados um a um, nesta ordem. Se o cluster recusar um, os seguintes não são enviados e os já criados ficam.",
+  "create.kind": "Tipo",
+  "create.leave_body": "O YAML a criar será perdido: o app não o guarda.",
+  "create.leave_title": "Descartar este texto?",
+  "create.line": "Linha {line}",
+  "create.not_sent": "Não enviados: {objects}",
+  "create.placeholder": "Cole um ou vários manifestos, separados por ---",
+  "create.rejected.one": "{count} problema, nada foi criado",
+  "create.rejected.other": "{count} problemas, nada foi criado",
+  "create.stopped": "A criação parou antes do fim",
+  "create.submit": "Criar",
+  "create.text": "Manifestos a criar",
+  "create.title": "Criar a partir de um YAML",
+  "create.unchecked.one": "{count} objeto ainda não foi verificado: o seu Namespace não existe antes desta criação",
+  "create.unchecked.other": "{count} objetos ainda não foram verificados: o seu Namespace não existe antes desta criação",
   "delete.action": "Excluir…",
   "delete.consequence.definition": "Todos os objetos {kind} do cluster são excluídos com esta definição",
   "delete.consequence.dependents": "Os objetos dependentes também são excluídos, em segundo plano",

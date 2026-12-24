@@ -192,6 +192,17 @@ The app sends these requests for as long as a context is connected, on any scree
   object (a Secret's data); the app drops it unread. Once the change is applied, the
   YAML tab sends one GET of the object again; "Reload" in the editor does the same.
   Typing in the editor sends nothing.
+- **Create from YAML.** "Check…" in its editor reads the manifests you pasted and sends one
+  `POST` per object to the collection of its kind
+  (`/apis/apps/v1/namespaces/<ns>/deployments`, `/api/v1/namespaces`), with
+  `dryRun=All&fieldValidation=Strict`: the API server checks it and creates nothing. An
+  object whose Namespace is in the same text has no dry run. Only after you press "Create"
+  in the confirmation dialog does the app send the same `POST`s with
+  `fieldValidation=Strict` alone, one at a time, and it stops at the first refusal. The body
+  is your manifest as JSON, with the namespace the dialog shows; what only the server writes in `metadata` (`uid`,
+  `resourceVersion`, `creationTimestamp`, `generation`, `managedFields`, `selfLink`) is left
+  out. An object that exists is refused by the server (409): the app sends no `PATCH`, no
+  `PUT` and no `DELETE`. The answers are dropped unread. Typing in the editor sends nothing.
 - **Scale.** "Scale…" on a Deployment, StatefulSet or ReplicaSet opens a small dialog
   with the number of replicas. It sends nothing: the count it starts from is the one
   the app already holds (the detail or the row). Only after you press "Scale" in its
@@ -283,7 +294,8 @@ The app sends these requests for as long as a context is connected, on any scree
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
-    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync or a renewal;
+    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal or a
+    creation;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine

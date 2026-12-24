@@ -16,6 +16,7 @@ pub mod chain;
 pub mod charts;
 pub mod codes;
 pub mod connection;
+pub mod create;
 pub mod detail;
 pub mod edit;
 pub mod fleet;

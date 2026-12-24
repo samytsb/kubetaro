@@ -47,6 +47,8 @@
 //!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
 //!   the cluster for it.
 
+use std::sync::Arc;
+
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
@@ -65,10 +67,11 @@ use kd_core::workload::{
 };
 use tokio::task::JoinHandle;
 
+use super::create_target::CreateTarget;
 use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
 use super::write_target::WriteTarget;
-use super::{ClusterSession, EngineInput, operator_io, rollout_io};
+use super::{ClusterSession, EngineInput, create_io, operator_io, rollout_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
 use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask, ReadFacts};
@@ -164,6 +167,21 @@ impl ProtectedTasks {
                 None => refuse(
                     &self.inputs,
                     ProtectedTask::ReadFacts { id, action, target },
+                ),
+            },
+            ProtectedTask::Create {
+                id,
+                target,
+                dry_run,
+            } => match session {
+                Some(session) => self.create(id, target, session.clone(), dry_run),
+                None => refuse(
+                    &self.inputs,
+                    ProtectedTask::Create {
+                        id,
+                        target,
+                        dry_run,
+                    },
                 ),
             },
             ProtectedTask::Drain { id, node, language } => match environment {
@@ -433,6 +451,25 @@ impl ProtectedTasks {
             let _ = inputs.send(EngineInput::Protected(ProtectedInput::Write { id, result }));
         });
         self.writes.push((id, no_answer, task));
+    }
+
+    /// Sends the `POST` of an object to create. A dry run goes with the ones of the edits:
+    /// the end of the session aborts it.
+    fn create(
+        &mut self,
+        id: u64,
+        target: Arc<CreateTarget>,
+        session: ClusterSession,
+        dry_run: bool,
+    ) {
+        let task = create_io::create(self.inputs.clone(), id, target, session, dry_run);
+        if dry_run {
+            self.checks.retain(|(_, task)| !task.is_finished());
+            self.checks.push((id, task));
+        } else {
+            self.writes.retain(|(_, _, task)| !task.is_finished());
+            self.writes.push((id, Code::CreateNoAnswer, task));
+        }
     }
 
     /// Reads what the popup of `action` on `target` says, and answers it.
@@ -721,6 +758,16 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
             },
         },
         ProtectedTask::EditCheck { id, .. } => ProtectedInput::EditCheck {
+            id,
+            result: offline_edit(),
+        },
+        ProtectedTask::Create {
+            id, dry_run: true, ..
+        } => ProtectedInput::EditCheck {
+            id,
+            result: offline_edit(),
+        },
+        ProtectedTask::Create { id, .. } => ProtectedInput::Write {
             id,
             result: offline_edit(),
         },

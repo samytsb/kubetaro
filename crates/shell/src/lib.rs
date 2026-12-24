@@ -120,6 +120,8 @@ pub mod testkit;
 // part (settings, key store).
 mod assistant_host;
 mod clock;
+// The dry runs, the popup and the requests of a text to create (part of `protected`).
+mod create;
 // The generator of that dataset (tests only).
 #[cfg(any(test, feature = "testkit"))]
 mod dataset;

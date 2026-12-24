@@ -364,16 +364,19 @@ fn language_row_class(keyboard: bool, current: bool) -> &'static str {
     }
 }
 
-/// The "⋯" button and its menu: "Réglages de l'assistant…", "Rapport de diagnostic…".
+/// The "⋯" button and its menu: "Créer depuis un YAML…", "Réglages de l'assistant…",
+/// "Rapport de diagnostic…".
 fn more_button(view: &View, inert: Option<&'static str>) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SIDEBAR_MORE);
+    let create = catalog.text(kd_catalog::create::keys::ACTION);
     let diagnostic = catalog.text(keys::SIDEBAR_DIAGNOSTIC);
     let settings = catalog.text(keys::ASSISTANT_SETTINGS_ACTION);
     let open = view.ui.more_menu;
     let toggle_view = view.clone();
     let key_view = view.clone();
     let outside_view = view.clone();
+    let create_view = view.clone();
     let open_view = view.clone();
     let settings_view = view.clone();
     let mut handle = view.handles.more_button;
@@ -412,7 +415,7 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                 ul { class: "chooser more-menu on-slab", role: "menu", "aria-label": "{label}",
                     li { role: "none",
                         button {
-                            class: "option assistant-settings-open",
+                            class: "option create-open",
                             r#type: "button",
                             role: "menuitem",
                             onmounted: move |event| {
@@ -424,6 +427,26 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                                 });
                             },
                             onfocus: move |_| index.set(0),
+                            onclick: move |_| {
+                                // The text field of the editor takes the focus.
+                                create_view
+                                    .update(|ui| {
+                                        ui.more_menu = false;
+                                        crate::create::open(ui)
+                                    });
+                            },
+                            "{create}"
+                        }
+                    }
+                    li { role: "none",
+                        button {
+                            class: "option assistant-settings-open",
+                            r#type: "button",
+                            role: "menuitem",
+                            onmounted: move |event| {
+                                items.write().insert(1, event.data());
+                            },
+                            onfocus: move |_| index.set(1),
                             onclick: move |_| {
                                 // The dialog gives the focus to its first empty field.
                                 settings_view
@@ -441,9 +464,9 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                             r#type: "button",
                             role: "menuitem",
                             onmounted: move |event| {
-                                items.write().insert(1, event.data());
+                                items.write().insert(2, event.data());
                             },
-                            onfocus: move |_| index.set(1),
+                            onfocus: move |_| index.set(2),
                             onclick: move |_| {
                                 open_view
                                     .update(|ui| {
@@ -480,7 +503,7 @@ fn close_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
 }
 
 /// The number of items of the "⋯" menu.
-const MORE_ITEMS: usize = 2;
+const MORE_ITEMS: usize = 3;
 
 /// The keys while the "⋯" menu is open; returns whether it was open. Escape or Tab
 /// closes it; ↑ and ↓ move between its items; an item takes Enter and Space itself.

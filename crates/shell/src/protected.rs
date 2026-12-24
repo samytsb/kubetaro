@@ -66,9 +66,11 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
+use kd_api::create::CreateProblem;
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
@@ -79,11 +81,13 @@ use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
 
+use crate::create::CreateHost;
 use crate::detail::EventSink;
 use crate::exec_run::{
     ExecOutcome, drain_missing_params, kubectl_missing_params, program_for, target_for,
 };
 use crate::group::GroupHost;
+use crate::live_runtime::create_target::{CreateTarget, ResolvedCreate};
 use crate::live_runtime::delete_target::DeleteTarget;
 use crate::live_runtime::edit_target::EditTarget;
 use crate::live_runtime::group_target::ResolvedGroup;
@@ -187,6 +191,16 @@ pub(crate) enum ProtectedTask {
         action: ProtectedAction,
         /// The object and its uid.
         target: WriteTarget,
+    },
+    /// Send the one `POST` of an object to create; answer [`ProtectedInput::EditCheck`]
+    /// with `id` for a dry run, [`ProtectedInput::Write`] for the real one.
+    Create {
+        /// Number of the request.
+        id: u64,
+        /// The object, as the popup shows it.
+        target: Arc<CreateTarget>,
+        /// `dryRun=All`: nothing changes.
+        dry_run: bool,
     },
     /// Run `kubectl drain` of a Node in a terminal; answer [`ProtectedInput::Exec`]
     /// with `id`.
@@ -309,6 +323,9 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
             | Command::ConfirmGroupAction { .. }
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
+            | Command::ReviewCreate { .. }
+            | Command::ConfirmCreate { .. }
+            | Command::CancelCreate
     )
 }
 
@@ -319,6 +336,7 @@ pub(crate) fn is_protected_stop_command(command: &Command) -> bool {
         Command::CancelProtectedAction
             | Command::CancelGroupAction
             | Command::StopGroupAction { .. }
+            | Command::CancelCreate
     )
 }
 
@@ -348,6 +366,8 @@ pub(crate) struct ProtectedHost {
     writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
     /// The group popup and the group running.
     group: GroupHost,
+    /// The objects of a text: their check, their popup and their creation.
+    create: CreateHost,
     last_id: u64,
     outbox: VecDeque<Event>,
 }
@@ -403,6 +423,15 @@ impl ProtectedHost {
                 self.group.stop(*request);
                 Vec::new()
             }
+            Command::ConfirmCreate { request } => {
+                // Its requests go with `pump_create`.
+                self.create.confirm(*request, gate, &mut self.outbox);
+                Vec::new()
+            }
+            Command::CancelCreate => {
+                self.create.cancel();
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -422,14 +451,47 @@ impl ProtectedHost {
             .request(request, table, action, resolved, gate, &mut self.outbox);
     }
 
+    /// Checks what a text creates, resolved before it, or says why it cannot be created.
+    pub(crate) fn review_create(
+        &mut self,
+        resolved: Result<ResolvedCreate, Vec<CreateProblem>>,
+        gate: &Gate<'_>,
+    ) {
+        self.clear_pending();
+        self.create.review(resolved, gate, &mut self.outbox);
+    }
+
+    /// Whether a check or a creation has requests to send, or its end to say.
+    pub(crate) fn create_runs(&self) -> bool {
+        self.create.is_busy()
+    }
+
+    /// The next request of the check or of the creation.
+    pub(crate) fn pump_create(&mut self, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+        let last_id = &mut self.last_id;
+        self.create
+            .pump(
+                gate,
+                || {
+                    *last_id += 1;
+                    *last_id
+                },
+                &mut self.outbox,
+            )
+            .into_iter()
+            .collect()
+    }
+
     /// Whether a confirmed group is not finished.
     pub(crate) fn group_runs(&self) -> bool {
         self.group.is_running()
     }
 
-    /// The session changed: stops a group that was confirmed for another one.
+    /// The session changed: stops a group, or a creation, that was confirmed for another
+    /// one.
     pub(crate) fn watch_group(&mut self, gate: &Gate<'_>) {
         self.group.watch(gate);
+        self.create.watch(gate);
     }
 
     /// The next requests of the running group, or its report when it ends.
@@ -458,6 +520,7 @@ impl ProtectedHost {
     /// Forgets the pending popup (the one of a group too) and the dry run in flight.
     fn clear_pending(&mut self) {
         self.group.drop_pending();
+        self.create.drop_pending();
         self.pending = None;
         self.pending_target = None;
         self.pending_edit = None;
@@ -920,6 +983,9 @@ impl ProtectedHost {
     pub(crate) fn apply(&mut self, input: ProtectedInput) {
         // The answers of a group go to its report: no event per object.
         let Some(input) = self.group.answer(input) else {
+            return;
+        };
+        let Some(input) = self.create.answer(input, &mut self.outbox) else {
             return;
         };
         match input {

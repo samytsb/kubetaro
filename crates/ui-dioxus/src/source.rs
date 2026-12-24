@@ -1071,6 +1071,10 @@ impl HostData {
             | Event::GroupRejected { .. }
             | Event::GroupProgressed { .. }
             | Event::GroupFinished { .. }) => self.protected.apply_group(event),
+            event @ (Event::CreateRejected { .. }
+            | Event::CreateConfirmationRequired { .. }
+            | Event::CreateProgressed { .. }
+            | Event::CreateFinished { .. }) => self.protected.apply_create(event),
             event @ (Event::SecretValuesShown { .. }
             | Event::SecretValuesFailed { .. }
             | Event::SecretValuesHidden { .. }) => {

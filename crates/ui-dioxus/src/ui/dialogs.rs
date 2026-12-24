@@ -167,6 +167,8 @@ fn confirm_switch(view: &View, name: &str) -> Element {
         .group
         .runs()
         .then(|| catalog.text(kd_catalog::group::keys::SWITCH_NOTE));
+    // The text of a creation, or its objects not sent yet, go with the context too.
+    let create = super::create::switch_note(view);
     let cancel_view = view.clone();
     let open_view = view.clone();
     let target = name.to_string();
@@ -189,6 +191,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             }
             if let Some(group) = group {
                 p { class: "note", "{group}" }
+            }
+            if let Some(create) = create {
+                p { class: "note", "{create}" }
             }
             div { class: "dialog-actions",
                 button {

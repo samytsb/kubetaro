@@ -92,6 +92,7 @@ pub mod checks;
 pub mod cli;
 pub mod clipboard;
 pub mod columns;
+pub mod create;
 pub mod diagnostic;
 pub mod drawer;
 pub mod edit;

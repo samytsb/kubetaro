@@ -265,7 +265,18 @@ pub fn plan_edit(base: &EditBase, draft: &str) -> Result<EditPlan, EditRefusal> 
 
 /// Parses one YAML document into JSON; a failure gives its line and column only.
 fn parse_yaml(text: &str) -> Result<Value, EditRefusal> {
+    parse_with(text, serde_saphyr::Options::default())
+}
+
+/// Parses one manifest to create, as [`parse_yaml`] does, but with the octal numbers of
+/// YAML 1.1 (`0400`), as kubectl reads them.
+pub(crate) fn parse_manifest(text: &str) -> Result<Value, EditRefusal> {
     let mut options = serde_saphyr::Options::default();
+    options.legacy_octal_numbers = true;
+    parse_with(text, options)
+}
+
+fn parse_with(text: &str, mut options: serde_saphyr::Options) -> Result<Value, EditRefusal> {
     options.duplicate_keys = serde_saphyr::DuplicateKeyPolicy::Error;
     // The error's message is never read; no snippet of the draft is kept in it.
     options.with_snippet = false;

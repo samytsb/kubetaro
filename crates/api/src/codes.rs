@@ -151,6 +151,9 @@ pub enum CodeFamily {
     /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
     /// family for all of them: the parameters name the kind and the object).
     Write,
+    /// `create.*`: the objects created from a text of manifests (the text, the dry runs,
+    /// the `POST`s).
+    Create,
     /// `group.*`: a group action that has no popup, and why it skips an object.
     Group,
     /// `port_forward.*`: a port-forward that cannot start or that ended.
@@ -811,6 +814,46 @@ pub enum Code {
     #[serde(rename = "write.revision_current")]
     WriteRevisionCurrent,
 
+    // ---- create.* ----
+    /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
+    /// did not when the app connected: nothing was sent.
+    #[serde(rename = "create.unknown_kind")]
+    CreateUnknownKind,
+    /// The kind is defined by a CustomResourceDefinition of the same text: it must exist first.
+    /// Nothing was sent.
+    #[serde(rename = "create.definition_first")]
+    CreateDefinitionFirst,
+    /// The text holds this object twice: nothing was sent.
+    #[serde(rename = "create.duplicate")]
+    CreateDuplicate,
+    /// A document has no `apiVersion`, `kind` or name, or is not an object: nothing was sent.
+    #[serde(rename = "create.not_an_object")]
+    CreateNotAnObject,
+    /// The text holds no manifest: nothing was sent.
+    #[serde(rename = "create.empty")]
+    CreateEmpty,
+    /// The text holds more than `count` objects: nothing was sent.
+    #[serde(rename = "create.too_many")]
+    CreateTooMany,
+    /// 403: the identity may not create this kind there.
+    #[serde(rename = "create.forbidden")]
+    CreateForbidden,
+    /// 404: its namespace, or this version of its kind, does not exist.
+    #[serde(rename = "create.not_found")]
+    CreateNotFound,
+    /// 409: an object of this kind and name exists already; it was not changed.
+    #[serde(rename = "create.exists")]
+    CreateExists,
+    /// 400 or 422: the API server refuses the object, with its causes.
+    #[serde(rename = "create.invalid")]
+    CreateInvalid,
+    /// Any other refusal (`status`).
+    #[serde(rename = "create.failed")]
+    CreateFailed,
+    /// No answer came: the object may have been created.
+    #[serde(rename = "create.no_answer")]
+    CreateNoAnswer,
+
     // ---- group.* ----
     /// More objects are checked than one group action takes (`count` at most, `total`
     /// checked).
@@ -973,7 +1016,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 217] = [
+    pub const ALL: [Code; 229] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1149,6 +1192,18 @@ impl Code {
         Code::WriteRolloutPaused,
         Code::WriteRevisionGone,
         Code::WriteRevisionCurrent,
+        Code::CreateUnknownKind,
+        Code::CreateDefinitionFirst,
+        Code::CreateDuplicate,
+        Code::CreateNotAnObject,
+        Code::CreateEmpty,
+        Code::CreateTooMany,
+        Code::CreateForbidden,
+        Code::CreateNotFound,
+        Code::CreateExists,
+        Code::CreateInvalid,
+        Code::CreateFailed,
+        Code::CreateNoAnswer,
         Code::GroupTooMany,
         Code::GroupRunning,
         Code::GroupNothingToSend,
@@ -1371,6 +1426,18 @@ impl Code {
             Code::WriteRolloutPaused => "write.rollout_paused",
             Code::WriteRevisionGone => "write.revision_gone",
             Code::WriteRevisionCurrent => "write.revision_current",
+            Code::CreateUnknownKind => "create.unknown_kind",
+            Code::CreateDefinitionFirst => "create.definition_first",
+            Code::CreateDuplicate => "create.duplicate",
+            Code::CreateNotAnObject => "create.not_an_object",
+            Code::CreateEmpty => "create.empty",
+            Code::CreateTooMany => "create.too_many",
+            Code::CreateForbidden => "create.forbidden",
+            Code::CreateNotFound => "create.not_found",
+            Code::CreateExists => "create.exists",
+            Code::CreateInvalid => "create.invalid",
+            Code::CreateFailed => "create.failed",
+            Code::CreateNoAnswer => "create.no_answer",
             Code::GroupTooMany => "group.too_many",
             Code::GroupRunning => "group.running",
             Code::GroupNothingToSend => "group.nothing_to_send",
@@ -1454,6 +1521,7 @@ impl Code {
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
             "write" => CodeFamily::Write,
+            "create" => CodeFamily::Create,
             "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,
             "assistant" => CodeFamily::Assistant,
@@ -1536,6 +1604,7 @@ mod tests {
         assert_eq!(Code::ScaleConflict.family(), CodeFamily::Scale);
         assert_eq!(Code::RestartNoAnswer.family(), CodeFamily::Restart);
         assert_eq!(Code::ProtectedUidUnknown.family(), CodeFamily::Protected);
+        assert_eq!(Code::CreateExists.family(), CodeFamily::Create);
         assert_eq!(Code::GroupAlreadyScaled.family(), CodeFamily::Group);
         assert_eq!(
             Code::PortForwardLostConnection.family(),

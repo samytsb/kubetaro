@@ -30,6 +30,7 @@ use kd_api::protected::{
 };
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
+use kd_catalog::create::keys as create_keys;
 use kd_catalog::group::{keys as group_keys, toast_key};
 use kd_catalog::keys;
 
@@ -90,6 +91,8 @@ pub fn after_change(
         let held = held_replicas(frame, detail.as_deref(), &object);
         prefill_scale(&mut next.protected, held);
     }
+    // The popup of a check cancelled as it came never opens: the host forgets it.
+    let forget_create = crate::create::reconcile(&mut next.protected, &mut protected);
     let now = next.clock.now();
     reconcile_popup(&mut next.protected, &protected, now);
     let other_dialog =
@@ -134,7 +137,7 @@ pub fn after_change(
     if tell_host {
         send(source, frame, crate::secret_values::hide());
     }
-    let mut commands: Vec<Command> = yaml_again.into_iter().collect();
+    let mut commands: Vec<Command> = yaml_again.into_iter().chain(forget_create).collect();
     if let Some(key) = edited {
         let command = Command::RequestYaml { key };
         // One read, even when the Secret edited also changed while its values showed.
@@ -234,6 +237,9 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
 /// answers. Escape on the popup of a group cancels it, stops it or closes its result
 /// ([`leave`]).
 pub fn cancel(view: &View) {
+    if super::create::cancel(view) {
+        return;
+    }
     if view.host_data.peek().protected.group.request().is_some() {
         leave(view, true);
         return;
@@ -266,6 +272,9 @@ pub fn cancel(view: &View) {
 /// sent, "Arrêter" while it runs (the popup stays until the last answer), "Fermer" on its
 /// result ([`leave_group`]). A popup that closes gives the focus back to its region.
 pub(super) fn leave(view: &View, escape: bool) {
+    if super::create::leave_button(view, escape) {
+        return;
+    }
     let protected = view.host_data.peek().protected.clone();
     let mut next = view.state.peek().clone();
     let command = match leave_group(&mut next, &protected, escape) {
@@ -328,7 +337,7 @@ pub fn submit_scale(view: &View) {
 /// "Arrêter", which comes in place of "Annuler".
 pub fn press(view: &View) {
     let data = view.host_data.peek().protected.clone();
-    let group = data.group.request().is_some();
+    let group = data.group.request().is_some() || data.create.request().is_some();
     let mut next = view.state.peek().clone();
     let Some(command) = press_action(&mut next, &data) else {
         return;
@@ -489,6 +498,7 @@ pub fn dialogs(view: &View) -> Element {
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
         Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
         Some(ProtectedModal::Group { step, .. }) => super::group::dialog(view, step),
+        Some(ProtectedModal::Create(stage)) => super::create::dialog(view, stage),
         None => rsx! {},
     }
 }
@@ -1633,6 +1643,14 @@ pub fn toast(view: &View) -> Element {
             let kind = display_safe(kind).into_owned();
             let name = display_safe(name).into_owned();
             catalog.text_with(text, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Created { kind, name, count } if *count == 1 => {
+            let kind = display_safe(kind).into_owned();
+            let name = display_safe(name).into_owned();
+            catalog.text_with(create_keys::DONE_ONE, &[("kind", &kind), ("name", &name)])
+        }
+        Toast::Created { count, .. } => {
+            catalog.text_count(create_keys::DONE, u64::from(*count), &[])
         }
         Toast::NamesCopied { count } => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);

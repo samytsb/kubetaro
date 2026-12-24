@@ -491,6 +491,96 @@
     "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
     "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
   ],
+  "code.create.definition_first.action": [
+    "Erstellen Sie zuerst nur die Definition, verbinden Sie sich erneut mit dem Cluster und erstellen Sie dann den Rest"
+  ],
+  "code.create.definition_first.message": [
+    "{kind} wird von einer CustomResourceDefinition in diesem Text definiert, die zuerst existieren muss",
+    "Der Typ wird von einer CustomResourceDefinition in diesem Text definiert, die zuerst existieren muss"
+  ],
+  "code.create.duplicate.action": [
+    "Behalten Sie nur eines davon"
+  ],
+  "code.create.duplicate.message": [
+    "{kind} {namespace}/{name} steht zweimal im Text",
+    "{kind} {name} steht zweimal im Text",
+    "Dieses Objekt steht zweimal im Text"
+  ],
+  "code.create.empty.action": [
+    "Fügen Sie mindestens ein Objekt mit apiVersion, kind und Namen ein"
+  ],
+  "code.create.empty.message": [
+    "Der Text enthält kein Manifest"
+  ],
+  "code.create.exists.action": [
+    "Geben Sie einen anderen Namen an oder entfernen Sie es aus dem Text. Das vorhandene Objekt ändern Sie in seinem YAML-Tab"
+  ],
+  "code.create.exists.message": [
+    "{kind} {namespace}/{name} existiert bereits: es wurde nicht geändert",
+    "{kind} {name} existiert bereits: es wurde nicht geändert",
+    "Dieses Objekt existiert bereits: es wurde nicht geändert"
+  ],
+  "code.create.failed.message": [
+    "Erstellung von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Erstellung von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Erstellung fehlgeschlagen (HTTP {status})",
+    "Erstellung fehlgeschlagen"
+  ],
+  "code.create.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i create prüfen"
+  ],
+  "code.create.forbidden.message": [
+    "Erstellung verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Erstellung verweigert (403): {kind} {name} für {user}",
+    "Erstellung verweigert (403): {kind} {namespace}/{name}",
+    "Erstellung verweigert (403): {kind} {name}",
+    "Erstellung verweigert (403)"
+  ],
+  "code.create.invalid.action": [
+    "Korrigieren Sie, was er nennt, und prüfen Sie erneut"
+  ],
+  "code.create.invalid.message": [
+    "Der Cluster lehnt {kind} {namespace}/{name} ab",
+    "Der Cluster lehnt {kind} {name} ab",
+    "Der Cluster lehnt dieses Objekt ab"
+  ],
+  "code.create.no_answer.action": [
+    "Suchen Sie es in seiner Liste, bevor Sie es noch einmal versuchen"
+  ],
+  "code.create.no_answer.message": [
+    "Keine Antwort des Clusters für {kind} {namespace}/{name}: es wurde möglicherweise erstellt",
+    "Keine Antwort des Clusters für {kind} {name}: es wurde möglicherweise erstellt",
+    "Keine Antwort des Clusters: das Objekt wurde möglicherweise erstellt"
+  ],
+  "code.create.not_an_object.action": [
+    "Ergänzen Sie es oder entfernen Sie es aus dem Text"
+  ],
+  "code.create.not_an_object.message": [
+    "Diesem Dokument fehlt apiVersion, kind oder der Name"
+  ],
+  "code.create.not_found.action": [
+    "Fügen Sie den Namespace zum Text hinzu oder korrigieren Sie apiVersion"
+  ],
+  "code.create.not_found.message": [
+    "Der Namespace {namespace} existiert nicht, oder der Cluster bietet diese Version von {kind} nicht an (404)",
+    "Der Cluster bietet diese Version von {kind} nicht an (404)",
+    "Der Namespace oder die Version des Typs existiert nicht (404)"
+  ],
+  "code.create.too_many.action": [
+    "Erstellen Sie sie in mehreren Durchgängen"
+  ],
+  "code.create.too_many.message": [
+    "Der Text enthält mehr als {count} Objekte",
+    "Der Text enthält zu viele Objekte"
+  ],
+  "code.create.unknown_kind.action": [
+    "Prüfen Sie apiVersion und kind. Wurde die Definition gerade installiert, verbinden Sie sich erneut mit dem Cluster"
+  ],
+  "code.create.unknown_kind.message": [
+    "Dieser Cluster bietet {kind} ({version}) nicht an",
+    "Dieser Cluster bietet diesen Typ nicht an"
+  ],
   "code.decode.invalid_json.message": [
     "Ungültiges JSON bei {json_path}",
     "Ungültiges JSON"
@@ -1645,6 +1735,32 @@
   "cordon.applied": "Abgesperrt: {kind} {name}",
   "cordon.effect": "Auf diesem Node werden keine neuen Pods mehr platziert. Seine Pods laufen weiter.",
   "cordon.waiting": "{name} wird abgesperrt…",
+  "create.action": "Aus YAML erstellen…",
+  "create.ask.one": "{count} Objekt erstellen",
+  "create.ask.other": "{count} Objekte erstellen",
+  "create.ask_one": "{kind} {name} erstellen",
+  "create.checked": "Geprüft: {done} von {total}",
+  "create.created": "Erstellt: {objects}. Entfernen Sie sie aus dem Text, bevor Sie ihn erneut prüfen.",
+  "create.defaulted.one": "{count} Objekt nennt keinen Namespace: es kommt in {namespace}",
+  "create.defaulted.other": "{count} Objekte nennen keinen Namespace: sie kommen in {namespace}",
+  "create.done.one": "{count} Objekt erstellt",
+  "create.done.other": "{count} Objekte erstellt",
+  "create.done_one": "Erstellt: {kind} {name}",
+  "create.in_order": "Sie werden einzeln in dieser Reihenfolge erstellt. Lehnt der Cluster eines ab, werden die folgenden nicht gesendet, und die bereits erstellten bleiben.",
+  "create.kind": "Typ",
+  "create.leave_body": "Das zu erstellende YAML geht verloren: Die App bewahrt es nicht auf.",
+  "create.leave_title": "Diesen Text verwerfen?",
+  "create.line": "Zeile {line}",
+  "create.not_sent": "Nicht gesendet: {objects}",
+  "create.placeholder": "Ein oder mehrere Manifeste einfügen, getrennt durch ---",
+  "create.rejected.one": "{count} Problem, nichts wurde erstellt",
+  "create.rejected.other": "{count} Probleme, nichts wurde erstellt",
+  "create.stopped": "Die Erstellung endete vorzeitig",
+  "create.submit": "Erstellen",
+  "create.text": "Zu erstellende Manifeste",
+  "create.title": "Aus YAML erstellen",
+  "create.unchecked.one": "{count} Objekt ist noch nicht geprüft: sein Namespace existiert erst nach dieser Erstellung",
+  "create.unchecked.other": "{count} Objekte sind noch nicht geprüft: ihr Namespace existiert erst nach dieser Erstellung",
   "delete.action": "Löschen…",
   "delete.consequence.definition": "Alle {kind}-Objekte im Cluster werden mit dieser Definition gelöscht",
   "delete.consequence.dependents": "Seine abhängigen Objekte werden ebenfalls gelöscht, im Hintergrund",

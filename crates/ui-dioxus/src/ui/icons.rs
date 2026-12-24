@@ -396,6 +396,18 @@ pub fn file_text(size: u32) -> Element {
     )
 }
 
+/// A sheet with a plus ("Créer depuis un YAML…").
+pub fn file_plus(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
+            path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
+            path { d: "M12 18v-6M9 15h6" }
+        },
+    )
+}
+
 /// A clipboard: the diagnostic report.
 pub fn clipboard(size: u32) -> Element {
     icon24(

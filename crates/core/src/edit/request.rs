@@ -257,6 +257,8 @@ struct StatusBody {
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
     details: Option<StatusDetails>,
 }
 
@@ -279,6 +281,8 @@ struct StatusCause {
 /// What an error answer says, display-safe and cut.
 pub(crate) struct StatusAnswer {
     pub(crate) message: Option<String>,
+    /// The `reason` of the status (`AlreadyExists`), one word of Kubernetes.
+    pub(crate) reason: Option<String>,
     pub(crate) causes: Vec<EditCause>,
 }
 
@@ -304,7 +308,11 @@ pub(crate) fn status_answer(body: &[u8], secret: bool) -> Option<StatusAnswer> {
         })
         .filter(|cause| cause.field.is_some() || cause.reason.is_some() || cause.message.is_some())
         .collect();
-    Some(StatusAnswer { message, causes })
+    Some(StatusAnswer {
+        message,
+        reason: keep(status.reason),
+        causes,
+    })
 }
 
 /// `text` display-safe, trimmed and cut at [`MAX_MESSAGE_CHARS`] characters with "…";

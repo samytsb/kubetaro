@@ -46,6 +46,8 @@ mod overview_io;
 pub(crate) use self::overview_io::can_i_list_all_namespaces;
 #[cfg(feature = "testkit")]
 pub(crate) use self::overview_io::serve_overview_probes;
+mod create_io;
+pub(crate) mod create_target;
 mod layout;
 pub(crate) mod login_kubeconfig;
 mod operator_io;
@@ -61,6 +63,8 @@ pub(crate) mod write_target;
 // The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
 #[cfg(all(test, unix))]
 mod assistant_tests;
+#[cfg(test)]
+mod create_tests;
 #[cfg(all(test, unix))]
 mod detail_tests;
 #[cfg(all(test, unix))]
@@ -183,6 +187,8 @@ pub(crate) const STREAM_NEWS_IN_FLIGHT: usize = 8;
 pub(crate) enum ConnectionUpdate {
     /// The context in use.
     Context(String),
+    /// The namespace the context names: where an object that names none is created.
+    Namespace(Option<String>),
     /// The state (also sent to the UI as an event).
     State(ConnectionState),
     /// An approval to ask (also sent as an event), or none pending any more.
