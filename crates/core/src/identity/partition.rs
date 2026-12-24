@@ -403,13 +403,13 @@ fn certificate_names(source: &PemSource) -> Result<(Vec<u8>, Vec<u8>), IdentityE
     .map_err(|_| IdentityError::Certificate)?;
     let certificate =
         Certificate::from_der(der.as_ref()).map_err(|_| IdentityError::Certificate)?;
-    let tbs = &certificate.tbs_certificate;
+    let tbs = certificate.tbs_certificate();
     let subject = tbs
-        .subject
+        .subject()
         .to_der()
         .map_err(|_| IdentityError::Certificate)?;
     let issuer = tbs
-        .issuer
+        .issuer()
         .to_der()
         .map_err(|_| IdentityError::Certificate)?;
     Ok((subject, issuer))
@@ -454,6 +454,21 @@ mod tests {
 
     use super::*;
     use crate::live::{BearerSource, ClusterTarget, ExecEnvVar, ExecInteractiveMode, ExecSpec};
+
+    /// The partition key is built on these bytes: a library that wrote the names in
+    /// another order would move the user to another partition.
+    #[test]
+    fn the_names_of_a_certificate_are_the_bytes_it_holds() {
+        // Several groups in one set, as Kubernetes writes them.
+        let pem = include_str!("../../tests/fixtures/identity/groups.pem");
+        let source = PemSource::Inline(SecretString::from(pem.to_string()));
+        let (subject, issuer) = certificate_names(&source).expect("a valid certificate");
+        let der = CertificateDer::from_pem_slice(pem.as_bytes()).expect("a PEM certificate");
+        assert_eq!(subject.len(), 88);
+        assert_eq!(subject, issuer, "self-signed");
+        let found = der.windows(subject.len()).filter(|part| *part == subject);
+        assert_eq!(found.count(), 2, "the subject and the issuer, unchanged");
+    }
 
     fn key() -> InstallKey {
         InstallKey::from_bytes([7; 32])

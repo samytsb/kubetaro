@@ -14,7 +14,7 @@ workspace = true
 # Never add kube or k8s-openapi here: the UI crates depend on this package only.
 [dependencies]
 # `rc` lets the shared labels of a row (`Arc<str>`) use serde.
-serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde = { version = "1.0.230", features = ["derive", "rc"] }
 # Persistent vector behind the published table view.
 rpds = { version = "1.2.1", features = ["serde"] }
 # Lock-free swap of the published view.
@@ -23,4 +23,4 @@ arc-swap = "1.9.5"
 secrecy = "0.10.3"
 
 [dev-dependencies]
-serde_json = "1.0.154"
+serde_json = "1.0.157"
