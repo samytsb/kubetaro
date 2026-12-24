@@ -94,8 +94,11 @@ it; on Windows, which has no process group, the app ends kubectl and what it sta
 sends cluster data (names, YAML, events, logs) to the server you chose: choose one you
 trust. Its redaction is heuristic: a
 credential that does not look like one (a short password in a log line) can pass, and a
-Secret value you type or paste into a question is only caught by that redaction. Text the
-assistant reads (logs, annotations) can try to steer the model (prompt injection): it can
-still only read and propose. macOS may ask for Keychain access after each rebuild of an
-unsigned binary. Models that require their reasoning sent back during tool calls fail with
-the server's error.
+Secret value you type or paste into a question is only caught by that redaction. Its API
+key stays in the memory of the app while it runs, saved or not, and the heap of the webview
+you type it in is not wiped. Text the assistant reads (logs, annotations) can try to steer
+the model (prompt injection): it can still only read and propose. macOS may ask for
+Keychain access after each rebuild of an unsigned binary. On Linux the API key crosses your
+session bus as it is, and any program you run can ask an unlocked keyring for it; on Windows
+any program you run can read it in the Credential Manager. Models that require their
+reasoning sent back during tool calls fail with the server's error.

@@ -21,6 +21,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use kd_api::assistant::{
     AssistantTurn, MAX_QUESTION_CHARS, Proposal, TestResult, ToolCallId, ToolRead, ToolState,
@@ -52,7 +53,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
 
-use crate::assistant::{CheckedSettings, checked_settings};
+use crate::assistant::{ApiKeyStore, CheckedSettings, checked_settings, has_key};
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
 use crate::settings::PreferencesWriter;
@@ -228,6 +229,8 @@ pub(crate) fn is_assistant_command(command: &Command) -> bool {
 pub(crate) struct AssistantHost {
     jobs: UnboundedSender<AssistantJob>,
     preferences: Option<PreferencesWriter>,
+    /// Asked only whether it keeps a key in memory (it never blocks for that).
+    key_store: Arc<dyn ApiKeyStore>,
     /// The question that runs, from its accepted Ask to its `Ended`.
     running: Option<AssistantTurn>,
     outbox: VecDeque<Event>,
@@ -238,10 +241,12 @@ impl AssistantHost {
     pub(crate) fn new(
         jobs: UnboundedSender<AssistantJob>,
         preferences: Option<PreferencesWriter>,
+        key_store: Arc<dyn ApiKeyStore>,
     ) -> Self {
         AssistantHost {
             jobs,
             preferences,
+            key_store,
             running: None,
             outbox: VecDeque::new(),
         }
@@ -318,7 +323,8 @@ impl AssistantHost {
         }
     }
 
-    /// Gates 1 and 2: the settings of the preferences, then a saved key.
+    /// Gates 1 and 2: the settings of the preferences, then a key (saved, or kept in
+    /// memory for this run).
     fn settings(&self) -> Result<CheckedSettings, Code> {
         let preferences = self
             .preferences
@@ -326,7 +332,7 @@ impl AssistantHost {
             .map(|writer| writer.current().assistant)
             .unwrap_or_default();
         let settings = checked_settings(&preferences)?;
-        if !preferences.key_saved {
+        if !has_key(&preferences, self.key_store.as_ref()) {
             return Err(Code::AssistantNoKey);
         }
         Ok(settings)

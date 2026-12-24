@@ -75,9 +75,10 @@ fn main() -> ExitCode {
     // current-context) no host connects: the picker opens. `opened` is the context the
     // rule opens, which a relaunch after a panic below passes on.
     config.preferences = preferences.clone();
-    // The API key of the assistant lives in the Keychain (the one place that builds
-    // it): the settings dialog saves it there, the host reads it at each question.
-    config.key_store = kd_shell::assistant::system_key_store();
+    // The API key of the assistant lives in the store of the system (the one place that
+    // builds it), or in memory: the settings dialog saves it there, the host reads it at
+    // each question.
+    config.key_store = kd_ui_dioxus::key_store::system();
     // The notifications of the new problems, off until the user turns them on.
     config.notifier = kd_ui_dioxus::notify::notifier(preferences.as_ref());
     let (choice, decision) = kd_shell::launch::plan(config);

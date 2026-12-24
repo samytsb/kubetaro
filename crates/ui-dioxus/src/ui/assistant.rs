@@ -125,7 +125,7 @@ fn send_draft(view: &View) {
 pub fn panel(view: &View) -> Element {
     let catalog = view.catalog();
     let prefs = prefs(view);
-    let configured = is_configured(&prefs);
+    let configured = is_configured(&prefs, view.app.source.key_store().as_ref());
     let no_context = view.frame.no_context();
     let label = catalog.text(keys::ASSISTANT_TITLE);
     let body = if no_context {

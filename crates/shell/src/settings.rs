@@ -67,7 +67,7 @@
 //! latest = "0.5.0"
 //! dismissed = "0.5.0"
 //!
-//! # The cluster assistant (the API key is in the Keychain, never here).
+//! # The cluster assistant (the API key is never here).
 //! [assistant]
 //! base_url = "https://llm.example.internal/v1"
 //! model = "deepseek-chat"
@@ -1015,8 +1015,8 @@ const PREFERENCES_HEADER: &str = "\
 # notifications: true says each new problem while the window is not in front.
 # [new_version]: on = true asks GitHub for the latest version of Kubetaro, once a day
 # at most (checked: the last time; latest: its answer; dismissed: not shown again).
-# [assistant]: base URL and model of the cluster assistant (the API key is in
-# the Keychain, never in this file).
+# [assistant]: base URL and model of the cluster assistant (the API key is
+# never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
 # the context is opened again).
 ";

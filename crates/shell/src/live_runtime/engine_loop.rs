@@ -94,6 +94,8 @@ pub(crate) struct LoopParts {
     pub(crate) assistant_jobs: UnboundedSender<AssistantJob>,
     /// The preferences (the settings of the assistant are read at each question).
     pub(crate) preferences: Option<crate::settings::PreferencesWriter>,
+    /// The key store of the assistant: only asked here whether it keeps a key in memory.
+    pub(crate) key_store: Arc<dyn crate::assistant::ApiKeyStore>,
     /// Who shows the notifications of the new problems.
     pub(crate) notifier: Option<Arc<dyn crate::issue_news::IssueNotifier>>,
     /// The port-forwards used before in the context.
@@ -245,7 +247,7 @@ impl EngineLoop {
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
-            assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
+            assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
             context_namespace: None,
             claim: parts.claim,
@@ -1411,6 +1413,7 @@ mod tests {
             palette: crate::palette::PaletteCell::new(),
             assistant_jobs: mpsc::unbounded_channel().0,
             preferences: None,
+            key_store: Arc::new(crate::assistant::MemoryKeyStore::default()),
             notifier: None,
             saved_forwards: SavedForwards::default(),
         });

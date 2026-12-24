@@ -154,7 +154,9 @@ where you keep your programs and start `Kubetaro.exe`. It isn't signed either, s
 stops it the first time: click More info, then Run anyway. It draws its window with WebView2,
 which Windows 11 and Edge already have.
 
-The assistant can't store its API key on Linux or Windows yet.
+On Linux, the assistant saves its API key in your desktop's keyring (GNOME Keyring or
+KWallet), and on Windows in the Credential Manager. If there's no keyring, Kubetaro can hold
+the key in memory until you quit.
 
 ## First launch
 

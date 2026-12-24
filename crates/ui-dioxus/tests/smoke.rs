@@ -2472,10 +2472,13 @@ fn the_assistant_pages_render() {
     use kd_api::Code;
     use kd_api::assistant::{AssistantTurn, Proposal, TestResult, ToolRead, ToolState, TurnEnd};
     use kd_catalog::Locale;
-    use kd_shell::AssistantPrefs;
+    use std::sync::Arc;
+
+    use kd_shell::app_key_store::AppKeyStore;
     use kd_shell::settings::{Preferences, PreferencesWriter};
+    use kd_shell::{ApiKey, ApiKeyStore, AssistantPrefs, KeyPlace, MemoryKeyStore};
     use kd_ui_dioxus::assistant::{
-        AssistantMessage, AssistantView, MessageBody, MessageKey, SettingsDraft,
+        AssistantMessage, AssistantView, KeyFieldProblem, MessageBody, MessageKey, SettingsDraft,
     };
 
     let german = || Catalog::french_utc().with_locale(Locale::De);
@@ -2734,6 +2737,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let settings = || {
         let mut fixture = fixture::screen_two();
         fixture.data.assistant.tested = Some(TestResult::Ok);
+        fixture.key_store = Arc::new(MemoryKeyStore::standing_for(KeyPlace::Keychain));
         let mut ui = open();
         ui.assistant.settings = Some(SettingsDraft {
             testing: true,
@@ -2766,6 +2770,126 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let (fixture, ui) = settings();
     let html = render_with(fixture, ui, "assistant-settings-de", german(), configured());
     assert!(html.contains(">Assistent-Einstellungen<"));
+
+    // The place of the key is named as each system names it: beside a saved key, then
+    // under the field that takes a new one.
+    for (page, place, saved, goes_to) in [
+        (
+            "assistant-key-windows",
+            KeyPlace::CredentialManager,
+            ">Enregistrée dans le Gestionnaire d&#39;identification<",
+            ">Gardée uniquement dans le Gestionnaire d&#39;identification de Windows, jamais dans un fichier ni un journal.<",
+        ),
+        (
+            "assistant-key-linux",
+            KeyPlace::Keyring,
+            ">Enregistrée dans votre trousseau<",
+            ">Gardée uniquement dans le trousseau de votre bureau (GNOME Keyring, KWallet), jamais dans un fichier ni un journal.<",
+        ),
+    ] {
+        for replacing in [false, true] {
+            let (mut fixture, mut ui) = settings();
+            fixture.key_store = Arc::new(MemoryKeyStore::standing_for(place));
+            if let Some(draft) = ui.assistant.settings.as_mut() {
+                draft.replacing = replacing;
+            }
+            let html = render_with(fixture, ui, page, Catalog::french_utc(), configured());
+            assert_eq!(html.contains(saved), !replacing, "{page}");
+            assert!(html.contains(goes_to), "{page}");
+            assert!(!html.contains("macOS"), "{page}");
+        }
+    }
+
+    // No keyring on this Linux desktop: the dialog says so and offers the memory. The key
+    // typed is not in the page.
+    let (mut fixture, mut ui) = settings();
+    fixture.key_store = Arc::new(MemoryKeyStore::standing_for(KeyPlace::Keyring));
+    ui.assistant.settings = Some(SettingsDraft {
+        base_url: "https://llm.example.internal/v1".to_string(),
+        model: "deepseek-chat".to_string(),
+        key: "kd-witness-llm-key".to_string(),
+        key_problem: Some(KeyFieldProblem::NoStore),
+        ..SettingsDraft::default()
+    });
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-key-no-store",
+        Catalog::french_utc(),
+        configured(),
+    );
+    assert!(html.contains(">Ce système n&#39;offre aucun endroit sûr où enregistrer la clé"));
+    assert!(html.contains(">Garder jusqu&#39;à la fermeture<"));
+    assert!(!html.contains("kd-witness-llm-key"));
+
+    // The key kept in memory: the dialog says so, and the assistant is on though the
+    // preferences say that no key is saved.
+    let in_memory = || {
+        let store = AppKeyStore::new(Arc::new(MemoryKeyStore::standing_for(KeyPlace::Keyring)));
+        let key = ApiKey::new("kd-witness-llm-key").expect("a valid key");
+        store.keep_for_run(&key).expect("kept in memory");
+        let mut fixture = fixture::screen_two();
+        fixture.key_store = Arc::new(store);
+        fixture
+    };
+    let prefs = AssistantPrefs {
+        base_url: Some("https://llm.example.internal/v1".to_string()),
+        model: Some("deepseek-chat".to_string()),
+        key_saved: false,
+    };
+    let unsaved = || {
+        Some(PreferencesWriter::with_preferences(
+            dir.path().join("preferences.toml"),
+            Preferences {
+                assistant: prefs.clone(),
+                ..Preferences::default()
+            },
+        ))
+    };
+    let html = render_with(
+        in_memory(),
+        open(),
+        "assistant-key-in-memory-panel",
+        Catalog::french_utc(),
+        unsaved(),
+    );
+    assert!(!html.contains("L&#39;assistant est désactivé"));
+    let mut ui = open();
+    ui.assistant.settings = Some(SettingsDraft::from_prefs_and_run(&prefs, true));
+    let html = render_with(
+        in_memory(),
+        ui,
+        "assistant-key-in-memory",
+        Catalog::french_utc(),
+        unsaved(),
+    );
+    assert!(html.contains(">Gardée en mémoire jusqu&#39;à la fermeture de Kubetaro<"));
+    assert!(html.contains(">Oublier<"));
+    assert!(!html.contains("kd-witness-llm-key"));
+}
+
+/// The text of the API key leaves kd-shell for the store of the system only: no other
+/// source of the crate names the method that gives it.
+#[test]
+fn only_the_key_stores_read_the_text_of_the_key() {
+    let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a source folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                if !path.ends_with("src/key_store") {
+                    folders.push(path);
+                }
+            } else {
+                let source = std::fs::read_to_string(&path).unwrap_or_default();
+                assert!(
+                    !source.contains("expose_to_key_store"),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 /// The page policy refuses a `style` attribute, so a rule written that way is lost in the

@@ -886,6 +886,29 @@ pub mod keys {
     pub const ASSISTANT_SETTINGS_KEY_NEEDED: &str = "assistant.settings.key_needed";
     /// The Keychain refused to save.
     pub const ASSISTANT_SETTINGS_KEYCHAIN_FAILED: &str = "assistant.settings.keychain_failed";
+    /// [`ASSISTANT_SETTINGS_KEY_SAVED`] on Windows (the Credential Manager).
+    pub const ASSISTANT_SETTINGS_KEY_SAVED_WINDOWS: &str = "assistant.settings.key_saved_windows";
+    /// [`ASSISTANT_SETTINGS_KEY_SAVED`] on Linux (the keyring of the desktop).
+    pub const ASSISTANT_SETTINGS_KEY_SAVED_LINUX: &str = "assistant.settings.key_saved_linux";
+    /// "Gardée en mémoire jusqu'à la fermeture de Kubetaro": a key that is not saved.
+    pub const ASSISTANT_SETTINGS_KEY_SAVED_MEMORY: &str = "assistant.settings.key_saved_memory";
+    /// [`ASSISTANT_SETTINGS_KEY_WHERE`] on Windows.
+    pub const ASSISTANT_SETTINGS_KEY_WHERE_WINDOWS: &str = "assistant.settings.key_where_windows";
+    /// [`ASSISTANT_SETTINGS_KEY_WHERE`] on Linux.
+    pub const ASSISTANT_SETTINGS_KEY_WHERE_LINUX: &str = "assistant.settings.key_where_linux";
+    /// Under a key kept in memory: nothing is written, the next launch asks again.
+    pub const ASSISTANT_SETTINGS_KEY_WHERE_MEMORY: &str = "assistant.settings.key_where_memory";
+    /// The Credential Manager refused.
+    pub const ASSISTANT_SETTINGS_STORE_FAILED_WINDOWS: &str =
+        "assistant.settings.store_failed_windows";
+    /// The keyring refused, or stayed locked.
+    pub const ASSISTANT_SETTINGS_STORE_FAILED_LINUX: &str = "assistant.settings.store_failed_linux";
+    /// The system has no safe place for the key (no keyring answers on Linux).
+    pub const ASSISTANT_SETTINGS_NO_STORE: &str = "assistant.settings.no_store";
+    /// After a store that failed: the key can stay in memory instead.
+    pub const ASSISTANT_SETTINGS_MEMORY_OFFER: &str = "assistant.settings.memory_offer";
+    /// "Garder jusqu'à la fermeture": keeps the typed key in memory.
+    pub const ASSISTANT_SETTINGS_KEEP_IN_MEMORY: &str = "assistant.settings.keep_in_memory";
     /// "Remplacer": type a new key.
     pub const ASSISTANT_SETTINGS_REPLACE: &str = "assistant.settings.replace";
     /// "Oublier": forget the saved key.
@@ -1480,6 +1503,17 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ASSISTANT_SETTINGS_KEY_INVALID,
     keys::ASSISTANT_SETTINGS_KEY_NEEDED,
     keys::ASSISTANT_SETTINGS_KEYCHAIN_FAILED,
+    keys::ASSISTANT_SETTINGS_KEY_SAVED_WINDOWS,
+    keys::ASSISTANT_SETTINGS_KEY_SAVED_LINUX,
+    keys::ASSISTANT_SETTINGS_KEY_SAVED_MEMORY,
+    keys::ASSISTANT_SETTINGS_KEY_WHERE_WINDOWS,
+    keys::ASSISTANT_SETTINGS_KEY_WHERE_LINUX,
+    keys::ASSISTANT_SETTINGS_KEY_WHERE_MEMORY,
+    keys::ASSISTANT_SETTINGS_STORE_FAILED_WINDOWS,
+    keys::ASSISTANT_SETTINGS_STORE_FAILED_LINUX,
+    keys::ASSISTANT_SETTINGS_NO_STORE,
+    keys::ASSISTANT_SETTINGS_MEMORY_OFFER,
+    keys::ASSISTANT_SETTINGS_KEEP_IN_MEMORY,
     keys::ASSISTANT_SETTINGS_REPLACE,
     keys::ASSISTANT_SETTINGS_FORGET,
     keys::ASSISTANT_SETTINGS_SENT_TITLE,

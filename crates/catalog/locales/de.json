@@ -79,20 +79,31 @@
   "assistant.set_up": "Einrichten…",
   "assistant.settings.forget": "Vergessen",
   "assistant.settings.intro": "Der Assistent nutzt einen OpenAI-kompatiblen Server (zum Beispiel einen LiteLLM-Proxy).",
+  "assistant.settings.keep_in_memory": "Bis zum Beenden behalten",
   "assistant.settings.key": "API-Schlüssel",
   "assistant.settings.key_invalid": "Der Schlüssel muss eine Zeile aus sichtbaren Zeichen ohne Leerzeichen sein.",
   "assistant.settings.key_needed": "Geben Sie den API-Schlüssel ein.",
   "assistant.settings.key_saved": "Im Schlüsselbund gespeichert",
+  "assistant.settings.key_saved_linux": "In Ihrem Schlüsselbund gespeichert",
+  "assistant.settings.key_saved_memory": "Im Arbeitsspeicher, bis Sie Kubetaro beenden",
+  "assistant.settings.key_saved_windows": "In der Anmeldeinformationsverwaltung gespeichert",
   "assistant.settings.key_where": "Nur im macOS-Schlüsselbund gespeichert, nie in einer Datei oder einem Log.",
+  "assistant.settings.key_where_linux": "Nur im Schlüsselbund Ihres Desktops gespeichert (GNOME Keyring, KWallet), nie in einer Datei oder einem Log.",
+  "assistant.settings.key_where_memory": "Er wird nirgends geschrieben: Beim nächsten Start geben Sie ihn erneut ein.",
+  "assistant.settings.key_where_windows": "Nur in der Windows-Anmeldeinformationsverwaltung gespeichert, nie in einer Datei oder einem Log.",
   "assistant.settings.keychain_failed": "Der Schlüsselbund hat das Speichern des Schlüssels abgelehnt.",
+  "assistant.settings.memory_offer": "Kubetaro kann den Schlüssel im Arbeitsspeicher behalten, bis Sie es beenden. Er wird nirgends geschrieben: Beim nächsten Start geben Sie ihn erneut ein.",
   "assistant.settings.model": "Modell",
   "assistant.settings.model_hint": "Der Modellname, den der Server erwartet, zum Beispiel deepseek-chat",
   "assistant.settings.model_invalid": "Geben Sie den Modellnamen ein (1 bis 200 Zeichen).",
+  "assistant.settings.no_store": "Dieses System bietet keinen sicheren Ort für den Schlüssel (unter Linux ein Schlüsselbund wie GNOME Keyring oder KWallet).",
   "assistant.settings.replace": "Ersetzen",
   "assistant.settings.save": "Speichern",
   "assistant.settings.save_test": "Speichern und testen",
   "assistant.settings.sent_body": "Ihre Fragen und was der Assistent im geöffneten Kontext liest: Listen, Objekte als YAML, Ereignisse, Logzeilen, die „Warum?“-Kette und die Probleme. Die App sendet nie die Werte von Secrets, auch nicht die, die sie Ihnen anzeigt. Was Sie tippen, wird so gesendet, wie Sie es getippt haben, außer Text, der wie ein Token oder ein Passwort aussieht: Er wird durch [REDACTED] ersetzt. Fügen Sie keinen Wert in eine Frage ein. Vor Ihrer ersten Frage werden keine Cluster-Daten gesendet; „Speichern und testen“ sendet eine kurze Anfrage ohne Cluster-Daten.",
   "assistant.settings.sent_title": "Was gesendet wird",
+  "assistant.settings.store_failed_linux": "Der Schlüsselbund gab keinen Zugriff: Er ist gesperrt oder hat abgelehnt.",
+  "assistant.settings.store_failed_windows": "Die Windows-Anmeldeinformationsverwaltung hat abgelehnt.",
   "assistant.settings.test_needs_context": "Öffnen Sie einen Kontext, um zu testen.",
   "assistant.settings.test_ok": "Der Server hat geantwortet und akzeptiert Tools.",
   "assistant.settings.testing": "Wird getestet…",
@@ -182,11 +193,11 @@
     "Die URL des Assistenten in den Einstellungen ist ungültig"
   ],
   "code.assistant.keychain_failed.action": [
-    "Erlauben Sie den Zugriff, wenn macOS fragt, oder speichern Sie den Schlüssel in Assistent-Einstellungen… erneut"
+    "Erlauben Sie den Zugriff oder entsperren Sie Ihren Schlüsselbund, wenn das System fragt, oder geben Sie den Schlüssel in Assistent-Einstellungen… erneut ein"
   ],
   "code.assistant.keychain_failed.message": [
-    "Der Schlüsselbund hat den Zugriff auf den API-Schlüssel verweigert (Status {status})",
-    "Der Schlüsselbund hat den Zugriff auf den API-Schlüssel verweigert"
+    "Das System gab keinen Zugriff auf den API-Schlüssel (Status {status})",
+    "Das System gab keinen Zugriff auf den API-Schlüssel"
   ],
   "code.assistant.no_key.action": [
     "Geben Sie den API-Schlüssel in Assistent-Einstellungen… ein"
@@ -241,7 +252,7 @@
     "Der Server des Assistenten hat nicht rechtzeitig geantwortet"
   ],
   "code.assistant.tls_failed.action": [
-    "Dieser Mac muss dem Zertifikat des Servers vertrauen (System-Schlüsselbund)"
+    "Dieser Computer muss dem Zertifikat des Servers vertrauen (vertrauenswürdige Zertifikate des Systems)"
   ],
   "code.assistant.tls_failed.message": [
     "Die TLS-Verbindung zu {server} ist fehlgeschlagen",

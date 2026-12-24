@@ -2315,16 +2315,25 @@ opens with the focus on "Configurer…".
 base" (https, or http for 127.0.0.1 or localhost only, without user, query or fragment),
 "Modèle" (1 to 200 characters) and "Clé d'API" (a password field, one line of visible
 characters). The URL and the model go to `preferences.toml` (`[assistant]`, with
-`key_saved`); the key goes only to the macOS Keychain, on a background thread (the
-Keychain can ask first), never to a file, a log, the diagnostic report, a command, an
-event or a debug line, and it is never shown again: a saved key shows "Enregistrée dans le
-trousseau" with "Remplacer" (a new password field) and "Oublier" (removes it from the
-Keychain). "Enregistrer" checks the three fields, saves and closes; "Enregistrer et
+`key_saved`); the key goes only to the safe place of the system, on a background thread
+(the system can ask the user first): the macOS Keychain, the keyring of a Linux desktop
+(GNOME Keyring, KWallet), the Credential Manager of Windows. It never goes to a file, a
+log, the diagnostic report, a command, an event or a debug line, and it is never shown
+again: a saved key shows its place ("Enregistrée dans le trousseau", "… dans votre
+trousseau" on Linux, "… dans le Gestionnaire d'identification" on Windows) with
+"Remplacer" (a new password field) and "Oublier" (removes it from there). The app asks the
+system for the key once per run. "Enregistrer" checks the three fields, saves and closes; "Enregistrer et
 tester" saves, keeps the dialog open and sends one short request to the server (no
 cluster data), whose verdict shows under the "Ce qui est envoyé" well ("Le serveur a
 répondu et accepte les outils." or the error with what to do); it needs an open context.
 "Annuler" or Escape closes without saving. The dialog opens on the first empty field; a
-field that fails its check says why under it, in red, and nothing is saved. Outside macOS there is no Keychain: saving a key says the Keychain refused it.
+field that fails its check says why under it, in red, and nothing is saved. When the
+system has no safe place for the key, or refuses it, the line under the field says so
+and offers "Garder jusqu'à la fermeture": the key then stays in memory until the app
+quits, the dialog says "Gardée en mémoire jusqu'à la fermeture de Kubetaro", and the next
+launch asks for it again. "Oublier" drops that key alone. The app never writes the key to a
+file instead. A Linux desktop without a keyring has no safe place; the keyring that stays
+locked, or whose question the user closes, has refused.
 
 **C3. What is sent.** While the assistant is set up, the panel always shows under its
 header "Envoyé à <URL> : vos questions et ce que l'assistant lit, jamais les valeurs des

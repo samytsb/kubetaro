@@ -73,6 +73,8 @@
 //!   what its composer, Stop, Retry and cards do (a card only sends the request of the
 //!   "⋯" menu), and the fields of its settings dialog; [`assistant_text`] cuts an answer
 //!   into safe blocks (no HTML, no link).
+//! - [`key_store`]: the safe place of the system for the API key of the assistant (the
+//!   Keychain, the keyring of a Linux desktop, the Credential Manager of Windows).
 //! - [`notify`]: the notifications of the new problems: what they say, how the system shows
 //!   them, and their switch.
 //! - [`new_version`]: the newer versions of the app: their switch, what the foot shows, and
@@ -108,6 +110,7 @@ pub mod fx;
 pub mod group;
 pub mod helm;
 pub mod issues;
+pub mod key_store;
 pub mod keys;
 pub mod language;
 pub mod launch;

@@ -12,7 +12,7 @@ the UI are in [`docs/behaviour.md`](docs/behaviour.md).
 | `kd-core` | `crates/core` | The engine: decoders, state, local store, "Why?" chain, tables, the fleet of the Overview. No UI dependency. Details in [`crates/core/README.md`](crates/core/README.md). |
 | `kd-tokens` | `crates/tokens` | Design tokens, the single source of the UI's look. Two looks live side by side while the screens are ported one by one. [`DESIGN.md`](DESIGN.md) (the frame and the Overview) is the module `room`: the colours of the whole app in its two modes, light and dark, type roles, sizes, durations, and its two fonts Mona Sans and Spline Sans Mono, in the binary. Triage ([`docs/design/triage/DESIGN.md`](docs/design/triage/DESIGN.md), the panel of every other screen) is the rest, without colours: type scale, 4 px layout and breakpoints, the movements and reduce motion, the font plan (the system fonts SF Pro Text and SF Mono, with Inter Tight and JetBrains Mono bundled as the fallback off macOS), and the same tokens as CSS variables. No dependency. |
 | `kd-catalog` | `crates/catalog` | Every word the UI shows, from one JSON locale file per language (`locales/{en,fr,es,de,pt}.json`, English the default and the fallback); the rules that are not words (plurals, number and date formats, French typography) stay in Rust (`Locale`). Renders kd-api codes, params, catalog keys, times and ages. Depends on `kd-api` only. |
-| `kd-shell` | `crates/shell` | The hosts around the engine, with the same UI-facing handles: the live host (v0.1: kubeconfig, exec plugins with approval, identity, store partitions, watches, the protected actions) and the no-context host of the first launch (the context list only: no thread, no request), chosen by the launch rule. With the `testkit` feature (tests only), ready-made live hosts over an in-process fake cluster. Also the CLI flags, lock, panic hook, logs, settings, the move of the app folders from the old name `k8s-desktop` at startup (`migration`), the public `assistant` module (the assistant's settings and checks, `ApiKey`, the `ApiKeyStore` trait with `MemoryKeyStore` and the macOS Keychain store, which copies a key saved under the old name (`MovedKeyStore`), given to the host through `LiveConfig::key_store`), the diagnostic report (names pseudonymized with the installation key), and the `kd` binary (`kd contexts`, `kd print-env`, `kd probe`). Exposes kd-api types only (checked by `tests/public_api.rs`). It is the only crate the UI uses to reach kd-core. |
+| `kd-shell` | `crates/shell` | The hosts around the engine, with the same UI-facing handles: the live host (v0.1: kubeconfig, exec plugins with approval, identity, store partitions, watches, the protected actions) and the no-context host of the first launch (the context list only: no thread, no request), chosen by the launch rule. With the `testkit` feature (tests only), ready-made live hosts over an in-process fake cluster. Also the CLI flags, lock, panic hook, logs, settings, the move of the app folders from the old name `k8s-desktop` at startup (`migration`), the public `assistant` module (the assistant's settings and checks, `ApiKey`, the `ApiKeyStore` trait with `MemoryKeyStore`, the macOS Keychain store, which copies a key saved under the old name (`MovedKeyStore`), given to the host through `LiveConfig::key_store`), `app_key_store` (`AppKeyStore`, over the store of the system: asked once per run, and able to keep a key in memory until the app quits), the diagnostic report (names pseudonymized with the installation key), and the `kd` binary (`kd contexts`, `kd print-env`, `kd probe`). Exposes kd-api types only (checked by `tests/public_api.rs`). It is the only crate the UI uses to reach kd-core. |
 | `kd-ui-dioxus` | `crates/ui-dioxus` | The desktop app in a Dioxus 0.7 desktop webview (binary `kd-dioxus`). Its own Cargo workspace. |
 | `xtask` | `xtask` | Repository automation, not part of the app: `cargo xtask bundle [--install]` builds the local macOS app. |
 
@@ -318,9 +318,15 @@ nothing: a line sends the same `RequestPortForward` as any other entry point.
 
 Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
 settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a
-`SecretString`) and its store (`ApiKeyStore`: the macOS Keychain from `main.rs` only,
-`MemoryKeyStore` everywhere else, given through `LiveConfig::key_store`; the Keychain
+`SecretString`) and its store (`ApiKeyStore`: the one of the system from `main.rs` only,
+`MemoryKeyStore` in the tests, given through `LiveConfig::key_store`; the Keychain
 item is `kubetaro`, and `MovedKeyStore` copies a key found only in the old item);
+`app_key_store.rs` puts `AppKeyStore` over the store of the system: it asks it once per
+run, and keeps a key in memory until the app quits when the system cannot save it and the
+user says so (never a file; `key_saved` then stays false). The stores of Linux (the Secret
+Service, over the `gio` of GTK) and Windows (the Credential Manager, `keyring-core` and
+`windows-native-keyring-store`) are in the app, `crates/ui-dioxus/src/key_store/`, whose
+workspace has their libraries;
 `assistant_host.rs` (private) holds the engine side: the gates of a question (set up,
 URL, key saved, one at a time, not stale), the reads answered from what the engine holds
 (rows, issues, the "Why?" chain, held events, proposals), and the outbox of events;
@@ -396,6 +402,8 @@ own traffic) and, once the user sets it up, the assistant server. Everything the
 assistant sends goes through `kd_core::assistant::redact` first (a request body takes
 only `Sealed` contents), and the Secrets it reads are metadata only: it never reaches the
 values the app shows, nor the YAML tab's read. Its API key lives in
-the macOS Keychain, behind the `ApiKeyStore` trait (only `main.rs` builds the Keychain
-store; tests use `MemoryKeyStore`), and never reaches a file, a log, a command, an event
-or a `Debug` output.
+the macOS Keychain, the keyring of a Linux desktop or the Credential Manager of Windows, or
+in memory until the app quits when the system cannot save it, behind the `ApiKeyStore`
+trait (only `main.rs` asks for the store of the system; tests use `MemoryKeyStore`, but for
+those of the Windows store, which make a credential of their own and delete it), and never
+reaches a file of the app, a log, a command, an event or a `Debug` output.
