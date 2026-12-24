@@ -77,6 +77,7 @@ pub mod ports;
 pub mod protected;
 pub mod quit;
 pub mod row_menu;
+mod saved_forwards;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;

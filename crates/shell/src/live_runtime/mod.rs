@@ -387,6 +387,16 @@ pub(crate) fn start(
         }
         _ => None,
     };
+    let saved_forwards = match &prepared.target {
+        Ok(target) => {
+            let file = target
+                .tag
+                .as_deref()
+                .and_then(|tag| layout::StoreLayout::new(&config.dirs).forwards_file(tag));
+            crate::port_forward::SavedForwards::open(file, &target.name)
+        }
+        Err(_) => crate::port_forward::SavedForwards::default(),
+    };
     if matches!(backend, Backend::Network) {
         eviction::schedule_once(config.dirs.cache.clone());
     }
@@ -442,6 +452,7 @@ pub(crate) fn start(
         assistant_jobs: assistant_sender,
         preferences: config.preferences.clone(),
         notifier: config.notifier.clone(),
+        saved_forwards,
     });
     let panicked = Arc::new(Panicked::default());
     let engine_thread = std::thread::Builder::new()

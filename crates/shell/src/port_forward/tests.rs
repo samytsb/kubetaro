@@ -74,7 +74,7 @@ impl Run {
         let jane = identity("jane");
         let kind = ForwardKind::Service;
         let service = json!({"spec": {"selector": {"app": "api"}}});
-        let mut host = PortForwardHost::new();
+        let mut host = PortForwardHost::new(SavedForwards::default());
         host.pending = Some((
             1,
             Pending {
@@ -373,4 +373,128 @@ fn some_failures_and_a_stop_end_the_retries() {
     assert_eq!(run.host.stop(id), vec![ForwardTask::Stop { id, target }]);
     assert_eq!(*run.state(), ForwardState::Stopped);
     assert!(run.tick(T0 + 60_000).is_empty());
+}
+
+// ---------------------------------------------------------------- those used before
+
+/// The kinds of a cluster not read yet.
+fn no_kinds() -> KindHost {
+    let channels = kd_core::engine::EngineChannels::new(8);
+    KindHost::new(&channels, kd_api::KindList::default(), true)
+}
+
+/// The names of the list, `gone` after one whose object was not found.
+fn saved(host: &PortForwardHost) -> Vec<String> {
+    host.saved()
+        .iter()
+        .map(|line| {
+            let gone = if line.gone { " gone" } else { "" };
+            format!("{}{gone}", line.target.object.name)
+        })
+        .collect()
+}
+
+/// It enters the list when it listens, with its Service and never the Pod behind it; one
+/// that never listened does not, and a reconnection does not bring it back.
+#[test]
+fn a_forward_enters_the_list_the_first_time_it_listens() {
+    let mut run = Run::new();
+    run.fails(1, Code::PortForwardExited, T0);
+    assert!(run.host.saved().is_empty(), "it never listened");
+
+    let mut run = Run::new();
+    assert!(run.host.saved().is_empty(), "not yet");
+    run.listens(1, T0);
+    let lines = run.host.saved();
+    let [line] = lines.as_slice() else {
+        panic!("one line: {lines:?}");
+    };
+    assert_eq!(line.target, run.host.forwards()[0].target());
+    assert_eq!(line.kind, ForwardKind::Service);
+    assert_eq!(line.local_port, run.target.local);
+    assert!(!line.pinned && !line.gone);
+
+    let target = line.target.clone();
+    let jane = identity("jane");
+    let kinds = no_kinds();
+    let command = Command::ForgetSavedForward { target };
+    let gate = gate(CONTEXT, &jane, true);
+    assert!(run.host.handle(&command, &gate, &kinds).is_empty());
+    assert!(run.host.saved().is_empty());
+    assert!(run.state().is_running(), "the forward goes on");
+    run.fails(1, Code::PortForwardLostConnection, T0 + 60_000);
+    assert_eq!(run.tick(T0 + 61_000), run.start(2));
+    run.listens(2, T0 + 62_000);
+    assert_eq!(run.state(), &ForwardState::Active);
+    assert!(run.host.saved().is_empty(), "removed, it stays removed");
+}
+
+/// "Démarrer…" of a line only asks: the object is read, then the dialog has its two ports,
+/// and nothing runs. An object that is not found says so, until it is found.
+#[test]
+fn a_line_starts_again_through_the_dialog_and_says_that_its_object_is_gone() {
+    let mut run = Run::active();
+    let object = run.host.forwards()[0].object.clone();
+    let mut answer = |outcome: Resolution| {
+        run.host.pending = Some((
+            7,
+            Pending {
+                object: object.clone(),
+                kind: ForwardKind::Service,
+                context: CONTEXT.to_string(),
+                identity: "jane".to_string(),
+                remote_port: Some(80),
+                local_port: Some(9_000),
+                ports: None,
+                pods: None,
+            },
+        ));
+        run.host.outbox.clear();
+        let input = ForwardInput::Resolved {
+            request: 7,
+            outcome,
+        };
+        run.host.apply(input, T0);
+        let events: Vec<Event> = run.host.outbox.drain(..).collect();
+        (saved(&run.host), events, run.host.forwards().len())
+    };
+    let (lines, events, _) = answer(Err((Code::DetailNotFound, Params::new())));
+    assert_eq!(lines, ["api gone"]);
+    assert!(
+        matches!(events[..], [Event::PortForwardUnavailable { .. }]),
+        "{events:?}"
+    );
+    // Another failure says nothing of the object.
+    let (lines, _, _) = answer(Err((Code::RbacForbidden, Params::new())));
+    assert_eq!(lines, ["api gone"]);
+    let (lines, events, rows) = answer(Ok(Resolved {
+        ports: vec![(80, None)],
+        pods: None,
+    }));
+    assert_eq!(lines, ["api"]);
+    let [Event::PortForwardConfirmation { request }] = &events[..] else {
+        panic!("no dialog: {events:?}");
+    };
+    assert_eq!(
+        (request.remote_port, request.local_port),
+        (Some(80), Some(9_000))
+    );
+    assert_eq!(rows, 1, "no other forward");
+}
+
+/// A Pod that is gone from the live list of Pods is said without a request; a list that is
+/// not live says nothing.
+#[test]
+fn the_watched_pods_say_that_a_pod_of_the_list_is_gone() {
+    let mut run = Run::new();
+    let row = &mut run.host.rows[0];
+    row.kind = ForwardKind::Pod;
+    row.object = ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0");
+    run.listens(1, T0);
+    let _ = run.tick(T0);
+    assert_eq!(saved(&run.host), ["api-0"], "no live list");
+    let _ = run.tick_with(T0 + 1_000, &pods(&[("api-1", 1, true)]));
+    assert_eq!(saved(&run.host), ["api-0 gone"]);
+    let _ = run.tick_with(T0 + 2_000, &pods(&[("api-0", 2, true)]));
+    assert_eq!(saved(&run.host), ["api-0"]);
 }

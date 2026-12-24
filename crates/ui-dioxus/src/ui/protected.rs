@@ -101,6 +101,8 @@ pub fn after_change(
         &frame.status.forwards,
         other_dialog,
     );
+    next.port_forward
+        .follow(&frame.status.forwards, &frame.status.saved_forwards);
     forget_on_navigation(&next, &mut protected);
     let tell_host = crate::secret_values::forget_elsewhere(&mut next, &mut values);
     let hide_release = crate::helm::forget_elsewhere(&mut next, &mut release);

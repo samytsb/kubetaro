@@ -25,11 +25,12 @@
 //! "Network" section of the sidebar, with the number running).
 
 use kd_api::port_forward::{
-    ForwardKind, ForwardRequest, ForwardState, PortForward, valid_local, valid_remote,
+    ForwardKind, ForwardRequest, ForwardState, PortForward, SavedForward, valid_local, valid_remote,
 };
 use kd_api::{Code, Command, Event, ObjectKey, Params};
 
 use crate::keys::{KeyInput, KeyName, KeyOutcome};
+use crate::saved_forwards::SavedUi;
 
 /// The request of a forward of `object`, with the ports to propose: the host answers
 /// with the dialog ([`Event::PortForwardConfirmation`]) or why it cannot run. Nothing
@@ -125,38 +126,76 @@ pub struct PortForwardUi {
     pub cursor: Option<u64>,
     /// The ids of the rows of the page, in order (the host status, newest first).
     pub rows: Vec<u64>,
+    /// Those used before, under the rows.
+    pub saved: SavedUi,
 }
 
 impl PortForwardUi {
-    /// The row under the keyboard cursor: the one it was put on while it is listed,
-    /// else the first.
+    /// Takes the rows of the page from the status of the host.
+    pub fn follow(&mut self, forwards: &[PortForward], saved: &[SavedForward]) {
+        self.rows = forwards.iter().map(|forward| forward.id).collect();
+        self.saved.lines = crate::saved_forwards::shown(saved, forwards);
+    }
+
+    /// Where the keyboard cursor is, the rows first, then the lines of those used before:
+    /// where it was put while that is listed, else the row it was on before, else the first.
+    fn cursor_index(&self) -> Option<usize> {
+        let line = self.saved.cursor.as_ref().and_then(|target| {
+            let mut lines = self.saved.lines.iter();
+            lines.position(|line| line.target == *target)
+        });
+        let row = || self.rows.iter().position(|id| Some(*id) == self.cursor);
+        line.map(|at| at + self.rows.len())
+            .or_else(row)
+            .or_else(|| (self.count() > 0).then_some(0))
+    }
+
+    fn count(&self) -> usize {
+        self.rows.len() + self.saved.lines.len()
+    }
+
+    /// The row under the keyboard cursor.
     pub fn cursor_row(&self) -> Option<u64> {
-        self.cursor
-            .filter(|id| self.rows.contains(id))
-            .or_else(|| self.rows.first().copied())
+        self.rows.get(self.cursor_index()?).copied()
+    }
+
+    /// The line of those used before under the keyboard cursor.
+    pub fn cursor_line(&self) -> Option<&SavedForward> {
+        let at = self.cursor_index()?.checked_sub(self.rows.len())?;
+        self.saved.lines.get(at)
     }
 }
 
 /// The keys of the page of the port-forwards while it has the focus: j/k (and the
-/// arrows) move the cursor through the rows, Enter unfolds the row under it (its first
-/// button takes the focus) or folds it. Every other key is the window's.
+/// arrows) move the cursor through the rows, then the lines of those used before. Enter
+/// unfolds the row under it (its first button takes the focus) or folds it, and asks for
+/// the dialog of a line. Every other key is the window's.
 pub fn page_key(ui: &mut PortForwardUi, input: &KeyInput) -> KeyOutcome {
     let down = input.is_char("j") || input.is(&KeyName::ArrowDown);
     let up = input.is_char("k") || input.is(&KeyName::ArrowUp);
     if down || up {
-        let Some(current) = ui.cursor_row() else {
+        let Some(at) = ui.cursor_index() else {
             return KeyOutcome::handled(Vec::new());
         };
-        let at = ui.rows.iter().position(|id| *id == current).unwrap_or(0);
         let next = if down {
-            (at + 1).min(ui.rows.len().saturating_sub(1))
+            (at + 1).min(ui.count().saturating_sub(1))
         } else {
             at.saturating_sub(1)
         };
-        ui.cursor = ui.rows.get(next).copied();
+        match ui.rows.get(next) {
+            Some(id) => (ui.cursor, ui.saved.cursor) = (Some(*id), None),
+            None => {
+                let line = ui.saved.lines.get(next - ui.rows.len());
+                ui.saved.cursor = line.map(|line| line.target.clone());
+            }
+        }
         return KeyOutcome::handled(Vec::new());
     }
     if input.is(&KeyName::Enter) {
+        if let Some(line) = ui.cursor_line() {
+            let command = crate::saved_forwards::start(line);
+            return KeyOutcome::handled(vec![crate::saved_forwards::send(command)]);
+        }
         if let Some(id) = ui.cursor_row() {
             ui.cursor = Some(id);
             ui.open = (ui.open != Some(id)).then_some(id);

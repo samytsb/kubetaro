@@ -20,7 +20,7 @@ use crate::helm::ReleaseContent;
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
-use crate::port_forward::ForwardRequest;
+use crate::port_forward::{ForwardRequest, SavedTarget};
 use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::resources::ResourceId;
 use crate::search::ShownWords;
@@ -340,6 +340,19 @@ pub enum Command {
     RemovePortForward {
         /// [`crate::port_forward::PortForward::id`].
         id: u64,
+    },
+    /// Pins a forward used before, or takes its pin off
+    /// ([`crate::port_forward::SavedForward`]). Never stale.
+    PinSavedForward {
+        /// The line.
+        target: SavedTarget,
+        /// Pinned from now on.
+        pinned: bool,
+    },
+    /// Removes a forward from those used before; one that runs goes on. Never stale.
+    ForgetSavedForward {
+        /// The line.
+        target: SavedTarget,
     },
     /// Asks the cluster assistant one question (see [`crate::assistant`]). Dropped only on
     /// a `context_gen` mismatch (never on `view_gen`); a refused question is answered with

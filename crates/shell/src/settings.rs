@@ -1447,7 +1447,7 @@ impl PreferencesWriter {
 /// Writes `text` to `path` (mode 0600 on Unix), creating its folder (mode 0700): a
 /// temporary file next to it, then a rename, so that a crash never leaves a half-written
 /// file.
-fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         create_private_dir(folder)?;
     }
@@ -1484,7 +1484,7 @@ fn is_fingerprint(text: &str) -> bool {
 
 /// The text of `path`: `None` when the file does not exist, `Err` when it cannot be
 /// read, is larger than [`MAX_FILE_BYTES`] or is not UTF-8.
-fn read_small_file(path: &Path) -> Result<Option<String>, ()> {
+pub(crate) fn read_small_file(path: &Path) -> Result<Option<String>, ()> {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

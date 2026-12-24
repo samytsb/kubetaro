@@ -7,6 +7,8 @@
 //! <cache>/partitions/<partition key>/latest         the sub-partition opened last
 //! <data>/contexts/<context tag>.env                 the environment fingerprint saved
 //!                                                    by the previous session
+//! <data>/contexts/<context tag>.forwards.toml       the port-forwards used before
+//!                                                    ([`crate::port_forward`])
 //! ```
 //!
 //! `<sub>` is the HMAC of the confirmed identity (64 hex characters), or
@@ -113,6 +115,11 @@ impl StoreLayout {
             .ok()?;
         let elapsed = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
         i64::try_from(elapsed.as_millis()).ok()
+    }
+
+    /// The file of the port-forwards used before in the context tagged `tag`.
+    pub(crate) fn forwards_file(&self, tag: &str) -> Option<PathBuf> {
+        is_hex_name(tag).then(|| self.contexts.join(format!("{tag}.forwards.toml")))
     }
 
     /// The fingerprint saved by the previous session of the context tagged `tag`.
@@ -227,6 +234,11 @@ mod tests {
         fs::create_dir_all(&marker_dir).unwrap();
         fs::write(marker_dir.join("latest"), "../../escape").unwrap();
         assert_eq!(layout.latest_sub(&partition), None);
+        assert_eq!(layout.forwards_file("../../settings"), None);
+        assert_ne!(
+            layout.forwards_file(&"a".repeat(64)),
+            layout.forwards_file(&"b".repeat(64))
+        );
     }
 
     #[test]

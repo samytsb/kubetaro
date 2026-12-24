@@ -19,6 +19,10 @@
 //!    the same command again by itself, for a few minutes at most (rule L8 of
 //!    `docs/behaviour.md`), then it is `active` again, or `failed`.
 //!
+//! The host also keeps the forwards used before in its context from one run of the app to
+//! the next ([`SavedForward`], in the host status): one of them starts again only through
+//! the same request and the same dialog.
+//!
 //! Kinds and states stay in English in the UI (they are Kubernetes words).
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +37,12 @@ pub const MAX_FORWARDS: usize = 20;
 
 /// The most declared ports a request carries.
 pub const MAX_PORTS: usize = 20;
+
+/// The most forwards used before a context keeps that are not pinned.
+pub const MAX_RECENT_FORWARDS: usize = 12;
+
+/// The most pinned forwards a context keeps.
+pub const MAX_PINNED_FORWARDS: usize = 20;
 
 /// The lowest local port the app proposes or accepts (no privileged port).
 pub const MIN_LOCAL_PORT: u16 = 1024;
@@ -66,6 +76,16 @@ impl ForwardKind {
                 Some(ForwardKind::StatefulSet)
             }
             _ => None,
+        }
+    }
+
+    /// The kind of the object keys it forwards to: the reverse of [`ForwardKind::of`].
+    pub fn object_kind(self) -> Kind {
+        match self {
+            ForwardKind::Pod => Kind::Pod,
+            ForwardKind::Service => Kind::Resource(ResourceId::of("", "services")),
+            ForwardKind::Deployment => Kind::Resource(ResourceId::of("apps", "deployments")),
+            ForwardKind::StatefulSet => Kind::Resource(ResourceId::of("apps", "statefulsets")),
         }
     }
 
@@ -210,6 +230,40 @@ pub struct PortForward {
     pub state: ForwardState,
 }
 
+impl PortForward {
+    /// What it forwards to.
+    pub fn target(&self) -> SavedTarget {
+        SavedTarget {
+            object: self.object.clone(),
+            remote_port: self.remote_port,
+        }
+    }
+}
+
+/// What a forward used before leads to: a context keeps one line for each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SavedTarget {
+    /// The object.
+    pub object: ObjectKey,
+    /// Its port.
+    pub remote_port: u16,
+}
+
+/// A forward used before in the context of the host (rule L8 of `docs/behaviour.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedForward {
+    /// What it leads to.
+    pub target: SavedTarget,
+    /// The kind of its object.
+    pub kind: ForwardKind,
+    /// The port on `127.0.0.1` used last.
+    pub local_port: u16,
+    /// The user pinned it: it never leaves the list by itself.
+    pub pinned: bool,
+    /// The object was not found when it was looked for last.
+    pub gone: bool,
+}
+
 /// The URL of a local port: always `http://127.0.0.1:<port>`.
 pub fn local_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
@@ -245,6 +299,14 @@ mod tests {
             ForwardKind::of(Kind::Resource(ResourceId::of("apps", "daemonsets"))),
             None
         );
+        for kind in [
+            ForwardKind::Pod,
+            ForwardKind::Service,
+            ForwardKind::Deployment,
+            ForwardKind::StatefulSet,
+        ] {
+            assert_eq!(ForwardKind::of(kind.object_kind()), Some(kind));
+        }
         assert_eq!(local_url(8080), "http://127.0.0.1:8080");
         assert!(!valid_local(80) && valid_local(1024) && valid_remote(80) && !valid_remote(0));
         let failed = ForwardState::Failed {

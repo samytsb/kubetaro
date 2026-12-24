@@ -2372,6 +2372,101 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
     assert!(!logged.contains(&argv.display().to_string()), "{logged}");
 }
 
+/// Rule L8: after a quit the context still lists the forward used before, its pin with it,
+/// and starts nothing; another context does not list it.
+#[test]
+fn a_forward_used_before_is_listed_after_a_restart_and_does_not_start() {
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let runs = fixture.root().join("runs");
+    set_kubectl(
+        &fixture,
+        &format!(
+            "#!/bin/sh\n\
+             printf 'run\\n' >> '{runs}'\n\
+             for last; do :; done\n\
+             printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
+             exec /bin/sleep 300\n",
+            runs = runs.display(),
+        ),
+    );
+    let (server, service_path) = services_cluster();
+    let services = kd_api::ResourceId::of("", "services");
+    let open = |context: &str| {
+        let host = start_live(fixture.config(Some(context)), &server);
+        let kinds = host.kinds();
+        wait_live(&host, |status| {
+            status.connection.identity.is_confirmed() && kinds.load().get(services).is_some()
+        });
+        host
+    };
+    let host = open(CONTEXT);
+    assert!(host.status().saved_forwards.is_empty());
+    let mut seen: Vec<EventMessage> = Vec::new();
+    send(
+        &host,
+        Command::RequestPortForward {
+            object: ObjectKey::namespaced(Kind::Resource(services), "payments", "api"),
+            remote_port: Some(80),
+            local_port: None,
+        },
+    );
+    let Event::PortForwardConfirmation { request } =
+        next_matching(&host, &mut seen, is_forward_answer)
+    else {
+        panic!("no popup: {:?}", seen.last());
+    };
+    let local = request.ports[0].local;
+    send(
+        &host,
+        Command::ConfirmPortForward {
+            request: request.request,
+            remote_port: 80,
+            local_port: local,
+        },
+    );
+    assert!(host.wait_for(STEP, |status| !status.saved_forwards.is_empty()));
+    let target = host.status().saved_forwards[0].target.clone();
+    let pinned = true;
+    send(&host, Command::PinSavedForward { target, pinned });
+    assert!(host.wait_for(STEP, |status| status.saved_forwards[0].pinned));
+    let listed = host.status().saved_forwards;
+    drop(host);
+
+    let reads = server.requests_to(service_path).len();
+    let again = open(CONTEXT);
+    let status = again.status();
+    assert_eq!(status.saved_forwards, listed);
+    assert_eq!(listed[0].local_port, local);
+    assert!(status.forwards.is_empty(), "nothing starts by itself");
+    drop(again);
+    // Another context, of the same cluster and the same user.
+    let other = open("token-context");
+    assert!(other.status().saved_forwards.is_empty());
+    drop(other);
+    assert_eq!(server.requests_to(service_path).len(), reads, "nor is read");
+    let runs = std::fs::read_to_string(&runs).expect("runs");
+    assert_eq!(runs.lines().count(), 1);
+
+    // On disk: one file, whose name does not tell the context, without the user nor the
+    // address of the cluster.
+    let files: Vec<std::path::PathBuf> = std::fs::read_dir(fixture.root().join("data/contexts"))
+        .expect("contexts")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.to_string_lossy().ends_with(".forwards.toml"))
+        .collect();
+    let [file] = files.as_slice() else {
+        panic!("one file: {files:?}");
+    };
+    assert!(!file.to_string_lossy().contains(CONTEXT));
+    let text = std::fs::read_to_string(file).expect("file");
+    assert!(text.contains(CONTEXT));
+    for never in ["jane", "https", "k8s.test", "kd-witness", "token"] {
+        assert!(!text.contains(never), "{never}: {text}");
+    }
+}
+
 /// Rule L8: a lost forward runs again by itself with the same arguments, on the same local
 /// port; when the context leads to another cluster by then, it asks for a new "Démarrer".
 #[test]

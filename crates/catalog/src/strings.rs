@@ -759,6 +759,19 @@ pub mod keys {
     /// "Arrêter la redirection du port {port}": the accessible name of the "Arrêter"
     /// button of a port whose forward runs.
     pub const PORT_FORWARD_STOP_PORT: &str = "port_forward.stop_port";
+    /// "Utilisées récemment": those used before in this context, under the rows of the
+    /// page of the port-forwards.
+    pub const PORT_FORWARD_RECENT: &str = "port_forward.recent";
+    /// "Démarrer…" of one of them: it opens the dialog.
+    pub const PORT_FORWARD_START_SAVED: &str = "port_forward.start_saved";
+    /// "Épingler".
+    pub const PORT_FORWARD_PIN: &str = "port_forward.pin";
+    /// "Désépingler".
+    pub const PORT_FORWARD_UNPIN: &str = "port_forward.unpin";
+    /// "{max} redirections épinglées au plus": why "Épingler" is dimmed.
+    pub const PORT_FORWARD_PIN_LIMIT: &str = "port_forward.pin_limit";
+    /// "n'existe plus": the object of one of them was not found.
+    pub const PORT_FORWARD_GONE: &str = "port_forward.gone";
     // ---- the cluster assistant (chatbot-spec.md, section 9) ----
     /// "Assistant": the panel title, the entry of the sidebar foot, the palette row and
     /// the sheet line.
@@ -1406,6 +1419,12 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PORT_FORWARD_FORWARD,
     keys::PORT_FORWARD_FORWARD_PORT,
     keys::PORT_FORWARD_STOP_PORT,
+    keys::PORT_FORWARD_RECENT,
+    keys::PORT_FORWARD_START_SAVED,
+    keys::PORT_FORWARD_PIN,
+    keys::PORT_FORWARD_UNPIN,
+    keys::PORT_FORWARD_PIN_LIMIT,
+    keys::PORT_FORWARD_GONE,
     keys::ASSISTANT_TITLE,
     keys::ASSISTANT_PALETTE_HINT,
     keys::ASSISTANT_SETTINGS_ACTION,

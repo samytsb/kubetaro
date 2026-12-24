@@ -102,6 +102,8 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::CancelPortForward
         | Command::StopPortForward { .. }
         | Command::RemovePortForward { .. }
+        | Command::PinSavedForward { .. }
+        | Command::ForgetSavedForward { .. }
         | Command::AssistantAsk { .. }
         | Command::AssistantStop { .. }
         | Command::AssistantClear
@@ -172,6 +174,8 @@ impl<R: TableRow> Table<R> {
             | Command::CancelPortForward
             | Command::StopPortForward { .. }
             | Command::RemovePortForward { .. }
+            | Command::PinSavedForward { .. }
+            | Command::ForgetSavedForward { .. }
             | Command::AssistantAsk { .. }
             | Command::AssistantStop { .. }
             | Command::AssistantClear

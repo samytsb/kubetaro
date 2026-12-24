@@ -299,8 +299,9 @@ metadata watches above (`kd_core::overview::secrets_overview`).
 
 Store layout: `<cache>/partitions/<partition key>/<sub>.sqlite` (one file per confirmed
 identity, `unconfirmed` while SelfSubjectReview is not served), the `latest` marker of
-each partition, and `<data>/contexts/<context tag>.env` (the environment fingerprint
-saved for the next start). Context names never appear in file names.
+each partition, `<data>/contexts/<context tag>.env` (the environment fingerprint
+saved for the next start) and `<data>/contexts/<context tag>.forwards.toml` (the
+port-forwards used before). Context names never appear in file names.
 
 Port-forwards: in kd-shell, `port_forward.rs` (private) holds the engine side, the
 checks of a request and of its Start (identity, connection, kubectl, the limit of 20,
@@ -311,6 +312,9 @@ an exec finds kubectl. Stop cancels a task (its process group is killed); the ho
 stopping (a context switch) cancels them all; quit and the relaunch after a panic call
 `kd_shell::live::stop_all_port_forwards`. One log line per start, stop and failure,
 never the argument list, the environment or the stderr.
+`port_forward/saved.rs` keeps those used before in the context
+(`HostStatus::saved_forwards`): the order, the limits, the pins and their file. It starts
+nothing: a line sends the same `RequestPortForward` as any other entry point.
 
 Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
 settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a

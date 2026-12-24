@@ -1111,6 +1111,16 @@ p.warns { color: var(--warning-text); }
 .pf-panel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pf-panel-actions a.btn { text-decoration: none; }
 .pf-panel .copied { font-size: var(--fs-xs); }
+/* "Utilisées récemment", under the rows: a pin, the address (nothing listens there now, so
+   it is quiet), the object, then "Démarrer…" and the cross. */
+.pf-saved h2 { margin: var(--space-5) 0 var(--space-2); padding-left: var(--space-3); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
+.pf-saved:first-child h2 { margin-top: 0; }
+.pf-saved .pf-line-row { gap: var(--space-2); padding-left: 2px; white-space: nowrap; }
+.pf-saved .pf-url { color: var(--text-3); }
+.pf-saved .pf-target { color: var(--text); }
+.pf-pin { color: var(--text-3); }
+.pf-pin.on { color: var(--text); }
+.pf-pin.on .icon path:first-child { fill: currentColor; }
 
 /* Container chooser of an exec */
 .exec-chooser h2 code { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); overflow-wrap: anywhere; }

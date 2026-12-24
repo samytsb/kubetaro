@@ -121,6 +121,7 @@ pub mod port_forward;
 pub mod protected;
 pub mod restart;
 pub mod row_menu;
+pub mod saved_forwards;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
