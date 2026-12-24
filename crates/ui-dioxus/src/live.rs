@@ -268,6 +268,8 @@ pub enum Modal {
     /// "Abandonner les modifications ?": a change would leave the changed draft of the
     /// editor of this object ([`crate::edit::hold_leave`]).
     LeaveEdit(ObjectKey),
+    /// "Quit Kubetaro?": a shell still runs ([`crate::shell_panel::ask_quit`]).
+    Quit,
 }
 
 /// The context of `name` in the list.
@@ -278,6 +280,9 @@ pub fn context_named<'a>(contexts: &'a [ContextEntry], name: &str) -> Option<&'a
 /// The dialog to show, if any: a switch to confirm comes over a pending approval, and
 /// the open context picker over both.
 pub fn modal(ui: &UiState, frame: &Frame) -> Option<Modal> {
+    if ui.shells.quitting.is_some() {
+        return Some(Modal::Quit);
+    }
     if let Some(name) = &ui.live.confirm_switch {
         return Some(Modal::ConfirmSwitch(name.clone()));
     }
@@ -333,6 +338,8 @@ pub enum ModalKey {
     /// Escape on "Abandonner les modifications ?": the draft stays
     /// ([`crate::edit::keep_editing`]).
     KeepEditing,
+    /// Escape on "Quit Kubetaro?": the app stays ([`crate::shell_panel::stay`]).
+    Stay,
     /// Enter on the approval dialog: nothing, so that a plugin never runs on a stray
     /// key ("Approuver" is a click only).
     Hold,
@@ -351,6 +358,7 @@ pub fn modal_key(modal: &Modal, input: &KeyInput) -> ModalKey {
         (Modal::ConfirmSwitch(_), KeyName::Escape) => ModalKey::KeepContext,
         (Modal::ConfirmSwitch(name), KeyName::Enter) => ModalKey::Open(name.clone()),
         (Modal::LeaveEdit(_), KeyName::Escape) => ModalKey::KeepEditing,
+        (Modal::Quit, KeyName::Escape) => ModalKey::Stay,
         _ => ModalKey::Pass,
     }
 }
@@ -367,8 +375,8 @@ pub enum ContextChoice {
 }
 
 /// Picks `context` in the picker (Enter or a click): closes the picker, then opens the
-/// context, or asks first when a dialog is open, a chain is shown or the editor of the
-/// YAML tab holds a changed draft (the confirmation says it will be lost).
+/// context, or asks first when a dialog is open, a chain is shown, the editor of the
+/// YAML tab holds a changed draft or a shell runs (the confirmation says what is lost).
 pub fn choose_context(
     ui: &mut UiState,
     context: Option<&ContextEntry>,
@@ -380,7 +388,7 @@ pub fn choose_context(
     if context.current || !context.auth.is_supported() {
         return ContextChoice::Stay;
     }
-    if dialog_open || ui.chain_shown() || crate::edit::changed(ui) {
+    if dialog_open || ui.chain_shown() || crate::edit::changed(ui) || ui.shells.running() > 0 {
         ui.live.confirm_switch = Some(context.name.clone());
         return ContextChoice::Confirm(context.name.clone());
     }

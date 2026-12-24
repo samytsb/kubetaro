@@ -122,6 +122,7 @@ pub mod protected;
 pub mod restart;
 pub mod row_menu;
 pub mod secret_values;
+pub mod shell_panel;
 pub mod shortcuts;
 pub mod source;
 pub mod state;

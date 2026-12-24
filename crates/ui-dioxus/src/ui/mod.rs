@@ -75,8 +75,10 @@ pub mod picker;
 pub mod port_forward;
 pub mod ports;
 pub mod protected;
+pub mod quit;
 pub mod row_menu;
 pub mod secret_values;
+pub mod shell_panel;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod tables;
@@ -217,6 +219,10 @@ pub struct Handles {
     pub more_index: CopyValue<usize>,
     /// The text field of the editor of the YAML tab.
     pub editor: Signal<Option<Rc<MountedData>>>,
+    /// The field of the terminal of the panel of the shells.
+    pub shell: Signal<Option<Rc<MountedData>>>,
+    /// The tabs of that panel, for the arrows.
+    pub shell_tabs: CopyValue<HashMap<kd_api::pod_shell::ShellId, Rc<MountedData>>>,
 }
 
 /// Remembers a mounted line of the chain shown that the keyboard can focus.
@@ -264,6 +270,8 @@ impl Handles {
             more_items: CopyValue::new(HashMap::new()),
             more_index: CopyValue::new(0),
             editor: Signal::new(None),
+            shell: Signal::new(None),
+            shell_tabs: CopyValue::new(HashMap::new()),
         }
     }
 
@@ -282,6 +290,7 @@ impl Handles {
             FocusTarget::Sheet => self.sheet,
             FocusTarget::Composer => self.composer,
             FocusTarget::Editor => self.editor,
+            FocusTarget::Shell => self.shell,
         };
         signal.peek().clone()
     }
@@ -979,6 +988,10 @@ pub fn focus(handles: Handles, target: FocusTarget) {
             let _ = element.set_focus(true).await;
             return;
         }
+        // The terminal of a shell that just opened: it takes the focus as it is drawn.
+        if target == FocusTarget::Shell {
+            return;
+        }
         if let Some(app) = app {
             let _ = app.set_focus(true).await;
         }
@@ -1095,7 +1108,11 @@ pub fn App() -> Element {
     // The object whose chain copy (from the palette) is scheduled.
     let copy_scheduled = use_hook(|| CopyValue::new(None::<kd_api::ObjectKey>));
     use_hook(|| start_wake_loop(app.clone(), state, data, revision, handles));
-    use_hook(protected::watch_window);
+    use_hook(|| {
+        let source = app.source.clone();
+        protected::watch_window(move || quit::asks(&source));
+    });
+    quit::use_quit(&app.source, state);
     use_hook(notify::watch_focus);
     use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
@@ -1134,6 +1151,8 @@ pub fn App() -> Element {
     let pane = view.ui.pane_visible();
     let docked = view.ui.drawer_docked();
     let columns = match (drawer, wide, pane, docked) {
+        // An enlarged panel of shells takes the place of the screen.
+        _ if view.ui.shells.covers() => "cols covered",
         (true, false, _, true) => "cols with-drawer",
         (false, _, true, true) => "cols with-pane",
         _ => "cols",
@@ -1207,6 +1226,8 @@ pub fn App() -> Element {
                             {assistant::panel(&view)}
                         }
                     }
+                    // The shells, under the screen, whatever it is.
+                    {shell_panel::render(&view)}
                 }
             }
             if view.ui.palette.open {
@@ -1531,6 +1552,10 @@ fn on_key(view: &View, event: &KeyboardEvent) {
             ModalKey::KeepEditing => {
                 event.prevent_default();
                 view.update(crate::edit::keep_editing);
+            }
+            ModalKey::Stay => {
+                event.prevent_default();
+                view.update(crate::shell_panel::stay);
             }
             ModalKey::Hold => event.prevent_default(),
             ModalKey::Pass => {}
@@ -1881,6 +1906,7 @@ impl Pump {
         effects.extend(resolve_show_pending(&mut self.state, &frame));
         effects.extend(dropped);
         effects.extend(asked);
+        effects.extend(take_shells(source, &mut self.state));
         for effect in effects {
             match effect {
                 Effect::Send { table, command } => {
@@ -1910,7 +1936,8 @@ impl Pump {
         }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
         subscribe_issues(source, &mut self.data, &frame);
-        if dialog_before && !self.protected_dialog_open() {
+        // (A shell that just opened has it already.)
+        if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.
             let region = self.state.peek().focus;
             focus(self.handles, FocusTarget::of_region(region));
@@ -1929,6 +1956,19 @@ impl Pump {
         self.revision += 1;
         frame
     }
+}
+
+/// The shells the host has now, for the panel at the bottom: a new one is shown there and
+/// takes the keyboard ([`crate::shell_panel::take_list`]).
+fn take_shells(source: &Source, state: &mut Signal<UiState>) -> Vec<Effect> {
+    let tabs = source.shells().list();
+    if state.peek().shells.tabs == tabs {
+        return Vec::new();
+    }
+    let mut next = state.peek().clone();
+    let effects = crate::shell_panel::take_list(&mut next, tabs);
+    state.set(next);
+    effects
 }
 
 /// Drops from the namespaces picked for every list those the cluster no longer lists

@@ -25,7 +25,9 @@
 //!   [`trigger`] (the read of a CronJob and the one `POST` of its Job, after
 //!   confirmation), [`exec_script`] (the exec and drain scripts and their quoting) and
 //!   [`port_forward`]
-//!   (one `kubectl port-forward` as a managed child process). The live host in kd-shell wires them to the [`engine`].
+//!   (one `kubectl port-forward` as a managed child process), [`exec_stream`] and
+//!   [`terminal`] (the shell of the panel: the WebSocket to the program in the container,
+//!   and the screen it draws). The live host in kd-shell wires them to the [`engine`].
 //! - [`assistant`]: the cluster assistant's client of an OpenAI-compatible server, its SSE
 //!   decoder, its read-only tools and the redaction of everything it sends.
 //!
@@ -103,6 +105,11 @@ pub mod assistant;
 
 // One `kubectl port-forward` as a managed child process (argv, process group, states).
 pub mod port_forward;
+
+// The shell the app opens in a container: the stream to its program, and its screen.
+pub mod exec_stream;
+
+pub mod terminal;
 
 // The cluster overview: the dashboard summary, the periodic readings of the live host
 // and the local history of the counters.

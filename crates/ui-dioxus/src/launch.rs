@@ -82,13 +82,16 @@ pub fn desktop_config(
         })
         .with_navigation_handler(|_url| false)
         .with_disable_context_menu(true);
-    // macOS needs the menu Dioxus makes, at the top of the screen: ⌘C, ⌘V and ⌘Q are its items.
-    // Elsewhere it would be a bar in the window, and the webview knows these keys by itself.
-    let config = if cfg!(target_os = "macos") {
-        config
-    } else {
-        config.with_menu(None)
+    // macOS needs a menu at the top of the screen: ⌘C, ⌘V and ⌘Q are its items. It is the
+    // one Dioxus makes, but for its Quit, which asks first while a shell runs. Elsewhere it
+    // would be a bar in the window, and the webview knows these keys by itself.
+    #[cfg(target_os = "macos")]
+    let config = match crate::ui::quit::menu() {
+        Some(menu) => config.with_menu(menu),
+        None => config,
     };
+    #[cfg(not(target_os = "macos"))]
+    let config = config.with_menu(None);
     match light.map(Light::air) {
         Some(air) => config.with_background_color((air.r, air.g, air.b, 255)),
         None => config,

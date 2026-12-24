@@ -1,0 +1,119 @@
+/* ---------- The panel of the shells (⌘5) ---------- */
+/* Under the screen, whatever it is: the line of the tabs, the terminal, then why it ended.
+   Sizes that are not tokens: the line of the terminal, 17 px, which joins the box characters
+   at 13 px (`ROW_PX` in src/shell_panel/screen.rs has the same number), and the height of the
+   panel, about a third of the window. */
+.shells {
+  --sh-row: 17px;
+  flex: none; display: flex; flex-direction: column; min-height: 0; height: clamp(180px, 36vh, 420px); overflow: hidden;
+  background: var(--r-slab); border-top: var(--border) solid var(--line);
+}
+.shells.folded { height: auto; }
+.shells.tall { flex: 1; height: auto; border-top: 0; }
+.cols.covered { display: none; }
+
+/* On a Triage panel it is the bottom of the panel; on the Overview, a panel of its own. */
+.main.triage > .cols:has(+ .shells) { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.main.triage > .shells {
+  margin-bottom: calc(var(--main-inset) + var(--border));
+  border-bottom-left-radius: calc(var(--radius-panel) - var(--border)); border-bottom-right-radius: calc(var(--radius-panel) - var(--border));
+}
+.main.triage > .shells.tall { margin-top: var(--border); border-radius: calc(var(--radius-panel) - var(--border)); }
+.main.over > .shells { margin: var(--space-2) var(--main-inset) var(--main-inset) 0; border: var(--border) solid var(--line); border-radius: var(--radius-panel); }
+
+/* The tabs, then what the panel does. */
+.sh-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 38px; padding: 0 var(--space-2); }
+.shells:not(.folded) > .sh-head { border-bottom: var(--border) solid var(--line-3); }
+.sh-tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: auto hidden; scrollbar-width: none; }
+.sh-tabs::-webkit-scrollbar { display: none; }
+.sh-tab { flex: none; display: flex; align-items: center; height: 28px; border-radius: var(--r-radius-control); color: var(--text-2); transition: background-color var(--dur-hover) var(--ease-out); }
+.sh-tab:hover { background: var(--r-slab-wash); }
+.sh-tab.on { background: var(--r-slab-wash-2); color: var(--text); }
+.sh-pick {
+  display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 2px 0 10px; border: 0; border-radius: inherit; background: transparent;
+  color: inherit; font-size: 12.5px; white-space: nowrap;
+}
+.sh-pod { font-family: var(--mono); font-size: 12px; letter-spacing: 0; }
+.sh-box { color: var(--text-3); }
+.sh-x {
+  width: 22px; height: 22px; margin-right: 3px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  border-radius: var(--r-radius-key); background: transparent; color: var(--text-3);
+}
+.sh-x:hover { background: var(--r-slab-wash-3); color: var(--text); }
+/* The state of a shell: a shape as well as a colour. */
+.sh-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.sh-mark.waiting { box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.sh-mark.runs { background: var(--r-mark-good); }
+.sh-mark.over { height: 2px; border-radius: 1px; background: var(--text-3); }
+.sh-mark.failed { border-radius: 1px; rotate: 45deg; background: var(--r-hot); }
+.sh-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+.sh-cap { display: inline-flex; align-items: center; height: 28px; margin-right: var(--space-1); padding: 0 6px; border: 0; border-radius: var(--r-radius-control); background: transparent; }
+.sh-cap:hover { background: var(--r-slab-wash); }
+.sh-cap .kbd { width: auto; white-space: nowrap; }
+.sh-chev { display: flex; transition: transform var(--dur-panel) var(--ease-out); }
+.sh-chev.up { transform: rotate(180deg); }
+
+/* The terminal. Everything in it is placed by cells (`ch`) and by lines. */
+.sh-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sh-screen { position: relative; flex: 1; min-height: 0; display: flex; padding: var(--space-2) var(--space-3); }
+.sh-view {
+  position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate;
+  font-family: var(--mono); font-size: 13px; font-weight: 400; font-stretch: 100%; font-variant-ligatures: none; letter-spacing: 0; line-height: var(--sh-row); color: var(--r-slab-ink);
+}
+.sh-probe { position: absolute; top: 0; left: 0; visibility: hidden; white-space: pre; pointer-events: none; }
+.sh-row { position: relative; height: var(--sh-row); white-space: pre; overflow: hidden; }
+.sh-row > span { display: inline-block; height: var(--sh-row); vertical-align: top; }
+.sh-row > .pl { overflow: hidden; }
+.sh-sel { position: absolute; z-index: 1; top: 0; bottom: 0; background: color-mix(in srgb, var(--r-focus) 30%, transparent); }
+.sh-cursor {
+  position: absolute; z-index: 1; min-width: 1ch; height: var(--sh-row); white-space: pre; color: transparent;
+  box-shadow: inset 0 0 0 1px var(--r-slab-ink-3);
+}
+.sh-screen.has-focus .sh-cursor { background: var(--r-slab-ink); box-shadow: none; color: var(--r-slab); }
+.sh-wait { position: absolute; top: 0; left: 0; margin: 0; font-family: var(--ui); font-size: 13px; color: var(--text-2); }
+/* The field the characters are typed in: on the cursor, never seen. */
+.sh-field {
+  position: absolute; z-index: 0; width: 1ch; height: var(--sh-row); padding: 0; border: 0; resize: none; overflow: hidden; opacity: 0;
+  font: inherit; letter-spacing: 0; line-height: var(--sh-row); white-space: pre; pointer-events: none;
+}
+.sh-mouse { position: absolute; z-index: 2; inset: 0; cursor: text; }
+.sh-shield { position: fixed; z-index: 100; inset: 0; cursor: text; }
+.sh-to-end {
+  position: absolute; right: var(--space-4); bottom: var(--space-3); z-index: 3; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--space-3);
+  border: 0; border-radius: 14px; background: var(--btn-bg); color: var(--btn-text); font-size: 12.5px; font-weight: 500; box-shadow: var(--popover-shadow);
+}
+.sh-to-end:hover { background: var(--r-solid-hover); }
+
+/* The sixteen colours of a terminal, in those of the panel. */
+.sh-row .f0, .sh-row .f8 { color: var(--r-slab-ink-3); }
+.sh-row .f1, .sh-row .f9 { color: var(--r-hot); }
+.sh-row .f2, .sh-row .f10 { color: var(--r-focus); }
+.sh-row .f3, .sh-row .f11 { color: var(--r-amber); }
+.sh-row .f4, .sh-row .f12 { color: color-mix(in srgb, var(--r-chart-other) 50%, var(--r-slab-ink)); }
+.sh-row .f5, .sh-row .f13 { color: var(--r-chart-image); }
+.sh-row .f6, .sh-row .f14 { color: var(--r-code-key); }
+.sh-row .f7 { color: var(--r-slab-ink-2); }
+.sh-row .f15 { color: var(--r-slab-ink); }
+.sh-row .b0, .sh-row .b8 { background: var(--r-slab-wash); }
+.sh-row .b1, .sh-row .b9 { background: var(--r-hot-wash); }
+.sh-row .b2, .sh-row .b10 { background: var(--r-row-checked-2); }
+.sh-row .b3, .sh-row .b11 { background: var(--r-amber-wash); }
+.sh-row .b4, .sh-row .b12 { background: var(--r-slab-wash-3); }
+.sh-row .b5, .sh-row .b13 { background: var(--r-slab-wash-2); }
+.sh-row .b6, .sh-row .b14 { background: var(--r-row-checked); }
+.sh-row .b7, .sh-row .b15 { background: var(--r-slab-wash-3); }
+.sh-row .inv { background: var(--r-solid); color: var(--r-on-solid); }
+.sh-row .bo { font-weight: 650; }
+.sh-row .di { opacity: 0.72; }
+.sh-row .it { font-style: italic; }
+.sh-row .un { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Why it ended, and what to do then. */
+.sh-end { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: var(--border) solid var(--line-3); font-size: 13px; }
+.sh-end.failed { background: var(--critical-wash); }
+.sh-why { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sh-why p { margin: 0; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.sh-why .sh-said { max-height: 4.2em; overflow: auto; font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--text-2); }
+.sh-end .btn { flex: none; }
+.sh-end .btn .kbd { margin-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .sh-chev { transition: none; } }

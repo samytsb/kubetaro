@@ -91,6 +91,8 @@ pub mod issue_news;
 pub mod launch;
 // The flat index of the command palette (plain data, built on the engine thread).
 pub mod palette;
+// The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).
+pub mod pod_shell;
 // The names of the stories of the dataset the testkit serves (tests only).
 #[cfg(any(test, feature = "testkit"))]
 pub mod stories;
@@ -147,6 +149,9 @@ mod protected;
 // "Afficher les valeurs": the values of the Secret open in the detail (uses kd-core
 // `secret_values`).
 mod secret_values;
+// The shells of the panel and their terminals (uses kd-core `terminal`); `pod_shell` is
+// their public face.
+mod shell_sessions;
 // The seeded random numbers of that generator (tests only).
 #[cfg(any(test, feature = "testkit"))]
 mod rng;

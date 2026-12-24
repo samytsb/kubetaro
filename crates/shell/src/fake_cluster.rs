@@ -18,6 +18,7 @@ use kd_api::Kind;
 use kd_api::connection::ConnectionState;
 use kd_core::auth::{AuthOptions, MemoryApprovals, exec_approval};
 use kd_core::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE};
+use kd_core::exec_stream::fake::FakeProgram;
 use kd_core::kubeconfig::{Kubeconfig, KubeconfigSources};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::live::{HasCode, ResolvedEnv};
@@ -722,6 +723,7 @@ fn full_secret(partial: &Value) -> Value {
 /// The S1 cluster with full rights for `user`: every object of the dataset.
 fn s1_cluster(dataset: &Dataset, user: &str) -> FakeApiServer {
     let server = base_server(user);
+    serve_shell(&server, None);
     let objects = Objects::of(dataset);
     serve(&server, "/api/v1/pods", "PodList", "v1", &objects.pods);
     for (kind, plural, list_kind) in NAMESPACED_ESO {
@@ -843,12 +845,25 @@ fn forbidden_get(resource: &str, name: &str, namespace: &str, user: &str) -> Fak
     )
 }
 
+/// The exec of the S1 Pod: a small shell, or a refusal for `refused`.
+fn serve_shell(server: &FakeApiServer, refused: Option<&str>) {
+    let pod = crate::stories::s1_pod();
+    let (namespace, name) = (pod.namespace.unwrap_or_default(), pod.name);
+    let answer = match refused {
+        Some(user) => forbidden_get("pods/exec", &name, &namespace, user),
+        None => FakeResponse::exec(FakeProgram::shell()),
+    };
+    let path = format!("/api/v1/namespaces/{namespace}/pods/{name}/exec");
+    server.always(RouteMatch::get(&path), answer);
+}
+
 /// The S1 cluster for the limited user `dev`: no cluster-wide list or watch at all,
 /// every namespaced kind readable namespace by namespace; no Secret can be read by
 /// name (its full GET and its metadata GET both answer 403, as a real `get` refusal).
 fn rbac_cluster(dataset: &Dataset) -> FakeApiServer {
     let user = "dev";
     let server = base_server(user);
+    serve_shell(&server, Some(user));
     let objects = Objects::of(dataset);
     for (path, resource) in [
         ("/api/v1/pods".to_string(), "pods"),

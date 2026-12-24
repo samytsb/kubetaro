@@ -6,8 +6,8 @@
 use kd_api::connection::{ConnectionState, IdentityStatus};
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::protected::{
-    ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecShellChoice, ProtectedAction,
-    WriteFacts, WriteNote,
+    ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecFacts, ExecShellChoice,
+    ProtectedAction, WriteFacts, WriteNote,
 };
 use kd_api::resources::ResourceId;
 use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
@@ -65,7 +65,14 @@ pub fn exec_confirmation(request: u64) -> ConfirmationRequest {
         shell: ExecShellChoice::Settings,
         language: "fr".to_string(),
     };
-    confirmation(request, action)
+    ConfirmationRequest {
+        exec: Some(ExecFacts {
+            program: Some(String::from("sh")),
+            connected: true,
+            kubectl: true,
+        }),
+        ..confirmation(request, action)
+    }
 }
 
 /// The popup of `action`, request `request`.
@@ -80,6 +87,7 @@ pub fn confirmation(request: u64, action: ProtectedAction) -> ConfirmationReques
         delete: None,
         edit: None,
         write: None,
+        exec: None,
     }
 }
 

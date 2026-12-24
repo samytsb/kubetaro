@@ -63,6 +63,7 @@ pub mod lists;
 pub mod locale;
 pub mod notify;
 pub mod overview;
+pub mod pod_shell;
 pub mod room;
 pub mod strings;
 pub mod tables;

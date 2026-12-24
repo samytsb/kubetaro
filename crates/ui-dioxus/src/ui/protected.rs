@@ -37,11 +37,11 @@ use super::{Handles, View, icons};
 use crate::clipboard;
 use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::protected::{
-    ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedKey, ProtectedModal,
-    ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands, exec_block, exec_click,
-    forget_on_navigation, held_replicas, leave_group, modal, modal_key, move_chooser,
-    open_pending_exec, popup_guard_end, prefill_scale, press_action, reconcile_popup,
-    write_in_flight,
+    ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedData, ProtectedKey,
+    ProtectedModal, ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands,
+    exec_block, exec_click, forget_on_navigation, held_replicas, leave_group, modal, modal_key,
+    move_chooser, offers_terminal, open_pending_exec, popup_guard_end, prefill_scale, press_action,
+    press_terminal, reconcile_popup, write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -194,12 +194,16 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             event.prevent_default();
             press(view);
         }
+        ProtectedKey::PressTerminal => {
+            event.prevent_default();
+            press_button(view, press_terminal);
+        }
         ProtectedKey::Focus(button) => {
             event.prevent_default();
             // A disabled button cannot take the focus: the action once sent, "Annuler"
             // of a delete or an edit under way.
             let usable = match button {
-                ConfirmButton::Action => !ui.protected.popup.sent,
+                ConfirmButton::Action | ConfirmButton::Terminal => !ui.protected.popup.sent,
                 ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
                 ConfirmButton::Names => true,
             };
@@ -333,10 +337,15 @@ pub fn submit_scale(view: &View) {
 /// (the button, now disabled, cannot keep the focus). For a group the focus goes to
 /// "Arrêter", which comes in place of "Annuler".
 pub fn press(view: &View) {
+    press_button(view, press_action);
+}
+
+/// Presses the button of the popup that `take` is about.
+fn press_button(view: &View, take: fn(&mut UiState, &ProtectedData) -> Option<Command>) {
     let data = view.host_data.peek().protected.clone();
     let group = data.group.request().is_some();
     let mut next = view.state.peek().clone();
-    let Some(command) = press_action(&mut next, &data) else {
+    let Some(command) = take(&mut next, &data) else {
         return;
     };
     send(&view.app.source, &view.frame, command);
@@ -464,22 +473,30 @@ pub fn wake_after_click_guard(view: &View, mut scheduled: CopyValue<Option<Insta
 /// Watches the window (desktop only; a headless render has no window): when the app
 /// quits, the clipboard is cleared if it still holds a copied Secret value and every
 /// port-forward is killed (the macOS window loop never returns: no destructor runs).
-pub fn watch_window() {
+/// Nothing is cleaned when the close only asks a question (`asks`: [`super::quit`]).
+pub fn watch_window(asks: impl Fn() -> bool + 'static) {
     let Some(desktop) = try_consume_context::<DesktopContext>() else {
         return;
     };
     // Kept for the whole life of the window.
     let _handler = desktop.create_wry_event_handler(move |event, _target| match event {
         WindowLoopEvent::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            ..
+        } if asks() => {}
+        WindowLoopEvent::WindowEvent {
             event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
             ..
         }
-        | WindowLoopEvent::LoopDestroyed => {
-            clipboard::clear_on_quit();
-            kd_shell::live::stop_all_port_forwards();
-        }
+        | WindowLoopEvent::LoopDestroyed => clean_up(),
         _ => {}
     });
+}
+
+/// What every way out of the app does.
+pub(super) fn clean_up() {
+    clipboard::clear_on_quit();
+    kd_shell::live::stop_all_port_forwards();
 }
 
 // ------------------------------------------------------------------ dialogs
@@ -706,7 +723,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     } else {
         action_class.to_string()
     };
+    let exec = request.exec.as_ref();
     let buttons = PopupButtons {
+        terminal_label: offers_terminal(request)
+            .then(|| catalog.text(kd_catalog::pod_shell::keys::IN_TERMINAL)),
         cancel_label: catalog.text(keys::ACTION_CANCEL),
         action_label,
         action_class,
@@ -788,6 +808,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {consequences}
             {changes}
             {notes}
+            {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
             }
@@ -801,6 +822,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
 
 /// What the two buttons of the popup show.
 struct PopupButtons {
+    /// "Dans mon terminal", beside a shell that opens in the app.
+    terminal_label: Option<String>,
     /// "Annuler".
     cancel_label: String,
     /// "Supprimer" or "Ouvrir le shell".
@@ -819,9 +842,17 @@ struct PopupButtons {
 fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
     let cancel_view = view.clone();
     let press_view = view.clone();
+    let terminal_view = view.clone();
     let handles = view.handles;
     let state = view.state;
+    // The guard of the action button is the one of this button too.
+    let terminal_class = if buttons.action_class.contains("guarded") {
+        "btn guarded"
+    } else {
+        "btn"
+    };
     let PopupButtons {
+        terminal_label,
         cancel_label,
         action_label,
         action_class,
@@ -845,6 +876,21 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
                 onclick: move |_| cancel(&cancel_view),
                 "{cancel_label}"
+            }
+            if let Some(label) = terminal_label {
+                button {
+                    class: terminal_class,
+                    r#type: "button",
+                    disabled: *sent,
+                    onmounted: move |event| {
+                        remember_popup_button(handles, ConfirmButton::Terminal, event.data());
+                    },
+                    onfocus: move |_| popup_focused(state, ConfirmButton::Terminal),
+                    onblur: move |_| popup_blurred(state, ConfirmButton::Terminal),
+                    onclick: move |_| press_button(&terminal_view, press_terminal),
+                    {super::icons::external(13)}
+                    "{label}"
+                }
             }
             button {
                 class: "{action_class}",

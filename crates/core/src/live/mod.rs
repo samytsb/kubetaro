@@ -41,6 +41,7 @@ pub mod credentials;
 pub mod env_dump;
 pub mod resource;
 pub mod target;
+pub mod upgrade;
 pub mod watch_event;
 
 #[cfg(any(test, feature = "testkit"))]
@@ -72,6 +73,7 @@ pub use self::resource::{ResourcePathError, ResourceSpec};
 pub use self::target::{
     CaBundle, CaBundleError, ClusterTarget, ProxyEnv, ProxyUrl, TlsVerification, TrustAnchors,
 };
+pub use self::upgrade::{AsyncIo, UpgradedIo, is_upgrade};
 pub use self::watch_event::{RawObject, WatchEvent, WatchFailure};
 
 /// A boxed future that can move between threads, returned by the async methods of the

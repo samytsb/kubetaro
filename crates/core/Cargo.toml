@@ -75,6 +75,13 @@ base64 = { version = "0.23.1" }
 flate2 = { version = "1.1.11" }
 # Client certificate subject and issuer for the partition key, never the key.
 x509-cert = { version = "0.3.2" }
+# The shell in a container (`exec_stream`): the WebSocket frames and the key of its
+# handshake. The version dioxus-desktop already uses in the app, without its TLS nor its
+# own sockets: the bytes go through our transport.
+tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
+# The screen of that shell (`terminal`): reads the bytes of the container into a grid of
+# cells (colours, cursor, second screen of `vi` and `top`).
+vt100 = { version = "0.18.1" }
 # Kubeconfig parsing (read only, never written). serde_yaml is archived;
 # serde-saphyr is maintained and deserialize-focused.
 serde-saphyr = { version = "2.2.0" }

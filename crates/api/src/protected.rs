@@ -41,8 +41,12 @@
 //!    is answered with [`crate::Event::ActionUnavailable`] carrying
 //!    `protected.request_stale`, and an action that may no longer run with
 //!    [`crate::Event::ActionUnavailable`] and its reason.
+//!    An exec has two action buttons: the other one sends [`crate::Command::OpenShell`],
+//!    and its shell opens in the panel of the app ([`crate::pod_shell`]), not in a
+//!    terminal. [`ConfirmationRequest::exec`] says which of the two can.
 //! 4. Then:
-//!    - exec: [`crate::Event::ExecLaunched`] (a terminal opened),
+//!    - exec in the app: a new shell in the panel, no event (its end is said there);
+//!    - exec in a terminal: [`crate::Event::ExecLaunched`] (a terminal opened),
 //!      [`crate::Event::ExecCopied`] (no terminal could be opened: the command went to
 //!      the clipboard, or must be copied by the UI when `copied` is false),
 //!      [`crate::Event::ExecUnavailable`] (`exec.kubectl_not_found`,
@@ -353,6 +357,35 @@ pub struct ConfirmationRequest {
     /// change. `None` for the other actions (their JSON form is unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<WriteFacts>,
+    /// Where the shell of an exec can open. `None` for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exec: Option<ExecFacts>,
+}
+
+/// Where a shell can open: in the app ([`crate::Command::OpenShell`]) or in the terminal of
+/// the system ([`crate::Command::ConfirmProtectedAction`]). One of them always can: the
+/// host opens no popup otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecFacts {
+    /// The program the shell runs (`sh`, `bash`). `None` for `kubectl debug`: it adds a
+    /// container to the Pod, which only kubectl does.
+    pub program: Option<String>,
+    /// The app is connected to the cluster.
+    pub connected: bool,
+    /// kubectl was found.
+    pub kubectl: bool,
+}
+
+impl ExecFacts {
+    /// The app can open the shell itself.
+    pub fn in_app(&self) -> bool {
+        self.connected && self.program.is_some()
+    }
+
+    /// The terminal of the system can open it.
+    pub fn in_terminal(&self) -> bool {
+        self.kubectl
+    }
 }
 
 /// What the popup of a scale, a restart, a cordon, a suspend or a trigger shows besides

@@ -773,6 +773,9 @@ pub struct UiState {
     /// settings dialog. Kept across context switches (the conversation itself is in
     /// the host data).
     pub assistant: crate::assistant::AssistantUi,
+    /// The panel of the shells: its tabs, the one shown, who has the keyboard. Never what a
+    /// terminal shows.
+    pub shells: crate::shell_panel::ShellPanelUi,
 }
 
 /// What the last download of the logs did.
@@ -956,6 +959,7 @@ impl Default for UiState {
             fold: crate::frame::SidebarFold::default(),
             marks: crate::overview::marks::MarksUi::default(),
             assistant: crate::assistant::AssistantUi::default(),
+            shells: crate::shell_panel::ShellPanelUi::default(),
         }
     }
 }
@@ -1004,6 +1008,8 @@ impl UiState {
         };
         self.screen = screen;
         self.chain_owner = owner;
+        // An enlarged panel of shells would hide it.
+        self.shells.tall = false;
         // The popovers of the namespace token and of the columns, and the menu of a row,
         // belong to the screen they opened on.
         self.namespace_menu = None;
@@ -1178,6 +1184,7 @@ impl UiState {
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();
+        self.shells = self.shells.for_new_context();
         // The places and the pending palette actions belonged to the previous context.
         self.history.clear();
         self.show_pending = None;

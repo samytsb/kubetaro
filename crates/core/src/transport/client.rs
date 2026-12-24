@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::stream;
 use http::uri::{PathAndQuery, Uri};
-use http::{HeaderValue, header};
+use http::{HeaderValue, StatusCode, header};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper_rustls::{
@@ -30,6 +30,7 @@ use super::proxy::{ProxyRoute, expose_socks_credentials, proxy_route};
 use super::tls::TlsSettings;
 use crate::live::{
     ApiRequest, ApiResponse, BodyStream, BoxFuture, ClientIdentity, ClusterTarget, TransportError,
+    UpgradedIo, is_upgrade,
 };
 
 /// Errors inside the connector stack.
@@ -90,7 +91,7 @@ impl Shared {
             proxy: proxy_route(target, &options.proxy_env, &server_uri)?,
             connect_timeout: options.connect_timeout,
         };
-        let plain = connect.build_client(None)?;
+        let plain = connect.build_client(None, Versions::All)?;
         Ok(Shared {
             server_display: target.server_for_display(),
             server: target.server.clone(),
@@ -107,10 +108,20 @@ impl Shared {
     /// Sends one request (the auth layer already added the credentials).
     async fn send(&self, mut request: ApiRequest) -> Result<ApiResponse, TransportError> {
         let identity = request.extensions_mut().remove::<ClientIdentityInUse>();
-        let client = self.client_for(identity)?;
+        let upgrade = is_upgrade(&request);
+        let client = if upgrade {
+            // A connection of its own, in HTTP/1.1: HTTP/2 has no `Upgrade`, and the
+            // connection never goes back to a pool.
+            self.connect.build_client(
+                identity.as_ref().map(|used| &used.identity),
+                Versions::Http1,
+            )?
+        } else {
+            self.client_for(identity)?
+        };
         let request = self.prepare(request)?;
 
-        let response =
+        let mut response =
             match tokio::time::timeout(self.header_timeout, client.request(request)).await {
                 Err(_elapsed) => {
                     return Err(TransportError::Timeout {
@@ -124,6 +135,17 @@ impl Shared {
                 }
                 Ok(Ok(response)) => response,
             };
+        if upgrade && response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            let connection = hyper::upgrade::on(&mut response).await.map_err(|_| {
+                TransportError::ConnectionLost {
+                    server: self.server_display.clone(),
+                    reason: String::from("the connection closed while it was upgraded"),
+                }
+            })?;
+            response
+                .extensions_mut()
+                .insert(UpgradedIo::new(TokioIo::new(connection)));
+        }
         Ok(response.map(body_stream))
     }
 
@@ -142,7 +164,9 @@ impl Shared {
         {
             return Ok(client.clone());
         }
-        let client = self.connect.build_client(Some(&identity.identity))?;
+        let client = self
+            .connect
+            .build_client(Some(&identity.identity), Versions::All)?;
         tracing::debug!(
             server = %self.server_display,
             serial = identity.serial,
@@ -181,6 +205,15 @@ impl Shared {
     }
 }
 
+/// The HTTP versions a client offers to the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Versions {
+    /// HTTP/2, else HTTP/1.1.
+    All,
+    /// HTTP/1.1 only.
+    Http1,
+}
+
 /// How connections of one transport are made (everything but the client certificate).
 struct ConnectSettings {
     tls: TlsSettings,
@@ -193,6 +226,7 @@ impl ConnectSettings {
     fn build_client(
         &self,
         identity: Option<&ClientIdentity>,
+        versions: Versions,
     ) -> Result<HttpClient, TransportError> {
         let config = self.tls.client_config(identity)?;
         let mut tcp = HttpConnector::new();
@@ -230,8 +264,12 @@ impl ConnectSettings {
             }
             None => builder,
         };
+        let inner = match versions {
+            Versions::All => builder.enable_all_versions().wrap_connector(base),
+            Versions::Http1 => builder.enable_http1().wrap_connector(base),
+        };
         let connector = Connector {
-            inner: builder.enable_all_versions().wrap_connector(base),
+            inner,
             timeout: self.connect_timeout,
         };
         Ok(Client::builder(TokioExecutor::new())

@@ -47,7 +47,7 @@ use kd_api::detail::{DetailSummary, DetailTab, DetailView};
 use kd_api::edit::EditCause;
 use kd_api::group::GroupAction;
 use kd_api::protected::{
-    ConfirmationRequest, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
+    ConfirmationRequest, ExecFacts, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
 };
 use kd_api::resources::ResourceId;
 use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis};
@@ -126,6 +126,8 @@ pub enum ConfirmButton {
     Cancel,
     /// The action: "Supprimer" or "Ouvrir le shell".
     Action,
+    /// "Dans mon terminal": the other place of a shell that can open in the app too.
+    Terminal,
     /// The box of the names of a group: the arrows scroll it.
     Names,
 }
@@ -403,6 +405,8 @@ impl ProtectedData {
                 code,
                 params,
             } => self.refused(action, code, params),
+            // Its tab in the panel says the rest ([`crate::shell_panel`]).
+            Event::ShellOpened { pod } => self.close_dialog_of(&pod),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
                 // A drain answers with the exec events: its "pod" is the Node.
@@ -1008,17 +1012,50 @@ pub fn action_guarded(ui: &UiState, data: &ProtectedData) -> bool {
 /// the focus no more: Enter activates nothing. `None` while its guard runs, once it was
 /// sent (no double send), or without a popup.
 pub fn press_action(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
+    let request = take_press(ui, data)?;
+    let in_app = data
+        .confirmation
+        .as_ref()
+        .and_then(|confirmation| confirmation.exec.as_ref())
+        .is_some_and(ExecFacts::in_app);
+    Some(if data.group.request().is_some() {
+        Command::ConfirmGroupAction { request }
+    } else if in_app {
+        Command::OpenShell { request }
+    } else {
+        Command::ConfirmProtectedAction { request }
+    })
+}
+
+/// "Dans mon terminal" pressed, with the rules of [`press_action`]: the shell opens in the
+/// terminal of the user. `None` when the popup does not offer it ([`offers_terminal`]).
+pub fn press_terminal(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
+    if !data.confirmation.as_deref().is_some_and(offers_terminal) {
+        return None;
+    }
+    let request = take_press(ui, data)?;
+    Some(Command::ConfirmProtectedAction { request })
+}
+
+/// Whether the popup has the second button: the shell can open in the app, which is what
+/// its action button does, and in the terminal of the user.
+pub fn offers_terminal(request: &ConfirmationRequest) -> bool {
+    request
+        .exec
+        .as_ref()
+        .is_some_and(|facts| facts.in_app() && facts.in_terminal())
+}
+
+/// Takes the one press of the popup, for its request; `None` while its guard runs, once
+/// it was sent, or without a popup.
+fn take_press(ui: &mut UiState, data: &ProtectedData) -> Option<u64> {
     let request = pending_request(data)?;
     if action_guarded(ui, data) || ui.protected.popup.sent {
         return None;
     }
     ui.protected.popup.sent = true;
     ui.protected.popup.focus = None;
-    Some(if data.group.request().is_some() {
-        Command::ConfirmGroupAction { request }
-    } else {
-        Command::ConfirmProtectedAction { request }
-    })
+    Some(request)
 }
 
 /// What the safe button of the popup of a group does.
@@ -1353,6 +1390,8 @@ pub enum ProtectedKey {
     /// Enter while the action button of the popup has the focus: press it
     /// ([`press_action`]: nothing while its guard runs or once it was sent).
     Press,
+    /// Enter while "Dans mon terminal" has the focus: press it ([`press_terminal`]).
+    PressTerminal,
     /// Tab or Shift+Tab in the popup: the focus goes to this button (it stays in the
     /// popup).
     Focus(ConfirmButton),
@@ -1391,11 +1430,21 @@ pub fn modal_key(
         (ProtectedModal::Confirm(_), KeyName::Enter) => match focus {
             Some(ConfirmButton::Cancel) => ProtectedKey::Cancel,
             Some(ConfirmButton::Action) => ProtectedKey::Press,
+            Some(ConfirmButton::Terminal) => ProtectedKey::PressTerminal,
             Some(ConfirmButton::Names) | None => ProtectedKey::Hold,
         },
+        // Three buttons: "Annuler", "Dans mon terminal", "Ouvrir le shell".
+        (ProtectedModal::Confirm(request), KeyName::Tab) if offers_terminal(request) => {
+            use ConfirmButton::{Action, Cancel, Terminal};
+            ProtectedKey::Focus(match (focus, input.shift) {
+                (Some(Cancel), false) | (Some(Action), true) => Terminal,
+                (Some(Terminal), false) | (Some(Cancel) | None, true) => Action,
+                _ => Cancel,
+            })
+        }
         (ProtectedModal::Confirm(_), KeyName::Tab) => ProtectedKey::Focus(match focus {
             Some(ConfirmButton::Cancel) => ConfirmButton::Action,
-            Some(ConfirmButton::Action) => ConfirmButton::Cancel,
+            Some(ConfirmButton::Action | ConfirmButton::Terminal) => ConfirmButton::Cancel,
             Some(ConfirmButton::Names) | None if input.shift => ConfirmButton::Action,
             Some(ConfirmButton::Names) | None => ConfirmButton::Cancel,
         }),

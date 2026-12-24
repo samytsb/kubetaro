@@ -197,6 +197,14 @@ pub enum Command {
         /// [`ConfirmationRequest::request`].
         request: u64,
     },
+    /// The other button of the popup of an exec, "Open the shell": the shell of the
+    /// pending `request` opens in the app, in its panel, instead of the terminal of the
+    /// system ([`Command::ConfirmProtectedAction`]). Refused the same way. See
+    /// [`crate::pod_shell`].
+    OpenShell {
+        /// [`ConfirmationRequest::request`].
+        request: u64,
+    },
     /// Closes the confirmation popup without running the action (also forgets an edit
     /// whose dry run is in flight: its answer opens no popup).
     CancelProtectedAction,
@@ -549,6 +557,11 @@ pub enum Event {
         release: ObjectKey,
         /// Why.
         reason: HideReason,
+    },
+    /// A shell has its tab in the panel of the app ([`crate::pod_shell`]).
+    ShellOpened {
+        /// The Pod.
+        pod: ObjectKey,
     },
     /// The exec script runs in a terminal.
     ExecLaunched {
@@ -1419,6 +1432,7 @@ mod tests {
                     owner_name: "api-7d9f8b6c5".to_string(),
                 }],
             }),
+            exec: None,
         };
         let json = serde_json::to_string(&request).unwrap_or_default();
         assert!(json.contains(r#""consequence":"recreated""#), "{json}");
@@ -1508,6 +1522,7 @@ mod tests {
                 }],
                 more: 0,
             }),
+            exec: None,
         };
         let json = serde_json::to_string(&request).unwrap_or_default();
         assert!(json.contains(r#""action":"edit""#), "{json}");

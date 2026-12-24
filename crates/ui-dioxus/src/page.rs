@@ -96,7 +96,8 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// The Overview has its own file (`assets/overview.css`), appended, then the lists
 /// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
-/// then the assistant panel and its settings dialog (`assets/assistant.css`), then what is
+/// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
+/// panel of the shells (`assets/shell.css`), then what is
 /// not in a panel: the frame of the window (`assets/frame.css`: its layers, the sidebar,
 /// the main bar) and what lies over it (`assets/overlays.css`: dialogs, palette, sheet,
 /// menus, toasts).
@@ -106,6 +107,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/lists.css"),
     include_str!("../assets/issues.css"),
     include_str!("../assets/assistant.css"),
+    include_str!("../assets/shell.css"),
     include_str!("../assets/frame.css"),
     include_str!("../assets/overlays.css"),
 );

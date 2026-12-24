@@ -446,6 +446,9 @@ src/
                follows the remote until typed), `start_command` (the only builder of
                ConfirmPortForward)
   clipboard.rs "Copier" of a Secret value (cleared after 30 s on macOS), text copies
+  shell_panel.rs  the panel of the shells as plain data: tabs, the one shown, who has the
+               keyboard, the question before quitting; `screen` (size, scroll, selection,
+               colours) and `typing` (from a key to the bytes of a terminal)
   restart.rs   startup guard of live mode, relaunch after a core panic
   diagnostic.rs  what the UI adds to the diagnostic report (UI stack, locale, restarts)
   argo.rs      the Applications as plain data: the counts of their sidebar entry, tones
@@ -462,10 +465,13 @@ src/
   fixture/overview.rs  the Overview data of the fixtures (summary and series)
   fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
-    mod.rs       App (the only component with hooks), View, run_effects, wake loop,
-                 status wash tracker
+    mod.rs       App (the only component with hooks, but for the terminal of a shell),
+                 View, run_effects, wake loop, status wash tracker
     sidebar.rs   the context switcher (opens the picker), "Search or run…", the
                  tree of sections and entries (ui/kinds/mod.rs) with their counts
+    shell_panel.rs  the panel of the shells: tabs, the terminal (a component with its own
+                 wake-ups, 60 drawings a second at most), why a shell ended
+    quit.rs      "Quit?" while a shell runs, and the menu of macOS
     foot.rs      the sidebar foot: the Assistant entry, connection and identity, language button and
                  menu, the "⋯" menu (assistant settings, diagnostic report), the last
                  notice
@@ -911,8 +917,11 @@ and sends its action button once. Plain data in `protected.rs`, components in
   on a Pod node of the chain ("Terminal s"): the drawer of the Pod opens, then the
   container
   chooser on the default container of the detail (the first not ready), then the
-  popup. The answers: a toast ("Shell ouvert dans Terminal", "Commande copiée"),
-  or the exec banner in the banner slot (no terminal: the command to copy; kubectl not
+  popup. "Ouvrir le shell" sends `OpenShell`: the shell opens in the panel at the bottom
+  (T1 to T6 of `docs/behaviour.md`, `tests/pod_shell.rs`), and the text of a terminal goes
+  through `PodShells`, never through a command, an event or a frame. "Dans mon terminal"
+  sends the usual confirmation. Its answers: a toast ("Shell ouvert dans Terminal",
+  "Commande copiée"), or the exec banner in the banner slot (no terminal: the command to copy; kubectl not
   found: the command and how the PATH was read; the script failed).
 - **Delete.** "Supprimer…" last of the buttons of the action bar of the drawer (the
   trash icon and the label in critical text, `⌘⌫` on its keycap; every listed kind,

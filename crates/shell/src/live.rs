@@ -650,6 +650,7 @@ pub struct LiveHost {
     pub(crate) palette: crate::palette::PaletteCell,
     pub(crate) fleet: kd_api::fleet::FleetCell,
     pub(crate) usage: kd_api::usage::UsageCell,
+    pub(crate) shells: crate::pod_shell::PodShells,
     pub(crate) events: EventReceiver,
     pub(crate) commands: CommandSender,
     pub(crate) contexts: Vec<ContextEntry>,
@@ -724,6 +725,11 @@ impl LiveHost {
     /// The CPU and memory that Pods and Nodes use, published at each reading.
     pub fn usage(&self) -> kd_api::usage::UsageCell {
         self.usage.clone()
+    }
+
+    /// The shells open in the panel of the app.
+    pub fn shells(&self) -> crate::pod_shell::PodShells {
+        self.shells.clone()
     }
 
     /// The event receiver (keep a single reader).
@@ -1090,6 +1096,14 @@ impl Host {
         match self {
             Host::Live(host) => host.usage(),
             Host::NoContext(host) => host.usage(),
+        }
+    }
+
+    /// The shells open in the panel of the app (none before the first pick).
+    pub fn shells(&self) -> crate::pod_shell::PodShells {
+        match self {
+            Host::Live(host) => host.shells(),
+            Host::NoContext(_) => crate::pod_shell::PodShells::default(),
         }
     }
 

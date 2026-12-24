@@ -25,6 +25,9 @@ In scope:
   a Secret value, which uses the concealed pasteboard type and is cleared after 30 s on
   macOS, and the YAML tab's Copy of a Secret read in full, a plain copy of its data in
   base64 (see the known limits);
+- anything typed or shown in a shell of the app that reaches the logs, the disk, the
+  diagnostic report or the assistant, or text of a container that makes the app do
+  something else than draw it (set the clipboard, open a link, type in the shell);
 - an exec plugin that runs without your approval, or after its program, arguments or
   environment changed without a new approval;
 - a plugin folder added with "Add folder…" (kept in `plugin_folders` of
@@ -81,7 +84,8 @@ the app never reads it, but the transport buffers are not wiped; while you edit 
 object in its YAML tab, the draft lives in the webview (and, for a Secret, holds its
 data in base64): the host keeps the object read for the edit in memory only, and no
 draft, patch or Secret value reaches a log, the store or the assistant, but the heap of
-the webview is not wiped; what an exec plugin
+the webview is not wiped; what a shell shows and what you type in it are not wiped from
+memory either once it is closed; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
 does; a hard kill of the app (SIGKILL, power loss) leaves kubectl running until you kill

@@ -42,6 +42,7 @@ use kd_api::{
     Code, Command, ConnectionCommand, Event, EventMessage, Generation, ObjectKey, Params,
     UnixMillis,
 };
+use kd_shell::pod_shell::PodShells;
 use kd_shell::{ContextEntry, Host, HostChoice, HostError, HostStatus, LiveConfig};
 use tokio::sync::Notify;
 
@@ -233,6 +234,8 @@ pub struct Fixture {
     /// Where the settings dialog of the assistant saves its key: a key store in memory
     /// (never the Keychain), or the one of the configuration of [`Source::offline`].
     pub key_store: Arc<dyn kd_shell::ApiKeyStore>,
+    /// The shells of the panel (none by default; `PodShells::draw` adds some).
+    pub shells: PodShells,
 }
 
 impl Fixture {
@@ -263,6 +266,7 @@ impl Fixture {
             fleet: FleetCell::default(),
             usage: Arc::default(),
             key_store: Arc::new(kd_shell::MemoryKeyStore::default()),
+            shells: PodShells::default(),
         }
     }
 
@@ -443,6 +447,14 @@ impl Source {
         match self {
             Source::Host(running) => Some(Arc::clone(&running.notify)),
             Source::Fixture(_) => None,
+        }
+    }
+
+    /// The shells open in the panel of the app ([`crate::shell_panel`]).
+    pub fn shells(&self) -> PodShells {
+        match self {
+            Source::Host(running) => running.read().host.shells(),
+            Source::Fixture(fixture) => fixture.shells.clone(),
         }
     }
 
@@ -1056,6 +1068,7 @@ impl HostData {
             event @ (Event::ConfirmationRequired { .. }
             | Event::ConfirmationRejected { .. }
             | Event::ActionUnavailable { .. }
+            | Event::ShellOpened { .. }
             | Event::ExecLaunched { .. }
             | Event::ExecCopied { .. }
             | Event::ExecUnavailable { .. }

@@ -8,10 +8,11 @@
 //!   [`Scenario::RbacLimited`] the read is refused (403): the inline banner names the
 //!   user and gives the `kubectl auth can-i get secrets` command.
 //! - Exec: `s` flow on the S1 Pod, the container chooser on its default container, the
-//!   popup and its "Ouvrir le shell" button, then the injected launcher: no terminal
+//!   popup and its "Dans mon terminal" button, then the injected launcher: no terminal
 //!   opened, so the command comes back for the UI to copy (`ExecCopied`, `copied:
 //!   false`). A fake `kubectl` is put on the PATH of the host so that the exec can be
-//!   built; it is never run.
+//!   built; it is never run. "Ouvrir le shell" opens a shell of the fake cluster in the
+//!   panel, without any kubectl; a 403 is said there.
 //! - Edit: the editor of the YAML tab of the S1 Secret, one value changed: nothing is
 //!   sent while the user types; "Vérifier…" sends one dry-run `PATCH` (its exact query,
 //!   content type and body), the popup shows the changed path with its value masked;
@@ -25,15 +26,18 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 use kd_api::detail::{DetailPresence, DetailTab};
+use kd_api::pod_shell::{ShellEnd, ShellState};
 use kd_api::{Code, Command, Kind, ObjectKey};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::Host;
 use kd_shell::testkit::{Scenario, start_live_in_process};
 use kd_ui_dioxus::fixture::detail_ui;
 use kd_ui_dioxus::protected::{
-    ConfirmButton, ProtectedNotice, exec_request, open_pending_exec, press_action, reconcile_popup,
+    ConfirmButton, ProtectedData, ProtectedNotice, exec_request, open_pending_exec, press_action,
+    press_terminal, reconcile_popup,
 };
 use kd_ui_dioxus::secret_values::{ValuesState, show, state_of};
+use kd_ui_dioxus::shell_panel::take_list;
 use kd_ui_dioxus::source::{Fixture, HostData, Source, YamlAnswer};
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -104,6 +108,7 @@ fn render(host: &Host, data: &HostData, ui: UiState) -> String {
         host.now(),
     );
     fixture.data = data.clone();
+    fixture.shells = host.shells();
     let context = AppContext {
         source: Source::fixture(fixture),
         catalog: Catalog::french_utc(),
@@ -120,19 +125,24 @@ fn render(host: &Host, data: &HostData, ui: UiState) -> String {
 /// and presses its action button as a click would: nothing during its guard, then the
 /// confirmation once. Returns the command to send.
 fn press_after_guard(ui: &mut UiState, data: &HostData) -> Command {
+    press_button_after_guard(ui, data, press_action)
+}
+
+/// [`press_after_guard`] with the button `press` presses.
+fn press_button_after_guard(
+    ui: &mut UiState,
+    data: &HostData,
+    press: fn(&mut UiState, &ProtectedData) -> Option<Command>,
+) -> Command {
     let t0 = Instant::now();
     ui.clock = Clock::Fixed(t0);
     reconcile_popup(&mut ui.protected, &data.protected, t0);
     assert_eq!(ui.protected.popup.focus, Some(ConfirmButton::Cancel));
     ui.clock = Clock::Fixed(t0 + Duration::from_millis(100));
-    assert_eq!(
-        press_action(ui, &data.protected),
-        None,
-        "the guard holds it"
-    );
+    assert_eq!(press(ui, &data.protected), None, "the guard holds it");
     ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
-    let command = press_action(ui, &data.protected).expect("the press after the guard");
-    assert_eq!(press_action(ui, &data.protected), None, "sent once");
+    let command = press(ui, &data.protected).expect("the press after the guard");
+    assert_eq!(press(ui, &data.protected), None, "sent once");
     command
 }
 
@@ -435,11 +445,11 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     let confirmation = data.protected.confirmation.clone().expect("the popup");
     let html = render(&host, &data, ui.clone());
     assert!(
-        html.contains(">Ouvrir le shell</button>"),
-        "its action button"
+        html.contains(">Ouvrir le shell</button>") && html.contains("Dans mon terminal"),
+        "its two action buttons"
     );
 
-    let command = press_after_guard(&mut ui, &data);
+    let command = press_button_after_guard(&mut ui, &data, press_terminal);
     assert_eq!(
         command,
         Command::ConfirmProtectedAction {
@@ -477,6 +487,96 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     assert!(html.contains("id=\"kd-exec-command\""));
     host.shutdown().expect("the host stops");
     drop(cluster);
+}
+
+/// Asks for a shell in the S1 Pod and presses "Ouvrir le shell".
+fn open_a_shell(host: &Host, data: &mut HostData) -> UiState {
+    let pod = kd_shell::stories::s1_pod();
+    open_detail(host, data, &pod);
+    let mut ui = detail_ui(pod.clone(), DetailTab::Overview);
+    ui.protected.exec_pending = Some(pod);
+    open_pending_exec(&mut ui, data.detail.as_deref());
+    let chooser = ui.protected.chooser.take().expect("the chooser");
+    let request = exec_request(&chooser, Locale::Fr).expect("a container");
+    ask_until_confirmation(host, data, &request);
+    // No kubectl on this machine: the app is the only place.
+    let html = render(host, data, ui.clone());
+    assert!(!html.contains("Dans mon terminal"));
+    let command = press_after_guard(&mut ui, data);
+    assert!(matches!(command, Command::OpenShell { .. }));
+    assert!(host.shells().list().is_empty(), "nothing before the press");
+    send(host, command);
+    assert!(fold_until(host, data, |data| {
+        data.protected.confirmation.is_none()
+    }));
+    let _ = take_list(&mut ui, host.shells().list());
+    ui
+}
+
+/// Waits for `done` on the shells of the host.
+fn wait_shell(host: &Host, what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + STEP;
+    while !done() {
+        assert!(
+            Instant::now() < deadline,
+            "{what}: {:?}",
+            host.shells().list()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn exec_opens_a_shell_in_the_panel_and_it_answers() {
+    let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let mut data = HostData::default();
+    let mut ui = open_a_shell(host, &mut data);
+    let shells = host.shells();
+    let id = ui.shells.active.expect("its tab is shown");
+    assert!(ui.shells.focused, "it has the keyboard");
+
+    let shows = |text: &str| {
+        let view = shells.view(id, None).expect("its terminal");
+        view.lines.iter().any(|line| line.text().contains(text))
+    };
+    wait_shell(host, "the prompt", || shows("/ #"));
+    shells.send(id, b"hello\r".to_vec());
+    wait_shell(host, "the answer", || shows("sh: hello: not found"));
+    let _ = take_list(&mut ui, shells.list());
+    let html = render(host, &data, ui.clone());
+    assert!(html.contains("sh: hello: not found") && html.contains("sh-mark runs"));
+    // What the program said is on screen and nowhere else.
+    assert!(!format!("{data:?}{ui:?}{:?}", host.status()).contains("not found"));
+
+    shells.close(id);
+    assert!(shells.list().is_empty());
+    live.shutdown().expect("the live host stops");
+}
+
+#[test]
+fn a_403_on_the_shell_is_said_in_its_tab() {
+    let live = start_live_in_process(Scenario::RbacLimited).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let mut data = HostData::default();
+    let mut ui = open_a_shell(host, &mut data);
+    let shells = host.shells();
+    wait_shell(host, "the refusal", || {
+        matches!(
+            shells.list().first().map(|tab| tab.state.clone()),
+            Some(ShellState::Ended(ShellEnd::Forbidden { .. }))
+        )
+    });
+    let _ = take_list(&mut ui, shells.list());
+    let html = render(host, &data, ui);
+    assert!(html.contains("(403)") && html.contains("pods/exec"));
+    assert!(
+        html.contains("cannot get resource"),
+        "what the cluster said"
+    );
+    live.shutdown().expect("the live host stops");
 }
 
 /// The draft of the editor once its "Vérifier…" ran: the command it sends.

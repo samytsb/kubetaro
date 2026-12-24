@@ -78,6 +78,7 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::StopLogs
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
+        | Command::OpenShell { .. }
         | Command::CancelProtectedAction
         | Command::RequestGroupAction { .. }
         | Command::ConfirmGroupAction { .. }
@@ -147,6 +148,7 @@ impl<R: TableRow> Table<R> {
             | Command::StopLogs
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
+            | Command::OpenShell { .. }
             | Command::CancelProtectedAction
             | Command::RequestGroupAction { .. }
             | Command::ConfirmGroupAction { .. }

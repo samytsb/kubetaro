@@ -63,6 +63,7 @@ use secrecy::{ExposeSecret, SecretString};
 
 use super::BoxFuture;
 use super::api::{ApiRequest, ApiResponse, ApiTransport, BodyStream, TransportError};
+use crate::exec_stream::fake::FakeProgram;
 
 /// Which requests a route answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +148,8 @@ enum Outcome {
     Fail(TransportError),
     /// `send` never resolves (no response headers).
     Hang,
+    /// The connection becomes the terminal of this program.
+    Exec(FakeProgram),
 }
 
 /// A scripted response.
@@ -212,6 +215,13 @@ impl FakeResponse {
     pub fn hang() -> Self {
         let mut response = FakeResponse::status(200);
         response.outcome = Outcome::Hang;
+        response
+    }
+
+    /// The answer to an exec: `101`, then `program` at the other end.
+    pub fn exec(program: FakeProgram) -> Self {
+        let mut response = FakeResponse::status(101);
+        response.outcome = Outcome::Exec(program);
         response
     }
 
@@ -581,6 +591,7 @@ impl ApiTransport for FakeApiServer {
                 Outcome::Respond => Ok(response.into_response()),
                 Outcome::Fail(error) => Err(error),
                 Outcome::Hang => std::future::pending().await,
+                Outcome::Exec(program) => Ok(program.answer(&request)),
             }
         })
     }

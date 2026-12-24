@@ -83,6 +83,8 @@ pub enum ReplyBody {
     Truncated { declared: usize, sent: Vec<u8> },
     /// Sends nothing at all and closes the connection (the request was read).
     HangUp,
+    /// No body: after the headers (a `101`), sends back every byte it reads.
+    Echo,
 }
 
 /// What the server answers.
@@ -286,6 +288,10 @@ fn serve_connection(
             .map(|certificate| certificate.to_vec());
         requests.lock().unwrap().push(request.clone());
         let reply = handler(&request);
+        if matches!(reply.body, ReplyBody::Echo) {
+            let _ = echo(&mut tls, &reply);
+            return;
+        }
         if write_reply(&mut tls, reply).is_err() {
             return;
         }
@@ -327,12 +333,34 @@ fn read_request(stream: &mut impl Read) -> Option<SeenRequest> {
     })
 }
 
-fn write_reply(stream: &mut impl Write, reply: Reply) -> std::io::Result<()> {
-    thread::sleep(reply.delay);
+/// The headers of `reply`, then every byte of the client back to it, until it closes.
+fn echo(stream: &mut (impl Read + Write), reply: &Reply) -> std::io::Result<()> {
+    stream.write_all(head(reply).as_bytes())?;
+    stream.write_all(b"\r\n")?;
+    stream.flush()?;
+    let mut buffer = [0_u8; 1024];
+    loop {
+        let read = stream.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(());
+        }
+        stream.write_all(&buffer[..read])?;
+        stream.flush()?;
+    }
+}
+
+/// The status line and the headers of `reply`, without the empty line.
+fn head(reply: &Reply) -> String {
     let mut head = format!("HTTP/1.1 {} Test\r\n", reply.status);
     for (name, value) in &reply.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
+    head
+}
+
+fn write_reply(stream: &mut impl Write, reply: Reply) -> std::io::Result<()> {
+    thread::sleep(reply.delay);
+    let mut head = head(&reply);
     match reply.body {
         ReplyBody::Fixed(body) => {
             head.push_str(&format!("content-length: {}\r\n\r\n", body.len()));
@@ -364,6 +392,8 @@ fn write_reply(stream: &mut impl Write, reply: Reply) -> std::io::Result<()> {
         }
         // Ends the connection before any answer.
         ReplyBody::HangUp => Err(std::io::Error::other("hung up on purpose")),
+        // `serve_connection` does not come here for it.
+        ReplyBody::Echo => Err(std::io::Error::other("the connection is not HTTP any more")),
     }
 }
 
