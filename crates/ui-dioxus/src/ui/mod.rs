@@ -60,6 +60,7 @@ pub mod eso_history;
 pub mod foot;
 pub mod group;
 pub mod header;
+mod helm;
 pub mod icons;
 pub mod issues;
 pub mod kinds;

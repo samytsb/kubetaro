@@ -3,7 +3,7 @@
 //! (`workloads`, `network`, `config`, `storage`, `cluster`, `access`) for their own
 //! labels, plus `argo` (the Argo CD kinds, the table and the "Why?" of an
 //! Application) and `cert_manager` (the cert-manager kinds, the table and the "Why?"
-//! of a Certificate).
+//! of a Certificate) and `helm` (the releases of Helm and their detail).
 //!
 //! Their texts are in the locale files ([`crate::tables`]): a UI asks
 //! [`crate::Catalog::text`] for these keys like for any other.
@@ -13,6 +13,7 @@ pub mod argo;
 pub mod cert_manager;
 mod cluster;
 mod config;
+pub mod helm;
 mod network;
 pub mod storage;
 mod workloads;
@@ -111,6 +112,7 @@ pub fn all_keys() -> Vec<&'static str> {
         access::KEYS,
         argo::KEYS,
         cert_manager::KEYS,
+        helm::KEYS,
     ] {
         all.extend_from_slice(group);
     }
@@ -126,6 +128,7 @@ pub fn category_key(category: KindCategory) -> &'static str {
         KindCategory::Storage => "kinds.category.storage",
         KindCategory::Cluster => "kinds.category.cluster",
         KindCategory::Access => "kinds.category.access",
+        KindCategory::Helm => "kinds.category.helm",
         KindCategory::Custom => "kinds.category.custom",
     }
 }

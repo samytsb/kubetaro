@@ -60,6 +60,7 @@
 //! - [`edit`]: the editor of the YAML tab ("Éditer", ⌘E): its draft, "Vérifier…" (the
 //!   host checks it, then opens its popup), the answers shown in the editor, and the
 //!   question before a changed draft is left.
+//! - [`helm`]: the content of the Helm release open in the detail, read on request;
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
 //!   read, no confirmation; the values while the Secret stays open, never sent anywhere.
 //! - [`port_forward`]: port-forward ("Redirection de port…", `⇧F`, "Rediriger…" of a
@@ -98,6 +99,7 @@ pub mod fixture;
 pub mod frame;
 pub mod fx;
 pub mod group;
+pub mod helm;
 pub mod issues;
 pub mod keys;
 pub mod language;

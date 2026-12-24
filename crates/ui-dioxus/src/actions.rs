@@ -7,7 +7,7 @@
 //!
 //! Every object the app lists has "Éditer" (⌘E: its YAML tab in edit mode,
 //! [`crate::edit`]) and "Supprimer…" (⌘⌫); an owner of the chain (a name-only
-//! reference, no API path) has neither. Some kinds add their own actions, which the bar
+//! reference, no API path) and a Helm release (read only) have neither. Some kinds add their own actions, which the bar
 //! draws left of "Éditer":
 //! - a Pod: "Logs" (`l`), "Shell" (`s`) and "Redirection de port…" (`⇧F`);
 //! - a Service, a Deployment or a StatefulSet: "Redirection de port…" (the dialog of the
@@ -299,8 +299,9 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
         actions.push(ObjectAction::ShowValues);
     }
     // Every object the app lists has a YAML tab, and can be edited and deleted (the
-    // API server decides what is mutable); an owner has no API path.
-    if key.kind != Kind::Owner {
+    // API server decides what is mutable); an owner has no API path, and a Helm release
+    // is read from its Secrets: the app only shows it.
+    if key.kind != Kind::Owner && !kd_api::helm::is_release(key.kind) {
         actions.extend([ObjectAction::Edit, ObjectAction::Delete]);
     }
     actions.push(ObjectAction::CopyName);

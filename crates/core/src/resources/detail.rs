@@ -89,6 +89,7 @@ pub fn resource_detail_view(
                 ports: Vec::new(),
                 metadata_only,
                 issuance: None,
+                release: None,
             };
             (
                 DetailPresence::Present,
@@ -129,6 +130,10 @@ pub fn resource_detail_view(
                 ports,
                 metadata_only,
                 issuance: None,
+                release: crate::helm::is_releases(kind)
+                    .then(|| crate::helm::summary_of(object))
+                    .flatten()
+                    .map(Box::new),
             };
             (
                 DetailPresence::Present,

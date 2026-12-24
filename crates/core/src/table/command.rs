@@ -86,6 +86,8 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::ReviewEdit { .. }
         | Command::ShowSecretValues { .. }
         | Command::HideSecretValues
+        | Command::ReadRelease { .. }
+        | Command::HideRelease
         | Command::OpenKind { .. }
         | Command::CloseKind
         | Command::SetKindNamespace { .. }
@@ -153,6 +155,8 @@ impl<R: TableRow> Table<R> {
             | Command::ReviewEdit { .. }
             | Command::ShowSecretValues { .. }
             | Command::HideSecretValues
+            | Command::ReadRelease { .. }
+            | Command::HideRelease
             | Command::OpenKind { .. }
             | Command::CloseKind
             | Command::SetKindNamespace { .. }

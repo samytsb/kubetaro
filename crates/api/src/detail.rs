@@ -93,6 +93,8 @@ impl DetailTab {
             .filter(|tab| match tab {
                 DetailTab::Why => DetailTab::has_why(kind),
                 DetailTab::Logs => kind == Kind::Pod,
+                // Not an object of the cluster: no Event names it, and it has no YAML.
+                DetailTab::Events | DetailTab::Yaml => !crate::helm::is_release(kind),
                 _ => true,
             })
             .collect()

@@ -16,6 +16,7 @@ use kd_api::codes::param;
 use kd_api::resources::{KindList, ResourceKind};
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_core::discovery::{build_kind_list, discover};
+use kd_core::helm::{ContentOutcome, read_content};
 use kd_core::kinds::builtin_kinds;
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
@@ -27,6 +28,7 @@ use tokio::task::AbortHandle;
 
 use super::EngineInput;
 use crate::detail::{DetailInput, YamlOutcome};
+use crate::helm_content::ReleaseInput;
 use crate::kinds::{KindAction, KindInput, TableRef};
 
 /// The generic browser requests of one connected session.
@@ -36,6 +38,8 @@ pub(super) struct KindTasks {
     tables: BTreeMap<TableRef, (AbortHandle, Arc<Notify>)>,
     detail: Option<AbortHandle>,
     yaml: Option<AbortHandle>,
+    /// The read of the content of a Helm release.
+    release: Option<AbortHandle>,
     discovery: Option<AbortHandle>,
 }
 
@@ -83,6 +87,7 @@ impl KindTasks {
             tables: BTreeMap::new(),
             detail: None,
             yaml: None,
+            release: None,
             discovery: Some(discovery),
         }
     }
@@ -144,6 +149,34 @@ impl KindTasks {
                 });
                 self.yaml = Some(task.abort_handle());
             }
+            KindAction::ReadRelease {
+                id,
+                release,
+                revision,
+            } => {
+                self.cancel_release();
+                let transport = Arc::clone(&self.transport);
+                let inputs = self.inputs.clone();
+                let task = tokio::spawn(async move {
+                    let outcome = read_content(&*transport, &release, revision).await;
+                    // One line: what happened, never a name nor a text.
+                    let said = match &outcome {
+                        ContentOutcome::Read(_) => "read",
+                        ContentOutcome::Failed { code, .. } => code.as_str(),
+                    };
+                    tracing::debug!(outcome = %said, "helm release read");
+                    let _ = inputs.send(EngineInput::ReleaseContent(ReleaseInput { id, outcome }));
+                });
+                self.release = Some(task.abort_handle());
+            }
+            KindAction::CancelRelease => self.cancel_release(),
+        }
+    }
+
+    /// Aborts the read of a content in flight (its answer never comes).
+    fn cancel_release(&mut self) {
+        if let Some(task) = self.release.take() {
+            task.abort();
         }
     }
 
@@ -175,6 +208,7 @@ impl Drop for KindTasks {
         for (task, _) in self.tables.values() {
             task.abort();
         }
+        self.cancel_release();
         for task in [self.detail.take(), self.yaml.take(), self.discovery.take()]
             .into_iter()
             .flatten()

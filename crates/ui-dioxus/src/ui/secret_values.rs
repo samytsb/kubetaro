@@ -273,7 +273,7 @@ fn copy_value(view: &View, secret: &ObjectKey, index: usize, key: &str) {
 
 /// A read that failed: what failed (the 403 with the user), the `kubectl auth can-i`
 /// command to copy, or the action to take, and the code.
-fn values_failure(view: &View, code: Code, params: &Params) -> Element {
+pub(super) fn values_failure(view: &View, code: Code, params: &Params) -> Element {
     let catalog = view.catalog();
     let now = view.frame.now;
     let title = reason_text(view, code, params);

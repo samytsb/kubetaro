@@ -95,7 +95,9 @@ script, so its header is the plain ground; to see the picture, serve a copy of t
 `<script src="/fx/header.js"></script>` at the end of its body. `tests/group.rs` writes the checked
 rows of a list, their bar and menu, and the popup of a group action at each step
 (`group-pods`, `group-asking`, `group-result`...), each also by night, at 1100 x 700, and in
-the languages with the longest words. `tests/smoke.rs` writes the picker, the
+the languages with the longest words. `tests/helm.rs` writes the Helm releases, their empty
+and limited lists, and each part of a release (`helm-list`, `helm-detail`, `helm-values`...),
+by day and by night. `tests/smoke.rs` writes the picker, the
 Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
 tables
 and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
@@ -432,6 +434,8 @@ src/
                draft is left (hold_leave)
   secret_values.rs  the values of the open Secret ("Afficher les valeurs") as plain
                data: the accept rules of the host's answers, `sent`, `forget_elsewhere`
+  helm.rs      the content of the open Helm release as plain data: what was asked for,
+               its answer, its tab, `forget_elsewhere`
   protected/fixture.rs  fixture data of the protected actions (tests)
   port_forward.rs  port-forward as plain data: `request` (the one entry point of the
                bar button, `⇧F`, the palette row, "Rediriger…" of a declared port,
@@ -452,6 +456,7 @@ src/
   fixture.rs   (feature fixtures: the tests only) hand-built data for headless
                renders: a Pods table resyncing from the cache, the ESO view, the S1
                chain, the multi-track chain and S4, the twelve contexts of the picker
+  fixture/helm.rs      invented Helm releases
   fixture/overview.rs  the Overview data of the fixtures (summary and series)
   fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
@@ -499,6 +504,8 @@ src/
                  modifications ?"
     secret_values.rs  the values part of a Secret detail: the button, the values, "Copier",
                  the 403 banner
+    helm.rs      the Overview of a Helm release: its history, "Afficher le contenu", the
+                 values, the notes and the objects
     port_forward.rs  the port-forward dialog and the "Redirections de port" page:
                  its rows, the unfolded row
     ports.rs     the declared ports of a detail (the "Ports" section of a Service, a

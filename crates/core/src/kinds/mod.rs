@@ -11,6 +11,7 @@
 //! | `access.rs` | Contrôle d'accès | ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings, CertificateSigningRequests |
 //! | `argo.rs` | Ressources personnalisées | Argo CD: Applications, ApplicationSets, AppProjects |
 //! | `cert_manager.rs` | Ressources personnalisées | cert-manager: Certificates, CertificateRequests, Issuers, ClusterIssuers, Orders, Challenges |
+//! | `helm.rs` | Helm | The releases of Helm, read from the labels of its Secrets ([`crate::helm`]) |
 //!
 //! Every kind a CRD defines goes to "Ressources personnalisées" with the default hooks
 //! ([`DefaultKinds`]), but those of Argo CD and cert-manager, which have their own
@@ -51,6 +52,7 @@ pub mod argo;
 pub mod cert_manager;
 mod cluster;
 mod config;
+pub mod helm;
 mod network;
 mod storage;
 mod workloads;
@@ -72,6 +74,7 @@ pub use self::argo::ArgoKinds;
 pub use self::cert_manager::CertManagerKinds;
 pub use self::cluster::ClusterKinds;
 pub use self::config::ConfigKinds;
+pub use self::helm::HelmKinds;
 pub use self::network::NetworkKinds;
 pub use self::storage::StorageKinds;
 pub use self::workloads::WorkloadKinds;
@@ -356,6 +359,7 @@ static CLUSTER: ClusterKinds = ClusterKinds;
 static ACCESS: AccessKinds = AccessKinds;
 static ARGO: ArgoKinds = ArgoKinds;
 static CERT_MANAGER: CertManagerKinds = CertManagerKinds;
+static HELM: HelmKinds = HelmKinds;
 static DEFAULT: DefaultKinds = DefaultKinds;
 
 /// The six groups, in sidebar order.
@@ -374,7 +378,8 @@ pub fn group_of(group: &str, plural: &str) -> Option<&'static dyn KindEnricher> 
 }
 
 /// The hooks of a kind: its group, the Argo CD hooks for `argoproj.io`, the
-/// cert-manager hooks for its two groups, or the defaults (other CRD kinds).
+/// cert-manager hooks for its two groups, those of the Helm releases, or the defaults
+/// (other CRD kinds).
 pub fn enricher_for(kind: &ResourceKind) -> &'static dyn KindEnricher {
     if let Some(group) = group_of(&kind.group, &kind.plural) {
         return group;
@@ -382,6 +387,7 @@ pub fn enricher_for(kind: &ResourceKind) -> &'static dyn KindEnricher {
     match kind.group.as_str() {
         argo::ARGO_GROUP => &ARGO,
         cert_manager::GROUP | cert_manager::ACME_GROUP => &CERT_MANAGER,
+        helm::GROUP if crate::helm::is_releases(kind) => &HELM,
         _ => &DEFAULT,
     }
 }
@@ -474,10 +480,10 @@ pub fn resource_kind(kind: &KindRef, category: KindCategory) -> ResourceKind {
     }
 }
 
-/// Every kind of the six groups, in sidebar order: the kind list of a cluster whose
-/// discovery failed.
+/// Every kind of the six groups, in sidebar order, then the releases of Helm: the kind
+/// list of a cluster whose discovery failed.
 pub fn builtin_kinds() -> Vec<ResourceKind> {
-    groups()
+    let mut kinds: Vec<ResourceKind> = groups()
         .into_iter()
         .flat_map(|enricher| {
             enricher
@@ -485,7 +491,9 @@ pub fn builtin_kinds() -> Vec<ResourceKind> {
                 .iter()
                 .map(move |kind| resource_kind(kind, enricher.category()))
         })
-        .collect()
+        .collect();
+    crate::helm::add_releases(&mut kinds);
+    kinds
 }
 
 /// A summary line, for the group hooks: `label` is a catalog key.

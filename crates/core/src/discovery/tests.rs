@@ -129,6 +129,8 @@ fn the_kind_list_keeps_the_preferred_version_and_sorts_by_section() {
             "secrets",
             "leases",
             "nodes",
+            // Read from the Secrets, which this cluster lists.
+            "releases",
             "certificates",
             "externalsecrets"
         ]

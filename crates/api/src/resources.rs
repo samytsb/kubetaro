@@ -109,6 +109,9 @@ pub enum KindCategory {
     /// ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings,
     /// CertificateSigningRequests ("Contrôle d'accès").
     Access,
+    /// The releases of Helm ([`crate::helm`]): the core builds them from the labels of
+    /// the Secrets of Helm.
+    Helm,
     /// Every kind defined by a CRD, grouped by API group ("Ressources personnalisées").
     Custom,
 }
@@ -116,13 +119,14 @@ pub enum KindCategory {
 impl KindCategory {
     /// The sections in the order of the group files of kd-core. The sidebar draws them
     /// in its own order, "Cluster" first (the UI's `ui::kinds::SECTIONS`).
-    pub const ALL: [KindCategory; 7] = [
+    pub const ALL: [KindCategory; 8] = [
         KindCategory::Workloads,
         KindCategory::Network,
         KindCategory::Config,
         KindCategory::Storage,
         KindCategory::Cluster,
         KindCategory::Access,
+        KindCategory::Helm,
         KindCategory::Custom,
     ];
 
@@ -135,6 +139,7 @@ impl KindCategory {
             KindCategory::Storage => "storage",
             KindCategory::Cluster => "cluster",
             KindCategory::Access => "access",
+            KindCategory::Helm => "helm",
             KindCategory::Custom => "custom",
         }
     }
@@ -504,6 +509,10 @@ pub struct ResourceSummary {
     /// detail holds; `None` for any other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuance: Option<Box<cert_manager::IssuanceChain>>,
+    /// A Helm release: its history, from the labels of its Secrets; `None` for any other
+    /// kind (and before it is read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Box<crate::helm::ReleaseSummary>>,
 }
 
 // ------------------------------------------------------------------ Argo CD

@@ -422,6 +422,7 @@ pub(crate) fn object_icon(key: &ObjectKey) -> Element {
         Kind::ConfigMap => icons::config(16),
         Kind::Resource(id) if id == argo::applications() => icons::argo(16),
         Kind::Resource(id) if id == cert_manager::certificates() => icons::certificate(16),
+        kind if kd_api::helm::is_release(kind) => FrameIcon::Helm.draw(16),
         _ => icons::layers(16),
     }
 }

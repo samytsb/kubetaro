@@ -212,6 +212,7 @@ button:disabled { cursor: default; }
   padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-3); font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
+.empty-note { max-width: 420px; margin: var(--space-2) auto 0; line-height: var(--lh); }
 
 /* Menus, popovers and dialogs open with a short rise. */
 @keyframes popover-in {
@@ -655,6 +656,8 @@ button:disabled { cursor: default; }
    (its tooltip is on this wrapper) */
 .dact { display: inline-flex; align-items: center; }
 .dactions .dmore { margin-left: auto; }
+/* No action but the copies (a Helm release): "⋯" stands on the line of the header. */
+.dactions:has(> .dmore:first-child) { margin-top: -36px; align-self: flex-end; }
 .dactions .dmore .pmenu { top: calc(100% + 6px); bottom: auto; right: 0; z-index: 30; }
 
 .ohead { flex: none; padding: 18px var(--space-6) 0; min-width: 0; }
@@ -1006,7 +1009,9 @@ p.warns { color: var(--warning-text); }
 .icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
 
 /* ---- generic browser: generic table, kind banner, relations ---- */
-.kind-banner { gap: var(--space-2); flex-wrap: wrap; }
+/* As high as its sentences: they wrap beside the icon. */
+.kind-banner { gap: 2px var(--space-2); flex-wrap: wrap; height: auto; min-height: 34px; padding: 7px var(--space-3) 7px 34px; }
+.kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
 .kind-banner .btn { margin-left: auto; }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
@@ -1121,6 +1126,28 @@ p.warns { color: var(--warning-text); }
   position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0;
   overflow: hidden; clip-path: inset(50%); white-space: pre; pointer-events: none;
 }
+
+/* A Helm release: one row per revision, then the content of the one read */
+.helm-revs { display: flex; flex-direction: column; }
+.helm-rev {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 32px; padding: 0 var(--space-2);
+  border: 0; border-bottom: var(--border) solid var(--line); background: transparent; font-size: 12.5px; text-align: left; color: var(--text-2); cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+.helm-rev:first-child { border-top: var(--border) solid var(--line); }
+.helm-rev:hover { background: var(--hover-wash); }
+.helm-rev[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.helm-rev .n { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); font-variant-numeric: tabular-nums; }
+.helm-rev .at { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.helm-hint { margin: 0; font-size: 12.5px; }
+.helm-hint + .helm-hint { margin-top: var(--space-1); }
+.helm-bar { flex-wrap: wrap; row-gap: var(--space-2); }
+.helm-bar .copied { color: var(--text-3); }
+.helm-notes { padding-left: var(--space-4); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.helm-rest { display: block; padding-left: 44px; }
+.helm-objects { display: flex; flex-direction: column; }
+.helm-objects .kd { width: 168px; }
+.helm-objects .rlink, .helm-objects .rname { flex: 0 1 auto; min-width: 0; }
 
 /* Keys of a Secret and their values ("Afficher les valeurs") */
 .key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

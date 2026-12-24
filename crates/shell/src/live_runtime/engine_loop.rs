@@ -27,6 +27,7 @@ use super::{
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::detail::{DetailAction, DetailHost, DetailInput, detail_host_handles};
+use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
@@ -144,6 +145,8 @@ pub(crate) struct EngineLoop {
     protected: ProtectedHost,
     /// "Afficher les valeurs": the values of the Secret open in the detail.
     secret_values: SecretValuesHost,
+    /// "Afficher le contenu": the content of the Helm release open in the detail.
+    release: ReleaseHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -215,6 +218,7 @@ impl EngineLoop {
             detail: DetailHost::new(),
             protected: ProtectedHost::new(),
             secret_values: SecretValuesHost::new(),
+            release: ReleaseHost::default(),
             forwards: PortForwardHost::new(),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences),
             protected_context: parts.context,
@@ -316,6 +320,7 @@ impl EngineLoop {
         let values_sent = self
             .secret_values
             .flush(self.engine.generation(), &self.channels);
+        let release_sent = self.release.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -341,6 +346,7 @@ impl EngineLoop {
             || detail_sent
             || protected_sent
             || values_sent
+            || release_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -369,6 +375,10 @@ impl EngineLoop {
                 now: system_now(),
             };
             self.assistant.handle(&message.body, stale, &held);
+            return;
+        }
+        if is_release_command(&message.body) {
+            self.handle_release(&message);
             return;
         }
         if self.kinds.intercept(&message, system_now()) {
@@ -510,6 +520,8 @@ impl EngineLoop {
             ) {
                 let tasks = self.secret_values.navigated(self.detail.open_key());
                 self.dispatch_secret_values(tasks);
+                let actions = self.release.navigated(self.detail.open_key());
+                self.dispatch_release(actions);
             }
         }
     }
@@ -571,6 +583,29 @@ impl EngineLoop {
                 continue;
             }
             let _ = self.io.send(IoCommand::SecretValues(task));
+        }
+    }
+
+    /// Reads or hides the content of the Helm release open in the detail. A hide stops
+    /// something: it runs whatever its generation.
+    fn handle_release(&mut self, message: &CommandMessage) {
+        let stale = message.generation.context_gen != self.engine.context_gen();
+        if stale && message.body != Command::HideRelease {
+            return;
+        }
+        let gate = ReleaseGate {
+            connected: self.connection.state == ConnectionState::Connected,
+            shown: matches!(&message.body, Command::ReadRelease { release, revision }
+                if self.kinds.shows_revision(release, *revision)),
+        };
+        let actions = self.release.handle(&message.body, gate);
+        self.dispatch_release(actions);
+    }
+
+    /// Sends the reads of the content of a Helm release to the I/O side.
+    fn dispatch_release(&mut self, actions: Vec<crate::kinds::KindAction>) {
+        for action in actions {
+            let _ = self.io.send(IoCommand::Kinds(action));
         }
     }
 
@@ -685,6 +720,8 @@ impl EngineLoop {
                 // A new engine: the values shown belong to the session before it.
                 let tasks = self.secret_values.session_ended();
                 self.dispatch_secret_values(tasks);
+                let actions = self.release.session_ended();
+                self.dispatch_release(actions);
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -696,6 +733,10 @@ impl EngineLoop {
                     self.dispatch_secret_values(tasks);
                 }
                 self.kinds.apply(input);
+                if self.kinds.take_release_changed() {
+                    let actions = self.release.changed();
+                    self.dispatch_release(actions);
+                }
             }
             EngineInput::Detail(input) => {
                 // The news of a stream queued before this input comes first (a cut
@@ -732,6 +773,7 @@ impl EngineLoop {
             }
             EngineInput::Protected(input) => self.protected.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
+            EngineInput::ReleaseContent(input) => self.release.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input),
             EngineInput::Assistant(input) => {
                 let held = Held {
@@ -822,6 +864,8 @@ impl EngineLoop {
                     // The session the values were read in is over.
                     let tasks = self.secret_values.session_ended();
                     self.dispatch_secret_values(tasks);
+                    let actions = self.release.session_ended();
+                    self.dispatch_release(actions);
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the
@@ -982,6 +1026,14 @@ impl EngineLoop {
             .filter_map(|key| key.namespace.clone())
             .collect();
         namespaces.extend(self.selected_namespaces.iter().cloned());
+        // Where the releases of Helm are listed when every namespace is refused.
+        self.kinds.set_followed(
+            self.lists
+                .iter()
+                .filter(|track| track.scope.kind == Kind::Secret)
+                .filter_map(|track| track.scope.namespace.clone())
+                .collect(),
+        );
         let interest = Interest {
             namespaces,
             picked: self.picked_namespaces.clone(),

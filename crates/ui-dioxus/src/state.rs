@@ -690,6 +690,8 @@ pub struct UiState {
     pub protected: crate::protected::ProtectedUi,
     /// The values of a Secret: the "Copié" note of a copied value.
     pub secret_values: crate::secret_values::SecretValuesUi,
+    /// The content of a Helm release: the part shown, the "Copié" note.
+    pub release: crate::helm::ReleaseUi,
     /// The port-forwards: the fields of the dialog, the cursor and the unfolded row of
     /// their page.
     pub port_forward: crate::port_forward::PortForwardUi,
@@ -917,6 +919,7 @@ impl Default for UiState {
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
             secret_values: crate::secret_values::SecretValuesUi::default(),
+            release: crate::helm::ReleaseUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),
             check_serial: 0,

@@ -62,7 +62,7 @@ pub(crate) fn send(source: &Source, frame: &Frame, command: Command) {
 /// popup with its request (a new popup opens now, "Annuler" focused) and the port
 /// fields with their dialog (and the unfolded row of the page of the port-forwards
 /// with its row; a dialog that shows folds it), drops the values of a Secret the detail no longer
-/// shows (telling the host), asks again for the YAML of a Secret that changed while
+/// shows and the content of a Helm release likewise (telling the host), asks again for the YAML of a Secret that changed while
 /// its YAML tab is open, and keeps the editor of the YAML tab with the YAML read and
 /// the answers of the host ([`crate::edit::reconcile`]: an applied edit reads the YAML
 /// again; an editor that went during its check cancels it).
@@ -78,6 +78,7 @@ pub fn after_change(
     let mut next = state.peek().clone();
     let mut protected = data.peek().protected.clone();
     let mut values = data.peek().secret_values.clone();
+    let mut release = data.peek().release.clone();
     let mut yaml_dropped = data.peek().yaml_dropped.clone();
     let detail = data.peek().detail.clone();
     open_pending_exec(&mut next, detail.as_deref());
@@ -102,6 +103,7 @@ pub fn after_change(
     );
     forget_on_navigation(&next, &mut protected);
     let tell_host = crate::secret_values::forget_elsewhere(&mut next, &mut values);
+    let hide_release = crate::helm::forget_elsewhere(&mut next, &mut release);
     let yaml_again = crate::secret_values::yaml_again(&next, &mut yaml_dropped);
     let reconciled = crate::edit::reconcile(
         &mut next,
@@ -114,6 +116,7 @@ pub fn after_change(
         let current = data.peek();
         protected != current.protected
             || values != current.secret_values
+            || release != current.release
             || yaml_dropped != current.yaml_dropped
             || edited.is_some()
     };
@@ -121,6 +124,7 @@ pub fn after_change(
         data.with_mut(|data| {
             data.protected = protected;
             data.secret_values = values;
+            data.release = release;
             data.yaml_dropped = yaml_dropped;
             // The edit was applied: the YAML shown is the object before it.
             if edited.is_some() {
@@ -133,6 +137,9 @@ pub fn after_change(
     }
     if tell_host {
         send(source, frame, crate::secret_values::hide());
+    }
+    if hide_release {
+        send(source, frame, Command::HideRelease);
     }
     let mut commands: Vec<Command> = yaml_again.into_iter().collect();
     if let Some(key) = edited {

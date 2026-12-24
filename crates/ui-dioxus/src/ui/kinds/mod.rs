@@ -36,12 +36,13 @@ use crate::text::display_safe;
 
 /// The sections of the sidebar, in order (as Lens): "Cluster" first, "Custom
 /// resources" last.
-pub const SECTIONS: [KindCategory; 7] = [
+pub const SECTIONS: [KindCategory; 8] = [
     KindCategory::Cluster,
     KindCategory::Workloads,
     KindCategory::Config,
     KindCategory::Network,
     KindCategory::Storage,
+    KindCategory::Helm,
     KindCategory::Access,
     KindCategory::Custom,
 ];
@@ -99,6 +100,7 @@ pub struct Section<'a> {
 ///   workload kinds;
 /// - "Config", "Storage", "Access control": their kinds;
 /// - "Network": its kinds, then the port-forwards;
+/// - "Helm": the releases, when the user can list the Secrets they are read from;
 /// - "Custom resources": the CRDs, then the kinds of the CRDs by API group (the
 ///   ExternalSecrets entry opens the External Secrets view, the Applications and
 ///   Certificates entries their tables).
@@ -385,7 +387,8 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
         KindCategory::Storage => storage::summary(view, kind, summary),
         KindCategory::Cluster => cluster::summary(view, kind, summary),
         KindCategory::Access => access::summary(view, kind, summary),
-        KindCategory::Custom => None,
+        // A release has a page of its own ([`super::helm`]).
+        KindCategory::Helm | KindCategory::Custom => None,
     }
 }
 

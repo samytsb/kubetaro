@@ -16,6 +16,7 @@ use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
+use crate::helm::ReleaseContent;
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
@@ -244,6 +245,19 @@ pub enum Command {
     /// Hides the values shown ("Masquer"; one Secret at a time): the host answers
     /// [`Event::SecretValuesHidden`] when values were shown or being read.
     HideSecretValues,
+    /// Reads the content of one revision of the Helm release open in the detail (its
+    /// chart, values, notes and objects): one `GET` of one Secret, no confirmation. The
+    /// host answers [`Event::ReleaseShown`] or [`Event::ReleaseFailed`]. See
+    /// [`crate::helm`].
+    ReadRelease {
+        /// The release (the one open in the detail).
+        release: ObjectKey,
+        /// The revision (one of its history).
+        revision: u32,
+    },
+    /// Hides the content of the release (one release at a time): the host answers
+    /// [`Event::ReleaseHidden`] when a content was shown or being read.
+    HideRelease,
     /// Opens the generic table of a kind (see [`crate::resources`]): the
     /// host lists it in `Table` format and watches it while it is open. Another kind
     /// replaces it.
@@ -490,6 +504,37 @@ pub enum Event {
     SecretValuesHidden {
         /// The Secret.
         secret: ObjectKey,
+        /// Why.
+        reason: HideReason,
+    },
+    /// The content of the revision asked for with [`Command::ReadRelease`], for the
+    /// detail of the release only (never stored, logged or put in a tooltip). Drop it
+    /// when the release is no longer open, or on [`Event::ReleaseHidden`].
+    ReleaseShown {
+        /// The release.
+        release: ObjectKey,
+        /// The revision read.
+        revision: u32,
+        /// What its Secret holds.
+        content: Box<ReleaseContent>,
+    },
+    /// The content of a release could not be read.
+    ReleaseFailed {
+        /// The release.
+        release: ObjectKey,
+        /// The revision asked for.
+        revision: u32,
+        /// `reveal.forbidden`, `reveal.secret_absent`, `reveal.too_large`,
+        /// `reveal.invalid_answer`, `protected.offline`, `protected.invalid_target` or a
+        /// transport code.
+        code: Code,
+        /// Its parameters (namespace and name; never a value).
+        params: Params,
+    },
+    /// The content of a release shown (or being read) must go now (drop it).
+    ReleaseHidden {
+        /// The release.
+        release: ObjectKey,
         /// Why.
         reason: HideReason,
     },

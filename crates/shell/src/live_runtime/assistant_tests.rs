@@ -387,6 +387,11 @@ fn no_assistant_code_names_a_secret_value_path() {
             "YamlReady",
             "YamlOutcome",
             "YamlText",
+            "ReleaseContent",
+            "ReleaseShown",
+            "ContentOutcome",
+            "read_content",
+            "helm_content::",
         ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }
@@ -406,6 +411,11 @@ fn no_assistant_code_names_a_secret_value_path() {
             "YamlReady",
             "EditBase",
             "yaml_tab_with_base",
+            "ReleaseContent",
+            "ReleaseShown",
+            "ContentOutcome",
+            "read_content",
+            "helm_content::",
         ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }

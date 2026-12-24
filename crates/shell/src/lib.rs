@@ -67,7 +67,8 @@
 //! detail view), `kinds` (the generic browser), `protected` (the confirmation, exec and
 //! delete of the protected actions), `group` (the same action on every checked row),
 //! `secret_values` ("Afficher les valeurs": the values
-//! of the Secret open in the detail), `exec_run` (the exec script and its terminal),
+//! of the Secret open in the detail), `helm_content` (the content of the Helm release
+//! open in the detail, on request), `exec_run` (the exec script and its terminal),
 //! `live_runtime` (the threads of the live host), `status_parts` (status read from the
 //! engine state). Also private, without kd-core: `clock`. The test `tests/public_api.rs`
 //! checks that no public module names kd-core.
@@ -130,6 +131,8 @@ mod env;
 mod exec_run;
 // The popup, the requests and the report of a group action (part of `protected`).
 mod group;
+// "Afficher le contenu": the content of the Helm release open in the detail.
+mod helm_content;
 // The generic browser: the table and detail of any kind.
 mod kinds;
 mod live_runtime;

@@ -63,6 +63,8 @@ mod detail_tests;
 #[cfg(all(test, unix))]
 mod fleet_tests;
 #[cfg(all(test, unix))]
+mod helm_tests;
+#[cfg(all(test, unix))]
 mod launch_tests;
 #[cfg(all(test, unix))]
 mod login_tests;
@@ -149,6 +151,8 @@ pub(crate) enum EngineInput {
     Protected(crate::protected::ProtectedInput),
     /// What the read of the values of a Secret gave ("Afficher les valeurs").
     SecretValues(crate::secret_values::SecretValuesInput),
+    /// What the read of the content of a Helm release gave ("Afficher le contenu").
+    ReleaseContent(crate::helm_content::ReleaseInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What a reading of metrics-server gave.

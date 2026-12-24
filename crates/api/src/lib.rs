@@ -21,6 +21,7 @@ pub mod edit;
 pub mod fleet;
 pub mod freshness;
 pub mod group;
+pub mod helm;
 pub mod issues;
 pub mod key;
 pub mod messages;
