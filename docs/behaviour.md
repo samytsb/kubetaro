@@ -15,10 +15,10 @@ from the language button of the sidebar foot or `--lang` (R7); the labels quoted
 are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
 live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
 menus, the shortcuts sheet, the toasts), the Overview, the lists, the detail of an object
-its logs, its "Why?" and Issues follow [DESIGN.md](../DESIGN.md). The port-forwards, the
-context picker, the banners and the assistant follow
-[design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
-are ported (Aurore, in [design/aurore/](design/aurore/), is history).
+its logs, its "Why?", Issues, the port-forwards, the banners and the context picker follow
+[DESIGN.md](../DESIGN.md). The assistant follows
+[design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until it is
+ported (Aurore, in [design/aurore/](design/aurore/), is history).
 
 ## R1 to R9: chain, tables and flags
 
@@ -809,7 +809,7 @@ list the contexts, and the modification times of the local caches and of each co
 saved fingerprint for "last opened"; nothing else (local reads only). No thread, no exec
 plugin, no HTTP, no DNS, no store opened, no watch, no file written (`preferences.toml`
 neither); every command is refused, and
-the UI sends none (it does not even try). The window (frame A7): the sidebar reads "?
+the UI sends none (it does not even try). The window: the sidebar reads "?
 Aucun contexte" (tertiary text), "Problèmes" and "Vue d'ensemble" are dimmed and inert,
 no other entry, no search row; the foot reads "Non connecté" with a grey dot, the `?`
 keycap (the shortcuts sheet) and the language button. ⌘K opens the palette over the
@@ -818,7 +818,7 @@ picker with the contexts and the actions that need no cluster ("Changer de conte
 key that needs a cluster does nothing.
 
 **P3. The picker.** It fills the main panel (the sidebar stays; no top bar): a block
-720 px wide, centred, 92 px from the top. "Ouvrir un cluster" (22 px); the sub-line says
+720 px wide, centred, 92 px from the top. "Ouvrir un cluster" (26 px); the sub-line says
 where the contexts come from (one file: its path, the home folder as `~`; several: "3
 fichiers kubeconfig", their paths in a tooltip), then "Rien n'est contacté avant votre
 choix." with no context open, or "<name> est ouvert." once one is. The box: the filter
@@ -826,7 +826,7 @@ field (focused at open; name and host, case-insensitive), the groups "Récents" 
 before in this app, most recent first, the open context first of all) and "Autres"
 (never opened, by name), the greyed
 contexts last in each group and a group without row not drawn; each row 54 px with its
-mono name, the `current-context` chip (the kubeconfig's) and the "ouvert" chip (the app's), its mono host, its auth ("exec ·
+name, the `current-context` chip (the kubeconfig's) and the "ouvert" chip (the app's), its mono host, its auth ("exec ·
 aws", "jeton", "certificat client", "oidc · non pris en charge", greyed at 55 %) and
 when it was last opened, by the start of its own last session ("aujourd'hui", "hier",
 "il y a 3 jours" up to 6 days by local calendar day, then the date, "jamais";
@@ -868,14 +868,13 @@ forever; `/dev/null` reads as an empty file), leaves one quiet line under the bo
 code and path without bidi or control characters, never its text), and writes nothing.
 **The files box.** With at least one file opened in the app, a second, smaller box sits
 under the box, on its edges, before that line: the caption "Fichiers kubeconfig
-ouverts dans l'app", then one 36 px line per file, in the order they were opened: a
+ouverts dans l'app", then one 34 px line per file, in the order they were opened: a
 file icon on the left edge of the names of the rows, the path (the home folder as `~`, the whole path
 in its tooltip; a long path loses its folder to an ellipsis first, never its file name),
 its state ("1 contexte", "3 contextes", "Aucun nouveau
 contexte", "Déjà lu au lancement", "Non lu"; in amber "Fichier introuvable" or "Illisible",
 the message of the code in the tooltip) and "Oublier" on the right edge of the rows.
-Without any, there is no files box: the picker is frame A7 without its environment
-dots, tags and note. The field keeps the focus: ↓ on the last
+Without any, there is no files box. The field keeps the focus: ↓ on the last
 row (or with no row listed) moves the highlight onto the first file (no row is
 highlighted then, the field names the line), ↓ ↑ move between the files, ↑ on the first
 one goes back to the last row; Enter forgets the highlighted file; Escape, ⌘O, ⌘K and

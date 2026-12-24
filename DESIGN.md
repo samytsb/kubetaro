@@ -276,6 +276,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Port-forward row | 34 high, the hover and the ring of a list row. A dot: full once it serves, a ring while it starts, an ember once it failed, two arrows while it reconnects. The address in mono, in one column; the object; the state in its colour at the right, then stop. Unfolded: its panel stands under it on one `slab-wash`, what kubectl printed on a `well`. The saved ones follow under a title, with a pin, "Start…" of 24 and a cross **(new)** |
 | Banner | One box of radius `table` under the main bar, on `hot-wash` or `amber-wash`, on `slab-wash` when it only says something; no edge. The hexagon of its severity, the title in its colour, then what to do; a command or an answer of the cluster in mono on a wash; the buttons at the right, 28 high. A code to type is in mono of 20 **(new)** |
 | Access line | The same washes on one line of 34 with radius `control`: what is limited in `amber`, why, the command to copy **(new)** |
+| Context picker, first launch | The whole main panel is slab, without a bar. A block of 720, 92 from the top: the title of 26, one line that says where the contexts come from, then the choice on `raised` with its ring and shadow. The field is the one of the palette, the rows are 54 with the shapes of a list row: the name over its host in mono, the way in, the last visit. The marks are small tags with a ring, the look-alike in `amber`. The files opened in the app stand in a second box under it **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
 | Group dialog | The protected dialog, for several objects: every name with its namespace and the start of its UID, in a box that scrolls; then what is skipped, then the consequences. While it sends, "7 of 12" and a bar of 4 px stand on the line of the buttons, and nothing moves. The result has one well per reason, edged `hot` for a refusal, `amber` without an answer, a plain line when it was not sent **(new)** |
@@ -391,13 +392,13 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-The frame and the Overview are ported since 2026-12-23, the lists, the detail, the logs, Why and Issues since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists, the detail, the logs, Why, Issues, the port-forwards, the banners and the context picker since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. This is the assistant. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
-**Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
+**Not drawn yet.** Namespace popover, column chooser, row menu;
 saved views of lists other than Pods; recap of the protected dialogs, scale, drain, shell;
-assistant; port-forward rows once unfolded; the Linux title bar.
+assistant; the Linux title bar.
 
 **Extending the look to them.**
 1. Structure, words and behaviour come from the Triage document and `docs/behaviour.md`. Only the skin changes.

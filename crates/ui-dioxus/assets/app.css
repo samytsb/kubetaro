@@ -246,16 +246,16 @@ button:disabled { cursor: default; }
   to { opacity: 1; transform: none; }
 }
 
-/* ---------- Context picker (frame A7): it fills the main panel ---------- */
+/* ---------- Context picker: it fills the main panel ---------- */
 .welcome-wrap {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   padding: var(--picker-top) var(--space-6) 120px;
 }
 .welcome { width: var(--picker-w); max-width: 100%; margin: 0 auto; }
-.welcome h2 { margin: 0; font-size: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; color: var(--text); }
-.welcome .sub { position: relative; margin: 4px 0 18px; color: var(--text-2); }
+.welcome h2 { margin: 0; font: 560 26px/31px var(--r-font); font-stretch: 102%; letter-spacing: -0.028em; color: var(--text); }
+.welcome .sub { position: relative; margin: 6px 0 20px; font-size: 14px; color: var(--text-2); }
 /* A long name or path breaks anywhere rather than widening the panel. */
-.welcome .sub .mono { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.welcome .sub .mono { font-size: 0.93em; overflow-wrap: anywhere; }
 /* "3 fichiers kubeconfig": their paths in a tooltip. */
 .welcome .sub .files { text-decoration: underline dotted var(--text-3); text-underline-offset: 3px; }
 /* Under the sub-line, from the left edge of the block and never wider (`.tip` is
@@ -265,42 +265,46 @@ button:disabled { cursor: default; }
   white-space: normal; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text);
 }
 .welcome .sub .files:hover .files-tip, .welcome .sub .files:focus-visible .files-tip { display: flex; }
-.wbox { background: var(--raised); border-radius: var(--radius-xl); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* The choice stands out of the page, like the palette: the ground, the ring and the shadow
+   of what floats. */
+.wbox, .wfiles { background: var(--raised); border-radius: var(--r-radius-panel); box-shadow: var(--popover-shadow); }
 .win {
-  height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
-  border-bottom: var(--border) solid var(--line); color: var(--text-3);
+  height: var(--r-size-palette-field); display: flex; align-items: center; gap: 10px; padding: 0 14px 0 16px;
+  box-shadow: inset 0 -1px 0 var(--line); color: var(--text-2);
 }
 .win input {
   flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent;
-  font-size: var(--fs-md); color: var(--text); caret-color: var(--accent);
+  font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--text); caret-color: var(--accent); text-overflow: ellipsis;
   -webkit-user-select: text; user-select: text;
 }
 .win input::placeholder { color: var(--text-3); }
 .win input:focus-visible { outline: none; box-shadow: none; }
-.wgrp { padding: 10px 14px var(--space-1); font-size: 11.5px; font-weight: var(--fw-medium); color: var(--text-3); }
-.wempty { padding: var(--space-5) 14px; font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line); }
-.wempty .mono { font-size: var(--fs-sm); color: var(--text); }
+.wlist { padding-bottom: 6px; }
+.wgrp { padding: 12px 16px var(--space-1); font-size: 12px; font-weight: 540; color: var(--text-3); }
+.wempty { padding: var(--space-5) 16px; font-size: 13px; color: var(--text-2); }
+.wempty .mono { font-size: 0.93em; color: var(--text); }
 .wrow {
-  display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
-  height: var(--picker-row-h); padding: 0 14px; border-bottom: var(--border) solid var(--line); cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
+  height: var(--picker-row-h); margin: 0 6px; padding: 0 10px; border-radius: var(--r-radius-control); cursor: pointer;
 }
+.wrow::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
 .wrow:hover { background: var(--hover-wash); }
-.wrow.on { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-/* Greyed: the cells only (the hover and selection washes of the row stay whole). */
+.wrow.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.wrow.on::after, .wrow:has(+ .wrow.on)::after, .wrow:has(+ .wgrp)::after, .wrow:last-child::after { display: none; }
+/* Greyed: the cells only (the hover and selection grounds of the row stay whole). */
 .wrow.off > * { opacity: 0.55; }
-.wrow .who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wrow .who { min-width: 0; display: flex; flex-direction: column; }
 .wrow .nm { min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.wrow .cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px; letter-spacing: 0; color: var(--text); }
-.wrow .hs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: 0; color: var(--text-3); }
-.wrow .au { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); }
-.wrow .rc { text-align: right; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
-/* Tertiary text is never drawn on a tinted row (docs/design/triage/DESIGN.md). */
+.wrow .cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 21px; font-weight: 540; color: var(--text); }
+.wrow .hs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; line-height: 17px; letter-spacing: 0; color: var(--text-3); }
+.wrow .au { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+.wrow .rc { text-align: right; white-space: nowrap; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* Tertiary text is never drawn on a tinted row. */
 .wrow.on .hs, .wrow.on .rc { color: var(--text-2); }
 /* The chips: "current-context" (the kubeconfig's), "ouvert" (the app's). */
 .wrow .chip, .prow .chip {
-  flex: none; padding: 1px 5px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line-strong);
-  font-size: 10.5px; font-weight: var(--fw-medium); line-height: 1.45; color: var(--text-2); white-space: nowrap;
+  flex: none; padding: 1px 6px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-size: 11px; font-weight: 500; line-height: 1.45; color: var(--text-2); white-space: nowrap;
 }
 .wrow .chip.open, .prow .chip.open { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-3); }
 /* A look-alike: the outlined amber "sosie" chip after the name (it never shrinks: a long
@@ -312,31 +316,27 @@ button:disabled { cursor: default; }
   font-family: var(--mono); font-size: 10.5px; color: var(--warning-text); unicode-bidi: isolate; direction: ltr;
 }
 .wft {
-  height: 44px; display: flex; align-items: center; gap: var(--space-4); padding: 0 14px;
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl); background: var(--well); font-size: var(--fs-sm); color: var(--text-3);
+  height: 44px; display: flex; align-items: center; gap: var(--space-4); padding: 0 8px 0 16px;
+  box-shadow: inset 0 1px 0 var(--line); font-size: 12px; color: var(--text-3);
 }
 .wft .hints { gap: var(--space-4); }
 .wfile {
-  margin-left: auto; height: 26px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
-  background: transparent; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  margin-left: auto; height: var(--r-size-control); padding: 0 10px; border: 0; border-radius: var(--r-radius-control);
+  background: transparent; font-size: 12.5px; font-weight: 540; color: var(--text); white-space: nowrap;
 }
 .wfile:hover { background: var(--hover-wash); color: var(--text); }
 /* The kubeconfig files opened in the app (remembered from one launch to the next): a
    second, smaller box under the box, on its edges. One line per file: its icon on the
    left edge of the names of the rows, its path (the folder gives way first, whole in
    its tooltip), its state, "Oublier" on the right edge of the rows. */
-.wfiles { margin-top: 10px; background: var(--raised); border-radius: var(--radius-xl); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.wfiles { margin-top: 14px; padding-bottom: 6px; }
 .wfiles ul { margin: 0; padding: 0; list-style: none; }
 .wfrow {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
-  height: 36px; padding: 0 14px; border-top: var(--border) solid var(--line);
-  transition: background-color var(--dur-hover) var(--ease-out);
+  height: var(--row-h); margin: 0 6px; padding: 0 2px 0 10px; border-radius: var(--r-radius-control);
 }
-/* The wash of the last line stays inside the box. */
-.wfrow:last-child { border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
 .wfrow:hover { background: var(--hover-wash); }
-.wfrow.on { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.wfrow.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
 .wfrow > .icon { color: var(--text-3); }
 .wfrow .fp {
   display: flex; min-width: 0; white-space: nowrap;
@@ -346,14 +346,13 @@ button:disabled { cursor: default; }
    files of one folder apart, stays whole, unless it alone is too long. */
 .wfrow .fd { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wfrow .fb { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.wfrow .fs { text-align: right; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
+.wfrow .fs { text-align: right; white-space: nowrap; font-size: 12.5px; color: var(--text-3); }
 .wfrow .fs.warn { color: var(--warning-text); }
-/* Tertiary text is never drawn on a tinted line (docs/design/triage/DESIGN.md). */
+/* Tertiary text is never drawn on a tinted line. */
 .wfrow.on > .icon, .wfrow.on .fs:not(.warn) { color: var(--text-2); }
 .wforget {
-  height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-md);
-  background: transparent; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-radius-row);
+  background: transparent; font-size: 12.5px; color: var(--text-2); white-space: nowrap;
 }
 .wforget:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
 .wfrow.on .wforget:not(:disabled) { color: var(--text); }

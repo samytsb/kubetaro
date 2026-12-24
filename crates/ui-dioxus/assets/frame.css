@@ -45,11 +45,8 @@
   content: ""; position: absolute; z-index: -1; inset: var(--r-size-topbar) 0 0; background: var(--app);
 }
 .main.triage > .cols { overflow: hidden; }
-/* The context picker has no bar: it is the whole panel. */
-.main.triage:not(:has(> .mainbar)) {
-  margin: var(--main-inset) var(--main-inset) var(--main-inset) 0;
-  background: var(--app); border: var(--border) solid var(--line); border-radius: var(--radius-panel);
-}
+/* The context picker has no bar: the slab goes up to the top of the window. */
+.main.triage:not(:has(> .mainbar)) { background: var(--app); }
 
 /* The Overview has no ground and no inset, so that the picture of the header shows. */
 /* A banner is read over the picture: it has the ground of a panel. */

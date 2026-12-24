@@ -618,6 +618,11 @@ drawer.
 
 ## Context picker (frame A7)
 
+> History since 2026-12-24: the context picker follows the top-level `DESIGN.md` (its row
+> "Context picker, first launch") and
+> P2, P3 and P6 of `docs/behaviour.md`. What follows keeps the parts and the words that did
+> not change; where a size, a letter or a colour differs, the top-level file wins.
+
 The first launch (and a launch with no usable `current-context`), ⌘O, a click on the
 context switcher, "Switch context…" of the
 palette. The picker **fills the main panel**: the sidebar stays, the main bar goes. A
