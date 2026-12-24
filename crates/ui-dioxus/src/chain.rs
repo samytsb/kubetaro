@@ -357,11 +357,13 @@ pub fn nearest_scroll_top(item: (f64, f64), area: (f64, f64), scroll_top: f64) -
 /// The lines of the raw message box (rule R1): six in all, the head line included.
 pub const RAW_BOX_LINES: usize = 6;
 
-/// Width of the text of a raw box, in pixels, for a node at the first level of the
-/// trace: the 400 px panel minus its left border and padding (1 + 2 x 20), the node
-/// indent (26), the card padding and border (2 x 10 + 2) and the box padding and border
-/// (2 x 8 + 2).
-pub const RAW_TEXT_WIDTH: f64 = 400.0 - 41.0 - 26.0 - 22.0 - 18.0;
+/// Width of the text of a raw box, in pixels, for a node at the first level of the rail:
+/// the issue pane, the narrowest place of a rail, minus its border and padding
+/// (1 + 2 x 20), the indent of a node (30) and the padding of the box (2 x 10).
+pub const RAW_TEXT_WIDTH: f64 = kd_tokens::layout::ISSUE_PANE_WIDTH as f64 - 41.0 - 30.0 - 20.0;
+
+/// The font size of a raw message, in pixels (the role `mono` in a link of the "Why?").
+const RAW_FONT_SIZE: f64 = 11.5;
 
 /// Extra indent of a node inside an unfolded sibling group, in pixels.
 pub const MEMBER_INDENT: f64 = 14.0;
@@ -370,15 +372,9 @@ pub const MEMBER_INDENT: f64 = 14.0;
 /// line, so that the box is clamped with an ellipsis and gets its tooltip (rule R1).
 /// The count is an estimate in mono characters, one character short of the box width,
 /// so that a borderline message counts as clamped (it then gets a tooltip it did not
-/// strictly need, never the reverse).
-pub fn raw_box_is_clamped(message: &str, member: bool) -> bool {
-    let width = if member {
-        RAW_TEXT_WIDTH - MEMBER_INDENT
-    } else {
-        RAW_TEXT_WIDTH
-    };
-    let font_size = f64::from(kd_tokens::typography::FONT_SIZE_XS);
-    let chars = crate::text::mono_chars_in(width, font_size).saturating_sub(1);
+/// strictly need, never the reverse). `width` is the one of the text of the box.
+pub fn raw_box_is_clamped(message: &str, width: f64) -> bool {
+    let chars = crate::text::mono_chars_in(width, RAW_FONT_SIZE).saturating_sub(1);
     crate::text::wrapped_line_count(message, chars) > RAW_BOX_LINES - 1
 }
 
@@ -710,12 +706,15 @@ mod tests {
 
     #[test]
     fn a_long_raw_message_is_clamped_and_a_short_one_is_not() {
-        assert!(raw_box_is_clamped(fixture::LONG_RAW_MESSAGE, false));
-        assert!(!raw_box_is_clamped(fixture::S1_KUBELET_MESSAGE, false));
+        let clamped = |message: &str| raw_box_is_clamped(message, RAW_TEXT_WIDTH);
+        assert!(clamped(fixture::LONG_RAW_MESSAGE));
+        assert!(!clamped(fixture::S1_KUBELET_MESSAGE));
         // One unbroken token (an ARN) wraps inside itself: 5 lines fit, 6 do not.
-        let token_of = |lines: usize| "a".repeat(42 * lines);
-        assert!(!raw_box_is_clamped(&token_of(5), false));
-        assert!(raw_box_is_clamped(&token_of(6), false));
+        let token_of = |lines: usize| "a".repeat(51 * lines);
+        assert!(!clamped(&token_of(5)));
+        assert!(clamped(&token_of(6)));
+        // A narrower column clamps sooner.
+        assert!(raw_box_is_clamped(&token_of(5), RAW_TEXT_WIDTH - 60.0));
     }
 
     #[test]

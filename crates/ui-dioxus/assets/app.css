@@ -376,9 +376,10 @@ button:disabled { cursor: default; }
 .kc-line { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke: var(--tone); }
 
 /* ======================================================================
-   The shared "Why?" (Triage, the right pane of frame A1): the issue pane of the Issues
-   screen (issues.css) and the Why tab of the detail drawer (.chain.inline), for a chain
-   of the core, an Argo CD Application and a cert-manager Certificate alike.
+   The shared "Why?": the issue pane of the Issues screen (issues.css) and the Why tab of a
+   detail (.chain.inline), for a chain of the core, an Argo CD Application and a
+   cert-manager Certificate alike. In a wide detail its steps stand from left to right
+   (.trace.across); elsewhere they follow a rail.
    ====================================================================== */
 .chain {
   min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
@@ -400,18 +401,23 @@ button:disabled { cursor: default; }
   mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-6)), transparent);
 }
 .why-scroll > :last-child { margin-bottom: 0; }
+.why-scroll > .chain-state { padding: 0; text-align: left; }
 
 /* Header: the eyebrow, the cause as a sentence, "Root cause" and "Affected" */
-.why-eyebrow { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
-.why-eyebrow .sev {
-  flex: none; width: 16px; height: 16px; border-radius: var(--radius-xs); display: grid; place-items: center;
-  font-size: var(--fs-xs); font-weight: 800; line-height: 1;
+.why-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
+.why-eyebrow:has(> .sev.crit) { color: var(--critical-text); }
+.why-eyebrow:has(> .sev.warn) { color: var(--warning-text); }
+/* A severity beside a word: a hexagon, filled when it is critical, hollow when it needs
+   attention; a ring when it is only watched. */
+.why-eyebrow > .sev, .irow .sev { flex: none; width: 10px; height: 11px; }
+.sev.crit { background: var(--critical); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.sev.warn {
+  background: var(--warning-text);
+  clip-path: polygon(evenodd, 50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%, 50% 0, 50% 19%, 18% 35%, 18% 65%, 50% 81%, 82% 65%, 82% 35%, 50% 19%);
 }
-.why-eyebrow .sev.crit { background: var(--critical); color: var(--on-critical); }
-.why-eyebrow .sev.warn { color: var(--warning); }
 .why-title {
-  margin: var(--space-2) 0 var(--space-3); font-size: var(--fs-title); font-weight: var(--fw-semibold);
-  letter-spacing: -0.012em; line-height: 1.3; color: var(--text); overflow-wrap: anywhere;
+  margin: 6px 0 var(--space-3); max-width: 60ch; font-size: var(--fs-title); font-weight: 590; font-stretch: 95%;
+  letter-spacing: -0.012em; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty;
 }
 .why-title code { font-family: var(--mono); font-weight: var(--fw-medium); font-size: 0.9em; letter-spacing: 0; }
 /* A label column of 96 px, wider for a long label ("CertificateRequest"), up to 150 px;
@@ -427,12 +433,16 @@ button:disabled { cursor: default; }
 .why-kv dt { max-width: 150px; padding-right: var(--space-2); color: var(--text-3); overflow-wrap: anywhere; }
 .why-kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .why-kv dd.mono { font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; }
+/* Beside a wide chain the two facts of the header stand on one line. */
+.why-scroll.wide .why-head .why-kv { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-bottom: 20px; }
+.why-scroll.wide .why-head .why-kv-row { display: flex; gap: var(--space-2); min-width: 0; }
+.why-scroll.wide .why-head .why-kv dt { flex: none; padding: 0; }
 .why-quiet { margin: 0 0 18px; display: flex; align-items: center; gap: var(--space-2); color: var(--text-2); font-weight: var(--fw-medium); }
 .why-quiet .icon { flex: none; color: var(--good); }
 /* A section rule: its title, the line, the live indicator at its right */
-.why-sec { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 10px; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
+.why-sec { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 var(--space-3); font-size: 13.5px; font-weight: 560; font-stretch: 95%; letter-spacing: -0.003em; color: var(--text); }
 .why-sec .ln { flex: 1; height: 1px; background: var(--line); }
-.why-sec .live { flex: none; display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-regular); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.why-sec .live { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 440; letter-spacing: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .why-sec .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .why-sec .live.on i { background: var(--good); }
 .why-sec.facts, .why-sec.aside { margin-top: 18px; }
@@ -442,9 +452,9 @@ button:disabled { cursor: default; }
 .outcome.deleted { color: var(--text-3); }
 .why-note { margin: var(--space-2) 0 0; font-size: var(--fs-sm); color: var(--text-3); overflow-wrap: anywhere; }
 
-/* The trace: one rail (1 px --line-3) through the 15 px points */
-.trace { list-style: none; margin: 0; padding: 0 0 0 26px; position: relative; }
-.trace::before { content: ""; position: absolute; left: 7px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
+/* The trace, on a rail: a hairline through the discs */
+.trace { list-style: none; margin: 0; padding: 0 0 0 30px; position: relative; }
+.trace::before { content: ""; position: absolute; left: 9.5px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
 .trace.deleted { opacity: 0.55; filter: saturate(0); }
 /* Reveal: 60 ms stagger (inline delay), 180 ms ease-out, once per conclusion */
 .reveal { animation: chain-reveal var(--dur-chain-reveal) var(--ease-out) both; }
@@ -453,48 +463,88 @@ button:disabled { cursor: default; }
   to { opacity: 1; transform: none; }
 }
 .node { position: relative; margin-bottom: 6px; cursor: pointer; }
-.node .pt {
-  position: absolute; left: -26px; top: 3px; width: 15px; height: 15px; border-radius: 50%;
-  background: var(--app); border: 1.5px solid var(--line-3);
+/* The disc of a node: small, or with the number of its step (.num). */
+.node .pt, .step > .num {
+  display: grid; place-items: center; width: 11px; height: 11px; border-radius: 50%; background: var(--app); border: 1.5px solid var(--line-3);
+  font-size: 12px; font-weight: 630; font-stretch: 93%; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums;
 }
+.node .pt { position: absolute; left: -25.5px; top: 5px; }
+.node .pt.num, .step > .num:not(:empty) { width: 20px; height: 20px; }
+.node .pt.num { left: -30px; top: 0; }
 .pane.over .node .pt { background: var(--raised); }
-/* A failing node is ringed in its tone; the cause is filled only when it is red, with
-   a 3 px halo; the start is ringed in --text-2 (in its tone when it is the cause); a
-   probable or absent node is dashed. */
-.node.crit .pt { border-color: var(--critical); }
-.node.warn .pt { border-color: var(--warning); }
-.node.start .pt { border-color: var(--text-2); }
-.node.start.cause.warn .pt { border-color: var(--warning); }
-.node.cause.crit .pt { border-color: var(--critical); background: var(--critical); box-shadow: 0 0 0 3px color-mix(in srgb, var(--critical) 18%, transparent); }
-.node.prob .pt, .node.absent .pt { border-style: dashed; border-color: var(--text-2); }
-.node .body { position: relative; margin: -3px -6px; padding: 3px 6px; border-radius: var(--radius-md); }
-.pane:focus-within .node.sel .body, .drawer:focus-within .node.sel .body {
-  box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo);
+/* A failing node is ringed in its tone; the cause is filled only when it is red; the start
+   is ringed in --text-2 (in its tone when it is the cause); a probable or absent node is
+   dashed. */
+.node.crit .pt, .step > .num.crit { border-color: var(--critical); }
+.node.warn .pt, .step > .num.warn { border-color: var(--warning-text); }
+.node.start .pt, .step > .num.start { border-color: var(--text-2); }
+.node.start.cause.warn .pt, .step > .num.start.cause.warn { border-color: var(--warning-text); }
+.node.cause.crit .pt { border-color: var(--critical); background: var(--critical); color: var(--r-wire); }
+.step > .num.cause.crit { border-color: var(--critical); background: var(--critical); color: var(--r-wire); }
+.node.prob .pt, .node.absent .pt, .step > .num.prob, .step > .num.absent { border-style: dashed; border-color: var(--text-2); }
+.node .body { position: relative; margin: -3px -6px; padding: 3px 6px; border-radius: var(--r-radius-row); }
+.pane:focus-within .node.sel .body, .drawer:focus-within .node.sel .body { box-shadow: inset 0 0 0 1.5px var(--r-focus); }
+
+/* The trace, from left to right: one column per step, a hairline from disc to disc with the
+   name of the edge on it. Four steps: the cause is the widest, it has the raw message
+   (why::step_width gives the same widths). */
+.trace.across { display: grid; column-gap: 24px; padding: 0; }
+.trace.across::before { content: none; }
+.trace.across.s1 { grid-template-columns: minmax(0, 480px); }
+.trace.across.s2 { grid-template-columns: repeat(2, minmax(0, 480px)); }
+.trace.across.s3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trace.across.s4 { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 0.94fr) minmax(0, 1.14fr); }
+.step { position: relative; min-width: 0; padding-top: 30px; }
+.step > .num { position: absolute; left: 0; top: 0; }
+.step:not(:last-child)::before { content: ""; position: absolute; top: 10px; left: 28px; right: -16px; height: 1px; background: var(--line-3); }
+.step > .lines { list-style: none; margin: 0; padding: 0; }
+.trace.across .edge {
+  position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 28px); height: 20px;
+  margin: 0 auto; padding: 0 var(--space-2); background: var(--app);
 }
+.trace.across .node, .trace.across .group { margin: 0; }
+.trace.across .node .pt { display: none; }
+/* A chain of one step has no row to show: its disc stands beside its first line. */
+.trace.across.s1 .step { padding-top: 0; }
+.trace.across.s1 .step > .num { display: none; }
+.trace.across.s1 .node { padding-left: 20px; }
+.trace.across.s1 .node .pt { display: grid; left: 0; }
+.trace.across .group .gsum { white-space: normal; }
+/* Siblings of one step: each has its own small disc. */
+.trace.across .step.many .node { padding-left: 20px; }
+.trace.across .step.many .node .pt { display: grid; left: 0; }
+.trace.across .step.many > .lines > li + li:not(.edge) { margin-top: var(--space-3); }
+.trace.across .node .rs { font-size: 15px; line-height: 1.28; letter-spacing: -0.008em; }
+.app.sm .trace.across .node .rs { font-size: 13.5px; }
+
 /* The kind line wraps rather than cut the state: a state that does not fit after a long
    kind and its tag moves whole to its own line, still at the right. */
-.node .k { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 2px; min-height: 18px; font-size: var(--fs-sm); color: var(--text-3); }
+.node .k {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; row-gap: 2px; min-height: 20px; font-size: 13px; font-stretch: 95%; color: var(--text-2);
+}
 .node .k .icon { flex: none; color: var(--text-3); }
-.node .k .kn { flex: none; }
-/* The state: each part in its own tone ("Synced" in --text-2, "Degraded" red). */
-.node .k .nst { margin-left: auto; min-width: 0; text-align: right; color: var(--text-2); }
+.node .k .kn { flex: none; font-weight: 570; color: var(--text); }
+/* The state: each part in its own tone ("Synced" in --text-2, "Degraded" red). At the right
+   of the kind while it fits there, else at the left of its own line. */
+.node .k > :has(+ .nst) { margin-right: auto; }
+.node .k .nst { min-width: 0; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
 .node .k .nst > span { white-space: nowrap; }
 .node .k .nst > span + span::before { content: " · "; color: var(--text-3); }
 .node .k .nst .ok { color: var(--text-2); }
 .node .k .nst .crit { color: var(--critical-text); }
 .node .k .nst .warn { color: var(--warning-text); }
-.tag { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); font-size: 10.5px; font-weight: var(--fw-semibold); white-space: nowrap; }
-.tag.root { color: var(--critical-tag-text); background: var(--critical-tag-bg); }
+.tag { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); font-size: 11.5px; font-weight: 540; font-stretch: 92%; white-space: nowrap; }
+.tag.root { color: var(--critical-text); background: var(--critical-wash); }
 .tag.prob { color: var(--warning-text); background: var(--warning-wash); }
-.tag.start { color: var(--text-2); background: color-mix(in srgb, var(--text) 7%, transparent); }
-.nm2 { margin: 2px 0; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; letter-spacing: 0; }
-.node .rs { color: var(--text-2); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.tag.start { color: var(--text-2); background: var(--r-slab-wash-2); }
+.nm2 { margin: 3px 0; font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; letter-spacing: 0; }
+.node .rs { color: var(--text); font-size: 13.5px; font-weight: 540; font-stretch: 95%; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
 /* The raw box, on the cause only (rule R1): 6 lines in all, the head line and up to 5
    lines of message wrapped inside long tokens; a clamped box ends with an ellipsis and
    shows its full text on hover. */
 .raw {
-  position: relative; margin-top: 7px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--line); font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.5;
+  position: relative; margin-top: 8px; padding: 8px 10px; border-radius: var(--r-radius-row); background: var(--well);
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
   color: var(--critical-text); overflow-wrap: anywhere; letter-spacing: 0;
 }
 .raw .cond { display: block; margin-bottom: 3px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -527,40 +577,36 @@ button:disabled { cursor: default; }
   box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums;
 }
 .badge i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-2); }
-/* An edge: arrow 12 px and its name, 11.5 px --text-3 */
-.edge { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px; font-size: 11.5px; color: var(--text-3); }
-.edge .icon { color: var(--text-3); }
+/* An edge: its arrow, from the object that refers to the other, and its name */
+.edge { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px; font-size: 11.5px; font-stretch: 92%; color: var(--text-2); }
+.edge .icon { flex: none; color: var(--text-3); }
+.edge .el { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edge.member, .node.member { margin-left: 14px; }
 .group { margin: 0 0 6px; }
 .ghead {
   position: relative; display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px var(--space-2);
-  border-radius: var(--radius-md); border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--fs-sm); line-height: 18px; color: var(--text-2); text-align: left; cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out);
+  border-radius: var(--r-radius-row); border: 0; background: var(--r-slab-wash);
+  font-size: 12.5px; font-stretch: 91%; line-height: 18px; color: var(--text-2); text-align: left; cursor: pointer;
 }
-.ghead:hover, .others:hover { background: var(--hover-wash); color: var(--text); }
+.ghead:hover, .others:hover { background: var(--r-slab-wash-2); color: var(--text); }
 .ghead .gsum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghead .more { margin-left: auto; flex: none; color: var(--text-3); }
 .chev-r { display: flex; color: var(--text-3); transition: transform var(--dur-panel) var(--ease-out); }
 .open > .chev-r { transform: rotate(90deg); }
 .others {
-  display: flex; align-items: center; gap: 6px; width: 100%; height: var(--button-h); margin-top: var(--space-3); padding: 0 10px;
-  border-radius: var(--radius-md); border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; text-align: left; cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  display: flex; align-items: center; gap: 6px; width: 100%; max-width: 640px; height: var(--r-size-row-small); margin-top: var(--space-4); padding: 0 10px;
+  border-radius: var(--r-radius-row); border: 0; background: var(--r-slab-wash);
+  font-size: 12.5px; font-stretch: 91%; color: var(--text-2); white-space: nowrap; text-align: left; cursor: pointer;
 }
 .others .sum { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
-.others.sel, .other-row.sel, .ghead.sel { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo); border-color: transparent; }
+.others.sel, .other-row.sel, .ghead.sel { box-shadow: inset 0 0 0 1.5px var(--r-focus); }
 /* Rule R2: one compact row per other track */
-.other-rows { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-1); }
+.other-rows { max-width: 640px; display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-1); }
 .other-row {
-  display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px 10px; border-radius: var(--radius-md);
-  border: var(--border) solid transparent; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-out);
+  display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px 10px; border-radius: var(--r-radius-row); cursor: pointer;
 }
 .other-row:hover { background: var(--hover-wash); }
-.other-row .sev { flex: none; width: 7px; height: 7px; margin-top: 6px; border-radius: 50%; }
-.other-row .sev.crit { background: var(--critical); }
-.other-row .sev.warn { background: var(--warning); }
+.other-row .sev { flex: none; width: 9px; height: 10px; margin-top: 4px; }
 .other-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .other-body .rs { margin-top: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .other-body .who { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -585,34 +631,32 @@ button:disabled { cursor: default; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }
 .why-actions .pmore { margin-left: auto; }
+/* The buttons of the screens and of the dialogs: a wash of the slab, the first choice
+   inverted, a small one beside a line. */
 .btn {
-  min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--button-h);
-  padding: 0 10px; border-radius: var(--radius-md); white-space: nowrap; font-family: var(--ui); font-size: var(--fs-md);
-  font-weight: var(--fw-medium); color: var(--text); border: 0;
-  background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px var(--line-strong);
-  cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--r-size-button);
+  padding: 0 13px; border: 0; border-radius: var(--r-radius-button); white-space: nowrap; font-family: var(--ui); font-size: 13px;
+  font-weight: 560; font-stretch: 95%; color: var(--text); background: var(--r-slab-wash-2); cursor: pointer;
 }
 .btn .icon { color: var(--text-2); }
-.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 9%, transparent); }
-.btn:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent); cursor: default; }
+.btn:hover:not(:disabled) { background: var(--r-slab-wash-3); }
+.btn:disabled { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
 .btn:disabled .icon { color: var(--text-3); }
-.btn.primary { color: var(--btn-text); background: var(--btn-bg); box-shadow: none; }
+.btn.primary { color: var(--btn-text); background: var(--btn-bg); }
 .btn.primary .icon { color: inherit; }
-.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
+.btn.primary:hover:not(:disabled) { background: var(--r-solid-hover); }
 .app .btn.primary .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
 /* A primary button that cannot be pressed (the action button of a protected popup once
    pressed, a Start not ready yet, or a Start waiting for the host, kept focusable with
    aria-disabled) is the dimmed `.btn`. */
 .btn.primary:disabled, .btn.primary[aria-disabled="true"], .btn.primary[aria-disabled="true"]:hover {
-  color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line-strong); cursor: default;
+  color: var(--text-3); background: var(--r-slab-wash); cursor: default;
 }
 
 /* ---------- Live mode (rules L3 to L6 of docs/behaviour.md) ---------- */
 /* Text the user may want to copy by hand: commands, paths, device codes, plugin output */
 .selectable { -webkit-user-select: text; user-select: text; cursor: text; }
-.btn.small { height: 24px; padding: 0 var(--space-2); font-size: var(--fs-sm); }
+.btn.small { height: var(--r-size-control); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 12.5px; }
 .copied { font-size: var(--fs-sm); color: var(--good-text); }
 
 /* The one banner slot at the top of the main panel, under the main bar */
@@ -904,12 +948,16 @@ p.warns { color: var(--warning-text); }
 
 /* Why: the shared "Why?" in the tab (its column at most 640 px, so lines stay
    readable), or the offer to ask for the chain */
-/* The chain column of the detail: 640 px of text, and 12 px at its right for the focus
-   ring, the halo and the tooltip of a node (its body reaches 6 px past the column). */
-.chain.inline { flex: 1; min-height: 0; width: 100%; max-width: calc(640px + 12px); background: transparent; }
-.chain.inline .why-scroll { padding: var(--space-4) 12px var(--space-6) 0; }
-.chain.inline .why-actions { padding-left: 0; padding-right: 0; margin-right: 12px; }
-.chain.inline .why-actions .copied { right: 0; }
+/* A node reaches 6 px past its column (its ring and its raw message): the scroller keeps
+   them. The actions follow the chain; a chain higher than the page scrolls over them. */
+.chain.inline { flex: 1; min-height: 0; margin: 0 -6px; background: transparent; }
+.chain.inline .why-scroll { flex: 0 1 auto; padding: 18px 6px var(--space-6); }
+.chain.inline .why-scroll > .trace:not(.across), .chain.inline .why-scroll > .why-sec, .chain.inline .why-scroll > .why-kv { max-width: 640px; }
+.chain.inline .why-scroll.wide > .why-sec:not(.facts, .aside) { max-width: none; }
+.chain.inline .why-actions { padding: 0 6px; border-top: 0; }
+.chain.inline .why-actions .pmore { margin-left: 0; }
+.chain.inline .why-actions .pmenu { left: 0; right: auto; }
+.chain.inline .why-actions .copied { left: 6px; right: auto; }
 .why-ask { padding: var(--space-8) 0; display: flex; justify-content: center; }
 
 /* YAML (read only): mono 12.5, line numbers in --text-3 (CSS counters, not copied) */

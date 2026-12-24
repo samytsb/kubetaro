@@ -530,7 +530,9 @@ fn the_long_languages_share_one_label_column_in_a_panel_with_facts() {
     let inline = html
         .find("class=\"chain inline\"")
         .expect("the detail chain");
-    let scroller = html.find("class=\"why-scroll\"").expect("the scroller");
+    let scroller = html
+        .find("class=\"why-scroll wide\"")
+        .expect("the scroller");
     assert!(inline < scroller);
     let actions = html.find("class=\"why-actions\"").expect("the actions row");
     let blocks: Vec<usize> = html

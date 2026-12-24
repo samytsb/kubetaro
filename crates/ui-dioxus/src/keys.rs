@@ -531,6 +531,9 @@ pub struct KeyContext<'a> {
     /// A chain is shown (the Why tab of the drawer, the issue pane), a quiet one too:
     /// `y` copies it.
     pub chain_shown: bool,
+    /// The steps of the chain shown when they stand from left to right
+    /// ([`crate::why_chain::steps`]), the stops of each top to bottom; empty for a rail.
+    pub chain_steps: &'a [Vec<ChainFocus>],
     /// The logs shown in the Logs tab of the detail.
     pub logs: LogsNav<'a>,
     /// The app already holds the chain of the object of the detail (`y` copies it at
@@ -1710,6 +1713,27 @@ pub fn set_chain_cursor(ui: &mut UiState, focus: ChainFocus) {
     }
 }
 
+/// Where ← or → goes in a chain that stands from left to right: the first stop of the step
+/// beside. `None` past its ends, on "Autres pistes" and on a rail: there the arrows are
+/// those of the tabs.
+fn chain_step_key(ui: &UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Option<ChainFocus> {
+    let forward = input.is(&KeyName::ArrowRight);
+    if !forward && !input.is(&KeyName::ArrowLeft) {
+        return None;
+    }
+    let focused = crate::chain::focused_item(chain_cursor(ui), cx.chain_focus)?;
+    let at = cx
+        .chain_steps
+        .iter()
+        .position(|step| step.contains(&focused))?;
+    let next = if forward {
+        at.checked_add(1)
+    } else {
+        at.checked_sub(1)
+    };
+    cx.chain_steps.get(next?)?.first().copied()
+}
+
 /// The keys of the chain that also work in the Why tab of the detail: j/k,
 /// Home/End, Enter, and `y` ("Copier la chaîne" in Markdown, on a chain shown only).
 /// They move through the chain of the core and through the "Why?" of an Application or
@@ -2073,6 +2097,13 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     }
     if input.is(&KeyName::Escape) {
         return KeyOutcome::handled(close_detail(ui));
+    }
+    // Along a chain that stands from left to right, ← and → go to the step beside.
+    if tab == DetailTab::Why
+        && let Some(next) = chain_step_key(ui, input, cx)
+    {
+        set_chain_cursor(ui, next);
+        return KeyOutcome::handled(vec![Effect::RevealChainItem(next)]);
     }
     // The arrows pass over the tabs without asking for the chain ([`browse_tab`]).
     let arrow = if input.is(&KeyName::ArrowRight) {

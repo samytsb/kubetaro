@@ -214,6 +214,7 @@ fn press(ui: &mut UiState, live: &InProcessLive, key: KeyName) -> Vec<Effect> {
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: false,
+            chain_steps: &[],
             logs: LogsNav::default(),
             known_chain: false,
             exec_block: None,

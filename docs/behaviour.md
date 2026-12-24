@@ -15,7 +15,7 @@ from the language button of the sidebar foot or `--lang` (R7); the labels quoted
 are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
 live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
 menus, the shortcuts sheet, the toasts), the Overview, the lists, the detail of an object
-and its logs follow [DESIGN.md](../DESIGN.md). "Why?", Issues, the port-forwards, the
+its logs and its "Why?" follow [DESIGN.md](../DESIGN.md). Issues, the port-forwards, the
 context picker, the banners and the assistant follow
 [design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
 are ported (Aurore, in [design/aurore/](design/aurore/), is history).
@@ -48,12 +48,15 @@ panel (R3); Enter on a row does nothing.
 
 **R3. Keyboard focus in the chain** (the Why tab of the detail drawer and the pane of
 the Issues screen, every adapter of R9). The keyboard order is the nodes and group headers of
-the trace, top to bottom, each once, then "Autres pistes (n)" and,
+the trace, from the cause to the start, each once, then "Autres pistes (n)" and,
 unfolded, its rows. j or ↓ and k or ↑ step through it, Home and End jump to its ends.
 The focused item is always scrolled into view, to the nearest edge (no scroll when it is
 already visible), without animation under "Reduce motion"; this holds for every one of
 these keys, even at an end, and when the chain is entered from the keyboard (Tab, ⌘3
 for the issue pane, ⌘4 for the detail on its Why tab).
+In a chain drawn from left to right (R9), ← and → go to the first stop of the step beside;
+past its two ends, from "Autres pistes" and on a rail they go to the tab beside, as
+everywhere in a detail (D3).
 Enter on a group header folds or unfolds it, as on "Autres pistes". Folding a group
 while the cursor is on one of its hidden members moves the cursor to the header. A click
 on a group header moves the cursor there too. Enter on a node of a chain of the core
@@ -151,9 +154,15 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision.
 
-The cause is on top and the start at the bottom, on one rail: the cause filled red (a
-warning cause is ringed amber), a failing link ringed in its tone, the start ringed in
-`--text-2`, a probable or absent node dashed. The state of a node is capitalized, each
+The cause comes first and the start last. A step is what stands between two named edges:
+one object, or siblings (the resources of an Application, a group and its members). In the
+Why tab of a detail, a chain of four steps at most stands from left to right, one column
+per step, with the name of each edge on the hairline between them; a group unfolds inside
+its column, the edge of its members said once. A longer chain, a page under 900 px and the
+pane of the Issues screen keep one vertical rail. In both, each step has its number in a
+disc: the cause filled red (a warning cause is ringed amber), a failing link ringed in its
+tone, the start ringed in `--text-2`, a probable or absent node dashed; siblings have
+small discs without a number, and a chain of one step has none. The state of a node is capitalized, each
 of its parts in its own tone ("Synced" in `--text-2`, "Degraded" red); a fine state is
 never red. The cause of a chain of the core says its own state as its sentence (its
 rule sentence is the headline), or nothing when that would repeat the headline or the
@@ -950,7 +959,8 @@ assistant panel (C1) with the focus in its question field, and closes it again (
 goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
 there otherwise, D3), `e` "Événements", `l` "Logs" and `v` "YAML"; the arrows move to
-the next tab without asking for the chain (D3). In a list, `x` checks the selected row, ⇧↓ and
+the next tab without asking for the chain (D3), or along a chain that stands from left to
+right (R3). In a list, `x` checks the selected row, ⇧↓ and
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
 the text. Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
@@ -1380,8 +1390,8 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing. The tab
-draws the shared "Why?" in a column of 640 px at most, so that its lines stay
-readable.
+draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
+most, so that its lines stay readable.
 
 **D4. Overview.** Two columns, the right one 330 px (`--detail-side-w`), on a page of
 900 px or more; one below. First, across the page: the cause banner (the sentence of the cause as its title, the chain in one line ending with

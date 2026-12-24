@@ -46,6 +46,7 @@ fn press_with(
             chain_focus: &order,
             chain_objects: chain,
             chain_shown: !chain.is_empty(),
+            chain_steps: &[],
             logs,
             known_chain: false,
             exec_block: None,

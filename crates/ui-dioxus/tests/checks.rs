@@ -36,6 +36,7 @@ fn press_in(
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: false,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,

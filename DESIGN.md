@@ -223,7 +223,7 @@ W and H are the window. The minimum is 1100 × 700.
 - In a small window the shapes of NotReady and SchedulingDisabled keep their number and give their word to the tooltip when the line is short, and when one zone is too narrow for its count in words, all of them show the number alone **(new)**.
 - **List**: top bar with the views, bar of tokens and filter, header, rows. No strip of figures above the rows and no chart under them **(changed: chosen by the maintainer on pictures, a list is its rows)**. The slab runs from the sidebar to the edge of the window. A row is inset by 6 at each end, so that its wash and its ring are rounded shapes on the slab. When the bar is full, the sort label gives way, then the word "Columns", then the tokens fold into a count; a view is never cut **(new)**. A name is cut once, in its middle; a status never: a long one is condensed, and the other columns give way.
 - **Detail**: back, name and actions on one line; facts under it; tabs; then one sentence about the state of the object (the cause comes only from a chain already held, as in D4), one lead chart, and what explains it on two columns, `2xl` between blocks.
-- **Why**: the links from left to right, cause first, with a hairline between them. Four links: the first is the widest (1.34, 1, 0.94, 1.14). Fewer: equal columns, and one or two are 480 px wide at most.
+- **Why**: the links from left to right, cause first. The hairline between them goes from disc to disc and carries the name of the edge **(new)**. Four links: the first is the widest (1.34, 1, 0.94, 1.14). Fewer: equal columns, and one or two are 480 px wide at most.
 - Every target is at least 24 px high **(changed: links in the facts line and header buttons were 18 and 22)**.
 
 ## Elevation & Depth
@@ -271,6 +271,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque `raised` with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. The list keeps its height and two margins after the last row **(new)** |
 | Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
 | Logs | One bar, in the shapes of a list: the Pod and the container are chips with a chevron; the run and the levels are quiet groups, chosen = `slab-wash-2`; the mark of the errors is full, the one of the warnings is a ring; the search is the filter field, 260 to 300 wide. At the right the toggles are icons, on `slab-wash-2` while they are on, then "Paused" and the download. When the bar is full, that right group goes to a second row. A line is mono 12 on a row of 22: time and level in `slab-ink-3`, `hot` and `amber` for the levels that count, the Pod in `slab-ink` on its first line only. "12 new lines" is a primary button that floats at the bottom right **(new)** |
+| Link of Why | A disc of 20 with its number: filled with `cause` for the cause, a ring of 1.5 in its status, dashed when it is only probable. Under it the icon and the kind, a tag ("Root cause", "Start"), the state in its colour at the right, or on its own line at the left when it does not fit; the object in mono, whole; one sentence. The raw message is a `well` of radius `row`, on the cause only. Siblings stand in one column, each with a disc of 11 without a number. The actions follow the chain; in a pane they stay at its bottom **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
 | Group dialog | The protected dialog, for several objects: every name with its namespace and the start of its UID, in a box that scrolls; then what is skipped, then the consequences. While it sends, "7 of 12" and a bar of 4 px stand on the line of the buttons, and nothing moves. The result has one well per reason, edged `hot` for a refusal, `amber` without an answer, a plain line when it was not sent **(new)** |
@@ -386,20 +387,20 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-The frame and the Overview are ported since 2026-12-23, the lists, the detail and the logs since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are Why, Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists, the detail, the logs and Why since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
 **Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
 saved views of lists other than Pods; tabs, groups and pane of Issues; recap of the protected dialogs, scale, drain, shell;
-chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
+assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
 1. Structure, words and behaviour come from the Triage document and `docs/behaviour.md`. Only the skin changes.
 2. Navigation is air. Anything that holds data, text or a choice is slab. What floats is opaque `raised` with its ring and shadow.
 3. The short names of Triage (`--app`, `--text`, `--critical`) are the ones the components are written with. The module `room` gives each one its colour of this file, once on slab and once on air. A new component uses them, and never writes a colour. `--accent` is an ink: there is no blue.
 4. If a surface needs a colour or a size that is not here, it is drawn and approved first, then added to this file.
-5. A chain of more than four links keeps the vertical rail of Triage until it is drawn.
+5. A chain of more than four links keeps a vertical rail, with the discs and the letters of a link of Why. So do a page under 900 and the pane of Issues.
 
 **Where the prototype contradicts `docs/behaviour.md`.** "Behaviour" means the prototype is not followed. "This file" means the rule is rewritten there first, before the screen is ported; until then the rule stands. A size, a face, a colour or a place written in `docs/behaviour.md` is the Triage look: this file wins once the screen is ported.
 
@@ -416,7 +417,7 @@ chains with other leads, a probable cause or more than four links; assistant; po
 | K1: `l` is Logs, `1` to `4` are the views of the list shown, Escape | `L` changes the light, `1` to `4` always go to Pods, Escape also leaves the list | Behaviour. The light has no letter; on the Overview `1` to `3` keep setting the period |
 | K1, new keys | `b` folds the sidebar, `T` shows a chart as a table, `w` on the Overview opens the main issue | This file |
 | K2, palette | 560 wide at the left, no scrim | This file for place and size. Content and Escape: Behaviour |
-| R9, chain | Left to right | This file for the direction: ← and → move along the chain, `j` `k` ↑ ↓ keep working (R3). Dashed probable links, raw message and copy: Behaviour |
+| R9, chain | Left to right | This file for the direction, since 2026-12-24: ← and → move along the chain, then to the tab beside, `j` `k` ↑ ↓ keep working (R3). Dashed probable links, raw message and copy: Behaviour |
 | I1 to I7, Issues | One numbered list, rows of 58, opens the issue in the room | Behaviour for tabs, groups, limits and menus. This file for the row |
 | Sidebar | 19 fixed entries, nothing folds | Behaviour: every kind served, sections that fold |
 | O4, O5, O7 | Going back in time, an hour of light, the shared state of charts | Behaviour: written there since, with two lights |

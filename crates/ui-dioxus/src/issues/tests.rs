@@ -30,6 +30,7 @@ fn press(ui: &mut UiState, list: &IssueList, input: KeyInput) -> KeyOutcome {
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: true,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,

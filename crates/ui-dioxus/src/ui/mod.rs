@@ -1719,7 +1719,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         (Vec::new(), Vec::new())
     };
     let current_context = current_context_name(view);
-    let (chain_focus, chain_objects, chain_shown) = why::keyboard(view);
+    let chain = why::keyboard(view);
     let lines = logs_tab::nav_lines(view);
     let nav = lines.nav();
     let known_chain = detail::known_detail_chain(view).is_some();
@@ -1745,9 +1745,10 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         table,
         picker: &picker_rows,
         picker_files: &picker_files,
-        chain_focus: &chain_focus,
-        chain_objects: &chain_objects,
-        chain_shown,
+        chain_focus: &chain.focus,
+        chain_objects: &chain.objects,
+        chain_shown: chain.shown,
+        chain_steps: &chain.steps,
         logs: nav,
         known_chain,
         exec_block: crate::protected::block_reason(&view.frame, crate::protected::ActionKind::Exec),

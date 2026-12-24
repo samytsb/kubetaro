@@ -84,6 +84,7 @@ fn press_on(ui: &mut UiState, table: &dyn NavTable, input: KeyInput) -> KeyOutco
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: false,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,

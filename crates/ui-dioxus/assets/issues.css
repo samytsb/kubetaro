@@ -72,13 +72,8 @@
 }
 .irow.resolved .title { color: var(--text-2); }
 
-/* The severity icons: a red square with "!", an amber triangle, an eye, a check. */
-.irow .sev { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
-.irow .sev.crit, .why-eyebrow .sev.crit {
-  border-radius: var(--radius-sm); background: var(--critical); color: var(--on-critical);
-  font-size: var(--fs-xs); font-weight: 800; line-height: 1;
-}
-.irow .sev.warn, .why-eyebrow .sev.warn { color: var(--warning); }
+/* The severity of a row (app.css draws the hexagons), an eye, a check. */
+.irow .sev.watch, .irow .sev.done { width: 15px; height: 15px; margin: 0 -2.5px; }
 .irow .sev.watch, .why-eyebrow .sev.watch { color: var(--text-2); }
 .irow .sev.done, .why-eyebrow .sev.done { color: var(--good); }
 

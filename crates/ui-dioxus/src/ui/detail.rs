@@ -1749,7 +1749,7 @@ pub(super) fn two_columns(view: &View) -> bool {
 const TWO_COLUMNS_FROM: f64 = 900.0;
 
 /// The width of the main panel, which a detail fills.
-fn page_width(view: &View) -> f64 {
+pub(super) fn page_width(view: &View) -> f64 {
     f64::from(layout::main_panel_width(
         view.ui.window.width as f32,
         crate::frame::sidebar_width(&view.ui),

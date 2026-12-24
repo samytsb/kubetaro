@@ -1,17 +1,18 @@
-//! The shared "Why?" component (Triage, the right pane of frame A1): one look for the
-//! issue pane of the Issues screen and the Why tab of the detail drawer, whatever the
-//! object. It draws the model of [`crate::why_chain`], filled by one of
+//! The shared "Why?" component: one look for the issue pane of the Issues screen and the
+//! Why tab of a detail, whatever the object. It draws the model of [`crate::why_chain`], filled by one of
 //! its three adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
 //! Application, a cert-manager Certificate.
 //!
 //! Top to bottom: the header (an eyebrow with the severity and "since HH:MM", the cause
 //! as a 17 px sentence, "Root cause" and "Affected"), a "Why" rule with the live
-//! indicator at its right (a chain of the core), then the trace: one rail (1 px
-//! `--line-3`) through 15 px points (the cause filled, a failing link ringed in its
-//! tone, the start ringed in `--text-2`); each node is its kind (icon, kind, tag, the
-//! state at the right), its `ns/name` in mono and one sentence; the raw message box
-//! only on the cause, the raw message of any other node in its styled tooltip; named
-//! edges between nodes; sibling groups that unfold; "Autres pistes (n)". Under it the
+//! indicator at its right (a chain of the core), then the trace, cause first. In a detail
+//! its steps ([`crate::why_chain::steps`]) stand from left to right, joined by a hairline
+//! that carries the name of each edge; with more than four of them, on a narrow page and
+//! in the issue pane they follow one vertical rail. A step has its number in a disc: the
+//! cause filled, a failing link ringed in its tone, the start ringed in `--text-2`. Each
+//! node is its kind (icon, kind, tag, the state at the right), its `ns/name` in mono and
+//! one sentence; the raw message box only on the cause, the raw message of any other node
+//! in its styled tooltip; sibling groups that unfold; "Autres pistes (n)". Under it the
 //! aside of a Certificate that is its own cause (its issuance under way, a second trace
 //! without cause), the notes and the key/value block of the adapter. The actions are one row at the bottom:
 //! "Open <kind> ↵", "Copy chain y", and "⋯" ("Copy as JSON" on a chain of the core,
@@ -48,15 +49,18 @@ use kd_catalog::keys;
 use kd_catalog::why::keys as why_keys;
 
 use super::{View, icons, remember_chain_item};
-use crate::chain::{ChainFocus, CopyFormat, focused_item, raw_box_is_clamped, tone_class};
+use crate::chain::{
+    ChainFocus, CopyFormat, MEMBER_INDENT, RAW_TEXT_WIDTH, focused_item, raw_box_is_clamped,
+    tone_class,
+};
 use crate::clipboard;
 use crate::keys::{Effect, chain_click, focus_region, set_chain_cursor, summary_target};
 use crate::state::{Region, Screen};
 use crate::why_chain::{
     ArgoInput, CertInput, DocumentView, Gravity, NodeIcon, NodeInput, OtherLeads, OtherRow, Place,
-    WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode, WhyState, argo_chain, cert_chain,
-    document_chain, double_click_object, focus_order, gravity_text, node_chain, node_objects,
-    waiting_heading,
+    STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode, WhyState, WhyStep, argo_chain,
+    cert_chain, document_chain, double_click_object, focus_order, gravity_text, node_chain,
+    node_objects, steps, waiting_heading,
 };
 
 /// Where the component is drawn.
@@ -259,13 +263,68 @@ fn shown_chain(view: &View) -> Option<(Surface, Box<WhyChain>)> {
     }
 }
 
-/// What the keyboard moves through, top to bottom, what Enter opens on each node
-/// ([`node_objects`]), and whether a chain is shown (`y` copies it, a quiet one too):
-/// empty and `false` without a chain shown.
-pub fn keyboard(view: &View) -> (Vec<ChainFocus>, Vec<(ChainFocus, ObjectKey)>, bool) {
-    match shown_chain(view) {
-        Some((_, chain)) => (focus_order(&chain), node_objects(&chain), true),
-        None => (Vec::new(), Vec::new(), false),
+/// What the keys read of the chain shown: nothing without one.
+#[derive(Debug, Default)]
+pub struct Keyboard {
+    /// What j/k move through, top to bottom.
+    pub focus: Vec<ChainFocus>,
+    /// What Enter opens on each node ([`node_objects`]).
+    pub objects: Vec<(ChainFocus, ObjectKey)>,
+    /// A chain is shown (`y` copies it, a quiet one too).
+    pub shown: bool,
+    /// The stops of each step of a chain that stands from left to right (← and →).
+    pub steps: Vec<Vec<ChainFocus>>,
+}
+
+/// What the keys read of the chain of this render.
+pub fn keyboard(view: &View) -> Keyboard {
+    let Some((surface, chain)) = shown_chain(view) else {
+        return Keyboard::default();
+    };
+    Keyboard {
+        focus: focus_order(&chain),
+        objects: node_objects(&chain),
+        shown: true,
+        steps: across(view, surface, &chain)
+            .unwrap_or_default()
+            .iter()
+            .map(WhyStep::stops)
+            .collect(),
+    }
+}
+
+/// The steps of a chain that stands from left to right: in a detail as wide as two
+/// columns, up to [`STEPS_ACROSS`] of them. `None`: the vertical rail.
+fn across<'a>(view: &View, surface: Surface, chain: &'a WhyChain) -> Option<Vec<WhyStep<'a>>> {
+    if surface != Surface::Detail || !super::detail::two_columns(view) {
+        return None;
+    }
+    few_steps(chain)
+}
+
+/// The steps of a chain that has some, and no more than [`STEPS_ACROSS`].
+fn few_steps(chain: &WhyChain) -> Option<Vec<WhyStep<'_>>> {
+    let steps = steps(&chain.lines);
+    (1..=STEPS_ACROSS).contains(&steps.len()).then_some(steps)
+}
+
+/// The space between two steps that stand side by side, in pixels.
+const STEP_GAP: f64 = 24.0;
+
+/// The widest step of a chain of one or two.
+const STEP_WIDTH_MAX: f64 = 480.0;
+
+/// The shares of four steps: the cause is the widest, it has the raw message.
+const FOUR_STEPS: [f64; STEPS_ACROSS] = [1.34, 1.0, 0.94, 1.14];
+
+/// The width of step `index` of `count` on a page `width` wide (`.trace.across`, app.css).
+fn step_width(width: f64, count: usize, index: usize) -> f64 {
+    let gaps = STEP_GAP * count.saturating_sub(1) as f64;
+    let room = (width - gaps).max(0.0);
+    match FOUR_STEPS.get(index) {
+        Some(share) if count == STEPS_ACROSS => room * share / FOUR_STEPS.iter().sum::<f64>(),
+        _ if count <= 2 => (room / count.max(1) as f64).min(STEP_WIDTH_MAX),
+        _ => room / count as f64,
     }
 }
 
@@ -373,37 +432,104 @@ fn shown_with(
     let why = catalog.detail_tab(DetailTab::Why);
     let live = chain.live.clone();
     let mut scroll_handle = view.handles.chain_scroll;
-    let draw = |lines: &[WhyLine], offset: usize| -> Vec<Element> {
+    let draw = |line: &WhyLine, place: Line| -> Element {
+        match line {
+            WhyLine::Node(node) => {
+                let cursor = Cursor {
+                    focused,
+                    moved: moved == Some(ChainFocus::Node(node.id)),
+                };
+                node_element(view, chain, node, place, cursor)
+            }
+            WhyLine::Edge(edge) => edge_element(edge, place),
+            WhyLine::Group(group) => group_element(view, group, place, focused),
+        }
+    };
+    let rail_text = match surface {
+        Surface::Detail => RAIL_WIDTH - RAIL_CHROME,
+        Surface::Issue => RAW_TEXT_WIDTH,
+    };
+    let rail = |lines: &[WhyLine], offset: usize, numbers: &[(u32, usize)]| -> Vec<Element> {
         lines
             .iter()
             .enumerate()
             .map(|(index, line)| {
+                let node = match line {
+                    WhyLine::Node(node) => Some(node.id),
+                    _ => None,
+                };
                 let place = Line {
                     reveal,
                     index: offset + index,
                     first: index == 0,
+                    across: false,
+                    text_width: rail_text,
+                    number: numbers
+                        .iter()
+                        .find(|(id, _)| Some(*id) == node)
+                        .map(|(_, number)| *number),
                 };
-                match line {
-                    WhyLine::Node(node) => {
-                        let cursor = Cursor {
-                            focused,
-                            moved: moved == Some(ChainFocus::Node(node.id)),
-                        };
-                        node_element(view, chain, node, place, cursor)
-                    }
-                    WhyLine::Edge(edge) => edge_element(edge, place),
-                    WhyLine::Group(group) => group_element(view, group, place, focused),
-                }
+                draw(line, place)
             })
             .collect()
     };
-    let lines = draw(&chain.lines, 0);
+    let steps = across(view, surface, chain);
+    let lines: Vec<Element> = match &steps {
+        Some(steps) => {
+            let page = super::detail::page_width(view) - PAGE_CHROME;
+            let mut drawn = 0;
+            steps
+                .iter()
+                .enumerate()
+                .map(|(at, step)| {
+                    let text_width = step_width(page, steps.len(), at) - RAW_BOX_CHROME;
+                    let place = |index: usize, first: bool| Line {
+                        reveal,
+                        index,
+                        first,
+                        across: true,
+                        text_width,
+                        number: None,
+                    };
+                    let lines: Vec<Element> = step
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .map(|(index, line)| draw(line, place(drawn + index, true)))
+                        .collect();
+                    drawn += step.lines.len();
+                    let edge = step.out.map(|edge| {
+                        let edge = edge_element(edge, place(drawn, false));
+                        drawn += 1;
+                        edge
+                    });
+                    step_element(
+                        step,
+                        reveal,
+                        (steps.len() > 1).then_some(at + 1),
+                        lines,
+                        edge,
+                    )
+                })
+                .collect()
+        }
+        None => rail(&chain.lines, 0, &rail_numbers(chain)),
+    };
+    let trace_class = match &steps {
+        Some(steps) => format!("{trace_class} across s{}", steps.len()),
+        None => trace_class.to_string(),
+    };
+    let scroll_class = if steps.is_some() {
+        "why-scroll wide"
+    } else {
+        "why-scroll"
+    };
     // The aside (the issuance under way of a Certificate that is its own cause): its
     // rule, its line, its trace.
     let aside = chain.aside.as_ref().map(|aside| {
         let title = aside.title.clone();
         let note = aside.note.as_ref().map(|note| note.text.clone());
-        let lines = draw(&aside.lines, chain.lines.len());
+        let lines = rail(&aside.lines, chain.lines.len(), &[]);
         let class = if chain.deleted {
             "trace deleted"
         } else {
@@ -429,7 +555,7 @@ fn shown_with(
         chain.quiet.is_none() && (has_trace || chain.outcome.is_some() || live.is_some());
     rsx! {
         div {
-            class: "why-scroll",
+            class: scroll_class,
             onmounted: move |event| scroll_handle.set(Some(event.data())),
             {head}
             if let Some(quiet) = &chain.quiet {
@@ -456,7 +582,7 @@ fn shown_with(
                     p { class: if chain.deleted { "outcome deleted" } else { "outcome" }, "{outcome}" }
                 }
                 if has_trace {
-                    ol { class: trace_class, {lines.into_iter()} }
+                    ol { class: "{trace_class}", {lines.into_iter()} }
                 }
             }
             {aside}
@@ -510,9 +636,9 @@ fn header(view: &View, chain: &WhyChain) -> Element {
             if let Some((gravity, text)) = eyebrow {
                 div { class: "why-eyebrow",
                     if gravity == Gravity::Critical {
-                        span { class: "sev crit", "aria-hidden": "true", "!" }
+                        span { class: "sev crit", "aria-hidden": "true" }
                     } else {
-                        span { class: "sev warn", "aria-hidden": "true", {icons::alert_triangle(15)} }
+                        span { class: "sev warn", "aria-hidden": "true" }
                     }
                     span { "{text}" }
                 }
@@ -554,6 +680,82 @@ struct Line {
     index: usize,
     /// The top line (its tooltip opens below).
     first: bool,
+    /// In a step that stands beside the others: an arrow points left or right.
+    across: bool,
+    /// The width of the text of a raw box, in pixels.
+    text_width: f64,
+    /// The number of its step, on the rail: the first node of each step has it.
+    number: Option<usize>,
+}
+
+/// What a detail keeps beside its steps: the paddings of its body (`.detail-body`).
+const PAGE_CHROME: f64 = 52.0;
+
+/// The paddings of a raw box.
+const RAW_BOX_CHROME: f64 = 20.0;
+
+/// The width of the rail in a detail (`.chain.inline .trace`, app.css).
+const RAIL_WIDTH: f64 = 640.0;
+
+/// What a node of the rail keeps beside the text of its raw box.
+const RAIL_CHROME: f64 = 30.0 + RAW_BOX_CHROME;
+
+/// The number of each step on the rail, by the id of its first node. None for one step:
+/// a number says a place in a row.
+fn rail_numbers(chain: &WhyChain) -> Vec<(u32, usize)> {
+    let steps = steps(&chain.lines);
+    if steps.len() < 2 {
+        return Vec::new();
+    }
+    steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| step.first_node().map(|node| (node.id, at + 1)))
+        .collect()
+}
+
+/// The tone and the place of a node, as classes: they colour its disc.
+fn node_tone(node: &WhyNode) -> String {
+    let place = match node.place {
+        Place::Cause => "cause",
+        Place::Link => "link",
+        Place::Start => "start",
+    };
+    let absent = if node.absent { " absent" } else { "" };
+    format!("{} {place}{absent}", tone_class(node.tone))
+}
+
+/// One step of a chain that stands from left to right: its disc, the hairline to the next
+/// one with the name of the edge on it, then its nodes.
+fn step_element(
+    step: &WhyStep<'_>,
+    reveal: u64,
+    number: Option<usize>,
+    lines: Vec<Element>,
+    edge: Option<Element>,
+) -> Element {
+    let key = match step.lines.first() {
+        Some(WhyLine::Node(node)) => format!("n{}", node.id),
+        Some(WhyLine::Group(group)) => format!("g{}", group.id),
+        Some(WhyLine::Edge(edge)) => edge.key.clone(),
+        None => String::new(),
+    };
+    let class = if step.lines.len() > 1 {
+        "step many"
+    } else {
+        "step"
+    };
+    let tone = step.first_node().map(node_tone).unwrap_or_default();
+    let number = number.map(|number| number.to_string()).unwrap_or_default();
+    rsx! {
+        li { key: "{reveal}-s-{key}", class: class,
+            span { class: "num {tone}", "aria-hidden": "true", "{number}" }
+            ol { class: "lines",
+                {lines.into_iter()}
+                {edge}
+            }
+        }
+    }
 }
 
 /// Where the keyboard cursor of a render is: the item it is on (the default start when
@@ -622,18 +824,7 @@ fn node_element(
 ) -> Element {
     let id = node.id;
     let is_focused = cursor.focused == Some(ChainFocus::Node(id));
-    let mut class = format!(
-        "node reveal {} {}",
-        tone_class(node.tone),
-        match node.place {
-            Place::Cause => "cause",
-            Place::Link => "link",
-            Place::Start => "start",
-        }
-    );
-    if node.absent {
-        class.push_str(" absent");
-    }
+    let mut class = format!("node reveal {}", node_tone(node));
     if is_focused {
         class.push_str(" sel");
     }
@@ -651,7 +842,7 @@ fn node_element(
         .raw
         .as_ref()
         .filter(|_| boxed)
-        .map(|raw| raw_box(&raw.head, &raw.message, node, line.first));
+        .map(|raw| raw_box(&raw.head, &raw.message, node, line));
     let tip = node.raw.as_ref().filter(|_| !boxed).map(|raw| {
         let head = raw.head.clone();
         let message = raw.message.clone();
@@ -669,6 +860,8 @@ fn node_element(
     });
     let delay = reveal_delay(line.index);
     let reveal = line.reveal;
+    let number = line.number.map(|number| number.to_string());
+    let disc = if number.is_some() { "pt num" } else { "pt" };
     let kind = node.kind.clone();
     let name = node.name.clone();
     let sentence = node.sentence.clone();
@@ -719,7 +912,8 @@ fn node_element(
                         )
                     })
             },
-            span { class: "pt", "aria-hidden": "true" }
+            span {
+                class: disc, "aria-hidden": "true", {number} }
             div { class: "body",
                 div { class: "k",
                     {node_icon(node.icon)}
@@ -759,9 +953,14 @@ fn node_element(
 /// The raw message box of the cause (rule R1): the head line, then the message, wrapped
 /// inside long tokens and clamped to 6 lines in all; a clamped box carries the full
 /// message in a hover tooltip.
-fn raw_box(head: &str, message: &str, node: &WhyNode, first: bool) -> Element {
-    let clamped = raw_box_is_clamped(message, node.member);
-    let tip_class = if first {
+fn raw_box(head: &str, message: &str, node: &WhyNode, line: Line) -> Element {
+    let indent = if node.member && !line.across {
+        MEMBER_INDENT
+    } else {
+        0.0
+    };
+    let clamped = raw_box_is_clamped(message, line.text_width - indent);
+    let tip_class = if line.first {
         "tip raw-tip below"
     } else {
         "tip raw-tip"
@@ -802,15 +1001,16 @@ fn edge_element(edge: &WhyEdge, line: Line) -> Element {
     let reveal = line.reveal;
     let key = edge.key.clone();
     let label = edge.label.clone();
-    let upward = edge.upward;
+    let arrow = match (line.across, edge.upward) {
+        (false, true) => icons::arrow_up(12),
+        (false, false) => icons::arrow_down(12),
+        (true, true) => icons::arrow_left(12),
+        (true, false) => icons::arrow_right(12),
+    };
     rsx! {
         li { key: "{reveal}-{key}", class: class, animation_delay: "{delay}",
-            if upward {
-                {icons::arrow_up(12)}
-            } else {
-                {icons::arrow_down(12)}
-            }
-            span { "{label}" }
+            {arrow}
+            span { class: "el", title: "{label}", "{label}" }
         }
     }
 }
@@ -1638,6 +1838,104 @@ mod tests {
         assert!(!html.contains('\u{202E}'));
     }
 
+    /// The chain of the core, its groups in `expanded` unfolded.
+    fn core_chain(document: &ChainDocument, expanded: &[u32]) -> WhyChain {
+        document_chain(
+            &Catalog::french_utc(),
+            document,
+            DocumentView {
+                expanded: &expanded.iter().copied().collect(),
+                others_open: false,
+            },
+            None,
+            document.computed_at,
+        )
+    }
+
+    #[test]
+    fn a_chain_is_cut_at_its_named_edges() {
+        let document = fixture::s1_pod_chain();
+        let folded = core_chain(&document, &[]);
+        let words = |chain: &WhyChain| -> Vec<(usize, Option<String>)> {
+            steps(&chain.lines)
+                .iter()
+                .map(|step| (step.stops().len(), step.out.map(|edge| edge.label.clone())))
+                .collect()
+        };
+        let edge = |label: &str| Some(label.to_string());
+        // The store, the ExternalSecret, the Secret, then the group and its Pod.
+        assert_eq!(
+            words(&folded),
+            [
+                (1, edge("lit depuis le store")),
+                (1, edge("écrit")),
+                (1, edge("lit la clé password via secretKeyRef")),
+                (2, None),
+            ]
+        );
+        // Unfolded, the three Pods share the step of the group, their edge said once.
+        let open = core_chain(&document, &[0]);
+        assert_eq!(
+            words(&open),
+            [
+                (1, edge("lit depuis le store")),
+                (1, edge("écrit")),
+                (1, edge("lit la clé password via secretKeyRef")),
+                (4, None),
+            ]
+        );
+        // Every stop of the keyboard on the trace is in one step.
+        let stops: Vec<ChainFocus> = steps(&open.lines).iter().flat_map(WhyStep::stops).collect();
+        assert_eq!(stops, focus_order(&open)[..stops.len()]);
+        assert_eq!(rail_numbers(&open).len(), 4);
+    }
+
+    #[test]
+    fn a_long_chain_and_a_narrow_page_keep_the_rail() {
+        let document = fixture::s1_pod_chain();
+        let shown = document_shown(&document);
+        let dom = mounted(Harness, &shown);
+        assert!(dioxus_ssr::render(&dom).contains("class=\"trace across s4\""));
+        // The smallest window with its sidebar open: one column, one rail, its numbers.
+        {
+            let mut ui = shown.ui.borrow_mut();
+            ui.window.width = f64::from(kd_tokens::layout::WINDOW_MIN_WIDTH);
+            ui.fold = crate::frame::SidebarFold::Open;
+        }
+        let dom = mounted(Harness, &shown);
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("class=\"trace\""), "{html}");
+        assert_eq!(html.matches("class=\"pt num\"").count(), 4);
+        // A fifth step.
+        let mut long = core_chain(&document, &[]);
+        assert!(few_steps(&long).is_some());
+        let edge = long
+            .lines
+            .iter()
+            .find(|line| matches!(line, WhyLine::Edge(_)))
+            .cloned()
+            .expect("an edge");
+        let node = long.lines[0].clone();
+        long.lines.extend([edge, node]);
+        assert_eq!(steps(&long.lines).len(), STEPS_ACROSS + 1);
+        assert!(few_steps(&long).is_none());
+    }
+
+    #[test]
+    fn the_steps_have_the_widths_of_the_stylesheet() {
+        let css = crate::page::APP_CSS;
+        assert!(css.contains(
+            ".trace.across.s4 { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 0.94fr) minmax(0, 1.14fr); }"
+        ));
+        assert!(css.contains(".trace.across { display: grid; column-gap: 24px;"));
+        let four: Vec<f64> = (0..4).map(|at| step_width(1172.0, 4, at)).collect();
+        assert!((four.iter().sum::<f64>() + 3.0 * STEP_GAP - 1172.0).abs() < 1e-6);
+        assert!(four[0] > four[3] && four[3] > four[1] && four[1] > four[2]);
+        assert_eq!(step_width(1172.0, 1, 0), STEP_WIDTH_MAX);
+        assert_eq!(step_width(1172.0, 2, 1), STEP_WIDTH_MAX);
+        assert_eq!(step_width(900.0, 3, 0), 284.0);
+    }
+
     #[test]
     fn a_live_update_keeps_the_trace_mounted() {
         let document = fixture::s1_pod_chain();
@@ -1678,7 +1976,7 @@ mod tests {
         shown.ui.borrow_mut().chain.expanded_groups.insert(0);
         let created = created(&mut dom);
         let after = lines(&dom);
-        assert_eq!(after, before + 4, "2 more Pods and their edges");
+        assert_eq!(after, before + 2, "2 more Pods in the step of the group");
         let all = fresh(Harness, &shown);
         assert!(
             created > 0 && created < all / 2,
@@ -1713,7 +2011,7 @@ mod tests {
         *shown.chain.borrow_mut() = Some(next);
         let made = created(&mut dom);
         let all = fresh(Harness, &shown);
-        assert_eq!(lines(&dom), before + 2, "the Pod and its edge");
+        assert_eq!(lines(&dom), before + 1, "the Pod, its edge is said once");
         assert!(
             made > 0 && made < all / 2,
             "only the new lines mount: {made} of {all}"

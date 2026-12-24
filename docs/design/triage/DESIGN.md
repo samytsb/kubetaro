@@ -511,6 +511,12 @@ other layer: no peek, no full page.
 
 ## Why? (the right pane of frame A1)
 
+> History since 2026-12-24: the "Why?" follows the top-level `DESIGN.md` (its layout, the
+> row "Link of Why") and the rules R1 to R3 and R9 of `docs/behaviour.md`. What follows
+> keeps the anatomy whose words did not change; where a size, a letter or a colour differs,
+> the top-level file wins. The rail is the one of the issue pane, of a page under 900 px and
+> of a chain of more than four steps.
+
 One component for every object (`ui::why`, its model `why_chain`): the chain of the
 core (a Pod, an ExternalSecret), an Argo CD Application, a cert-manager Certificate, and
 the one node of a cause the chain does not cover (a Deployment, a Node, a claim; an

@@ -332,8 +332,8 @@ fn group_header(view: &View, list: &IssueList, group: IssueGroup) -> Element {
     }
 }
 
-/// The severity icon of a row: a red square with "!", an amber triangle, an eye
-/// (watched), a check (resolved).
+/// The severity of a row: a hexagon, filled when it is critical, hollow when it needs
+/// attention; an eye (watched), a check (resolved).
 fn severity_icon(severity: IssueSeverity, resolved: bool) -> Element {
     if resolved {
         return rsx! {
@@ -342,10 +342,10 @@ fn severity_icon(severity: IssueSeverity, resolved: bool) -> Element {
     }
     match severity {
         IssueSeverity::Critical => rsx! {
-            span { class: "sev crit", "aria-hidden": "true", "!" }
+            span { class: "sev crit", "aria-hidden": "true" }
         },
         IssueSeverity::NeedsAttention => rsx! {
-            span { class: "sev warn", "aria-hidden": "true", {icons::alert_triangle(15)} }
+            span { class: "sev warn", "aria-hidden": "true" }
         },
         IssueSeverity::Watching => rsx! {
             span { class: "sev watch", "aria-hidden": "true", {icons::eye(15)} }

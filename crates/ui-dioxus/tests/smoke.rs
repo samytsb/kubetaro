@@ -1261,16 +1261,16 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     }
     assert!(!html.contains("<script>alert"), "reasons are escaped");
     assert_eq!(
-        html.matches(" cause\"").count(),
+        html.matches("class=\"node reveal crit cause").count(),
         1,
         "one cause: the deepest failing step"
     );
     // The raw box on the cause only; the message of the request in its tooltip.
     assert_eq!(html.matches("class=\"raw").count(), 1);
     assert!(html.contains(
-        "class=\"tip node-tip\" role=\"tooltip\"><b>Pas prêt</b><span>Failed to wait for order resource to become ready</span>"
+        "class=\"tip node-tip below\" role=\"tooltip\"><b>Pas prêt</b><span>Failed to wait for order resource to become ready</span>"
     ));
-    // Cause on top, the Certificate (the start) at the bottom.
+    // The cause first, the Certificate (the start) last.
     let cause = html.find(">web/shop-tls-4-2771503842-1<").unwrap();
     let start = html.find(">web/shop-tls<").unwrap();
     assert!(cause < start);
@@ -1369,8 +1369,10 @@ fn the_why_tab_pages_in_each_language() {
         );
         // One scroller, the header and the facts blocks in it, then the actions row
         // after it (outside the fade).
-        assert_eq!(count(&html, "class=\"why-scroll\""), 1, "{name}");
-        let scroller = html.find("class=\"why-scroll\"").expect("the scroller");
+        assert_eq!(count(&html, "class=\"why-scroll wide\""), 1, "{name}");
+        let scroller = html
+            .find("class=\"why-scroll wide\"")
+            .expect("the scroller");
         let actions = html.find("class=\"why-actions\"").expect("the actions row");
         let blocks: Vec<usize> = html
             .match_indices("class=\"why-kv\"")
@@ -1492,7 +1494,7 @@ fn the_eso_chain_panel_follows_ds2() {
         // header (the eyebrow, the cause as its headline, the root cause), its trace.
         "aria-label=\"Détail\"",
         "class=\"why-title\"",
-        "<span class=\"sev crit\" aria-hidden=\"true\">!</span><span>Critique · depuis 18:31</span>",
+        "<span class=\"sev crit\" aria-hidden=\"true\"></span><span>Critique · depuis 18:31</span>",
         "<dt>Cause racine</dt><dd class=\"mono\">SecretStore checkout/aws-sm-checkout</dd>",
         // The state of a node, capitalized as the states of the other adapters.
         ">Store en erreur<",
@@ -1513,7 +1515,7 @@ fn the_eso_chain_panel_follows_ds2() {
     // Out of scope: no fixes, no toast.
     assert_out_of_scope_actions_absent(&html);
     assert_copy_offered(&html);
-    // Cause on top, start at the bottom.
+    // The cause first, the start last.
     let cause = html.find(">checkout/aws-sm-checkout<").unwrap();
     let start = html.find("class=\"tag start\">Départ<").unwrap();
     assert!(cause < start);
@@ -1596,9 +1598,17 @@ fn the_s1_pod_chain_matches_the_reference_frame() {
     assert!(open < copy);
     assert!(html[copy..].contains("aria-haspopup=\"menu\""));
     assert!(!html.contains(">Ouvrir un shell"));
-    // Arrows: up, down, up (from the referencing object to the referenced one).
-    assert_eq!(count(&html, "M8 13V3"), 2);
-    assert_eq!(count(&html, "M8 3v10"), 1);
+    // Four steps from left to right, numbered. Arrows: left, right, left (from the
+    // referencing object to the referenced one).
+    let trace = &html[html.find("class=\"trace across s4\"").expect("four steps")..];
+    for number in 1..=4 {
+        assert_eq!(
+            count(trace, &format!("aria-hidden=\"true\">{number}</span>")),
+            1
+        );
+    }
+    assert_eq!(count(trace, "M12.5 8h-9"), 2);
+    assert_eq!(count(trace, "M3.5 8h9"), 1);
     // The group is folded: only the start Pod is drawn.
     assert!(!html.contains("checkout-api-7f9c4d-m4q7r</div>"));
     // The start node holds the keyboard focus ring.
@@ -1737,7 +1747,7 @@ fn the_why_tab_states() {
     };
     let html = render(eso_with_chain(deleted), fixture::eso_ui(), "chain-deleted");
     assert!(html.contains(">db-creds supprimé à 21:46<"));
-    assert!(html.contains("class=\"trace deleted\""));
+    assert!(html.contains("class=\"trace deleted across s2\""));
     // The greyed chain can still be copied (on the whole panel).
     assert_copy_offered(&html);
 
