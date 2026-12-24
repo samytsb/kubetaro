@@ -30,6 +30,8 @@ mod pods;
 mod sources;
 mod tracker;
 
+pub(crate) use pods::deployment_of;
+
 use std::collections::BTreeMap;
 
 use kd_api::issues::{

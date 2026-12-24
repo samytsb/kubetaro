@@ -5,16 +5,22 @@
 
 use dioxus::prelude::*;
 use kd_api::codes::param;
-use kd_api::detail::{DetailPresence, DetailTab, KeyList, LogLine, LogState};
-use kd_api::{Code, Params};
+use kd_api::detail::{
+    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
+    LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+};
+use kd_api::resources::ResourceId;
+use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
+use kd_tokens::room::Light;
+use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{
     self, DETAIL_APP_CONTAINER, DETAIL_BACKOFF_MESSAGE, detail_fixture, detail_pod, detail_ui,
     external_secret_detail, log_lines, pod_detail, secret_detail, store_detail, with_logs,
 };
 use kd_ui_dioxus::logs::OVERSCAN_LINES;
 use kd_ui_dioxus::source::{Fixture, Source, YamlAnswer};
-use kd_ui_dioxus::state::{DEFAULT_LOG_VIEWPORT_HEIGHT, UiState};
+use kd_ui_dioxus::state::{DEFAULT_LOG_VIEWPORT_HEIGHT, Region, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// Renders the app once, headless, on `fixture` with `ui` as the start state.
@@ -708,6 +714,7 @@ fn the_pill_counts_only_the_lines_the_level_filter_shows() {
         at: None,
         text: text.to_string(),
         truncated: false,
+        pod: None,
     };
     let mut lines: Vec<LogLine> = (1..=8).map(|seq| line(seq, "ERROR boom")).collect();
     lines.extend((9..=20).map(|seq| line(seq, "INFO ok")));
@@ -741,6 +748,7 @@ fn log_text_is_drawn_as_text_nodes() {
         at: None,
         text: "<img src=x onerror=alert(1)> & <b>bold</b>".into(),
         truncated: true,
+        pod: None,
     }];
     let html = logs_page(LogState::Streaming, lines, |_| {});
     assert!(html.contains(&esc("<img src=x onerror=alert(1)> & <b>bold</b>")));
@@ -1243,4 +1251,305 @@ fn pod_containers_and_deployment_templates_forward_their_ports() {
     let ports = &html[at..];
     assert!(ports.contains(">web<") && ports.contains(">http 8080/TCP<"));
     assert!(ports.contains(">Rediriger…<"));
+}
+
+// ------------------------------------------------------------- the logs of a workload
+
+/// The Pods of the Deployment of [`workload_page`], and one that just went away.
+const PODS: [&str; 4] = [
+    "payments-api-7d9f8b6c5-k2x9p",
+    "payments-api-7d9f8b6c5-r8mzt",
+    "payments-api-7d9f8b6c5-w4hqs",
+    "payments-api-5c8d7f9b4-tj6vn",
+];
+
+fn deployment() -> ObjectKey {
+    let kind = Kind::Resource(ResourceId::of("apps", "deployments"));
+    ObjectKey::namespaced(kind, "payments", "payments-api")
+}
+
+/// The detail of [`deployment`] with `count` Pods: the first three of [`PODS`], then
+/// others; `app` restarted in the first one.
+fn workload_detail(count: u32) -> DetailView {
+    let mut detail = fixture::resource_detail(deployment(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "Deployment".to_string();
+        summary.pods = Some(Box::new(WorkloadPods {
+            pods: (0..count)
+                .map(|index| WorkloadPod {
+                    name: match index {
+                        0..3 => PODS[index as usize].to_string(),
+                        _ => format!("payments-api-7d9f8b6c5-pod{index:02}"),
+                    },
+                    restarted: (index == 0)
+                        .then(|| "app".to_string())
+                        .into_iter()
+                        .collect(),
+                })
+                .collect(),
+            containers: vec![
+                WorkloadContainer {
+                    name: "migrate".to_string(),
+                    role: ContainerRole::Init,
+                },
+                WorkloadContainer {
+                    name: "app".to_string(),
+                    role: ContainerRole::Regular,
+                },
+            ],
+            default_container: Some("app".to_string()),
+        }));
+    }
+    detail
+}
+
+/// Lines of the Pods of [`PODS`], half a second apart, as the host gives them: Pod by
+/// Pod.
+fn workload_lines() -> Vec<LogLine> {
+    let texts = [
+        (0, "INFO  POST /api/v1/checkout 201 41ms"),
+        (0, "INFO  POST /api/v1/checkout 201 38ms"),
+        (3, "INFO  shutting down: SIGTERM received"),
+        (1, "WARN  payment provider slow: 1840ms (attempt 1/3)"),
+        (1, "ERROR payment provider timeout after 3000ms"),
+        (1, "    at PaymentClient.charge (/srv/app/payment.js:88:13)"),
+        (3, "INFO  drained 12 connections, bye"),
+        (2, "INFO  listening on :8080"),
+        (0, "INFO  GET /healthz 200 1ms"),
+        (2, "INFO  GET /healthz 200 1ms"),
+        (1, "INFO  payment provider back: 212ms"),
+        (0, "INFO  POST /api/v1/checkout 201 44ms"),
+    ];
+    let total = i64::try_from(texts.len()).expect("a few lines");
+    let mut lines: Vec<(usize, i64, &str)> = texts
+        .iter()
+        .zip(0..)
+        .map(|((pod, text), place)| (*pod, fixture::NOW - (total - place) * 500, *text))
+        .collect();
+    lines.sort_by_key(|(pod, at, _)| (*pod, *at));
+    lines
+        .into_iter()
+        .zip(1..)
+        .map(|((pod, at, text), seq)| LogLine {
+            seq,
+            at: Some(at),
+            text: text.to_string(),
+            truncated: false,
+            pod: Some(PODS[pod].to_string()),
+        })
+        .collect()
+}
+
+/// The drawer of [`deployment`] on its Logs tab, beside the list of the Deployments.
+fn workload_drawer(pods: u32) -> (Fixture, UiState) {
+    let (mut fixture, mut ui) = fixture::group::deployments();
+    let mut list = (*fixture.kind_view).clone();
+    list.table.checks = Default::default();
+    fixture.kind_view = std::sync::Arc::new(list);
+    fixture.data.detail = Some(Box::new(workload_detail(pods)));
+    ui.detail = detail_ui(deployment(), DetailTab::Logs).detail;
+    ui.focus = Region::Detail;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.failing = false;
+        detail.logs.container = Some("app".to_string());
+        detail.logs.previous = false;
+    }
+    (fixture, ui)
+}
+
+/// The Logs tab of [`deployment`] in `state`, its Pods read as `pods` says.
+fn workload_page(
+    name: &str,
+    state: LogState,
+    lines: Vec<LogLine>,
+    pods: LogPods,
+    change: impl FnOnce(&mut UiState),
+) -> String {
+    let (fixture, mut ui) = workload_drawer(pods.total);
+    let target = kd_ui_dioxus::logs::target(&deployment(), "app", false);
+    {
+        let mut buffer = fixture.data.logs.write();
+        buffer.apply_lines(1, &target, lines, 0);
+        buffer.apply_pods(1, &target, pods);
+        buffer.apply_state(1, &target, state);
+    }
+    change(&mut ui);
+    let html = render(fixture, ui);
+    dump_page(name, &html, &Catalog::french_utc());
+    html
+}
+
+fn three_pods() -> LogPods {
+    LogPods {
+        total: 3,
+        read: 3,
+        ..LogPods::default()
+    }
+}
+
+#[test]
+fn the_logs_of_a_workload_name_the_pod_of_each_line_in_time_order() {
+    let html = workload_page(
+        "workload-logs",
+        LogState::Streaming,
+        workload_lines(),
+        three_pods(),
+        |_| {},
+    );
+    assert_eq!(rendered_lines(&html), 12);
+    // In time order across the Pods, which came one after the other.
+    let places: Vec<usize> = [
+        "201 41ms",
+        "SIGTERM",
+        "slow: 1840ms",
+        "drained 12",
+        "201 44ms",
+    ]
+    .iter()
+    .map(|text| html.find(text).expect("the line is drawn"))
+    .collect();
+    assert!(places.is_sorted(), "{places:?}");
+    // The end of the name of the Pod on each line, its full name in the tooltip; the
+    // first line of a run of one Pod is brighter.
+    assert_eq!(count(&html, ">r8mzt</span>"), 4);
+    assert!(html.contains("title=\"payments-api-7d9f8b6c5-r8mzt\""));
+    assert!(html.contains("class=\"pd first\""));
+    assert!(html.contains("class=\"pd\""));
+    // The Pod selector (every Pod), beside the container one.
+    assert!(html.contains("Tous les Pods (3)"));
+    assert!(html.contains(">payments-api-7d9f8b6c5-w4hqs</option>"));
+    assert!(html.contains("migrate · init"));
+    // Every Pod is read: nothing to say.
+    assert!(!html.contains("class=\"log-state"), "no state line");
+}
+
+#[test]
+fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
+    let page = |name: &str, pods: LogPods, change: fn(&mut UiState)| {
+        workload_page(name, LogState::Streaming, workload_lines(), pods, change)
+    };
+    let rollout = LogPods {
+        waiting: 1,
+        read: 2,
+        change: Some(LogPodsChange {
+            at: fixture::NOW - 20_000,
+            joined: vec![PODS[1].to_string(), PODS[2].to_string()],
+            left: vec![PODS[3].to_string()],
+        }),
+        ..three_pods()
+    };
+    let html = page("workload-logs-rollout", rollout.clone(), |ui| {
+        ui.detail.as_mut().expect("a detail").logs.timestamps = true;
+    });
+    assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
+    assert!(html.contains("2 nouveaux Pods"));
+    assert!(html.contains("1 Pod parti\u{a0}: tj6vn, ses lignes restent"));
+    // Two minutes later the rollout is old news; the Pod that waits is not.
+    let mut old = rollout;
+    if let Some(change) = old.change.as_mut() {
+        change.at = fixture::NOW - 180_000;
+    }
+    let html = page("workload-logs-old", old, |_| {});
+    assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
+    assert!(!html.contains("nouveaux Pods"));
+    // The limit, in words, and what to do about it.
+    let limit = LogPods {
+        total: 34,
+        read: 20,
+        over_limit: 14,
+        ..LogPods::default()
+    };
+    let html = page("workload-logs-limit", limit, |_| {});
+    assert!(html.contains("20 Pods lus sur 34, 20 flux au plus."));
+    assert!(html.contains("Choisissez un Pod"));
+    // A stream cut while the others go on: "Reprendre" opens it again.
+    let cut = LogPods {
+        read: 2,
+        cut: 1,
+        ..three_pods()
+    };
+    let html = page("workload-logs-cut", cut, |_| {});
+    assert!(html.contains("1 Pod coupé"));
+    assert!(html.contains("class=\"btn small resume\""));
+}
+
+#[test]
+fn a_workload_without_pod_or_without_the_right_says_so() {
+    let none = workload_page(
+        "workload-logs-none",
+        LogState::NoPod,
+        Vec::new(),
+        LogPods::default(),
+        |_| {},
+    );
+    assert!(none.contains(&esc("Aucun Pod pour l'instant.")));
+    assert!(
+        !none.contains(&esc("Aucune ligne pour l'instant")),
+        "said once"
+    );
+    let refused = LogState::Failed {
+        code: Code::RbacForbidden,
+        params: params(&[
+            (param::VERB, "get"),
+            (param::RESOURCE, "pods/log"),
+            (param::NAMESPACE, "payments"),
+        ]),
+    };
+    let html = workload_page(
+        "workload-logs-refused",
+        refused,
+        Vec::new(),
+        three_pods(),
+        |_| {},
+    );
+    assert!(html.contains("get pods/log dans payments"));
+}
+
+#[test]
+fn one_pod_of_a_workload_keeps_the_selector_and_drops_the_column() {
+    let (fixture, mut ui) = workload_drawer(3);
+    let pod = ObjectKey::namespaced(Kind::Pod, "payments", PODS[0]);
+    let target = kd_ui_dioxus::logs::target(&pod, "app", false);
+    {
+        let mut buffer = fixture.data.logs.write();
+        buffer.apply_lines(1, &target, log_lines(40), 0);
+        buffer.apply_state(1, &target, LogState::Streaming);
+    }
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.logs.pod = Some(PODS[0].to_string());
+    }
+    let html = render(fixture, ui);
+    dump_page("workload-logs-one", &html, &Catalog::french_utc());
+    assert!(html.contains(">payments-api-7d9f8b6c5-k2x9p</span>"));
+    assert!(!html.contains("class=\"pd"), "one Pod: no column");
+}
+
+/// The same page by night, wide, wrapped and at the smallest width, for a look.
+#[test]
+fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
+    for (name, change) in [
+        (
+            "night",
+            (|ui| ui.light.system = Light::Night) as fn(&mut UiState),
+        ),
+        ("wide", |ui| {
+            ui.detail.as_mut().expect("a detail").wide = true
+        }),
+        ("wrap", |ui| {
+            let logs = &mut ui.detail.as_mut().expect("a detail").logs;
+            logs.wrap = true;
+            logs.timestamps = true;
+        }),
+    ] {
+        let html = workload_page(
+            &format!("workload-logs-{name}"),
+            LogState::Streaming,
+            workload_lines(),
+            three_pods(),
+            change,
+        );
+        // Wrap measures its columns on a hidden row.
+        let probe = count(&html, "class=\"ll probe\"");
+        assert_eq!(rendered_lines(&html) - probe, 12, "{name}");
+    }
 }

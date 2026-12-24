@@ -201,7 +201,7 @@ pub enum Place {
     Chain,
     /// The detail of a Pod that fails (its Why tab shows).
     Object,
-    /// The Logs tab of the detail of a Pod.
+    /// The Logs tab of the detail of a Pod or of a workload.
     Logs,
     /// The list of the Issues screen, an issue highlighted.
     Issues,

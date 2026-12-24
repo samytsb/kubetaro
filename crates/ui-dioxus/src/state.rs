@@ -413,10 +413,13 @@ pub struct LogSearch {
 /// event.
 pub const DEFAULT_LOG_VIEWPORT_HEIGHT: f64 = 560.0;
 
-/// What the UI owns about the logs tab of a Pod. The lines come from the
+/// What the UI owns about the logs tab of a Pod or of a workload. The lines come from the
 /// host ([`crate::source::HostData::logs`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogsUi {
+    /// The Pod chosen among those of a workload; `None`: all of them (or the detail is
+    /// that of a Pod).
+    pub pod: Option<String>,
     /// The container read, once the session is asked for.
     pub container: Option<String>,
     /// "Précédent" (`--previous`) is on.
@@ -435,8 +438,8 @@ pub struct LogsUi {
     pub timestamps: bool,
     /// The search.
     pub search: LogSearch,
-    /// The container selector has the keyboard focus: the keys go to it (its
-    /// type-ahead), except Escape.
+    /// The container selector, or the Pod selector of a workload, has the keyboard
+    /// focus: the keys go to it (its type-ahead), except Escape.
     pub container_focused: bool,
     /// The level control: every line, or the lines of one level (`⇧E`: errors only).
     pub level: crate::logs::LevelFilter,
@@ -456,6 +459,7 @@ pub struct LogsUi {
 impl Default for LogsUi {
     fn default() -> Self {
         LogsUi {
+            pod: None,
             container: None,
             previous: false,
             start_pending: false,

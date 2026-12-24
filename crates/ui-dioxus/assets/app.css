@@ -854,6 +854,10 @@ p.warns { color: var(--warning-text); }
   appearance: none; -webkit-appearance: none; height: 100%; padding: 0 28px 0 10px; border: 0; border-radius: 7px; background: transparent;
   color: var(--text); font-size: var(--fs-md); font-weight: var(--fw-medium); cursor: pointer; max-width: 220px; text-overflow: ellipsis;
 }
+/* The Pod selector: the name shown is drawn over the select, its end always there */
+.lsel.lpod select { position: absolute; inset: 0; width: 100%; max-width: none; padding: 0; opacity: 0; }
+.lsel.lpod .lshown { padding: 0 28px 0 10px; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); white-space: nowrap; overflow: hidden; }
+.lsel.lpod:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
 .lsel .icon { position: absolute; top: 50%; right: 9px; transform: translateY(-50%); pointer-events: none; color: var(--text-2); }
 .segm { flex: none; display: flex; height: var(--control-h); border: var(--border) solid var(--line-strong); border-radius: 7px; overflow: hidden; }
 .segm button {
@@ -908,6 +912,9 @@ p.warns { color: var(--warning-text); }
 .log-state.critical > i { background: var(--critical); }
 .log-state .log-action { color: var(--text); font-family: var(--mono); }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
+.log-state .log-note { color: var(--text-2); }
+/* The dot between two notes ends the first one: a line never starts with it */
+.log-state span:has(+ .log-note)::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
 .log-state .log-dropped { margin-left: auto; color: var(--text-2); }
 
 /* The lines: --log-line-h rows (the virtual window counts in that unit); off Wrap one
@@ -921,6 +928,13 @@ p.warns { color: var(--warning-text); }
   white-space: pre; color: var(--text-2); -webkit-user-select: text; user-select: text;
 }
 .log-scroll.stamps .ll { grid-template-columns: 62px minmax(54px, max-content) max-content; }
+/* A workload: the short name of the Pod between the time and the level, as wide as the
+   longest (its width is set on the element); brighter on the first line of a Pod than
+   below it */
+.log-scroll.pods .ll { grid-template-columns: max-content minmax(54px, max-content) max-content; }
+.log-scroll.pods.stamps .ll { grid-template-columns: 62px max-content minmax(54px, max-content) max-content; }
+.ll .pd { margin-right: 4px; color: var(--text-3); white-space: pre; overflow: hidden; }
+.ll .pd.first { color: var(--text); }
 .ll .ts { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .ll .lv { font-weight: var(--fw-medium); }
 .ll.err .lv { color: var(--critical-text); }
@@ -935,6 +949,8 @@ p.warns { color: var(--warning-text); }
    (`logs::WrapGeometry`), measured on the hidden probe row */
 .log-scroll.wrap .ll { width: auto; height: auto; min-height: var(--log-line-h); white-space: normal; grid-template-columns: minmax(54px, max-content) minmax(0, 1fr); }
 .log-scroll.wrap.stamps .ll { grid-template-columns: 62px minmax(54px, max-content) minmax(0, 1fr); }
+.log-scroll.wrap.pods .ll { grid-template-columns: max-content minmax(54px, max-content) minmax(0, 1fr); }
+.log-scroll.wrap.pods.stamps .ll { grid-template-columns: 62px max-content minmax(54px, max-content) minmax(0, 1fr); }
 .log-scroll.wrap .ll .tx { white-space: break-spaces; word-break: break-all; overflow-wrap: anywhere; }
 .log-scroll .ll.probe { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .log-scroll .ll.probe .adv { display: inline-block; white-space: pre; word-break: normal; }

@@ -1,13 +1,14 @@
 //! The detail requests of the live host on the `kd-io` thread: the YAML GET and the log
-//! stream.
+//! streams.
 //!
 //! [`DetailTasks`] lives as long as one connected session: it runs at most one YAML
-//! request and one log stream, each as a tokio task over the session transport. The
+//! request and the log streams of one session (one for a Pod, one per Pod for a
+//! workload), each as a tokio task over the session transport. The
 //! YAML answer goes to the engine thread as [`EngineInput::Detail`]; the news of the
-//! log stream goes through a bounded channel ([`super::STREAM_NEWS_IN_FLIGHT`]): while
-//! it is full the log task waits instead of reading more lines. A cancel
-//! aborts the task (its connection closes); the end of the session aborts both and
-//! tells the engine thread (the stream is cut, the YAML request fails offline). Outside
+//! log streams goes through a bounded channel ([`super::STREAM_NEWS_IN_FLIGHT`]): while
+//! it is full the log tasks wait instead of reading more lines. A cancel
+//! aborts the task (its connection closes); the end of the session aborts them all and
+//! tells the engine thread (the streams are cut, the YAML request fails offline). Outside
 //! a session, [`refuse`] answers at once with `detail.offline`.
 //!
 //! - YAML: a Secret is read in full ([`secret_yaml`]: one GET of the object, the user's
@@ -23,6 +24,7 @@
 //! - Logs: `kd_core::pod_logs`; a container not started yet is asked again every
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,7 +53,8 @@ pub(super) struct DetailTasks {
     /// The ESO version served, for the YAML of ESO objects.
     eso_version: Option<String>,
     yaml: Option<(u64, ObjectKey, AbortHandle)>,
-    stream: Option<(u64, AbortHandle)>,
+    /// The log streams, by number.
+    streams: BTreeMap<u64, AbortHandle>,
 }
 
 impl DetailTasks {
@@ -68,7 +71,7 @@ impl DetailTasks {
             stream_news,
             eso_version,
             yaml: None,
-            stream: None,
+            streams: BTreeMap::new(),
         }
     }
 
@@ -93,14 +96,18 @@ impl DetailTasks {
             }
             DetailAction::CancelYaml => self.abort_yaml(),
             DetailAction::OpenStream(request) => {
-                self.abort_stream();
+                self.streams.retain(|_, task| !task.is_finished());
                 let stream = request.stream;
                 let transport = Arc::clone(&self.transport);
                 let news = self.stream_news.clone();
                 let task = tokio::spawn(run_stream(transport, request, news));
-                self.stream = Some((stream, task.abort_handle()));
+                self.streams.insert(stream, task.abort_handle());
             }
-            DetailAction::CancelStream => self.abort_stream(),
+            DetailAction::CancelStream { stream } => {
+                if let Some(task) = self.streams.remove(&stream) {
+                    task.abort();
+                }
+            }
         }
     }
 
@@ -110,8 +117,8 @@ impl DetailTasks {
         }
     }
 
-    fn abort_stream(&mut self) {
-        if let Some((_, task)) = self.stream.take() {
+    fn abort_streams(&mut self) {
+        for task in std::mem::take(&mut self.streams).into_values() {
             task.abort();
         }
     }
@@ -134,9 +141,10 @@ impl DetailTasks {
                 outcome,
             }));
         }
-        if let Some((stream, task)) = self.stream.take()
-            && !task.is_finished()
-        {
+        for (stream, task) in std::mem::take(&mut self.streams) {
+            if task.is_finished() {
+                continue;
+            }
             task.abort();
             let update = StreamUpdate::Cut { code };
             let _ = self
@@ -149,7 +157,7 @@ impl DetailTasks {
 impl Drop for DetailTasks {
     fn drop(&mut self) {
         self.abort_yaml();
-        self.abort_stream();
+        self.abort_streams();
     }
 }
 
@@ -172,7 +180,7 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, action: DetailAction) {
                 update: StreamUpdate::Failed { code, params },
             }
         }
-        DetailAction::CancelYaml | DetailAction::CancelStream => return,
+        DetailAction::CancelYaml | DetailAction::CancelStream { .. } => return,
     };
     let _ = inputs.send(EngineInput::Detail(input));
 }
@@ -338,8 +346,8 @@ async fn run_stream(
         }
     };
     let log_request = LogRequest {
-        namespace: request.target.pod.namespace.clone().unwrap_or_default(),
-        pod: request.target.pod.name.clone(),
+        namespace: request.target.object.namespace.clone().unwrap_or_default(),
+        pod: request.target.object.name.clone(),
         container: request.target.container.clone(),
         previous: request.target.previous,
         follow: request.follow,
@@ -411,7 +419,7 @@ mod tests {
         let request = StreamRequest {
             stream: 7,
             target: LogTarget {
-                pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+                object: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
                 container: "app".to_string(),
                 previous: false,
             },

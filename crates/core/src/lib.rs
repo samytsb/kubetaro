@@ -72,6 +72,8 @@ pub mod identity;
 
 pub mod pod_logs;
 
+pub mod workload_pods;
+
 // The generic browser: discovery, the per-kind hooks of the six groups,
 // and the `Table` lists, watches and details of any kind.
 pub mod discovery;

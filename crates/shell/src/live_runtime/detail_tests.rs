@@ -123,7 +123,7 @@ fn ends_session(events: &[EventMessage]) -> bool {
 
 fn start_logs(pod: &Value, previous: bool) -> Command {
     Command::StartLogs {
-        pod: pod_key(pod),
+        object: pod_key(pod),
         container: "app".to_string(),
         previous,
         follow: true,
@@ -458,19 +458,155 @@ fn without_a_connection_yaml_and_logs_answer_offline() {
         ),
         "{answer:?}"
     );
-    send(&host, start_logs(&pods[0], false));
-    let events = read_until(&host, ends_session);
-    assert!(matches!(
-        states(&events).pop(),
-        Some(LogState::Failed {
-            code: Code::DetailOffline,
-            ..
-        })
-    ));
+    for command in [start_logs(&pods[0], false), workload_logs("api")] {
+        send(&host, command);
+        let events = read_until(&host, ends_session);
+        assert!(matches!(
+            states(&events).pop(),
+            Some(LogState::Failed {
+                code: Code::DetailOffline,
+                ..
+            })
+        ));
+    }
     assert!(
         server.requests().is_empty(),
         "nothing was asked of the cluster"
     );
+    host.shutdown().expect("host stops");
+}
+
+/// A Pod of the Deployment `api` of `shop`, whose container `app` runs.
+fn api_pod(suffix: &str, number: u64) -> Value {
+    json!({
+        "metadata": {
+            "name": format!("api-7d9f-{suffix}"), "namespace": "shop",
+            "uid": format!("00000000-0000-4000-8000-{number:012}"),
+            "resourceVersion": (100 + number).to_string(),
+            "creationTimestamp": "2026-12-24T09:00:00Z",
+            "labels": {"pod-template-hash": "7d9f"},
+            "ownerReferences": [{
+                "apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "api-7d9f",
+                "uid": "11111111-1111-4111-8111-111111111111", "controller": true,
+            }],
+        },
+        "spec": {"containers": [{"name": "app"}]},
+        "status": {"phase": "Running", "containerStatuses": [
+            {"name": "app", "ready": true, "restartCount": 0, "state": {"running": {}}},
+        ]},
+    })
+}
+
+fn deployment(name: &str) -> ObjectKey {
+    let kind = Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments"));
+    ObjectKey::namespaced(kind, "shop", name)
+}
+
+fn workload_logs(name: &str) -> Command {
+    Command::StartLogs {
+        object: deployment(name),
+        container: "app".to_string(),
+        previous: false,
+        follow: true,
+    }
+}
+
+/// The last counts of the Pods read.
+fn log_pods(events: &[EventMessage]) -> Option<kd_api::LogPods> {
+    events.iter().rev().find_map(|message| match &message.body {
+        Event::LogPods { pods, .. } => Some(pods.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_logs_of_a_deployment_are_those_of_its_pods_through_a_rollout() {
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    let (first, second, third) = (
+        api_pod("aaaaa", 1),
+        api_pod("bbbbb", 2),
+        api_pod("ccccc", 3),
+    );
+    // A rollout: a new Pod comes, then an old one goes.
+    server.on(
+        RouteMatch::get("/api/v1/pods").query("watch", "true"),
+        FakeResponse::watch()
+            .event_after(Duration::from_millis(1_500), "ADDED", &third.to_string())
+            .event_after(Duration::from_millis(500), "DELETED", &first.to_string())
+            .then_hang(),
+    );
+    let mut other = api_pod("other", 4);
+    other["metadata"]["name"] = json!("worker-58c4-zzzzz");
+    other["metadata"]["labels"]["pod-template-hash"] = json!("58c4");
+    other["metadata"]["ownerReferences"][0]["name"] = json!("worker-58c4");
+    let pods = [first.clone(), second.clone(), other.clone()];
+    serve(&server, "/api/v1/pods", "PodList", "v1", &pods);
+    serve_events(&server, &[]);
+    let log_path = |pod: &Value| format!("/api/v1/namespaces/shop/pods/{}/log", name_of(pod));
+    for (pod, second) in [(&first, 1), (&second, 2), (&third, 3)] {
+        server.always(
+            RouteMatch::get(&log_path(pod)).query("container", "app"),
+            FakeResponse::status(200)
+                .content_type("text/plain")
+                .chunk(format!(
+                    "2026-12-24T09:00:0{second}Z from {}\n",
+                    name_of(pod)
+                ))
+                .then_hang(),
+        );
+    }
+    server.always(
+        RouteMatch::get(&log_path(&other)),
+        FakeResponse::kube_status(403, "Forbidden", "cannot get resource pods/log"),
+    );
+
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == pods.len());
+    host.events().drain();
+    send(&host, workload_logs("api"));
+    let events = read_until(&host, |events| {
+        lines(events).len() == 3
+            && log_pods(events)
+                .and_then(|pods| pods.change)
+                .is_some_and(|change| !change.left.is_empty())
+    });
+    // Each line names its Pod.
+    for line in lines(&events) {
+        assert_eq!(line.text, format!("from {}", line.pod.unwrap_or_default()));
+    }
+    assert_eq!(states(&events).last(), Some(&LogState::Streaming));
+    let counts = log_pods(&events).expect("the Pods read");
+    assert_eq!((counts.total, counts.read, counts.over_limit), (2, 2, 0));
+    let change = counts.change.expect("a Pod came and one went");
+    assert_eq!(change.joined, [name_of(&third)]);
+    assert_eq!(change.left, [name_of(&first)]);
+    // One request per Pod, none to find them, none for the Pods of another Deployment.
+    for pod in [&first, &second, &third] {
+        assert_eq!(server.requests_to(&log_path(pod)).len(), 1);
+    }
+    assert!(server.requests_to(&log_path(&other)).is_empty());
+
+    // The account may not read the logs: said with the permission.
+    host.events().drain();
+    send(&host, workload_logs("worker"));
+    let refused = read_until(&host, ends_session);
+    let Some(LogState::Failed { code, params }) = states(&refused).pop() else {
+        panic!("a 403 fails");
+    };
+    assert_eq!(code, Code::RbacForbidden);
+    assert_eq!(
+        params.get(param::RESOURCE).map(String::as_str),
+        Some("pods/log")
+    );
+
+    // A workload without a Pod.
+    host.events().drain();
+    send(&host, workload_logs("asleep"));
+    read_until(&host, |events| {
+        states(events).last() == Some(&LogState::NoPod)
+    });
+    assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
     host.shutdown().expect("host stops");
 }
 

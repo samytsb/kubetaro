@@ -40,7 +40,7 @@ pub use codes::{Code, Params};
 pub use connection::{
     ConnectionCommand, ConnectionEvent, ConnectionState, ConnectionStatus, IdentityStatus,
 };
-pub use detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
+pub use detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText};
 pub use edit::{EditCause, EditChange, EditDraft, EditFacts};
 pub use freshness::Freshness;
 pub use group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};

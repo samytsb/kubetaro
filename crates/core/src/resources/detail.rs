@@ -15,7 +15,7 @@
 
 use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
-    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView,
+    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
 };
 use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
 use kd_api::rows::Severity;
@@ -27,6 +27,7 @@ use crate::kinds::{RelationContext, enricher_for};
 use crate::model::meta::is_allowed_annotation;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::uid::Uid;
+use crate::workload_pods;
 
 /// Most owners followed up the chain.
 const MAX_OWNER_DEPTH: usize = 6;
@@ -56,6 +57,13 @@ pub fn resource_detail_view(
 ) -> DetailView {
     let row = context.rows.iter().find(|row| row.key == *key);
     let metadata_only = kind.is_secret() || key.kind == Kind::Secret;
+    // The Pods of a workload, for its Logs tab.
+    let workload_pods = |object: Option<&Value>| {
+        reads_pod_logs(key.kind).then(|| {
+            let pods = workload_pods::pods_of(context.state, key);
+            Box::new(workload_pods::summary(object, &pods))
+        })
+    };
     let (presence, metadata, summary) = match object {
         ObjectState::Absent => (
             DetailPresence::NotFound,
@@ -89,6 +97,7 @@ pub fn resource_detail_view(
                 ports: Vec::new(),
                 metadata_only,
                 issuance: None,
+                pods: workload_pods(None),
             };
             (
                 DetailPresence::Present,
@@ -129,6 +138,7 @@ pub fn resource_detail_view(
                 ports,
                 metadata_only,
                 issuance: None,
+                pods: workload_pods(Some(object)),
             };
             (
                 DetailPresence::Present,

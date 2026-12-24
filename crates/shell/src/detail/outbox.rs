@@ -8,7 +8,8 @@
 //! keep their room, and the lines the host holds (the ring plus the events in flight)
 //! stay within the caps of the log ring, 10 000 lines and 16 MB.
 //!
-//! The log states wait in order, each after the lines received before it, so the UI
+//! How the Pods of a workload are read ([`Event::LogPods`]) goes first, the last value
+//! alone. The log states wait in order, each after the lines received before it, so the UI
 //! sees "Flux coupé" after the last line. A YAML answer waits on its own (it does not
 //! wait for log lines); it is dropped when a newer request or `CloseDetail` comes: it
 //! is kept only until it is delivered.
@@ -73,6 +74,8 @@ pub(crate) struct DetailOutbox {
     last_seq: u64,
     /// The log states, in order.
     events: VecDeque<Waiting>,
+    /// How the Pods of the workload of the session are read, the last value only.
+    pods: Option<Event>,
     /// The YAML answer not yet sent.
     yaml: Option<Event>,
 }
@@ -86,6 +89,7 @@ impl DetailOutbox {
             reported_dropped: 0,
             last_seq: 0,
             events: VecDeque::new(),
+            pods: None,
             yaml: None,
         }
     }
@@ -103,6 +107,7 @@ impl DetailOutbox {
         self.reported_dropped = 0;
         self.last_seq = 0;
         self.events.clear();
+        self.pods = None;
     }
 
     /// Drops everything (`CloseDetail`, another object opened).
@@ -129,6 +134,11 @@ impl DetailOutbox {
         });
     }
 
+    /// Queues how the Pods of the session are read, in place of a value not yet sent.
+    pub(crate) fn push_pods(&mut self, event: Event) {
+        self.pods = Some(event);
+    }
+
     /// Queues one line of the session; the oldest lines go when the ring is full.
     pub(crate) fn push_line(&mut self, line: LogLine) {
         self.last_seq = line.seq;
@@ -138,22 +148,28 @@ impl DetailOutbox {
     /// Whether anything waits.
     #[cfg(test)]
     pub(crate) fn has_pending(&self) -> bool {
-        !self.lines.is_empty() || !self.events.is_empty() || self.yaml.is_some()
+        !self.lines.is_empty()
+            || !self.events.is_empty()
+            || self.pods.is_some()
+            || self.yaml.is_some()
     }
 
     /// Sends what waits to `sink`, in order, until it is full (or, for log lines, until
     /// [`MAX_LOG_EVENTS_WAITING`] events wait in it). Returns whether anything was sent.
     pub(crate) fn flush(&mut self, generation: Generation, sink: &dyn EventSink) -> bool {
         let mut sent_any = false;
-        if let Some(event) = self.yaml.take() {
+        for slot in [&mut self.yaml, &mut self.pods] {
+            let Some(event) = slot.take() else {
+                continue;
+            };
             let message = EventMessage {
                 generation,
                 body: event,
             };
             match sink.try_send(message) {
                 Some(kept) => {
-                    self.yaml = Some(kept.body);
-                    return false;
+                    *slot = Some(kept.body);
+                    return sent_any;
                 }
                 None => sent_any = true,
             }
@@ -287,7 +303,7 @@ mod tests {
 
     fn target() -> LogTarget {
         LogTarget {
-            pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+            object: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
             container: "app".to_string(),
             previous: false,
         }
@@ -299,6 +315,7 @@ mod tests {
             at: None,
             text: format!("line {seq}"),
             truncated: false,
+            pod: None,
         }
     }
 
@@ -380,6 +397,7 @@ mod tests {
                 at: None,
                 text: long.clone(),
                 truncated: false,
+                pod: None,
             });
             outbox.flush(Generation::default(), &channels);
         }
@@ -427,7 +445,7 @@ mod tests {
         outbox.flush(Generation::default(), &sink);
         assert_eq!(sink.waiting(), MAX_LOG_EVENTS_WAITING);
         outbox.push_yaml(Event::YamlReady {
-            key: target().pod,
+            key: target().object,
             text: YamlText::new("kind: Pod\n".to_string()),
             metadata_only: false,
         });

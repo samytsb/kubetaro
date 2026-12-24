@@ -499,6 +499,10 @@ pub struct ResourceSummary {
     /// detail holds; `None` for any other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuance: Option<Box<cert_manager::IssuanceChain>>,
+    /// A workload whose Pods are read together ([`crate::detail::reads_pod_logs`]): its
+    /// Pods, as the core holds them; `None` for any other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pods: Option<Box<crate::detail::WorkloadPods>>,
 }
 
 // ------------------------------------------------------------------ Argo CD

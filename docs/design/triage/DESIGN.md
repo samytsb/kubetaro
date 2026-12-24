@@ -347,6 +347,7 @@ other layer: no peek, no full page.
   "Shell s" (the terminal icon) and "Port-forward… ⇧F" (the forward icon); a Service, a
   Deployment or a StatefulSet "Port-forward…" (its dialog picks the port; each declared
   port also has its own "Forward…" in the body, see "Overview"). A Deployment, a
+  StatefulSet, a DaemonSet, a ReplicaSet or a Job has "Logs l" first, as a Pod. A Deployment, a
   StatefulSet or a ReplicaSet has "Scale…" (a vertical arrow with a head at each end),
   and a Deployment, a StatefulSet or a DaemonSet "Restart…" (an arrow turning back on
   itself), before "Edit". A Node has "Cordon…" (a circle crossed out) or "Uncordon…"
@@ -590,10 +591,16 @@ drawer.
   the default width the toggles take the second row; in a wide drawer at 1440 px the
   row holds in the five languages with a full buffer (counts of four digits), the
   search text keeping at least 120 px.
+- **Toolbar of a workload**: the Pod select comes first, the same control as the
+  container's: "All Pods (3)", or a Pod name of 30 characters at most cut in its middle
+  (drawn over the native select, which would cut its end; 290 px at most). In a drawer of
+  the default width the toolbar then takes four rows, three for a Pod.
 - **State line**: only for what needs words (connecting, waiting, paused, cut, the
   current run ended, a failure, dropped lines): 12 px, a dot in its tone (cut amber, a
   failure on the critical wash with the action and the code). A live stream and a
-  previous run read to its end draw none, as frame A6.
+  previous run read to its end draw none, as frame A6. For a workload, notes in
+  `--text-2` follow the state, a `--text-3` "·" between them that never starts a line
+  (limit of streams, Pods not started, cut, unreadable, joined, left).
 - **Lines**: mono 12 px rows of 22 px (`--log-line-h`, the unit of the virtual window),
   padding 0 24: a grid of the time (62 px, `--text-3`), the level word (54 px at
   least, medium: error `--critical-text`, warn `--warning-text`, info and debug
@@ -603,7 +610,9 @@ drawer.
   Wrap a row never wraps and the pane scrolls sideways; on Wrap the text wraps like a
   terminal, at the last character that fits (`break-spaces`, `break-all`), so that the
   app knows the rows of every line (a hidden probe row measures the text column and
-  the advances).
+  the advances). For a workload the short name of the Pod is between the time and the
+  level, a column as wide as the longest (14 characters at most): `--text` on the first
+  line of a Pod, `--text-3` on the ones that follow it; no colour tells the Pods apart.
 - **"12 new lines · resume End"**: a 30 px accent pill (radius 15, white text, the
   popover shadow), 24 px from the right and 16 px from the bottom of the lines.
 - **Download toast**: the toast of the exec, "Saved to <path>", "Show in Finder" as a

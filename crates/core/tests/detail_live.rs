@@ -386,6 +386,7 @@ async fn the_log_buffer_keeps_ten_thousand_lines_and_sixteen_megabytes() {
                 at: line.at_millis(),
                 text: line.text,
                 truncated: line.truncated,
+                pod: None,
             });
         }
         assert_eq!(ring.len(), expected_lines);

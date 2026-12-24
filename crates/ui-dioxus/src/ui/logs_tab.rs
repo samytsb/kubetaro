@@ -1,6 +1,8 @@
-//! The Logs tab of a Pod detail (Triage, frame A6).
+//! The Logs tab of a Pod detail (Triage, frame A6), and of a workload: the lines of its
+//! Pods in one list.
 //!
-//! - Toolbar, left to right: the container selector (init containers, sidecars and
+//! - Toolbar, left to right: for a workload, the Pod selector (every Pod, or one); the
+//!   container selector (init containers, sidecars and
 //!   ephemeral containers marked); "Current | Previous run" (on Previous run by default
 //!   for a restarted container that waits; Previous run is off, with its reason, for a
 //!   container that never restarted); the levels "All | Error n | Warn n | Info n"
@@ -9,11 +11,15 @@
 //!   paused, a click resumes it); and the download of the lines held.
 //! - The state line: connecting, not started yet, live, paused, ended or cut with
 //!   "Resume", or why the logs cannot be read (403 with the permission
-//!   `get pods/log`, no previous container, offline, Pod gone).
+//!   `get pods/log`, no previous container, offline, Pod gone). For a workload it also
+//!   says, in words: the Pods left out by the limit of streams, those not started, cut
+//!   or unreadable, and for a while those that came or went.
 //! - The lines: only the visible window is rendered ([`crate::logs::line_window`]),
 //!   each line a text node (its text was cleaned by `kd_api::text::log_safe`: no
 //!   control character, bidi control or escape sequence is left): the time in
-//!   `--text-3` when Timestamps is on, the level word coloured (error red, warn amber,
+//!   `--text-3` when Timestamps is on, the short name of its Pod for a workload (its full
+//!   name in the tooltip; brighter on the first line of a Pod than on the ones that
+//!   follow it: the names tell the Pods apart, never a colour), the level word coloured (error red, warn amber,
 //!   info `--text-3`) when the line has a level, the text; every match highlighted in
 //!   `mark` elements and the line of the current match marked; "line truncated" after a
 //!   cut line. Scrolling up stops following the end and shows "N new lines · resume
@@ -24,9 +30,12 @@
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
-use kd_api::Command;
-use kd_api::UnixMillis;
-use kd_api::detail::{ContainerRole, ContainerView, DetailSummary, DetailView, LogState};
+use kd_api::connection::ConnectionState;
+use kd_api::detail::{
+    ContainerRole, ContainerView, DetailSummary, DetailView, LogPods, LogState, MAX_LOG_STREAMS,
+    WorkloadPods,
+};
+use kd_api::{Code, Command, ObjectKey, Params, UnixMillis};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::keys;
 
@@ -38,10 +47,17 @@ use crate::keys::{
 use crate::logs::{
     BOTTOM_TOLERANCE, Level, LevelCounts, LevelFilter, LogBuffer, NavLines, SharedLogs,
     WrapGeometry, WrapMeasure, download_text, effective_scroll_top, leading_level_word,
-    log_file_base, match_ranges, previous_by_default, save_log_file,
+    log_file_base, match_ranges, pod_label, previous_by_default, save_log_file, workload_pods,
 };
 use crate::state::{DOWNLOAD_TOAST_MS, DetailUi, DownloadNotice, Region, UiState};
-use crate::text::display_safe;
+use crate::text::{display_safe, middle_truncate};
+
+/// How long the Pods that came or went stay on the state line.
+const PODS_CHANGE_MS: UnixMillis = 120_000;
+
+/// The longest Pod name the Pod selector draws, in characters: a longer one loses its
+/// middle, its end stays.
+const POD_SELECT_CHARS: usize = 30;
 
 /// Makes the buffer follow the level filter and the search of the Logs tab shown (a
 /// walk of the lines only when one of them changed).
@@ -146,7 +162,8 @@ fn current_container(state: &DetailUi, detail: Option<&DetailView>) -> Option<St
                     .first()
                     .map(|container| container.name.clone())
             }),
-            _ => None,
+            Some(summary) => workload_pods(summary).and_then(|pods| pods.default_container.clone()),
+            None => None,
         })
 }
 
@@ -161,11 +178,141 @@ fn container_view<'a>(detail: Option<&'a DetailView>, name: &str) -> Option<&'a 
     }
 }
 
-/// Whether a container has a run before the current one to read: it restarted, or it
-/// ended once.
-fn has_previous_run(container: Option<&ContainerView>) -> bool {
-    container
+/// Whether the container `name` has a run before the current one to read: it restarted,
+/// or it ended once; for a workload, in one of its Pods at least (`pod`: in that one).
+fn has_previous_run(detail: Option<&DetailView>, pod: Option<&str>, name: &str) -> bool {
+    if let Some(pods) = detail.and_then(|view| workload_pods(&view.summary)) {
+        return restarted_in(pods, pod, name);
+    }
+    container_view(detail, name)
         .is_none_or(|container| container.restart_count > 0 || container.last_terminated.is_some())
+}
+
+/// Whether the container `name` restarted in the Pod `pod`, or in any of `pods`.
+fn restarted_in(pods: &WorkloadPods, pod: Option<&str>, name: &str) -> bool {
+    pods.pods
+        .iter()
+        .filter(|candidate| pod.is_none_or(|pod| candidate.name == pod))
+        .any(|candidate| {
+            candidate
+                .restarted
+                .iter()
+                .any(|container| container == name)
+        })
+}
+
+/// The label of a container in the selector: its name, and its role unless regular.
+fn container_label(view: &View, name: &str, role: ContainerRole) -> String {
+    let name = display_safe(name).into_owned();
+    if role == ContainerRole::Regular {
+        return name;
+    }
+    let role = view
+        .catalog()
+        .text(kd_api::catalog::container_role_key(role));
+    format!("{name} · {role}")
+}
+
+/// The width of a selector for the label it shows (a native select takes the width of
+/// its longest option): its chevron and padding added.
+fn select_width(label: &str, max: f64) -> f64 {
+    (crate::text::ui_text_width(label, 13.0, crate::text::Weight::Medium) + 40.0)
+        .clamp(56.0, max)
+        .round()
+}
+
+/// Notes that a selector of the toolbar has the keyboard focus or lost it: while it has
+/// it, the letters go to its type-ahead, not to the shortcuts (`s` would open a shell).
+fn select_focused(view: &View, focused: bool) {
+    view.update(move |ui| {
+        if focused {
+            ui.focus = Region::Detail;
+        }
+        if let Some(detail) = ui.detail.as_mut() {
+            detail.logs.container_focused = focused;
+            if focused {
+                detail.menu = false;
+            }
+        }
+        Vec::new()
+    });
+}
+
+/// The Pod selector of a workload: every Pod, or one. The name of the Pod shown keeps
+/// its end whatever its length (a native select would cut it there): it is drawn over
+/// the select.
+fn pod_select(view: &View, state: &DetailUi, pods: &WorkloadPods, container: &str) -> Element {
+    let catalog = view.catalog();
+    let label = catalog.text(dkeys::LOGS_POD);
+    let count = catalog.count(pods.pods.len() as u64);
+    let all = catalog.text_with(dkeys::LOGS_ALL_PODS, &[("count", &count)]);
+    let chosen = state.logs.pod.clone();
+    let shown = match &chosen {
+        Some(pod) => middle_truncate(&display_safe(pod), POD_SELECT_CHARS).into_owned(),
+        None => all.clone(),
+    };
+    let title = match &chosen {
+        Some(pod) => display_safe(pod).into_owned(),
+        None => label.clone(),
+    };
+    let mut names: Vec<String> = pods.pods.iter().map(|pod| pod.name.clone()).collect();
+    names.sort();
+    // The Pod read may be gone: its lines are still there.
+    if let Some(pod) = chosen.as_ref().filter(|pod| !names.contains(pod)) {
+        names.push(pod.clone());
+    }
+    let options: Vec<(String, String)> = names
+        .into_iter()
+        .map(|name| {
+            let text = display_safe(&name).into_owned();
+            (name, text)
+        })
+        .collect();
+    let value = chosen.clone().unwrap_or_default();
+    let width = select_width(&shown, 290.0);
+    let focus_view = view.clone();
+    let blur_view = view.clone();
+    let change_view = view.clone();
+    let change_pods = pods.clone();
+    let change_container = container.to_string();
+    rsx! {
+        label { class: "lsel lpod", title: "{title}", width: "{width}px",
+            span { class: "lshown", "aria-hidden": "true", "{shown}" }
+            select {
+                value: "{value}",
+                "aria-label": "{label}",
+                onfocus: move |_| select_focused(&focus_view, true),
+                onblur: move |_| select_focused(&blur_view, false),
+                onchange: move |event| {
+                    let pod = Some(event.value()).filter(|name| !name.is_empty());
+                    let has_previous = restarted_in(
+                        &change_pods,
+                        pod.as_deref(),
+                        &change_container,
+                    );
+                    change_view
+                        .update(move |ui| {
+                            if let Some(detail) = ui.detail.as_mut() {
+                                detail.logs.pod = pod;
+                                detail.logs.previous = detail.logs.previous && has_previous;
+                                detail.logs.start_pending = true;
+                            }
+                            Vec::new()
+                        })
+                },
+                option { key: "", value: "", selected: chosen.is_none(), "{all}" }
+                for (name , text) in options {
+                    option {
+                        key: "{name}",
+                        value: "{name}",
+                        selected: chosen.as_deref() == Some(name.as_str()),
+                        "{text}"
+                    }
+                }
+            }
+            {icons::chevron(13)}
+        }
+    }
 }
 
 /// The toolbar of the tab.
@@ -176,26 +323,27 @@ fn toolbar(
     buffer: &LogBuffer,
 ) -> Element {
     let catalog = view.catalog();
-    let containers: Vec<(String, String)> = match detail.map(|view| &view.summary) {
-        Some(DetailSummary::Pod(pod)) => pod
+    let workload = detail.and_then(|view| workload_pods(&view.summary));
+    let containers: Vec<(String, String)> = match (detail.map(|view| &view.summary), workload) {
+        (Some(DetailSummary::Pod(pod)), _) => pod
             .containers
             .iter()
             .map(|container| {
-                let name = display_safe(&container.name).into_owned();
-                let label = if container.role == ContainerRole::Regular {
-                    name.clone()
-                } else {
-                    let role = catalog.text(kd_api::catalog::container_role_key(container.role));
-                    format!("{name} · {role}")
-                };
+                let label = container_label(view, &container.name, container.role);
+                (container.name.clone(), label)
+            })
+            .collect(),
+        (_, Some(pods)) => pods
+            .containers
+            .iter()
+            .map(|container| {
+                let label = container_label(view, &container.name, container.role);
                 (container.name.clone(), label)
             })
             .collect(),
         _ => Vec::new(),
     };
     let current = current_container(state, detail).unwrap_or_default();
-    // The select is as wide as the container shown (a native select takes the width of
-    // its longest option): its chevron and padding added.
     let shown_label = containers
         .iter()
         .find(|(name, _)| *name == current)
@@ -203,45 +351,24 @@ fn toolbar(
             || display_safe(&current).into_owned(),
             |(_, label)| label.clone(),
         );
-    let select_width =
-        (crate::text::ui_text_width(&shown_label, 13.0, crate::text::Weight::Medium) + 40.0)
-            .clamp(56.0, 220.0)
-            .round();
-    let container_label = catalog.text(keys::LOGS_CONTAINER);
+    let select_width = select_width(&shown_label, 220.0);
+    let container_title = catalog.text(keys::LOGS_CONTAINER);
     let select_focus_view = view.clone();
     let select_blur_view = view.clone();
     let change_view = view.clone();
     let change_detail = detail.cloned();
     let download = download_button(view, buffer);
+    let pods = workload.map(|pods| pod_select(view, state, pods, &current));
     rsx! {
         div { class: "ltool",
-            label { class: "lsel", title: "{container_label}",
+            {pods}
+            label { class: "lsel", title: "{container_title}",
                 select {
                     value: "{current}",
-                    "aria-label": "{container_label}",
+                    "aria-label": "{container_title}",
                     width: "{select_width}px",
-                    // While it has the focus, the letters go to its type-ahead, not to
-                    // the shortcuts (`s` would open a shell).
-                    onfocus: move |_| {
-                        select_focus_view
-                            .update(|ui| {
-                                ui.focus = Region::Detail;
-                                if let Some(detail) = ui.detail.as_mut() {
-                                    detail.logs.container_focused = true;
-                                    detail.menu = false;
-                                }
-                                Vec::new()
-                            })
-                    },
-                    onblur: move |_| {
-                        select_blur_view
-                            .update(|ui| {
-                                if let Some(detail) = ui.detail.as_mut() {
-                                    detail.logs.container_focused = false;
-                                }
-                                Vec::new()
-                            })
-                    },
+                    onfocus: move |_| select_focused(&select_focus_view, true),
+                    onblur: move |_| select_focused(&select_blur_view, false),
                     onchange: move |event| {
                         let name = event.value();
                         let previous = change_detail
@@ -293,7 +420,7 @@ fn run_control(
     let current_label = catalog.text(dkeys::LOGS_CURRENT);
     let previous_label = catalog.text(keys::LOGS_PREVIOUS);
     let previous_on = state.logs.previous;
-    let has_previous = has_previous_run(container_view(detail, current)) || previous_on;
+    let has_previous = has_previous_run(detail, state.logs.pod.as_deref(), current) || previous_on;
     let reason = (!has_previous).then(|| {
         catalog.text_with(
             dkeys::LOGS_NO_PREVIOUS,
@@ -780,7 +907,7 @@ fn state_class(state: &LogState) -> &'static str {
     match state {
         LogState::Streaming => "log-state live",
         LogState::Connecting | LogState::WaitingToStart { .. } => "log-state progress",
-        LogState::Paused { .. } | LogState::Ended => "log-state done",
+        LogState::Paused { .. } | LogState::Ended | LogState::NoPod => "log-state done",
         LogState::Cut { .. } => "log-state warning",
         LogState::Failed { .. } => "log-state critical",
     }
@@ -797,19 +924,105 @@ fn finished_run(buffer: &LogBuffer) -> bool {
     previous_run(buffer) && matches!(buffer.state, Some(LogState::Ended))
 }
 
+/// What the state line adds about the Pods of a workload.
+#[derive(Default)]
+struct PodNotes {
+    /// The sentences, each with its tooltip.
+    notes: Vec<(String, Option<String>)>,
+    /// Streams were cut while others go on: "Resume" opens them again.
+    resume: bool,
+}
+
+/// The Pods left out by the limit, not started, cut or unreadable, and those that came
+/// or went lately.
+fn pod_notes(view: &View, workload: &ObjectKey, state: &LogState, pods: &LogPods) -> PodNotes {
+    let catalog = view.catalog();
+    let mut lines = PodNotes::default();
+    // The sentence of these states is about every Pod.
+    if matches!(state, LogState::Failed { .. } | LogState::NoPod) {
+        return lines;
+    }
+    if pods.over_limit > 0 {
+        let text = catalog.text_with(
+            dkeys::LOGS_PODS_LIMIT,
+            &[
+                ("read", &catalog.count(u64::from(pods.read))),
+                ("total", &catalog.count(u64::from(pods.total))),
+                ("limit", &catalog.count(MAX_LOG_STREAMS as u64)),
+            ],
+        );
+        lines.notes.push((text, None));
+    }
+    let waits = matches!(state, LogState::WaitingToStart { .. }) && pods.waiting <= 1;
+    let cut = matches!(state, LogState::Cut { .. });
+    lines.resume = !cut && !matches!(state, LogState::Paused { .. }) && pods.cut > 0;
+    for (count, key, said) in [
+        (pods.waiting, dkeys::LOGS_PODS_WAITING, waits),
+        (pods.cut, dkeys::LOGS_PODS_CUT, cut),
+        (pods.unreadable, dkeys::LOGS_PODS_UNREADABLE, false),
+    ] {
+        if count > 0 && !said {
+            let text = catalog.text_count(key, u64::from(count), &[]);
+            lines.notes.push((text, None));
+        }
+    }
+    let recent = pods
+        .change
+        .as_ref()
+        .filter(|change| view.frame.now.saturating_sub(change.at) < PODS_CHANGE_MS);
+    if let Some(change) = recent {
+        for (names, key) in [
+            (&change.joined, dkeys::LOGS_PODS_JOINED),
+            (&change.left, dkeys::LOGS_PODS_LEFT),
+        ] {
+            let Some(first) = names.first() else {
+                continue;
+            };
+            let first = display_safe(&pod_label(workload, first)).into_owned();
+            let text = catalog.text_count(key, names.len() as u64, &[("pod", &first)]);
+            let title: Vec<String> = names
+                .iter()
+                .map(|name| display_safe(name).into_owned())
+                .collect();
+            lines.notes.push((text, Some(title.join("\n"))));
+        }
+    }
+    lines
+}
+
 /// The state line: the catalog sentence of the state, "Resume" on a cut stream or an
-/// ended one of the current run, the action and code of a failure, and the lines
-/// dropped by a full buffer. The normal states draw no line (frame A6): a live stream,
-/// a previous run being read or read to its end; unless lines were dropped.
+/// ended one of the current run, the action and code of a failure, what a workload adds
+/// about its Pods, and the lines dropped by a full buffer. The normal states draw no
+/// line (frame A6): a live stream, a previous run being read or read to its end; unless
+/// lines were dropped, or a Pod needs a word.
 fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     let catalog = view.catalog();
     let now = view.frame.now;
     // Before the first event of the session, the request is on its way.
-    let shown = buffer.state.clone().unwrap_or(LogState::Connecting);
+    let shown = buffer.state.clone().unwrap_or_else(|| {
+        // A workload whose containers are not known yet waits for its object, which only
+        // a connection gives.
+        let offline = matches!(
+            view.frame.status.connection.state,
+            ConnectionState::Offline | ConnectionState::Failed { .. }
+        );
+        if offline && state.logs.start_pending {
+            LogState::Failed {
+                code: Code::DetailOffline,
+                params: Params::new(),
+            }
+        } else {
+            LogState::Connecting
+        }
+    });
     let previous = previous_run(buffer);
+    let pods = match (&buffer.target, &buffer.pods) {
+        (Some(target), Some(pods)) => pod_notes(view, &target.object, &shown, pods),
+        _ => PodNotes::default(),
+    };
     let normal =
         matches!(shown, LogState::Streaming) || (previous && matches!(shown, LogState::Ended));
-    if normal && buffer.dropped == 0 {
+    if normal && buffer.dropped == 0 && pods.notes.is_empty() {
         return rsx! {};
     }
     let container = buffer
@@ -832,7 +1045,8 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     };
     // A previous run that ended has nothing more to read: no "Resume".
     let resume = (matches!(shown, LogState::Cut { .. })
-        || (matches!(shown, LogState::Ended) && !previous))
+        || (matches!(shown, LogState::Ended) && !previous)
+        || pods.resume)
         .then(|| catalog.text(keys::LOGS_RESUME));
     let dropped =
         (buffer.dropped > 0).then(|| catalog.text_count(keys::LOGS_DROPPED, buffer.dropped, &[]));
@@ -847,6 +1061,9 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
             }
             if let Some(code) = code {
                 span { class: "mono log-code", "{code}" }
+            }
+            for (index , (note , title)) in pods.notes.into_iter().enumerate() {
+                span { key: "{index}", class: "log-note", title: title, "{note}" }
             }
             if let Some(resume) = resume {
                 button {
@@ -936,6 +1153,29 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     };
     let truncated_label = catalog.text(keys::LOGS_TRUNCATED);
     let timestamps = state.logs.timestamps;
+    // A workload: the short name of the Pod of each line, in a column as wide as the
+    // longest.
+    let workload = buffer
+        .target
+        .as_ref()
+        .filter(|target| target.object.kind != kd_api::Kind::Pod)
+        .map(|target| target.object.clone());
+    let pod_columns = workload.as_ref().map(|workload| {
+        buffer
+            .pods_read()
+            .map(|pod| pod_label(workload, pod).chars().count())
+            .max()
+            .unwrap_or_default()
+    });
+    // A property of the elements: the policy of the page refuses a style attribute.
+    let pod_width = pod_columns
+        .map(|columns| format!("{columns}ch"))
+        .unwrap_or_default();
+    let mut pod_above: Option<String> = window
+        .start
+        .checked_sub(1)
+        .and_then(|above| buffer.shown_lines(above, 1).next())
+        .and_then(|(_, line, _)| line.pod.clone());
     let rendered: Vec<Element> = buffer
         .shown_lines(window.start, window.len)
         .map(|(index, line, level)| {
@@ -971,10 +1211,21 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 format!("ll {tone}")
             };
             let truncated = line.truncated.then(|| truncated_label.clone());
+            let pod = workload.as_ref().map(|workload| {
+                let name = line.pod.clone().unwrap_or_default();
+                let first = pod_above.as_ref() != Some(&name);
+                let label = display_safe(&pod_label(workload, &name)).into_owned();
+                let title = display_safe(&name).into_owned();
+                pod_above = Some(name);
+                (if first { "pd first" } else { "pd" }, label, title)
+            });
             rsx! {
                 div { key: "{line.seq}", class: "{class}",
                     if let Some(time) = time {
                         span { class: "ts", "{time}" }
+                    }
+                    if let Some((class, label, title)) = pod {
+                        span { class: class, title: "{title}", width: "{pod_width}", "{label}" }
                     }
                     span { class: "lv", {parts_element(word_parts)} }
                     span { class: "tx",
@@ -988,7 +1239,9 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         })
         .collect();
     let failed = matches!(buffer.state, Some(LogState::Failed { .. }));
-    let empty = if buffer.is_empty() && !failed {
+    // "No Pod yet" is said above.
+    let no_pod = matches!(buffer.state, Some(LogState::NoPod));
+    let empty = if buffer.is_empty() && !failed && !no_pod {
         Some(catalog.text(keys::LOGS_EMPTY))
     } else if count == 0 && !buffer.is_empty() {
         Some(catalog.text_with(
@@ -1025,6 +1278,9 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     }
     if wrap {
         class.push_str(" wrap");
+    }
+    if pod_columns.is_some() {
+        class.push_str(" pods");
     }
     // A wrapped view that follows the end scrolls to its real end (its rows are taller
     // than the estimate of the spacers).
@@ -1085,6 +1341,9 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     div { class: "ll probe", "aria-hidden": "true",
                         if timestamps {
                             span { class: "ts" }
+                        }
+                        if pod_columns.is_some() {
+                            span { class: "pd", width: "{pod_width}" }
                         }
                         span { class: "lv" }
                         span {

@@ -36,7 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::detail::{DetailEvent, DetailSummary};
+use kd_api::detail::{DetailEvent, DetailSummary, WorkloadPods, reads_pod_logs};
 use kd_api::resources::cert_manager::{self as cm, ChainRead, IssuanceChain};
 use kd_api::resources::{
     ColumnDef, GenericRow, KIND_LINGER_MS, KindList, KindListCell, KindMode, KindStatus,
@@ -50,7 +50,11 @@ use kd_core::engine::{Engine, EngineChannels};
 use kd_core::kinds::RelationContext;
 use kd_core::kinds::cert_manager::{ChainRows, issuance_chain};
 use kd_core::resources::{KindBrowser, KindFeed, ObjectOutcome, ObjectState, resource_detail_view};
+use kd_core::workload_pods;
 use serde_json::Value;
+
+/// How often the Pods of the workload of the open detail are looked at again.
+const DETAIL_PODS_REFRESH_MS: i64 = 500;
 
 /// One running table: a kind in a namespace (`None`: every namespace).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -151,6 +155,10 @@ struct OpenDetail {
     dirty: bool,
     /// A Certificate: the tables of its issuance chain, held while it is open.
     chain: Option<ChainTables>,
+    /// A workload: its Pods as last published, for its Logs tab.
+    pods: Option<WorkloadPods>,
+    /// When its Pods were last looked at.
+    pods_at: UnixMillis,
 }
 
 /// One kind of the issuance chain of an open Certificate: `plural.group`, and its
@@ -544,6 +552,8 @@ impl KindHost {
             events: Vec::new(),
             dirty: true,
             chain,
+            pods: None,
+            pods_at: now,
         });
         if self.connected {
             self.pending.push(KindAction::FetchDetail {
@@ -845,6 +855,20 @@ impl KindHost {
         let Some(detail) = &mut self.detail else {
             return false;
         };
+        // The Pods of a workload come and go without a change of the workload itself.
+        if !detail.dirty
+            && reads_pod_logs(detail.key.kind)
+            && detail.object != Some(Err(()))
+            && !(detail.pods_at..detail.pods_at + DETAIL_PODS_REFRESH_MS).contains(&now)
+        {
+            detail.pods_at = now;
+            let object = match &detail.object {
+                Some(Ok(object)) => Some(object),
+                _ => None,
+            };
+            let pods = workload_pods::pods_of(engine.state(), &detail.key);
+            detail.dirty = detail.pods.as_ref() != Some(&workload_pods::summary(object, &pods));
+        }
         if !detail.dirty {
             return false;
         }
@@ -893,6 +917,9 @@ impl KindHost {
             if let Some(uid) = uid {
                 summary.issuance = Some(Box::new(issuance_of(chain, &uid, &self.caches)));
             }
+        }
+        if let DetailSummary::Resource(summary) = &view.summary {
+            detail.pods = summary.pods.as_deref().cloned();
         }
         send(
             channels,
