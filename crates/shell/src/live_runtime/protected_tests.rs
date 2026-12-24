@@ -168,6 +168,7 @@ fn is_protected_answer(event: &Event) -> bool {
         Event::ConfirmationRequired { .. }
             | Event::ConfirmationRejected { .. }
             | Event::ActionUnavailable { .. }
+            | Event::ShellOpened { .. }
             | Event::ExecLaunched { .. }
             | Event::ExecCopied { .. }
             | Event::ExecUnavailable { .. }

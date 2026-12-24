@@ -62,10 +62,13 @@ use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
-use kd_api::protected::{ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction};
+use kd_api::protected::{
+    ConfirmationRequest, DeleteFacts, ExecFacts, ExecShellChoice, ProtectedAction,
+};
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
+use kd_core::exec_script::ExecProgram;
 
 use crate::detail::EventSink;
 use crate::exec_run::{
@@ -131,6 +134,18 @@ pub(crate) enum ProtectedTask {
         /// asked).
         language: Locale,
     },
+    /// Open a shell in the panel of the app; answer [`ProtectedInput::Shell`] with `id`
+    /// ([`ProtectedInput::Exec`] when it cannot).
+    Shell {
+        /// Number of the shell (shared with the execs; not the one of its tab).
+        id: u64,
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The program.
+        program: String,
+    },
     /// Send the one `DELETE` of an object; answer [`ProtectedInput::Delete`] with `id`.
     Delete {
         /// Number of the delete.
@@ -187,6 +202,11 @@ pub(crate) enum ProtectedInput {
         id: u64,
         /// What happened.
         outcome: ExecOutcome,
+    },
+    /// A shell has its tab in the panel of the app, which says the rest.
+    Shell {
+        /// Number of the shell.
+        id: u64,
     },
     /// The answer of a delete.
     Delete {
@@ -256,6 +276,7 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         command,
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
+            | Command::OpenShell { .. }
             | Command::CancelProtectedAction
             | Command::ReviewEdit { .. }
             | Command::RequestGroupAction { .. }
@@ -332,7 +353,10 @@ impl ProtectedHost {
                 self.request(action, gate);
                 Vec::new()
             }
-            Command::ConfirmProtectedAction { request } => self.confirm(*request, gate),
+            Command::ConfirmProtectedAction { request } => {
+                self.confirm(*request, ExecPlace::Terminal, gate)
+            }
+            Command::OpenShell { request } => self.confirm(*request, ExecPlace::App, gate),
             Command::CancelProtectedAction => {
                 // A sent delete, edit or write is not cancelled: only the popup goes
                 // (and the dry run in flight opens none).
@@ -495,22 +519,14 @@ impl ProtectedHost {
                 shell,
                 ..
             } => {
-                let Some(target) = target_for(context, pod, container) else {
+                if target_for(context, pod, container).is_none() {
                     return Some((Code::ExecInvalidArgument, Params::new()));
-                };
-                if gate.exec.kubectl_found == Some(false) {
-                    let default_settings = Settings::default();
-                    let settings = gate.exec.settings.unwrap_or(&default_settings);
-                    let program = program_for(*shell, settings);
-                    let params = kubectl_missing_params(
-                        gate.exec.kubeconfig,
-                        gate.exec.path_source,
-                        &target,
-                        &program,
-                    );
-                    return Some((Code::ExecKubectlNotFound, params));
                 }
-                None
+                // The app opens a shell without kubectl.
+                if exec_facts(*shell, gate).in_app() {
+                    return None;
+                }
+                exec_refusal(action, ExecPlace::Terminal, gate)
             }
         }
     }
@@ -577,6 +593,10 @@ impl ProtectedHost {
             }),
             edit: None,
             write: write.as_ref().map(WriteTarget::facts),
+            exec: match action {
+                ProtectedAction::Exec { shell, .. } => Some(exec_facts(*shell, gate)),
+                _ => None,
+            },
         };
         self.pending = Some(request.clone());
         self.pending_target = target;
@@ -663,6 +683,7 @@ impl ProtectedHost {
                 more: target.plan.more,
             }),
             write: None,
+            exec: None,
         };
         self.pending = Some(request.clone());
         self.pending_target = None;
@@ -673,12 +694,15 @@ impl ProtectedHost {
         });
     }
 
-    /// The action button of the popup of `request` was pressed.
-    fn confirm(&mut self, request: u64, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+    /// The action button of the popup of `request` was pressed: for an exec, the one that
+    /// opens the shell in `place`.
+    fn confirm(&mut self, request: u64, place: ExecPlace, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         let Some(pending) = self
             .pending
             .as_ref()
             .filter(|pending| pending.request == request)
+            // The app opens shells, and nothing else.
+            .filter(|pending| place == ExecPlace::Terminal || pending.exec.is_some())
         else {
             self.outbox.push_back(Event::ConfirmationRejected {
                 request,
@@ -702,7 +726,10 @@ impl ProtectedHost {
         let target = self.pending_target.take();
         let edit = self.pending_edit.take();
         let write = self.pending_write.take();
-        let refusal = match self.refusal(&action, gate) {
+        let refusal = self
+            .refusal(&action, gate)
+            .or_else(|| exec_refusal(&action, place, gate));
+        let refusal = match refusal {
             None if !as_shown => Some((Code::ProtectedRequestStale, Params::new())),
             other => other,
         };
@@ -723,6 +750,14 @@ impl ProtectedHost {
             } => {
                 let id = self.next_id();
                 self.execs.insert(id, (pod.clone(), container.clone()));
+                if let (ExecPlace::App, Some(program)) = (place, exec_facts(shell, gate).program) {
+                    return vec![ProtectedTask::Shell {
+                        id,
+                        pod,
+                        container,
+                        program,
+                    }];
+                }
                 vec![ProtectedTask::Exec {
                     id,
                     pod,
@@ -841,6 +876,11 @@ impl ProtectedHost {
                     },
                 };
                 self.outbox.push_back(event);
+            }
+            ProtectedInput::Shell { id } => {
+                if let Some((pod, _)) = self.execs.remove(&id) {
+                    self.outbox.push_back(Event::ShellOpened { pod });
+                }
             }
             ProtectedInput::Delete { id, result } => {
                 let Some((object, kind_name)) = self.deletes.remove(&id) else {
@@ -971,6 +1011,70 @@ impl ProtectedHost {
             sent = true;
         }
         sent
+    }
+}
+
+/// Where the user wants the shell of an exec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExecPlace {
+    /// In the panel of the app.
+    App,
+    /// In the terminal of the system.
+    Terminal,
+}
+
+/// What runs in the container for `shell`, with the settings of the gate.
+fn exec_program(shell: ExecShellChoice, gate: &Gate<'_>) -> ExecProgram {
+    match gate.exec.settings {
+        Some(settings) => program_for(shell, settings),
+        None => program_for(shell, &Settings::default()),
+    }
+}
+
+/// Where a shell can open now.
+fn exec_facts(shell: ExecShellChoice, gate: &Gate<'_>) -> ExecFacts {
+    ExecFacts {
+        program: match exec_program(shell, gate) {
+            ExecProgram::Shell(program) => Some(program),
+            ExecProgram::KubectlDebug(_) => None,
+        },
+        connected: gate.connected,
+        kubectl: gate.exec.kubectl_found == Some(true),
+    }
+}
+
+/// Why the shell of `action` cannot open in `place`, if it is an exec and it cannot.
+fn exec_refusal(
+    action: &ProtectedAction,
+    place: ExecPlace,
+    gate: &Gate<'_>,
+) -> Option<(Code, Params)> {
+    let ProtectedAction::Exec {
+        pod,
+        container,
+        shell,
+        ..
+    } = action
+    else {
+        return None;
+    };
+    let context = gate.context?;
+    match place {
+        ExecPlace::App if exec_facts(*shell, gate).in_app() => None,
+        ExecPlace::App => Some((
+            Code::ProtectedOffline,
+            Params::from([(param::CONTEXT.to_string(), context.to_string())]),
+        )),
+        ExecPlace::Terminal if gate.exec.kubectl_found == Some(false) => {
+            let params = kubectl_missing_params(
+                gate.exec.kubeconfig,
+                gate.exec.path_source,
+                &target_for(context, pod, container)?,
+                &exec_program(*shell, gate),
+            );
+            Some((Code::ExecKubectlNotFound, params))
+        }
+        ExecPlace::Terminal => None,
     }
 }
 

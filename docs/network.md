@@ -170,8 +170,21 @@ The app sends these requests for as long as a context is connected, on any scree
 - **"Show values" and the YAML tab of a Secret.** Each sends one `GET` of that one
   Secret in full. These are the only full Secret reads, and nothing asks for them but
   you. There is no confirmation dialog: your account's rights decide.
-- **Exec.** `s` on a Pod opens `kubectl exec` in your system terminal. That request is
-  kubectl's, not the app's.
+- **Exec.** `s` on a Pod asks where to open a shell, then:
+  - **"Open the shell"** opens it in the app, which sends one
+    `GET …/pods/<pod>/exec?container=…&command=…&stdin=true&stdout=true&tty=true` that
+    becomes a WebSocket (`v5.channel.k8s.io`, or `v4.channel.k8s.io` before
+    Kubernetes 1.29), on a connection of its own, open until the shell ends. The keys you
+    type, the text of the program, the size of the terminal and a ping every 15 s go
+    through it. The API server checks `get` on `pods/exec`, and `create` too since
+    Kubernetes 1.35. There is no retry and no reconnection. The connection closes when you
+    close the tab, on a context switch and at quit.
+  - **"In my terminal"** opens `kubectl exec` in your system terminal. That request is
+    kubectl's, not the app's. So is the one of `kubectl debug`, which always opens there.
+  - What a shell of the app shows and what you type stay in memory, 5 000 lines at most:
+    never in a log, a file, the diagnostic report or the assistant. The log has one line
+    when a shell opens and one when it ends: the context, the Pod, the container, the
+    program, why it ended.
 - **Delete.** After you press "Delete" in its confirmation dialog, the app sends one
   `DELETE` of that object, with `propagationPolicy: Background` and its `uid` as
   precondition. Never on a collection. The answer to the `DELETE` of a Secret holds its
@@ -248,6 +261,7 @@ The app sends these requests for as long as a context is connected, on any scree
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a cordon,
     a suspend, a trigger or a drain;
+  - it never opens a shell, and cannot read the ones you open;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine
@@ -270,7 +284,8 @@ The app sends these requests for as long as a context is connected, on any scree
   - Approving it is a click only; Enter does nothing.
   - The approval is kept in `exec-approvals.toml`. It is asked again when the program,
     its arguments or its environment change.
-- **kubectl,** for exec and port-forward, after their dialogs.
+- **kubectl,** for a shell in your terminal and for port-forward, after their dialogs. A
+  shell of the app runs no program on your machine.
 - **The login command of a failed connection,** in your system terminal, on a click on
   "Run in terminal" only.
   - The command is one of `aws sso login [--profile <name>]`, `gcloud auth login` or

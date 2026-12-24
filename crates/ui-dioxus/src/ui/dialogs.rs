@@ -7,7 +7,8 @@
 //!   runs and the app stays offline on its cache;
 //! - the confirmation of a context switch while a dialog, a chain or a changed draft of
 //!   the editor is open (the draft: a line says it will be lost);
-//! - "Abandonner les modifications ?" ([`super::edit::leave_dialog`]).
+//! - "Abandonner les modifications ?" ([`super::edit::leave_dialog`]);
+//! - "Quitter Kubetaro ?" while a shell runs ([`super::quit`]).
 //!
 //! Keys ([`crate::live::modal_key`]): on the approval, Escape is "Ne pas lancer" and
 //! Enter does nothing ("Approuver" is a click only, so a plugin never runs on a stray
@@ -31,6 +32,7 @@ pub fn render(view: &View) -> Element {
         Some(Modal::Approval(request)) => approval(view, &request),
         Some(Modal::ConfirmSwitch(name)) => confirm_switch(view, &name),
         Some(Modal::LeaveEdit(object)) => super::edit::leave_dialog(view, &object),
+        Some(Modal::Quit) => super::quit::dialog(view),
         None => rsx! {},
     }
 }
@@ -167,6 +169,8 @@ fn confirm_switch(view: &View, name: &str) -> Element {
         .group
         .runs()
         .then(|| catalog.text(kd_catalog::group::keys::SWITCH_NOTE));
+    // A shell belongs to the context: it closes with it.
+    let shells = crate::shell_panel::closing_note(catalog, &view.ui.shells);
     let cancel_view = view.clone();
     let open_view = view.clone();
     let target = name.to_string();
@@ -189,6 +193,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             }
             if let Some(group) = group {
                 p { class: "note", "{group}" }
+            }
+            if let Some(shells) = shells {
+                p { class: "note", "{shells}" }
             }
             div { class: "dialog-actions",
                 button {

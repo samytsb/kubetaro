@@ -1909,7 +1909,9 @@ mod tests {
         );
         assert!(!commands.iter().any(|(_, command)| matches!(
             command,
-            Command::RequestProtectedAction { .. } | Command::ConfirmProtectedAction { .. }
+            Command::RequestProtectedAction { .. }
+                | Command::ConfirmProtectedAction { .. }
+                | Command::OpenShell { .. }
         )));
         // No host, no events, no relaunch, no file opened.
         assert!(matches!(app.source, Source::Fixture(_)));

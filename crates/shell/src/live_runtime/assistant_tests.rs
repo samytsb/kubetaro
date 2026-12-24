@@ -289,6 +289,7 @@ fn no_assistant_code_asks_for_or_confirms_an_action() {
         for command in [
             "RequestProtectedAction",
             "ConfirmProtectedAction",
+            "OpenShell",
             "ReviewEdit",
             "EditDraft",
             "send_edit",
@@ -639,6 +640,7 @@ fn a_question_reads_proposes_and_answers_without_leaking() {
                 | Event::DeleteFailed { .. }
                 | Event::SecretValuesShown { .. }
                 | Event::SecretValuesFailed { .. }
+                | Event::ShellOpened { .. }
                 | Event::ExecLaunched { .. }
                 | Event::ExecCopied { .. }
                 | Event::ExecFailed { .. }

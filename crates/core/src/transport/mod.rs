@@ -34,6 +34,10 @@
 //!   and TLS together); response headers [`TransportOptions::header_timeout`]; the body
 //!   has no timeout (watches have their own client deadline in the `watch` module).
 //!   HTTP/2 connections send a keep-alive ping so that a half-open connection is noticed.
+//! - **Upgrades**: a request with an `Upgrade` header ([`crate::live::is_upgrade`], the
+//!   shell in a container) gets a connection of its own that offers HTTP/1.1 only, through
+//!   the same proxy, TLS and credentials; its `101` response carries the connection
+//!   ([`crate::live::UpgradedIo`]). It never goes back to the pool.
 //! - **Statuses**: every HTTP status is a response (a 429 keeps its `Retry-After`
 //!   header for the caller, see [`crate::live::retry_after`]); only the 401 is handled
 //!   here.

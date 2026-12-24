@@ -3,7 +3,7 @@
 //! Rules:
 //! - letter shortcuts follow the produced character (`j`, `k`, `/`, `R` for Shift+R),
 //!   and so do the command chords ⌘K, ⌘O and ⌘⇧N (Ctrl outside macOS);
-//! - Cmd+1 to Cmd+4 (Ctrl outside macOS) follow the physical key, so that they work on
+//! - Cmd+1 to Cmd+5 (Ctrl outside macOS) follow the physical key, so that they work on
 //!   AZERTY too, where digits need Shift; ⌘[ is the produced `[` whatever Alt and Shift
 //!   (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US layout);
 //! - a modifier pressed alone (Shift, ⌘, Ctrl, Alt, Caps Lock) does nothing: it neither
@@ -30,6 +30,8 @@
 //!   on the Overview, the content region takes `1` `2` `3` (range), j/k and ↑ ↓ (the
 //!   stop), h/l and ← → (the mark inside it), Space, Enter, `T` and `w`, see
 //!   [`crate::overview`];
+//! - Cmd+5 enters the terminal of the panel of the shells; while the terminal has the
+//!   focus, no key reaches this reducer ([`crate::shell_panel`]);
 //! - Tab and Shift+Tab move between the open regions;
 //! - a key acts only in the region that has the focus; while the filter field has the
 //!   focus, j/k type into it, Escape clears it and gives the focus back to the table,
@@ -305,6 +307,8 @@ pub enum FocusTarget {
     Composer,
     /// The text field of the editor of the YAML tab ([`crate::edit`]).
     Editor,
+    /// The terminal of the panel of the shells (⌘5).
+    Shell,
 }
 
 impl FocusTarget {
@@ -601,6 +605,12 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if input.command && input.digit == Some(0) {
         let target = crate::overview::Target::Screen(Screen::Issues);
         return KeyOutcome::handled(crate::overview::open(ui, target));
+    }
+    // Cmd+5: the terminal of the panel of the shells, when one is open.
+    if crate::shell_panel::enters(input)
+        && let Some(effects) = crate::shell_panel::enter(ui)
+    {
+        return KeyOutcome::handled(effects);
     }
     if input.command
         && let Some(digit) = input.digit
@@ -954,6 +964,8 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     // row.
     ui.port_forward.open = None;
     ui.row_menu = None;
+    // An enlarged panel of shells would hide the region.
+    ui.shells.tall &= region == Region::Sidebar;
     if region != Region::Detail
         && let Some(detail) = ui.detail.as_mut()
     {

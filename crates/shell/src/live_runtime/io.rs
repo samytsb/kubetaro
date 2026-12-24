@@ -102,6 +102,8 @@ pub(crate) struct IoContext {
     pub(crate) seq: Arc<AtomicU64>,
     /// The jobs of the assistant (its service task reads them).
     pub(crate) assistant_jobs: UnboundedReceiver<crate::assistant_host::AssistantJob>,
+    /// The shells of the panel.
+    pub(crate) shells: Arc<crate::shell_sessions::Sessions>,
 }
 
 /// Runs the I/O side on a current-thread runtime of its own until shutdown.
@@ -200,8 +202,11 @@ impl Io {
     fn new(context: IoContext) -> Self {
         let layout = StoreLayout::new(&context.config.dirs);
         let approvals = Arc::new(FileApprovals::new(context.config.dirs.approvals_file()));
-        let protected =
-            ProtectedTasks::new(context.inputs.clone(), context.config.exec.launcher.clone());
+        let protected = ProtectedTasks::new(
+            context.inputs.clone(),
+            context.config.exec.launcher.clone(),
+            super::shells_io::ShellTasks::new(context.shells),
+        );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
@@ -282,7 +287,7 @@ impl Io {
     }
 
     /// Connects, runs the session, and tries again after failures, until shutdown;
-    /// then stops the port-forwards.
+    /// then closes the shells and stops the port-forwards.
     async fn run(mut self) {
         if let Some(assistant) = self.assistant.take() {
             tokio::spawn(assistant_io::serve(assistant));
@@ -304,6 +309,7 @@ impl Io {
                 break;
             }
         }
+        self.protected.shells.shutdown().await;
         self.forwards.shutdown();
     }
 

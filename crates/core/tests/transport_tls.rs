@@ -17,11 +17,12 @@ use kd_api::Code;
 use kd_core::live::{
     ApiRequest, ApiTransport, AuthError, AuthProgress, BoxFuture, CaBundle, ClientIdentity,
     ClusterTarget, CredentialSource, Credentials, HasCode, ProxyEnv, ProxyUrl, RefreshReason,
-    StaticCredentialSource, TlsVerification, TransportError, TrustAnchors, code_for_status,
-    retry_after,
+    StaticCredentialSource, TlsVerification, TransportError, TrustAnchors, UpgradedIo,
+    code_for_status, retry_after,
 };
 use kd_core::transport::{HyperTransport, TransportOptions};
 use secrecy::SecretString;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 use transport_support::{
     ConnectProxy, PROXIED_HOST, Reply, ReplyBody, ServerSetup, TlsServer, certificate_der,
@@ -667,4 +668,72 @@ fn construction_refuses_unusable_settings() {
         HyperTransport::new(target("https://k8s.test:6443"), source(), bad_agent),
         Err(TransportError::InvalidRequest { .. })
     ));
+}
+
+/// A GET that asks for the connection itself, as the shell of a container does.
+fn upgrade(path: &str) -> ApiRequest {
+    http::Request::get(path)
+        .header(header::CONNECTION, "Upgrade")
+        .header(header::UPGRADE, "websocket")
+        .body(Vec::new())
+        .unwrap()
+}
+
+/// The shell of a container: after the `101`, the connection carries bytes both ways. It is
+/// one of its own, in HTTP/1.1, with the trust and the token of the others, and it outlives
+/// the transport's request.
+#[tokio::test]
+async fn an_upgraded_connection_carries_bytes_both_ways() {
+    let server = TlsServer::start(ServerSetup::default(), |request| {
+        if request.header("upgrade").is_none() {
+            return Reply::json(200, "{}");
+        }
+        Reply::json(101, "")
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .body(ReplyBody::Echo)
+    });
+    let transport = transport(target(&server.url()), Credentials::bearer("witness-token"));
+    // A connection waits in the pool: the upgrade does not take it.
+    get_and_read(&transport, "/version").await;
+
+    let response = transport.send(upgrade("/api/v1/exec")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
+    let upgraded = response.extensions().get::<UpgradedIo>().unwrap().clone();
+    drop(response);
+    let mut connection = upgraded.take().unwrap();
+    assert!(upgraded.take().is_none(), "whoever asks first has it");
+
+    for line in ["ls\r", "exit\r"] {
+        connection.write_all(line.as_bytes()).await.unwrap();
+        connection.flush().await.unwrap();
+        let mut back = vec![0_u8; line.len()];
+        connection.read_exact(&mut back).await.unwrap();
+        assert_eq!(back, line.as_bytes());
+    }
+    drop(connection);
+
+    let hellos = server.hellos();
+    assert_eq!(hellos.len(), 2, "one connection each");
+    // HTTP/2 has no upgrade: a server that speaks both must not choose it.
+    assert!(!hellos[1].alpn.iter().any(|name| name == "h2"));
+    let seen = server.requests();
+    assert_eq!(
+        seen[1].header("authorization"),
+        Some("Bearer witness-token")
+    );
+}
+
+/// A refusal is an answer like any other: its status and its body, no connection.
+#[tokio::test]
+async fn a_refused_upgrade_is_a_plain_answer() {
+    let server = TlsServer::start(ServerSetup::default(), |_| {
+        Reply::json(403, r#"{"kind":"Status","reason":"Forbidden"}"#)
+    });
+    let transport = transport(target(&server.url()), Credentials::bearer("t"));
+    let response = transport.send(upgrade("/api/v1/exec")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.extensions().get::<UpgradedIo>().is_none());
+    let body = response.into_body().collect_limited(1 << 10).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Forbidden"));
 }

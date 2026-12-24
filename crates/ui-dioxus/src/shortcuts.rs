@@ -248,7 +248,7 @@ const fn line(label: Label, keys: Keys, place: Place) -> Shortcut {
 }
 
 /// "Partout".
-const ANYWHERE: [Shortcut; 12] = [
+const ANYWHERE: [Shortcut; 13] = [
     line(
         Label::Text(text::SHORTCUTS_SEARCH),
         Keys::One(Stroke::Command("k")),
@@ -267,6 +267,11 @@ const ANYWHERE: [Shortcut; 12] = [
     line(
         Label::Text(text::ASSISTANT_TITLE),
         Keys::One(Stroke::Command("j")),
+        Place::Anywhere,
+    ),
+    line(
+        Label::Text(kd_catalog::pod_shell::keys::ENTER),
+        Keys::One(Stroke::CommandDigit(crate::shell_panel::DIGIT)),
         Place::Anywhere,
     ),
     line(
@@ -738,10 +743,12 @@ mod tests {
     /// work, with the list under each.
     fn states(place: Place) -> Vec<(UiState, List)> {
         let clock = Clock::Fixed(Instant::now());
-        let base = UiState {
+        let mut base = UiState {
             clock,
             ..UiState::default()
         };
+        // A shell is open, for ⌘5.
+        base.shells = crate::shell_panel::tests::one_open();
         let on = |screen: Screen| {
             let mut ui = base.clone();
             ui.show_screen(screen);
@@ -754,6 +761,7 @@ mod tests {
         };
         let detail = |tab| UiState {
             clock,
+            shells: base.shells.clone(),
             ..crate::fixture::detail_ui(crate::fixture::detail_pod(), tab)
         };
         // The drawer of the selected Pod, the focus on its row or in it.

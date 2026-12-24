@@ -230,11 +230,11 @@ fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once
         assert_eq!(press_action(&mut ui, &data), None, "{millis} ms");
         assert!(!ui.protected.popup.sent, "{millis} ms");
     }
-    // From 500 ms on: the confirmation, once.
+    // From 500 ms on: the shell, once.
     ui.clock = Clock::Fixed(t0 + CLICK_GUARD);
     assert_eq!(
         press_action(&mut ui, &data),
-        Some(Command::ConfirmProtectedAction { request: 6 })
+        Some(Command::OpenShell { request: 6 })
     );
     assert!(ui.protected.popup.sent);
     assert_eq!(press_action(&mut ui, &data), None, "no double send");
@@ -401,7 +401,12 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
 
 #[test]
 fn enter_activates_only_the_focused_button_and_tab_stays_in_the_popup() {
-    let modal = ProtectedModal::Confirm(Box::new(exec_confirmation(1)));
+    // Two buttons: no kubectl, so no "Dans mon terminal" (`tests/pod_shell.rs` has the three).
+    let mut request = exec_confirmation(1);
+    if let Some(exec) = request.exec.as_mut() {
+        exec.kubectl = false;
+    }
+    let modal = ProtectedModal::Confirm(Box::new(request));
     let key = |focus: Option<ConfirmButton>, input: KeyInput| modal_key(&modal, focus, &input);
     let enter = || KeyInput::plain(KeyName::Enter);
     let tab = || KeyInput::plain(KeyName::Tab);

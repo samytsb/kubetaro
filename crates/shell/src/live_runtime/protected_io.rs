@@ -39,6 +39,7 @@
 //!   and starts a process); it does not need the session, only the resolved
 //!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
 //!   the cluster for it.
+//! - A shell of the panel is opened by `shells_io`: it outlives the session.
 
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
@@ -57,6 +58,7 @@ use tokio::task::JoinHandle;
 
 use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
+use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
 use super::{ClusterSession, EngineInput};
 use crate::clock::system_now;
@@ -77,11 +79,17 @@ pub(super) struct ProtectedTasks {
     /// The writes sent (scales, restarts, cordons, suspends, triggers): their numbers,
     /// the `*.no_answer` code of their action, and tasks (never aborted).
     writes: Vec<(u64, Code, JoinHandle<()>)>,
+    /// The shells of the panel.
+    pub(super) shells: ShellTasks,
 }
 
 impl ProtectedTasks {
     /// Nothing in flight.
-    pub(super) fn new(inputs: Sender<EngineInput>, launcher: LauncherHandle) -> Self {
+    pub(super) fn new(
+        inputs: Sender<EngineInput>,
+        launcher: LauncherHandle,
+        shells: ShellTasks,
+    ) -> Self {
         ProtectedTasks {
             inputs,
             launcher,
@@ -89,6 +97,7 @@ impl ProtectedTasks {
             checks: Vec::new(),
             edits: Vec::new(),
             writes: Vec::new(),
+            shells,
         }
     }
 
@@ -117,6 +126,27 @@ impl ProtectedTasks {
                         container,
                         shell,
                         language,
+                    },
+                ),
+            },
+            ProtectedTask::Shell {
+                id,
+                pod,
+                container,
+                program,
+            } => match session {
+                Some(session) => {
+                    self.shells.open(session, pod, container, program);
+                    let opened = ProtectedInput::Shell { id };
+                    let _ = self.inputs.send(EngineInput::Protected(opened));
+                }
+                None => refuse(
+                    &self.inputs,
+                    ProtectedTask::Shell {
+                        id,
+                        pod,
+                        container,
+                        program,
                     },
                 ),
             },
@@ -595,12 +625,14 @@ fn add_can_i(
     }
 }
 
-/// Answers a task that cannot run here: a delete, an edit or a write outside a session,
-/// an exec or a drain before the environment is read (`protected.offline`; nothing is
+/// Answers a task that cannot run here: a shell, a delete, an edit or a write outside a
+/// session, an exec or a drain before the environment is read (`protected.offline`; nothing is
 /// sent).
 pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
     let input = match task {
-        ProtectedTask::Exec { id, .. } | ProtectedTask::Drain { id, .. } => ProtectedInput::Exec {
+        ProtectedTask::Exec { id, .. }
+        | ProtectedTask::Shell { id, .. }
+        | ProtectedTask::Drain { id, .. } => ProtectedInput::Exec {
             id,
             outcome: ExecOutcome::Unavailable {
                 code: Code::ProtectedOffline,

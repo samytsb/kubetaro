@@ -133,8 +133,10 @@ fn gates_refuse_with_their_reason() {
         unavailable_code(&request(&mut host, delete_action(), &offline)),
         Some(Code::ProtectedOffline)
     );
-    // kubectl missing: the command to copy comes with the reason.
+    // kubectl missing, and no connection for the app to open the shell itself: the
+    // command to copy comes with the reason.
     let mut no_kubectl = live(&identity, CONTEXT);
+    no_kubectl.connected = false;
     no_kubectl.exec.kubectl_found = Some(false);
     let events = request(&mut host, exec_action(), &no_kubectl);
     let [Event::ActionUnavailable { code, params, .. }] = events.as_slice() else {
@@ -1322,5 +1324,132 @@ fn a_trigger_sends_the_job_its_popup_named() {
             kind_name: "CronJob".to_string(),
             job: Some("backup-manual-tq6nvk".to_string()),
         }]
+    );
+}
+
+/// The request number and the facts of the popup of an exec.
+fn exec_popup(
+    host: &mut ProtectedHost,
+    shell: ExecShellChoice,
+    gate: &Gate<'_>,
+) -> (u64, ExecFacts) {
+    let action = ProtectedAction::Exec {
+        pod: pod(),
+        container: "app".to_string(),
+        shell,
+        language: "en".to_string(),
+    };
+    let events = request(host, action, gate);
+    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    (
+        request.request,
+        request.exec.clone().expect("the facts of an exec"),
+    )
+}
+
+#[test]
+fn a_shell_opens_in_the_app_or_in_the_terminal_as_the_button_says() {
+    let mut host = ProtectedHost::new();
+    let identity = confirmed();
+    let gate = live(&identity, CONTEXT);
+    let (id, facts) = exec_popup(&mut host, ExecShellChoice::Bash, &gate);
+    assert_eq!(facts.program.as_deref(), Some("bash"));
+    assert!(facts.in_app() && facts.in_terminal());
+    let tasks = host.handle(&Command::OpenShell { request: id }, &gate);
+    let [
+        ProtectedTask::Shell {
+            id: task,
+            pod: target,
+            container,
+            program,
+        },
+    ] = tasks.as_slice()
+    else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!(
+        (target, container.as_str(), program.as_str()),
+        (&pod(), "app", "bash")
+    );
+    // The popup closes; the tab of the shell says the rest.
+    host.apply(ProtectedInput::Shell { id: *task });
+    assert_eq!(sent(&mut host), vec![Event::ShellOpened { pod: pod() }]);
+    // The same button again: stale, as for any popup.
+    assert!(
+        host.handle(&Command::OpenShell { request: id }, &gate)
+            .is_empty()
+    );
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn each_place_of_a_shell_needs_its_own_things() {
+    let mut host = ProtectedHost::new();
+    let identity = confirmed();
+
+    // No kubectl: the app opens the shell by itself, the terminal cannot.
+    let mut no_kubectl = live(&identity, CONTEXT);
+    no_kubectl.exec.kubectl_found = Some(false);
+    let (id, facts) = exec_popup(&mut host, ExecShellChoice::Sh, &no_kubectl);
+    assert!(facts.in_app() && !facts.in_terminal());
+    let confirm = Command::ConfirmProtectedAction { request: id };
+    assert!(host.handle(&confirm, &no_kubectl).is_empty());
+    assert_eq!(
+        unavailable_code(&sent(&mut host)),
+        Some(Code::ExecKubectlNotFound)
+    );
+
+    // Not connected: kubectl still may be.
+    let mut offline = live(&identity, CONTEXT);
+    offline.connected = false;
+    let (id, facts) = exec_popup(&mut host, ExecShellChoice::Sh, &offline);
+    assert!(!facts.in_app() && facts.in_terminal());
+    assert!(
+        host.handle(&Command::OpenShell { request: id }, &offline)
+            .is_empty()
+    );
+    assert_eq!(
+        unavailable_code(&sent(&mut host)),
+        Some(Code::ProtectedOffline)
+    );
+
+    // `kubectl debug` adds a container to the Pod: only kubectl does it.
+    let gate = live(&identity, CONTEXT);
+    let (_, facts) = exec_popup(&mut host, ExecShellChoice::KubectlDebug, &gate);
+    assert_eq!(facts.program, None);
+    assert!(!facts.in_app() && facts.in_terminal());
+}
+
+#[test]
+fn the_button_of_a_shell_confirms_nothing_else() {
+    let mut host = ProtectedHost::new();
+    let identity = confirmed();
+    let gate = live(&identity, CONTEXT);
+    let events = request(&mut host, drain_action(), &gate);
+    let [Event::ConfirmationRequired { request }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    let command = Command::OpenShell {
+        request: request.request,
+    };
+    assert!(host.handle(&command, &gate).is_empty());
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [Event::ConfirmationRejected {
+            code: Code::ProtectedRequestStale,
+            ..
+        }]
+    ));
+    assert!(
+        host.pending().is_some(),
+        "the drain still waits for its own button"
     );
 }

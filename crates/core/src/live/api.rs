@@ -16,6 +16,9 @@
 //! - The transport handles a 401 itself: it refreshes the credentials once
 //!   ([`crate::live::credentials::RefreshReason::Unauthorized`]) and sends the request
 //!   again; a second 401 is returned as is.
+//! - A request with an `Upgrade` header asks for the connection itself (the shell in a
+//!   container): the transport sends it alone over HTTP/1.1, and a `101` response carries
+//!   the bytes in its extensions ([`crate::live::UpgradedIo`]).
 
 use std::fmt;
 use std::sync::Arc;

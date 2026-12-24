@@ -216,7 +216,7 @@ context open it stays). Choosing another one starts a new live host on it with t
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
 the last context before its start returns (P1). When a dialog (plugin approval) or the
 chain of an object is on screen (the Why tab of a drawer), or while a group action runs
-(L8, the dialog then says that the rest will not be sent), a confirmation comes first:
+(L8, the dialog then says that the rest will not be sent), or while a shell runs (T6), a confirmation comes first:
 the context name and server in mono, its auth type and when it was last opened as in
 the picker, "Ouvrir" (Enter) and "Annuler" (Escape). The new host starts before the old
 one stops (which kills its plugin); if it cannot start, the old one is kept (or, before
@@ -411,7 +411,7 @@ un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordon
 typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
-between the two buttons and stay in the popup. A button that cannot act (the request is
+between the two buttons (three for a shell, T1) and stay in the popup. A button that cannot act (the request is
 on its way) is dimmed, the red one too. The action button ignores every click
 and key for 500 ms after the popup opened, and it sends once: a second press does
 nothing. The host still checks the confirmation: it must answer the request it has
@@ -868,7 +868,7 @@ the next tab without asking for the chain (D3). In a list, `x` checks the select
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
 the text. Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
-macOS); ⌘1 to ⌘4 the physical key, as before; ⌘[ is the produced `[` whatever Alt and
+macOS); ⌘1 to ⌘4, and ⌘5 for the shells (T3), the physical key, as before; ⌘[ is the produced `[` whatever Alt and
 Shift (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US layout).
 
 **K2. Command palette.** 560 px wide, 24 px right of the sidebar and 58 px from the top
@@ -943,7 +943,7 @@ back adds nothing to the history; a context switch forgets it.
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
 in a text field (the filter of a list, the search of the Issues screen, the search of
 the logs, the palette field, the picker search, the question field of the assistant):
-they type.
+they type. In the terminal of a shell no key at all is the app's, but `⇧Esc` and ⌘5 (T3).
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
@@ -973,7 +973,8 @@ then), then "Le graphique en tableau `t`" (M4), "Copier la chaîne `y`", "Retour
 "Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
-"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", and "Replier ou déplier la
+"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", then "Écrire dans le terminal
+⌘5" (T3), and "Replier ou déplier la
 barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period `1` … `3`,
 "Graphique suivant ou précédent", "Déplacer le repère dans un graphique", "Épingler le
 repère", "Ouvrir ce qui est marqué", "Le graphique en tableau `T`", "Problème principal
@@ -1881,6 +1882,67 @@ that did not start, a Node that is down).
 have a thin bar inside: what the Nodes really use, "utilisé" in the legend, in the tooltip
 and in the table. It does not change what is free: the scheduler counts what is asked for.
 It is not drawn when a Node that is ready was not measured.
+
+## T1 to T6: the shells
+
+**T1. Opening one.** `s` on a Pod, and every "Shell" button, start the same flow (L8):
+the container, then the popup. "Ouvrir le shell" opens the shell in the app; "Dans mon
+terminal", beside it, opens `kubectl exec` in the terminal of the system, and is there
+only when kubectl was found. Tab goes round the three buttons. When the app cannot open
+it itself, "Ouvrir le shell" opens the terminal and one line says why: the app is not
+connected, or it is a `kubectl debug`. The popup closes as the shell opens, which has
+the keyboard.
+
+**T2. The panel.** At the bottom of the main panel, under the screen shown, whatever it
+is: it stays when the screen changes. It exists only while there is a shell. Its line
+has one tab per shell, which is the list of what is open: a mark (a ring while it
+connects, a green dot while it runs, a dash once it ended, a red diamond when it ended
+for a reason to read), the Pod, the container, and a cross that closes it, running or
+not, without a question. The namespace and the program are in the tooltip. At the right,
+a keycap says how to enter the terminal or how to leave it, then "Agrandir" gives the
+panel the place of the screen and "Replier" leaves only its line. Moving to another
+screen or region reduces an enlarged panel. The tabs are one Tab stop, with ← and →. The
+panel is not drawn over the context picker. It is a third of the window high, 180 to 420
+px.
+
+**T3. The keyboard.** While the terminal has the focus, every key is the program's: no
+shortcut of the app acts, Escape, Tab, ⌘K and the single letters included. Two keys are
+kept, and the panel shows the one that matters: `⇧Esc` leaves, the focus goes back to
+the region it came from and the shell goes on; ⌘5 (Ctrl+5 outside macOS, the physical
+key) shows the next shell. From the rest of the app, ⌘5 enters the terminal, unfolding
+it. The system keeps its own chords (⌘Q, ⌘W, ⌘H). ⌘C copies what is selected and ⌘V
+pastes, ⌘A selects everything kept (Ctrl+Shift+C, V and A outside macOS, where Ctrl+C is
+the program's). ⇧Page Up and ⇧Page Down, ⇧Home and ⇧End, and the wheel, go through the
+lines above; typing comes back to the end, and so does "Revenir à la fin". In a program
+that takes the whole screen (`less`, `vim`), the wheel sends arrows. The mouse selects
+text, a double click a word. A paste of several lines is announced to the program when
+it asked for it (bracketed paste); no escape sequence of a pasted text ends that
+announcement early.
+
+**T4. What it draws.** 16 named colours take inks of the app, readable in both modes; an
+exact colour is moved towards black or white until it reads (4.5 to 1). Text from the
+container is drawn, never obeyed: a program cannot set the title of the window, write in
+the clipboard, open a link, ring, or make the terminal type an answer other than the
+position of the cursor and what it is. The size follows the panel, and the program is
+told. Lines already written keep the width they had. 5 000 lines are kept above the
+screen, in memory only.
+
+**T5. The end.** The last screen stays, without a cursor, and a line under it says why:
+the shell is closed (with the code when it is not 0), the program was killed, the
+connection is lost (what ran may still run), the image has no such program, the account
+may not (403, with what the cluster said), the container does not run, the cluster does
+not answer or refuses. The line has "Rouvrir…", which asks again with the same popup
+("kubectl debug…" when the image has no shell, "Ouvrir dans mon terminal…" after a 403:
+kubectl may do with less), and "Fermer", as Enter does. Nothing reconnects by itself: it
+would be another shell.
+
+**T6. What closes them.** A shell belongs to its context. While one runs, a switch of
+context asks first (L2) and names the shells that will close; so does quitting ("Quitter
+Kubetaro ?", "Rester", "Quitter"), by the close button of the window, ⌘W or ⌘Q. The Quit
+of the Dock and the end of the session of the user cannot wait: the shells close with
+the app. Nothing typed or shown is ever in a log, on disk, in the diagnostic report, in
+a command or an event of the host, or within reach of the assistant, which never opens a
+shell either.
 
 ## C1 to C6: the cluster assistant
 

@@ -9,8 +9,12 @@
 use std::path::{Path, PathBuf};
 
 use kd_api::detail::YamlText;
+use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
 use kd_api::{Event, Kind, ObjectKey};
+use kd_core::exec_stream::fake::{FakeProgram, FromApp};
+use kd_core::exec_stream::{ExecRequest, ExecStream, Input};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::live::{
     AuthProgress, AuthSpec, BearerSource, ClientCertificateSource, ClientIdentity, Credentials,
     ExecEnvVar, ExecInteractiveMode, ExecSpec, PemSource, ProxyUrl, RawObject, parse_env_dump,
@@ -34,6 +38,8 @@ const GOOGLE_TOKEN: &str = "ya29.witness-google-token-12ab";
 const EKS_TOKEN: &str = "k8s-aws-v1.d2l0bmVzcy1la3MtdG9rZW4";
 const HTTP_BODY: &str = "witness-http-body-d00d";
 const OPENSHIFT_TOKEN: &str = "sha256~witness-openshift-token-7c1a";
+const SHELL_TYPED: &str = "witness-shell-typed-2b8e";
+const SHELL_SHOWN: &str = "witness-shell-shown-c07d";
 
 /// Allowed in the logs: names (context, namespace, object, user).
 const CONTEXT_NAME: &str = "prod-eu-witness-context";
@@ -47,6 +53,49 @@ fn scratch(name: &str) -> PathBuf {
         .join(name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
+}
+
+/// A shell in a container, for real but for the container: what is typed in it and what it
+/// shows go through the WebSocket of the app. The crate of its frames writes them to `log`
+/// at its lowest level, which nothing here listens to.
+fn run_a_shell() {
+    let server = FakeApiServer::new();
+    server.on(
+        RouteMatch::get("/api/v1/namespaces/payments/pods/api-0/exec"),
+        FakeResponse::exec(FakeProgram::new(|mut container| async move {
+            container.write(SHELL_SHOWN.as_bytes()).await;
+            while let Some(sent) = container.next().await {
+                if matches!(&sent, FromApp::Bytes(typed) if typed.ends_with(b"\r")) {
+                    container.exit(0).await;
+                    return;
+                }
+            }
+        })),
+    );
+    let request = ExecRequest {
+        namespace: "payments".to_string(),
+        pod: "api-0".to_string(),
+        container: "app".to_string(),
+        program: "sh".to_string(),
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime")
+        .block_on(async {
+            let stream = ExecStream::open(&server, &request).await.expect("a shell");
+            let (keys, mut typed) = tokio::sync::mpsc::unbounded_channel();
+            keys.send(Input::Bytes(format!("{SHELL_TYPED}\r").into_bytes()))
+                .expect("the shell runs");
+            let mut shown = Vec::new();
+            let end = stream
+                .run(TerminalSize::default(), &mut typed, |bytes| {
+                    shown.extend_from_slice(bytes);
+                })
+                .await;
+            assert_eq!(end, Some(ShellEnd::Exited { code: 0 }));
+            assert_eq!(shown, SHELL_SHOWN.as_bytes());
+        });
 }
 
 /// Standard base64 (the scan also looks for the encoded forms).
@@ -166,6 +215,7 @@ fn log_everything() {
         metadata_only: false,
     };
     tracing::trace!(event = ?yaml, "yaml ready");
+    run_a_shell();
     // The edit of a Secret: its draft, as the UI sends it, prints its length only.
     let review = kd_api::Command::ReviewEdit {
         object: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
@@ -266,6 +316,8 @@ fn no_item_of_the_canonical_list_reaches_the_log_files() {
         EKS_TOKEN,
         HTTP_BODY,
         OPENSHIFT_TOKEN,
+        SHELL_TYPED,
+        SHELL_SHOWN,
     ];
     for witness in witnesses {
         assert!(!text.contains(witness), "{witness} logged:\n{text}");

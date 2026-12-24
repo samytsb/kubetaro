@@ -51,6 +51,7 @@ pub(crate) mod login_kubeconfig;
 mod protected_io;
 mod secret_values_io;
 mod setup;
+mod shells_io;
 mod store_check;
 mod watches;
 pub(crate) mod write_target;
@@ -72,6 +73,8 @@ mod plugin_folder_tests;
 mod protected_tests;
 #[cfg(all(test, unix))]
 mod secret_values_tests;
+#[cfg(all(test, unix))]
+mod shell_tests;
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -405,6 +408,7 @@ pub(crate) fn start(
     let (news_sender, news_receiver) = mpsc::channel(STREAM_NEWS_IN_FLIGHT);
     let (assistant_sender, assistant_receiver) = mpsc::unbounded_channel();
     let palette = crate::palette::PaletteCell::new();
+    let shells = Arc::new(crate::shell_sessions::Sessions::new(waker.clone()));
 
     let engine_loop = engine_loop::EngineLoop::new(engine_loop::LoopParts {
         engine,
@@ -461,6 +465,7 @@ pub(crate) fn start(
         commands: io_receiver,
         seq: Arc::new(AtomicU64::new(0)),
         assistant_jobs: assistant_receiver,
+        shells: Arc::clone(&shells),
     };
     let io_thread = std::thread::Builder::new()
         .name("kd-io".to_string())
@@ -496,6 +501,7 @@ pub(crate) fn start(
         palette,
         fleet: handles.fleet,
         usage: handles.usage,
+        shells: crate::pod_shell::PodShells(shells),
         events: EventReceiver {
             events: handles.events,
         },

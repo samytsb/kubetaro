@@ -152,6 +152,13 @@ exec_script/  the exec script: sh quoting of any byte (NUL and newline refused),
               come from the caller, in the language of the UI); the drain script
               (`kubectl --context= drain <node> --ignore-daemonsets
               --delete-emptydir-data`, same environment)
+exec_stream/  the shell of the app: one GET that becomes a WebSocket
+              (`live/upgrade.rs`: HTTP/1.1, a connection of its own), the channels of
+              `v5.channel.k8s.io` and v4, resize, ping, and how it ended (`ShellEnd`);
+              tungstenite over buffers in memory, no byte in a log or an error
+terminal/     the screen of a shell (`vt100`) and its 5 000 lines of history, drawn as
+              runs of one style (`TerminalView`); what a program may ask of a terminal is
+              filtered first (`scan`)
 port_forward/ `kubectl port-forward --address=127.0.0.1` as a managed child: the
               argument list, the declared TCP ports of an object, the run in its own
               process group (Active after the "Forwarding from" line; an exit, a lost
