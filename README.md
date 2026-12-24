@@ -100,12 +100,18 @@ Take the file for your system from the
 [latest release](https://github.com/samytsb/kubetaro/releases/latest). Shells, port-forwards
 and drains go through your own `kubectl`, so keep it installed.
 
-**macOS (Apple silicon).** Unzip `Kubetaro-<version>-macos-arm64.zip` and move `Kubetaro.app`
-to `~/Applications`. The app isn't signed yet, so macOS refuses to open it the first time.
-Allow it in System Settings > Privacy & Security, or run:
+**macOS (Apple silicon).** With Homebrew:
 
 ```sh
-xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app
+brew install --cask samytsb/tap/kubetaro
+```
+
+Without it, unzip `Kubetaro-<version>-macos-arm64.zip` and move `Kubetaro.app` to
+`/Applications`. Either way the app isn't signed yet, so macOS refuses to open a new version
+the first time. Allow it in System Settings > Privacy & Security, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Kubetaro.app
 ```
 
 **Linux (x86_64).** This build is newer and has seen far fewer desktops than the Mac one. You
@@ -159,7 +165,7 @@ one.
 To open a given kubeconfig and context, quit the app, then:
 
 ```sh
-open ~/Applications/Kubetaro.app --args --kubeconfig "$PWD/a.yaml" --context dev
+open -a Kubetaro --args --kubeconfig "$PWD/a.yaml" --context dev
 ```
 
 Use an absolute path here, because `open` doesn't start the app in your current folder.
@@ -172,7 +178,7 @@ Use an absolute path here, because `open` doesn't start the app in your current 
 | `--log-level error\|warn\|info\|debug\|trace` | `info` by default |
 | `--window <W>x<H>` | the size of the window |
 
-`~/Applications/Kubetaro.app/Contents/MacOS/kubetaro --help` prints them all.
+`/Applications/Kubetaro.app/Contents/MacOS/kubetaro --help` prints them all.
 
 | | Settings | Logs |
 |---|---|---|

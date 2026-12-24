@@ -36,7 +36,9 @@ with `cargo xtask release`: it picks the next version from the commits since the
 (`feat` raises the minor version, `fix` and `perf` the patch version, a breaking change the
 major version, or the minor version before 1.0), writes [CHANGELOG.md](CHANGELOG.md), and
 creates the release commit and its tag on an up-to-date `main`. Pushing both
-(`git push --atomic origin main vX.Y.Z`) publishes the GitHub release.
+(`git push --atomic origin main vX.Y.Z`) publishes the GitHub release. Then put its version
+and the SHA-256 of its macOS zip in the cask of
+[samytsb/homebrew-tap](https://github.com/samytsb/homebrew-tap).
 
 ## Building and testing
 
