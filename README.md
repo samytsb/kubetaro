@@ -114,15 +114,21 @@ the first time. Allow it in System Settings > Privacy & Security, or run:
 xattr -dr com.apple.quarantine /Applications/Kubetaro.app
 ```
 
-**Linux (x86_64).** This build is newer and has seen far fewer desktops than the Mac one. You
-need WebKitGTK 4.1, libxdo and glibc 2.39 or later, so Ubuntu 24.04, Debian 13, Fedora 40 or
-anything more recent.
-
-<details>
-<summary>Linux commands</summary>
+**Linux (x86_64).** This build is newer and has seen far fewer desktops than the Mac one. On
+Ubuntu 24.04, Debian 13 or anything more recent, download the `.deb` and run this in its
+folder:
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-0 libxdo3   # Debian, Ubuntu
+sudo apt install ./Kubetaro-<version>-linux-x86_64.deb
+```
+
+On the others, use the `.tar.gz`. You need WebKitGTK 4.1, libxdo and glibc 2.39 or later, so
+Fedora 40 or anything more recent.
+
+<details>
+<summary>Commands for the .tar.gz</summary>
+
+```sh
 tar -xzf Kubetaro-<version>-linux-x86_64.tar.gz
 cd Kubetaro-<version>-linux-x86_64
 install -Dm755 kubetaro ~/.local/bin/kubetaro
