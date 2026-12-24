@@ -72,8 +72,9 @@ crate on itself). The default build, release included, and the app of `cargo xta
 bundle` never contain the fixtures. On macOS the app needs
 nothing more than the root workspace (the Command Line Tools, no `dx` CLI). On Linux it
 needs WebKitGTK 4.1, GTK3, libxdo and OpenSSL with their headers (the Dioxus desktop
-dependencies). The release workflow builds the Linux app on Ubuntu 24.04; CI tests on
-macOS only.
+dependencies). On Windows it needs the C++ build tools of Visual Studio. The release workflow
+builds the Linux app on Ubuntu 24.04 and the Windows one on Windows Server; the tests of CI
+run on macOS, and the unit tests on Windows too.
 
 Before you open a pull request, run what CI runs ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 

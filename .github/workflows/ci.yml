@@ -2,8 +2,10 @@
 # kd-shell, xtask) and crates/ui-dioxus (the app, its own workspace and Cargo.lock), and a
 # secret scan of the history.
 #
-# macOS only: the Linux app is built by the release workflow (release.yml), which can be
-# run by hand to check it; its tests do not run on Linux.
+# The whole suite runs on macOS. On Windows: the unit tests, and the one integration test
+# written for it (many of the others start `/bin/sh` scripts). The Linux and Windows apps are
+# built by the release workflow (release.yml), which can be run by hand to check them; no test
+# runs on Linux.
 # No job reaches a cluster: the kind integration tests (kind_*) are opt-in with
 # KD_IT_KIND=1, which is never set here, so they skip and pass.
 # The actions are pinned by commit SHA; the comment gives the tag. Dependabot
@@ -67,6 +69,38 @@ jobs:
         run: cargo test --locked
       - name: Release build
         run: cargo build --release --locked
+
+  windows:
+    name: Windows (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: root workspace
+            folder: .
+          - name: app
+            folder: crates/ui-dioxus
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - name: Clippy
+        run: cargo clippy --locked -- -D warnings
+      - name: Unit tests
+        run: cargo test --locked --lib
+      - name: Plugins and port-forwards with real processes
+        if: matrix.folder == '.'
+        run: cargo test --locked -p kd-core --test windows
 
   secrets:
     name: Secret scan (gitleaks)

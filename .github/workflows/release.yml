@@ -1,4 +1,4 @@
-# Builds Kubetaro for macOS and Linux, and publishes the GitHub release of a vX.Y.Z tag.
+# Builds Kubetaro for macOS, Linux and Windows, and publishes the GitHub release of a vX.Y.Z tag.
 # `cargo xtask release` creates the tag (see CONTRIBUTING.md); pushing it runs this
 # workflow.
 #
@@ -6,9 +6,12 @@
 #   runner's architecture). It is not signed or notarized.
 # - Linux: the release binary with its .desktop file and icon in a .tar.gz, for x86_64,
 #   built on Ubuntu 24.04 (glibc 2.39). It needs WebKitGTK 4.1 and libxdo at run time.
+# - Windows: Kubetaro.exe in a .zip, for x86_64. It needs the WebView2 runtime, which comes
+#   with Windows 11 and Edge. It is not signed. The job also opens the app once, on a
+#   cluster that does not exist, and keeps a picture of the window.
 # - The notes are the tag's section of CHANGELOG.md (`cargo xtask release-notes`), which
 #   also fails when the tag does not match the version in Cargo.toml.
-# - Run it by hand (Actions > Release > Run workflow) to build both archives without
+# - Run it by hand (Actions > Release > Run workflow) to build the three archives without
 #   publishing anything: they stay 7 days as artifacts of the run.
 # The actions are pinned by commit SHA; the comment gives the tag.
 name: Release
@@ -106,11 +109,59 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        working-directory: crates/ui-dioxus
+        run: cargo build --release --locked
+      - name: Package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          name="Kubetaro-$version-windows-x86_64"
+          mkdir -p "dist/$name"
+          cp crates/ui-dioxus/target/release/kd-dioxus.exe "dist/$name/Kubetaro.exe"
+          cp LICENSE NOTICE crates/tokens/assets/fonts/OFL-*.txt \
+            crates/ui-dioxus/src/ui/LICENSE-Lucide.txt "dist/$name/"
+          (cd dist && 7z a -tzip "$name.zip" "$name" && rm -r "$name")
+          (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
+      - name: Open the app
+        shell: pwsh
+        run: .github/scripts/open-on-windows.ps1 crates/ui-dioxus/target/release/kd-dioxus.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: window-on-windows
+          path: window/
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
     name: GitHub release
     # Only for a pushed tag: a run started by hand stops after the builds.
     if: github.event_name == 'push'
-    needs: [macos, linux]
+    needs: [macos, linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -137,6 +188,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/
+          # Not the picture of the window.
+          pattern: "{macos,linux,windows}"
           merge-multiple: true
       - name: Install instructions
         run: |
@@ -166,6 +219,14 @@ jobs:
           install -Dm644 kubetaro.desktop ~/.local/share/applications/kubetaro.desktop
           install -Dm644 kubetaro.svg ~/.local/share/icons/hicolor/scalable/apps/kubetaro.svg
           \`\`\`
+
+          ### Install on Windows (x86_64)
+
+          The Windows build is new too. Unzip \`Kubetaro-$version-windows-x86_64.zip\` where you
+          keep your programs and start \`Kubetaro.exe\`. It is not signed, so SmartScreen stops
+          its first launch: choose More info, then Run anyway. It needs the WebView2 runtime,
+          which Windows 11 and Edge already have. The assistant cannot keep an API key there
+          yet.
           EOF
       - name: Publish the release
         env:

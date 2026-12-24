@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/samytsb/kubetaro/releases/latest"><img src="https://img.shields.io/github/v/release/samytsb/kubetaro?label=release&color=2f6f7a" alt="Latest release"></a>
   <a href="https://github.com/samytsb/kubetaro/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/samytsb/kubetaro/ci.yml?branch=main&label=CI" alt="CI status"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux-2f6f7a" alt="Runs on macOS and Linux"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux%20%7C%20Windows-2f6f7a" alt="Runs on macOS, Linux and Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/samytsb/kubetaro?color=2f6f7a" alt="Apache-2.0 licence"></a>
 </p>
 
@@ -124,9 +124,14 @@ install -Dm644 kubetaro.desktop ~/.local/share/applications/kubetaro.desktop
 install -Dm644 kubetaro.svg ~/.local/share/icons/hicolor/scalable/apps/kubetaro.svg
 ```
 
-The assistant can't store its API key on Linux yet.
-
 </details>
+
+**Windows (x86_64).** The newest of the three. Unzip `Kubetaro-<version>-windows-x86_64.zip`
+where you keep your programs and start `Kubetaro.exe`. It isn't signed either, so SmartScreen
+stops it the first time: click More info, then Run anyway. It draws its window with WebView2,
+which Windows 11 and Edge already have.
+
+The assistant can't store its API key on Linux or Windows yet.
 
 ## First launch
 
@@ -144,8 +149,9 @@ it opens on your current context.
 | `⌘O` | switch to another context |
 | `?` | all the other shortcuts |
 
-On Linux, use `Ctrl` instead of `⌘`. The app speaks English, French, Spanish, German and
-Portuguese, and follows the light or dark mode of your system unless you choose one.
+On Linux and Windows, use `Ctrl` instead of `⌘`. The app speaks English, French, Spanish,
+German and Portuguese, and follows the light or dark mode of your system unless you choose
+one.
 
 <details>
 <summary>Command line, settings and logs</summary>
@@ -168,10 +174,11 @@ Use an absolute path here, because `open` doesn't start the app in your current 
 
 `~/Applications/Kubetaro.app/Contents/MacOS/kubetaro --help` prints them all.
 
-| | macOS | Linux |
+| | Settings | Logs |
 |---|---|---|
-| Settings | `~/Library/Application Support/kubetaro/settings.toml` | `~/.config/kubetaro/settings.toml` |
-| Logs | `~/Library/Logs/kubetaro` | `~/.local/state/kubetaro/logs` |
+| macOS | `~/Library/Application Support/kubetaro/settings.toml` | `~/Library/Logs/kubetaro` |
+| Linux | `~/.config/kubetaro/settings.toml` | `~/.local/state/kubetaro/logs` |
+| Windows | `%APPDATA%\kubetaro\settings.toml` | `%LOCALAPPDATA%\kubetaro\logs` |
 
 </details>
 
@@ -184,7 +191,8 @@ You need Rust 1.100 or later. On a Mac, add the Xcode Command Line Tools
 sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
 ```
 
-Then run it:
+On Windows, install the "Desktop development with C++" workload of the Visual Studio Build
+Tools. Then run it:
 
 ```sh
 cd crates/ui-dioxus
