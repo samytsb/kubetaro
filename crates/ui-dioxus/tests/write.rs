@@ -201,6 +201,61 @@ fn a_deployment_offers_scale_and_restart_before_edit_and_delete() {
     }
 }
 
+/// The actions a small window has no room for go into the "⋯" of the detail, with their key
+/// and their reason: those of the kind from the right, then "Éditer", then "Supprimer…".
+#[test]
+fn the_actions_that_do_not_fit_go_into_the_menu_of_the_detail() {
+    let page = |width: f64, state: ConnectionState| {
+        let mut key = deployment();
+        key.name = "checkout-orders-consumer-europe".to_string();
+        let mut fixture = deployment_fixture();
+        fixture.status.connection.state = state;
+        fixture.data.detail.as_mut().expect("a detail").key = key.clone();
+        let mut ui = deployment_ui();
+        ui.detail.as_mut().expect("a detail").key = key;
+        ui.window.width = width;
+        ui.fold = kd_ui_dioxus::frame::SidebarFold::Open;
+        ui.detail.as_mut().expect("a detail").menu = true;
+        let html = render(fixture, ui);
+        let top = &html[html.find("class=\"dtop\"").expect("the top")..];
+        let top = &top[..top.find("class=\"utabs\"").expect("the tabs")];
+        let (line, menu) = top.split_once("class=\"pmenu on-slab\"").expect("the menu");
+        (line.to_string(), menu.to_string())
+    };
+    let scale = esc("Mettre à l'échelle…");
+    let (line, menu) = page(1440.0, ConnectionState::Connected);
+    in_order(&line, &[&scale, "Redémarrer…", "Éditer", "Supprimer…"]);
+    in_order(
+        &menu,
+        &["Revenir en arrière…", "pmenu-sep", "Copier le nom"],
+    );
+    assert!(!menu.contains("Éditer") && !menu.contains("Supprimer…"));
+
+    let (line, menu) = page(1100.0, ConnectionState::Connected);
+    in_order(&line, &["Logs", "Éditer", "Supprimer…"]);
+    in_order(
+        &menu,
+        &[
+            "Redirection de port…<span class=\"kbd\">⇧F</span>",
+            &scale,
+            "Redémarrer…",
+            "Revenir en arrière…",
+            "pmenu-sep",
+            "Copier le nom",
+        ],
+    );
+    assert!(!menu.contains("Éditer") && !menu.contains("Supprimer…"));
+
+    // Offline, an action of the menu keeps its reason.
+    let (_, menu) = page(1100.0, ConnectionState::Offline);
+    let tag = button_tag(&menu, "Redémarrer…");
+    assert!(tag.contains("disabled"), "{tag}");
+    assert!(
+        tag.contains("aria-describedby=\"detail-restart-reason\""),
+        "{tag}"
+    );
+}
+
 #[test]
 fn the_scale_dialog_starts_from_the_replicas_held_and_continues_only_with_a_valid_count() {
     let mut ui = deployment_ui();

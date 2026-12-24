@@ -25,8 +25,8 @@ answering `AccessDenied` for almost three hours.
 
 That's four objects to open before you know what to fix, and the Pod never mentioned AWS.
 
-Kubetaro follows that trail for you. Select the Pod, press `w`, and you get the whole chain
-with the root cause at the top. When nothing is on fire, it's a
+Kubetaro follows that trail for you. Select the Pod, press `w`, and you get the whole chain,
+starting with the root cause. When nothing is on fire, it's a
 regular client for your clusters: every kind of resource has its list, with logs, shells,
 port-forwards and YAML close at hand.
 
@@ -53,11 +53,11 @@ Markdown, ready to paste in the incident channel.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/logs-night.webp">
-  <img src="docs/images/logs-day.webp" alt="The list of Pods with the logs of a crashing Pod open beside it">
+  <img src="docs/images/logs-day.webp" alt="The logs of a crashing Pod: it loses its database, tries again five times and exits">
 </picture>
 
-Click a row and its details open beside the list: overview, events, logs, YAML. The list stays
-where it was, and `j` and `k` take you from one object to the next.
+Click a row to open its details: overview, events, logs, YAML. `j` and `k` take you straight to
+the next object, and `Esc` brings you back to the list, right where you left it.
 
 If your cluster runs metrics-server, Pods and Nodes show the CPU and memory they use, next to
 what they asked for and their limit. In the list, the memory of a Pod about to hit its limit
@@ -65,10 +65,10 @@ turns red. The curves start when you open the app, because metrics-server keeps 
 
 Everything you can do to an object sits at the top of its details: edit, delete, scale,
 restart, open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same
-actions with a right-click on its row. A shell opens under the list and stays there while you
-look around. Roll a Deployment back to the version that worked, or press `⌘K`, type "YAML" and
-paste a manifest. Custom resources are in the sidebar with everything else, and so are your Helm
-releases, with the values they were installed with.
+actions with a right-click on its row. A shell opens at the bottom of the window and stays
+while you look around. Roll a Deployment back to the version that worked, or press `⌘K`, type
+"YAML" and paste a manifest. Custom resources are in the sidebar with everything else, and so
+are your Helm releases, with the values they were installed with.
 
 If you come from Lens, you'll know your way around. If you come from k9s, `j`, `k`, `/`, `l`
 and `s` do what your fingers expect.

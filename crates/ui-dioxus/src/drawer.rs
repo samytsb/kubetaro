@@ -1,36 +1,30 @@
-//! The detail drawer, without drawing ([`crate::ui::detail`] draws it): the detail of
-//! one object on the right of the list shown, the one layer of the detail.
+//! The detail of one object, without drawing ([`crate::ui::detail`] draws it): a page in
+//! the place of the screen it was opened from, the one layer of the detail. Its name in
+//! the code, the drawer, is from when it stood on the right of the list.
 //!
 //! # Rules
 //!
-//! - A click on a row opens the drawer on it and the focus stays on the list; Enter,
-//!   `d` or a double click opens it with the focus in it, `l` on a Pod on its logs. From
-//!   1 280 px it is docked beside the list
-//!   ([`kd_tokens::layout::DRAWER_DOCKED_MIN_WIDTH`]); below, it lies over the list.
-//!   Escape closes it and gives the focus back to the list.
-//! - While it is open, a new selection of the list (j/k, a click) moves it there
-//!   ([`follow`]): the Overview and Events tabs stay, any other tab goes back to the
-//!   Overview (the logs, the YAML and the chain each cost a request). A Pod of the Pods
-//!   list and an ExternalSecret of the External Secrets list have their detail built by
-//!   the core from its own state: asked at once. Any other object is a request to the
+//! - A click on a row, Enter, `d` or a double click opens the detail of the row, `l` on a
+//!   Pod its logs, with the focus in it. Escape or its arrow goes back: the same row is
+//!   selected, at the same scroll, with the focus on the list.
+//! - `j` and `k` go to the next and the previous object of the list ([`follow`]): the
+//!   Overview and Events tabs stay, the others keep these keys or have none. A Pod of the
+//!   Pods list and an ExternalSecret of the External Secrets list have their detail built
+//!   by the core from its own state: asked at once. Any other object is a request to the
 //!   cluster: asked once the selection rests for [`FOLLOW_DEBOUNCE`] ([`take_due`]), so
 //!   that j/k pressed fast send one request, for the row where they stop. A click and
 //!   Enter ask at once.
-//! - "⤢" or `z` gives the drawer the whole main panel and back ([`toggle_wide`]); the
-//!   list is not drawn under a wide drawer.
-//! - Its left edge drags its width ([`start_resize`]), within the bounds of
-//!   [`kd_tokens::layout::drawer_width`], for the session.
 //! - What opens an object from elsewhere (the palette, the Issues screen, a node of a
 //!   chain, a related object, a link of a message, the dashboard) shows its own list
 //!   first when it has one, its row selected once the list holds it, then opens the
-//!   drawer on it ([`open_object`]). A Secret is the exception: its drawer opens over
-//!   the screen shown (unless that is the Secrets list already), because the Secrets
-//!   list reads the Secrets of every namespace (metadata only), a read the user did not
-//!   ask for; its drawer reads that Secret alone.
+//!   detail in its place ([`open_object`]). A Secret is the exception: its detail opens in
+//!   the place of the screen shown (unless that is the Secrets list already), because the
+//!   Secrets list reads the Secrets of every namespace (metadata only), a read the user
+//!   did not ask for; its detail reads that Secret alone.
 //! - Every guard of the detail stays: the protected buttons ignore clicks for
-//!   [`crate::state::CLICK_GUARD`] after the drawer opened or moved
-//!   ([`crate::state::UiState::detail_click_guarded`]); a drawer over the list ignores
-//!   the clicks that follow the click on its row for as long
+//!   [`crate::state::CLICK_GUARD`] after the detail opened or moved
+//!   ([`crate::state::UiState::detail_click_guarded`]), and the whole page ignores the
+//!   clicks that follow the click on its row for as long
 //!   ([`crate::state::UiState::drawer_click_origin`]).
 
 use std::time::Instant;
@@ -39,8 +33,8 @@ use kd_api::detail::DetailTab;
 use kd_api::view::TableId;
 use kd_api::{Command, ObjectKey};
 
-use crate::keys::{Effect, NavTable, focus_region, open_drawer, select_row, select_tab};
-use crate::state::{DetailUi, DrawerDrag, FOLLOW_DEBOUNCE, Region, Screen, ShowPending, UiState};
+use crate::keys::{Effect, NavTable, open_detail, select_row, select_tab};
+use crate::state::{DetailUi, FOLLOW_DEBOUNCE, Screen, ShowPending, UiState};
 
 /// Whether the core builds the detail of the rows of `table` from its own state,
 /// without a request to the cluster: the drawer asks for it at once on every move.
@@ -50,11 +44,11 @@ pub fn detail_from_state(table: TableId) -> bool {
     matches!(table, TableId::Pods | TableId::ExternalSecrets)
 }
 
-/// The selection of `table` moved to `key` while the drawer is open: the drawer moves
-/// to it (nothing when it shows it already). `wait`: a key moved it, so a detail read
-/// from the cluster waits for the selection to rest ([`FOLLOW_DEBOUNCE`]); a click
-/// asks at once. The focus stays where it is; the history does not grow.
-pub fn follow(ui: &mut UiState, table: TableId, key: &ObjectKey, wait: bool) -> Vec<Effect> {
+/// The selection of `table` moved to `key` while a detail is open: the detail moves to it
+/// (nothing when it shows it already). A key moved it, so a detail read from the cluster
+/// waits for the selection to rest ([`FOLLOW_DEBOUNCE`]). The focus stays where it
+/// is; the history does not grow.
+pub fn follow(ui: &mut UiState, table: TableId, key: &ObjectKey) -> Vec<Effect> {
     let Some(previous) = ui.detail.as_ref() else {
         return Vec::new();
     };
@@ -76,11 +70,10 @@ pub fn follow(ui: &mut UiState, table: TableId, key: &ObjectKey, wait: bool) -> 
         });
     }
     let mut detail = DetailUi::new(key.clone(), DetailTab::Overview, previous.return_focus);
-    detail.wide = previous.wide;
     detail.saved_chain = previous.saved_chain.clone();
     // A new object under the pointer: its protected buttons wait for the guard again.
     detail.opened_at = Some(now);
-    if !wait || detail_from_state(table) {
+    if detail_from_state(table) {
         effects.push(Effect::Send {
             table,
             command: Command::OpenDetail { key: key.clone() },
@@ -97,24 +90,16 @@ pub fn follow(ui: &mut UiState, table: TableId, key: &ObjectKey, wait: bool) -> 
     effects
 }
 
-/// A click on the row `key` (row `index` of `view`): the row is selected and the
-/// drawer opens on it, or moves to it, asking at once; the focus stays on the list.
+/// A click on the row `key` (row `index` of `view`): the row is selected and its detail
+/// opens in the place of the list, asked for at once.
 pub fn click_row(
     ui: &mut UiState,
     view: &dyn NavTable,
     index: usize,
     key: ObjectKey,
 ) -> Vec<Effect> {
-    let table = view.table_id();
-    let mut effects = if ui.detail.is_some() {
-        // A new row asks at once; the row shown sends the request it still waits for.
-        let mut effects = follow(ui, table, &key, false);
-        effects.extend(send_due_now(ui));
-        effects
-    } else {
-        open_drawer(ui, table, key.clone(), DetailTab::Overview, false)
-    };
-    // The drawer shows the row already: the selection does not move it again.
+    let mut effects = open_detail(ui, view.table_id(), key.clone(), DetailTab::Overview);
+    // The detail shows the row already: the selection does not move it again.
     effects.extend(select_row(ui, view, index, key));
     effects
 }
@@ -158,47 +143,6 @@ pub fn send_due_now(ui: &mut UiState) -> Vec<Effect> {
         }],
         None => Vec::new(),
     }
-}
-
-/// "⤢" or `z`: the drawer takes the whole main panel, or goes back beside the list. A
-/// list that goes away gives the focus to the drawer.
-pub fn toggle_wide(ui: &mut UiState) -> Vec<Effect> {
-    let Some(detail) = ui.detail.as_mut() else {
-        return Vec::new();
-    };
-    detail.wide = !detail.wide;
-    if detail.wide && ui.focus == Region::Table {
-        return focus_region(ui, Region::Detail);
-    }
-    Vec::new()
-}
-
-/// A press on the left edge of the drawer at `x` (client x): the drag starts from the
-/// width shown.
-pub fn start_resize(ui: &mut UiState, x: f64) {
-    ui.drawer_drag = Some(DrawerDrag {
-        start_x: x,
-        start_width: ui.drawer_width(),
-    });
-}
-
-/// The pointer of a drag moved to `x`: the drawer grows as its edge moves left, within
-/// its bounds ([`kd_tokens::layout::drawer_width`]).
-pub fn resize_to(ui: &mut UiState, x: f64) {
-    let Some(drag) = ui.drawer_drag else {
-        return;
-    };
-    let wanted = drag.start_width + (drag.start_x - x) as f32;
-    ui.drawer_width = Some(kd_tokens::layout::drawer_width(
-        Some(wanted),
-        ui.window.width as f32,
-        crate::frame::sidebar_width(ui),
-    ));
-}
-
-/// The drag ends (the button released, the pointer left the window): the width stays.
-pub fn end_resize(ui: &mut UiState) {
-    ui.drawer_drag = None;
 }
 
 /// Shows the list `list` of `key` when it is not the list shown (as its sidebar entry
@@ -273,12 +217,11 @@ mod tests {
             clock: Clock::Fixed(t0),
             ..UiState::default()
         };
-        let _ = open_drawer(
+        let _ = open_detail(
             &mut ui,
             TableId::Resources,
             deployment("a"),
             DetailTab::Overview,
-            false,
         );
         ui
     }
@@ -307,12 +250,7 @@ mod tests {
         let mut sent = 0;
         for (step, name) in ["b", "c", "d"].into_iter().enumerate() {
             ui.clock = Clock::Fixed(t0 + Duration::from_millis(60 * step as u64));
-            sent += opens(&follow(
-                &mut ui,
-                TableId::Resources,
-                &deployment(name),
-                true,
-            ));
+            sent += opens(&follow(&mut ui, TableId::Resources, &deployment(name)));
             assert_eq!(take_due(&mut ui), None, "nothing while the keys come");
         }
         assert_eq!(sent, 0);
@@ -330,18 +268,13 @@ mod tests {
         assert_eq!(due_end(&ui), None);
 
         let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
-        assert_eq!(opens(&follow(&mut ui, TableId::Pods, &pod, true)), 1);
+        assert_eq!(opens(&follow(&mut ui, TableId::Pods, &pod)), 1);
         assert_eq!(due_end(&ui), None);
-        // A click asks at once.
-        assert_eq!(
-            opens(&follow(
-                &mut ui,
-                TableId::Resources,
-                &deployment("e"),
-                false
-            )),
-            1
-        );
+        // Enter, or a click, on the row where it waits asks at once.
+        let _ = follow(&mut ui, TableId::Resources, &deployment("e"));
+        assert!(due_end(&ui).is_some());
+        assert_eq!(opens(&send_due_now(&mut ui)), 1);
+        assert_eq!(due_end(&ui), None);
     }
 
     #[test]
@@ -351,7 +284,7 @@ mod tests {
         let _ = select_tab(&mut ui, TableId::Resources, DetailTab::Events);
         ui.clock = Clock::Fixed(t0 + Duration::from_secs(2));
         assert!(!ui.detail_click_guarded());
-        let _ = follow(&mut ui, TableId::Resources, &deployment("b"), true);
+        let _ = follow(&mut ui, TableId::Resources, &deployment("b"));
         let detail = ui.detail.clone().expect("the drawer moved");
         assert_eq!(detail.tab, DetailTab::Events);
         assert!(
@@ -359,7 +292,7 @@ mod tests {
             "a new object: the guard runs again"
         );
         let _ = select_tab(&mut ui, TableId::Resources, DetailTab::Yaml);
-        let _ = follow(&mut ui, TableId::Resources, &deployment("c"), true);
+        let _ = follow(&mut ui, TableId::Resources, &deployment("c"));
         assert_eq!(
             ui.detail.as_ref().map(|detail| detail.tab),
             Some(DetailTab::Overview),
@@ -436,31 +369,5 @@ mod tests {
                 ..
             }
         )));
-    }
-
-    #[test]
-    fn full_width_and_a_drag_of_the_edge_stay_within_bounds() {
-        let mut ui = opened(Instant::now());
-        let _ = toggle_wide(&mut ui);
-        assert!(ui.list_covered());
-        assert_eq!(ui.focus, Region::Detail, "the list went away");
-        let _ = toggle_wide(&mut ui);
-        assert!(!ui.list_covered());
-        // A window with room for the widest drawer beside the list.
-        ui.window.width = 2560.0;
-        start_resize(&mut ui, 800.0);
-        resize_to(&mut ui, 700.0);
-        assert_eq!(ui.drawer_width(), 660.0, "100 px to the left: 100 px wider");
-        resize_to(&mut ui, -2000.0);
-        assert_eq!(ui.drawer_width(), kd_tokens::layout::DRAWER_MAX_WIDTH);
-        resize_to(&mut ui, 5000.0);
-        assert_eq!(ui.drawer_width(), kd_tokens::layout::DRAWER_MIN_WIDTH);
-        end_resize(&mut ui);
-        resize_to(&mut ui, 0.0);
-        assert_eq!(
-            ui.drawer_width(),
-            kd_tokens::layout::DRAWER_MIN_WIDTH,
-            "no drag, no change"
-        );
     }
 }

@@ -36,6 +36,7 @@ fn press_in(
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: false,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,
@@ -290,18 +291,19 @@ fn command_a_checks_every_row_shown_and_the_box_of_the_header_follows() {
 }
 
 #[test]
-fn escape_clears_the_checks_then_closes_the_drawer_then_clears_the_filter() {
+fn escape_goes_back_to_the_list_then_clears_the_checks_then_the_filter() {
     let (mut ui, mut view) = checked(&[1, 2], Some(1));
     ui.detail = fixture::detail_ui(key_of(&view, 1), kd_api::detail::DetailTab::Overview).detail;
     ui.focus = Region::Table;
     ui.pods.filter_draft = "api".to_string();
-    let effects = press(&mut ui, &view, KeyInput::plain(KeyName::Escape));
-    assert!(drawn(&ui, &view).is_empty());
-    assert!(ui.detail.is_some(), "one step at a time");
-    answer(&mut ui, &mut view, &effects);
-    assert!(view.checks.keys.is_empty(), "the hidden rows too");
+    // From the detail, back to the list, the rows still checked.
     press(&mut ui, &view, KeyInput::plain(KeyName::Escape));
     assert!(ui.detail.is_none());
+    assert_eq!(drawn(&ui, &view).len(), 2, "one step at a time");
+    let effects = press(&mut ui, &view, KeyInput::plain(KeyName::Escape));
+    assert!(drawn(&ui, &view).is_empty());
+    answer(&mut ui, &mut view, &effects);
+    assert!(view.checks.keys.is_empty(), "the hidden rows too");
     assert_eq!(ui.pods.filter_draft, "api");
     press(&mut ui, &view, KeyInput::plain(KeyName::Escape));
     assert!(ui.pods.filter_draft.is_empty());

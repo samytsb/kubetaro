@@ -390,7 +390,7 @@ fn a_refused_plugin_never_runs_and_the_app_stays_offline() {
     // entries of the sidebar and its foot; the context switcher and the language
     // button stay usable (rule L4).
     assert!(
-        html.contains(r#"class="main triage" inert="true""#),
+        html.contains(r#"class="main triage on-slab" inert="true""#),
         "{html}"
     );
     assert!(
@@ -850,7 +850,7 @@ fn a_cache_of_another_identity_is_hidden_and_said() {
     // One banner at most (rule L6), at the top of the main panel, under the main bar.
     assert_eq!(html.matches("<section class=\"banner").count(), 1);
     let main = html
-        .find("<div class=\"main triage\"")
+        .find("<div class=\"main triage on-slab\"")
         .expect("the main panel");
     let bar = html
         .find("<header class=\"mainbar on-air\"")

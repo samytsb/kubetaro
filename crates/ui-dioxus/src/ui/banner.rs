@@ -42,7 +42,7 @@ pub fn render(view: &View) -> Element {
 /// One banner: what happened, the device code and URL, the command, the plugin output,
 /// then the buttons and the code.
 fn banner_element(view: &View, banner: &Banner) -> Element {
-    let class = format!("banner {}", banner.tone.class());
+    let class = format!("banner {} on-slab", banner.tone.class());
     let role = if banner.tone == crate::live::Tone::Critical {
         "alert"
     } else {

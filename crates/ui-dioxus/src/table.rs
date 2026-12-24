@@ -8,7 +8,7 @@ use kd_api::{Freshness, Kind};
 use kd_shell::HostStatus;
 use kd_tokens::layout;
 
-use crate::text::{Weight, ui_text_width};
+use crate::text::{Face, LONG_STATUS, face_width};
 
 /// Height of one row, in pixels (34 px).
 pub const ROW_HEIGHT: f64 = layout::TABLE_ROW_HEIGHT as f64;
@@ -16,9 +16,6 @@ pub const ROW_HEIGHT: f64 = layout::TABLE_ROW_HEIGHT as f64;
 /// Rows rendered above and below the visible ones, so that a fast scroll never shows an
 /// empty band before the next render.
 pub const OVERSCAN_ROWS: usize = 8;
-
-/// Font size of the mono cells (name, ready, node), in pixels.
-pub const MONO_CELL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_SM as f64;
 
 /// The rows to render for one scroll position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +162,17 @@ pub enum StatusTone {
 }
 
 impl StatusTone {
+    /// The tone alone, for a dot that has a class of its own (`.d0`, app.css).
+    pub fn code(self) -> &'static str {
+        match self {
+            StatusTone::Good => "ok",
+            StatusTone::Warning => "warn",
+            StatusTone::Critical => "crit",
+            StatusTone::Progress => "prog",
+            StatusTone::Done => "done",
+        }
+    }
+
     /// The CSS class of the tone.
     pub fn css_class(self) -> &'static str {
         match self {
@@ -265,19 +273,24 @@ pub fn list_totals(status: &HostStatus, kind: Kind) -> Option<ListTotals> {
     totals
 }
 
-/// How many mono characters of a name fit in a name column `column_width` px wide (its
-/// padding included). One character is kept in reserve, so that sub-pixel rounding
-/// never lets the browser add its own end ellipsis after the middle one.
-pub fn name_chars_in(column_width: f64) -> usize {
-    let padding = NAME_PADDING_LEFT + f64::from(layout::TABLE_CELL_PADDING_X);
-    crate::text::mono_chars_in(column_width - padding, MONO_CELL_FONT_SIZE)
-        .saturating_sub(1)
-        .max(8)
+/// The room of a name in a name column `column_width` px wide (its padding included), for
+/// [`crate::text::middle_fit`]. A few pixels stay in reserve, so that a rounding never lets
+/// the browser add its own ellipsis at the end after the one of the middle.
+pub fn name_room(column_width: f64) -> f64 {
+    column_width - padding(0) - NAME_RESERVE
 }
 
-/// The left padding of the name: it follows the box of its row, in a track of its own
-/// ([`CHECK_WIDTH`]).
-pub const NAME_PADDING_LEFT: f64 = CELL_PADDING;
+/// The pixels [`name_room`] keeps back.
+const NAME_RESERVE: f64 = 3.0;
+
+/// The left padding of the name: the dot of the row stands in it (2 px, the 9 px of the
+/// dot, then 9 px; `.cell.id` and `.d0`, app.css), whether the row has one or not, so that
+/// the names of a list start on one line.
+pub const NAME_PADDING_LEFT: f64 = 20.0;
+
+/// What the rows and the header leave at each side of the list (`.row` and `.thead`,
+/// app.css).
+pub const ROW_INSET: f64 = 6.0;
 
 /// The first track of every list: the box that checks a row (V10, `.rcheck`, lists.css).
 pub const CHECK_WIDTH: f64 = kd_tokens::room::size::LIST_CHECK as f64;
@@ -291,16 +304,17 @@ pub const SELECTION_ROOM: f64 =
 pub const CELL_PADDING: f64 = 10.0;
 
 /// The last track of every list: the "⋮" of the menu of the row
-/// ([`crate::row_menu`]), an icon button (`--icon-button`) and `--space-3` on its right,
-/// so that its dots end where the content of the panel ends (`.rmenu`, lists.css). The
-/// last column keeps the padding of the other cells on its right; the columns share
-/// the width of the table less this track and the one of the box ([`columns_width`]).
-pub const ROW_MENU_WIDTH: f64 = (layout::ICON_BUTTON_SIZE + layout::SPACE_3) as f64;
+/// ([`crate::row_menu`]), an icon button (`--icon-button`) and the inset of the row once
+/// more on its right (`.rmenu`, lists.css). The last column keeps the padding of the other
+/// cells on its right; the columns share the width of the table less this track and the
+/// one of the box ([`columns_width`]).
+pub const ROW_MENU_WIDTH: f64 = layout::ICON_BUTTON_SIZE as f64 + ROW_INSET;
 
-/// The width the columns of a list `table_width` px wide share: the track of the box
-/// ([`CHECK_WIDTH`]) and the "⋮" track ([`ROW_MENU_WIDTH`]) take the rest.
+/// The width the columns of a list `table_width` px wide share: the insets of the rows
+/// ([`ROW_INSET`]), the track of the box ([`CHECK_WIDTH`]) and the "⋮" track
+/// ([`ROW_MENU_WIDTH`]) take the rest.
 pub fn columns_width(table_width: f64) -> f64 {
-    (table_width - CHECK_WIDTH - ROW_MENU_WIDTH).max(0.0)
+    (table_width - 2.0 * ROW_INSET - CHECK_WIDTH - ROW_MENU_WIDTH).max(0.0)
 }
 
 /// Adds the track of the box ([`CHECK_WIDTH`]) before the columns of `fit`, laid out in
@@ -321,14 +335,11 @@ pub fn free_height(viewport_height: f64, checking: bool) -> f64 {
     }
 }
 
-/// Font size of the plain cells (the UI font), in pixels.
-pub const CELL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_MD as f64;
+/// Font size of the cells, in pixels (the roles `cell` and `cell-long` of `DESIGN.md`).
+pub const CELL_FONT_SIZE: f64 = 12.5;
 
-/// Font size of the headers (medium) and of the statuses, in pixels.
-pub const SMALL_FONT_SIZE: f64 = kd_tokens::typography::FONT_SIZE_SM as f64;
-
-/// The room of the dot before a status (7 px and its 7 px gap, `.st` in app.css).
-pub const STATUS_DOT_WIDTH: f64 = 14.0;
+/// Font size of the headers, in pixels (the role `caption`, as wide as a cell).
+pub const HEADER_FONT_SIZE: f64 = 12.0;
 
 /// The widest a column other than the name asks for its values ([`Want::grow`]): one
 /// long value does not eat the table (240 px with its padding).
@@ -378,8 +389,8 @@ pub struct Want {
     pub header: f64,
     /// Its header in its short form ([`Give::Short`]); the header when it has none.
     pub short_header: f64,
-    /// Its widest value drawn: capped at [`VALUE_CAP`], the name at
-    /// [`NAME_TARGET_CHARS`] ([`name_want`]).
+    /// Its widest value drawn: capped at [`VALUE_CAP`], the name at [`NAME_CAP`]
+    /// ([`name_want`]).
     pub value: f64,
 }
 
@@ -408,30 +419,41 @@ impl Want {
     }
 }
 
-/// The width a header takes, padding excluded: its text (12 px, medium) and, on the
-/// sorted column, the arrow after a 4 px gap.
+/// The width a header takes, padding excluded: its text and, on the sorted column, the
+/// arrow after a 4 px gap. The sorted header is bolder: every header has the room of it, so
+/// that no column moves with the sort.
 pub fn header_width(label: &str, sorted: bool) -> f64 {
-    let text = ui_text_width(label, SMALL_FONT_SIZE, Weight::Medium);
+    let width = |text: &str| face_width(text, HEADER_FONT_SIZE, Face::Strong) * SORTED_WIDER;
     if sorted {
-        text + f64::from(layout::SPACE_1) + ui_text_width("↓", SMALL_FONT_SIZE, Weight::Medium)
+        width(label) + f64::from(layout::SPACE_1) + width("↓")
     } else {
-        text
+        width(label)
     }
 }
 
-/// The width of the value of a plain cell (the UI font, 13 px).
+/// How much wider the letters of the sorted header (`wght` 590) are than those of a name
+/// (540).
+const SORTED_WIDER: f64 = 1.02;
+
+/// The width of the value of a plain cell.
 pub fn cell_width(text: &str) -> f64 {
-    ui_text_width(text, CELL_FONT_SIZE, Weight::Regular)
+    face_width(text, CELL_FONT_SIZE, Face::Cell)
 }
 
-/// The width of a status and its dot (12 px).
+/// Whether a status is condensed so that it is never cut: more than [`LONG_STATUS`] letters
+/// (`.st.lg`, app.css).
+pub fn is_long_status(text: &str) -> bool {
+    text.chars().count() > LONG_STATUS
+}
+
+/// The width of a status, as wide as when it fails (a calm one is lighter).
 pub fn status_width(text: &str) -> f64 {
-    ui_text_width(text, SMALL_FONT_SIZE, Weight::Regular) + STATUS_DOT_WIDTH
-}
-
-/// The width of the value of a mono cell (12 px), one pixel more for the rounding.
-pub fn mono_width(text: &str) -> f64 {
-    crate::text::mono_text_width(text.chars().count(), MONO_CELL_FONT_SIZE) + 1.0
+    let face = if is_long_status(text) {
+        Face::Condensed
+    } else {
+        Face::Strong
+    };
+    face_width(text, CELL_FONT_SIZE, face)
 }
 
 /// The columns of a list laid out for a width: which are shown, which have a short
@@ -452,21 +474,25 @@ pub struct Fit {
     pub first_width: f64,
 }
 
-/// The most characters of a name that the name column of a list aims to show whole
-/// ([`name_want`]): a longer name is cut in its middle.
-pub const NAME_TARGET_CHARS: usize = 30;
+/// The widest a name that the name column of a list aims to show whole ([`name_want`]),
+/// about 35 letters: a longer one is cut in its middle.
+pub const NAME_CAP: f64 = 220.0;
 
-/// The width the name column wants, padding excluded, for the longest of `names` (the
-/// character counts of the names drawn), at most [`NAME_TARGET_CHARS`]: with the reserve
-/// character of [`name_chars_in`], so that a column of that width shows them whole.
-pub fn name_want(names: impl Iterator<Item = usize>) -> f64 {
-    let chars = names.max().unwrap_or(0).min(NAME_TARGET_CHARS);
-    // Half a pixel more, so that the rounding of `name_chars_in` gives `chars` back.
-    crate::text::mono_text_width(chars + 1, MONO_CELL_FONT_SIZE) + 0.5
+/// The width of a name.
+pub fn name_width(name: &str) -> f64 {
+    face_width(name, CELL_FONT_SIZE, Face::Strong)
 }
 
-/// The padding of the column at `index` (the first follows the track of the box, the "⋮"
-/// track after the last one holds the panel edge, [`ROW_MENU_WIDTH`]).
+/// The width the name column wants, padding excluded, for the widest of the `names` drawn,
+/// at most [`NAME_CAP`]: with the reserve of [`name_room`], so that a column of that width
+/// shows them whole.
+pub fn name_want<'a>(names: impl Iterator<Item = &'a str>) -> f64 {
+    names.map(name_width).fold(0.0, f64::max).min(NAME_CAP) + NAME_RESERVE
+}
+
+/// The padding of the column at `index` (the first follows the track of the box and holds
+/// the dot of the row, the "⋮" track after the last one holds the panel edge,
+/// [`ROW_MENU_WIDTH`]).
 fn padding(index: usize) -> f64 {
     let left = if index == 0 {
         NAME_PADDING_LEFT
@@ -585,7 +611,7 @@ pub fn fit_columns_hiding(
             if index == 0 {
                 // The name takes what the others leave: the room a table really has
                 // (a classic scroll bar, a header row wider than the rows) is absorbed
-                // there, and the reserve character of `name_chars_in` covers it.
+                // there.
                 "minmax(0, 1fr)".to_string()
             } else {
                 format!("{width:.2}px")
@@ -681,18 +707,16 @@ pub fn list_key(parts: impl std::hash::Hash) -> u64 {
 }
 
 /// The columns of the Pods list ([`kd_catalog::PODS_COLUMNS`]: Name, Namespace, Ready,
-/// Status, Restarts, CPU, Memory, Node, Age). The numbers are never cut; a long status
-/// ("CreateContainerConfigError") may be, down to the width of the common ones
-/// ("CrashLoopBackOff", "ContainerCreating").
+/// Status, Restarts, CPU, Memory, Node, Age). The numbers and the status are never cut.
 pub const PODS_TRACKS: [Track; 9] = [
     Track::flexible(180.0, 1.3),
-    Track::flexible(92.0, 0.45),
+    Track::flexible(80.0, 0.45),
     Track::fixed(NEVER_CUT),
-    Track::flexible(150.0, 1.0),
+    Track::flexible(NEVER_CUT, 1.0),
     Track::fixed(NEVER_CUT),
     Track::fixed(NEVER_CUT),
     Track::fixed(NEVER_CUT),
-    Track::flexible(180.0, 0.8),
+    Track::flexible(120.0, 0.8),
     Track::fixed(NEVER_CUT),
 ];
 
@@ -781,16 +805,26 @@ mod tests {
         assert_eq!(reveal_scroll_top(9, 0.0, free), Some(72.0));
         assert_eq!((page_rows(340.0), page_rows(free)), (10, 7));
         assert_eq!(free_height(60.0, true), ROW_HEIGHT, "one row at least");
-        assert_eq!(columns_width(1214.0), 1214.0 - 32.0 - 36.0);
+        assert_eq!(columns_width(1224.0), 1224.0 - 12.0 - 32.0 - 30.0);
         let fit = with_side_tracks(fit_columns(
             &PODS_TRACKS,
             &pod_wants("Restarts", 27, "CrashLoopBackOff"),
             &PODS_GIVES,
             PODS_EARLY_GIVES,
-            columns_width(1214.0),
+            columns_width(1224.0),
         ));
         assert!(fit.template.starts_with("32px minmax(0, 1fr) "));
-        assert!(fit.template.ends_with(" 36px"), "{}", fit.template);
+        assert!(fit.template.ends_with(" 30px"), "{}", fit.template);
+    }
+
+    /// A Pod name of `letters` letters ("exporter-w2jwc67lwt-229lh"...).
+    fn pod_name(letters: usize) -> String {
+        "exporter-gateway-w2jwc67lwt-229lh-7f9c4d"[..letters].to_string()
+    }
+
+    /// Whether a name of `letters` letters shows whole in `fit`.
+    fn name_shows(fit: &Fit, letters: usize) -> bool {
+        name_width(&pod_name(letters)) <= name_room(fit.first_width) + 0.01
     }
 
     /// The columns of the Pods list of frame A2, measured as the list measures them:
@@ -815,15 +849,15 @@ mod tests {
             .map(|(index, label)| Want::new(header_width(label, index == 3)))
             .collect();
         wants[4].short_header = header_width("↻", false);
-        wants[0].value = name_want([name].into_iter());
+        wants[0].value = name_want([pod_name(name).as_str()].into_iter());
         wants[1].grow(cell_width("analytics"));
-        wants[2].grow(mono_width("0/1"));
+        wants[2].grow(cell_width("0/1"));
         wants[3].grow(status_width(status));
         wants[4].grow(cell_width("36"));
         // The number and its bar (`ui::usage::cell_width`).
         wants[5].grow(cell_width("460m") + 48.0);
         wants[6].grow(cell_width("812 Mi") + 48.0);
-        wants[7].grow(mono_width("kwok-node-3870"));
+        wants[7].grow(cell_width("kwok-node-3870"));
         wants[8].grow(cell_width("160m"));
         wants
     }
@@ -867,7 +901,7 @@ mod tests {
             .enumerate()
             .map(|(index, label)| Want::new(header_width(label, index == 3)))
             .collect();
-        wants[0].value = name_want([name].into_iter());
+        wants[0].value = name_want([pod_name(name).as_str()].into_iter());
         wants[1].grow(cell_width("recommendations"));
         wants[2].grow(cell_width("vault-backend"));
         wants[3].grow(status_width("Failing"));
@@ -885,13 +919,12 @@ mod tests {
             .all(|(width, wanted)| *width >= wanted - 0.01)
     }
 
-    /// With the sidebar open, the main panel of a 1 440 px window is 1 214 px wide, and
-    /// 1 054 px at 1 280 px; a drawer of 460 px (440 at least) leaves a list short of room
-    /// in both. A 1 100 px window has no docked drawer.
-    const WIDE: f64 = 1214.0;
-    const WIDE_DRAWER: f64 = 1214.0 - 460.0;
-    const DOCKED_SMALL: f64 = 1280.0 - 226.0 - 460.0;
-    const NARROW: f64 = 1100.0 - 226.0;
+    /// What the columns share with the sidebar open, in a window of 1 440 px and in the
+    /// narrowest one (1 100 px), then in two lists short of room.
+    const WIDE: f64 = 1224.0 - 74.0;
+    const NARROW: f64 = 1100.0 - 216.0 - 74.0;
+    const SHORT: f64 = 600.0;
+    const SHORTER: f64 = 530.0;
 
     /// When the wanted widths fit, every column gets its own, the names show whole, and
     /// the whole width is used.
@@ -907,7 +940,7 @@ mod tests {
                     nothing_cut(&PODS_TRACKS, &wants, &fit),
                     "{restarts} {width}"
                 );
-                assert!(name_chars_in(fit.first_width) >= 27);
+                assert!(name_shows(&fit, 27));
                 let total: f64 = fit.widths.iter().sum();
                 assert!((total - width).abs() < 0.01, "{total} for {width}");
             }
@@ -934,7 +967,7 @@ mod tests {
     #[test]
     fn a_long_header_stays_whole_when_there_is_room() {
         let neustarts = header_width("Neustarts", false) + 2.0 * CELL_PADDING;
-        for width in [WIDE, WIDE_DRAWER, NARROW] {
+        for width in [WIDE, SHORT, NARROW] {
             let wants = pod_wants("Neustarts", 27, "CrashLoopBackOff");
             let fit = pods_fit(&wants, width);
             assert!(!fit.short[4], "{width}");
@@ -959,53 +992,44 @@ mod tests {
         .iter()
         .map(|label| Want::new(header_width(label, false)))
         .collect();
-        wants[0].value = name_want([30].into_iter());
+        wants[0].value = name_want([pod_name(30).as_str()].into_iter());
         wants[1].grow(cell_width("argocd"));
         wants[2].grow(status_width("Synced"));
         wants[3].grow(status_width("Healthy"));
         wants[4].grow(cell_width("7f3c2a1"));
-        let fit = fit_columns(
-            &tracks,
-            &wants,
-            &[Give::Drop(4), Give::Drop(3)],
-            0,
-            WIDE_DRAWER,
-        );
+        let fit = fit_columns(&tracks, &wants, &[Give::Drop(4), Give::Drop(3)], 0, SHORT);
         assert!(fit.shown.iter().all(|shown| *shown));
         assert!(nothing_cut(&tracks, &wants, &fit));
         let health = header_width("Health Status", false) + 2.0 * CELL_PADDING;
         assert!(fit.widths[3] >= health, "{}", fit.widths[3]);
-        assert!(name_chars_in(fit.first_width) >= 30, "the names show whole");
+        assert!(name_shows(&fit, 30), "the names show whole");
     }
 
-    /// The drawer takes 460 px: the Pods list gives up Node first, then the text of the
-    /// Restarts header, before a value is cut; then the columns with the most room over
+    /// Short of room, the Pods list gives up Node first, then the text of the Restarts header, before a value is cut; then the columns with the most room over
     /// their narrowest width give it, and the name is cut last.
     #[test]
     fn short_of_room_the_gives_apply_first_and_the_name_is_cut_last() {
+        let long = "ingest-worker-eu-west-1-shard-07-5d8f7c9b6-q2w9x";
         assert_eq!(
-            name_chars_in(name_want([26, 44, 24].into_iter()) + padding(0)),
-            NAME_TARGET_CHARS,
+            name_room(name_want(["redis-0", long].into_iter()) + padding(0)),
+            NAME_CAP,
             "capped"
         );
         // The names of frame A2 ("exporter-w2jwc67lwt-229lh"...): 27 characters at most.
         let wants = pod_wants("Restarts", 27, "CrashLoopBackOff");
-        let with_drawer = pods_fit(&wants, WIDE_DRAWER);
-        assert!(!with_drawer.shown[7], "Node goes first");
-        assert!(
-            with_drawer.shown[4] && !with_drawer.short[4],
-            "one step is enough"
-        );
-        assert!(nothing_cut(&PODS_TRACKS, &wants, &with_drawer));
-        // Longer names and statuses at 1 280 px with the drawer: both steps, then cuts.
+        let short = pods_fit(&wants, SHORT);
+        assert!(!short.shown[7], "Node goes first");
+        assert!(short.shown[4] && !short.short[4], "one step is enough");
+        assert!(nothing_cut(&PODS_TRACKS, &wants, &short));
+        // Longer names and statuses in less room: both steps, then cuts.
         let wants = pod_wants("Neustarts", 30, "CreateContainerConfigError");
-        let docked_small = pods_fit(&wants, DOCKED_SMALL);
+        let shorter = pods_fit(&wants, SHORTER);
         assert!(
-            !docked_small.shown[7] && docked_small.short[4],
+            !shorter.shown[7] && shorter.short[4],
             "then the Restarts header"
         );
-        assert_eq!(docked_small.template.matches("px").count(), 5);
-        assert!(name_chars_in(docked_small.first_width) >= 16);
+        assert_eq!(shorter.template.matches("px").count(), 5);
+        assert!(name_room(shorter.first_width) >= 100.0);
         // At every width: a cut value means both steps were taken, and a cut name means
         // every other column is at its narrowest width.
         let mut width = 900.0;
@@ -1043,15 +1067,14 @@ mod tests {
             "never under the floors"
         );
         assert_eq!(widths, floors);
-        // The ExternalSecrets list at 1 280 px with the drawer: the 24 h column goes
-        // first; Store stays while the narrowest widths fit (a value is cut instead).
+        // The ExternalSecrets list in the least room: the 24 h column goes first; Store stays while the narrowest widths fit (a value is cut instead).
         let eso_names = eso_wants(15);
         let eso = fit_columns(
             &ESO_TRACKS,
             &eso_names,
             &ESO_GIVES,
             ESO_EARLY_GIVES,
-            DOCKED_SMALL,
+            SHORTER,
         );
         assert!(!eso.shown[5], "the 24 h column goes first");
         assert!(eso.shown[2] && nothing_cut(&ESO_TRACKS, &eso_names, &eso));
@@ -1061,16 +1084,18 @@ mod tests {
         german[3].grow(status_width("Synchronisiert"));
         german[4] = Want::new(header_width("Letzter Erfolg", false));
         german[4].grow(cell_width("vor 3h47m"));
+        let without_24h = [true, true, true, true, true, false];
+        let (wanted, _) = bounds(&ESO_TRACKS, &german, &without_24h, &[false; 6]);
         let eso = fit_columns(
             &ESO_TRACKS,
             &german,
             &ESO_GIVES,
             ESO_EARLY_GIVES,
-            DOCKED_SMALL,
+            wanted.iter().sum::<f64>() - 8.0,
         );
         assert!(!eso.shown[5] && eso.shown[2], "Store stays");
         assert!(!nothing_cut(&ESO_TRACKS, &german, &eso));
-        assert!(name_chars_in(eso.first_width) >= 15, "the names show whole");
+        assert!(name_shows(&eso, 15), "the names show whole");
     }
 
     /// At the narrowest window (1 100 px, the list 874 px wide), the columns of frame A2
@@ -1087,20 +1112,20 @@ mod tests {
         let pods = pods_fit(&long, tight);
         assert!(!pods.shown[7], "Node gives way for the names");
         assert!(!pods.short[4], "one step is enough");
-        assert!(name_chars_in(pods.first_width) >= 30);
+        assert!(name_shows(&pods, 30));
         let short = pod_wants("Restarts", 14, "CrashLoopBackOff");
         let short_names = pods_fit(&short, tight);
         assert!(all_shown(&short_names));
         assert!(nothing_cut(&PODS_TRACKS, &short, &short_names));
-        // Steps past `early` only make the narrowest widths fit: the ExternalSecrets
-        // list with the drawer at 1 440 px keeps every column for its names of 15
-        // characters; for names of 30 the 24 h strip goes, Store stays.
+        // Steps past `early` only make the narrowest widths fit: the ExternalSecrets list
+        // keeps every column for its names of 15 characters; for names of 30 the 24 h strip
+        // goes, Store stays.
         let eso = fit_columns(
             &ESO_TRACKS,
             &eso_wants(15),
             &ESO_GIVES,
             ESO_EARLY_GIVES,
-            WIDE_DRAWER,
+            SHORT,
         );
         assert!(
             eso.shown.iter().all(|shown| *shown),
@@ -1108,33 +1133,27 @@ mod tests {
         );
         assert!(nothing_cut(&ESO_TRACKS, &eso_wants(15), &eso));
         let eso_long = eso_wants(30);
-        let eso = fit_columns(
-            &ESO_TRACKS,
-            &eso_long,
-            &ESO_GIVES,
-            ESO_EARLY_GIVES,
-            WIDE_DRAWER,
-        );
+        let eso = fit_columns(&ESO_TRACKS, &eso_long, &ESO_GIVES, ESO_EARLY_GIVES, SHORT);
         assert!(!eso.shown[5] && eso.shown[2]);
     }
 
     /// Once metrics-server was read, CPU and Memory fit whole in a window of 1 440 px, and
-    /// Node makes room for them in the narrowest one. With the drawer open they go before a
-    /// name is cut: the drawer has the numbers of its object.
+    /// Node makes room for them in the narrowest one. In a list short of room they go before
+    /// a name is cut: the detail has the numbers of its object.
     #[test]
     fn cpu_and_memory_never_cut_a_name() {
         let fit = |name: usize, width: f64| {
             let wants = pod_wants("Restarts", name, "CrashLoopBackOff");
             let fit = fit_columns(&PODS_TRACKS, &wants, &PODS_GIVES, PODS_EARLY_GIVES, width);
             assert!(nothing_cut(&PODS_TRACKS, &wants, &fit), "{name} {width}");
-            assert!(name_chars_in(fit.first_width) >= name, "{name} {width}");
+            assert!(name_shows(&fit, name), "{name} {width}");
             fit.shown
         };
         assert_eq!(fit(30, WIDE), [true; 9]);
         let narrow = fit(27, NARROW);
         assert!(narrow[5] && narrow[6] && !narrow[7], "Node goes first");
-        let drawer = fit(27, WIDE_DRAWER);
-        assert!(!drawer[6] && !drawer[7] && drawer[4]);
+        let short = fit(27, SHORT);
+        assert!(!short[6] && !short[7] && short[4]);
     }
 
     /// The widths come from the rows drawn, but never shrink while the same list
@@ -1154,14 +1173,14 @@ mod tests {
         assert_eq!(fit(&scrolled), fit(&top));
         // A longer value further down widens its column.
         let mut longer = below.clone();
-        longer[7].grow(mono_width("kwok-node-worker-pool-b-12345"));
+        longer[7].grow(cell_width("kwok-node-worker-pool-b-12345"));
         let grown = memory.remember(TableId::Pods, list, longer);
         assert!(grown[7].value > top[7].value);
         assert_eq!(grown[0], top[0]);
         // Another table keeps its own; the same table on another list starts again.
         let eso = memory.remember(TableId::ExternalSecrets, 7, eso_wants(12));
         assert_eq!(eso, eso_wants(12));
-        let narrower = list_key((TableId::Pods, 1_u64, WIDE_DRAWER.to_bits()));
+        let narrower = list_key((TableId::Pods, 1_u64, SHORT.to_bits()));
         assert_ne!(narrower, list);
         assert_eq!(
             memory.remember(TableId::Pods, narrower, below.clone()),
@@ -1262,16 +1281,20 @@ mod tests {
         assert_eq!(list_totals(&status, Kind::Secret), None);
     }
 
+    /// A column as wide as its name asks for shows it whole; one narrower cuts it once, in
+    /// its middle, and what is left still fits.
     #[test]
-    fn the_name_budget_follows_the_column_width() {
-        // A name column of 355.2 px: minus its padding (10 px on the left,
-        // layout::TABLE_CELL_PADDING_X on the right), divided by a 7.2 px mono
-        // character, floored, then one short.
-        let padding = NAME_PADDING_LEFT + f64::from(layout::TABLE_CELL_PADDING_X);
-        let expected = ((355.2 - padding) / 7.2_f64).floor() as usize - 1;
-        assert_eq!(name_chars_in(355.2), expected);
-        assert!((43..=45).contains(&expected));
-        assert!(name_chars_in(240.0) < name_chars_in(355.2));
-        assert_eq!(name_chars_in(10.0), 8, "never fewer than 8");
+    fn a_name_gets_the_room_its_column_asked_for() {
+        use crate::text::middle_fit;
+        let name = "checkout-api-7b9c5d6f4-x2k9p";
+        let column = name_want([name].into_iter()) + padding(0);
+        let shown = |width: f64| {
+            middle_fit(name, name_room(width), CELL_FONT_SIZE, Face::Strong).into_owned()
+        };
+        assert_eq!(shown(column), name);
+        let cut = shown(column - 40.0);
+        assert_eq!(cut.matches('…').count(), 1, "{cut}");
+        assert!(cut.starts_with("check") && cut.ends_with("-x2k9p"), "{cut}");
+        assert!(name_width(&cut) <= name_room(column - 40.0));
     }
 }

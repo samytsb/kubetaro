@@ -40,7 +40,9 @@ use crate::issues::{
 use crate::keys::{Effect, FocusTarget, focus_region};
 use crate::overview::Target;
 use crate::state::Region;
-use crate::text::display_safe;
+use crate::text::{
+    Face, display_safe, face_width, middle_fit, middle_truncate, mono_chars_in, mono_text_width,
+};
 
 /// The id of the `kubectl auth can-i` command of the pane (the webview copies it).
 pub const PERMISSION_ID: &str = "issue-can-i";
@@ -130,9 +132,9 @@ pub fn issues_screen(view: &View) -> Element {
     let list = view.data.shown_issues();
     let loading = list.is_none_or(|list| list.pods == kd_api::Freshness::Untracked);
     let class = if view.ui.focus == Region::Table {
-        "center issues has-focus"
+        "center issues on-slab has-focus"
     } else {
-        "center issues"
+        "center issues on-slab"
     };
     let content = match list {
         Some(list) if !loading => rsx! {
@@ -189,7 +191,7 @@ fn skeleton(view: &View) -> Element {
     rsx! {
         div { class: "ilist skeleton", "aria-busy": "true", "aria-label": "{label}",
             for index in 0..SKELETON_ROWS {
-                div { key: "{index}", class: "irow sk",
+                div { key: "{index}", class: "irow wait",
                     span { class: "sk-dot" }
                     span { class: "sk-bar w{index}" }
                     span { class: "sk-bar meta" }
@@ -332,8 +334,8 @@ fn group_header(view: &View, list: &IssueList, group: IssueGroup) -> Element {
     }
 }
 
-/// The severity icon of a row: a red square with "!", an amber triangle, an eye
-/// (watched), a check (resolved).
+/// The severity of a row: a hexagon, filled when it is critical, hollow when it needs
+/// attention; an eye (watched), a check (resolved).
 fn severity_icon(severity: IssueSeverity, resolved: bool) -> Element {
     if resolved {
         return rsx! {
@@ -342,10 +344,10 @@ fn severity_icon(severity: IssueSeverity, resolved: bool) -> Element {
     }
     match severity {
         IssueSeverity::Critical => rsx! {
-            span { class: "sev crit", "aria-hidden": "true", "!" }
+            span { class: "sev crit", "aria-hidden": "true" }
         },
         IssueSeverity::NeedsAttention => rsx! {
-            span { class: "sev warn", "aria-hidden": "true", {icons::alert_triangle(15)} }
+            span { class: "sev warn", "aria-hidden": "true" }
         },
         IssueSeverity::Watching => rsx! {
             span { class: "sev watch", "aria-hidden": "true", {icons::eye(15)} }
@@ -353,21 +355,36 @@ fn severity_icon(severity: IssueSeverity, resolved: bool) -> Element {
     }
 }
 
-/// One issue row: severity, title, `ns/name`, "N affected", area, age ("cleared at …
-/// · lasted …" for a resolved one). A click highlights it (the pane shows it), a double
-/// click opens the detail of its cause. A click sends nothing.
+/// What a row of an issue needs beside the name of its cause (issues.css): its margins and
+/// its padding, the hexagon, "N affected", the times and the "⋮", with their gaps.
+const ROW_BESIDE_NAME: f64 = 366.0;
+
+/// One issue row, on two lines: severity, title over `ns/name` and the area, "N affected",
+/// how long over since when ("cleared at …" over "lasted …" for a resolved one). A click
+/// highlights it (the pane shows it), a double click opens the detail of its cause. A
+/// click sends nothing.
 fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> Element {
     let catalog = view.catalog();
     let now = view.frame.now;
+    // Cut in their middle: the end of a name tells two objects apart, and the end of the
+    // title says what is wrong.
+    let room = view.ui.table_width(view.ui.active_table()) - ROW_BESIDE_NAME;
     let title = crate::issues::title(catalog, issue, now);
+    let title = middle_fit(&title, room, 14.0, Face::Strong).into_owned();
     let object = crate::issues::qualified(&issue.cause.key);
+    let object = middle_truncate(&object, mono_chars_in(room, 12.0)).into_owned();
     let chip = crate::issues::affected_chip(catalog, &issue.affected);
+    // The area is there when it fits whole beside the name.
     let area = crate::issues::area(catalog, issue.area);
-    let age = match resolved {
-        Some(resolved) => crate::issues::resolved_meta(catalog, resolved, now),
-        None => crate::issues::age(issue, now),
+    let beside = room - mono_text_width(object.chars().count(), 12.0) - 10.0;
+    let area = (face_width(&area, 12.5, Face::Strong) <= beside).then_some(area);
+    let (age, when) = match resolved {
+        Some(resolved) => crate::issues::resolved_times(catalog, resolved, now),
+        None => (
+            crate::issues::age(issue, now),
+            crate::issues::since(catalog, issue, now),
+        ),
     };
-    let short = resolved.map(|resolved| crate::issues::resolved_meta_short(catalog, resolved, now));
     let on = view.ui.issues.header.is_none() && view.ui.issues.selected.as_ref() == Some(&issue.id);
     let mut class = String::from("irow");
     if on {
@@ -427,22 +444,21 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
                 double_view.update(move |ui| crate::issues::open_cause(ui, &issue, &kinds))
             },
             {severity_icon(issue.severity, resolved.is_some())}
-            span { class: "title", "{title}" }
-            span { class: "obj", "{object}" }
-            // A resolved row says when it cleared and how long it lasted in place of
-            // the area and the age (its short form on a narrow list, in full in its
-            // tooltip).
-            span { class: "meta",
-                span { class: "chip", "{chip}" }
-                if let Some(short) = short {
-                    span { class: "age wide",
-                        span { class: "long", "{age}" }
-                        span { class: "short", "{short}" }
-                        span { class: "tip age-tip", role: "tooltip", "{age}" }
+            span { class: "what",
+                span { class: "title", "{title}" }
+                span { class: "from",
+                    span { class: "obj", "{object}" }
+                    if let Some(area) = area {
+                        span { class: "area", "{area}" }
                     }
-                } else {
-                    span { class: "area", "{area}" }
-                    span { class: "age", "{age}" }
+                }
+            }
+            span { class: "chip", "{chip}" }
+            // A resolved row says when it cleared, then how long it lasted.
+            span { class: "meta",
+                span { class: "age", "{age}" }
+                if let Some(when) = when {
+                    span { class: "when", "{when}" }
                 }
             }
             {more}
@@ -679,9 +695,9 @@ pub fn pane(view: &View, drawer: bool) -> Element {
         .and_then(|list| crate::issues::find_resolved(list, &issue.id));
     let label = view.catalog().text(keys::PANE);
     let class = if drawer {
-        "pane over ipane"
+        "pane over ipane on-slab"
     } else {
-        "pane docked ipane"
+        "pane docked ipane on-slab"
     };
     let mut handle = view.handles.chain;
     let focus_view = view.clone();
@@ -937,7 +953,11 @@ mod tests {
         assert!(html.contains(">AWS refuse le SecretStore aws-sm-checkout<"));
         assert!(html.contains("<span class=\"chip\">6 concernés</span>"));
         assert!(html.contains("<span class=\"area\">External Secrets</span>"));
-        assert!(html.contains("<span class=\"age\">2h 41m</span>"));
+        assert!(
+            html.contains(
+                "<span class=\"age\">2h 41m</span><span class=\"when\">depuis 19:06</span>"
+            )
+        );
         // The healthy strip and the recent events (no summary in this fixture: "—").
         assert!(html.contains(">Tout le reste va bien<"));
         assert_eq!(
@@ -945,7 +965,7 @@ mod tests {
             4
         );
         // The pane: eyebrow, title, root cause, affected, the chain, the permission.
-        assert!(html.contains("class=\"pane docked ipane\""));
+        assert!(html.contains("class=\"pane docked ipane on-slab\""));
         assert!(html.contains("Critique · depuis 19:06 · 2h 41m"));
         assert!(
             html.contains("<h2 class=\"why-title\">AWS refuse le SecretStore aws-sm-checkout</h2>")
@@ -1124,9 +1144,10 @@ system:serviceaccount:checkout:eso-reader --context";
         assert_eq!(rows(&html), 2);
         assert!(html.contains("class=\"irow on resolved\""));
         assert!(html.contains("Résolu · résolu à"));
-        // Its short form for a narrow list, the full text in its styled tooltip.
-        assert!(html.contains("<span class=\"short\">"));
-        assert!(html.contains("<span class=\"tip age-tip\" role=\"tooltip\">résolu à"));
+        // When it cleared over how long it lasted, in words at every width.
+        let row = &html[html.find("class=\"irow on resolved\"").expect("the row")..];
+        assert!(row.contains("<span class=\"age\">résolu à"), "{row}");
+        assert!(row.contains("<span class=\"when\">a duré"), "{row}");
         let html = change(
             &mut dom,
             |_| {},
@@ -1483,6 +1504,6 @@ system:serviceaccount:checkout:eso-reader --context";
             |_| {},
         );
         assert!(html.contains("aria-busy=\"true\""));
-        assert_eq!(html.matches("class=\"irow sk\"").count(), SKELETON_ROWS);
+        assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
     }
 }

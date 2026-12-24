@@ -20,8 +20,8 @@ use kd_ui_dioxus::lists::NamespaceMenu;
 use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::UiState;
-use kd_ui_dioxus::table::{NAME_TARGET_CHARS, name_chars_in};
-use kd_ui_dioxus::text::middle_truncate;
+use kd_ui_dioxus::table::{CELL_FONT_SIZE, NAME_CAP, ROW_INSET, name_room};
+use kd_ui_dioxus::text::{Face, middle_fit};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// No-break space, as the catalog writes it in numbers and before `:` `?` `»`.
@@ -196,17 +196,26 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
 
     // Middle truncation with the full name in the tooltip.
     assert!(html.contains(&format!("title=\"{}\"", fixture::LONG_POD_NAME)));
-    // The rows of a 1440 px window run edge to edge in the main panel (1 214 px): the
-    // name column takes what the other columns (in pixels) leave, and shows at least
-    // the target of the name column (its longest name is past it: one ellipsis).
-    let first_width = 1214.0 - other_columns_width(&html);
-    assert!(
-        name_chars_in(first_width) >= NAME_TARGET_CHARS,
-        "{first_width}"
-    );
-    let short = middle_truncate(fixture::LONG_POD_NAME, name_chars_in(first_width));
-    assert!(short.contains('…'));
-    assert!(html.contains(&format!(">{short}<")));
+    // The rows of a 1440 px window run edge to edge in the panel (1 224 px, less the
+    // inset of a row at each end): the name column takes what the other columns (in
+    // pixels) leave, at least what it asks for. The longest name shows whole there, and
+    // is cut once, in its middle, in a list short of room.
+    let mut narrow_ui = UiState::default();
+    narrow_ui.pods.viewport_width = 700.0;
+    narrow_ui.pods.resized = true;
+    let narrow = render(fixture::screen_two(), narrow_ui, "screen-2-narrow");
+    for (page, width, cuts) in [(&html, 1224.0, 0), (&narrow, 700.0, 1)] {
+        let first_width = width - 2.0 * ROW_INSET - other_columns_width(page);
+        assert!(first_width >= NAME_CAP, "{first_width}");
+        let shown = middle_fit(
+            fixture::LONG_POD_NAME,
+            name_room(first_width),
+            CELL_FONT_SIZE,
+            Face::Strong,
+        );
+        assert_eq!(shown.matches('…').count(), cuts, "{shown}");
+        assert!(page.contains(&format!(">{shown}<")), "{shown}");
+    }
 
     // Status colors.
     for tone in ["st crit", "st warn", "st prog", "st done", "st ok"] {
@@ -294,7 +303,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
             .count(),
         6
     );
-    assert!(template.ends_with(" 36px"), "{template}");
+    assert!(template.ends_with(" 30px"), "{template}");
     // The popover: "Colonnes par défaut" unchecked, the name always shown, Node off.
     let menu = &html[html
         .find("class=\"ns-menu cols-menu on-slab\"")
@@ -605,9 +614,11 @@ fn an_empty_table_shows_why() {
     let mut fixture = fixture::screen_two();
     fixture.pods = TableSnapshot::empty(kd_api::view::TableId::Pods).into();
     let html = render(fixture, UiState::default(), "cold-start");
-    assert!(html.contains(&format!("Chargement des Pods · 12{NBSP}000 / ~50{NBSP}000")));
+    let loading = format!("Chargement des Pods · 12{NBSP}000 / ~50{NBSP}000");
+    assert_eq!(html.matches(&loading).count(), 1, "said once");
+    assert!(html.contains("class=\"ghosts\"") && !html.contains("class=\"empty\""));
 
-    // A filter without result.
+    // A filter without result: what it looks in, and the button that clears it.
     let mut fixture = fixture::screen_two();
     let mut pods = TableSnapshot::empty(kd_api::view::TableId::Pods);
     pods.filter = "zzzz".to_string();
@@ -617,8 +628,9 @@ fn an_empty_table_shows_why() {
     fixture.status.lists.clear();
     let html = render(fixture, UiState::default(), "no-result");
     assert!(html.contains(&format!(
-        "Aucun résultat pour «{NBSP}zzzz{NBSP}» · Échap pour effacer"
+        "<p class=\"empty-title\">Aucun résultat pour «{NBSP}zzzz{NBSP}»</p><p class=\"empty-note\">"
     )));
+    assert!(html.contains(">Effacer le filtre</button>") && !html.contains("ghosts"));
     // The count is in the main bar only: the rows shown over the total while the
     // filter hides rows, the whole sentence in its tooltip (the views count the scope).
     assert!(html.contains(&format!(
@@ -639,6 +651,7 @@ fn an_empty_table_shows_why() {
     let html = render(fixture, ui, "empty-view");
     assert!(html.contains(&format!("Rien dans «{NBSP}En attente{NBSP}»")));
     assert!(html.contains("<span class=\"n\">En attente</span><span class=\"c\">0</span>"));
+    assert!(html.contains(">Effacer le filtre</button>"));
     // Its "Statut" token, with its ×.
     assert!(html.contains("<span class=\"k\">Statut</span><span class=\"v\">En attente</span>"));
     assert!(html.contains("title=\"Retirer le filtre Statut En attente\""));
@@ -1248,16 +1261,16 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     }
     assert!(!html.contains("<script>alert"), "reasons are escaped");
     assert_eq!(
-        html.matches(" cause\"").count(),
+        html.matches("class=\"node reveal crit cause").count(),
         1,
         "one cause: the deepest failing step"
     );
     // The raw box on the cause only; the message of the request in its tooltip.
     assert_eq!(html.matches("class=\"raw").count(), 1);
     assert!(html.contains(
-        "class=\"tip node-tip\" role=\"tooltip\"><b>Pas prêt</b><span>Failed to wait for order resource to become ready</span>"
+        "class=\"tip node-tip below\" role=\"tooltip\"><b>Pas prêt</b><span>Failed to wait for order resource to become ready</span>"
     ));
-    // Cause on top, the Certificate (the start) at the bottom.
+    // The cause first, the Certificate (the start) last.
     let cause = html.find(">web/shop-tls-4-2771503842-1<").unwrap();
     let start = html.find(">web/shop-tls<").unwrap();
     assert!(cause < start);
@@ -1356,8 +1369,10 @@ fn the_why_tab_pages_in_each_language() {
         );
         // One scroller, the header and the facts blocks in it, then the actions row
         // after it (outside the fade).
-        assert_eq!(count(&html, "class=\"why-scroll\""), 1, "{name}");
-        let scroller = html.find("class=\"why-scroll\"").expect("the scroller");
+        assert_eq!(count(&html, "class=\"why-scroll wide\""), 1, "{name}");
+        let scroller = html
+            .find("class=\"why-scroll wide\"")
+            .expect("the scroller");
         let actions = html.find("class=\"why-actions\"").expect("the actions row");
         let blocks: Vec<usize> = html
             .match_indices("class=\"why-kv\"")
@@ -1418,7 +1433,7 @@ fn eso_with_chain(chain: kd_api::chain::ChainDocument) -> Fixture {
 #[test]
 fn the_four_screens_render() {
     // Screen 1 (the picker, the whole main panel), screen 2 (Pods table), screens 3 + 4
-    // (ESO view with the drawer of the failing ExternalSecret on its Why tab).
+    // (the detail of the failing ExternalSecret on its Why tab, in the place of its list).
     let fixture = fixture::screen_two();
     let ui = picker_open(&fixture);
     let screen_one = render(fixture, ui, "four-1");
@@ -1427,9 +1442,8 @@ fn the_four_screens_render() {
     assert!(screen_two.contains(fixture::SELECTED_POD));
     let eso = render(fixture::eso_view(), fixture::eso_ui(), "eso");
     for part in [
-        "class=\"vtabs\"",
-        "class=\"fbar\"",
-        "drawer docked",
+        "<h1>External Secrets</h1>",
+        "drawer on-slab",
         "chain inline",
     ] {
         assert!(eso.contains(part), "{part} missing from the ESO view");
@@ -1438,10 +1452,11 @@ fn the_four_screens_render() {
 
 #[test]
 fn the_eso_view_follows_the_mockup_order() {
-    // Triage, frame A2: the main bar (title, count, saved views), the filter row, the
-    // table, then the drawer of the selected ExternalSecret (here its Why tab). No KPI
+    // The main bar (title, count, saved views), the filter row, then the table. No KPI
     // tiles, no chart band, no key-hint strip, no count repeated in the filter row.
-    let html = render(fixture::eso_view(), fixture::eso_ui(), "eso-order");
+    let mut ui = fixture::eso_ui();
+    ui.detail = None;
+    let html = render(fixture::eso_view(), ui, "eso-order");
     let order = [
         ">External Secrets</h1>",
         "class=\"vtabs\"",
@@ -1450,8 +1465,6 @@ fn the_eso_view_follows_the_mockup_order() {
         ">En retard<",
         "class=\"fbar\"",
         "class=\"table\"",
-        "class=\"drawer docked\"",
-        "class=\"chain inline\"",
     ];
     let mut last = 0;
     for part in order {
@@ -1460,7 +1473,7 @@ fn the_eso_view_follows_the_mockup_order() {
             .unwrap_or_else(|| panic!("{part} missing or out of order"));
         last += at;
     }
-    assert!(html.contains("class=\"cols with-drawer\""));
+    assert!(html.contains("class=\"cols\""));
     for gone in [
         "card kpis",
         "class=\"band",
@@ -1481,7 +1494,7 @@ fn the_eso_chain_panel_follows_ds2() {
         // header (the eyebrow, the cause as its headline, the root cause), its trace.
         "aria-label=\"Détail\"",
         "class=\"why-title\"",
-        "<span class=\"sev crit\" aria-hidden=\"true\">!</span><span>Critique · depuis 18:31</span>",
+        "<span class=\"sev crit\" aria-hidden=\"true\"></span><span>Critique · depuis 18:31</span>",
         "<dt>Cause racine</dt><dd class=\"mono\">SecretStore checkout/aws-sm-checkout</dd>",
         // The state of a node, capitalized as the states of the other adapters.
         ">Store en erreur<",
@@ -1502,7 +1515,7 @@ fn the_eso_chain_panel_follows_ds2() {
     // Out of scope: no fixes, no toast.
     assert_out_of_scope_actions_absent(&html);
     assert_copy_offered(&html);
-    // Cause on top, start at the bottom.
+    // The cause first, the start last.
     let cause = html.find(">checkout/aws-sm-checkout<").unwrap();
     let start = html.find("class=\"tag start\">Départ<").unwrap();
     assert!(cause < start);
@@ -1585,14 +1598,21 @@ fn the_s1_pod_chain_matches_the_reference_frame() {
     assert!(open < copy);
     assert!(html[copy..].contains("aria-haspopup=\"menu\""));
     assert!(!html.contains(">Ouvrir un shell"));
-    // Arrows: up, down, up (from the referencing object to the referenced one).
-    assert_eq!(count(&html, "M8 13V3"), 2);
-    assert_eq!(count(&html, "M8 3v10"), 1);
+    // Four steps from left to right, numbered. Arrows: left, right, left (from the
+    // referencing object to the referenced one).
+    let trace = &html[html.find("class=\"trace across s4\"").expect("four steps")..];
+    for number in 1..=4 {
+        assert_eq!(
+            count(trace, &format!("aria-hidden=\"true\">{number}</span>")),
+            1
+        );
+    }
+    assert_eq!(count(trace, "M12.5 8h-9"), 2);
+    assert_eq!(count(trace, "M3.5 8h9"), 1);
     // The group is folded: only the start Pod is drawn.
     assert!(!html.contains("checkout-api-7f9c4d-m4q7r</div>"));
-    assert!(html.contains("class=\"cols with-drawer\""));
     // The start node holds the keyboard focus ring.
-    let selected = html.find(" sel\"").unwrap();
+    let selected = html.find(" start sel").unwrap();
     assert!(html[selected..].contains("class=\"tag start\">Départ · +2 Pods<"));
 }
 
@@ -1673,20 +1693,19 @@ fn an_expanded_group_and_the_other_leads_open() {
 }
 
 #[test]
-fn the_drawer_lies_over_the_list_on_narrow_windows() {
+fn a_detail_takes_the_place_of_the_list_and_gives_it_back() {
     let mut ui = fixture::eso_ui();
-    ui.window.width = 1_200.0;
     let html = render(fixture::eso_view(), ui.clone(), "eso-drawer");
-    assert!(html.contains("<aside class=\"drawer over\""));
-    assert!(html.contains("class=\"cols\""));
+    assert!(html.contains("<aside class=\"drawer on-slab\""));
     assert!(html.contains("class=\"chain inline\""));
-    // It closes with its ×, named by the catalog.
-    assert!(html.contains("aria-label=\"Fermer le détail\""));
-    // Closed, the drawer is gone.
+    assert!(!html.contains("class=\"table") && !html.contains("class=\"fbar"));
+    // Its arrow goes back, named by the catalog.
+    assert!(html.contains("aria-label=\"Retour\""));
     ui.detail = None;
     let html = render(fixture::eso_view(), ui, "eso-drawer-closed");
     assert!(!html.contains("class=\"drawer"));
     assert!(!html.contains("class=\"chain"));
+    assert!(html.contains("class=\"table") && html.contains("class=\"fbar"));
 }
 
 #[test]
@@ -1728,7 +1747,7 @@ fn the_why_tab_states() {
     };
     let html = render(eso_with_chain(deleted), fixture::eso_ui(), "chain-deleted");
     assert!(html.contains(">db-creds supprimé à 21:46<"));
-    assert!(html.contains("class=\"trace deleted\""));
+    assert!(html.contains("class=\"trace deleted across s2\""));
     // The greyed chain can still be copied (on the whole panel).
     assert_copy_offered(&html);
 
@@ -1936,7 +1955,7 @@ fn the_live_host_feeds_the_eso_view_and_the_s1_chain() {
         kd_shell::stories::S1_EXTERNAL_SECRET
     )));
     assert!(html.contains("class=\"tag start\">Départ<"));
-    assert!(html.contains("class=\"vtabs\""));
+    assert!(html.contains("class=\"drawer on-slab\""));
     assert!(!html.contains(">Calcul de la chaîne…<"));
 }
 
@@ -1993,7 +2012,7 @@ fn the_more_menu_opens_a_diagnostic_report_without_names() {
         ">Copier le rapport<",
         ">Fermer<",
         ">Copié dans le presse-papiers<",
-        r#"class="main triage" inert="true""#,
+        r#"class="main triage on-slab" inert="true""#,
     ] {
         assert!(html.contains(expected), "{expected} missing");
     }
@@ -2583,7 +2602,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         kd_api::view::TableId::Pods,
         fixture::screen_two_pods().selected.expect("a selected Pod"),
         kd_api::detail::DetailTab::Overview,
-        false,
+        true,
     );
     let html = render_with(
         fixture::screen_two(),
@@ -2592,7 +2611,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         Catalog::french_utc(),
         configured(),
     );
-    assert!(html.contains("class=\"as-panel\""));
+    assert!(html.contains("class=\"as-panel on-slab\""));
     assert!(html.contains("<code>https://llm.example.internal/v1</code>"));
     assert!(html.contains(&format!(">Une question sur kind-kwok-bench{NBSP}?<")));
     assert!(html.contains(&format!(

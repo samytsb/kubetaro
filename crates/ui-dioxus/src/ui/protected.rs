@@ -1498,7 +1498,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     let copy_view = view.clone();
     let close_view = view.clone();
     rsx! {
-        section { class: "banner critical exec-banner", role: "alert",
+        section { class: "banner critical exec-banner on-slab", role: "alert",
             div { class: "banner-body",
                 p { class: "banner-title", "{title}" }
                 p { class: "banner-detail",

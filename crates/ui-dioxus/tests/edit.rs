@@ -506,6 +506,7 @@ fn press(ui: &mut UiState, input: KeyInput, edit_block: Option<(Code, Params)>) 
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: false,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,

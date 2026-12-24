@@ -253,6 +253,9 @@ fn the_detail_lists_the_versions_and_offers_the_way_back() {
         ],
     );
     let versions = section(&html);
+    // Not the class of the notice of a new version, whose look would come with it.
+    assert_eq!(versions.matches("class=\"rver").count(), 3);
+    assert!(!versions.contains("class=\"version\""), "{versions}");
     assert_eq!(
         versions.matches(&esc("Revenir à cette version…")).count(),
         2

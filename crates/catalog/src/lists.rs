@@ -81,11 +81,8 @@ pub mod keys {
 
     /// "Saved views": a line of the shortcuts sheet (`1` to `4`).
     pub const SHORTCUTS_VIEWS: &str = "shortcuts.saved_views";
-    /// "Close details": a line of the shortcuts sheet (Esc, the detail drawer open).
+    /// "Leave the details": a line of the shortcuts sheet (Esc, a detail open).
     pub const SHORTCUTS_CLOSE_DRAWER: &str = "shortcuts.close_drawer";
-    /// "Full width and back": a line of the shortcuts sheet (`z`, the detail drawer
-    /// open).
-    pub const SHORTCUTS_WIDE_DRAWER: &str = "shortcuts.wide_drawer";
     /// "Choose the columns": a line of the shortcuts sheet (`c`).
     pub const SHORTCUTS_COLUMNS: &str = "shortcuts.columns";
     /// "Open the row menu": a line of the shortcuts sheet (⇧F10, the context-menu key).
@@ -126,7 +123,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ROW_MENU,
     keys::SHORTCUTS_VIEWS,
     keys::SHORTCUTS_CLOSE_DRAWER,
-    keys::SHORTCUTS_WIDE_DRAWER,
     keys::SHORTCUTS_COLUMNS,
     keys::SHORTCUTS_ROW_MENU,
 ];

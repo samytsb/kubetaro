@@ -30,6 +30,7 @@ fn press(ui: &mut UiState, list: &IssueList, input: KeyInput) -> KeyOutcome {
             chain_focus: &[],
             chain_objects: &[],
             chain_shown: true,
+            chain_steps: &[],
             logs: Default::default(),
             known_chain: false,
             exec_block: None,
@@ -189,13 +190,15 @@ fn rows_say_their_area_their_affected_and_their_age() {
     assert_eq!(kind_word("Ingress", 2), "Ingresses");
     let resolved = &list.resolved[0];
     assert_eq!(
-        resolved_meta(&catalog, resolved, list.at),
-        "cleared at 21:27 · lasted 1h 12m"
+        resolved_times(&catalog, resolved, list.at),
+        (
+            "cleared at 21:27".to_string(),
+            Some("lasted 1h 12m".to_string())
+        )
     );
     assert_eq!(
-        resolved_meta_short(&catalog, resolved, list.at),
-        "21:27 · 1h 12m",
-        "a narrow list: the words are in the tooltip"
+        since(&catalog, store, list.at).as_deref(),
+        Some("since 19:06")
     );
     assert_eq!(
         eyebrow(&catalog, store, None, list.at),
@@ -663,7 +666,7 @@ fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
     let issue = list.open[3].clone();
     select(&mut ui, issue.id.clone());
     note_row_click(&mut ui, &issue);
-    assert!(ui.pane_visible() && !ui.drawer_docked());
+    assert!(ui.pane_visible() && !ui.pane_docked());
     // The second click lands in the drawer: a click there is ignored, its double click
     // opens the cause of the row.
     assert!(

@@ -3,11 +3,11 @@
 //!
 //! Both share one virtualized table: the UI renders only the window of rows around the
 //! scroll position, sliced synchronously from the published view
-//! ([`kd_api::view::TableSnapshot::window`]), with 34 px rows under a 32 px header and
+//! ([`kd_api::view::TableSnapshot::window`]), with 34 px rows under a 27 px header and
 //! two spacer elements that give the scroll area its full height. Filter, saved view,
 //! sort, freeze and reorder are computed by the core; the UI sends commands and shows
 //! the published result. The columns are as wide as what they hold (the rows drawn);
-//! a narrower table (the drawer docked next to it) gives up columns by priority before it
+//! a narrower table (a small window) gives up columns by priority before it
 //! cuts a value, and cuts the names last ([`crate::table::fit_columns`]).
 
 use std::rc::Rc;
@@ -23,6 +23,7 @@ use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
 use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
 
+use super::lists::{EmptyList, empty_list, ghost_rows};
 use super::usage::{self, Top};
 use super::{View, checks, focus_table, group, icons, row_menu};
 use crate::checks::RowPress;
@@ -31,12 +32,12 @@ use crate::row_menu::RowMenu;
 use crate::source::Frame;
 use crate::state::{Region, Screen};
 use crate::table::{
-    ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want, cell_width,
-    columns_width, fit_columns_hiding, header_width, list_key, list_totals, mono_width,
-    name_chars_in, name_want, next_sort, pod_status_tone, row_window, sort_arrow, status_width,
-    with_side_tracks,
+    CELL_FONT_SIZE, ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want,
+    cell_width, columns_width, fit_columns_hiding, header_width, is_long_status, list_key,
+    list_totals, name_room, name_want, next_sort, pod_status_tone, row_window, sort_arrow,
+    status_width, with_side_tracks,
 };
-use crate::text::{display_safe, middle_truncate};
+use crate::text::{Face, display_safe, middle_fit};
 
 /// What differs between the tables.
 pub trait TableKind: 'static {
@@ -83,21 +84,31 @@ pub trait TableKind: 'static {
     /// Widens `wants` (one per column, the name first, measured apart) for the values of
     /// `row`, as [`TableKind::cells`] draws them.
     fn measure(view: &View, row: &Self::Row, wants: &mut [Want]);
-    /// The cells of a row (only the columns `fit` shows); `name_chars` is the room of
-    /// the name column, in characters. A click on the name calls `open` (the detail
-    /// view of the row).
-    fn cells(view: &View, row: &Self::Row, fit: &Fit, name_chars: usize, open: OpenRow) -> Element;
+    /// The cells of a row (only the columns `fit` shows). A click on the name calls `open`
+    /// (the detail view of the row).
+    fn cells(view: &View, row: &Self::Row, fit: &Fit, open: OpenRow) -> Element;
 }
 
 /// Opens the detail of a row: a click on its name (mouse navigation).
 pub type OpenRow = Rc<dyn Fn()>;
 
-/// The name cell of a row: the name is a link to the detail view (the click does not
-/// reach the row, which would only select it). With a modifier the click is for the row,
-/// which checks it.
-fn name_cell(name: &str, short: &str, open: OpenRow) -> Element {
+/// The first cell of a row: the dot of its state, if it has one, then its name, cut in its
+/// middle when the column is `width` px wide. The name is a link to the detail view (the
+/// click does not reach the row, which would only select it). With a modifier the click is
+/// for the row, which checks it.
+pub(super) fn name_cell(
+    name: &str,
+    tone: Option<StatusTone>,
+    width: f64,
+    open: OpenRow,
+) -> Element {
+    let short = middle_fit(name, name_room(width), CELL_FONT_SIZE, Face::Strong);
+    let tone = tone.map(StatusTone::code);
     rsx! {
         div { class: "cell id", title: "{name}",
+            if let Some(tone) = tone {
+                i { class: "d0 {tone}", "aria-hidden": "true" }
+            }
             span {
                 class: "open",
                 onclick: move |event: MouseEvent| {
@@ -109,6 +120,19 @@ fn name_cell(name: &str, short: &str, open: OpenRow) -> Element {
                 },
                 "{short}"
             }
+        }
+    }
+}
+
+/// A cell that says a state: a word in the colour of its tone, whole whatever its length.
+pub(super) fn status_cell(text: &str, tone: StatusTone) -> Element {
+    let mut class = String::from(tone.css_class());
+    if is_long_status(text) {
+        class.push_str(" lg");
+    }
+    rsx! {
+        div { class: "cell", title: "{text}",
+            span { class: "{class}", span { "{text}" } }
         }
     }
 }
@@ -154,12 +178,12 @@ impl TableKind for PodsTable {
     fn measure(view: &View, row: &PodRow, wants: &mut [Want]) {
         let catalog = view.catalog();
         let node = match row.node.as_deref() {
-            Some(node) => mono_width(node),
-            None => mono_width(&catalog.text(keys::TABLE_CELL_EMPTY)),
+            Some(node) => cell_width(node),
+            None => cell_width(&catalog.text(keys::TABLE_CELL_EMPTY)),
         };
         let widths = [
             cell_width(row.key.namespace.as_deref().unwrap_or_default()),
-            mono_width(&catalog.ready(row.ready)),
+            cell_width(&catalog.ready(row.ready)),
             status_width(&row.status),
             cell_width(&catalog.count(u64::from(row.restarts))),
             usage::cell_width(catalog, Resource::Cpu, &row.meters.cpu),
@@ -172,11 +196,10 @@ impl TableKind for PodsTable {
         }
     }
 
-    fn cells(view: &View, row: &PodRow, fit: &Fit, name_chars: usize, open: OpenRow) -> Element {
+    fn cells(view: &View, row: &PodRow, fit: &Fit, open: OpenRow) -> Element {
         let catalog = view.catalog();
         let shown = |index: usize| fit.shown.get(index).copied().unwrap_or(true);
         let name = display_safe(&row.key.name).into_owned();
-        let short = middle_truncate(&name, name_chars).into_owned();
         let namespace = display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned();
         let ready = catalog.ready(row.ready);
         let ready_class = if row.ready.ready < row.ready.total {
@@ -185,8 +208,13 @@ impl TableKind for PodsTable {
             "cell ready"
         };
         let status = display_safe(&row.status).into_owned();
-        let tone = pod_status_tone(&row.status, row.severity).css_class();
+        let tone = pod_status_tone(&row.status, row.severity);
         let restarts = catalog.count(u64::from(row.restarts));
+        let restarts_class = if row.restarts == 0 {
+            "cell num z"
+        } else {
+            "cell num"
+        };
         let node = row
             .node
             .as_deref()
@@ -194,7 +222,7 @@ impl TableKind for PodsTable {
             .unwrap_or_else(|| catalog.text(keys::TABLE_CELL_EMPTY));
         let age = catalog.age(row.created_at, view.frame.now);
         rsx! {
-            {name_cell(&name, &short, open)}
+            {name_cell(&name, Some(tone), fit.first_width, open)}
             if shown(1) {
                 div { class: "cell", span { "{namespace}" } }
             }
@@ -202,15 +230,10 @@ impl TableKind for PodsTable {
                 div { class: ready_class, "{ready}" }
             }
             if shown(3) {
-                div { class: "cell",
-                    span { class: tone,
-                        i {}
-                        span { "{status}" }
-                    }
-                }
+                {status_cell(&status, tone)}
             }
             if shown(4) {
-                div { class: "cell num", "{restarts}" }
+                div { class: restarts_class, "{restarts}" }
             }
             if shown(5) {
                 {usage::cell(catalog, Resource::Cpu, &row.meters.cpu, Top::Limit)}
@@ -219,10 +242,10 @@ impl TableKind for PodsTable {
                 {usage::cell(catalog, Resource::Memory, &row.meters.memory, Top::Limit)}
             }
             if shown(7) {
-                div { class: "cell mono", span { "{node}" } }
+                div { class: "cell", title: "{node}", span { "{node}" } }
             }
             if shown(8) {
-                div { class: "cell num", "{age}" }
+                div { class: "cell num z", "{age}" }
             }
         }
     }
@@ -275,24 +298,17 @@ impl TableKind for ExternalSecretsTable {
         }
     }
 
-    fn cells(
-        view: &View,
-        row: &ExternalSecretRow,
-        fit: &Fit,
-        name_chars: usize,
-        open: OpenRow,
-    ) -> Element {
+    fn cells(view: &View, row: &ExternalSecretRow, fit: &Fit, open: OpenRow) -> Element {
         let catalog = view.catalog();
         let shown = |index: usize| fit.shown.get(index).copied().unwrap_or(true);
         let name = display_safe(&row.key.name).into_owned();
-        let short = middle_truncate(&name, name_chars).into_owned();
         let namespace = display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned();
         let store = display_safe(&row.store.name).into_owned();
         let state = catalog.eso_state(row.state);
-        let tone = eso_state_tone(row.state).css_class();
+        let tone = eso_state_tone(row.state);
         let last_success = catalog.last_success(row.last_success_at, view.frame.now);
         rsx! {
-            {name_cell(&name, &short, open)}
+            {name_cell(&name, Some(tone), fit.first_width, open)}
             if shown(1) {
                 div { class: "cell", span { "{namespace}" } }
             }
@@ -300,15 +316,10 @@ impl TableKind for ExternalSecretsTable {
                 div { class: "cell", span { "{store}" } }
             }
             if shown(3) {
-                div { class: "cell",
-                    span { class: tone,
-                        i {}
-                        span { "{state}" }
-                    }
-                }
+                {status_cell(&state, tone)}
             }
             if shown(4) {
-                div { class: "cell num", "{last_success}" }
+                div { class: "cell num z", "{last_success}" }
             }
             if shown(5) {
                 {super::eso_history::history_cell(view, &row.key)}
@@ -337,7 +348,7 @@ pub fn pods_screen(view: &View) -> Element {
 /// then the table, edge to edge.
 pub fn table_page<T: TableKind>(view: &View) -> Element {
     rsx! {
-        main { class: "center list",
+        main { class: "center list on-slab",
             {freshness_header::<T>(view)}
             {super::banner::access(view, T::TABLE)}
             {filter_row::<T>(view)}
@@ -466,7 +477,6 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         table_ui.viewport_height,
     );
     let fit = fit::<T>(view, &snapshot, window.start, window.len);
-    let name_chars = name_chars_in(fit.first_width);
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
     let checked = table_ui.checks(&snapshot.checks);
     let checking = checked.any();
@@ -492,7 +502,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
                 washed: snapshot.highlight_changes
                     && wash.observe(row.key(), T::status_of(row), now),
             };
-            row_element::<T>(view, &snapshot, index, row, marks, &fit, name_chars)
+            row_element::<T>(view, &snapshot, index, row, marks, &fit)
         })
         .collect();
     wash.end_frame();
@@ -502,7 +512,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let bar = group::selection_bar(view, T::TABLE);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
-    let empty = (snapshot.row_count() == 0).then(|| empty_text::<T>(view));
+    let empty = (snapshot.row_count() == 0).then(|| empty_state::<T>(view));
     let mut table_handle = view.handles.table;
     let focus_on_mount =
         view.ui.focus == Region::Table && !table_ui.filter_focused && !view.ui.picker.open;
@@ -588,9 +598,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
                             Vec::new()
                         })
                 },
-                if let Some(empty) = empty {
-                    div { class: "empty", "{empty}" }
-                }
+                {empty}
                 div { class: "spacer", height: "{top}px" }
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
@@ -630,7 +638,7 @@ fn fit<T: TableKind>(
         name.value = name_want(
             snapshot
                 .window(start, len)
-                .map(|row| row.key().name.chars().count()),
+                .map(|row| row.key().name.as_ref()),
         );
     }
     for row in snapshot.window(start, len) {
@@ -684,7 +692,6 @@ fn row_element<T: TableKind>(
     row: &T::Row,
     marks: RowMarks,
     fit: &Fit,
-    name_chars: usize,
 ) -> Element {
     let key = row.key().clone();
     let dom_key = format!(
@@ -756,8 +763,8 @@ fn row_element<T: TableKind>(
                 click_view
                     .update(move |ui| {
                         let table = snapshot.table;
-                        // The drawer opens on the row, or follows it (over the list under
-                        // 1 280 px, where the second click of a double click lands).
+                        // The detail of the row takes the place of the list (the second click
+                        // of a double click lands on it).
                         let mut effects = crate::drawer::click_row(
                             ui,
                             snapshot.as_ref(),
@@ -775,7 +782,7 @@ fn row_element<T: TableKind>(
                 }
             },
             {check}
-            {T::cells(view, row, fit, name_chars, open)}
+            {T::cells(view, row, fit, open)}
             {more}
         }
     }
@@ -792,11 +799,7 @@ fn header_cell<T: TableKind>(view: &View, column: SortColumn, short: bool) -> El
         label.clone()
     };
     let arrow = sort_arrow(snapshot.sort, column);
-    let class = if T::is_numeric(column) {
-        "th num"
-    } else {
-        "th"
-    };
+    let class = header_class(T::is_numeric(column), arrow.is_some());
     let current = snapshot.sort;
     let click_view = view.clone();
     rsx! {
@@ -825,6 +828,16 @@ fn header_cell<T: TableKind>(view: &View, column: SortColumn, short: bool) -> El
     }
 }
 
+/// The class of a header: right over the numbers, in the first ink when it sorts.
+pub(super) fn header_class(numeric: bool, sorted: bool) -> &'static str {
+    match (numeric, sorted) {
+        (true, true) => "th num sorted",
+        (true, false) => "th num",
+        (false, true) => "th sorted",
+        (false, false) => "th",
+    }
+}
+
 /// The symbol a short header shows (a narrow table): `↻` for the restarts.
 fn short_header(column: SortColumn) -> &'static str {
     match column {
@@ -833,25 +846,19 @@ fn short_header(column: SortColumn) -> &'static str {
     }
 }
 
-/// The text of an empty table: loading, filter without result, or no object.
-fn empty_text<T: TableKind>(view: &View) -> String {
-    let catalog = view.catalog();
+/// What a table without a row shows: the rows to come while they are read, else why there
+/// is none.
+fn empty_state<T: TableKind>(view: &View) -> Element {
     let snapshot = T::snapshot(&view.frame);
     if let Some(totals) = list_totals(&view.frame.status, T::KIND)
         && !totals.done
     {
-        return loading_text(view, T::KIND, totals);
+        return ghost_rows();
     }
-    if !snapshot.filter.is_empty() {
-        return catalog.filter_no_result(&snapshot.filter);
-    }
-    if let Some(text) = super::lists::empty_view_text(view, snapshot.view) {
-        return text;
-    }
-    if let Some(text) = super::lists::empty_namespace_text(catalog, &snapshot.namespace) {
-        return text;
-    }
-    catalog.text(T::EMPTY_KEY)
+    let nothing = view.catalog().text(T::EMPTY_KEY);
+    let (filter, namespace) = (&snapshot.filter, &snapshot.namespace);
+    let empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+    empty_list(view, T::TABLE, empty)
 }
 
 /// A scroll of the rows: new window, and `ScrollStateChanged` when leaving or reaching

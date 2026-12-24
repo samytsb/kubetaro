@@ -1,8 +1,7 @@
 /* ======================================================================
-   Lists (Triage, frame A2): the saved-view tabs of the main bar, the filter row
-   (tokens, the "/" field, the sort label), the table edge to edge (34 px rows under a
-   32 px header) and the detail drawer on its right (560 px at first, docked from 1 280 px,
-   over the list below). Colors and shared sizes are kd-tokens variables.
+   Lists: the saved-view tabs of the main bar, the filter row (tokens, the "/" field, the
+   sort label), the table edge to edge (34 px rows under a 32 px header), and the place of
+   the detail and of the issue pane. Colors and shared sizes are kd-tokens variables.
    ====================================================================== */
 
 /* ---------- Saved views in the main bar ---------- */
@@ -24,44 +23,43 @@
 /* ---------- A list page: no padding, the table runs edge to edge ---------- */
 .center.list { padding: 0; }
 .center.list > .fresh { margin: var(--space-3) var(--content-pad) 0; }
+.center.list > .fresh + .access { margin-top: var(--space-2); }
 .center.list > .access, .center.list > .kind-banner { margin-left: var(--content-pad); margin-right: var(--content-pad); }
 
-/* ---------- Filter row (44 px) ---------- */
+/* ---------- The bar of a list ---------- */
 .fbar {
-  flex: none; height: var(--fbar-h); display: flex; align-items: center; gap: var(--space-2); min-width: 0;
-  padding: 0 var(--content-pad); border-bottom: var(--border) solid var(--line); white-space: nowrap;
+  flex: none; height: var(--fbar-h); display: flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 0 var(--content-pad); white-space: nowrap; font-size: 12.5px; font-stretch: 91%;
 }
+/* A chip is one filter; its cross removes it. */
 .tok {
-  position: relative; flex: none; display: inline-flex; align-items: stretch; height: 24px; max-width: 260px;
-  border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden;
-  font-size: var(--fs-sm); color: var(--text); cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out);
+  position: relative; flex: none; display: inline-flex; align-items: stretch; height: var(--r-size-chip); max-width: 280px;
+  border-radius: var(--r-radius-control); background: var(--r-slab-wash-2); overflow: hidden; color: var(--text); cursor: pointer;
 }
-.tok:hover { background: var(--hover-wash); }
-.tok > span { display: flex; align-items: center; padding: 0 7px; min-width: 0; }
-.tok > span + span, .tok > .x { border-left: var(--border) solid var(--line); }
-.tok .k { color: var(--text-3); }
-.tok .v { overflow: hidden; text-overflow: ellipsis; }
-.tok .x { padding: 0 5px; color: var(--text-3); }
-.tok .x .chev { display: flex; }
+.tok:hover { background: var(--r-slab-wash-3); }
+.tok > span { display: flex; align-items: center; padding: 0 2px 0 6px; min-width: 0; }
+.tok > span:first-child { padding-left: 9px; }
+.tok .k { color: var(--text-2); }
+.tok:hover .k { color: var(--text); }
+.tok .v { overflow: hidden; text-overflow: ellipsis; font-weight: 540; }
 /* The namespace token: a button over its name, its value and its chevron, which opens
    the popover under it. */
 .tok .tok-open {
   display: flex; align-items: stretch; min-width: 0; margin: 0; padding: 0; border: 0;
   background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
-.tok .tok-open > span { display: flex; align-items: center; padding: 0 7px; min-width: 0; }
-.tok .tok-open > span + span { border-left: var(--border) solid var(--line); }
-.tok .tok-open > .x { padding: 0 5px; }
+.tok .tok-open > span { display: flex; align-items: center; padding: 0 0 0 6px; min-width: 0; }
+.tok .tok-open > span:first-child { padding-left: 9px; }
+.tok .tok-open > .x { padding: 0 7px 0 4px; color: var(--text-2); }
 .tok .tok-open:focus-visible { outline: none; }
-.tok:has(.tok-open:focus-visible) { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.tok:has(.tok-open:focus-visible) { box-shadow: 0 0 0 var(--focus-ring-width) var(--r-focus); }
 /* The popover of the namespace token: lifted over the list while open, with the
    transparent catcher of the menus over the window (a click outside closes it); the
    token stays over the catcher (a click on it closes it too). */
 .ns-pick { position: relative; flex: none; display: inline-flex; }
 .ns-pick.open { z-index: 25; }
 .ns-pick .tok { z-index: 1; }
-.ns-pick.open .tok { background: var(--hover-wash); }
+.ns-pick.open .tok { background: var(--r-slab-wash-3); }
 .ns-menu {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: 260px; padding: 6px;
   display: flex; flex-direction: column; gap: var(--space-1); white-space: nowrap;
@@ -93,48 +91,45 @@
 .ns-list .box.on { background: var(--btn-bg); box-shadow: none; }
 .ns-none { margin: 0; padding: var(--space-1) var(--space-2) var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
 .tok .x.clear {
-  position: relative; z-index: 1; display: flex; align-items: center; border: 0; border-left: var(--border) solid var(--line);
-  background: transparent; color: var(--text-3); cursor: pointer;
-  transition: color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+  position: relative; z-index: 1; display: flex; align-items: center; width: 24px; justify-content: center; padding: 0; border: 0;
+  background: transparent; color: var(--text-2); cursor: pointer;
 }
-.tok .x.clear:hover { color: var(--text); background: var(--hover-wash); }
-.tok.ns.set .v, .tok.status .v { color: var(--text); }
+.tok .tok-open:has(+ .x.clear) > .x { display: none; }
+.tok .x.clear:hover { color: var(--text); background: var(--r-slab-wash-2); }
 /* The filter field: as wide as its placeholder (a hidden sizer in the same cell of a
-   grid), the "/" keycap right after the text; in a narrow row it gives up width and
-   its text ends with an ellipsis. */
+   grid), the "/" keycap at its end; in a narrow row it gives up width and its text ends with
+   an ellipsis. */
 .finput {
-  flex: 0 1 auto; min-width: 96px; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h);
-  margin-left: var(--space-1); padding: 0 6px; border-radius: var(--radius-md); color: var(--text-3); cursor: text;
-  transition: box-shadow var(--dur-hover) var(--ease-out);
+  flex: 0 1 auto; min-width: 148px; display: inline-flex; align-items: center; gap: 6px; height: var(--r-size-control);
+  padding: 0 6px 0 var(--space-2); border-radius: var(--r-radius-control); color: var(--text-2); cursor: text;
+  background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line);
 }
 .finput .icon { flex: none; }
 .finput .fsize { flex: 0 1 auto; min-width: 0; height: 100%; display: inline-grid; align-items: center; }
 .finput .fsize > * { grid-area: 1 / 1; }
 .finput .sizer {
   min-width: 0; visibility: hidden; overflow: hidden; white-space: pre; padding-right: 2px;
-  font-family: var(--ui); font-size: var(--fs-md);
 }
 .finput input {
   width: 100%; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; text-overflow: ellipsis;
-  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); caret-color: var(--accent);
+  color: var(--text); caret-color: var(--accent);
   -webkit-user-select: text; user-select: text; cursor: text;
 }
-.finput input::placeholder { font-family: var(--ui); font-size: var(--fs-md); color: var(--text-3); text-overflow: ellipsis; }
+.finput input::placeholder { color: var(--text-3); text-overflow: ellipsis; }
 .finput input:focus-visible { outline: none; box-shadow: none; }
-.finput.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.finput.focus { box-shadow: 0 0 0 var(--focus-ring-width) var(--r-focus); }
 .finput .kbd { flex: none; }
-/* "Columns c" of every list (its column chooser): a quiet ringed button, as the tokens;
-   its popover is the one of the namespace token, without the search field. */
+/* "Columns c" of every list (its column chooser): a word and its key, without a ground, as
+   it filters nothing; its popover is the one of the namespace token, without the search
+   field. */
 .cols-pick { position: relative; flex: none; display: inline-flex; }
 .cols-pick.open { z-index: 25; }
 .cols-pick .cols-toggle { position: relative; z-index: 1; }
 .cols-pick.open .cols-toggle { background: var(--hover-wash); color: var(--text); }
 .ns-list .option.fixed { color: var(--text-3); cursor: default; }
 .cols-toggle {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 var(--space-2);
-  border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: var(--r-size-control); padding: 0 6px 0 var(--space-2);
+  border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); font-size: inherit; white-space: nowrap; cursor: pointer;
 }
 .cols-toggle:hover { background: var(--hover-wash); color: var(--text); }
 .fbar-right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
@@ -143,30 +138,22 @@
 .fbar-right .frozen i { flex: none; }
 .fbar-right .frozen .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sortlbl {
-  flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent;
-  font-size: var(--fs-md); color: var(--text-3); cursor: pointer; transition: color var(--dur-hover) var(--ease-out);
+  flex-shrink: 1000; min-width: 0; height: 24px; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent;
+  font-size: inherit; color: var(--text-3); cursor: pointer;
 }
-.sortlbl:hover { color: var(--text-2); }
-
-/* ---------- The table of a list: edge to edge, no frame ---------- */
-.center.list .table { border-radius: 0; box-shadow: none; }
-.center.list .th { padding: 0 10px; }
-.center.list .cell { padding: 0 10px; }
-/* The name follows the box of the row, which holds the padding of the panel. */
-.center.list .row > .rcheck + .cell, .center.list .thead > .rcheck + .th { padding-left: 10px; }
-.center.list .row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.sortlbl:hover { color: var(--text); }
 
 /* ---------- The boxes of the checked rows (src/ui/checks.rs) ---------- */
 /* The first track of a list (CHECK_WIDTH, src/table.rs), in the header and in the rows. The
    whole cell takes the click: the box alone is too small a target. */
 .rcheck {
-  height: 100%; min-width: 0; padding: 0 0 0 var(--content-pad); display: flex; align-items: center;
+  height: 100%; min-width: 0; padding: 0 0 0 10px; display: flex; align-items: center;
   border: 0; background: transparent; cursor: pointer;
 }
 .rcheck.none { cursor: default; }
 .rcheck > .box {
   flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
+  border-radius: var(--r-radius-key); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
 }
 .rcheck:hover > .box { box-shadow: inset 0 0 0 1px var(--text-2); background: var(--hover-wash); }
 .rcheck > .box.on, .rcheck > .box.some { background: var(--btn-bg); box-shadow: none; }
@@ -175,11 +162,13 @@
    (`.checking`). The one of the header is always there. */
 .row > .rcheck > .box { opacity: 0; }
 .row:hover > .rcheck > .box, .row.sel > .rcheck > .box, .table.checking .row > .rcheck > .box { opacity: 1; }
-/* A checked row takes a tint of mint, never an edge: the 2 px edge and the neutral
-   wash stay those of the current row. */
-.center.list .row.checked { background: var(--r-row-checked); }
-.center.list .row.checked:hover { background: var(--r-row-checked-2); }
-.center.list .row.sel.checked { background: var(--r-row-checked-2); }
+/* A checked row takes a tint of mint, never an edge: the ring and the neutral ground stay
+   those of the current row. */
+.row.checked { background: var(--r-row-checked); }
+.row.checked:hover, .row.sel.checked { background: var(--r-row-checked-2); }
+/* Checked rows that follow each other are one block. */
+.row.checked:not(.sel) + .row.checked:not(.sel) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.row.checked:not(.sel):has(+ .row.checked:not(.sel)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Tertiary text is never drawn on a tinted row. */
 .row.checked .st.done { color: var(--text-2); }
 
@@ -189,7 +178,7 @@
    menu of a row has its catcher there. Under the menu of a row (6). When the drawer lies over
    the list, its right edge is the one of the drawer (set by Rust). */
 .selbar-slot {
-  position: absolute; z-index: 3; left: 0; bottom: var(--r-size-md); padding: 0 var(--space-3);
+  position: absolute; z-index: 3; left: 0; right: 0; bottom: var(--r-size-md); padding: 0 var(--space-3);
   display: flex; justify-content: center; container-type: inline-size; pointer-events: none;
 }
 .selbar {
@@ -291,41 +280,31 @@
 
 /* ---------- The "⋮" of a row and its menu (src/ui/row_menu.rs) ---------- */
 /* The last track of a list (ROW_MENU_WIDTH, src/table.rs): the button, then
-   --space-3, so that its dots end where the content of the panel ends. Seen on hover,
+   the inset of the rows once more. Seen on hover,
    on the selected row and while its menu is open; the rows of the Issues screen too. */
 .rmenu { position: relative; height: 100%; display: flex; align-items: center; }
-.row > .rmenu { padding-right: var(--space-3); }
 .irow > .rmenu { flex: none; margin-right: calc(-1 * var(--space-1)); }
 .rmenu > .icon-btn { opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
 .row:hover > .rmenu > .icon-btn, .row.sel > .rmenu > .icon-btn, .irow:hover > .rmenu > .icon-btn,
 .irow.on > .rmenu > .icon-btn, .rmenu.open > .icon-btn { opacity: 1; }
 .rmenu.open > .icon-btn { background: var(--hover-wash); color: var(--text); }
-/* ---------- Columns of the main panel with the drawer docked ---------- */
-/* The drawer brings its own width, set by Rust. */
-.cols.with-drawer { grid-template-columns: minmax(0, 1fr) auto; }
 
-/* ---------- Side panels: the detail drawer and the issue pane ---------- */
+/* ---------- The detail, in the place of the list, and the issue pane beside the issues ---------- */
 .drawer, .pane {
   position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--app); border-left: var(--border) solid var(--line); outline: none;
+  background: var(--app); outline: none;
 }
+.pane { border-left: var(--border) solid var(--line); }
 .drawer:focus-visible, .pane:focus-visible { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-.drawer.docked, .pane.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
-.drawer.over, .pane.over {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: var(--drawer-w); background: var(--raised);
+.pane.docked { animation: panel-in var(--dur-panel) var(--ease-out); }
+.pane.over {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; background: var(--raised);
   box-shadow: var(--popover-shadow); animation: drawer-in var(--dur-panel) var(--ease-out);
 }
-/* A wide drawer fills the main panel: the list is not drawn under it. */
-.drawer.wide { border-left: 0; }
-/* The left edge drags the width of the drawer, within its bounds. */
-.drawer-edge { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: var(--space-1); cursor: col-resize; }
-.drawer-edge:hover { box-shadow: inset 2px 0 0 var(--line-strong); }
-/* While the edge is dragged, the whole window follows the pointer. */
-.drag-shield { position: fixed; inset: 0; z-index: 100; cursor: col-resize; }
 
 /* A status badge: the dot and the text in the tone of the status. */
 .pbadge {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-md);
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--r-radius-row);
   font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; color: var(--text-2);
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
@@ -339,7 +318,7 @@
 
 /* The cause banner: a chain the app already holds, with a cause. */
 .pbanner {
-  margin: 14px 0 18px; padding: 10px 12px; border-radius: var(--radius-lg);
+  margin: 14px 0 18px; padding: 10px 12px; border-radius: var(--r-radius-table);
   border: var(--border) solid color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash);
 }
 .pbanner .h { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: var(--fw-medium); color: color-mix(in srgb, var(--critical-text) 55%, var(--text)); overflow-wrap: anywhere; }

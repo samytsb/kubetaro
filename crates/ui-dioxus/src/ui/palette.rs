@@ -367,7 +367,7 @@ fn has_namespace_token(view: &View) -> bool {
 }
 
 /// The namespaces the token of the list shown offers (the same on every list,
-/// [`crate::lists::namespace_choices`]); none under a wide drawer or on a screen
+/// [`crate::lists::namespace_choices`]); none under a detail or on a screen
 /// without the token.
 pub fn namespace_target(view: &View) -> NamespaceTarget {
     if view.ui.list_covered() || !has_namespace_token(view) {
@@ -420,21 +420,6 @@ fn kind_name(view: &View, key: &ObjectKey) -> String {
             .map(|kind: &ResourceKind| kind.name.clone())
             .unwrap_or_else(|| Kind::Resource(id).as_str().to_string()),
         kind => kind.as_str().to_string(),
-    }
-}
-
-/// The icon of an object.
-pub(crate) fn object_icon(key: &ObjectKey) -> Element {
-    match key.kind {
-        Kind::Pod => icons::pod(16),
-        Kind::ExternalSecret => icons::sync_object(16),
-        Kind::Secret => icons::key(16),
-        Kind::SecretStore | Kind::ClusterSecretStore => icons::database(16),
-        Kind::ConfigMap => icons::config(16),
-        Kind::Resource(id) if id == argo::applications() => icons::argo(16),
-        Kind::Resource(id) if id == cert_manager::certificates() => icons::certificate(16),
-        kind if kd_api::helm::is_release(kind) => FrameIcon::Helm.draw(16),
-        _ => icons::layers(16),
     }
 }
 

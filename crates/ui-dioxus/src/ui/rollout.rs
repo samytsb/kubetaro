@@ -137,7 +137,7 @@ fn row(
     let back = (!version.current && !version.changes.is_empty())
         .then(|| back(view, key, version, blocked));
     rsx! {
-        li { key: "{revision}", class: if version.current { "version current" } else { "version" },
+        li { key: "{revision}", class: if version.current { "rver current" } else { "rver" },
             div { class: "vhead",
                 span { class: "vnum",
                     "{word} "

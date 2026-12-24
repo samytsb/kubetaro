@@ -44,7 +44,7 @@
 //!   it, Enter keeps it; both give the focus back to the list);
 //! - Enter (or `d`): the detail of the cause; `w`: the full "Why?" of an Application or
 //!   a Certificate (or the pane, for another cause); `y`: "Copy chain"; Escape closes
-//!   a detail drawer opened over the list (`s`, the row menu), else the pane drawn as
+//!   a detail opened from the list (`s`, the row menu), else the pane drawn as
 //!   a drawer (the focus goes back to the list).
 //! - In the pane: the chain keys ([`crate::keys`]), `w`, `y`, Escape back to the list.
 
@@ -613,7 +613,10 @@ pub fn set_folded(ui: &mut UiState, group: IssueGroup, folded: bool) {
 /// ([`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
     let key = issue.cause.key.clone();
-    crate::keys::note_row_click(ui, table_of(&key), key);
+    // A docked pane covers nothing.
+    if !ui.pane_docked() {
+        crate::keys::note_row_click(ui, table_of(&key), key);
+    }
 }
 
 /// A double click in the issue drawer: while the click guard of the row runs, it opens
@@ -779,7 +782,7 @@ fn tab_key(input: &KeyInput) -> Option<Option<IssueTab>> {
 
 /// Keys while the list has the focus (see the module documentation).
 pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
-    // A detail drawer opened over the list (`s` or the row menu on an issue) closes
+    // A detail opened from the list (`s` or the row menu on an issue) closes
     // first on Escape, as on the other lists: the focus goes back to where it was
     // opened from, and the pane of the issue shows again.
     if input.is(&KeyName::Escape) && ui.detail.is_some() {
@@ -866,7 +869,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(vec![Effect::CopyChain(CopyFormat::Markdown)]);
     }
     if input.is(&KeyName::Escape) {
-        if ui.pane.open && !ui.drawer_docked() {
+        if ui.pane.open && !ui.pane_docked() {
             return KeyOutcome::handled(close_pane(ui));
         }
         if ui.issues.header.take().is_some() {
@@ -1167,38 +1170,40 @@ pub fn eyebrow(
         IssueSeverity::NeedsAttention => kd_catalog::why::keys::ATTENTION,
         IssueSeverity::Watching => keys::WATCHING,
     }));
-    if let Some(since) = issue.since {
-        let key = if issue.since_observed {
-            keys::SEEN_SINCE
-        } else {
-            kd_catalog::why::keys::SINCE
-        };
-        parts.push(catalog.text_with(key, &[("time", &catalog.date_time(since, now))]));
-        parts.push(duration(now - since));
+    if let (Some(at), Some(since)) = (issue.since, since(catalog, issue, now)) {
+        parts.push(since);
+        parts.push(duration(now - at));
     }
     parts.join(" · ")
 }
 
-/// "cleared at 14:02 · lasted 1h 12m": the meta of a resolved row.
-pub fn resolved_meta(catalog: &Catalog, resolved: &ResolvedIssue, now: UnixMillis) -> String {
-    let mut parts = vec![catalog.text_with(
+/// "since 06:05", or "seen since 06:05" when the cluster did not give the start; nothing
+/// when nobody knows.
+pub fn since(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> Option<String> {
+    let key = if issue.since_observed {
+        keys::SEEN_SINCE
+    } else {
+        kd_catalog::why::keys::SINCE
+    };
+    issue
+        .since
+        .map(|since| catalog.text_with(key, &[("time", &catalog.date_time(since, now))]))
+}
+
+/// "cleared at 14:02" and "lasted 1h 12m": the two times of a resolved row.
+pub fn resolved_times(
+    catalog: &Catalog,
+    resolved: &ResolvedIssue,
+    now: UnixMillis,
+) -> (String, Option<String>) {
+    let cleared = catalog.text_with(
         keys::CLEARED_AT,
         &[("time", &catalog.date_time(resolved.cleared_at, now))],
-    )];
-    if let Some(lasted) = resolved.lasted {
-        parts.push(catalog.text_with(keys::LASTED, &[("duration", &duration(lasted))]));
-    }
-    parts.join(" · ")
-}
-
-/// The short form of [`resolved_meta`] for a narrow list: "17:46 · 1h 12m" (the
-/// words are in its tooltip).
-pub fn resolved_meta_short(catalog: &Catalog, resolved: &ResolvedIssue, now: UnixMillis) -> String {
-    let mut parts = vec![catalog.date_time(resolved.cleared_at, now)];
-    if let Some(lasted) = resolved.lasted {
-        parts.push(duration(lasted));
-    }
-    parts.join(" · ")
+    );
+    let lasted = resolved
+        .lasted
+        .map(|lasted| catalog.text_with(keys::LASTED, &[("duration", &duration(lasted))]));
+    (cleared, lasted)
 }
 
 /// "Can't read Argo CD Applications: forbidden".

@@ -304,8 +304,8 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
 /// The Overview part of an object of the generic browser: its API version and the key
 /// fields of its kind (those the page shows nowhere else; prose in the UI font), the
 /// part of its group file, its declared ports (each with its forward), then its
-/// conditions (for a kind that has some). The kind itself is in the eyebrow of the
-/// drawer and the meta line.
+/// conditions (for a kind that has some). The kind itself is in the line of
+/// facts of the detail.
 pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let catalog = view.catalog();
     let key = view.ui.detail.as_ref().map(|detail| detail.key.clone());
@@ -436,7 +436,7 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.condition_type, &condition.status).css_class();
+            let tone = condition_tone(&condition.condition_type, &condition.status).code();
             let status = catalog.text(condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -460,8 +460,8 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
                     key: "{index}",
                     class: "cond",
                     title: message.clone().unwrap_or_default(),
-                    span { class: "mono ct", "{kind}" }
-                    span { class: tone, i {} span { "{status}" } }
+                    span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
+                    span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }
                     span { class: "at", "{at}" }
                     if let Some(message) = shown_message {

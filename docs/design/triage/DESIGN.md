@@ -1,10 +1,9 @@
 # Design system: Triage
 
-> This is the look the app ships today. The target is described in
-> [DESIGN.md](../../../DESIGN.md) at the root of the repository, and it replaces this
-> look screen by screen. Until a surface is ported, this file is its reference, but for the
-> colours: since 2026-12-24 every screen takes those of the root file, light or dark. Paths
-> in code font below start at the root of the repository.
+> History since 2026-12-24: every screen follows [DESIGN.md](../../../DESIGN.md) at the root
+> of the repository, which wins on sizes, letters, colours and places. This file still says
+> what the parts of a screen are and which words they hold, where the root file does not.
+> Paths in code font below start at the root of the repository.
 
 The design tokens of Kubetaro. The visual direction is **Triage**
 ([`docs/design/triage/direction-a-triage.html`](direction-a-triage.html),
@@ -133,9 +132,7 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 | `SWITCHER_HEIGHT` | 34 | `NAV_ITEM_HEIGHT` | 28 |
 | `CONTENT_PADDING` | 16 | `SECTION_GAP` | 12 |
 | `TABLE_ROW_HEIGHT` | 34 | `TABLE_HEADER_HEIGHT` | 32 |
-| `FILTER_BAR_HEIGHT` | 44 | `DRAWER_WIDTH` (`--drawer-w`) | 560 |
-| `DRAWER_MIN_WIDTH` (`--drawer-min-w`) | 440 | `DRAWER_MAX_WIDTH` (`--drawer-max-w`) | 960 |
-| `DRAWER_LIST_MIN_WIDTH` | 400 | | |
+| `FILTER_BAR_HEIGHT` | 44 | `ASSISTANT_WIDTH` (`--assistant-w`) | 440 |
 | `CONTROL_HEIGHT`, `BUTTON_HEIGHT` | 28 | `KEYCAP_SIZE` | 18 (on white 7 %) |
 | `CONTEXT_PICKER_WIDTH` (`--picker-w`) | 720 | `ICON_BUTTON_SIZE` | 24 |
 | `CONTEXT_PICKER_TOP` (`--picker-top`) | 92 | `CONTEXT_PICKER_ROW_HEIGHT` (`--picker-row-h`) | 54 |
@@ -146,10 +143,8 @@ Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25)
 `main_panel_width(window)` and `main_body_height(window)` give the size of the pages
 inside the main panel. Radii: 6 to 8 for controls (`RADIUS_MD`, `RADIUS_LG`), 10 the
 main panel (`RADIUS_PANEL`), 12 dialogs, popovers and menus (`RADIUS_XL`), 4 keycaps and
-tags. Breakpoints: window 1100 x 700 minimum, the detail drawer docked beside the
-list from 1280 px (`DRAWER_DOCKED_MIN_WIDTH`, `drawer_docked`), over the list below.
-`drawer_width(wanted, window)` keeps a dragged width between the drawer's bounds and
-leaves the list 400 px at least.
+tags. Breakpoints: window 1100 x 700 minimum, the issue pane docked beside the issues
+from 1280 px (`PANE_DOCKED_MIN_WIDTH`, `pane_docked`), over them below.
 
 ## The window
 
@@ -313,6 +308,11 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
 
 ## Detail drawer (frames A2, A3)
 
+> History since 2026-12-24: the detail opens in the place of its list and follows the
+> top-level `DESIGN.md` (rules V4 and D1 to D8 of `docs/behaviour.md`). What follows is
+> the drawer as it was, kept for the parts whose words did not change; its width tokens
+> are gone.
+
 The detail of one object, every kind (Pods, ExternalSecrets, stores, Secrets and
 ConfigMaps, Argo CD Applications, Certificates, the generic kinds), in one drawer on
 the right of its list. The list stays visible and usable on its left: the main bar
@@ -445,6 +445,11 @@ other layer: no peek, no full page.
 
 ## Issues (frame A1)
 
+> History since 2026-12-24: the Issues screen follows the top-level `DESIGN.md` (its row
+> "Issue row") and the rules I1 to I8 of `docs/behaviour.md`. What follows keeps the parts
+> and the words that did not change; where a size, a letter or a colour differs, the
+> top-level file wins.
+
 `crates/ui-dioxus/assets/issues.css`, the rules in `docs/behaviour.md` (I1 to I7).
 
 - **Main bar**: "Issues", then the tabs "Open n", "Watching n", "Resolved today n" (the
@@ -509,6 +514,12 @@ other layer: no peek, no full page.
   over its top right on `--pop`), and the actions row of the "Why?".
 
 ## Why? (the right pane of frame A1)
+
+> History since 2026-12-24: the "Why?" follows the top-level `DESIGN.md` (its layout, the
+> row "Link of Why") and the rules R1 to R3 and R9 of `docs/behaviour.md`. What follows
+> keeps the anatomy whose words did not change; where a size, a letter or a colour differs,
+> the top-level file wins. The rail is the one of the issue pane, of a page under 900 px and
+> of a chain of more than four steps.
 
 One component for every object (`ui::why`, its model `why_chain`): the chain of the
 core (a Pod, an ExternalSecret), an Argo CD Application, a cert-manager Certificate, and
@@ -580,25 +591,9 @@ drawer.
 
 ## Logs tab (frame A6)
 
-- **Toolbar**, padding 12 24, a `--line` under it, 8 px gaps, controls 28 px, radius
-  7, a `--line-strong` ring: the container select (13 px medium, as wide as its label,
-  a chevron); the segmented controls "Current | Previous run" and "All | ● Error n |
-  ● Warn n | Info n" (12 px `--text-2`, the pressed segment `--text` on white 7 %,
-  `--line` between segments, the dots red and amber; a count of four digits in short,
-  "1.4k", the exact count in the tooltip); the search (260 to 300 px, the accent ring
-  and the focus halo while it has the focus, "3 / 9" in 12 px `--text-2`, `--text-3`
-  with no match, ↑ ↓ as a pair 2 px apart); then, kept together at the right (they go to
-  a second row before the search gets under 260 px), the toggles with a 22 x 13 switch
-  (white 14 %, the accent and a white knob when on): Timestamps (a clock), Wrap and
-  Follow as their icon and switch (the label in the tooltip); Paused (a pause icon and
-  its label, on while the stream is paused); the download icon button. In a drawer of
-  the default width the toggles take the second row; in a wide drawer at 1440 px the
-  row holds in the five languages with a full buffer (counts of four digits), the
-  search text keeping at least 120 px.
-- **Toolbar of a workload**: the Pod select comes first, the same control as the
-  container's: "All Pods (3)", or a Pod name of 30 characters at most cut in its middle
-  (drawn over the native select, which would cut its end; 290 px at most). In a drawer of
-  the default width the toolbar then takes four rows, three for a Pod.
+> Since 2026-12-24 the bar, the pill of the new lines and their shapes follow the
+> top-level `DESIGN.md` (row "Logs"). What follows is what a line and a state hold.
+
 - **State line**: only for what needs words (connecting, waiting, paused, cut, the
   current run ended, a failure, dropped lines): 12 px, a dot in its tone (cut amber, a
   failure on the critical wash with the action and the code). A live stream and a
@@ -617,12 +612,15 @@ drawer.
   the advances). For a workload the short name of the Pod is between the time and the
   level, a column as wide as the longest (14 characters at most): `--text` on the first
   line of a Pod, `--text-3` on the ones that follow it; no colour tells the Pods apart.
-- **"12 new lines · resume End"**: a 30 px accent pill (radius 15, white text, the
-  popover shadow), 24 px from the right and 16 px from the bottom of the lines.
 - **Download toast**: the toast of the exec, "Saved to <path>", "Show in Finder" as a
   `--link`, a close button; a failure with a `--critical` bar.
 
 ## Context picker (frame A7)
+
+> History since 2026-12-24: the context picker follows the top-level `DESIGN.md` (its row
+> "Context picker, first launch") and
+> P2, P3 and P6 of `docs/behaviour.md`. What follows keeps the parts and the words that did
+> not change; where a size, a letter or a colour differs, the top-level file wins.
 
 The first launch (and a launch with no usable `current-context`), ⌘O, a click on the
 context switcher, "Switch context…" of the
@@ -839,6 +837,11 @@ reason, then what to do ("Open its detail, then try again") on its own line in
 
 ## Port-forwards
 
+> History since 2026-12-24: the port-forwards follow the top-level `DESIGN.md` (its row
+> "Port-forward row") and
+> L8 of `docs/behaviour.md`. What follows keeps the parts and the words that did
+> not change; where a size, a letter or a colour differs, the top-level file wins.
+
 A forward runs `kubectl port-forward --address=127.0.0.1` for one object. It writes
 nothing to the cluster, so it is not one of the protected actions; it opens access from
 this machine to something in the cluster, so it is still confirmed, with a clear Start.
@@ -920,12 +923,17 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
 
 ## Assistant panel
 
+> History since 2026-12-24: the assistant follows the top-level `DESIGN.md` (its row
+> "Assistant") and C1 to C6 of `docs/behaviour.md`. What follows keeps the parts and the
+> words that did not change; where a size, a letter or a colour differs, the top-level
+> file wins.
+
 The cluster assistant reads and proposes; it never acts. Its panel (⌘J) is a drawer in
 the detail drawer's family, and its proposals are cards whose buttons open the usual
 dialogs.
 
 ```
-┌──────────────────────────── 440 px (--drawer-min-w) ─┐
+┌──────────────────────────── 440 px (--assistant-w) ──┐
 │ [chat] Assistant · prod-eu-1        ⚙   ⊕   ✕  esc │  .as-head, --mainbar-h
 ├─────────────────────────────────────────────────────┤
 │ ↗ Sent to https://llm.example.internal/v1: your     │  .as-notice: --well, --fs-xs
@@ -954,7 +962,7 @@ dialogs.
 ```
 
 - **Frame**: the last child of the columns, `position: absolute` at the right, 440 px
-  (`--drawer-min-w`), `z-index` 5 (above the detail drawer's 4), on `--raised` with a 1 px
+  (`--assistant-w`), `z-index` 5 (above the issue pane's 4), on `--raised` with a 1 px
   `--line` on its left and `--popover-shadow`; it slides in with `--dur-panel` and
   `--ease-out` (none under reduce motion). It is not modal, and inert with the rest under
   a dialog. The header is the main bar's height: the chat icon, "Assistant" in `--fs-md`

@@ -17,8 +17,8 @@ use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key};
 use kd_ui_dioxus::state::{Region, Screen, UiState};
 use kd_ui_dioxus::why_chain::{
-    ArgoInput, CertInput, SIBLINGS_GROUP, WhyChain, WhyState, argo_chain, cert_chain,
-    double_click_object, focus_order, node_objects,
+    ArgoInput, CertInput, SIBLINGS_GROUP, WhyChain, WhyState, WhyStep, argo_chain, cert_chain,
+    double_click_object, focus_order, node_objects, steps,
 };
 
 /// The table of the screen, with the row of `key`.
@@ -147,6 +147,10 @@ fn press(
             chain_focus: &order,
             chain_objects: &objects,
             chain_shown: true,
+            chain_steps: &steps(&chain.lines)
+                .iter()
+                .map(WhyStep::stops)
+                .collect::<Vec<_>>(),
             logs: Default::default(),
             known_chain: false,
             exec_block: None,
@@ -388,4 +392,46 @@ fn y_copies_a_quiet_why_too() {
         outcome.effects,
         vec![Effect::CopyChain(CopyFormat::Markdown)]
     );
+}
+
+#[test]
+fn left_and_right_go_along_a_chain_and_past_its_ends_to_the_tabs() {
+    let key = fixture::argo_app("payments-api");
+    let chain = chain_for(&key, false);
+    let table = table_of(&key);
+    let stops: Vec<Vec<ChainFocus>> = steps(&chain.lines).iter().map(WhyStep::stops).collect();
+    let [resources, sync, application] = stops.as_slice() else {
+        panic!("three steps: {stops:?}");
+    };
+    assert!(resources.len() > 1, "the resources share one step");
+    let mut ui = fixture::detail_ui(key.clone(), DetailTab::Why);
+    ui.screen = Screen::Kind(kd_api::resources::argo::applications());
+    ui.focus = Region::Detail;
+    if let Some(detail) = ui.detail.as_mut() {
+        detail.failing = true;
+    }
+    let go = |ui: &mut UiState, name: KeyName| {
+        let outcome = press(ui, &table, &chain, KeyInput::plain(name));
+        assert_eq!(sent(&outcome), Vec::new());
+        (
+            ui.why.cursor_for(&key),
+            ui.detail.as_ref().map(|detail| detail.tab),
+        )
+    };
+    let why = Some(DetailTab::Why);
+    // The cursor starts on the Application, the last step.
+    assert_eq!(go(&mut ui, KeyName::ArrowLeft), (Some(sync[0]), why));
+    assert_eq!(go(&mut ui, KeyName::ArrowLeft), (Some(resources[0]), why));
+    // From any stop of a step, → goes to the next step.
+    assert_eq!(go(&mut ui, KeyName::ArrowDown), (Some(resources[1]), why));
+    assert_eq!(go(&mut ui, KeyName::ArrowRight), (Some(sync[0]), why));
+    assert_eq!(
+        go(&mut ui, KeyName::ArrowRight),
+        (Some(application[0]), why)
+    );
+    // Past the last step, the tab beside; back on the tab, the cursor is where it was.
+    let (cursor, tab) = go(&mut ui, KeyName::ArrowRight);
+    assert_eq!(cursor, Some(application[0]));
+    assert_eq!(tab, Some(DetailTab::Events));
+    assert_eq!(go(&mut ui, KeyName::ArrowLeft), (Some(application[0]), why));
 }

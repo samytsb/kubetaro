@@ -588,7 +588,17 @@ pub fn arrow_out(size: u32) -> Element {
     icon(size, rsx! { path { d: "M5.5 10.5 11 5M6.5 4.5H11.5V9.5" } })
 }
 
-/// Two arrows pointing out to opposite corners ("⤢": the drawer takes the whole panel).
+/// An arrow to the left: back to the list.
+pub fn arrow_left(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M12.5 8h-9M7 4 3 8l4 4" } })
+}
+
+/// An arrow to the right: from an object to the one it stops.
+pub fn arrow_right(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M3.5 8h9M9 4l4 4-4 4" } })
+}
+
+/// Two arrows pointing out to opposite corners ("⤢": the panel of the shells takes more room).
 pub fn expand(size: u32) -> Element {
     icon(
         size,
@@ -596,7 +606,7 @@ pub fn expand(size: u32) -> Element {
     )
 }
 
-/// Two arrows pointing in from opposite corners (the drawer goes back beside the list).
+/// Two arrows pointing in from opposite corners (the panel of the shells goes back).
 pub fn collapse(size: u32) -> Element {
     icon(
         size,

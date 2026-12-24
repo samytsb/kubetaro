@@ -1,15 +1,15 @@
-//! The action bar of an object ([`crate::actions`]): the buttons of the header of the
-//! detail drawer (the menu of a row draws the same actions as items,
-//! [`super::row_menu`]). The kind's own buttons come first ("Logs l", "Shell s",
-//! "Redirection de port… ⇧F", "Mettre à l'échelle…", "Redémarrer…", "Cordonner…" or
-//! "Décordonner…" and "Drainer…" of a Node, "Déclencher…" and "Suspendre…" or
-//! "Reprendre…" of a CronJob: the one that applies to the state the app holds,
-//! [`crate::actions::state_of`]), then "Éditer ⌘E"
-//! (the YAML tab in edit mode), then
-//! "Supprimer… ⌘⌫" in the danger style (its label and trash icon in the critical text,
-//! on the plain button face). A gated button is
-//! disabled with its reason as its tooltip and the accessible description of the
-//! button (a hidden element it points to). The row wraps in a narrow drawer.
+//! The actions of an object ([`crate::actions`]) on the line of the name of its detail (the
+//! menu of a row draws the same ones as items, [`super::row_menu`]). The kind's own come
+//! first ("Logs l", "Shell s", "Redirection de port… ⇧F", "Mettre à l'échelle…",
+//! "Redémarrer…", "Cordonner…" or "Décordonner…" and "Drainer…" of a Node, "Déclencher…"
+//! and "Suspendre…" or "Reprendre…" of a CronJob: the one that applies to the state the app
+//! holds, [`crate::actions::state_of`]), then "Éditer ⌘E" (the YAML tab in edit mode), then
+//! "Supprimer… ⌘⌫" in the critical ink. A gated action is disabled with its reason as its
+//! tooltip and its accessible description (a hidden element it points to).
+//!
+//! The line never wraps ([`bar`]): the actions it has no room for go into its "⋯", the
+//! kind's own from the right, then "Éditer", then "Supprimer…", and the name takes what is
+//! left.
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
@@ -19,6 +19,7 @@ use kd_catalog::operate::keys as operated;
 
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place, Surface};
+use crate::text::{Face, face_width};
 
 /// The id of the hidden reason of "Redirection de port…" on the bar of the detail.
 pub const DETAIL_FORWARD_REASON_ID: &str = "detail-forward-reason";
@@ -161,28 +162,100 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
     Some(icon)
 }
 
-/// The bar buttons of `key` on `surface`: its kind's own (in the state the app holds,
-/// [`crate::actions::state_of`]), then Edit, then Delete (always last). `logs`: "Logs"
-/// is drawn (the drawer hides it on its Logs tab).
-pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> Element {
-    let mut drawn: Vec<(ObjectAction, Option<String>)> = Vec::new();
+/// An action of the bar, and the reason it is disabled with.
+type Offered = (ObjectAction, Option<String>);
+
+/// The actions of the line of a detail: those it has room for, and those that go into its
+/// "⋯".
+pub(super) struct Bar {
+    /// On the line, in order.
+    shown: Vec<Offered>,
+    /// In the menu, in order.
+    pub folded: Vec<Offered>,
+    /// The width the name of the object has left.
+    pub name_room: f64,
+}
+
+/// The least a name keeps before an action leaves the line for it (about 28 letters of the
+/// title of a detail); a shorter name keeps its own width.
+const NAME_FLOOR: f64 = 300.0;
+
+/// The font size of an action of a detail (the role `nav`; `.dactions .btn`, app.css).
+const ACTION_FONT_SIZE: f64 = 12.8;
+
+/// The width of an action on the line: its paddings, its icon, its word, its keycap and the
+/// gaps between them (`.dactions .btn` and `.kbd`, app.css).
+fn action_width(text: &str, keycap: Option<&str>) -> f64 {
+    let keycap = keycap.map_or(0.0, |keycap| {
+        let least = f64::from(kd_tokens::layout::KEYCAP_SIZE);
+        6.0 + (8.0 + face_width(keycap, 11.0, Face::Strong)).max(least)
+    });
+    16.0 + 14.0 + 6.0 + face_width(text, ACTION_FONT_SIZE, Face::Cell) + keycap + 1.0
+}
+
+/// Which of the actions `widths` wide stay on a line of `room` px. The last `common` ones
+/// are those every kind has (Edit, Delete): the others leave first, from the right, then
+/// Edit, then Delete. Returns the positions that stay.
+fn stay(widths: &[f64], common: usize, room: f64) -> Vec<usize> {
+    let mut kept: Vec<usize> = (0..widths.len()).collect();
+    while !kept.is_empty() && kept.iter().map(|index| widths[*index]).sum::<f64>() > room {
+        let own = kept.len().saturating_sub(common);
+        kept.remove(own.saturating_sub(1));
+    }
+    kept
+}
+
+/// The actions of `key` (its kind's own, in the state the app holds,
+/// [`crate::actions::state_of`]; then Edit, then Delete, always last) shared between a line
+/// of `room` px, which starts with a name `name_width` px wide, and its "⋯". `logs`: "Logs"
+/// is one of them (not on the Logs tab).
+pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_width: f64) -> Bar {
     let held = crate::actions::of_held(&view.frame, view.data.detail.as_deref(), key);
-    for action in held
+    let offered: Vec<Offered> = held
         .into_iter()
         .filter(|action| action.place() == Place::Bar)
-    {
-        if action == ObjectAction::Logs && !logs {
-            continue;
+        .filter(|action| *action != ObjectAction::Logs || logs)
+        .map(|action| {
+            let reason = crate::actions::block(&view.frame, &view.data.protected, key, action)
+                .map(|(code, params)| super::protected::reason_text(view, code, &params));
+            (action, reason)
+        })
+        .collect();
+    let widths: Vec<f64> = offered
+        .iter()
+        .map(|(action, _)| action_width(&label(view, *action), action.keycap()))
+        .collect();
+    let common = offered
+        .iter()
+        .rev()
+        .take_while(|(action, _)| matches!(action, ObjectAction::Edit | ObjectAction::Delete))
+        .count();
+    let kept = stay(&widths, common, room - name_width.min(NAME_FLOOR));
+    let taken: f64 = kept.iter().map(|index| widths[*index]).sum();
+    let mut shown = Vec::new();
+    let mut folded = Vec::new();
+    for (index, action) in offered.into_iter().enumerate() {
+        if kept.contains(&index) {
+            shown.push(action);
+        } else {
+            folded.push(action);
         }
-        let reason = crate::actions::block(&view.frame, &view.data.protected, key, action)
-            .map(|(code, params)| super::protected::reason_text(view, code, &params));
-        drawn.push((action, reason));
     }
+    Bar {
+        shown,
+        folded,
+        name_room: room - taken,
+    }
+}
+
+/// The buttons of the line of `bar`, on the detail of `key`.
+pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
+    let drawn = &bar.shown;
     let button_for = |wanted: ObjectAction| {
         drawn
             .iter()
             .find(|(action, _)| *action == wanted)
-            .map(|(action, reason)| button(view, key, surface, *action, reason.clone()))
+            .map(|(action, reason)| button(view, key, *action, reason.clone()))
     };
     let logs = button_for(ObjectAction::Logs);
     let shell = button_for(ObjectAction::Shell);
@@ -219,26 +292,67 @@ pub fn buttons(view: &View, key: &ObjectKey, surface: Surface, logs: bool) -> El
     }
 }
 
-/// One bar button: its icon, label and keycap; disabled with `reason`, which is its
-/// tooltip and its accessible description. The buttons that act on the cluster take no
-/// pointer event while the click guard of a drawer just opened runs.
-fn button(
+/// An action that left the line, as an item of its "⋯": what the button does, with its key
+/// and its reason.
+pub(super) fn folded_item(
     view: &View,
     key: &ObjectKey,
-    surface: Surface,
     action: ObjectAction,
     reason: Option<String>,
 ) -> Element {
+    let text = label(view, action);
+    let icon = icon_of(action).map(|icon| icon(14));
+    let class = if action == ObjectAction::Delete {
+        "pmenu-item danger"
+    } else {
+        "pmenu-item"
+    };
+    let keycap = action.keycap();
+    let disabled = reason.is_some();
+    let id = reason_id(Surface::Detail, action);
+    let described = reason.as_ref().map(|_| id);
+    let title = reason.clone();
+    let click_view = view.clone();
+    let target = key.clone();
+    rsx! {
+        span { key: "{id}", class: "pmenu-exec", title: title,
+            button {
+                class: class,
+                r#type: "button",
+                role: "menuitem",
+                disabled: disabled,
+                "aria-describedby": described,
+                onclick: move |_| {
+                    let key = target.clone();
+                    click_view
+                        .update(move |ui| {
+                            crate::actions::click(ui, Surface::Detail, &key, action)
+                        })
+                },
+                {icon}
+                "{text}"
+                if let Some(keycap) = keycap {
+                    span { class: "kbd", "{keycap}" }
+                }
+            }
+            if let Some(reason) = reason {
+                span { id: id, class: "protected-reason vh", "{reason}" }
+            }
+        }
+    }
+}
+
+/// One button of the line: its icon, label and keycap; disabled with `reason`, which is
+/// its tooltip and its accessible description. The buttons that act on the cluster take no
+/// pointer event while the click guard of a detail just opened runs.
+fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<String>) -> Element {
     let text = label(view, action);
     let class = match action {
         ObjectAction::Shell => "btn exec",
         ObjectAction::Delete => "btn delete",
         _ => "btn",
     };
-    // "Logs" has no icon on the bar.
-    let icon = icon_of(action)
-        .filter(|_| action != ObjectAction::Logs)
-        .map(|icon| icon(14));
+    let icon = icon_of(action).map(|icon| icon(14));
     let class = if action.gate().is_some() {
         super::protected::guarded_class(view, class)
     } else {
@@ -246,7 +360,7 @@ fn button(
     };
     let keycap = action.keycap();
     let disabled = reason.is_some();
-    let id = reason_id(surface, action);
+    let id = reason_id(Surface::Detail, action);
     let described = reason.as_ref().map(|_| id);
     let title = reason.clone();
     let click_view = view.clone();
@@ -260,7 +374,10 @@ fn button(
                 "aria-describedby": described,
                 onclick: move |_| {
                     let key = target.clone();
-                    click_view.update(move |ui| crate::actions::click(ui, surface, &key, action))
+                    click_view
+                        .update(move |ui| {
+                            crate::actions::click(ui, Surface::Detail, &key, action)
+                        })
                 },
                 {icon}
                 "{text}"
@@ -272,5 +389,30 @@ fn button(
                 span { id: id, class: "protected-reason vh", "{reason}" }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The actions of the kind leave the line first, from the right; then Edit, then Delete.
+    #[test]
+    fn actions_leave_a_full_line_from_the_right_then_edit_then_delete() {
+        let widths = [70.0, 80.0, 180.0, 90.0, 120.0];
+        assert_eq!(stay(&widths, 2, 540.0), [0, 1, 2, 3, 4]);
+        assert_eq!(stay(&widths, 2, 539.0), [0, 1, 3, 4], "Edit stays");
+        assert_eq!(stay(&widths, 2, 300.0), [0, 3, 4]);
+        assert_eq!(stay(&widths, 2, 210.0), [3, 4]);
+        assert_eq!(stay(&widths, 2, 209.0), [4], "Delete stays the longest");
+        assert!(stay(&widths, 2, 100.0).is_empty());
+        assert!(stay(&widths, 2, -10.0).is_empty());
+        assert_eq!(
+            stay(&widths, 1, 539.0),
+            [0, 1, 2, 4],
+            "no Edit on this kind"
+        );
+        assert_eq!(stay(&widths, 0, 420.0), [0, 1, 2, 3]);
+        assert!(stay(&[], 0, 0.0).is_empty());
     }
 }

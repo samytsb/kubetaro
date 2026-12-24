@@ -438,6 +438,72 @@ impl WhyChain {
     }
 }
 
+/// The most steps a chain draws from left to right; a longer one keeps its vertical rail.
+pub const STEPS_ACROSS: usize = 4;
+
+/// One step of a chain, cause first: what stands between two named edges. Most hold one
+/// node; siblings (the resources of an Application, a group and its members) share one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WhyStep<'a> {
+    /// Its nodes and the header of its group, top to bottom.
+    pub lines: Vec<&'a WhyLine>,
+    /// The edge to the step after it.
+    pub out: Option<&'a WhyEdge>,
+}
+
+impl WhyStep<'_> {
+    /// Its first node: the one its number stands for.
+    pub fn first_node(&self) -> Option<&WhyNode> {
+        self.lines.iter().find_map(|line| match line {
+            WhyLine::Node(node) => Some(node.as_ref()),
+            _ => None,
+        })
+    }
+
+    /// Where the keyboard stops in it, top to bottom.
+    pub fn stops(&self) -> Vec<ChainFocus> {
+        self.lines
+            .iter()
+            .filter_map(|line| match line {
+                WhyLine::Node(node) => Some(ChainFocus::Node(node.id)),
+                WhyLine::Group(group) => Some(ChainFocus::Group(group.id)),
+                WhyLine::Edge(_) => None,
+            })
+            .collect()
+    }
+}
+
+/// The steps of a trace. The edge of each member of an unfolded group says the same words:
+/// the first one is the edge to the step of the group, the others are left out.
+pub fn steps(lines: &[WhyLine]) -> Vec<WhyStep<'_>> {
+    let mut steps = Vec::new();
+    let mut current = WhyStep::default();
+    for (index, line) in lines.iter().enumerate() {
+        match line {
+            WhyLine::Edge(edge) if !edge.member => {
+                current.out = Some(edge);
+                steps.push(std::mem::take(&mut current));
+            }
+            WhyLine::Edge(_) => {}
+            WhyLine::Group(_) => {
+                if let Some(WhyLine::Edge(edge)) = lines.get(index + 1)
+                    && edge.member
+                    && !current.lines.is_empty()
+                {
+                    current.out = Some(edge);
+                    steps.push(std::mem::take(&mut current));
+                }
+                current.lines.push(line);
+            }
+            WhyLine::Node(_) => current.lines.push(line),
+        }
+    }
+    if !current.lines.is_empty() {
+        steps.push(current);
+    }
+    steps
+}
+
 /// What j/k move through, top to bottom: the nodes and group headers, each once, then
 /// "Autres pistes (n)" and, unfolded, its rows (rule R3).
 pub fn focus_order(chain: &WhyChain) -> Vec<ChainFocus> {

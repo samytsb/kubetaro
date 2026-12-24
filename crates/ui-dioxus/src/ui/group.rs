@@ -127,14 +127,8 @@ pub(super) fn selection_bar(view: &View, table: TableId) -> Element {
     let name = catalog.text(keys::BAR_NAME);
     let clear = catalog.text(keys::BAR_CLEAR);
     let clear_view = view.clone();
-    // The drawer that lies over the list leaves it at least 400 px: the bar stands there.
-    let covered = if view.ui.detail.is_some() && !view.ui.drawer_docked() {
-        view.ui.drawer_width()
-    } else {
-        0.0
-    };
     rsx! {
-        div { class: "selbar-slot", right: "{covered}px",
+        div { class: "selbar-slot",
             div {
                 class: "{class}",
                 role: "toolbar",

@@ -167,13 +167,6 @@ fn some_hidden(page: (Fixture, UiState)) -> (Fixture, UiState) {
     (fixture, ui)
 }
 
-/// The drawer of the current row, which is not one of the checked ones.
-fn beside_a_drawer(page: (Fixture, UiState)) -> (Fixture, UiState) {
-    let (fixture, mut ui) = page;
-    ui.detail = detail_ui(detail_pod(), kd_api::detail::DetailTab::Overview).detail;
-    (fixture, ui)
-}
-
 /// The menu of the third checked row.
 fn menu() -> (Fixture, UiState) {
     let (fixture, mut ui) = five_pods();
@@ -304,14 +297,12 @@ fn copied() -> (Fixture, UiState) {
 /// A page and the state it opens in.
 type Page = fn() -> (Fixture, UiState);
 
-const PAGES: [(&str, Page); 23] = [
+const PAGES: [(&str, Page); 21] = [
     ("group-pods", five_pods),
     ("group-hidden", hidden_rows),
     ("group-deployments", deployments),
     ("group-nodes", nodes),
     ("group-menu", menu),
-    ("group-drawer", || beside_a_drawer(five_pods())),
-    ("group-drawer-hidden", || beside_a_drawer(hidden_rows())),
     ("group-deployments-hidden", || some_hidden(deployments())),
     ("group-nodes-hidden", || some_hidden(nodes())),
     ("group-cron", cron_jobs),
@@ -433,20 +424,14 @@ fn the_bar_counts_and_has_the_actions_of_the_kind_then_the_copy_then_the_delete(
     assert!(text.contains("Cordonner…") && !text.contains("Décordonner…"));
 }
 
-/// Beside a drawer that lies over the list the bar stays in what is left of the list; a
-/// drawer that takes the whole panel has no list and no bar under it.
+/// A detail stands in the place of the list: no bar under it, and the rows stay checked for
+/// the way back.
 #[test]
-fn the_bar_is_never_under_the_drawer() {
-    let (fixture, mut ui) = beside_a_drawer(five_pods());
-    ui.window = SMALL;
-    let html = render_in("group-drawer-over", fixture, ui, Locale::Fr);
-    let slot = between(&html, "class=\"selbar-slot\"", ">");
-    assert!(slot.contains("right:560px"), "{slot}");
-    let html = render("group-drawer", beside_a_drawer(five_pods()));
-    assert!(between(&html, "class=\"selbar-slot\"", ">").contains("right:0px"));
-    let (fixture, mut ui) = beside_a_drawer(five_pods());
-    ui.detail.as_mut().expect("the drawer").wide = true;
-    assert!(!render("group-drawer-wide", (fixture, ui)).contains("selbar"));
+fn a_detail_has_no_bar_of_the_checked_rows() {
+    assert!(render("group-list", five_pods()).contains("selbar"));
+    let (fixture, mut ui) = five_pods();
+    ui.detail = detail_ui(detail_pod(), kd_api::detail::DetailTab::Overview).detail;
+    assert!(!render("group-under-a-detail", (fixture, ui)).contains("selbar"));
 }
 
 /// Offline, or over the limit, the writes are dimmed with the reason; the names can still

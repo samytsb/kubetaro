@@ -2,7 +2,7 @@
 //! content of one revision, read on request ([`crate::helm`]).
 //!
 //! [`overview`] replaces the Overview of a generic object: a release has no uid, no
-//! condition, no event and no YAML of its own. The content comes first in a wide drawer,
+//! condition, no event and no YAML of its own. The content comes first in two columns,
 //! beside the history; in one column the history comes first, since a content may be long.
 //!
 //! The texts of a content are text nodes ([`crate::text::display_safe`]), never an
