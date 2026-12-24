@@ -4,6 +4,24 @@ Every release of Kubetaro, newest first. Versions follow
 [Semantic Versioning](https://semver.org/), and commits follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## 0.4.0 - 2026-12-24
+
+### Features
+
+- **linux:** Add a Debian package to the releases ([c08dcc4](https://github.com/samytsb/kubetaro/commit/c08dcc4a943384ca8e28f576d814bc2766a7437d))
+- Show the CPU and memory used, read from metrics-server ([a9364ff](https://github.com/samytsb/kubetaro/commit/a9364ff52c8103a423e1e6258813e72e1ae1f2ee))
+- **logs:** Read the logs of a whole workload ([290a4f6](https://github.com/samytsb/kubetaro/commit/290a4f6b090c188cfda87232fc201cb565f88a4f))
+- Bring a lost port-forward back by itself ([25a6c55](https://github.com/samytsb/kubetaro/commit/25a6c5543e1fbdb402a134d20bd2c479bd332e78))
+- Say the new problems while the app is in the background ([fe4303c](https://github.com/samytsb/kubetaro/commit/fe4303c857bb08609b5c868b3aa2c8d1f39056ae))
+- Show the Helm releases, with their history and values ([3b67797](https://github.com/samytsb/kubetaro/commit/3b67797e7d7e0a0182604a156990a66114814f41))
+- Open the shell of a Pod in the app ([df27096](https://github.com/samytsb/kubetaro/commit/df27096d0bf74669c74f1462ee2f65760ba8c4c8))
+
+### Bug fixes
+
+- **deps:** Update serde_json and url for their security fixes ([441be97](https://github.com/samytsb/kubetaro/commit/441be97eb805964c68929022b7ae5b5c4582f83f))
+
+[Full diff](https://github.com/samytsb/kubetaro/compare/v0.3.0...v0.4.0)
+
 ## 0.3.0 - 2026-12-24
 
 ### Features
