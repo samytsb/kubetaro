@@ -1,78 +1,119 @@
-# Kubetaro
+<p align="center">
+  <img src="crates/ui-dioxus/assets/macos/icon.svg" width="104" alt="">
+</p>
 
-Kubetaro is a desktop Kubernetes client written in Rust. It is built around a **"Why?"
-chain**: from an object in error, it follows references and conditions down to the root
-cause. For example:
+<h1 align="center">Kubetaro</h1>
 
-*SecretStore in `AccessDenied` → ExternalSecret failing → Secret without its `password` key
-→ Pods in `CreateContainerConfigError`*
+<p align="center">A Kubernetes desktop client that tells you why your Pod won't start.</p>
 
-## How it works
+<p align="center">
+  <a href="https://github.com/samytsb/kubetaro/releases/latest"><img src="https://img.shields.io/github/v/release/samytsb/kubetaro?label=release&color=2f6f7a" alt="Latest release"></a>
+  <a href="https://github.com/samytsb/kubetaro/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/samytsb/kubetaro/ci.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux-2f6f7a" alt="Runs on macOS and Linux"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/samytsb/kubetaro?color=2f6f7a" alt="Apache-2.0 licence"></a>
+</p>
 
-- **Your kubeconfig, one context at a time.** The app watches the cluster and keeps the
-  last known state in a local cache, shown at the next start.
-- **Screens.** Issues lists the problems the app detects (failing Pods, External
-  Secrets and their stores, Deployments, Nodes, volume claims, Argo CD Applications,
-  cert-manager Certificates) and merges those that share a root cause. Every kind has a list
-  (Pods, External Secrets, Argo CD Applications, cert-manager Certificates…). A click on
-  a row, or Enter, opens its details in a drawer on the right, as in Lens: events, logs,
-  YAML and, for an object that fails, the "Why?" chain. The list stays usable beside it,
-  and j/k move the drawer from row to row. Escape closes it; `z` gives it the whole
-  main panel (the list hides) and back; drag its left edge to resize it. After you pick a context, the app
-  opens on the cluster Overview. The drawer shows the actions of the object on one bar:
-  Edit and Delete on every kind, and Logs, Shell, Port-forward, Scale (a Deployment,
-  StatefulSet or ReplicaSet), Restart (a Deployment, StatefulSet or DaemonSet),
-  Cordon or Uncordon and Drain (a Node), Trigger and Suspend or Resume (a CronJob)
-  where they apply. Drain runs `kubectl drain` in your terminal; Trigger creates a Job
-  from the CronJob's template now.
-  Edit (⌘E) turns the YAML tab into an editor: "Check…" asks the cluster for a dry
-  run, then a dialog lists the changed fields before "Apply" sends the change. Leaving
-  a changed draft asks first. Each row has the same actions in its menu:
-  "⋮" at its end, a right-click, or ⇧F10. In the detail of a Service, a Deployment, a
-  StatefulSet or a Pod, each declared TCP port has its own Forward button; the running
-  forwards have their page under Network. The sidebar is one tree, as in Lens: the kinds
-  the cluster serves and you may list, by section. That includes the less common
-  built-in kinds: Endpoints, ReplicationControllers, Leases, RuntimeClasses, the
-  admission webhooks, APIServices, CSRs, the CSI kinds, VolumeAttachments, FlowSchemas
-  and PriorityLevelConfigurations. Every list and Issues share one
-  search (`/`): it matches the name, the namespace, the status, any column, and labels
-  (`app=web`); `c` picks the columns of a list. ⌘K opens the command palette, which
-  goes to any of them by name, and `?` lists the keyboard shortcuts.
-- **Reads first.** Secrets are listed and watched as metadata only. Their values are read
-  only when you press "Show values" on a Secret, or open its YAML tab: one GET of that
-  Secret, like `kubectl get secret`, and only if your account may read it. Delete, edit,
-  scale, restart, cordon, drain, trigger, suspend and shell ask for confirmation in a
-  dialog first, on every context; a
-  scale dialog shows "3 → 5" and warns when an autoscaler or Argo CD may set it back;
-  an edit dialog never shows a Secret value. The assistant never
-  receives Secret values.
-- **Exec plugins** of your kubeconfig (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`…)
-  run only after you approve them.
-- **Network.** The app contacts only the API servers of your kubeconfig, the exec
-  plugins it configures and, if you set one up, the assistant server. No telemetry.
-  [docs/network.md](docs/network.md) lists every request.
-- **Optional assistant.** It answers questions about the cluster through an
-  OpenAI-compatible server you set up.
-- **Languages.** English, French, Spanish, German and Portuguese.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-night.webp">
+  <img src="docs/images/overview-day.webp" alt="The Overview of a cluster: failing Pods over the last 24 hours, five open issues, the Nodes by zone and the free room">
+</picture>
+
+Your Pod is stuck in `CreateContainerConfigError`. You describe it and learn that a Secret has
+no `password` key. An ExternalSecret is supposed to write that key, so you describe that one
+too. It stopped syncing. You look up its SecretStore, and there it finally is: AWS has been
+answering `AccessDenied` for almost three hours.
+
+That's four objects to open before you know what to fix, and the Pod never mentioned AWS.
+
+Kubetaro follows that trail for you. Select the Pod, press `w`, and you get the whole chain
+with the root cause at the top. When nothing is on fire, it's a
+regular client for your clusters: every kind of resource has its list, with logs, shells,
+port-forwards and YAML close at hand.
+
+It's written in Rust, and it's still young. **[Download it](#install)**, or
+[build it yourself](#build-it-yourself).
+
+## Start from what's broken
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/why-night.webp">
+  <img src="docs/images/why-day.webp" alt="The Issues screen, with the chain from a SecretStore refused by AWS down to the Pods that cannot start">
+</picture>
+
+**Issues** gathers what's wrong in the cluster: Pods that crash or can't be scheduled, Nodes
+that went away, volumes nobody provides, Argo CD Applications out of sync, certificates that
+won't renew. If one broken SecretStore takes six objects down with it, you get one issue marked
+"6 affected" instead of six alerts to connect yourself.
+
+Each step of the chain shows the message the cluster really gave. When the answer is a missing
+permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
+Markdown, ready to paste in the incident channel.
+
+## Then look closer
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logs-night.webp">
+  <img src="docs/images/logs-day.webp" alt="The list of Pods with the logs of a crashing Pod open beside it">
+</picture>
+
+Click a row and its details open beside the list: overview, events, logs, YAML. The list stays
+where it was, and `j` and `k` take you from one object to the next.
+
+Everything you can do to an object sits at the top of its details: edit, delete, scale,
+restart, open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same
+actions with a right-click on its row. Custom resources are in the sidebar with everything
+else.
+
+If you come from Lens, you'll know your way around. If you come from k9s, `j`, `k`, `/`, `l`
+and `s` do what your fingers expect.
+
+## Clean up in one go
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/select-night.webp">
+  <img src="docs/images/select-day.webp" alt="Five Pods checked in the list, with the bar to copy their names or delete them">
+</picture>
+
+Check a few rows, or press `⌘A` for every row shown, and act on the lot: delete Pods, restart
+Deployments, cordon Nodes, suspend CronJobs. You confirm once, with the list of names in front
+of you.
+
+## What it won't do behind your back
+
+Every action that changes the cluster asks you first, whether the context is called `prod` or
+`test`.
+
+Secrets are listed without their contents. Kubetaro reads the values of one Secret when you
+click "Show values" or open its YAML, and only if your account is allowed to.
+
+There's no account and no telemetry. The app talks to the clusters in your kubeconfig, and
+runs the login tools that kubeconfig names (`aws`, `kubelogin`…) once you've approved them.
+[docs/network.md](docs/network.md) lists every request it sends.
+
+There is an assistant, and it's off until you connect it to an OpenAI-compatible server of
+your choice. It can answer questions about the cluster, but it never receives the value of a
+Secret, and anything it suggests goes through the same confirmation as the rest.
 
 ## Install
 
-Each [release](https://github.com/samytsb/kubetaro/releases/latest) has an archive for
-macOS; the releases after 0.1.0 also have one for Linux.
+Take the file for your system from the
+[latest release](https://github.com/samytsb/kubetaro/releases/latest). Shells, port-forwards
+and drains go through your own `kubectl`, so keep it installed.
 
-**macOS** (Apple silicon): download `Kubetaro-<version>-macos-arm64.zip`, open it and
-move `Kubetaro.app` to `~/Applications`. The app is not signed, so macOS blocks its first
-launch: allow it in System Settings > Privacy & Security > Open Anyway, or remove the
-quarantine flag:
+**macOS (Apple silicon).** Unzip `Kubetaro-<version>-macos-arm64.zip` and move `Kubetaro.app`
+to `~/Applications`. The app isn't signed yet, so macOS refuses to open it the first time.
+Allow it in System Settings > Privacy & Security, or run:
 
 ```sh
 xattr -dr com.apple.quarantine ~/Applications/Kubetaro.app
 ```
 
-**Linux** (x86_64): download `Kubetaro-<version>-linux-x86_64.tar.gz`. The Linux build
-is new: it is built for each release, but not yet tried much on a Linux desktop. It needs
-WebKitGTK 4.1, libxdo and glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40). The
-assistant cannot keep an API key there yet, as there is no Keychain.
+**Linux (x86_64).** This build is newer and has seen far fewer desktops than the Mac one. You
+need WebKitGTK 4.1, libxdo and glibc 2.39 or later, so Ubuntu 24.04, Debian 13, Fedora 40 or
+anything more recent.
+
+<details>
+<summary>Linux commands</summary>
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-0 libxdo3   # Debian, Ubuntu
@@ -83,77 +124,83 @@ install -Dm644 kubetaro.desktop ~/.local/share/applications/kubetaro.desktop
 install -Dm644 kubetaro.svg ~/.local/share/icons/hicolor/scalable/apps/kubetaro.svg
 ```
 
-To build it yourself instead, see [Build](#build).
+The assistant can't store its API key on Linux yet.
 
-## Launch
+</details>
 
-Open Kubetaro from the Finder, Launchpad or Spotlight, or from a terminal:
+## First launch
+
+Kubetaro reads the same kubeconfig as `kubectl`, and never writes to it. The first
+time, it asks which context to open and contacts nothing until you've picked one. After that
+it opens on your current context.
+
+| Key | What it does |
+|---|---|
+| `⌘K` | find any object, screen or action by name |
+| `/` | filter the list, by name, status or label (`app=web`) |
+| `w` | why is this failing? |
+| `l` `s` `⇧F` | logs, shell, port-forward |
+| `⌘E` `⌘⌫` | edit, delete |
+| `⌘O` | switch to another context |
+| `?` | all the other shortcuts |
+
+On Linux, use `Ctrl` instead of `⌘`. The app speaks English, French, Spanish, German and
+Portuguese, and follows the light or dark mode of your system unless you choose one.
+
+<details>
+<summary>Command line, settings and logs</summary>
+
+To open a given kubeconfig and context, quit the app, then:
 
 ```sh
-open ~/Applications/Kubetaro.app
 open ~/Applications/Kubetaro.app --args --kubeconfig "$PWD/a.yaml" --context dev
 ```
 
-Give `--kubeconfig` an absolute path: an app started with `open` does not run in your
-current folder. Quit Kubetaro first, or `open` only brings it to the front and ignores
-`--args`.
+Use an absolute path here, because `open` doesn't start the app in your current folder.
 
-Without `--context`, the first launch opens the context picker, and the app contacts
-nothing until you pick a context. After that it opens the `current-context` of your
-kubeconfig, or the picker if that context is missing or uses an authentication the app
-does not support. ⌘O opens the picker again.
+| Option | |
+|---|---|
+| `--kubeconfig <file>` | can be repeated; otherwise `KUBECONFIG`, then `~/.kube/config` |
+| `--context <name>` | the context to open |
+| `--lang en\|fr\|es\|de\|pt` | the language, for this run |
+| `--log-level error\|warn\|info\|debug\|trace` | `info` by default |
+| `--window <W>x<H>` | the size of the window |
 
-Main options:
+`~/Applications/Kubetaro.app/Contents/MacOS/kubetaro --help` prints them all.
 
-- `--kubeconfig <file>`: repeatable; by default `KUBECONFIG`, then `~/.kube/config`;
-- `--context <name>`;
-- `--lang en|fr|es|de|pt`;
-- `--log-level error|warn|info|debug|trace`;
-- `--window WxH`.
+| | macOS | Linux |
+|---|---|---|
+| Settings | `~/Library/Application Support/kubetaro/settings.toml` | `~/.config/kubetaro/settings.toml` |
+| Logs | `~/Library/Logs/kubetaro` | `~/.local/state/kubetaro/logs` |
 
-To list them all, run the binary itself:
+</details>
+
+## Build it yourself
+
+You need Rust 1.100 or later. On a Mac, add the Xcode Command Line Tools
+(`xcode-select --install`). On Debian or Ubuntu:
 
 ```sh
-~/Applications/Kubetaro.app/Contents/MacOS/kubetaro --help
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
 ```
 
-Your settings (extra kubeconfig files, `extra_path` for exec plugins) go in
-`~/Library/Application Support/kubetaro/settings.toml`, and the logs in
-`~/Library/Logs/kubetaro`. On Linux they go in `~/.config/kubetaro/settings.toml` and
-`~/.local/state/kubetaro/logs`.
-
-## Build
-
-You need Rust 1.100 or later, and:
-
-- on macOS, the Xcode Command Line Tools (`xcode-select --install`);
-- on Linux, WebKitGTK 4.1, GTK 3, libxdo and OpenSSL with their headers (on Debian or
-  Ubuntu: `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev
-  libssl-dev`).
-
-Windows is untested.
-
-Run the app from its own Cargo workspace:
+Then run it:
 
 ```sh
 cd crates/ui-dioxus
 cargo run --release
 ```
 
-Build and install `~/Applications/Kubetaro.app`, from the repository root (a local
-build, not signed):
+Or, on a Mac, put a real app in `~/Applications`, from the root of the repository:
 
 ```sh
 cargo xtask bundle --install
 ```
 
-The `kd` command line checks a setup from the terminal, read only:
-
-```sh
-cargo run --release -p kd-shell --bin kd -- contexts
-cargo run --release -p kd-shell --bin kd -- probe --context <name>
-```
+Found a bug, or a chain that points at the wrong culprit?
+[Open an issue](https://github.com/samytsb/kubetaro/issues). If you want to fix it yourself,
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how the project works.
 
 ## License
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE). The screenshots show demo data.
