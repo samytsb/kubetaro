@@ -1619,6 +1619,8 @@ mod tests {
 
     /// "Ajouter un dossier…" on the host: only an absolute path of an existing folder is
     /// searched, after every folder searched already, and only once.
+    // `:` is the `PATH` separator of Unix, and no name of a file on Windows.
+    #[cfg(unix)]
     #[test]
     fn a_plugin_folder_is_appended_once_and_only_when_it_is_a_folder() {
         let dir = tempfile::tempdir().expect("temp folder");

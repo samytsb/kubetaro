@@ -8,7 +8,8 @@
 //!   `kd://` protocol that serves the stylesheet and the bundled fonts.
 //! - Navigation: Dioxus opens `http(s)` links in the system browser and never in the
 //!   webview; every other navigation away from the app page is refused here.
-//! - No context menu, so no developer tools or reload in any build.
+//! - No context menu, so no developer tools or reload in any build. No menu bar in the
+//!   window either (Windows, Linux).
 
 use std::borrow::Cow;
 
@@ -79,6 +80,13 @@ pub fn desktop_config(
         })
         .with_navigation_handler(|_url| false)
         .with_disable_context_menu(true);
+    // macOS needs the menu Dioxus makes, at the top of the screen: ⌘C, ⌘V and ⌘Q are its items.
+    // Elsewhere it would be a bar in the window, and the webview knows these keys by itself.
+    let config = if cfg!(target_os = "macos") {
+        config
+    } else {
+        config.with_menu(None)
+    };
     match light.map(Light::air) {
         Some(air) => config.with_background_color((air.r, air.g, air.b, 255)),
         None => config,
@@ -98,12 +106,12 @@ fn window_builder(placement: WindowPlacement) -> WindowBuilder {
     if let Some((x, y)) = placement.origin {
         builder = builder.with_position(LogicalPosition::new(x, y));
     }
-    macos_title_bar(builder)
+    title_bar(builder)
 }
 
 /// A transparent title bar over a full-size content view (macOS).
 #[cfg(target_os = "macos")]
-fn macos_title_bar(builder: WindowBuilder) -> WindowBuilder {
+fn title_bar(builder: WindowBuilder) -> WindowBuilder {
     use dioxus::desktop::tao::platform::macos::WindowBuilderExtMacOS;
     // Triage: the traffic lights sit in the top 44 px of the sidebar, centred in its
     // height, in line with the context switcher under them.
@@ -114,10 +122,12 @@ fn macos_title_bar(builder: WindowBuilder) -> WindowBuilder {
         .with_traffic_light_inset(LogicalPosition::new(18.0, 15.0))
 }
 
-/// Other systems keep their native title bar.
+/// Other systems keep their native title bar, which shows the icon of the window (macOS takes
+/// the one of the bundle): without one Dioxus would put its own.
 #[cfg(not(target_os = "macos"))]
-fn macos_title_bar(builder: WindowBuilder) -> WindowBuilder {
-    builder
+fn title_bar(builder: WindowBuilder) -> WindowBuilder {
+    let icon = dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon-128.png"));
+    builder.with_window_icon(icon.ok())
 }
 
 /// The HTTP answer of the `kd://` protocol for `path`.

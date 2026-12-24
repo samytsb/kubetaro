@@ -125,6 +125,7 @@
 //! or change another key.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -187,6 +188,24 @@ impl Platform {
             Platform::Linux
         }
     }
+}
+
+/// The home folder of the user, from the process environment: `HOME`, else `USERPROFILE` on
+/// Windows, which sets no `HOME`.
+pub fn home_dir() -> Option<PathBuf> {
+    home_dir_for(Platform::current(), |name| std::env::var_os(name))
+}
+
+fn home_dir_for(platform: Platform, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let names: &[&str] = match platform {
+        Platform::MacOs | Platform::Linux => &["HOME"],
+        Platform::Windows => &["HOME", "USERPROFILE"],
+    };
+    names
+        .iter()
+        .filter_map(|name| env(name))
+        .find(|home| !home.is_empty())
+        .map(PathBuf::from)
 }
 
 /// The app folders.
@@ -1532,6 +1551,8 @@ mod tests {
         assert_eq!(dirs.lock_file(), support.join("instance.lock"));
     }
 
+    // A path of Unix is not absolute on Windows.
+    #[cfg(unix)]
     #[test]
     fn linux_folders_follow_xdg_with_defaults() {
         let defaults = app_dirs_for(Platform::Linux, &home(), |_| None);
@@ -1575,6 +1596,28 @@ mod tests {
     }
 
     #[test]
+    fn the_home_of_windows_is_the_user_profile() {
+        let profile = |name: &str| (name == "USERPROFILE").then(|| OsString::from("/c/Users/a"));
+        assert_eq!(
+            home_dir_for(Platform::Windows, profile),
+            Some(PathBuf::from("/c/Users/a"))
+        );
+        assert_eq!(home_dir_for(Platform::Linux, profile), None);
+        let both = |name: &str| {
+            Some(OsString::from(if name == "HOME" {
+                ""
+            } else {
+                "/c/Users/a"
+            }))
+        };
+        assert_eq!(home_dir_for(Platform::MacOs, both), None);
+        assert_eq!(
+            home_dir_for(Platform::Windows, both),
+            Some(PathBuf::from("/c/Users/a"))
+        );
+    }
+
+    #[test]
     fn windows_folders_use_appdata() {
         let dirs = app_dirs_for(
             Platform::Windows,
@@ -1601,6 +1644,8 @@ mod tests {
             assert_eq!(platform, Platform::MacOs);
         } else if cfg!(target_os = "linux") {
             assert_eq!(platform, Platform::Linux);
+        } else if cfg!(windows) {
+            assert_eq!(platform, Platform::Windows);
         }
     }
 
@@ -1609,6 +1654,8 @@ mod tests {
         raw.into_settings()
     }
 
+    // A path of Unix is not absolute on Windows.
+    #[cfg(unix)]
     #[test]
     fn every_key_is_read() {
         let settings = raw(r#"

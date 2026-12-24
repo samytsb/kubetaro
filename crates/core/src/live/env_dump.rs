@@ -129,12 +129,13 @@ impl ResolvedEnv {
         ResolvedEnv::default()
     }
 
-    /// An environment from `(name, value)` pairs (tests, Windows user environment).
+    /// An environment from `(name, value)` pairs (tests, Windows user environment). On
+    /// Windows, where `Path` and `PATH` are one variable, the names are kept in capitals.
     pub fn from_pairs(pairs: impl IntoIterator<Item = (String, String)>) -> Self {
         ResolvedEnv {
             vars: pairs
                 .into_iter()
-                .map(|(name, value)| (name, SecretString::from(value)))
+                .map(|(name, value)| (known_name(name, cfg!(windows)), value.into()))
                 .collect(),
         }
     }
@@ -178,6 +179,15 @@ impl ResolvedEnv {
     }
 }
 
+/// The name a variable is kept under: in capitals where the system ignores the case.
+fn known_name(name: String, any_case: bool) -> String {
+    if any_case {
+        name.to_ascii_uppercase()
+    } else {
+        name
+    }
+}
+
 impl fmt::Debug for ResolvedEnv {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -192,6 +202,15 @@ mod tests {
     use super::*;
 
     const MARKER: &str = "0123456789abcdef0123456789abcdef";
+
+    /// Windows calls it `Path`: a lookup of `PATH` finds it there, and only there.
+    #[test]
+    fn names_are_in_capitals_where_the_system_ignores_the_case() {
+        assert_eq!(known_name("Path".to_string(), true), "PATH");
+        assert_eq!(known_name("Path".to_string(), false), "Path");
+        let env = ResolvedEnv::from_pairs([("Path".to_string(), "x".to_string())]);
+        assert_eq!(env.expose("PATH").is_some(), cfg!(windows));
+    }
 
     #[test]
     fn dump_round_trips_through_rc_noise() {

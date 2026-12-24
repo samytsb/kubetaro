@@ -85,10 +85,10 @@ the webview is not wiped; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
 does; a hard kill of the app (SIGKILL, power loss) leaves kubectl running until you kill
-it; on Windows there is no process group: Stop and a context switch end the kubectl
-process only (not a credential plugin it started), and a port-forward outlives a quit or
-a relaunch after a panic. The optional assistant sends cluster data (names, YAML, events,
-logs) to the server you chose: choose one you trust. Its redaction is heuristic: a
+it; on Windows, which has no process group, the app ends kubectl and what it started with
+`taskkill`, so a process whose parent is already gone is missed. The optional assistant
+sends cluster data (names, YAML, events, logs) to the server you chose: choose one you
+trust. Its redaction is heuristic: a
 credential that does not look like one (a short password in a log line) can pass, and a
 Secret value you type or paste into a question is only caught by that redaction. Text the
 assistant reads (logs, annotations) can try to steer the model (prompt injection): it can

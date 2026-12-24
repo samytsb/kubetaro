@@ -1,0 +1,3 @@
+# Line feeds everywhere: the pages, scripts and fixtures read by `include_str!` are the same
+# bytes on Windows.
+* text=auto eol=lf

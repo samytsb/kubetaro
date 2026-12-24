@@ -21,10 +21,7 @@ use std::path::PathBuf;
 
 use kd_api::protected::DRAIN_FLAGS;
 
-use super::{
-    DeleteAt, EnvChange, ExecScriptError, Script, kubeconfig_value, os_bytes, quoted_line,
-    sh_quote, sh_word,
-};
+use super::{DeleteAt, EnvChange, ExecScriptError, Script, os_bytes, sh_quote};
 
 /// Everything the drain script needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,23 +74,15 @@ pub fn drain_args(context: &str, node: &str) -> Result<Vec<String>, ExecScriptEr
 
 /// The command line to copy when no terminal can be opened (or kubectl is missing):
 /// `KUBECONFIG=<files> kubectl --context=… drain <node> --ignore-daemonsets
-/// --delete-emptydir-data`, every value quoted when it needs it.
+/// --delete-emptydir-data`, every value quoted when it needs it, or its PowerShell form on
+/// Windows.
 pub fn drain_copy_line(
     kubeconfig: &[PathBuf],
     context: &str,
     node: &str,
 ) -> Result<String, ExecScriptError> {
     let args = drain_args(context, node)?;
-    let mut line = String::new();
-    if let Some(list) = kubeconfig_value(kubeconfig) {
-        let list = String::from_utf8_lossy(&os_bytes(&list)).into_owned();
-        line.push_str("KUBECONFIG=");
-        line.push_str(&sh_word(&list)?);
-        line.push(' ');
-    }
-    line.push_str("kubectl ");
-    line.push_str(&quoted_line(&args)?);
-    Ok(line)
+    super::copied_line(kubeconfig, &args, cfg!(windows))
 }
 
 /// The drain script of `plan` (a POSIX `sh` script, as bytes: paths may hold any byte).

@@ -1099,6 +1099,9 @@ app:
   `kd_tokens::css_root`, `kd_tokens::room::css_room` and the files of `assets/`) is served
   by `page::AssetServer` on `kd://app/`, which only serves the stylesheet and the font
   files of the font plan, by exact file name.
+- WebView2 (Windows) loads no custom scheme: wry answers `kd://localhost/` there as
+  `http://kd.localhost/` before any network, and the page as `http://dioxus.index.html/`. The
+  policy names that one origin in the place of `kd:`, and nothing else differs.
 
 So the protection against injected markup rests on: no `dangerous_inner_html` anywhere,
 every cluster string rendered as text (Dioxus escapes it; `tests/smoke.rs` runs the

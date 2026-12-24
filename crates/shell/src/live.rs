@@ -262,9 +262,9 @@ impl LiveConfig {
     /// ([`crate::migration::app_dirs_moved`]): before the settings are read, before any
     /// folder is created, before the logs start and before the instance lock is taken.
     ///
-    /// `None` when `HOME` is not set. The settings error, if any, comes second (the
-    /// defaults are then used), and what the move did third: log it once the file logs
-    /// run ([`crate::migration::Migration::log`]).
+    /// `None` when `HOME` is not set (on Windows, nor `USERPROFILE`). The settings error, if
+    /// any, comes second (the defaults are then used), and what the move did third: log it
+    /// once the file logs run ([`crate::migration::Migration::log`]).
     pub fn from_process(
         cli: &CliArgs,
     ) -> Option<(
@@ -272,9 +272,7 @@ impl LiveConfig {
         Option<SettingsError>,
         crate::migration::Migration,
     )> {
-        let home = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from)?;
+        let home = crate::settings::home_dir()?;
         let (dirs, migration) =
             crate::migration::app_dirs_moved(&home, |name| std::env::var(name).ok());
         let (settings, error) = crate::settings::load(&dirs.settings_file());
@@ -287,7 +285,13 @@ impl LiveConfig {
         );
         let env = match source {
             EnvSource::LoginShell(command) => PluginEnv::LoginShell(command),
-            EnvSource::ProcessEnv => PluginEnv::Fixed(std::env::vars().collect()),
+            EnvSource::ProcessEnv => PluginEnv::Fixed(
+                std::env::vars_os()
+                    .filter_map(|(name, value)| {
+                        Some((name.into_string().ok()?, value.into_string().ok()?))
+                    })
+                    .collect(),
+            ),
         };
         let mut kubeconfig_env = std::env::var_os("KUBECONFIG");
         // Started from the Finder or the Dock: the kubeconfig list of the shell rc.

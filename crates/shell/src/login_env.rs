@@ -123,6 +123,8 @@ pub fn default_shell(platform: Platform) -> PathBuf {
 mod tests {
     use super::*;
 
+    // A path of Unix is not absolute on Windows.
+    #[cfg(unix)]
     #[test]
     fn unix_platforms_run_the_login_shell() {
         let app = Path::new("/Applications/Kubetaro.app/Contents/MacOS/kubetaro");

@@ -25,6 +25,10 @@
 //!   WebSocket and events over synchronous requests to `dioxus://index.html/__events`.
 //!   A stricter `connect-src 'none'` would stop the UI from rendering at all;
 //! - no objects, frames, workers, base URI or form target.
+//!
+//! WebView2 (Windows) loads no scheme of an app: wry answers `kd://localhost/` there under
+//! `http://kd.localhost/` (and the page under `http://dioxus.index.html/`), before any
+//! network. That one origin takes the place of `kd:` in the policy; the rest is the same.
 
 use std::path::PathBuf;
 
@@ -37,7 +41,28 @@ use kd_tokens::{FontFile, FontPlan};
 pub const ASSET_SCHEME: &str = "kd";
 
 /// The origin the page loads its assets from.
+#[cfg(not(windows))]
 pub const ASSET_ORIGIN: &str = "kd://app";
+
+/// The origin the page loads its assets from: how wry writes `kd://localhost` for WebView2. A
+/// name in `.localhost` never leaves the machine.
+#[cfg(windows)]
+pub const ASSET_ORIGIN: &str = "http://kd.localhost";
+
+/// What the policy calls [`ASSET_ORIGIN`]: its scheme, or the origin itself on Windows, where
+/// the scheme would be all of `http:`.
+#[cfg(not(windows))]
+macro_rules! asset_source {
+    () => {
+        "kd:"
+    };
+}
+#[cfg(windows)]
+macro_rules! asset_source {
+    () => {
+        "http://kd.localhost"
+    };
+}
 
 /// Path of the stylesheet on the asset protocol.
 pub const STYLESHEET_PATH: &str = "/app.css";
@@ -49,17 +74,21 @@ pub const FONTS_PREFIX: &str = "/fonts/";
 pub const ROOT_ID: &str = "main";
 
 /// The content security policy of the page (see the module documentation).
-pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
-script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
-style-src kd:; \
-font-src kd:; \
-img-src 'self' data:; \
-connect-src 'self' ws://127.0.0.1:*; \
-object-src 'none'; \
-frame-src 'none'; \
-worker-src 'none'; \
-base-uri 'none'; \
-form-action 'none'";
+pub const CONTENT_SECURITY_POLICY: &str = concat!(
+    "default-src 'self'; ",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'; ",
+    "style-src ",
+    asset_source!(),
+    "; font-src ",
+    asset_source!(),
+    "; img-src 'self' data:; ",
+    "connect-src 'self' ws://127.0.0.1:*; ",
+    "object-src 'none'; ",
+    "frame-src 'none'; ",
+    "worker-src 'none'; ",
+    "base-uri 'none'; ",
+    "form-action 'none'",
+);
 
 /// The hand-written stylesheet of the app (layout and components). Colors, sizes and
 /// durations are `var(--...)` from [`kd_tokens::css_root`] and
@@ -212,12 +241,19 @@ impl AssetServer {
 mod tests {
     use super::*;
 
+    /// Where styles and fonts may come from.
+    const SOURCE: &str = if cfg!(windows) {
+        "http://kd.localhost"
+    } else {
+        "kd:"
+    };
+
     #[test]
     fn the_policy_never_allows_inline_styles_or_remote_hosts() {
         assert!(CONTENT_SECURITY_POLICY.starts_with("default-src 'self';"));
-        assert!(CONTENT_SECURITY_POLICY.contains("style-src kd:;"));
-        assert!(!CONTENT_SECURITY_POLICY.contains("http:"));
-        assert!(!CONTENT_SECURITY_POLICY.contains("https:"));
+        let without_ours = CONTENT_SECURITY_POLICY.replace(SOURCE, "");
+        assert!(!without_ours.contains("http:"));
+        assert!(!without_ours.contains("https:"));
         let directive = |name: &str| {
             CONTENT_SECURITY_POLICY
                 .split(';')
@@ -227,8 +263,8 @@ mod tests {
                 .to_string()
         };
         // Only scripts get the relaxations Dioxus needs; styles and fonts come from kd://.
-        assert_eq!(directive("style-src"), "style-src kd:");
-        assert_eq!(directive("font-src"), "font-src kd:");
+        assert_eq!(directive("style-src"), format!("style-src {SOURCE}"));
+        assert_eq!(directive("font-src"), format!("font-src {SOURCE}"));
         assert_eq!(
             directive("connect-src"),
             "connect-src 'self' ws://127.0.0.1:*"
@@ -247,11 +283,14 @@ mod tests {
     fn the_policy_is_this_one_to_the_byte() {
         assert_eq!(
             CONTENT_SECURITY_POLICY,
-            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
-             style-src kd:; font-src kd:; img-src 'self' data:; \
-             connect-src 'self' ws://127.0.0.1:*; object-src 'none'; frame-src 'none'; \
-             worker-src 'none'; base-uri 'none'; form-action 'none'"
+            format!(
+                "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
+                 style-src {SOURCE}; font-src {SOURCE}; img-src 'self' data:; \
+                 connect-src 'self' ws://127.0.0.1:*; object-src 'none'; frame-src 'none'; \
+                 worker-src 'none'; base-uri 'none'; form-action 'none'"
+            )
         );
+        assert!(ASSET_ORIGIN.starts_with(SOURCE));
     }
 
     #[test]
@@ -260,7 +299,7 @@ mod tests {
         assert!(index.contains("<html lang=\"en\">"));
         assert!(index_html(Locale::De).contains("<html lang=\"de\">"));
         assert!(index.contains("http-equiv=\"Content-Security-Policy\""));
-        assert!(index.contains("href=\"kd://app/app.css\""));
+        assert!(index.contains(&format!("href=\"{ASSET_ORIGIN}/app.css\"")));
         assert!(index.contains("<div id=\"main\"></div>"));
         assert!(index.contains("</body>"));
         assert!(!index.contains("<style"));
@@ -286,7 +325,7 @@ mod tests {
             let served = server.respond(&format!("/fonts/{}", font.file_name));
             assert_eq!((served.status, served.content_type), (200, "font/ttf"));
             assert_eq!(served.body, font.bytes);
-            let url = format!("url(\"kd://app/fonts/{}\")", font.file_name);
+            let url = format!("url(\"{ASSET_ORIGIN}/fonts/{}\")", font.file_name);
             assert!(server.stylesheet().contains(&url), "{url}");
         }
         let css = server.stylesheet();

@@ -284,12 +284,9 @@ impl Drop for Registered {
     }
 }
 
-/// Kills the process group of every forward of this process (quit, relaunch after a
-/// panic); returns how many there were. Their futures then end as failed.
-///
-/// Without process groups (Windows) it kills nothing: there kubectl ends only on Stop
-/// (the kill of the leader) or when the future of its forward is dropped (a context
-/// switch, the host stopping).
+/// Kills the process group (on Windows, the process tree) of every forward of this process
+/// (quit, relaunch after a panic); returns how many there were. Their futures then end as
+/// failed.
 pub fn kill_all() -> usize {
     let pids: Vec<u32> =
         std::mem::take(&mut *RUNNING.lock().unwrap_or_else(PoisonError::into_inner));
@@ -394,9 +391,8 @@ pub async fn run_forward(
         };
         let _ = tokio::time::timeout(DRAIN_AFTER_EXIT, drain).await;
     }
-    // The leader itself, for systems without process groups (Windows), where the kill
-    // above does nothing; on unix it is already dying (and not reaped). Refused for a
-    // child already reaped.
+    // The leader itself, should the kill above have failed (`taskkill` on Windows); it is
+    // otherwise already dying (and not reaped). Refused for a child already reaped.
     let _ = child.start_kill();
     let _ = child.wait().await;
     let stderr: Vec<String> = kept.lines.into_iter().collect();

@@ -55,23 +55,24 @@ mod store_check;
 mod watches;
 pub(crate) mod write_target;
 
-#[cfg(test)]
+// The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
+#[cfg(all(test, unix))]
 mod assistant_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod detail_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod fleet_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod launch_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod login_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod plugin_folder_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod protected_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod secret_values_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
 use std::collections::BTreeSet;

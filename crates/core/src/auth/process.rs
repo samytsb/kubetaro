@@ -92,9 +92,22 @@ fn kill_group(leader: u32) {
     }
 }
 
-/// Without process groups, `kill_on_drop` of the child is all there is.
+/// Ends the process `leader` and every process it started. Windows has no process groups:
+/// its own `taskkill` walks the tree. The caller still holds the child, so its number is not
+/// given to another process meanwhile.
 #[cfg(not(unix))]
-fn kill_group(_leader: u32) {}
+fn kill_group(leader: u32) {
+    let windows = std::env::var_os("SystemRoot").map_or(r"C:\Windows".into(), PathBuf::from);
+    let mut command = Command::new(windows.join("System32").join("taskkill.exe"));
+    command
+        .args(["/PID", &leader.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    own_session(&mut command);
+    // The processes may already be gone; there is nothing else to do then.
+    let _ = command.as_std_mut().status();
+}
 
 /// Starts the child in a new session (`setsid`): it leads its own process
 /// group, so it is killed as a whole, and it has no controlling terminal.
@@ -122,9 +135,13 @@ pub(crate) fn own_session(command: &mut Command) {
     }
 }
 
-/// Without sessions, `kill_on_drop` of the child is all there is.
+/// Without sessions, what matters is the console: the app has none, so Windows would open a
+/// console window for each child (`CREATE_NO_WINDOW` starts it without one).
 #[cfg(not(unix))]
-pub(crate) fn own_session(_command: &mut Command) {}
+pub(crate) fn own_session(command: &mut Command) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
 
 /// Reads `reader` to the end, failing once more than `cap` bytes came. Once `stop` is
 /// done, the end is the moment nothing more is waiting to be read.

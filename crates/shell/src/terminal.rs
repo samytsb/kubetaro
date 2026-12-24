@@ -331,11 +331,7 @@ pub struct SystemLauncher;
 impl TerminalLauncher for SystemLauncher {
     fn launch(&self, command: &LaunchCommand) -> LaunchResult {
         let mut process = Command::new(&command.program);
-        process
-            .args(&command.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        process.args(&command.args);
         for name in &command.env_remove {
             process.env_remove(name);
         }
@@ -346,7 +342,19 @@ impl TerminalLauncher for SystemLauncher {
         {
             // Its own process group: the terminal outlives a signal sent to the app.
             use std::os::unix::process::CommandExt;
-            process.process_group(0);
+            process
+                .process_group(0)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+        }
+        #[cfg(windows)]
+        {
+            // PowerShell is its own terminal: a console window of its own, which it reads and
+            // writes (streams given here would take their place).
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+            process.creation_flags(CREATE_NEW_CONSOLE);
         }
         let mut child = match process.spawn() {
             Ok(child) => child,
@@ -408,13 +416,20 @@ pub fn clipboard_tools(platform: Platform) -> Vec<(&'static str, &'static [&'sta
 
 /// Runs `program args` with `text` on its standard input; whether it succeeded.
 fn pipe_into(program: &str, args: &[&str], text: &str) -> bool {
-    let child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else {
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        // No console window for the time of a copy.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let Ok(mut child) = command.spawn() else {
         return false;
     };
     let written = child

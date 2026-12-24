@@ -176,6 +176,31 @@ fn the_hint_and_copied_commands_name_every_option() {
     );
 }
 
+/// What Windows copies is for PowerShell, which reads neither `NAME=value command` nor the
+/// quotes of a POSIX shell.
+#[test]
+fn the_line_to_copy_on_windows_is_one_of_powershell() {
+    let args = ["--context=it's; rm", "exec", "-it", "api-0", "--", "sh"].map(String::from);
+    let line = |files: &[PathBuf]| copied_line(files, &args, true);
+    assert_eq!(
+        line(&[PathBuf::from("/a b/o\u{2019}k")]).ok().as_deref(),
+        Some(
+            "$env:KUBECONFIG = '/a b/o\u{2019}\u{2019}k'; kubectl '--context=it''s; rm' exec -it \
+             api-0 -- sh"
+        )
+    );
+    assert_eq!(
+        line(&[]).ok().as_deref(),
+        Some("kubectl '--context=it''s; rm' exec -it api-0 -- sh")
+    );
+    for word in ["a\nb", "a\rb", "a\0b"] {
+        assert_eq!(powershell_word(word), Err(ExecScriptError::InvalidArgument));
+    }
+    for word in ["", "@x", "a,b", "$x", "a`b", "(x)", "{x}", "a%b"] {
+        assert_eq!(powershell_word(word), Ok(format!("'{word}'")));
+    }
+}
+
 #[test]
 fn readable_words_stay_bare() {
     assert_eq!(sh_word("payments").ok().as_deref(), Some("payments"));

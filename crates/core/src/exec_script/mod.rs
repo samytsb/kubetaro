@@ -337,23 +337,72 @@ pub fn debug_command_line(target: &ExecTarget) -> Result<String, ExecScriptError
 
 /// The command line to copy when no terminal can be opened (or kubectl is missing):
 /// `KUBECONFIG=<files> kubectl --context=… --namespace=… exec -it …`, every value quoted
-/// when it needs it. `kubectl` stays bare: the user runs it in their own terminal.
+/// when it needs it, or its PowerShell form on Windows. `kubectl` stays bare: the user runs
+/// it in their own terminal.
 pub fn copy_command_line(
     kubeconfig: &[PathBuf],
     target: &ExecTarget,
     program: &ExecProgram,
 ) -> Result<String, ExecScriptError> {
     let args = kubectl_args(target, program)?;
-    let mut line = String::new();
-    if let Some(list) = kubeconfig_value(kubeconfig) {
-        let list = String::from_utf8_lossy(&os_bytes(&list)).into_owned();
-        line.push_str("KUBECONFIG=");
-        line.push_str(&sh_word(&list)?);
-        line.push(' ');
+    copied_line(kubeconfig, &args, cfg!(windows))
+}
+
+/// The line to copy that runs kubectl with `args` on the files of the app: for a POSIX
+/// shell, or for PowerShell, the terminal of Windows
+/// (`$env:KUBECONFIG = '<files>'; kubectl …`).
+fn copied_line(
+    kubeconfig: &[PathBuf],
+    args: &[String],
+    powershell: bool,
+) -> Result<String, ExecScriptError> {
+    let list = kubeconfig_value(kubeconfig)
+        .map(|list| String::from_utf8_lossy(&os_bytes(&list)).into_owned());
+    if !powershell {
+        let files = match list {
+            Some(list) => format!("KUBECONFIG={} ", sh_word(&list)?),
+            None => String::new(),
+        };
+        return Ok(format!("{files}kubectl {}", quoted_line(args)?));
     }
-    line.push_str("kubectl ");
-    line.push_str(&quoted_line(&args)?);
-    Ok(line)
+    let files = match list {
+        Some(list) => format!("$env:KUBECONFIG = {}; ", powershell_quote(&list)?),
+        None => String::new(),
+    };
+    let words: Result<Vec<String>, ExecScriptError> =
+        args.iter().map(|word| powershell_word(word)).collect();
+    Ok(format!("{files}kubectl {}", words?.join(" ")))
+}
+
+/// `value` as one word of a PowerShell line: as it is when it only holds characters
+/// PowerShell reads as text anywhere in a word, else [`powershell_quote`].
+fn powershell_word(value: &str) -> Result<String, ExecScriptError> {
+    let safe = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:/=".contains(c));
+    if safe {
+        Ok(value.to_string())
+    } else {
+        powershell_quote(value)
+    }
+}
+
+/// `value` between the single quotes of PowerShell, where only a quote is special: `'` or a
+/// typographic one, written twice. NUL and line breaks are refused, as in [`sh_quote`].
+fn powershell_quote(value: &str) -> Result<String, ExecScriptError> {
+    if value.contains(['\0', '\n', '\r']) {
+        return Err(ExecScriptError::InvalidArgument);
+    }
+    let mut quoted = String::from("'");
+    for c in value.chars() {
+        if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    Ok(quoted)
 }
 
 /// The `KUBECONFIG` value of a file list (joined like `PATH`); `None` for an empty list.
@@ -582,5 +631,6 @@ impl Script {
     }
 }
 
-#[cfg(test)]
+// Scripts of a POSIX shell on paths of Unix: Windows writes none.
+#[cfg(all(test, unix))]
 mod tests;

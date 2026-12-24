@@ -10,6 +10,9 @@
 //! `preferences.toml`, in the app folders of `HOME`), else English. The startup errors
 //! printed through the catalog are in that language too.
 
+// A release build opens no console window beside its own (and prints nothing there).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -136,11 +139,10 @@ fn main() -> ExitCode {
     open_window(&options, source, catalog, preferences, opened.as_deref())
 }
 
-/// The folder the logs are downloaded to: `Downloads` in `HOME` (read here); `None`
-/// without `HOME`.
+/// The folder the logs are downloaded to: `Downloads` in the home folder (read here);
+/// `None` without one.
 fn downloads_folder() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
-    Some(PathBuf::from(home).join("Downloads"))
+    Some(kd_shell::settings::home_dir()?.join("Downloads"))
 }
 
 /// The language the window opens in: `--lang`, else the language saved in the

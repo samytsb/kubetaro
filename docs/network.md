@@ -278,7 +278,7 @@ The app sends these requests for as long as a context is connected, on any scree
 
 Child processes (exec plugins, port-forwards) get an argument list, never a shell line,
 and an explicit environment. A port-forward runs in its own process group, so it is
-stopped as a whole.
+stopped as a whole (on Windows, `taskkill` ends kubectl and the processes it started).
 
 Tokens, client keys, plugin arguments, environment values and stderr never reach the
 logs, the local store or debug output. The store keeps one partition per cluster
