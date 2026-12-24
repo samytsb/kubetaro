@@ -18,7 +18,7 @@ serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 serde_path_to_error = "0.1.20"
 thiserror = "2.0.21"
-rusqlite = { version = "0.42.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 rpds = { version = "1.2.1", features = ["serde"] }
 crossbeam-channel = "0.5.17"
 jiff = "0.2.44"
