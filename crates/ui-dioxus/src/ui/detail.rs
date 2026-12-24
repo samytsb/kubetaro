@@ -1,7 +1,7 @@
 //! The detail drawer of one object (Triage, frame A3, as a drawer): one layout for every
 //! kind, on the right of the list shown ([`crate::drawer`]). Docked beside the list from
 //! 1 280 px, over it below, the whole main panel when it is wide ("⤢", `z`). Its width
-//! is `--drawer-w` ([`kd_tokens::layout::DRAWER_WIDTH`]); its left edge drags it within
+//! is its own ([`kd_tokens::layout::DRAWER_WIDTH`] first); its left edge drags it within
 //! its bounds for the session.
 //!
 //! - **Top**: the eyebrow (the icon and kind of the object, its namespace: the list of
@@ -323,7 +323,7 @@ fn more_menu(view: &View, state: &DetailUi, name: &str) -> Element {
                 {icons::more(16)}
             }
             if open {
-                div { class: "pmenu", role: "menu",
+                div { class: "pmenu on-slab", role: "menu",
                     if copy_name_item {
                         button {
                             class: "pmenu-item",
@@ -388,6 +388,7 @@ pub fn render(view: &View) -> Element {
         class.push_str(" deleted");
     }
     let resize_label = catalog.text(dkeys::DRAWER_RESIZE);
+    let drawer_width = view.ui.drawer_width();
     let resize_view = view.clone();
     let double_view = view.clone();
     let body_class = if state.tab == DetailTab::Logs {
@@ -409,6 +410,9 @@ pub fn render(view: &View) -> Element {
     rsx! {
         aside {
             class: "{class}",
+            // The width the user dragged it to: a property of the element, since the
+            // policy of the page refuses a style attribute.
+            width: if !state.wide { "{drawer_width}px" },
             tabindex: "0",
             role: "region",
             "aria-label": "{region}",
@@ -1394,17 +1398,17 @@ fn latest_events(view: &View, detail: &DetailView) -> Element {
         }
     };
     let shown = &detail.events[..detail.events.len().min(LATEST_EVENTS)];
-    let style = event_count_style(view, shown);
+    let count_width = event_count_width(view, shown);
     let rows: Vec<Element> = shown
         .iter()
         .enumerate()
-        .map(|(index, event)| event_row(view, &detail.key, index, event))
+        .map(|(index, event)| event_row(view, &detail.key, index, event, count_width))
         .collect();
     section(
         catalog.text(dkeys::LATEST_EVENTS),
         Some(link),
         rsx! {
-            div { class: "evs", style: "{style}", {rows.into_iter()} }
+            div { class: "evs", {rows.into_iter()} }
         },
     )
 }
@@ -1419,21 +1423,26 @@ fn event_count(view: &View, event: &DetailEvent) -> String {
     }
 }
 
-/// The width of the count column of a list of Events (`--ev-cnt-w`): its widest count
-/// in the language shown (12.5 px), at least 40 px, so that every row of the list keeps
-/// the same columns.
-fn event_count_style(view: &View, events: &[DetailEvent]) -> String {
-    let widest = events
+/// The width of the count column of a list of Events, in px: its widest count in the
+/// language shown (12.5 px), at least 40 px, so that every row of the list keeps the
+/// same columns.
+fn event_count_width(view: &View, events: &[DetailEvent]) -> f64 {
+    events
         .iter()
         .map(|event| ui_text_width(&event_count(view, event), 12.5, Weight::Regular) + 2.0)
         .fold(40.0, f64::max)
-        .ceil();
-    format!("--ev-cnt-w: {widest}px")
+        .ceil()
 }
 
 /// One Event: a warning icon for a Warning, the reason, the message with the names of
 /// the objects the app holds as links, ×count, the age.
-fn event_row(view: &View, owner: &ObjectKey, index: usize, event: &DetailEvent) -> Element {
+fn event_row(
+    view: &View,
+    owner: &ObjectKey,
+    index: usize,
+    event: &DetailEvent,
+    count_width: f64,
+) -> Element {
     let catalog = view.catalog();
     let warning = event.event_type == DetailEventType::Warning;
     let kind = match kd_api::catalog::event_type_key(&event.event_type) {
@@ -1473,7 +1482,7 @@ fn event_row(view: &View, owner: &ObjectKey, index: usize, event: &DetailEvent) 
                     {super::badges::linked_message(view, owner, &message)}
                 }
             }
-            span { class: "cnt", "{count}" }
+            span { class: "cnt", width: "{count_width}px", "{count}" }
             span { class: "age", title: "{when}", "{age}" }
         }
     }
@@ -1767,12 +1776,14 @@ fn two_columns(view: &View) -> bool {
 /// The width of the column of Related: the right column of the Overview, or the whole
 /// drawer in one column less its paddings.
 fn related_column_width(view: &View) -> f64 {
-    let window = view.ui.window.width as f32;
     // The paddings of the drawer (24 px each side).
     if two_columns(view) {
         f64::from(layout::DETAIL_SIDE_WIDTH)
     } else if view.ui.list_covered() {
-        f64::from(layout::main_panel_width(window)) - 48.0
+        f64::from(layout::main_panel_width(
+            view.ui.window.width as f32,
+            crate::frame::sidebar_width(&view.ui),
+        )) - 48.0
     } else {
         f64::from(view.ui.drawer_width()) - 48.0
     }
@@ -1800,15 +1811,14 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
             .min(RELATED_KIND_MAX)
             .ceil();
         let room = related_column_width(view) - kind_width - RELATED_GAP;
-        let style = format!("--rel-kind-w: {kind_width}px");
         let rows: Vec<Element> = lines
             .into_iter()
             .zip(states)
             .enumerate()
-            .map(|(index, (line, state))| related_row(view, index, line, state, room))
+            .map(|(index, (line, state))| related_row(view, index, line, state, kind_width, room))
             .collect();
         rsx! {
-            div { class: "rels", style: "{style}",
+            div { class: "rels",
                 {rows.into_iter()}
                 if let Some(more) = more {
                     p { class: "rel-more", "{more}" }
@@ -1825,6 +1835,7 @@ fn related_row(
     index: usize,
     line: RelatedLine,
     state: Option<(String, StatusTone)>,
+    kind_width: f64,
     room: f64,
 ) -> Element {
     let catalog = view.catalog();
@@ -1848,12 +1859,16 @@ fn related_row(
         Some(relation) => format!("{} · {relation}", line.kind),
         None => line.kind.clone(),
     };
+    // The name starts after the kind, and so does the state when it goes under it.
+    let start = kind_width + RELATED_GAP;
+    let state_start = if fit.state_below { start } else { 0.0 };
     rsx! {
         div { key: "{id}", class: class,
-            span { class: "kd", title: "{kind_title}", "{line.kind}" }
+            span { class: "kd", width: "{kind_width}px", title: "{kind_title}", "{line.kind}" }
             if let Some(key) = line.key {
                 a {
                     class: "rlink mono",
+                    max_width: "calc(100% - {start}px)",
                     href: "#",
                     title: "{title}",
                     onclick: move |event: MouseEvent| {
@@ -1863,10 +1878,20 @@ fn related_row(
                     "{shown}"
                 }
             } else {
-                span { class: "rname mono", title: "{line.name}", "{shown}" }
+                span {
+                    class: "rname mono",
+                    max_width: "calc(100% - {start}px)",
+                    title: "{line.name}",
+                    "{shown}"
+                }
             }
             if let Some(text) = state_text {
-                span { class: "{tone} rst", title: "{text}", span { "{text}" } }
+                span {
+                    class: "{tone} rst",
+                    padding_left: "{state_start}px",
+                    title: "{text}",
+                    span { "{text}" }
+                }
             }
         }
     }
@@ -1957,15 +1982,15 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
             div { class: "detail-state", role: "status", "{text}" }
         };
     }
-    let style = event_count_style(view, &detail.events);
+    let count_width = event_count_width(view, &detail.events);
     let rows: Vec<Element> = detail
         .events
         .iter()
         .enumerate()
-        .map(|(index, event)| event_row(view, &detail.key, index, event))
+        .map(|(index, event)| event_row(view, &detail.key, index, event, count_width))
         .collect();
     rsx! {
-        div { class: "evs all", style: "{style}", {rows.into_iter()} }
+        div { class: "evs all", {rows.into_iter()} }
     }
 }
 

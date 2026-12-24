@@ -165,7 +165,7 @@ pub fn render(view: &View) -> Element {
             onclick: move |_| scrim_view.update(close_sheet),
         }
         div {
-            class: "sheet",
+            class: "sheet on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",

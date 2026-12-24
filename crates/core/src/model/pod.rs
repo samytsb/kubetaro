@@ -2,7 +2,8 @@
 //!
 //! A Pod is reduced at deserialization to the fields below. Never kept: env literal
 //! `value`s, the rest of the spec, probes, annotations outside the allowlist. Kept for
-//! the detail: the image and the declared ports of each container.
+//! the detail: the image and the declared ports of each container. Kept for the free
+//! room of the Overview: the sum of the requests.
 
 use kd_api::UnixMillis;
 use serde::{Deserialize, Serialize};
@@ -205,6 +206,16 @@ pub struct ContainerStatus {
     pub last_terminated: Option<LastTerminated>,
 }
 
+/// What a Pod asks for, added up as the scheduler does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PodRequests {
+    /// Thousandths of a core.
+    pub cpu_milli: u32,
+    /// MiB of memory.
+    pub memory_mib: u32,
+}
+
 /// The compact Pod.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -238,6 +249,10 @@ pub struct Pod {
     pub container_statuses: Vec<ContainerStatus>,
     /// `status.initContainerStatuses`.
     pub init_container_statuses: Vec<ContainerStatus>,
+    /// The CPU and memory requests of the whole Pod; `None` when it asks for nothing, and
+    /// for a Pod of a snapshot written before this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests: Option<PodRequests>,
 }
 
 impl Pod {

@@ -7,6 +7,8 @@
 //!   live window with no context open, before its first pick;
 //! - the twelve contexts of the picker ([`fixture_contexts`], made up: no kubeconfig is
 //!   read) and the dashboard overview ([`overview`], [`overview_data`]);
+//! - the Nodes and the Pods of the Overview ([`fleet`]): 1 to 500 Nodes, calm, refused, in part, offline, empty;
+//! - the checked rows of a list and the popup of a group action ([`group`]);
 //! - the connection: every fixture but frame A7 is connected as [`FIXTURE_USER`], its
 //!   identity confirmed ([`healthy_connection`]), as the live host reports a healthy
 //!   session. A fixture renders as the live host does, so a page shows a banner or a
@@ -39,6 +41,8 @@ use kd_api::detail::{
 use crate::source::{Fixture, HostData, KubeconfigSource};
 use crate::state::{DetailUi, Region, Screen, UiState};
 
+pub mod fleet;
+pub mod group;
 pub mod overview;
 
 /// 13/11/2026 18:31 UTC: when the cached state was observed.

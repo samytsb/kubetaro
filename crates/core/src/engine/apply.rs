@@ -9,7 +9,7 @@ use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 use super::decode::{Decoded, decode_object, event_with_key, identity_key, is_metadata_refusal};
 use super::relist::{covers, covers_key};
 use super::{ApplyOutcome, Engine, scope_of};
-use crate::model::{DecodeError, Delta, DeltaOp, EventCompact, Uid, Undecoded};
+use crate::model::{DecodeError, Delta, DeltaOp, EventCompact, Meta, Uid, Undecoded};
 use crate::store::TrackedChange;
 use crate::table::{external_secret_row, pod_row};
 
@@ -133,7 +133,7 @@ impl Engine {
 
     /// Whether a running cluster-wide watch of `kind` covers every namespace: it
     /// listed in this engine and its scope is live or "possibly stale" (not refused).
-    fn covered_cluster_wide(&self, kind: Kind) -> bool {
+    pub(super) fn covered_cluster_wide(&self, kind: Kind) -> bool {
         let cluster_wide = Scope {
             kind,
             namespace: None,
@@ -439,15 +439,19 @@ impl Engine {
                     self.persistence.journal(&key, now, change);
                 }
                 self.pod_index.update(&key, Some(&pod));
+                let replaced =
+                    is_replaced(self.state.pods.get(&key).map(|pod| &pod.meta), &pod.meta);
                 let row = pod_row(&key, &pod);
                 let restarts = self.overview.sampler.pods_mut().observe(&key, &pod, &row);
                 self.overview.sampler.note_restarts(restarts);
-                self.pods.upsert(row, scope);
+                self.fleet.tracker.observe(&key, &pod, &row, now);
+                self.pods.upsert(row, scope, replaced);
                 self.persistence.upsert(pod.clone());
                 self.state.upsert_pod(pod);
             }
             Decoded::ExternalSecret(external_secret) => {
                 let before = self.state.external_secrets.get(&key);
+                let replaced = is_replaced(before.map(|held| &held.meta), &external_secret.meta);
                 let changes = TrackedChange::of_external_secret(before, &external_secret, now);
                 if let Some(old_target) = before.map(|before| target_key(&key, before)) {
                     self.note_object_change(&old_target);
@@ -458,7 +462,7 @@ impl Engine {
                     self.persistence.journal(&key, now, change);
                 }
                 let row = external_secret_row(&key, &external_secret, now);
-                self.external_secrets.upsert(row, scope);
+                self.external_secrets.upsert(row, scope, replaced);
                 self.note_object_change(&target_key(&key, &external_secret));
                 self.persistence.upsert(external_secret.clone());
                 self.state.upsert_external_secret(external_secret);
@@ -520,6 +524,7 @@ impl Engine {
             Kind::Pod => {
                 self.pod_index.update(key, None);
                 self.overview.sampler.pods_mut().remove(key);
+                self.fleet.tracker.remove(key);
                 self.pods.remove(key, scope);
                 self.state.remove(key)
             }
@@ -598,7 +603,10 @@ impl Engine {
     pub(super) fn note_scope_change(&mut self, scope: &Scope) {
         self.issues.tracker.note_scope(scope);
         match scope.kind {
-            Kind::Pod => self.pods.note_source_change(scope),
+            Kind::Pod => {
+                self.pods.note_source_change(scope);
+                self.fleet.coverage_changed = true;
+            }
             Kind::ExternalSecret => self.external_secrets.note_source_change(scope),
             _ => {}
         }
@@ -621,6 +629,12 @@ impl Engine {
             detail.note_object_change(key);
         }
     }
+}
+
+/// Whether `now` is another object than the one held under its name (another uid). An
+/// uid that is not known says nothing.
+fn is_replaced(held: Option<&Meta>, now: &Meta) -> bool {
+    held.is_some_and(|held| held.uid != Uid::NIL && now.uid != Uid::NIL && held.uid != now.uid)
 }
 
 /// The key of the Secret an ExternalSecret writes (the chain maps an ExternalSecret to

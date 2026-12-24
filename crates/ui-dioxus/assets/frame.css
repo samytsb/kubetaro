@@ -1,0 +1,372 @@
+/* ======================================================================
+   The frame of the window (src/page.rs appends it after the screens): its layers, the
+   sidebar and its rail, the top bar, the deck of the Overview. Colors, sizes and
+   durations are tokens: `--r-*` (kd_tokens::room::css_room) for the light of the frame,
+   the older names elsewhere. `.on-air` and `.on-slab` give the older names the colors of
+   the air and of the slab, so a rule written for a panel serves on both.
+
+   Layers, from back to front. One list for the whole window:
+     0  the picture of the header    12  the palette, without a scrim
+     1  the panel                    20  the scrim
+     5  the top bar                  21  a dialog, the sheet
+     6  the sidebar                  22  what stays readable over the scrim: the strip of
+                                         the traffic lights, the context switcher, the
+                                         language button, the pill of the top bar
+    24  a tooltip of the rail
+    25  an open menu                 30  a toast
+   100  the shield of a drag        101  the skip link
+   A panel, the top bar and the sidebar have no number of their own, so that the parts of
+   them that stay over the scrim can: they stand in the order of the page, over the picture
+   of the header.
+   1 to 8 stay local to the lists and the charts.
+   ====================================================================== */
+
+/* What lies on the air or on a slab writes in its ink and in its letters (the role `body`),
+   not in the ones it inherits. */
+.on-air, .on-slab { color: var(--text); font-family: var(--ui); font-weight: 440; font-stretch: 95%; }
+.on-air .kbd, .on-slab .kbd {
+  height: 16px; min-width: 18px; padding: 0 5px; border-radius: var(--r-radius-key); background: var(--hover-wash);
+  font-size: 11px; font-weight: 500; line-height: 16px; color: var(--text-2);
+}
+.on-air :focus-visible, .on-slab :focus-visible { outline-offset: 1px; }
+
+/* ---------- Window ---------- */
+/* Its own stack: the ground of a panel lies under everything but the color of the window. */
+.app {
+  position: relative; isolation: isolate; height: 100vh; min-width: 1100px; min-height: 700px;
+  display: flex; overflow: hidden; background: var(--r-air);
+}
+.app:focus-visible { outline: none; }
+.main { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* A screen that is a Triage panel: the panel is under the bar, which lies on the air. Its
+   ground is drawn behind, since a banner and the screen share it. */
+.main.triage:has(> .mainbar)::before {
+  content: ""; position: absolute; z-index: -1; inset: var(--r-size-topbar) var(--main-inset) var(--main-inset) 0;
+  background: var(--app); border: var(--border) solid var(--line); border-radius: var(--radius-panel);
+}
+.main.triage > .mainbar ~ * { margin-left: var(--border); margin-right: calc(var(--main-inset) + var(--border)); }
+.main.triage > .mainbar + * { margin-top: var(--border); border-radius: calc(var(--radius-panel) - var(--border)) calc(var(--radius-panel) - var(--border)) 0 0; }
+.main.triage > .cols {
+  margin-bottom: calc(var(--main-inset) + var(--border)); overflow: hidden;
+  border-bottom-left-radius: calc(var(--radius-panel) - var(--border)); border-bottom-right-radius: calc(var(--radius-panel) - var(--border));
+}
+/* The context picker has no bar: it is the whole panel. */
+.main.triage:not(:has(> .mainbar)) {
+  margin: var(--main-inset) var(--main-inset) var(--main-inset) 0;
+  background: var(--app); border: var(--border) solid var(--line); border-radius: var(--radius-panel);
+}
+
+/* The Overview has no ground and no inset, so that the picture of the header shows. */
+/* A banner is read over the picture: it has the ground of a panel. */
+.main.over > .banner { margin: 0 14px var(--space-2) var(--space-3); border: 0; border-radius: var(--r-radius-table); background-color: var(--app); }
+.main.over > .banner.critical { background: linear-gradient(var(--critical-wash), var(--critical-wash)), var(--app); }
+.main.over > .banner.warning { background: linear-gradient(var(--warning-wash), var(--warning-wash)), var(--app); }
+/* The deck: the charts of the Overview. Its height comes from Rust. */
+.deck { position: relative; align-self: end; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); background: var(--app); }
+
+/* The skip link: seen only while it has the focus. */
+.skip {
+  position: absolute; z-index: 101; top: var(--space-2); left: var(--space-2); height: var(--button-h); padding: 0 var(--space-3);
+  border: 0; border-radius: var(--r-radius-control); background: var(--pop); box-shadow: var(--popover-shadow);
+}
+.skip:not(:focus) { opacity: 0; pointer-events: none; }
+/* Under the traffic lights, which macOS draws over the page. */
+.app:has(.side-top) .skip { top: calc(var(--r-size-traffic-strip) + var(--space-1)); }
+
+/* ---------- Sidebar ---------- */
+/* A sheet of air. Its letters are those of an entry (the
+   role `nav`), which everything in it inherits. */
+.side {
+  position: relative; flex: none; width: var(--sidebar-w); min-height: 0; padding: 0 10px 10px;
+  display: flex; flex-direction: column; box-shadow: inset -1px 0 0 var(--line);
+  background: color-mix(in srgb, var(--r-air) 95.5%, transparent);
+  font-size: 12.8px; font-weight: 440; font-stretch: 93%; letter-spacing: normal;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .side { transition: width var(--r-t-side) var(--r-ease-enter); }
+}
+/* The traffic lights sit here; a press drags the window, also while the picker or a
+   dialog is open (its own layer, over their scrims). Without them the content starts at
+   its own margin. */
+.side-top { position: relative; z-index: 22; flex: none; height: var(--r-size-traffic-strip); }
+.side > :first-child:not(.side-top) { margin-top: 10px; }
+/* The context switcher: usable over the scrims of the picker and of the dialogs. */
+.ctx {
+  position: relative; z-index: 22; flex: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px var(--space-2);
+  border: 0; border-radius: var(--r-radius-control); background: transparent; text-align: left; color: var(--text-3); white-space: nowrap;
+}
+.ctx:hover, .ctx.open { background: var(--hover-wash); }
+.ctx .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ctx .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ctx .name {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  font-size: 15px; font-weight: 630; font-stretch: 95%; line-height: 1.2; letter-spacing: -0.01em; color: var(--text);
+}
+.ctx .what { margin-top: 2px; font-size: 11.5px; line-height: 1.4; text-transform: lowercase; }
+/* German keeps the capital of a noun. */
+.ctx .what:lang(de) { text-transform: none; }
+/* The warning icon of a look-alike, after its name. */
+.ctx .twin { flex: none; display: flex; color: var(--warning-text); }
+.ctx .chev { flex: none; display: flex; }
+.ctx .mark { font-size: 15px; font-weight: 630; font-stretch: 95%; line-height: 1; color: var(--text); }
+/* Before the first pick: "Aucun contexte", in tertiary text. */
+.ctx.none { min-height: 38px; cursor: default; }
+.ctx.none .name, .ctx.none .mark { color: var(--text-3); }
+/* "Search or run…" ⌘K: opens the command palette. */
+.search {
+  flex: none; display: flex; align-items: center; gap: 7px; width: 100%; height: var(--r-size-search); margin: 7px 0 6px; padding: 0 7px 0 var(--space-2);
+  border: 0; border-radius: var(--r-radius-control); background: transparent; box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12.5px; font-stretch: 91%; color: var(--text-2); text-align: left; white-space: nowrap; cursor: text;
+}
+.search .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.search:hover:not(:disabled) { background: var(--hover-wash); }
+.search:disabled { opacity: 0.5; cursor: default; }
+/* The ring of the keyboard is drawn outside an entry: the list leaves it its room. */
+.side-nav {
+  flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px var(--space-2); display: flex; flex-direction: column;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  /* A list longer than the window fades out over the line of the foot. The list itself does:
+     a ground over it would show on the sheet, which is not opaque. */
+  mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-3)), transparent);
+}
+.side-nav:focus-visible { outline: none; }
+.nav-section { flex: none; display: flex; flex-direction: column; }
+/* The title of a section: a click folds it, its chevron says so under the pointer. */
+.nav-title {
+  position: relative; flex: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 9px var(--space-2) 2px;
+  border: 0; border-radius: var(--r-radius-row); background: transparent; text-align: left; white-space: nowrap; cursor: pointer;
+  font-size: 11.5px; font-weight: 560; font-stretch: 95%; line-height: 16px; color: var(--text-3);
+}
+.nav-title:hover { color: var(--text); }
+.nav-title .nl, .nav .nl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav-title .arrow { flex: none; display: flex; opacity: 0; }
+.nav-title:hover .arrow, .nav-title.folded .arrow, .side.has-focus .nav-title.cursor .arrow { opacity: 1; }
+.nav-title .n { order: 1; margin-left: auto; }
+/* An entry: its icon, its name, its count. */
+.nav {
+  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--r-size-nav-entry); padding: 0 var(--space-2) 0 7px;
+  border: 0; border-radius: var(--r-radius-row); background: transparent; text-align: left; white-space: nowrap; color: var(--text-2); cursor: pointer;
+}
+.nav .nl { flex: 1; }
+.nav:hover { background: var(--hover-wash); }
+/* The count is never cut: the name gives way. */
+.nav .n, .nav-title .n { flex: none; font-size: 12px; font-weight: 630; font-stretch: 93%; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.nav .n.bad, .nav-title .n.bad { color: var(--critical-text); }
+.nav .n.warn, .nav-title .n.warn { color: var(--warning-text); }
+/* The screen shown: the wash of a selection on the air is a solid ground, and its ink goes
+   with it, for the count too. */
+.nav.active { background: var(--selection-wash); color: var(--r-on-solid); font-weight: 560; }
+.nav.active .n, .nav.active .kbd { color: inherit; }
+.nav.active .kbd { background: color-mix(in srgb, currentColor 16%, transparent); }
+/* The entries before the first pick: dimmed and inert. */
+.nav.idle { opacity: 0.35; cursor: default; pointer-events: none; }
+/* The kinds of an API group stand under its name. */
+.nav.grouped { padding-left: 19px; }
+/* The caption of an API group: its icon turns to a chevron under the pointer, and stays one
+   while it is open. */
+.nav-group .own, .nav-group .turn { flex: none; display: flex; }
+.nav-group .turn, .nav-group.folded:hover .own { display: none; }
+.nav-group.folded:hover .turn { display: flex; }
+/* The keyboard cursor. */
+.nav-ring {
+  position: absolute; z-index: 1; inset: 0; border-radius: inherit; visibility: hidden; pointer-events: none;
+  outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
+}
+.side.has-focus .nav-ring { visibility: visible; }
+.side .nav:focus-visible, .side .nav-title:focus-visible { outline-offset: 1px; z-index: 1; }
+
+/* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */
+.foot { position: relative; flex: none; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.foot .notice {
+  margin: 0; padding: var(--space-1) var(--space-2) 0 7px; font-size: 12px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.foot-row { display: flex; align-items: flex-start; gap: 0; padding-top: 5px; }
+/* The mark, then one line or two: the state, and under it the identity or "Annuler".
+   Each line has the whole width and ends with an ellipsis (the tooltip has it all);
+   "Annuler" never shrinks. */
+.conn { flex: 1; min-width: 0; min-height: 26px; display: flex; align-items: flex-start; gap: 10px; padding-left: 9px; line-height: 16px; color: var(--text-2); white-space: nowrap; }
+.conn > .dot { margin-top: 5px; }
+.conn > .icon { margin: 1.5px 0 0 -2px; }
+.conn-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.conn .state, .conn .identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Alone, the state has the line of the identity too: a status is not cut. */
+.conn .state:only-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.conn .identity { font-family: inherit; font-size: 11.5px; letter-spacing: normal; color: var(--text-3); }
+.conn-act { display: flex; padding: 3px 0 1px; }
+.conn .dot, .live-state .dot, .chip-warn .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.conn .dot.offline, .live-state .dot.offline { background: var(--text-3); }
+.conn .dot.stopped { background: var(--critical); }
+.link-btn {
+  flex: none; height: 22px; padding: 0 var(--space-2); border-radius: var(--r-radius-tag); border: 0; background: var(--hover-wash);
+  font-size: 12px; font-weight: 560; color: var(--text); cursor: pointer;
+}
+.link-btn:hover { background: var(--raised); }
+/* The language button stays usable over the dialogs (its own layer); an open menu lifts
+   its button over everything, with a transparent catcher over the window that closes
+   it on a click outside. */
+.lang { position: relative; z-index: 22; flex: none; display: flex; }
+.more { position: relative; flex: none; display: flex; }
+.lang.menu-open, .more.menu-open { z-index: 25; }
+.lang-btn, .more-btn, .conn-cancel {
+  position: relative; z-index: 1; flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text-2);
+}
+.lang-btn:hover:not(:disabled), .more-btn:hover, .conn-cancel:hover, .lang-btn.open, .more-btn.open { background: var(--hover-wash); color: var(--text); }
+.lang-btn:disabled { opacity: 0.5; cursor: default; }
+/* The "?" keycap before the first pick (the shortcuts sheet). */
+.sheet-key { flex: none; margin: 5px 6px 0 0; border: 0; cursor: pointer; }
+.sheet-key:hover { color: var(--text); }
+/* Over a scrim the switcher and the language button keep the ground their ink is made
+   for. */
+.app:has(.modal-scrim) .ctx, .app:has(.modal-scrim) .lang { background: var(--r-air); border-radius: var(--r-radius-control); }
+.menu-catcher { position: fixed; inset: 0; z-index: 0; cursor: default; }
+.chooser.lang-menu, .chooser.more-menu {
+  position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 2; min-width: 188px; padding: 6px; gap: 0;
+  border-radius: var(--r-radius-panel); background: var(--raised); color: var(--text); font-size: 13px; font-stretch: 95%; white-space: nowrap;
+  box-shadow: var(--popover-shadow); animation: popover-in var(--dur-panel) var(--ease-out);
+}
+/* Under the two buttons, so that it stays in the window. */
+.chooser.lang-menu { right: -26px; }
+.chooser.lang-menu:focus-visible { outline: none; }
+.lang-menu .option .check { flex: none; width: 14px; display: flex; color: var(--accent); }
+.lang-menu .option.current .name { font-weight: 560; }
+.more-menu li { display: flex; }
+
+/* ---------- Top bar ---------- */
+/* No ground of its own: it lies on the picture, or on the air. Only its pill has one, and
+   stays over the scrims of the picker and of the dialogs: "Protégé" and the state of the
+   connection stay at full contrast during a protected action (the bar is inert under a
+   dialog, like the rest of the main panel). */
+.mainbar {
+  position: relative; flex: none; height: var(--r-size-topbar); display: flex; align-items: center; gap: 9px; min-width: 0;
+  padding: 0 14px 0 var(--space-3); white-space: nowrap; font-size: 13px;
+}
+.mainbar > .what { flex: 0 1 auto; min-width: 72px; display: flex; align-items: baseline; gap: 9px; overflow: hidden; }
+.mainbar h1 {
+  margin: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  font-size: 15px; font-weight: 630; line-height: 1.4; letter-spacing: -0.01em; color: var(--text);
+}
+.mainbar .count { flex: none; color: var(--text-2); }
+/* The right group lays its items out in the bar itself (display: contents). In a narrow
+   window the chips give up their width first, then the tabs, then the title, each text with
+   an ellipsis (whole in its tooltip); the pill keeps its own. */
+.mb-right { display: contents; }
+/* The factors are far apart so that the last ones do not give up a part of a pixel: that is
+   enough for WebKit to end a name with an ellipsis. */
+.mb-right > * { flex: 0 10000000000 auto; min-width: 44px; }
+.mb-right > :first-child { margin-left: auto; }
+.mb-right .t, .mb-right > .resync { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-warn, .tls-badge {
+  display: inline-flex; align-items: center; gap: 6px; height: var(--r-size-chip); padding: 0 var(--space-2); border-radius: var(--r-radius-row);
+  background: var(--warning-wash); color: var(--warning-text); font-size: 12px; font-weight: 500;
+}
+.chip-warn .dot { background: var(--warning); }
+/* That the certificate of the server is not checked is always said whole. */
+.mb-right > .tls-badge { flex: none; }
+/* Beside tabs in a narrow window there is no room for a word: the dot, with its tooltip.
+   How far a resync is stays in the strip over the list. */
+@media (max-width: 1240px) {
+  .app:not(.rail) .vtabs ~ .mb-right > .chip-warn.watches { flex: none; min-width: 0; width: var(--r-size-chip); padding: 0; justify-content: center; gap: 0; }
+  .app:not(.rail) .vtabs ~ .mb-right > .chip-warn.watches .t { width: 0; }
+  .app:not(.rail) .vtabs ~ .mb-right > .resync { display: none; }
+  /* The rail leaves more room, but not beside the long words of a connection that is lost. */
+  .app.rail .vtabs ~ .mb-right:has(.live-state .offline) > .chip-warn.watches { flex: none; min-width: 0; width: var(--r-size-chip); padding: 0; justify-content: center; gap: 0; }
+  .app.rail .vtabs ~ .mb-right:has(.live-state .offline) > .chip-warn.watches .t { width: 0; }
+  .app.rail .vtabs ~ .mb-right:has(.live-state .offline) > .resync { display: none; }
+}
+.resync { font-size: 12px; color: var(--text-2); }
+/* Over the picture they need the ground of the pill to be read. */
+.main.over .mb-right > .chip-warn, .main.over .mb-right > .tls-badge, .main.over .mb-right > .resync {
+  background: color-mix(in srgb, var(--r-air) 94%, transparent);
+}
+.main.over .mb-right > .resync { padding: 0 10px; border-radius: var(--r-radius-row); line-height: var(--r-size-chip); }
+/* The pill: the light, the connection, "Protégé", on one piece of air with an edge. */
+.mb-right > .live-pill {
+  position: relative; z-index: 22; flex: none; display: flex; align-items: center; gap: 2px; height: var(--r-size-top-pill); padding: 0 var(--space-1);
+  border-radius: var(--r-radius-button); background: var(--r-air); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--r-line);
+}
+.live-pill > .live-state, .live-pill > .ro { flex: none; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 var(--space-2); border-radius: var(--r-radius-row); }
+/* The past: on the color of an alarm, never mistaken for live. */
+.live-pill > .live-state.past { background: var(--critical); color: var(--on-critical); }
+.live-state .held { flex: none; width: 3px; height: 9px; margin-right: 4px; border-radius: 1px; background: currentColor; box-shadow: 5px 0 0 currentColor; }
+.to-live {
+  display: flex; align-items: center; gap: 6px; height: 22px; margin: 0 -5px 0 4px; padding: 0 var(--space-2); border: 0; border-radius: var(--r-radius-tag);
+  background: color-mix(in srgb, currentColor 16%, transparent); font-weight: 560;
+}
+.to-live:hover { background: color-mix(in srgb, currentColor 26%, transparent); }
+.to-live:focus-visible { outline-color: currentColor; }
+.to-live .kbd { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+#fold, #light {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text);
+}
+#fold { width: 28px; height: 28px; }
+#light { width: 28px; height: 24px; color: var(--r-ink-2); }
+/* The disc of the sun has its colour; its rays and the moon have that of the text. */
+.app[data-light="day"] #light path:first-of-type { fill: var(--r-sun); stroke: none; }
+#fold:hover, #light:hover { background: var(--hover-wash); }
+
+/* ---------- The rail: the folded sidebar ---------- */
+/* Every width computed from the sidebar follows. The words go, the icons stay: the name of
+   an entry is still there for a screen reader, and becomes its tooltip. */
+.app.rail { --sidebar-w: var(--r-size-rail); }
+.app.rail .side { align-items: center; padding: 0 var(--space-2) 10px; }
+.app.rail .ctx, .app.rail .search { width: 38px; height: 32px; gap: 0; justify-content: center; padding: 0; }
+.app.rail .ctx .who, .app.rail .ctx .chev, .app.rail .search .ph, .app.rail .search .kbd, .app.rail .foot .kbd:not(.sheet-key) { display: none; }
+/* The list scrolls, so it cuts what leaves it: its box goes over the page as far as a tooltip
+   does, and takes no pointer there. */
+.app.rail .side-nav {
+  align-self: flex-start; width: calc(var(--r-size-rail) + var(--space-1) + 364px); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 4px 0 var(--space-2);
+  scroll-padding: 4px 0; pointer-events: none;
+}
+.app.rail .nav-section { width: var(--r-size-rail); align-items: center; pointer-events: auto; }
+.app.rail .nav { width: 38px; height: 28px; gap: 0; justify-content: center; padding: 0; }
+.app.rail .nav .nl, .app.rail .rail-line .nl, .app.rail .conn-lines, .app.rail .notice .said {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+/* The count: a dot in its color, cut out of the air around it. */
+.rail-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); box-shadow: 0 0 0 2px var(--r-air); }
+.rail-dot.bad { background: var(--critical-text); }
+.rail-dot.warn { background: var(--warning-text); }
+.nav:hover > .rail-dot { box-shadow: none; }
+.nav.active > .rail-dot { box-shadow: 0 0 0 2px var(--r-solid); }
+/* The title of a section: a line between two. */
+.rail-line { position: relative; flex: none; width: 26px; height: 1px; margin: 6px 0; background: var(--line); }
+.nav-section:first-child > .rail-line:not(.cursor) { display: none; }
+.rail-line > .nav-ring { inset: 0; outline: 0; background: var(--focus-ring); height: 2px; }
+/* The tooltip: at the right of its entry, over the page, centered on it. Never `fixed`:
+   WebKit forgets the scroll of the list when it places it. */
+.app.rail .nav:hover > .nl, .app.rail .nav:focus-visible > .nl, .app.rail .side.has-focus .cursor > .nl,
+.app.rail .conn:hover > .conn-lines, .app.rail .notice:hover > .said {
+  position: absolute; z-index: 24; left: calc(100% + 13px); width: max-content; max-width: 360px; height: auto; clip-path: none;
+  padding: 7px 11px; border-radius: var(--r-radius-button); background: var(--r-slab); color: var(--r-slab-ink); box-shadow: 0 0 0 1px var(--r-slab-ring), 0 12px 32px -12px var(--r-cast);
+  font-size: 12.5px; font-weight: 440; font-stretch: 91%; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
+  animation: tip-in var(--r-t-tip) linear;
+}
+.app.rail .conn:hover > .conn-lines .identity { color: var(--r-slab-ink-2); }
+@keyframes tip-in { from { opacity: 0; } }
+/* The foot, one icon under the other. */
+.app.rail .foot { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.app.rail .foot-row { flex-direction: column; align-items: center; padding-top: 0; }
+.app.rail .foot .notice, .app.rail .conn {
+  position: relative; flex: none; width: 38px; height: 26px; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 0; padding: 0; color: var(--text-2);
+  overflow: visible;
+}
+.app.rail .conn > .dot, .app.rail .conn > .icon { margin: 0; }
+.app.rail .sheet-key { margin: 4px 0; }
+.app.rail .chooser.lang-menu, .app.rail .chooser.more-menu { right: auto; left: calc(100% + 19px); bottom: 0; }
+/* The traffic lights are wider than the rail: the bar makes room for them. */
+.app.rail:has(.side-top) .mainbar { padding-left: 40px; }
+
+/* ---------- A short window ---------- */
+@media (max-height: 829px) {
+  .nav, .app.rail .nav { height: 24px; }
+  .nav-title { padding-top: 6px; }
+  .rail-line { margin: 3px 0; }
+  .app.rail .ctx, .app.rail .search { height: 30px; }
+  .app.rail .search { margin: 4px 0 2px; }
+  .app.rail .side-nav { padding: 4px 0; }
+  .app.rail .foot .notice, .app.rail .conn, .app.rail .conn-cancel, .app.rail .lang-btn, .app.rail .more-btn { height: 24px; }
+}

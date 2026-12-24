@@ -16,6 +16,9 @@
 //!   sent while the user types; "Vérifier…" sends one dry-run `PATCH` (its exact query,
 //!   content type and body), the popup shows the changed path with its value masked;
 //!   "Appliquer" sends the one `PATCH`, the editor closes and the toast says so.
+//! - A group: two rows checked in the Pods list, ⌘⌫, the popup with both, "Supprimer":
+//!   no write before it, then one `DELETE` per object with its uid. Both are accepted: one
+//!   toast, and no row stays checked.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -423,7 +426,7 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     };
     assert_eq!(chooser.selected().map(str::to_string), default);
     let html = render(&host, &data, ui.clone());
-    assert!(html.contains("class=\"dialog exec-chooser\""));
+    assert!(html.contains("class=\"dialog exec-chooser on-slab\""));
 
     // Enter: the host is asked, and answers with its confirmation.
     let request = exec_request(&chooser, Locale::Fr).expect("a container");
@@ -637,4 +640,111 @@ fn an_edit_sends_one_dry_run_on_check_then_one_patch_on_appliquer() {
     assert!(html.contains(&applied), "{applied}");
     assert!(live.cluster.unmatched_requests().is_empty());
     live.shutdown().expect("the live host stops");
+}
+
+#[test]
+fn a_group_delete_sends_one_request_per_checked_row_after_its_button() {
+    use kd_ui_dioxus::keys::{Effect, NavTable};
+    use kd_ui_dioxus::protected::Toast;
+
+    let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
+    assert!(live.wait_until_settled(STEP));
+    let host = &live.host;
+    let mut data = HostData::default();
+    let mut ui = UiState::default();
+    // Sends what the reducer asked, as the window does.
+    let run = |effects: Vec<Effect>| {
+        for effect in effects {
+            if let Effect::Send { command, .. } = effect {
+                send(host, command);
+            }
+        }
+    };
+    let list = host.pods().load();
+    let keys: Vec<ObjectKey> = (0..2).filter_map(|index| list.key_at(index)).collect();
+    assert_eq!(keys.len(), 2);
+    for key in &keys {
+        run(kd_ui_dioxus::checks::toggle(&mut ui, &*list, key.clone()));
+    }
+    // The popup is asked for before the core answered: it waits for the two checks.
+    run(kd_ui_dioxus::group::run(
+        &mut ui,
+        &*list,
+        kd_ui_dioxus::actions::ObjectAction::Delete,
+    ));
+    assert_eq!(live.cluster.writes(), Vec::new());
+    let deadline = Instant::now() + STEP;
+    while ui.protected.group.wanted.is_some() {
+        assert!(Instant::now() < deadline, "the checks were never applied");
+        run(
+            kd_ui_dioxus::group::reconcile(&mut ui, &*host.pods().load())
+                .into_iter()
+                .collect(),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(fold_until(host, &mut data, |data| {
+        data.protected.group.confirmation.is_some()
+    }));
+    let popup = data
+        .protected
+        .group
+        .confirmation
+        .clone()
+        .expect("the popup");
+    assert_eq!(popup.objects.len(), 2);
+    let html = render(host, &data, ui.clone());
+    for key in &keys {
+        assert!(html.contains(&key.name), "{} is on screen", key.name);
+    }
+    assert!(
+        live.cluster.writes().is_empty(),
+        "nothing before the button"
+    );
+
+    let command = press_after_guard(&mut ui, &data);
+    assert_eq!(
+        command,
+        Command::ConfirmGroupAction {
+            request: popup.request
+        }
+    );
+    send(host, command);
+    assert!(fold_until(host, &mut data, |data| {
+        data.protected.group.report.is_some() || data.protected.group.confirmation.is_none()
+    }));
+    let writes = live.cluster.writes();
+    assert_eq!(writes.len(), 2, "one request per object: {writes:?}");
+    for object in &popup.objects {
+        let path = format!(
+            "/api/v1/namespaces/{}/pods/{}",
+            object.namespace.as_deref().unwrap_or_default(),
+            object.name
+        );
+        let write = writes
+            .iter()
+            .find(|write| write.path == path)
+            .expect("its own path");
+        assert_eq!(write.method, "DELETE");
+        assert!(write.body.contains(&object.uid), "with its uid");
+    }
+    // Everything accepted: the popup closes with one toast, the host unchecks the rows.
+    let notice = data.protected.notice.clone().expect("a toast");
+    assert!(
+        matches!(
+            &notice,
+            ProtectedNotice::Toast {
+                toast: Toast::Group { count: 2, .. },
+                ..
+            }
+        ),
+        "{notice:?}"
+    );
+    reconcile_popup(&mut ui.protected, &data.protected, Instant::now());
+    assert_eq!(ui.protected.popup.request, None);
+    let deadline = Instant::now() + STEP;
+    while !host.pods().load().checks.keys.is_empty() {
+        assert!(Instant::now() < deadline, "the rows stay checked");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }

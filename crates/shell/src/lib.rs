@@ -65,7 +65,8 @@
 //! clipboard fallback, behind a launcher trait). Private and the
 //! only ones that use kd-core: `detail` (the YAML request and the log session of the
 //! detail view), `kinds` (the generic browser), `protected` (the confirmation, exec and
-//! delete of the protected actions), `secret_values` ("Afficher les valeurs": the values
+//! delete of the protected actions), `group` (the same action on every checked row),
+//! `secret_values` ("Afficher les valeurs": the values
 //! of the Secret open in the detail), `exec_run` (the exec script and its terminal),
 //! `live_runtime` (the threads of the live host), `status_parts` (status read from the
 //! engine state). Also private, without kd-core: `clock`. The test `tests/public_api.rs`
@@ -127,6 +128,8 @@ mod detail;
 mod diagnostic_report;
 mod env;
 mod exec_run;
+// The popup, the requests and the report of a group action (part of `protected`).
+mod group;
 // The generic browser: the table and detail of any kind.
 mod kinds;
 mod live_runtime;

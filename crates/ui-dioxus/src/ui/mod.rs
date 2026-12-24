@@ -10,11 +10,15 @@
 //! assistant panel ([`assistant`], ⌘J) with its settings dialog
 //! ([`assistant_settings`]).
 //!
-//! # The window (Triage)
+//! # The window
 //!
-//! The sidebar on the window background, full height (the traffic lights in its top
-//! 44 px); the main panel inset by 8 px at the top, right and bottom, its main bar
-//! ([`mainbar`], with the saved views of a list, [`lists`]) on top, then the one banner
+//! From back to front (the layers are the table at the top of `assets/frame.css`): the
+//! picture of the header ([`header`]), mounted on every screen and seen on the Overview only;
+//! the main panel; the sidebar on the window background, full height (the traffic lights in
+//! its top 44 px), or its rail ([`crate::frame`]). On the Overview the panel has no ground
+//! (`.main.over`): the picture shows through it. On the other screens (`.main.triage`) it is
+//! inset by 8 px at the top, right and bottom. Its main bar ([`mainbar`], with the saved views
+//! of a list, [`lists`], and the light of the frame, [`light`]) is on top, then the one banner
 //! slot (rule L6), then the screen with the detail drawer of an object on its right,
 //! docked from 1 280 px (over the list below), or the whole panel when it is wide
 //! ([`detail`], [`crate::drawer`]); on the Issues screen, the issue pane takes that
@@ -46,6 +50,7 @@ pub mod banner;
 pub mod cause;
 pub mod cert_manager;
 pub mod charts;
+pub mod checks;
 pub mod detail;
 pub mod diagnostic;
 pub mod dialogs;
@@ -53,9 +58,12 @@ pub mod edit;
 pub mod eso;
 pub mod eso_history;
 pub mod foot;
+pub mod group;
+pub mod header;
 pub mod icons;
 pub mod issues;
 pub mod kinds;
+pub mod light;
 pub mod lists;
 pub mod logs_tab;
 pub mod mainbar;
@@ -90,7 +98,7 @@ use crate::live::{
 };
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
-use crate::table::reveal_scroll_top;
+use crate::table::{free_height, reveal_scroll_top};
 
 /// What the app is launched with (given to Dioxus as a root context).
 #[derive(Debug, Clone)]
@@ -158,6 +166,14 @@ pub struct Handles {
     /// The scroll offset of the Issues screen, kept while it is not mounted (a detail,
     /// another screen): it scrolls back there when it is drawn again (not reactive).
     pub issues_scroll: CopyValue<f64>,
+    /// The slab of the Overview: it scrolls when a sentence needs more than its place.
+    pub deck: Signal<Option<Rc<MountedData>>>,
+    /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
+    /// mounted again replaces its entry.
+    pub deck_stops: CopyValue<HashMap<crate::overview::Stop, Rc<MountedData>>>,
+    /// The Pods counted for the last question the Overview asked: a movement of
+    /// the pointer that changes nothing counts nothing again (not reactive).
+    pub tally: CopyValue<Option<(crate::overview::Question, Rc<crate::overview::Tally>)>>,
     /// The language button of the sidebar foot.
     pub language_button: Signal<Option<Rc<MountedData>>>,
     /// The "⋯" button of the sidebar foot.
@@ -226,6 +242,9 @@ impl Handles {
             log_search: Signal::new(None),
             issue_rows: CopyValue::new(HashMap::new()),
             issues_scroll: CopyValue::new(0.0),
+            deck: Signal::new(None),
+            deck_stops: CopyValue::new(HashMap::new()),
+            tally: CopyValue::new(None),
             language_button: Signal::new(None),
             more_button: Signal::new(None),
             palette_input: Signal::new(None),
@@ -302,6 +321,9 @@ impl View {
         let mut next = state.peek().clone();
         detail::note_failing(self, &mut next);
         let mut effects = change(&mut next);
+        // The light follows the clock at each gesture, never by itself.
+        next.light
+            .refresh(self.catalog().minute_of_day(self.frame.now));
         crate::edit::hold_leave(&state.peek(), &mut next, &mut effects);
         refocus_after_overlay(&state.peek(), &next, &mut effects);
         if next != *state.peek() {
@@ -403,12 +425,17 @@ pub fn refocus_after_overlay(before: &UiState, after: &UiState, effects: &mut Ve
 /// After a change: the drawer that followed the selection of a generic list asks the
 /// cluster for its object once the selection rests ([`crate::drawer::take_due`]), and
 /// the host keeps the index of the palette up to date while the palette or the drawer
-/// is open (the names the drawer links, the states of its related objects).
+/// is open (the names the drawer links, the states of its related objects), and the
+/// snapshot of the Nodes while the Overview is in sight. A new one forgets the seats of the
+/// last one.
 pub fn after_drawer(source: &Source, state: &mut Signal<UiState>, frame: &Frame, handles: Handles) {
     let mut next = state.peek().clone();
     let due = crate::drawer::take_due(&mut next);
     // The issue pane links nothing: it never keeps the index.
     let wanted = next.palette.open || next.detail.is_some();
+    next.marks.follow(frame.fleet.epoch);
+    // Said each time: a context switch starts a host that nobody told yet.
+    source.want_fleet(crate::overview::in_sight(&next, frame));
     if next != *state.peek() {
         state.set(next);
     }
@@ -626,7 +653,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             }
             Effect::Focus(target) => focus(view.handles, target),
             Effect::RevealRow { table, index } => {
-                reveal_row(view.state, view.handles, table, index)
+                reveal_row(&view.frame, view.state, view.handles, table, index)
             }
             Effect::RevealChainItem(focus) => reveal_chain_item(view.handles, focus),
             Effect::ScrollLogs(top) => {
@@ -674,6 +701,17 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     let _ = writer.set_language(language);
                 }
             }
+            Effect::SaveLight(light) => {
+                if let Some(writer) = &view.app.preferences {
+                    // As the language: on a thread of its own, the other preferences stay.
+                    let _ = writer.set_light(light.map(crate::light::to_pref));
+                }
+            }
+            Effect::SaveSidebar(sidebar) => {
+                if let Some(writer) = &view.app.preferences {
+                    let _ = writer.set_sidebar(sidebar);
+                }
+            }
             Effect::SaveNamespaces(namespaces) => {
                 save_namespaces(view.app.preferences.as_ref(), &view.frame, &namespaces);
             }
@@ -699,6 +737,12 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::OpenAssistantSettings => assistant_settings::open(view),
             Effect::FollowAssistant => scroll_assistant_to_end(view.handles),
             Effect::CopyName(name) => row_menu::copy_name(&name),
+            Effect::CopyNames(names) => {
+                group::copy_names(&names);
+                let count = names.lines().count();
+                let mut data = view.host_data;
+                data.with_mut(|data| data.protected.names_copied(count));
+            }
         }
     }
 }
@@ -841,6 +885,19 @@ fn reveal_namespace_row(view: &View, index: usize) {
     });
 }
 
+/// Brings the stop of the keyboard on the slab of the Overview into view, when the slab
+/// scrolls (best effort).
+fn reveal_stop(handles: Handles, stop: crate::overview::Stop) {
+    let item = handles.deck_stops.read().get(&stop).cloned();
+    let scroller = handles.deck.peek().clone();
+    let (Some(item), Some(scroller)) = (item, scroller) else {
+        return;
+    };
+    spawn(async move {
+        let _ = scroll_into_view(&item, &scroller).await;
+    });
+}
+
 /// Brings `item` into the scrolled `scroller` at the nearest edge, without animation
 /// ([`nearest_scroll_top`]).
 async fn scroll_into_view(
@@ -899,10 +956,19 @@ async fn in_page(element: &Rc<MountedData>) -> bool {
         .is_ok_and(|rect| rect.width() > 0.0 || rect.height() > 0.0)
 }
 
-/// Scrolls the rows so that `index` is visible.
-fn reveal_row(mut state: Signal<UiState>, handles: Handles, table: TableId, index: usize) {
+/// Scrolls the rows so that `index` is visible, and clear of the bar of the checked rows.
+fn reveal_row(
+    frame: &Frame,
+    mut state: Signal<UiState>,
+    handles: Handles,
+    table: TableId,
+    index: usize,
+) {
     let current = state.peek().table(table).clone();
-    let Some(top) = reveal_scroll_top(index, current.scroll_top, current.viewport_height) else {
+    let list = row_menu::nav_table(frame, table);
+    let checking = current.checks(list.checks()).any();
+    let height = free_height(current.viewport_height, checking);
+    let Some(top) = reveal_scroll_top(index, current.scroll_top, height) else {
         return;
     };
     state.with_mut(|ui| ui.table_mut(table).scroll_top = top);
@@ -1028,8 +1094,6 @@ pub fn App() -> Element {
         (false, _, true, true) => "cols with-pane",
         _ => "cols",
     };
-    // The width the user dragged the drawer to (its default token, else).
-    let drawer_style = format!("--drawer-w: {}px;", view.ui.drawer_width());
     let dragging = view.ui.drawer_drag.is_some();
     let drag_view = view.clone();
     let release_view = view.clone();
@@ -1039,10 +1103,30 @@ pub fn App() -> Element {
     // and it takes no click (rule L4). The context switcher and the language button stay
     // usable.
     let inert = behind_inert(&view);
+    let mut app_class = String::from("app");
+    if crate::frame::folded(&view.ui) {
+        app_class.push_str(" rail");
+    }
+    if let Some(size) = crate::overview::deck::WindowClass::of(view.ui.window).code() {
+        app_class.push(' ');
+        app_class.push_str(size);
+    }
+    // The light of the frame: in the first drawing already, so nothing changes colour when
+    // the window opens.
+    let light = view.ui.light.shown.code();
+    // The Overview has the picture of its header behind it. Every other screen, and the
+    // context picker, keep the Triage panel.
+    let over = crate::overview::in_sight(&view.ui, &view.frame);
+    let main_class = if over { "main over" } else { "main triage" };
+    // A moment of the past is marked: the counts that have no history go away.
+    if over && view.ui.marks.shown().moment.is_some() {
+        app_class.push_str(" past");
+    }
     rsx! {
         div {
-            class: "app",
+            class: "{app_class}",
             lang: "{language}",
+            "data-light": light,
             tabindex: "-1",
             // The focus falls back here when its element is gone ([`focus`]).
             onmounted: move |event| app_handle.set(Some(event.data())),
@@ -1052,15 +1136,17 @@ pub fn App() -> Element {
                     on_window_resize(&resize_view, size.width, size.height);
                 }
             },
+            {skip_link(&view, inert)}
+            {header::render(&view)}
             {sidebar::render(&view)}
             // The context picker fills the main panel (frame A7): no main bar.
             if view.ui.picker.open {
-                div { class: "main", "inert": inert, {picker::render(&view)} }
+                div { class: "main triage", "inert": inert, {picker::render(&view)} }
             } else {
-                div { class: "main", "inert": inert,
+                div { class: main_class, "inert": inert,
                     {mainbar::render(&view)}
                     {banner::render(&view)}
-                    div { class: columns, style: "{drawer_style}",
+                    div { class: columns,
                         if !wide {
                             {screen(&view)}
                         }
@@ -1120,6 +1206,34 @@ pub fn App() -> Element {
                     },
                 }
             }
+        }
+    }
+}
+
+/// The first stop of the page: past the sidebar, to the list or the dashboard. Seen only
+/// while it has the focus.
+fn skip_link(view: &View, inert: Option<&'static str>) -> Element {
+    let text = view.catalog().text(kd_catalog::room::keys::SKIP);
+    let click_view = view.clone();
+    let key_view = view.clone();
+    let to_content = |ui: &mut UiState| crate::keys::focus_region(ui, Region::Table);
+    rsx! {
+        button {
+            id: "skip",
+            class: "skip on-slab",
+            r#type: "button",
+            "inert": inert,
+            onclick: move |_| click_view.update(to_content),
+            onkeydown: move |event: KeyboardEvent| {
+                let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+                // Its own keys: the window would open the selected row.
+                if input.is(&crate::keys::KeyName::Enter) || input.is_char(" ") {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    key_view.update(to_content);
+                }
+            },
+            "{text}"
         }
     }
 }
@@ -1197,7 +1311,7 @@ fn diagnostic_shown(view: &View) -> bool {
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
 /// it opens that context ([`open_context`]: the host of a launch with `--context`; on
 /// fixed data the switch is only recorded), or asks first when a dialog or a chain is
-/// open (rule L2); the picker closes, or stays while a pick that cannot start leaves no
+/// open or a group action runs (rule L2); the picker closes, or stays while a pick that cannot start leaves no
 /// context open. The open context, or one whose auth is not supported, only closes the
 /// picker; a host that never read its kubeconfig has no open context
 /// ([`Frame::kubeconfig_unread`]): a pick of its context starts a new host.
@@ -1209,7 +1323,9 @@ pub fn pick_context(view: &View, name: &str) {
             context.current &= !unread;
             context
         });
-    let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some();
+    // What a running group did not send yet would never be sent.
+    let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
+        || view.host_data.peek().protected.group.runs();
     let mut choice = ContextChoice::Stay;
     view.update(|ui| {
         choice = choose_context(ui, context.as_ref(), dialog_open);
@@ -1511,7 +1627,9 @@ fn row_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
                 }
             };
         shown.then(|| {
-            crate::row_menu::gated(&view.frame, &view.data.protected, menu)
+            let list = row_menu::nav_table(&view.frame, menu.table);
+            let checked = ui.table(menu.table).checks(list.checks()).count();
+            crate::row_menu::gated(&view.frame, &view.data.protected, menu, checked)
                 .into_iter()
                 .map(|(action, block)| (action, block.is_none()))
                 .collect::<Vec<_>>()
@@ -1610,12 +1728,25 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         cx.edit_block =
             crate::protected::edit_block(&view.frame, &view.host_data.peek().protected, &object);
     }
+    // The keys of the Overview move over what the page holds.
+    let on_page = next.screen == Screen::Overview && next.focus == Region::Table;
+    if on_page {
+        next.overview.board = overview::board(view);
+    }
     let mut outcome = handle_key(&mut next, input, &cx);
+    next.overview.board = crate::overview::Board::default();
+    next.light
+        .refresh(view.catalog().minute_of_day(view.frame.now));
     // A key that would leave a changed draft of the editor waits for "Abandonner les
     // modifications ?".
     crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);
     refocus_after_overlay(&before, &next, &mut outcome.effects);
     let handled = outcome.handled;
+    if let Some(stop) = next.overview.cursor.filter(|_| on_page)
+        && next.overview.cursor != before.overview.cursor
+    {
+        reveal_stop(view.handles, stop);
+    }
     if next != *state.peek() {
         state.set(next);
     }
@@ -1692,7 +1823,8 @@ impl Pump {
         });
         crate::clipboard::clear_when_due();
         reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
-        reconcile(&mut self.state, &frame);
+        // A group action that waited for the checks is asked for now.
+        let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
         let dropped = drop_vanished_namespaces(&mut self.state, &frame);
         narrow_issues(&mut self.state, &mut self.data, &self.catalog);
@@ -1706,6 +1838,7 @@ impl Pump {
         effects.extend(open_triggered_job(&mut self.state, &mut self.data));
         effects.extend(resolve_show_pending(&mut self.state, &frame));
         effects.extend(dropped);
+        effects.extend(asked);
         for effect in effects {
             match effect {
                 Effect::Send { table, command } => {
@@ -1716,7 +1849,7 @@ impl Pump {
                     }
                 }
                 Effect::RevealRow { table, index } => {
-                    reveal_row(self.state, self.handles, table, index);
+                    reveal_row(&frame, self.state, self.handles, table, index);
                 }
                 Effect::Focus(target) => focus(self.handles, target),
                 Effect::SaveNamespaces(namespaces) => {
@@ -1771,21 +1904,34 @@ fn drop_vanished_namespaces(state: &mut Signal<UiState>, frame: &Frame) -> Vec<E
     effects
 }
 
-/// The host accepted the delete of an object: its drawer, if it is open, closes, the
-/// focus back on its row of the list (a generic detail would otherwise keep showing the
-/// last object read). The row then shows what the watch says.
+/// The host accepted the delete of an object, alone or in a group: its drawer, if it is
+/// open, closes, the focus back on its row of the list (a generic detail would otherwise
+/// keep showing the last object read). The row then shows what the watch says. The popup
+/// of a group that stays with its result keeps the focus.
 fn close_deleted_detail(state: &mut Signal<UiState>, data: &mut Signal<HostData>) -> Vec<Effect> {
-    if data.peek().protected.deleted.is_none() {
-        return Vec::new();
-    }
-    let Some(deleted) = data.with_mut(|data| data.protected.deleted.take()) else {
-        return Vec::new();
+    let none = {
+        let data = data.peek();
+        data.protected.deleted.is_none() && data.protected.group.deleted.is_empty()
     };
-    let mut next = state.peek().clone();
-    if next.detail.as_ref().map(|detail| &detail.key) != Some(&deleted) {
+    if none {
         return Vec::new();
     }
-    let effects = crate::keys::close_detail(&mut next);
+    let mut next = state.peek().clone();
+    let (gone, popup) = data.with_mut(|data| {
+        let protected = &mut data.protected;
+        let deleted = protected.deleted.take();
+        let open = next.detail.as_ref().map(|detail| &detail.key);
+        let alone = deleted.is_some() && open == deleted.as_ref();
+        let grouped = crate::group::takes_drawer(&next, &mut protected.group);
+        (alone || grouped, protected.group.request().is_some())
+    });
+    if !gone {
+        return Vec::new();
+    }
+    let mut effects = crate::keys::close_detail(&mut next);
+    if popup {
+        effects.retain(|effect| !matches!(effect, Effect::Focus(_)));
+    }
     state.set(next);
     effects
 }
@@ -1879,7 +2025,9 @@ fn start_wake_loop(
 
 /// Forgets the selections in flight that the core has handled, and the answer of the
 /// approval dialog once the host has taken it ([`crate::live::forget_answered_approval`]).
-fn reconcile(state: &mut Signal<UiState>, frame: &Frame) {
+/// The checks too ([`crate::checks`]): returns the request of the group action that
+/// waited for them.
+fn reconcile(state: &mut Signal<UiState>, frame: &Frame) -> Vec<Effect> {
     let mut next = state.peek().clone();
     crate::live::forget_answered_approval(&mut next, frame);
     next.pods
@@ -1892,10 +2040,15 @@ fn reconcile(state: &mut Signal<UiState>, frame: &Frame) {
         frame.kind_view.table.selected.as_ref(),
         frame.kind_view.table.view_gen,
     );
+    let effects = [TableId::Pods, TableId::ExternalSecrets, TableId::Resources]
+        .into_iter()
+        .filter_map(|table| crate::group::reconcile(&mut next, row_menu::nav_table(frame, table)))
+        .collect();
     next.kinds.sidebar_entries = kinds::sidebar_entries(&frame.kinds, &next.kinds, next.screen);
     if next != *state.peek() {
         state.set(next);
     }
+    effects
 }
 
 /// Sends the `RequestChain` (and the `Select` of an ExternalSecret) of a chain screen

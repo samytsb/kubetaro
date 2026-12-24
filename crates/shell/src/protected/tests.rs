@@ -8,6 +8,8 @@ use kd_api::Kind;
 
 use super::*;
 
+mod group;
+
 fn secret() -> ObjectKey {
     ObjectKey::namespaced(Kind::Secret, "payments", "db")
 }

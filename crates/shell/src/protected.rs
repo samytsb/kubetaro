@@ -48,6 +48,10 @@
 //!   kubectl lookup, and answers with the exec events (`pod` is the Node, `container`
 //!   is empty). The app sends nothing to the cluster for it.
 //!
+//! A group action (the same action on every checked row) has its own commands, popup and
+//! report: see [`crate::group`]. It shares the ids and the outbox of this host, and there
+//! is one pending popup for both: opening one drops the other.
+//!
 //! The values of a Secret ("Afficher les valeurs") are not a protected action: see
 //! `crate::secret_values`.
 
@@ -57,16 +61,20 @@ use std::path::PathBuf;
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::edit::{EditCause, EditFacts};
+use kd_api::group::GroupAction;
 use kd_api::protected::{ConfirmationRequest, DeleteFacts, ExecShellChoice, ProtectedAction};
-use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params};
+use kd_api::view::TableId;
+use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_catalog::Locale;
 
 use crate::detail::EventSink;
 use crate::exec_run::{
     ExecOutcome, drain_missing_params, kubectl_missing_params, program_for, target_for,
 };
+use crate::group::GroupHost;
 use crate::live_runtime::delete_target::DeleteTarget;
 use crate::live_runtime::edit_target::EditTarget;
+use crate::live_runtime::group_target::ResolvedGroup;
 use crate::live_runtime::write_target::WriteTarget;
 use crate::settings::Settings;
 
@@ -250,12 +258,21 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
             | Command::ReviewEdit { .. }
+            | Command::RequestGroupAction { .. }
+            | Command::ConfirmGroupAction { .. }
+            | Command::CancelGroupAction
+            | Command::StopGroupAction { .. }
     )
 }
 
 /// Whether a protected command only stops something: handled whatever its generation.
 pub(crate) fn is_protected_stop_command(command: &Command) -> bool {
-    matches!(command, Command::CancelProtectedAction)
+    matches!(
+        command,
+        Command::CancelProtectedAction
+            | Command::CancelGroupAction
+            | Command::StopGroupAction { .. }
+    )
 }
 
 /// The confirmation, the execs and drains, the deletes, the edits and the writes
@@ -280,6 +297,8 @@ pub(crate) struct ProtectedHost {
     pending_write: Option<WriteTarget>,
     /// The writes in flight: number to action, kind name and the Job of a trigger.
     writes: BTreeMap<u64, (ProtectedAction, String, Option<String>)>,
+    /// The group popup and the group running.
+    group: GroupHost,
     last_id: u64,
     outbox: VecDeque<Event>,
 }
@@ -321,12 +340,74 @@ impl ProtectedHost {
                 Vec::new()
             }
             Command::ReviewEdit { object, .. } => self.review(object, gate),
+            Command::ConfirmGroupAction { request } => {
+                // Its requests go with `pump_group`.
+                self.group.confirm(*request, gate, &mut self.outbox);
+                Vec::new()
+            }
+            Command::CancelGroupAction => {
+                self.group.drop_pending();
+                Vec::new()
+            }
+            Command::StopGroupAction { request } => {
+                self.group.stop(*request);
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
 
-    /// Forgets the pending popup and the dry run in flight.
+    /// Opens the popup of a group action on what is checked in `table`, resolved before
+    /// it, or says why there is none.
+    pub(crate) fn request_group(
+        &mut self,
+        table: TableId,
+        action: GroupAction,
+        resolved: Result<ResolvedGroup, (Code, Params)>,
+        gate: &Gate<'_>,
+    ) {
+        self.clear_pending();
+        let request = self.next_id();
+        self.group
+            .request(request, table, action, resolved, gate, &mut self.outbox);
+    }
+
+    /// Whether a confirmed group is not finished.
+    pub(crate) fn group_runs(&self) -> bool {
+        self.group.is_running()
+    }
+
+    /// The session changed: stops a group that was confirmed for another one.
+    pub(crate) fn watch_group(&mut self, gate: &Gate<'_>) {
+        self.group.watch(gate);
+    }
+
+    /// The next requests of the running group, or its report when it ends.
+    pub(crate) fn pump_group(&mut self, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+        let last_id = &mut self.last_id;
+        self.group.pump(
+            gate,
+            || {
+                *last_id += 1;
+                *last_id
+            },
+            &mut self.outbox,
+        )
+    }
+
+    /// Queues the progress of the running group when it is due.
+    pub(crate) fn tick_group(&mut self, now: UnixMillis) {
+        self.group.tick(now, &mut self.outbox);
+    }
+
+    /// The objects a finished group was accepted for, once, with their table.
+    pub(crate) fn take_group_accepted(&mut self) -> Option<(TableId, Vec<ObjectKey>)> {
+        self.group.take_accepted()
+    }
+
+    /// Forgets the pending popup (the one of a group too) and the dry run in flight.
     fn clear_pending(&mut self) {
+        self.group.drop_pending();
         self.pending = None;
         self.pending_target = None;
         self.pending_edit = None;
@@ -437,6 +518,7 @@ impl ProtectedHost {
     fn request(&mut self, action: &ProtectedAction, gate: &Gate<'_>) {
         // A new request replaces the popup, and the dry run in flight.
         self.reviewing = None;
+        self.group.drop_pending();
         if let ProtectedAction::Edit { object } = action {
             // An edit is asked with `ReviewEdit`: it needs its draft.
             self.outbox.push_back(Event::ActionUnavailable {
@@ -719,6 +801,10 @@ impl ProtectedHost {
 
     /// Takes what the I/O side answered.
     pub(crate) fn apply(&mut self, input: ProtectedInput) {
+        // The answers of a group go to its report: no event per object.
+        let Some(input) = self.group.answer(input) else {
+            return;
+        };
         match input {
             ProtectedInput::Exec { id, outcome } => {
                 let Some((pod, container)) = self.execs.remove(&id) else {
@@ -941,7 +1027,7 @@ fn still_as_shown(
 
 /// The `kind`, `namespace` and `name` of a failed delete, edit or write, when its answer
 /// lacks them.
-fn add_object_params(params: &mut Params, object: &ObjectKey, kind_name: &str) {
+pub(crate) fn add_object_params(params: &mut Params, object: &ObjectKey, kind_name: &str) {
     params
         .entry(param::KIND.to_string())
         .or_insert_with(|| kind_name.to_string());
@@ -956,7 +1042,7 @@ fn add_object_params(params: &mut Params, object: &ObjectKey, kind_name: &str) {
 }
 
 /// The `kind` and `name` of an object, for `protected.invalid_target`.
-fn target_params(object: &ObjectKey) -> Params {
+pub(crate) fn target_params(object: &ObjectKey) -> Params {
     Params::from([
         (param::KIND.to_string(), object.kind.as_str().to_string()),
         (param::NAME.to_string(), object.name.clone()),

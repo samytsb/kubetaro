@@ -273,9 +273,17 @@ pub fn name_chars_in(column_width: f64) -> usize {
         .max(8)
 }
 
-/// The left padding of the first cell of a row (Triage: 18 px; the selection bar is
-/// inset in it).
-pub const NAME_PADDING_LEFT: f64 = 18.0;
+/// The left padding of the name: it follows the box of its row, in a track of its own
+/// ([`CHECK_WIDTH`]).
+pub const NAME_PADDING_LEFT: f64 = CELL_PADDING;
+
+/// The first track of every list: the box that checks a row (V10, `.rcheck`, lists.css).
+pub const CHECK_WIDTH: f64 = kd_tokens::room::size::LIST_CHECK as f64;
+
+/// The room the bar of the checked rows takes at the bottom of a list: its height and its
+/// two margins. The last row ends above it, and the current row is never under it.
+pub const SELECTION_ROOM: f64 =
+    (kd_tokens::room::size::SELECTION_BAR + 2.0 * kd_tokens::room::size::MD) as f64;
 
 /// The side padding of the other cells of a list (`.center.list .cell`, lists.css).
 pub const CELL_PADDING: f64 = 10.0;
@@ -284,20 +292,31 @@ pub const CELL_PADDING: f64 = 10.0;
 /// ([`crate::row_menu`]), an icon button (`--icon-button`) and `--space-3` on its right,
 /// so that its dots end where the content of the panel ends (`.rmenu`, lists.css). The
 /// last column keeps the padding of the other cells on its right; the columns share
-/// the width of the table less this track ([`columns_width`]).
+/// the width of the table less this track and the one of the box ([`columns_width`]).
 pub const ROW_MENU_WIDTH: f64 = (layout::ICON_BUTTON_SIZE + layout::SPACE_3) as f64;
 
-/// The width the columns of a list `table_width` px wide share: the "⋮" track
-/// ([`ROW_MENU_WIDTH`]) takes the rest.
+/// The width the columns of a list `table_width` px wide share: the track of the box
+/// ([`CHECK_WIDTH`]) and the "⋮" track ([`ROW_MENU_WIDTH`]) take the rest.
 pub fn columns_width(table_width: f64) -> f64 {
-    (table_width - ROW_MENU_WIDTH).max(0.0)
+    (table_width - CHECK_WIDTH - ROW_MENU_WIDTH).max(0.0)
 }
 
-/// Adds the "⋮" track of the rows ([`ROW_MENU_WIDTH`]) after the columns of `fit`, laid
-/// out in [`columns_width`].
-pub fn with_row_menu(mut fit: Fit) -> Fit {
-    fit.template.push_str(&format!(" {ROW_MENU_WIDTH}px"));
+/// Adds the track of the box ([`CHECK_WIDTH`]) before the columns of `fit`, laid out in
+/// [`columns_width`], and the "⋮" track of the rows ([`ROW_MENU_WIDTH`]) after them.
+pub fn with_side_tracks(mut fit: Fit) -> Fit {
+    fit.template = format!("{CHECK_WIDTH}px {} {ROW_MENU_WIDTH}px", fit.template);
     fit
+}
+
+/// The height of the rows one can see: less the room of the bar of the checked rows while
+/// it is there. The page keys and [`reveal_scroll_top`] count with it, never with the
+/// whole viewport, so that no key leaves the current row under the bar.
+pub fn free_height(viewport_height: f64, checking: bool) -> f64 {
+    if checking {
+        (viewport_height - SELECTION_ROOM).max(ROW_HEIGHT)
+    } else {
+        viewport_height
+    }
 }
 
 /// Font size of the plain cells (the UI font), in pixels.
@@ -444,8 +463,8 @@ pub fn name_want(names: impl Iterator<Item = usize>) -> f64 {
     crate::text::mono_text_width(chars + 1, MONO_CELL_FONT_SIZE) + 0.5
 }
 
-/// The padding of the column at `index` (the first has the room of the selection bar;
-/// the "⋮" track after the last one holds the panel edge, [`ROW_MENU_WIDTH`]).
+/// The padding of the column at `index` (the first follows the track of the box, the "⋮"
+/// track after the last one holds the panel edge, [`ROW_MENU_WIDTH`]).
 fn padding(index: usize) -> f64 {
     let left = if index == 0 {
         NAME_PADDING_LEFT
@@ -745,6 +764,30 @@ mod tests {
         assert_eq!(reveal_scroll_top(2, 340.0, 340.0), Some(68.0));
     }
 
+    /// The bar of the checked rows (44 px, 14 px over the edge) covers 72 px of the list: a
+    /// row under it is revealed above it, and a page is shorter. The track of the box and
+    /// the one of the "⋮" are out of the width the columns share.
+    #[test]
+    fn the_bar_and_the_boxes_take_their_room() {
+        assert_eq!((CHECK_WIDTH, SELECTION_ROOM), (32.0, 72.0));
+        let free = free_height(340.0, true);
+        assert_eq!((free, free_height(340.0, false)), (268.0, 340.0));
+        assert_eq!(reveal_scroll_top(9, 0.0, 340.0), None);
+        assert_eq!(reveal_scroll_top(9, 0.0, free), Some(72.0));
+        assert_eq!((page_rows(340.0), page_rows(free)), (10, 7));
+        assert_eq!(free_height(60.0, true), ROW_HEIGHT, "one row at least");
+        assert_eq!(columns_width(1214.0), 1214.0 - 32.0 - 36.0);
+        let fit = with_side_tracks(fit_columns(
+            &PODS_TRACKS,
+            &pod_wants("Restarts", 27, "CrashLoopBackOff"),
+            &PODS_GIVES,
+            PODS_EARLY_GIVES,
+            columns_width(1214.0),
+        ));
+        assert!(fit.template.starts_with("32px minmax(0, 1fr) "));
+        assert!(fit.template.ends_with(" 36px"), "{}", fit.template);
+    }
+
     /// The columns of the Pods list of frame A2, measured as the list measures them:
     /// `restarts` is the label of the Restarts header ("Neustarts" in German), the
     /// longest name drawn has `name` characters, the longest status is `status`.
@@ -809,13 +852,13 @@ mod tests {
             .all(|(width, wanted)| *width >= wanted - 0.01)
     }
 
-    /// The main panel of a 1 440 px window is 1 194 px wide; the drawer at its narrowest
-    /// takes 440 px of it; at 1 280 px the panel is 1 034 px. A 1 100 px window has no
-    /// docked drawer.
-    const WIDE: f64 = 1194.0;
-    const WIDE_DRAWER: f64 = 1194.0 - 440.0;
-    const DOCKED_SMALL: f64 = 1280.0 - 246.0 - 440.0;
-    const NARROW: f64 = 1100.0 - 246.0;
+    /// With the sidebar open, the main panel of a 1 440 px window is 1 214 px wide, and
+    /// 1 054 px at 1 280 px; a drawer of 460 px (440 at least) leaves a list short of room
+    /// in both. A 1 100 px window has no docked drawer.
+    const WIDE: f64 = 1214.0;
+    const WIDE_DRAWER: f64 = 1214.0 - 460.0;
+    const DOCKED_SMALL: f64 = 1280.0 - 226.0 - 460.0;
+    const NARROW: f64 = 1100.0 - 226.0;
 
     /// When the wanted widths fit, every column gets its own, the names show whole, and
     /// the whole width is used.
@@ -902,7 +945,7 @@ mod tests {
         assert!(name_chars_in(fit.first_width) >= 30, "the names show whole");
     }
 
-    /// The drawer takes 440 px: the Pods list gives up Node first, then the text of the
+    /// The drawer takes 460 px: the Pods list gives up Node first, then the text of the
     /// Restarts header, before a value is cut; then the columns with the most room over
     /// their narrowest width give it, and the name is cut last.
     #[test]
@@ -1009,7 +1052,7 @@ mod tests {
         assert!(name_chars_in(eso.first_width) >= 15, "the names show whole");
     }
 
-    /// At the narrowest window (1 100 px, the list 854 px wide), the columns of frame A2
+    /// At the narrowest window (1 100 px, the list 874 px wide), the columns of frame A2
     /// fit whole. Narrower, Node gives way before a long name is cut; short names keep
     /// every column at the same width.
     #[test]
@@ -1181,7 +1224,7 @@ mod tests {
 
     #[test]
     fn the_name_budget_follows_the_column_width() {
-        // A name column of 355.2 px: minus its padding (18 px on the left,
+        // A name column of 355.2 px: minus its padding (10 px on the left,
         // layout::TABLE_CELL_PADDING_X on the right), divided by a 7.2 px mono
         // character, floored, then one short.
         let padding = NAME_PADDING_LEFT + f64::from(layout::TABLE_CELL_PADDING_X);

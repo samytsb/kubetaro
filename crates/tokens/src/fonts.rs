@@ -7,6 +7,11 @@
 //! `crates/tokens/assets/fonts/` (names in [`EXPECTED_FONT_FILES`]). When a bundled file
 //! is missing, its role ends on the generic families ([`CSS_UI_FALLBACK`],
 //! [`CSS_MONO_FALLBACK`]). [`font_plan`] applies that rule in one place.
+//!
+//! The look of `DESIGN.md` ([`crate::room`]) has two families of its own, Mona Sans and Spline
+//! Sans Mono, on every system. They are inside the binary ([`EMBEDDED_FONTS`]): the look
+//! rests on the width axis of Mona Sans, which no system font has, so it must not depend
+//! on a file beside the app.
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +33,94 @@ pub const CSS_UI_FALLBACK: &str = "system-ui, sans-serif";
 pub const CSS_MONO_SYSTEM: &str = "\"SF Mono\", ui-monospace";
 /// The generic end of the mono family, after the bundled font.
 pub const CSS_MONO_FALLBACK: &str = "Menlo, monospace";
+
+/// Family name of the interface font of [`crate::room`].
+pub const MONA_SANS: &str = "Mona Sans";
+/// Family name of the mono font of [`crate::room`].
+pub const SPLINE_SANS_MONO: &str = "Spline Sans Mono";
+/// The `font-family` of the interface in [`crate::room`]. The fallbacks have no width
+/// axis: a text set narrow gets wider with them.
+pub const CSS_MONA_SANS_STACK: &str =
+    "\"Mona Sans\", \"Avenir Next\", \"Helvetica Neue\", sans-serif";
+/// The `font-family` of what a machine wrote, in [`crate::room`].
+pub const CSS_SPLINE_SANS_MONO_STACK: &str = "\"Spline Sans Mono\", \"SF Mono\", Menlo, monospace";
+
+/// A font file held in the binary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddedFont {
+    /// The file name inside the fonts directory, and in the URL the page asks for.
+    pub file_name: &'static str,
+    /// Family the file belongs to.
+    pub family: &'static str,
+    /// Lightest and heaviest weight of the file (`wght` axis).
+    pub weight: (u16, u16),
+    /// Narrowest and widest width of the file in percent (`wdth` axis), for a font that
+    /// has one.
+    pub stretch: Option<(u16, u16)>,
+    /// The file.
+    pub bytes: &'static [u8],
+}
+
+impl std::fmt::Debug for EmbeddedFont {
+    /// The size of the file in place of its bytes.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmbeddedFont")
+            .field("file_name", &self.file_name)
+            .field("family", &self.family)
+            .field("weight", &self.weight)
+            .field("stretch", &self.stretch)
+            .field("bytes", &self.bytes.len())
+            .finish()
+    }
+}
+
+/// The two fonts of [`crate::room`].
+pub const EMBEDDED_FONTS: [EmbeddedFont; 2] = [
+    EmbeddedFont {
+        file_name: "MonaSans-Variable.ttf",
+        family: MONA_SANS,
+        weight: (200, 900),
+        stretch: Some((75, 125)),
+        bytes: include_bytes!("../assets/fonts/MonaSans-Variable.ttf"),
+    },
+    EmbeddedFont {
+        file_name: "SplineSansMono-Variable.ttf",
+        family: SPLINE_SANS_MONO,
+        weight: (300, 700),
+        stretch: None,
+        bytes: include_bytes!("../assets/fonts/SplineSansMono-Variable.ttf"),
+    },
+];
+
+/// The `@font-face` rules of [`EMBEDDED_FONTS`]. `url_of` turns a font into the URL the
+/// webview can load.
+pub fn css_embedded_font_faces(url_of: impl Fn(&EmbeddedFont) -> String) -> String {
+    EMBEDDED_FONTS
+        .iter()
+        .map(|font| {
+            let (lightest, heaviest) = font.weight;
+            font_face(
+                font.family,
+                &format!("{lightest} {heaviest}"),
+                font.stretch,
+                &url_of(font),
+            )
+        })
+        .collect()
+}
+
+/// One `@font-face` rule. The widths must be declared for a font that has the axis: without
+/// them the webview draws every `font-stretch` at 100 %.
+fn font_face(family: &str, weight: &str, stretch: Option<(u16, u16)>, url: &str) -> String {
+    let stretch = stretch.map_or_else(String::new, |(narrowest, widest)| {
+        format!("font-stretch: {narrowest}% {widest}%; ")
+    });
+    format!(
+        "@font-face {{ font-family: \"{family}\"; font-weight: {weight}; {stretch}\
+         font-style: normal; font-display: block; \
+         src: url(\"{url}\") format(\"truetype\"); }}\n"
+    )
+}
 
 /// One font file the design expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -145,17 +238,17 @@ impl FontPlan {
     /// `@font-face` rules for the bundled files. `url_of` turns a file into the URL
     /// the webview can load (for example a custom protocol or a `data:` URL).
     pub fn css_font_faces(&self, url_of: impl Fn(&FontFile) -> String) -> String {
-        let mut css = String::new();
-        for file in &self.files {
-            css.push_str(&format!(
-                "@font-face {{ font-family: \"{}\"; font-weight: {}; font-style: normal; \
-                 font-display: block; src: url(\"{}\") format(\"truetype\"); }}\n",
-                file.spec.family,
-                file.spec.css_weight(),
-                url_of(file)
-            ));
-        }
-        css
+        self.files
+            .iter()
+            .map(|file| {
+                font_face(
+                    file.spec.family,
+                    &file.spec.css_weight(),
+                    None,
+                    &url_of(file),
+                )
+            })
+            .collect()
     }
 }
 
@@ -260,6 +353,78 @@ mod tests {
                 .starts_with("-apple-system, \"SF Pro Text\", BlinkMacSystemFont, \"Inter Tight\""),
             "{plan:?}"
         );
+    }
+
+    /// The axes of a variable font, from its `fvar` table: tag, lowest and highest value.
+    fn axes(font: &[u8]) -> Vec<(String, u16, u16)> {
+        let short = |at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
+        let long = |at: usize| (short(at) << 16) | short(at + 2);
+        let table = (0..short(4))
+            .map(|index| 12 + index * 16)
+            .find(|record| &font[*record..record + 4] == b"fvar")
+            .map(|record| long(record + 8))
+            .expect("a variable font has an fvar table");
+        let first = table + short(table + 4);
+        (0..short(table + 8))
+            .map(|index| first + index * short(table + 10))
+            .map(|axis| {
+                let tag = String::from_utf8_lossy(&font[axis..axis + 4]).into_owned();
+                // 16.16 fixed point: the whole part is enough here.
+                let whole = |at: usize| u16::try_from(short(at)).expect("16 bits");
+                (tag, whole(axis + 4), whole(axis + 12))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_embedded_fonts_declare_the_axes_of_their_files() {
+        for font in EMBEDDED_FONTS {
+            let axes = axes(font.bytes);
+            let range = |tag: &str| {
+                axes.iter()
+                    .find(|(name, ..)| name == tag)
+                    .map(|(_, low, high)| (*low, *high))
+            };
+            assert_eq!(range("wght"), Some(font.weight), "{font:?}");
+            assert_eq!(range("wdth"), font.stretch, "{font:?}");
+        }
+        // Every role asks for a weight and a width its font has.
+        for role in crate::room::ROLES {
+            let font = EMBEDDED_FONTS[usize::from(role.mono)];
+            let (lightest, heaviest) = font.weight;
+            assert!((lightest..=heaviest).contains(&role.weight), "{role:?}");
+            let (narrowest, widest) = font.stretch.unwrap_or((100, 100));
+            assert!((narrowest..=widest).contains(&role.stretch), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn the_embedded_faces_name_their_widths() {
+        let faces = css_embedded_font_faces(|font| format!("kd://fonts/{}", font.file_name));
+        let lines: Vec<&str> = faces.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains(
+                "font-family: \"Mona Sans\"; font-weight: 200 900; font-stretch: 75% 125%;"
+            )
+        );
+        assert!(lines[0].contains("url(\"kd://fonts/MonaSans-Variable.ttf\")"));
+        assert!(lines[1].contains("font-family: \"Spline Sans Mono\"; font-weight: 300 700;"));
+        assert!(!lines[1].contains("font-stretch"));
+        assert!(CSS_MONA_SANS_STACK.starts_with(&format!("\"{MONA_SANS}\", ")));
+        assert!(CSS_SPLINE_SANS_MONO_STACK.starts_with(&format!("\"{SPLINE_SANS_MONO}\", ")));
+    }
+
+    #[test]
+    fn every_font_file_has_its_licence_beside_it() {
+        let embedded = EMBEDDED_FONTS.iter().map(|font| font.file_name);
+        let bundled = EXPECTED_FONT_FILES.iter().map(|font| font.file_name);
+        for file_name in embedded.chain(bundled) {
+            let licence = file_name.replace("-Variable.ttf", ".txt");
+            let path = fonts_dir().join(format!("OFL-{licence}"));
+            let text = fs::read_to_string(&path).expect("the licence of a font");
+            assert!(text.contains("SIL OPEN FONT LICENSE"), "{}", path.display());
+        }
     }
 
     #[test]

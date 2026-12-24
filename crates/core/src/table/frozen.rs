@@ -1,6 +1,6 @@
 //! The frozen order of a table.
 //!
-//! While a row is selected or the table is scrolled, the display order does not move:
+//! While a row is selected or checked, or the table is scrolled, the display order does not move:
 //! - a row already shown keeps its place, even if its new content would sort elsewhere
 //!   or no longer matches the filter;
 //! - a new row (or a hidden row that now matches the filter) goes to the end;
@@ -29,6 +29,8 @@ pub struct FrozenView<R> {
     positions: HashMap<ObjectKey, usize>,
     /// Rows changed, added or deleted since the order was frozen.
     pending: BTreeSet<ObjectKey>,
+    /// Rows deleted and kept greyed.
+    greyed: BTreeSet<ObjectKey>,
 }
 
 impl<R: TableRow> FrozenView<R> {
@@ -45,6 +47,7 @@ impl<R: TableRow> FrozenView<R> {
             rows,
             positions,
             pending: BTreeSet::new(),
+            greyed: BTreeSet::new(),
         }
     }
 
@@ -73,6 +76,11 @@ impl<R: TableRow> FrozenView<R> {
         self.pending.len()
     }
 
+    /// Number of rows shown that are not deleted.
+    pub fn live_count(&self) -> usize {
+        self.rows.len() - self.greyed.len()
+    }
+
     /// Records that a row was inserted or changed. `matches_filter` tells whether its
     /// new content matches the current filter.
     pub fn note_upsert(&mut self, row: &R, matches_filter: bool) {
@@ -80,6 +88,7 @@ impl<R: TableRow> FrozenView<R> {
         if let Some(position) = self.position(key) {
             // Also brings back in place a row deleted then created again.
             self.rows.set_mut(position, row.clone());
+            self.greyed.remove(key);
             self.pending.insert(key.clone());
         } else if matches_filter {
             self.pending.insert(key.clone());
@@ -93,6 +102,7 @@ impl<R: TableRow> FrozenView<R> {
             return;
         };
         self.pending.insert(row.key().clone());
+        self.greyed.insert(row.key().clone());
         row.mark_deleted();
         self.rows.set_mut(position, row);
     }
@@ -212,5 +222,8 @@ mod tests {
         assert_eq!(frozen.rows().get(0).map(|row| row.restarts), Some(3));
         assert_eq!(frozen.rows().get(1).map(|row| row.deleted), Some(true));
         assert_eq!(frozen.pending_count(), 3);
+        assert_eq!(frozen.live_count(), 2);
+        frozen.note_upsert(&row("b"), true);
+        assert_eq!(frozen.live_count(), 3, "b came back in its place");
     }
 }

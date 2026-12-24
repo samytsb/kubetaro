@@ -7,7 +7,9 @@
 //!   the current context of the kubeconfig; the context switcher opens the others), the
 //!   `Info.plist`, and the icon made from `crates/ui-dioxus/assets/macos/icon.svg` with
 //!   the tools of macOS (`qlmanage`, `sips`, `iconutil`; without them the app keeps the
-//!   generic icon).
+//!   generic icon), and the licences of what the binary holds in
+//!   `Contents/Resources/licenses`: `LICENSE`, `NOTICE`, the text of the icons and the one
+//!   of each font, which their licences want beside every copy.
 //! - `--install` copies it to `~/Applications` (an older copy of this app is replaced;
 //!   anything else at that path is left alone).
 //!
@@ -179,6 +181,43 @@ pub fn repo_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "no repository root".to_string())
 }
 
+/// The licence texts that go with the binary, sorted by path: the licence of the app, the
+/// notices, the one of the icons (Lucide), and `OFL-<font>.txt` of each font in the fonts
+/// folder of kd-tokens.
+pub fn licence_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let fonts = root.join("crates/tokens/assets/fonts");
+    let folder = |error: std::io::Error| format!("{}: {error}", fonts.display());
+    let mut files = vec![
+        root.join("LICENSE"),
+        root.join("NOTICE"),
+        root.join("crates/ui-dioxus/src/ui/LICENSE-Lucide.txt"),
+    ];
+    for entry in fs::read_dir(&fonts).map_err(folder)? {
+        let path = entry.map_err(folder)?.path();
+        let is_licence = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("OFL-") && name.ends_with(".txt"));
+        if is_licence {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Copies the licence texts into `folder` (created). A missing one stops the build: the
+/// fonts and the icons may not be shipped without it.
+fn copy_licences(root: &Path, folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    for file in licence_files(root)? {
+        let name = file.file_name().ok_or("a licence without a name")?;
+        fs::copy(&file, folder.join(name))
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    Ok(())
+}
+
 /// Writes the app at `app` (an older one is removed first) from `binary` and the icon
 /// source `icon_svg`; `work` holds the icon files while they are made.
 pub fn write_bundle(app: &Path, binary: &Path, icon_svg: &Path, work: &Path) -> Result<(), String> {
@@ -199,6 +238,7 @@ pub fn write_bundle(app: &Path, binary: &Path, icon_svg: &Path, work: &Path) -> 
         &info_plist(env!("CARGO_PKG_VERSION")),
     )?;
     write(&contents.join("PkgInfo"), "APPL????")?;
+    copy_licences(&repo_root()?, &resources.join("licenses"))?;
     if let Err(message) = make_icon(icon_svg, &resources.join(format!("{APP_NAME}.icns")), work) {
         println!("warning: no icon ({message}): the app keeps the generic one");
     }
@@ -408,6 +448,41 @@ mod tests {
         let mut codes: Vec<String> = LOCALIZATIONS.iter().map(|code| code.to_string()).collect();
         codes.sort();
         assert_eq!(files, codes);
+    }
+
+    #[test]
+    fn the_licences_of_the_fonts_and_of_the_icons_are_in_the_bundle() {
+        let root = repo_root().unwrap();
+        let folder = std::env::temp_dir().join(format!("xtask-licences-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        copy_licences(&root, &folder).unwrap();
+        let mut names: Vec<String> = fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            names,
+            [
+                "LICENSE",
+                "LICENSE-Lucide.txt",
+                "NOTICE",
+                "OFL-InterTight.txt",
+                "OFL-JetBrainsMono.txt",
+                "OFL-MonaSans.txt",
+                "OFL-SplineSansMono.txt",
+            ]
+        );
+        // Every font of the folder has its text in that list, and its credit in NOTICE.
+        let notice = fs::read_to_string(root.join("NOTICE")).unwrap();
+        for entry in fs::read_dir(root.join("crates/tokens/assets/fonts")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if let Some(font) = name.strip_suffix("-Variable.ttf") {
+                assert!(names.contains(&format!("OFL-{font}.txt")), "{name}");
+                assert!(notice.contains(&format!("({name})")), "{name}");
+            }
+        }
     }
 
     #[test]

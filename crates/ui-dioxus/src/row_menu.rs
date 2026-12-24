@@ -5,6 +5,10 @@
 //!
 //! # Rules
 //!
+//! - On a checked row, with two rows checked or more, it is the menu of the group
+//!   ([`RowMenu::group`], [`crate::group`]): its first line counts the objects, its items
+//!   are those of the bar of the checked rows. On any other row it is the menu of that
+//!   row alone, below.
 //! - It lists the actions of the action bar of the object ([`crate::actions`]: the
 //!   same order, the same gates, the same disabled reasons), then the copies ("Copier
 //!   le nom", and "Copier la chaîne" where the list shows a chain), then "Supprimer…"
@@ -56,10 +60,14 @@ pub struct RowMenu {
     /// The item under the keyboard cursor; `None` until an arrow key (a menu opened by
     /// the mouse), the first item for a menu opened from the keyboard.
     pub cursor: Option<usize>,
+    /// Its items act on every checked row. Decided when it opens ([`is_group`]) and
+    /// written on its first line; the menu closes if it stops being true
+    /// ([`close_stale_group`]).
+    pub group: bool,
 }
 
 impl RowMenu {
-    /// The menu of `key`, a row of `table`, no issue, no chain, no cursor.
+    /// The menu of `key` alone, a row of `table`, no issue, no chain, no cursor.
     pub fn new(key: ObjectKey, table: TableId) -> RowMenu {
         RowMenu {
             key,
@@ -67,7 +75,26 @@ impl RowMenu {
             issue: None,
             chain: false,
             cursor: None,
+            group: false,
         }
+    }
+}
+
+/// Whether the menu of the row `key` of `list` acts on the checked rows: it is one of
+/// them, and there are two or more.
+pub fn is_group(ui: &UiState, list: &dyn NavTable, key: &ObjectKey) -> bool {
+    let checks = ui.table(list.table_id()).checks(list.checks());
+    checks.many() && checks.contains(key)
+}
+
+/// Closes the menu of a group whose rows are not checked any more (the core drops the
+/// check of an object that goes away): its first line would count what it does not hit.
+pub fn close_stale_group(ui: &mut UiState, list: &dyn NavTable) {
+    let stale = ui.row_menu.as_ref().is_some_and(|menu| {
+        menu.group && menu.table == list.table_id() && !is_group(ui, list, &menu.key)
+    });
+    if stale {
+        ui.row_menu = None;
     }
 }
 
@@ -100,12 +127,19 @@ pub fn items_in(key: &ObjectKey, chain: bool, state: ObjectState) -> Vec<ObjectA
 
 /// The items of `menu` in the state of its row ([`crate::actions::state_of`]) and why
 /// each is disabled ([`crate::actions::block`], the gate of the button of the bar);
-/// `None`: enabled.
+/// `None`: enabled. The menu of a group has the ones of the `checked` rows.
 pub fn gated(
     frame: &Frame,
     data: &ProtectedData,
     menu: &RowMenu,
+    checked: usize,
 ) -> Vec<(ObjectAction, Option<(Code, Params)>)> {
+    if menu.group {
+        return crate::group::actions(menu.key.kind)
+            .into_iter()
+            .map(|action| (action, crate::group::block(frame, action, checked)))
+            .collect();
+    }
     let state = crate::actions::state_of(frame, None, &menu.key);
     items_in(&menu.key, menu.chain, state)
         .into_iter()
@@ -242,6 +276,11 @@ pub fn run(ui: &mut UiState, action: ObjectAction, list: &dyn NavTable) -> Vec<E
     let Some(menu) = ui.row_menu.clone() else {
         return Vec::new();
     };
+    if menu.group {
+        let mut effects = close(ui);
+        effects.extend(crate::group::run_group(ui, list, action));
+        return effects;
+    }
     match action {
         ObjectAction::CopyName => {
             let name = crate::text::display_safe(&menu.key.name).into_owned();

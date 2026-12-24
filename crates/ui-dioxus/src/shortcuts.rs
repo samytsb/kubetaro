@@ -10,7 +10,9 @@
 //! goes back where it was; the command shortcuts of the system (⌘Q, ⌘C) go on.
 
 use kd_api::detail::DetailTab;
+use kd_catalog::group::keys as group;
 use kd_catalog::keys as text;
+use kd_catalog::room::keys as room;
 
 use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
@@ -39,6 +41,10 @@ pub enum Stroke {
     Up,
     /// Arrow down.
     Down,
+    /// Shift and arrow up (`⇧ ↑`).
+    ShiftUp,
+    /// Shift and arrow down (`⇧ ↓`).
+    ShiftDown,
     /// Arrow left.
     Left,
     /// Arrow right.
@@ -60,6 +66,8 @@ impl Stroke {
     pub fn caps(self) -> Vec<String> {
         let upper = |text: &str| text.to_uppercase();
         match self {
+            // The space bar has no letter: its sign is the one keyboards print.
+            Stroke::Char(" ") => vec!["␣".to_string()],
             Stroke::Char(text) => vec![text.to_string()],
             Stroke::Shift(text) => vec!["⇧".to_string(), upper(text)],
             Stroke::Command(text) => vec!["⌘".to_string(), upper(text)],
@@ -72,6 +80,8 @@ impl Stroke {
             Stroke::ShiftTab => vec!["⇧⇥".to_string()],
             Stroke::Up => vec!["↑".to_string()],
             Stroke::Down => vec!["↓".to_string()],
+            Stroke::ShiftUp => vec!["⇧".to_string(), "↑".to_string()],
+            Stroke::ShiftDown => vec!["⇧".to_string(), "↓".to_string()],
             Stroke::Left => vec!["←".to_string()],
             Stroke::Right => vec!["→".to_string()],
             Stroke::End => vec!["End".to_string()],
@@ -113,6 +123,8 @@ impl Stroke {
             Stroke::ShiftTab => named(KeyName::Tab, true),
             Stroke::Up => named(KeyName::ArrowUp, false),
             Stroke::Down => named(KeyName::ArrowDown, false),
+            Stroke::ShiftUp => named(KeyName::ArrowUp, true),
+            Stroke::ShiftDown => named(KeyName::ArrowDown, true),
             Stroke::Left => named(KeyName::ArrowLeft, false),
             Stroke::Right => named(KeyName::ArrowRight, false),
             Stroke::End => named(KeyName::End, false),
@@ -178,6 +190,8 @@ pub enum Place {
     Anywhere,
     /// A list with a selected row.
     List,
+    /// A list with a checked row.
+    Checked,
     /// A list with the detail drawer open on its selected row (the focus on the row or
     /// in the drawer).
     Drawer,
@@ -191,6 +205,8 @@ pub enum Place {
     Logs,
     /// The list of the Issues screen, an issue highlighted.
     Issues,
+    /// The Overview, the mark on something that can be pinned and opened.
+    Overview,
 }
 
 /// One line of the sheet.
@@ -232,7 +248,7 @@ const fn line(label: Label, keys: Keys, place: Place) -> Shortcut {
 }
 
 /// "Partout".
-const ANYWHERE: [Shortcut; 11] = [
+const ANYWHERE: [Shortcut; 12] = [
     line(
         Label::Text(text::SHORTCUTS_SEARCH),
         Keys::One(Stroke::Command("k")),
@@ -284,6 +300,11 @@ const ANYWHERE: [Shortcut; 11] = [
         Place::Anywhere,
     ),
     line(
+        Label::Text(kd_catalog::room::keys::KEYS_FOLD),
+        Keys::One(Stroke::Char("b")),
+        Place::Anywhere,
+    ),
+    line(
         Label::Text(text::SHORTCUTS_SHEET),
         Keys::One(Stroke::Char("?")),
         Place::Anywhere,
@@ -291,7 +312,7 @@ const ANYWHERE: [Shortcut; 11] = [
 ];
 
 /// "Listes".
-const LISTS: [Shortcut; 9] = [
+const LISTS: [Shortcut; 13] = [
     line(
         Label::Text(text::SHORTCUTS_MOVE),
         Keys::Or(
@@ -340,6 +361,27 @@ const LISTS: [Shortcut; 9] = [
         Label::Text(kd_catalog::lists::keys::SHORTCUTS_ROW_MENU),
         Keys::Or(&[Stroke::ShiftF10], &[Stroke::Menu]),
         Place::List,
+    ),
+    // The checked rows (V10).
+    line(
+        Label::Text(group::SHORTCUTS_CHECK),
+        Keys::One(Stroke::Char("x")),
+        Place::List,
+    ),
+    line(
+        Label::Text(group::SHORTCUTS_CHECK_EXTEND),
+        Keys::Each(&[Stroke::ShiftUp, Stroke::ShiftDown]),
+        Place::List,
+    ),
+    line(
+        Label::Text(group::SHORTCUTS_CHECK_ALL),
+        Keys::One(Stroke::Command("a")),
+        Place::List,
+    ),
+    line(
+        Label::Text(group::SHORTCUTS_CHECK_CLEAR),
+        Keys::One(Stroke::Escape),
+        Place::Checked,
     ),
     // The Issues screen has no sort: the line says so.
     Shortcut {
@@ -494,14 +536,71 @@ const LOGS: [Shortcut; 3] = [
     ),
 ];
 
-/// The three columns of the sheet: "Partout"; "Listes", "Pourquoi" and "Problèmes";
-/// "Objet" and "Logs".
+/// The keys of the Overview (O6), in the order one meets them.
+const OVERVIEW: [Shortcut; 8] = [
+    line(
+        Label::Text(room::KEYS_ISSUE),
+        Keys::One(Stroke::Char("w")),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(kd_catalog::overview::keys::RANGE_LABEL),
+        Keys::Span(&[Stroke::Char("1"), Stroke::Char("2"), Stroke::Char("3")]),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_STOPS),
+        Keys::Or(
+            &[Stroke::Char("j"), Stroke::Char("k")],
+            &[Stroke::Up, Stroke::Down],
+        ),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_MARKS),
+        Keys::Or(
+            &[Stroke::Char("h"), Stroke::Char("l")],
+            &[Stroke::Left, Stroke::Right],
+        ),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_PIN),
+        Keys::One(Stroke::Char(" ")),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_OPEN),
+        Keys::One(Stroke::Enter),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_TABLE),
+        Keys::One(Stroke::Char("T")),
+        Place::Overview,
+    ),
+    line(
+        Label::Text(room::KEYS_RELEASE),
+        Keys::One(Stroke::Escape),
+        Place::Overview,
+    ),
+];
+
+/// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi"
+/// and "Problèmes"; "Objet" and "Logs".
 pub const COLUMNS: [&[Group]; 3] = [
-    &[Group {
-        title: Label::Text(text::SHORTCUTS_ANYWHERE),
-        hint: None,
-        shortcuts: &ANYWHERE,
-    }],
+    &[
+        Group {
+            title: Label::Text(text::SHORTCUTS_ANYWHERE),
+            hint: None,
+            shortcuts: &ANYWHERE,
+        },
+        Group {
+            title: Label::Text(kd_catalog::overview::keys::TITLE),
+            hint: None,
+            shortcuts: &OVERVIEW,
+        },
+    ],
     &[
         Group {
             title: Label::Text(text::SHORTCUTS_LISTS),
@@ -601,7 +700,7 @@ mod tests {
     }
 
     /// A generic table with one selected row (the Applications or the Certificates).
-    struct OneRow(ObjectKey);
+    struct OneRow(ObjectKey, kd_api::view::TableChecks);
 
     impl NavTable for OneRow {
         fn table_id(&self) -> TableId {
@@ -621,6 +720,12 @@ mod tests {
         }
         fn view_gen(&self) -> u64 {
             1
+        }
+        fn context_gen(&self) -> u64 {
+            1
+        }
+        fn checks(&self) -> &kd_api::view::TableChecks {
+            &self.1
         }
     }
 
@@ -680,6 +785,12 @@ mod tests {
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),
                 (on(applications()), List::Kind(applications())),
             ],
+            Place::Checked => {
+                let mut checked = table;
+                press(&mut checked, List::Pods, &[Stroke::Char("x")]);
+                assert_eq!(checked.pods.pending_checks.len(), 1);
+                vec![(checked, List::Pods)]
+            }
             Place::Drawer => vec![(drawer, List::Pods), (drawer_focused, List::Pods)],
             Place::WhyList => vec![
                 (table, List::Pods),
@@ -698,7 +809,39 @@ mod tests {
                 },
                 List::Issues,
             )],
+            Place::Overview => vec![(overview(clock), List::Pods)],
         }
+    }
+
+    /// The Overview with the mark on a namespace, which can be pinned and opened.
+    fn overview(clock: Clock) -> UiState {
+        use crate::overview::marks::Mark;
+        use crate::overview::{Board, Entry, Shelf, Stop, Target};
+
+        let entry = |name: &str| Entry {
+            mark: Mark {
+                namespace: Some(name.into()),
+                ..Mark::default()
+            },
+            target: Some(Target::PodsIn(name.to_string())),
+            say: String::new(),
+        };
+        let mut ui = UiState {
+            clock,
+            ..UiState::default()
+        };
+        ui.show_screen(Screen::Overview);
+        ui.overview.cursor = Some(Stop::Namespaces);
+        ui.overview.mark = Some(0);
+        ui.overview.board = Board {
+            stops: vec![Shelf {
+                stop: Stop::Namespaces,
+                entries: vec![entry("checkout"), entry("batch")],
+                start: 0,
+            }],
+            issue: Some(kd_api::issues::IssueId("main".to_string())),
+        };
+        ui
     }
 
     /// Presses `sequence` in `ui` over `list`, through the reducer of the window.
@@ -712,7 +855,10 @@ mod tests {
         ));
         let kind = |screen: Screen| {
             let id = screen.kind().expect("a kind screen");
-            OneRow(ObjectKey::namespaced(Kind::Resource(id), "argocd", "web"))
+            OneRow(
+                ObjectKey::namespaced(Kind::Resource(id), "argocd", "web"),
+                Default::default(),
+            )
         };
         let generic;
         let view: &dyn NavTable = match list {
@@ -936,6 +1082,7 @@ mod tests {
         assert_eq!(
             labels,
             [
+                Label::Text(kd_catalog::overview::keys::RANGE_LABEL),
                 Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
             ]

@@ -92,7 +92,7 @@ pub fn popup_open(mut ui: UiState, request: u64) -> UiState {
         request: Some(request),
         opened_at: Some(opened),
         focus: Some(ConfirmButton::Cancel),
-        sent: false,
+        ..ConfirmPopup::default()
     };
     ui
 }

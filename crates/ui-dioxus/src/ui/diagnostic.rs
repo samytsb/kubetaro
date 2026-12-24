@@ -101,7 +101,7 @@ pub fn render(view: &View) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog diagnostic",
+            class: "dialog diagnostic on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",

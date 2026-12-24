@@ -333,7 +333,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog leave-edit",
+            class: "dialog leave-edit on-slab",
             role: "alertdialog",
             "aria-modal": "true",
             "aria-label": "{title}",

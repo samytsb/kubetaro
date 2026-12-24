@@ -109,10 +109,7 @@ fn push_sizes(css: &mut String) {
         ("button-h", layout::BUTTON_HEIGHT),
         ("icon-button", layout::ICON_BUTTON_SIZE),
         ("keycap", layout::KEYCAP_SIZE),
-        ("nav-h", layout::NAV_ITEM_HEIGHT),
-        ("switcher-h", layout::SWITCHER_HEIGHT),
         ("sidebar-w", layout::SIDEBAR_WIDTH),
-        ("sidebar-top-h", layout::SIDEBAR_TOP_HEIGHT),
         ("main-inset", layout::MAIN_INSET),
         ("mainbar-h", layout::MAIN_BAR_HEIGHT),
         ("content-pad", layout::CONTENT_PADDING),
@@ -220,8 +217,8 @@ mod tests {
         assert!(css.contains("  --fw-semibold: 590;\n"));
         assert!(css.contains("  --radius-panel: 10px;\n"));
         assert!(css.contains("  --radius-xl: 12px;\n"));
-        assert!(css.contains("  --sidebar-w: 236px;\n"));
-        assert!(css.contains("  --mainbar-h: 46px;\n"));
+        assert!(css.contains("  --sidebar-w: 216px;\n"));
+        assert!(css.contains("  --mainbar-h: 48px;\n"));
         assert!(css.contains("  --keycap: 18px;\n"));
         assert!(css.contains("  --dur-chain-stagger: 60ms;\n"));
         assert!(css.contains("  --dur-status-wash: 600ms;\n"));

@@ -27,16 +27,17 @@ use kd_api::{Command, TableSnapshot};
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{keys, sort_arrow as arrow_of};
 
+use crate::checks::RowPress;
 use crate::keys::{Effect, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
     Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, columns_width, fit_columns,
     header_width, list_key, name_chars_in, name_want, next_sort, row_window, sort_arrow,
-    status_width, with_row_menu,
+    status_width, with_side_tracks,
 };
 use crate::text::{display_safe, middle_truncate};
-use crate::ui::{View, focus_table, icons, row_menu};
+use crate::ui::{View, checks, focus_table, group, icons, row_menu};
 
 const TABLE: TableId = TableId::Resources;
 
@@ -429,8 +430,8 @@ pub(in crate::ui) fn table(
         table_ui.viewport_height,
     );
     let wants = wants(view, kind_view, &all_shown, window.start, window.len);
-    // The "⋮" of the rows takes its track at the end.
-    let fit = with_row_menu(fit(
+    // The box of the rows takes its track at the start, their "⋮" at the end.
+    let fit = with_side_tracks(fit(
         &all_shown,
         &wants,
         columns_width(view.ui.table_width(TABLE)),
@@ -448,6 +449,8 @@ pub(in crate::ui) fn table(
         toned: name_chars_in(fit.first_width - NAME_DOT_WIDTH),
     };
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
+    let checked = table_ui.checks(&snapshot.checks);
+    let checking = checked.any();
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
@@ -459,16 +462,12 @@ pub(in crate::ui) fn table(
             if menu_key == Some(&row.key) {
                 menu_index = Some(index);
             }
-            let is_selected = selected.as_ref() == Some(&row.key);
+            let marks = RowMarks {
+                selected: selected.as_ref() == Some(&row.key),
+                checked: checking && checked.contains(&row.key),
+            };
             row_element(
-                view,
-                kind_view,
-                &shown,
-                &template,
-                index,
-                row,
-                is_selected,
-                name_chars,
+                view, kind_view, &shown, &template, index, row, marks, name_chars,
             )
         })
         .collect();
@@ -477,6 +476,8 @@ pub(in crate::ui) fn table(
         .map(|column| header_cell(view, snapshot, column))
         .collect();
     let menu = row_menu::table_menu(view, TABLE, menu_index);
+    let check_all = checks::header_box(view, TABLE);
+    let bar = group::selection_bar(view, TABLE);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| {
@@ -505,11 +506,12 @@ pub(in crate::ui) fn table(
     let resize_view = view.clone();
     let focus_view = view.clone();
     rsx! {
-        div { class: "table",
+        div { class: if checking { "table checking" } else { "table" },
             div {
                 class: "thead grid",
                 role: "row",
                 grid_template_columns: "{template}",
+                {check_all}
                 {headers.into_iter()}
                 div { class: "th static", "aria-hidden": "true" }
             }
@@ -558,6 +560,7 @@ pub(in crate::ui) fn table(
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
             }
+            {bar}
             {menu}
         }
     }
@@ -624,6 +627,15 @@ struct NameChars {
 /// .st` in app.css).
 const NAME_DOT_WIDTH: f64 = 15.0;
 
+/// How a row is drawn.
+#[derive(Debug, Clone, Copy)]
+struct RowMarks {
+    /// It is the current row.
+    selected: bool,
+    /// Its box is checked.
+    checked: bool,
+}
+
 /// One row.
 #[allow(clippy::too_many_arguments)]
 fn row_element(
@@ -633,7 +645,7 @@ fn row_element(
     template: &str,
     index: usize,
     row: &GenericRow,
-    selected: bool,
+    marks: RowMarks,
     name_chars: NameChars,
 ) -> Element {
     let catalog = view.catalog();
@@ -646,8 +658,11 @@ fn row_element(
         key.name
     );
     let mut class = String::from("row grid");
-    if selected {
+    if marks.selected {
         class.push_str(" sel");
+    }
+    if marks.checked && !row.deleted {
+        class.push_str(" checked");
     }
     if row.deleted {
         class.push_str(" deleted");
@@ -690,6 +705,11 @@ fn row_element(
                         span {
                             class: "open",
                             onclick: move |event: MouseEvent| {
+                                // With a modifier the click is for the row, which
+                                // checks it.
+                                if RowPress::with(event.modifiers()).checks() {
+                                    return;
+                                }
                                 event.stop_propagation();
                                 let key = open_key.clone();
                                 open_view
@@ -721,7 +741,7 @@ fn row_element(
             }
         })
         .collect();
-    let aria_selected = if selected { "true" } else { "false" };
+    let aria_selected = if marks.selected { "true" } else { "false" };
     let click_view = view.clone();
     let open_view = view.clone();
     let context_view = view.clone();
@@ -730,6 +750,13 @@ fn row_element(
     let menu = RowMenu::new(key.clone(), TABLE);
     let context_menu = menu.clone();
     let more = row_menu::button(view, menu);
+    let check = checks::row_box(
+        view,
+        TABLE,
+        index,
+        &key,
+        (!row.deleted).then_some(marks.checked),
+    );
     rsx! {
         div {
             key: "{dom_key}",
@@ -740,7 +767,11 @@ fn row_element(
             oncontextmenu: move |event: MouseEvent| {
                 row_menu::open_on_right_click(&context_view, &event, context_menu.clone())
             },
-            onclick: move |_| {
+            onclick: move |event: MouseEvent| {
+                let press = RowPress::with(event.modifiers());
+                if checks::press(&click_view, TABLE, index, &click_key, press) {
+                    return;
+                }
                 let key = click_key.clone();
                 let snapshot = Arc::clone(&click_snapshot);
                 click_view
@@ -758,10 +789,14 @@ fn row_element(
                         effects
                     })
             },
-            ondoubleclick: move |_| {
+            ondoubleclick: move |event: MouseEvent| {
+                if RowPress::with(event.modifiers()).checks() {
+                    return;
+                }
                 let key = key.clone();
                 open_view.update(move |ui| open_detail(ui, TABLE, key, kd_api::detail::DetailTab::Overview))
             },
+            {check}
             {cells.into_iter()}
             {more}
         }

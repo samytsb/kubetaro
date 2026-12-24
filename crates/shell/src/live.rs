@@ -636,6 +636,7 @@ pub struct LiveHost {
     pub(crate) kinds: kd_api::resources::KindListCell,
     pub(crate) kind_view: kd_api::resources::KindViewCell,
     pub(crate) palette: crate::palette::PaletteCell,
+    pub(crate) fleet: kd_api::fleet::FleetCell,
     pub(crate) events: EventReceiver,
     pub(crate) commands: CommandSender,
     pub(crate) contexts: Vec<ContextEntry>,
@@ -699,6 +700,12 @@ impl LiveHost {
     /// thread while the UI wants it.
     pub fn palette(&self) -> crate::palette::PaletteCell {
         self.palette.clone()
+    }
+
+    /// The Nodes and the Pods of the Overview, kept up to date while the UI wants them
+    /// ([`kd_api::fleet::FleetCell::set_wanted`]).
+    pub fn fleet(&self) -> kd_api::fleet::FleetCell {
+        self.fleet.clone()
     }
 
     /// The event receiver (keep a single reader).
@@ -827,6 +834,7 @@ pub struct NoContextHost {
     kinds: kd_api::resources::KindListCell,
     kind_view: kd_api::resources::KindViewCell,
     palette: crate::palette::PaletteCell,
+    fleet: kd_api::fleet::FleetCell,
     events: EventReceiver,
     commands: CommandSender,
     status: Box<HostStatus>,
@@ -867,6 +875,7 @@ impl NoContextHost {
             kinds: kd_api::resources::KindListCell::default(),
             kind_view: kd_api::resources::KindViewCell::new(kd_api::resources::KindView::closed()),
             palette: crate::palette::PaletteCell::new(),
+            fleet: kd_api::fleet::FleetCell::new(),
             events: EventReceiver { events },
             commands: CommandSender { control },
             status: Box::new(status),
@@ -913,6 +922,11 @@ impl NoContextHost {
     /// An empty palette index (nothing builds it).
     pub fn palette(&self) -> crate::palette::PaletteCell {
         self.palette.clone()
+    }
+
+    /// A snapshot nothing fills.
+    pub fn fleet(&self) -> kd_api::fleet::FleetCell {
+        self.fleet.clone()
     }
 
     /// A receiver that never has an event.
@@ -1035,6 +1049,14 @@ impl Host {
         match self {
             Host::Live(host) => host.palette(),
             Host::NoContext(host) => host.palette(),
+        }
+    }
+
+    /// The Nodes and the Pods of the Overview.
+    pub fn fleet(&self) -> kd_api::fleet::FleetCell {
+        match self {
+            Host::Live(host) => host.fleet(),
+            Host::NoContext(host) => host.fleet(),
         }
     }
 

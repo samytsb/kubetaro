@@ -1,19 +1,30 @@
-//! Headless renders of the "Vue d'ensemble" dashboard (dioxus-ssr) on the overview
-//! fixture ([`kd_ui_dioxus::fixture::overview`]), compared with `docs/design/aurore/dashboard.html`: the head, the
-//! health line, the tiles, every card and its chart, and the empty and partial states
-//! (history that fills, a kind refused by RBAC, no summary yet, an offline start).
+//! Headless renders of the Overview (dioxus-ssr) over the Nodes and the Pods of a fixture
+//! ([`kd_ui_dioxus::fixture::fleet`]) with the history that goes with it: the headline, the
+//! lead chart and its lanes, the problems, the second row, what is marked and what follows
+//! it, and each state of the page (O1, O3 and O5 of `docs/behaviour.md`): calm, no Node, a
+//! refusal with its check, an account that sees a part or nothing, a start without the
+//! cluster, the first minutes, a moment of the past.
+//!
+//! With `KD_DIOXUS_DUMP_DIR` each page is written for a browser.
 
 use std::sync::Arc;
 
 use dioxus::prelude::*;
+use kd_api::connection::IdentityStatus;
+use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
+use kd_api::issues::{Issue, IssueReason};
 use kd_api::overview::{OverviewBucket, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
-use kd_api::{Freshness, Kind, OverviewRange};
+use kd_api::{Kind, OverviewRange};
 use kd_catalog::Catalog;
-use kd_ui_dioxus::fixture;
-use kd_ui_dioxus::overview::Card;
+use kd_tokens::room::Light;
+use kd_ui_dioxus::fixture::{self, fleet};
+use kd_ui_dioxus::frame::SidebarFold;
+use kd_ui_dioxus::overview::Stop;
+use kd_ui_dioxus::overview::marks::Mark;
+use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Region, Screen, UiState};
+use kd_ui_dioxus::state::{Region, Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// No-break space, as the catalog writes it in numbers and before `:`.
@@ -21,6 +32,12 @@ const NBSP: char = '\u{a0}';
 
 /// One minute, in milliseconds.
 const MINUTE: i64 = 60_000;
+
+/// The smallest window of the app.
+const SMALL: WindowSize = WindowSize {
+    width: 1100.0,
+    height: 700.0,
+};
 
 /// A kind of the generic browser.
 fn kind(group: &str, plural: &str, name: &str, category: KindCategory) -> ResourceKind {
@@ -40,11 +57,11 @@ fn kind(group: &str, plural: &str, name: &str, category: KindCategory) -> Resour
     }
 }
 
-/// The screen 2 fixture with the overview fixture of its clock (24 h), and the kinds the
-/// cards open.
-fn dashboard_fixture() -> Fixture {
+/// The screen 2 fixture with `fleet`, its issues and its history of `range`.
+fn page_of(fleet: FleetSnapshot, issues: Vec<Issue>, range: OverviewRange) -> Fixture {
     let mut fixture = fixture::screen_two();
-    fixture::overview_data(&mut fixture.data, fixture::NOW, OverviewRange::Day);
+    fleet::furnish(&mut fixture, fleet, fleet::explained(issues));
+    fleet::remember(&mut fixture, range);
     fixture.kinds = Arc::new(KindList {
         kinds: vec![
             kind("", "nodes", "Node", KindCategory::Cluster),
@@ -62,80 +79,181 @@ fn dashboard_fixture() -> Fixture {
     fixture
 }
 
-/// The dashboard as the app opens it.
-fn dashboard_ui() -> UiState {
+/// A cluster of `nodes` Nodes where Pods fail, over a day.
+fn broken(nodes: usize) -> Fixture {
+    let (fleet, issues) = fleet::with_issues(nodes);
+    page_of(fleet, issues, OverviewRange::Day)
+}
+
+/// The Overview as the app opens it.
+fn overview_ui() -> UiState {
     UiState {
         screen: Screen::Overview,
         sidebar_cursor: Screen::Overview.into(),
+        window: WindowSize {
+            width: 1440.0,
+            height: 900.0,
+        },
         ..UiState::default()
     }
 }
 
-fn render(fixture: Fixture, ui: UiState) -> String {
+/// The Overview with `mark` pinned.
+fn pinned(mark: Mark) -> UiState {
+    let mut ui = overview_ui();
+    ui.marks.pin = mark;
+    ui
+}
+
+fn render_source(source: &Source, ui: UiState, catalog: Catalog) -> String {
     let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
+        source: source.clone(),
+        catalog,
         preferences: None,
         initial: ui,
         downloads: None,
     };
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
+    let html = dioxus_ssr::render(&dom);
+    // The clock draws the page again every second: Dioxus compares the two drawings, and
+    // refuses a list where some elements have a key and others none.
+    dom.mark_all_dirty();
+    dom.render_immediate_to_vec();
+    assert_eq!(dioxus_ssr::render(&dom), html, "the same page, drawn again");
+    html
+}
+
+/// Renders the page and writes it as `name` for a browser. No page has a script or the key
+/// of a text.
+fn render(name: &str, fixture: Fixture, ui: UiState) -> String {
+    render_in(name, fixture, ui, Catalog::french_utc())
+}
+
+/// [`render`] in the language of `catalog`.
+fn render_in(name: &str, fixture: Fixture, ui: UiState, catalog: Catalog) -> String {
+    let source = Source::fixture(fixture);
+    let window = ui.window;
+    let html = render_source(&source, ui, catalog.clone());
+    fleet::dump_page_at(name, &html, &catalog, window);
+    assert!(!html.contains("<script"), "{name}");
+    for raw in [">overview.", "\"overview.", ">room.", "\"room."] {
+        assert!(!html.contains(raw), "{name}: a raw key");
+    }
+    html
 }
 
 fn count(html: &str, needle: &str) -> usize {
     html.matches(needle).count()
 }
 
-#[test]
-fn the_dashboard_follows_the_mockup() {
-    let html = render(dashboard_fixture(), dashboard_ui());
-    let numbers = |text: &str| text.replace(' ', &NBSP.to_string());
-    for text in [
-        ">Vue d&#39;ensemble<".to_string(),
-        format!("Santé du cluster{NBSP}: 4 alertes"),
-        ">2 critiques, 2 à surveiller<".to_string(),
-        ">Pods en échec<".to_string(),
-        ">312<".to_string(),
-        numbers(">1 284<"),
-        ">Nœuds prêts<".to_string(),
-        ">7 indisponibles<".to_string(),
-        ">ExternalSecrets en échec<".to_string(),
-        numbers(">49 268<"),
-        ">Réplicas indisponibles par namespace<".to_string(),
-        ">checkout<".to_string(),
-        format!(">1{NBSP}846 Deployments, 31 dégradés<"),
-        ">Tout voir<".to_string(),
-        format!(">Pourquoi{NBSP}?<"),
-        ">Endpoints prêts<".to_string(),
-        ">38 PersistentVolumeClaims<".to_string(),
-        ">Événements récents<".to_string(),
-        ">BackOff<".to_string(),
-    ] {
-        assert!(html.contains(&text), "{text} missing");
+/// What `html` holds between `from` and `to`.
+fn between<'h>(html: &'h str, from: &str, to: &str) -> &'h str {
+    let after = html.split_once(from).map(|(_, after)| after);
+    let part = after.and_then(|after| after.split_once(to));
+    part.map(|(part, _)| part)
+        .unwrap_or_else(|| panic!("{from} … {to} missing"))
+}
+
+/// The text of `html` without its elements.
+fn text_of(html: &str) -> String {
+    let mut text = String::new();
+    let mut inside = false;
+    for letter in html.chars() {
+        match letter {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ if !inside => text.push(letter),
+            _ => {}
+        }
     }
-    // The main bar: the title, then the range switch; then the cards in reading order,
-    // each with its chart of the kit.
+    text.replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// The layer of the picture of the header, whole: nothing of the cluster is in it, and
+/// nothing of ours is where the script puts its canvas (O8, O10).
+fn header_layer(shown: bool) -> String {
+    format!(
+        "<div id=\"header-fx\" class=\"header-fx\" aria-hidden=\"true\" data-shown=\"{shown}\"></div>"
+    )
+}
+
+/// The Overview, in every state its Nodes have, has the same layer under it.
+#[test]
+fn the_header_of_every_state_has_its_layer_and_nothing_of_the_cluster_in_it() {
+    let states = [
+        ("nodes-1", fleet::with_issues(1)),
+        ("nodes-6", fleet::with_issues(6)),
+        ("nodes-40", fleet::with_issues(40)),
+        ("nodes-500", fleet::with_issues(500)),
+        ("nodes-calm", (fleet::calm(40), Vec::new())),
+        ("nodes-refused", (fleet::refused(40), Vec::new())),
+        ("nodes-partial", (fleet::partial(40), Vec::new())),
+        ("nodes-offline", (fleet::offline(40), Vec::new())),
+        ("nodes-empty", (fleet::empty(), Vec::new())),
+    ];
+    for (name, (snapshot, issues)) in states {
+        let html = render(
+            name,
+            page_of(snapshot, issues, OverviewRange::Day),
+            overview_ui(),
+        );
+        // Before the panel: everything of the page is painted over it.
+        let before = between(&html, "class=\"app", "<aside class=\"side");
+        assert_eq!(count(before, &header_layer(true)), 1, "{name}");
+        assert_eq!(count(&html, "header-fx\""), 2, "{name}: one layer");
+    }
+}
+
+/// On another screen, under the context picker and before a first context, the same layer
+/// is there and says that it is not shown.
+#[test]
+fn the_picture_of_the_header_is_shown_on_the_overview_only() {
+    let mut pods = overview_ui();
+    pods.show_screen(Screen::Pods);
+    let mut picker = overview_ui();
+    picker.picker.open = true;
+    let launch = fixture::welcome();
+    for (name, fixture, ui) in [
+        ("header-pods", broken(6), pods),
+        ("header-picker", broken(6), picker),
+        ("header-no-context", launch, overview_ui()),
+    ] {
+        let html = render(name, fixture, ui);
+        assert_eq!(count(&html, &header_layer(false)), 1, "{name}");
+        assert!(!html.contains("class=\"main over\""), "{name}");
+    }
+}
+
+/// The page of the approved picture: the headline in the header, then on the slab the lead
+/// chart with its lanes, the problems, the cabinets, the namespaces, the free room and the
+/// last line.
+#[test]
+fn the_overview_follows_the_approved_picture() {
+    let html = render("day", broken(500), overview_ui());
     let order = [
-        "class=\"mainbar\"",
-        "<h1>Vue d&#39;ensemble</h1>",
-        "class=\"ov-seg\"",
-        "class=\"ov-health\"",
-        "class=\"ov-tiles\"",
-        "ov-wl",
-        "kc kc-area",
-        "ov-cl",
-        "kc-ring",
-        "ov-dp",
-        "kc-hlist",
-        "ov-es",
-        "kc kc-bars",
-        "ov-net",
-        "kc-meter",
-        "ov-st",
-        "kc-squares",
-        "ov-events",
+        "<div class=\"main over\"",
+        "class=\"mainbar on-air\"",
+        "class=\"over-page\"",
+        "class=\"hero-since",
+        "class=\"hero-title",
+        "class=\"hero-cause",
+        "hero-btn f-control first",
+        "class=\"deck on-slab\"",
+        "id=\"stop-lead\"",
+        "class=\"deck-range",
+        "class=\"lead-svg\"",
+        "class=\"fibre\"",
+        "class=\"lead-number",
+        "class=\"lead-legend\"",
+        "class=\"lead-lane",
+        "class=\"lead-disc first\"",
+        "id=\"stop-problems\"",
+        "class=\"pb-n first\"",
+        "id=\"stop-cabinets\"",
+        "id=\"stop-names\"",
+        "id=\"stop-free\"",
+        "id=\"stop-last\"",
     ];
     let mut last = 0;
     for part in order {
@@ -144,34 +262,564 @@ fn the_dashboard_follows_the_mockup() {
             .unwrap_or_else(|| panic!("{part} missing or out of order"));
         last += at;
     }
-    // No page head: the main bar has the title.
-    assert!(!html.contains("ov-head"));
-    // 24 hourly buckets: a column per hour in both charts, 38 squares, 4 sparklines.
-    assert_eq!(count(&html, "class=\"kc-col live\""), 48);
-    assert_eq!(count(&html, "kc-sq "), 38);
-    assert_eq!(count(&html, "class=\"kc-spark"), 4);
-    // The 24 h switch is the one on, every card opens its section.
-    assert!(html.contains("class=\"on\" type=\"button\" role=\"tab\" aria-selected=\"true\""));
-    assert!(count(&html, " pick") >= 11, "tiles and cards are clickable");
-    // No raw key, no script.
-    assert!(!html.contains(">overview.") && !html.contains("\"overview."));
-    assert!(!html.contains("<script"));
+    let text = text_of(&html);
+    for words in [
+        "Depuis 06:29",
+        "checkout-api redémarre en boucle",
+        "5 problèmes",
+        "CrashLoopBackOff",
+        "498 Nodes prêts sur 500",
+        "1 NotReady",
+        "1 SchedulingDisabled",
+        "ESO ne peut plus lire le provider",
+        "Place libre",
+        "demandé",
+        "231 Services",
+    ] {
+        assert!(text.contains(words), "{words} missing");
+    }
+    // Four lanes, five numbered causes, and one element for the pointer over all the cells.
+    assert_eq!(count(&html, "class=\"lead-lane f-micro\""), 4);
+    assert_eq!(count(&html, "class=\"lead-disc"), 5);
+    assert_eq!(count(&html, "class=\"cabs-glass\""), 1);
+    assert_eq!(count(&html, "class=\"meter f-secondary\""), 3);
+    // The cabinets and the lead chart show the same second: the number of the headline button,
+    // of the chart and of the zones is one.
+    let failing = fleet::snapshot(500).counts.failing();
+    assert!(text.contains(&format!("{failing} Pods en échec")));
+    let zones = between(&html, "id=\"stop-cabinets\"", "id=\"stop-names\"");
+    for zone in &fleet::snapshot(500).zones {
+        assert!(zones.contains(&format!("{} Pods en échec", zone.failing)));
+    }
+    // The app has no measure of what is used: it never says it.
+    assert!(!text.contains("utilisé"));
+    // The old page is gone.
+    assert!(!html.contains("ov-health") && !html.contains("kc-ring"));
 }
 
+/// The windows of the design: each has the whole page, and nothing scrolls in any of them.
 #[test]
-fn the_keyboard_cursor_lifts_its_card_and_pins_a_mark() {
-    let mut ui = dashboard_ui();
+fn each_window_has_its_page() {
+    use SidebarFold::{Auto, Open};
+    for (name, width, height, fold, small, tall) in [
+        ("small", 1100.0, 700.0, Auto, true, 512),
+        ("small-open", 1100.0, 700.0, Open, true, 512),
+        ("middle", 1280.0, 800.0, Auto, false, 570),
+        ("usual", 1440.0, 900.0, Auto, false, 670),
+        ("large", 1920.0, 1080.0, Auto, false, 850),
+        ("largest", 2560.0, 1440.0, Auto, false, 1210),
+    ] {
+        let mut ui = overview_ui();
+        ui.window = WindowSize { width, height };
+        ui.fold = fold;
+        let html = render(name, broken(40), ui);
+        assert!(
+            html.contains(&format!(
+                "class=\"deck on-slab\" style=\"height:{tall}px;\""
+            )),
+            "{name}"
+        );
+        assert_eq!(count(&html, "class=\"lead-lane f-micro"), 4, "{name}");
+        assert_eq!(count(&html, "class=\"pb\""), 5, "{name}");
+        for stop in Stop::ALL {
+            let id = format!("id=\"{}\"", stop.id());
+            assert_eq!(count(&html, &id), 1, "{name}: {id}");
+        }
+        let app = between(&html, "class=\"app", "\"");
+        assert_eq!(app.contains(" sm"), small, "{name}: {app}");
+        assert!(!app.contains(" big"), "{name}: {app}");
+    }
+}
+
+/// More Nodes than have a place: a sentence says so in the place of the cabinets, and the
+/// rest of the page stays where it is.
+#[test]
+fn too_many_nodes_leave_the_other_charts_in_their_places() {
+    let html = render("nodes-620", broken(620), overview_ui());
+    assert!(!html.contains("id=\"stop-cabinets\""));
+    let note = between(&html, "class=\"deck-notes\"", "</section>");
+    assert!(text_of(note).contains("500"), "{note}");
+    let few = render("nodes-forty", broken(40), overview_ui());
+    for stop in ["stop-lead", "stop-problems", "stop-names", "stop-free"] {
+        let place = |html: &str| {
+            let part = between(html, &format!("id=\"{stop}\""), ">").to_string();
+            between(&part, "style=\"", "\"").to_string()
+        };
+        assert_eq!(place(&html), place(&few), "{stop}");
+    }
+}
+
+/// A banner takes its height from the headline: the charts do not move.
+#[test]
+fn a_banner_does_not_move_the_charts() {
+    for (name, width, height, tall) in [
+        ("banner", 1440.0, 900.0, 670),
+        ("banner-small", 1100.0, 700.0, 512),
+    ] {
+        let mut fixture = broken(40);
+        fixture.status.connection.identity = IdentityStatus::Different {
+            user: "bob".to_string(),
+            groups: Vec::new(),
+        };
+        let mut ui = overview_ui();
+        ui.window = WindowSize { width, height };
+        let html = render(name, fixture, ui);
+        assert_eq!(count(&html, "<section class=\"banner"), 1);
+        let deck = format!("class=\"deck on-slab\" style=\"height:{tall}px;\"");
+        assert!(html.contains(&deck), "{name}");
+    }
+}
+
+/// The slab scrolls when a sentence or a check has no place in it, and only then.
+#[test]
+fn the_slab_scrolls_for_a_check_that_does_not_fit_and_not_otherwise() {
+    let mut small = overview_ui();
+    small.window = SMALL;
+    let mut fixture = broken(40);
+    if let Some(summary) = fixture.data.overview_summary.as_mut() {
+        summary.kinds.services = Reading::Forbidden {
+            at: fixture::NOW - MINUTE,
+        };
+    }
+    let html = render("small-refused", fixture, small.clone());
+    assert!(html.contains("class=\"deck on-slab tall\""));
+    let html = render("small-forty", broken(40), small);
+    assert!(html.contains("class=\"deck on-slab\""));
+}
+
+/// The open issues beside the chart: the numbers of its discs, what each opens, and the
+/// whole text of what may be cut.
+#[test]
+fn the_problems_have_the_numbers_of_the_chart() {
+    let html = render("problems", broken(40), overview_ui());
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    let rows: Vec<&str> = list.split("<li ").skip(1).collect();
+    assert_eq!(rows.len(), 5);
+    for (index, row) in rows.iter().enumerate() {
+        let rank = format!(">{}</span>", index + 1);
+        assert!(row.contains(&rank), "{row}");
+        assert!(row.contains("depuis") && row.contains(&format!("{NBSP}min</b>")));
+    }
+    assert!(rows[0].contains(
+        "title=\"1. checkout-api redémarre en boucle, ns-storefront/checkout-api, depuis 06:29,"
+    ));
+    assert!(!list.contains("pb-all"), "all of them have a row");
+
+    // Forty, of which the host sent thirty.
+    let (fleet, mut issues) = fleet::with_issues(40);
+    for number in issues.len()..30 {
+        let reason = IssueReason::CrashLoopBackOff;
+        issues.push(fleet::issue(
+            reason,
+            "Deployment",
+            "ns-edge",
+            &format!("edge-{number}"),
+        ));
+    }
+    issues[1].since = None;
+    let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+    if let Some(list) = fixture.data.issues.as_mut() {
+        list.more_open = 10;
+    }
+    let html = render("forty-problems", fixture, overview_ui());
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    assert_eq!(count(list, "<li "), 5);
+    assert!(text_of(list).contains("40 problèmes"));
+    assert!(text_of(list).contains("Voir les 40 problèmes"));
+    // Nobody knows since when: the row says nothing of it.
+    assert_eq!(count(list, "class=\"pb-s\""), 4);
+
+    // Pods fail and no issue names them: "0 problème" would sound wrong beside them.
+    let failing = page_of(fleet::snapshot(40), Vec::new(), OverviewRange::Day);
+    let html = render("no-issue", failing, overview_ui());
+    let list = text_of(between(&html, "id=\"stop-problems\"", "</section>"));
+    assert!(
+        list.contains("Problèmes") && !list.contains("0 problème"),
+        "{list}"
+    );
+    assert!(
+        list.contains("aucun problème n'en nomme encore la cause"),
+        "{list}"
+    );
+}
+
+/// An account that may list no Pod: the page says what could not be read, with its check. It
+/// never says that all is well, and it counts nothing.
+#[test]
+fn what_nobody_could_read_is_not_called_well() {
+    for (name, nodes, title) in [
+        ("unread", 0, "Ni les Nodes ni les Pods n'ont pu être lus"),
+        (
+            "unread-small",
+            0,
+            "Ni les Nodes ni les Pods n'ont pu être lus",
+        ),
+        ("unread-pods", 40, "Les Pods n'ont pas pu être lus"),
+    ] {
+        let mut fixture = page_of(fleet::unread(nodes), Vec::new(), OverviewRange::Day);
+        fixture.status.connection.context = Some("prod-eu-west".to_string());
+        let mut ui = overview_ui();
+        if name.ends_with("small") {
+            ui.window = SMALL;
+        }
+        let html = render(name, fixture, ui);
+        let text = text_of(&html);
+        let shown = text_of(&format!("<h2 {}", between(&html, "<h2 ", "</h2>")));
+        assert_eq!(shown, title);
+        assert!(
+            html.contains(">kubectl auth can-i list pods --all-namespaces --context=prod-eu-west<")
+        );
+        for wrong in [
+            "Tout va bien",
+            "0 problème",
+            "0 Pod",
+            "aucun en échec",
+            "Aucun Pod",
+        ] {
+            assert!(!text.contains(wrong), "{name}: {wrong}");
+        }
+        assert!(!html.contains("class=\"lead-number") && !html.contains("class=\"hero calm"));
+    }
+}
+
+/// The longest titles are German. What is cut is whole in its tooltip.
+#[test]
+fn a_long_title_stays_beside_the_picture() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    let object = "customer-notification-dispatcher-external-credentials";
+    issues.push(fleet::issue(
+        IssueReason::ImagePull,
+        "Deployment",
+        "ns-billing",
+        object,
+    ));
+    issues.swap(0, 1);
+    for (name, width, height) in [
+        ("long-title", 1440.0, 900.0),
+        ("long-title-small", 1100.0, 700.0),
+    ] {
+        let mut ui = overview_ui();
+        ui.window = WindowSize { width, height };
+        let fixture = page_of(fleet.clone(), issues.clone(), OverviewRange::Day);
+        let german = Catalog::french_utc().with_locale(kd_catalog::Locale::De);
+        let html = render_in(name, fixture, ui, german);
+        assert!(
+            html.contains("class=\"hero tall") || html.contains("class=\"hero low tall"),
+            "{name}"
+        );
+        let title = between(&html, "<h2 ", ">");
+        assert!(title.contains("two") && title.contains(object), "{title}");
+    }
+}
+
+/// The light says nothing of the cluster (O7): by night the page is the same, but for the
+/// name of the light and its button.
+#[test]
+fn by_night_the_page_is_the_same_in_another_light() {
+    let day = render("usual", broken(500), overview_ui());
+    let mut ui = overview_ui();
+    ui.light.shown = Light::Night;
+    let night = render("night", broken(500), ui);
+    assert!(night.contains("data-light=\"night\""));
+    let without_light = |html: &str, code: &str| {
+        let button = between(html, "<button id=\"light\"", "</button>");
+        html.replace(button, "")
+            .replace(&format!("data-light=\"{code}\""), "")
+    };
+    assert_eq!(without_light(&day, "day"), without_light(&night, "night"));
+}
+
+/// The mark of the keyboard is drawn on its stop, and the other charts follow what it points
+/// at.
+#[test]
+fn the_keyboard_mark_is_drawn_and_the_charts_follow_it() {
+    let mut ui = overview_ui();
     ui.focus = Region::Table;
-    ui.overview.cursor = Some(Card::Deployments);
+    ui.overview.cursor = Some(Stop::Namespaces);
     ui.overview.mark = Some(0);
-    let html = render(dashboard_fixture(), ui);
-    assert!(html.contains("ov-dp pick on cur"));
-    assert_eq!(count(&html, "kc-hrow on"), 1);
+    ui.marks.point = Mark {
+        namespace: Some("ns-storefront".into()),
+        ..Mark::default()
+    };
+    let html = render("mark-namespace", broken(500), ui);
+    assert!(html.contains("class=\"deck-names cur\""));
+    assert_eq!(count(&html, "names-row f-secondary lit on"), 1);
+    assert_eq!(count(&html, "names-row f-secondary dim"), 5);
+    // The lead chart draws its own curve, the cabinets count again.
+    assert!(html.contains("class=\"lead-svg scoped\"") && html.contains("class=\"own\""));
+    // A screen reader hears the bar.
+    let said = between(&html, "class=\"said\"", "</p>");
+    assert!(said.contains("ns-storefront"), "{said}");
+
+    // On the headline it stands on the air, so it is not the mint of the slab.
+    let mut ui = overview_ui();
+    ui.focus = Region::Table;
+    ui.overview.cursor = Some(Stop::Headline);
+    let html = render("mark-headline", broken(40), ui);
+    assert!(html.contains("class=\"hero cur\"") && html.contains("hero-btn f-control first on\""));
+    let ink = ".over-page .hero.cur, .over-page .hero-btn.on { outline-color: var(--r-ink); }";
+    assert!(APP_CSS.contains(ink), "a ring one can see by day");
+}
+
+/// Each mark reaches every chart that knows the thing.
+#[test]
+fn what_is_marked_shows_in_all_the_charts() {
+    let snapshot = fleet::snapshot(500);
+    let plain = render("plain", broken(500), overview_ui());
+    for mark in [" dim\"", "class=\"cabs-mark", "class=\"lead-disc on\""] {
+        assert!(!plain.contains(mark), "{mark} with nothing marked");
+    }
+
+    let light = pinned(Mark {
+        trouble: Some(PodTrouble::ImagePull),
+        ..Mark::default()
+    });
+    let html = render("mark-status", broken(500), light);
+    assert_eq!(count(&html, "lead-key f-micro dim"), 2);
+    assert_eq!(count(&html, " dim\"><path class=\"ground\""), 3);
+    // The zones count that status alone.
+    let image = snapshot.counts.image_pull_back_off;
+    let zones: u32 = between(&html, "id=\"stop-cabinets\"", "id=\"stop-names\"")
+        .split("class=\"cabs-zone")
+        .skip(1)
+        .map(|zone| {
+            let number = between(zone, "<b>", "</b>");
+            number.parse::<u32>().expect("a number")
+        })
+        .sum();
+    assert_eq!(zones, image);
+
+    let node = pinned(Mark {
+        seat: Some(3),
+        ..Mark::default()
+    });
+    let html = render("mark-node", broken(500), node);
+    assert_eq!(count(&html, "class=\"cabs-mark"), 1);
+    let name = &snapshot.node(3).expect("a Node").name;
+    // The free room is the one of that Node; its name is beside its cell.
+    let free = between(&html, "id=\"stop-free\"", "</h3>");
+    assert!(free.contains(name.as_ref()), "{free}");
+    let tip = between(&html, "class=\"deck-tip", "</div>");
+    assert!(tip.contains(name.as_ref()), "{tip}");
+
+    let (_, issues) = fleet::with_issues(500);
+    let issue = pinned(Mark {
+        issue: Some(issues[1].id.clone()),
+        ..Mark::default()
+    });
+    let html = render("mark-issue", broken(500), issue);
+    assert_eq!(count(&html, "class=\"lead-disc on\""), 1);
+    assert_eq!(
+        count(&html, "class=\"pb lit\""),
+        1,
+        "its row, as its number"
+    );
+}
+
+/// What is left on a Node that takes no Pod is not free: the figure leaves it out, the end
+/// of the bar is hatched and says so in words, and such a Node, marked, has no room at all.
+#[test]
+fn the_room_of_a_node_that_takes_no_pod_is_not_free() {
+    let (snapshot, _) = fleet::with_issues(6);
+    let places = |open: bool| -> u64 {
+        let nodes = snapshot.seats.iter().flatten();
+        nodes
+            .filter(|node| (node.ready == Some(true) && !node.cordoned) == open)
+            .map(|node| u64::from(node.allocatable.pods.expect("read")) - u64::from(node.pods))
+            .sum()
+    };
+    assert!(places(false) > 0, "the fixture has such Nodes");
+    let html = render("small-room", broken(6), overview_ui());
+    let free = between(&html, "id=\"stop-free\"", "</section>");
+    assert!(text_of(free).contains(&format!("{} libres", places(true))));
+    let closed = format!("{} sur des Nodes indisponibles", places(false));
+    assert!(free.contains(&closed), "{closed} in {free}");
+    assert_eq!(count(free, "class=\"closed\""), 3);
+
+    let seat = (0..snapshot.seats.len())
+        .find(|seat| {
+            let node = snapshot.node(*seat as u16);
+            node.is_some_and(|node| node.ready == Some(false))
+        })
+        .expect("a Node that is not ready");
+    let mark = pinned(Mark {
+        seat: Some(seat as u16),
+        ..Mark::default()
+    });
+    let html = render("mark-closed-node", broken(6), mark);
+    let free = text_of(between(&html, "id=\"stop-free\"", "</section>"));
+    assert_eq!(count(&free, "0 libre"), 1, "{free}");
+    assert!(free.contains("0 cœur"), "{free}");
+}
+
+/// A moment of the past: the figures are those of that period, what has no history goes
+/// away, and the page says that the cabinets are those of now. The light of the frame does not
+/// change (O7).
+#[test]
+fn a_moment_of_the_past_has_its_figures_and_says_what_is_of_now() {
+    let fixture = broken(500);
+    let series = fixture.data.overview_series.clone().expect("a history");
+    let moment = |index: usize| {
+        pinned(Mark {
+            moment: Some(series.buckets[index].start),
+            ..Mark::default()
+        })
+    };
+    let index = series.buckets.len() - 3;
+    let pods = series.buckets[index].pods.expect("a count");
+    let html = render("past", fixture, moment(index));
+    let text = text_of(&html);
+    assert!(between(&html, "class=\"app", "\"").contains(" past"));
+    assert!(text.contains(&format!("{} Pods en échec", pods.failing())));
+    assert!(html.contains("class=\"cross\"") && html.contains("class=\"lead-pill"));
+    assert!(html.contains("class=\"hero-now"));
+    // What has no history leaves its place empty.
+    assert!(!html.contains("id=\"stop-free\"") && !html.contains("id=\"stop-last\""));
+    // The issues that had begun at the end of that hour, with the numbers of now.
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    assert!(
+        text_of(list).contains("2 problèmes encore ouverts"),
+        "{list}"
+    );
+    assert!(
+        list.contains(">2</span>") && !list.contains(">3</span>"),
+        "{list}"
+    );
+    assert!(!list.contains("pb-all"));
+    // The zones say how many still fail, the headline has no button: they open the lists
+    // of now.
+    assert!(text.contains("encore"));
+    assert!(!html.contains("class=\"hero-acts\""));
+    // The small window has the sentence too.
+    let mut ui = moment(index);
+    ui.window = SMALL;
+    let html = render("past-small", broken(500), ui);
+    assert!(html.contains("class=\"hero-now"));
+    // An hour when the app was closed has no number, and says so.
+    let closed = (series.buckets.iter())
+        .position(|bucket| bucket.covered == 0)
+        .expect("a hole");
+    let html = render("past-closed", broken(500), moment(closed));
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    assert!(text_of(list).contains("0 problème encore ouvert"), "{list}");
+    let title = text_of(between(&html, "<h2 ", "</h2>"));
+    assert!(title.contains("fermée"), "{title}");
+    assert!(html.contains("≥"), "at least those that still fail");
+    assert!(html.contains("data-light=\"day\""), "the light stays");
 }
 
 #[test]
-fn the_dashboard_says_when_the_history_fills() {
-    let mut fixture = dashboard_fixture();
+fn a_calm_cluster_says_so_and_shows_what_runs() {
+    // The small window has the same parts.
+    let mut small = overview_ui();
+    small.window = SMALL;
+    let forty = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+    let html = render("calm-small", forty, small);
+    assert!(html.contains("class=\"hero calm\"") && html.contains("id=\"stop-problems\""));
+    // The Pods that ended are in the list: the bar and the sentence count them alike.
+    let mut ended = fleet::calm(40);
+    ended.counts.succeeded = 50;
+    let total = Catalog::french_utc().count(u64::from(ended.counts.total()));
+    let ended = page_of(ended, Vec::new(), OverviewRange::Day);
+    let html = render("calm-ended", ended, overview_ui());
+    let bar = text_of(between(&html, "class=\"mainbar", "class=\"mb-right"));
+    let sentence = text_of(between(&html, "class=\"hero-cause", "</p>"));
+    for words in [bar, sentence] {
+        assert!(words.contains(&format!("{total} Pods")), "{total}: {words}");
+    }
+    let calm = page_of(fleet::calm(500), Vec::new(), OverviewRange::Day);
+    let html = render("calm", calm, overview_ui());
+    let text = text_of(&html);
+    assert!(html.contains("class=\"hero calm\""));
+    assert!(html.contains("class=\"flow\"") && !html.contains("class=\"threads"));
+    assert!(html.contains("class=\"k k-calm\""));
+    assert!(
+        text.contains("6 namespaces"),
+        "the namespaces and their Pods"
+    );
+    assert!(html.contains("167 Nodes"), "a zone says how large it is");
+    // Beside the chart, what ended in its period: the troubles it draws, the newest first.
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    let words = text_of(list);
+    assert!(
+        words.contains("0 problème") && words.contains("Terminés dans les dernières 24"),
+        "{words}"
+    );
+    let failed = words.find("en échec").expect("a Pod that failed");
+    assert!(
+        failed < words.find("Pending").expect("one that waited"),
+        "{words}"
+    );
+    for gone in [
+        "class=\"lead-legend\"",
+        "class=\"lead-disc",
+        "class=\"fibre\"",
+    ] {
+        assert!(!html.contains(gone), "{gone}");
+    }
+}
+
+/// An issue without a start has its rank and its words, but no place on the time axis: no
+/// fibre is drawn to a moment nobody knows.
+#[test]
+fn an_issue_without_a_start_has_no_fibre() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    issues[0].since = None;
+    let html = render(
+        "no-start",
+        page_of(fleet, issues, OverviewRange::Day),
+        overview_ui(),
+    );
+    assert!(html.contains("class=\"hero-title"));
+    assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
+}
+
+/// `T` shows the numbers of a chart, with the two states the curves leave out.
+#[test]
+fn every_chart_has_its_table() {
+    for (name, stop, words) in [
+        (
+            "table-lead",
+            Stop::Lead,
+            vec!["Succeeded", "Unknown", "Synchros en échec"],
+        ),
+        (
+            "table-free",
+            Stop::FreeRoom,
+            vec!["CPU", "Nodes indisponibles"],
+        ),
+        ("table-names", Stop::Namespaces, vec!["ns-storefront"]),
+        (
+            "table-cabinets",
+            Stop::Cabinets,
+            vec!["worker-001", "NotReady"],
+        ),
+    ] {
+        let mut ui = overview_ui();
+        ui.marks.table = Some(stop);
+        let html = render(name, broken(40), ui);
+        let table = between(&html, "class=\"deck-table", "</table>");
+        for word in words {
+            assert!(table.contains(word), "{name}: {word}");
+        }
+        // The words that place it belong to it alone: a rule of the frame for the same word
+        // would move the table.
+        let class = between(&html, "class=\"deck-table", "\"");
+        for word in class.split_whitespace() {
+            let rule = format!("\n.{word} {{");
+            assert!(
+                word == "f-micro" || !APP_CSS.contains(&rule),
+                "{name}: {word}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_page_says_when_the_history_fills() {
+    let mut fixture = broken(40);
     if let Some(series) = fixture.data.overview_series.as_mut() {
         let last = series.buckets.len() - 1;
         for (index, bucket) in series.buckets.iter_mut().enumerate() {
@@ -186,50 +834,72 @@ fn the_dashboard_says_when_the_history_fills() {
         }
         series.collecting_since = Some(fixture::NOW - 3 * MINUTE);
     }
-    let html = render(fixture, dashboard_ui());
+    let html = render("first-minutes", fixture, overview_ui());
     let note = format!("L&#39;historique se remplit{NBSP}: 3{NBSP}min enregistrées");
-    assert_eq!(count(&html, &note), 2, "on both charts");
-    assert!(html.contains("Pas de données (app fermée)"));
+    assert_eq!(count(&html, &note), 1, "on the lead chart");
+    // The numbers of now are there, and no line at zero for the time nobody counted.
+    assert!(html.contains("class=\"lead-number") && html.contains("class=\"lead-note"));
 }
 
 #[test]
-fn a_kind_refused_by_rbac_says_so_on_its_card() {
-    let mut fixture = dashboard_fixture();
+fn a_refusal_of_the_nodes_is_said_with_its_check() {
+    let mut fixture = page_of(fleet::refused(40), Vec::new(), OverviewRange::Day);
     fixture.status.connection.context = Some("prod-eu-west".to_string());
-    if let Some(summary) = fixture.data.overview_summary.as_mut() {
-        summary.kinds.nodes = Reading::Forbidden {
-            at: fixture::NOW - MINUTE,
-        };
-        summary.kinds.deployments = Reading::Pending;
-    }
-    let html = render(fixture, dashboard_ui());
-    assert!(html.contains(&format!("Vue limitée{NBSP}: list refusé sur nodes")));
+    let html = render("refused", fixture, overview_ui());
+    let text = text_of(&html);
     // The reading lists every namespace: so does the check, in the context in use.
     assert!(
         html.contains(">kubectl auth can-i list nodes --all-namespaces --context=prod-eu-west<"),
         "the copyable check is cluster-wide and names the context"
     );
-    assert!(!html.contains("kc-ring"), "no ring without nodes");
+    assert!(text.contains("Copier la commande"));
+    // What is free is not known: it is not there, and no Node is said to be ready.
+    assert!(!html.contains("id=\"stop-free\"") && !text.contains("prêts sur"));
     assert!(
-        html.contains(">Lecture en cours…<"),
-        "Deployments not read yet"
+        html.contains("id=\"stop-cabinets\""),
+        "the Nodes its Pods name"
     );
-    assert!(!html.contains(">checkout<"));
+}
+
+#[test]
+fn an_account_that_sees_a_part_is_told_so() {
+    let partial = page_of(fleet::partial(40), Vec::new(), OverviewRange::Day);
+    let html = render("partial", partial, overview_ui());
+    let text = text_of(&html);
+    assert!(text.contains("3 namespaces"), "{text}");
+    // The Pods of the others take room too: what is free is not known.
+    assert!(!html.contains("id=\"stop-free\""));
+    // The refusal of the whole list is not one of what this account reads.
+    assert!(!html.contains("class=\"hero-kept\""));
+
+    let mut calm = fleet::calm(40);
+    calm.coverage = PodCoverage::Namespaces(3);
+    let html = render(
+        "partial-calm",
+        page_of(calm, Vec::new(), OverviewRange::Day),
+        overview_ui(),
+    );
+    let cause = between(&html, "class=\"hero-cause", "</p>");
+    assert!(
+        cause.contains("dans 3 namespaces visibles, aucun en échec."),
+        "all is well in what was read: {cause}"
+    );
 }
 
 #[test]
 fn a_refused_reading_quotes_the_context_of_its_check() {
-    let mut fixture = dashboard_fixture();
+    let mut fixture = broken(40);
     fixture.status.connection.context = Some("it's prod".to_string());
     if let Some(summary) = fixture.data.overview_summary.as_mut() {
-        summary.kinds.deployments = Reading::Forbidden {
+        summary.kinds.services = Reading::Forbidden {
             at: fixture::NOW - MINUTE,
         };
     }
-    let html = render(fixture, dashboard_ui());
+    let html = render("services-refused", fixture, overview_ui());
+    assert!(html.contains(&format!("Vue limitée{NBSP}: list refusé sur services")));
     assert!(
         html.contains(
-            ">kubectl auth can-i list deployments --all-namespaces --context=&#39;it&#39;\\&#39;&#39;s prod&#39;<"
+            ">kubectl auth can-i list services --all-namespaces --context=&#39;it&#39;\\&#39;&#39;s prod&#39;<"
         ),
         "the context is quoted for the shell"
     );
@@ -237,24 +907,73 @@ fn a_refused_reading_quotes_the_context_of_its_check() {
 
 #[test]
 fn an_offline_start_shows_the_cache_and_old_readings() {
-    let mut fixture = dashboard_fixture();
-    let at = fixture::NOW - 120 * MINUTE;
-    if let Some(summary) = fixture.data.overview_summary.as_mut() {
-        summary.pods.freshness = Freshness::Cache { at };
-        if let Reading::Ready { at: read, .. } = &mut summary.kinds.deployments {
-            *read = at;
-        }
-    }
-    let html = render(fixture, dashboard_ui());
-    assert!(html.contains("class=\"ov-live cache\">cache 07:12<"));
-    assert!(html.contains(">relevé à 07:12<"));
+    let offline = page_of(fleet::offline(40), Vec::new(), OverviewRange::Day);
+    let html = render("offline", offline, overview_ui());
+    assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
+    assert_eq!(
+        count(&text_of(&html), "relevé à 07:12"),
+        2,
+        "the volumes, the Services"
+    );
+
+    // Nothing was checked now: the time of the cache stands alone.
+    let mut calm = fleet::calm(40);
+    calm.source = NodeSource::SeenByPods {
+        why: NodesUnread::Offline,
+    };
+    let html = render(
+        "offline-calm",
+        page_of(calm, Vec::new(), OverviewRange::Day),
+        overview_ui(),
+    );
+    assert!(html.contains(">Tout va bien<"));
+    assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
+    assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
 }
 
 #[test]
-fn the_dashboard_waits_for_its_first_summary() {
-    let html = render(fixture::screen_two(), dashboard_ui());
-    assert!(html.contains(&format!("Santé du cluster{NBSP}: lecture en cours…")));
-    assert!(html.contains(">Pods en échec<"));
-    assert!(!html.contains("kc-ring"));
-    assert!(!html.contains(">overview.") && !html.contains("\"overview."));
+fn a_cluster_without_a_node_says_so() {
+    let empty = page_of(fleet::empty(), Vec::new(), OverviewRange::Day);
+    let html = render("no-node", empty, overview_ui());
+    assert!(!html.contains("id=\"stop-cabinets\"") && !html.contains("id=\"stop-free\""));
+    // Nothing is wrong: the headline says it, and the deck does not say it again.
+    assert_eq!(count(&text_of(&html), "Ce cluster n'a aucun Node."), 1);
+    assert!(!html.contains("0 Nodes, aucun en échec"));
+}
+
+/// The sheets are one: a short name of this page must not reach the lists and the Why, which
+/// have a `.k` of their own (the label of a filter, the kind of an object).
+#[test]
+fn the_square_of_the_legend_is_of_this_page_only() {
+    let sheet = include_str!("../assets/overview.css");
+    let bare = sheet.lines().find(|line| {
+        let line = line.trim_start();
+        line.starts_with(".k ") || line.starts_with(".k.") || line.starts_with(".k:")
+    });
+    assert_eq!(bare, None);
+}
+
+#[test]
+fn the_page_waits_for_its_first_summary() {
+    let html = render("waiting", fixture::screen_two(), overview_ui());
+    assert!(text_of(between(&html, "<h2 ", "</h2>")).contains("Lecture"));
+    for gone in [
+        "id=\"stop-cabinets\"",
+        "class=\"hero-acts\"",
+        "class=\"lead-svg",
+    ] {
+        assert!(!html.contains(gone), "{gone}");
+    }
+}
+
+#[test]
+fn each_range_has_its_curves() {
+    for (name, range) in [("hour", OverviewRange::Hour), ("week", OverviewRange::Week)] {
+        let (fleet, issues) = fleet::with_issues(500);
+        let mut ui = overview_ui();
+        ui.overview.range = range;
+        let html = render(name, page_of(fleet, issues, range), ui);
+        assert!(html.contains("class=\"threads"), "{name}");
+        assert!(html.contains("aria-checked=\"true\""), "{name}");
+    }
 }

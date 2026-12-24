@@ -348,7 +348,7 @@ fn the_answers_of_a_scale_or_a_restart_are_a_toast_or_a_banner() {
     );
     assert!(scaled.starts_with("Mise à l'échelle demandée"));
     assert!(html.contains(&format!(
-        "<div class=\"toast\" role=\"status\">{}</div>",
+        "<div class=\"toast on-slab\" role=\"status\">{}</div>",
         esc(&scaled)
     )));
 

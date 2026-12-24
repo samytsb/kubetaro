@@ -33,6 +33,7 @@ use kd_api::chain::ChainDocument;
 use kd_api::charts::{EsoKpis, EsoSegments};
 use kd_api::connection::{ConnectionEvent, ConnectionState, LoginTerminalOutcome};
 use kd_api::detail::{DetailView, YamlText};
+use kd_api::fleet::{FleetCell, FleetSnapshot};
 use kd_api::resources::{KindList, KindView};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::{TableId, TableSnapshot};
@@ -224,6 +225,8 @@ pub struct Fixture {
     pub offline: Option<LiveConfig>,
     /// The index of the command palette (empty by default).
     pub palette: kd_shell::palette::PaletteCell,
+    /// The Nodes and the Pods of the Overview (nothing to draw by default).
+    pub fleet: FleetCell,
     /// Where the settings dialog of the assistant saves its key: a key store in memory
     /// (never the Keychain), or the one of the configuration of [`Source::offline`].
     pub key_store: Arc<dyn kd_shell::ApiKeyStore>,
@@ -254,6 +257,7 @@ impl Fixture {
             kind_view: Arc::new(KindView::closed()),
             offline: None,
             palette: kd_shell::palette::PaletteCell::new(),
+            fleet: FleetCell::default(),
             key_store: Arc::new(kd_shell::MemoryKeyStore::default()),
         }
     }
@@ -449,6 +453,7 @@ impl Source {
                     external_secrets: slot.host.external_secrets().load(),
                     kinds: slot.host.kinds().load(),
                     kind_view: slot.host.kind_view().load(),
+                    fleet: slot.host.fleet().load(),
                     status: Arc::new(slot.host.status()),
                     now: slot.host.now(),
                     contexts: Arc::clone(&slot.contexts),
@@ -460,6 +465,7 @@ impl Source {
                 external_secrets: Arc::clone(&fixture.external_secrets),
                 kinds: Arc::clone(&fixture.kinds),
                 kind_view: Arc::clone(&fixture.kind_view),
+                fleet: fixture.fleet.load(),
                 status: Arc::new(fixture.status.clone()),
                 now: fixture.now,
                 contexts: fixture.contexts.clone().into(),
@@ -701,6 +707,24 @@ impl Source {
         }
     }
 
+    /// The Nodes and the Pods of the Overview, as the host last published them. Reads memory
+    /// only.
+    pub fn fleet(&self) -> Arc<FleetSnapshot> {
+        match self {
+            Source::Host(running) => running.read().host.fleet().load(),
+            Source::Fixture(fixture) => fixture.fleet.load(),
+        }
+    }
+
+    /// The Overview is on screen (`true`: the host keeps [`Self::fleet`] up to date) or not. A flag the
+    /// engine thread reads at its next tick: nothing is sent to the cluster.
+    pub fn want_fleet(&self, wanted: bool) {
+        match self {
+            Source::Host(running) => running.read().host.fleet().set_wanted(wanted),
+            Source::Fixture(fixture) => fixture.fleet.set_wanted(wanted),
+        }
+    }
+
     /// Waits until `condition` holds for the host status, at most `timeout` (tests
     /// only; never on the UI thread). A fixture checks its status once.
     #[cfg(any(test, feature = "fixtures"))]
@@ -755,6 +779,8 @@ pub struct Frame {
     pub kinds: Arc<KindList>,
     /// The generic table of the open kind.
     pub kind_view: Arc<KindView>,
+    /// The Nodes and the Pods of the Overview.
+    pub fleet: Arc<FleetSnapshot>,
     /// A copy of the host status (with the live connection).
     pub status: Arc<HostStatus>,
     /// The host clock: every age and time of the frame uses it.
@@ -1030,6 +1056,11 @@ impl HostData {
             | Event::EditFailed { .. }
             | Event::WriteApplied { .. }
             | Event::WriteFailed { .. }) => self.protected.apply(event),
+            event @ (Event::GroupConfirmationRequired { .. }
+            | Event::GroupUnavailable { .. }
+            | Event::GroupRejected { .. }
+            | Event::GroupProgressed { .. }
+            | Event::GroupFinished { .. }) => self.protected.apply_group(event),
             event @ (Event::SecretValuesShown { .. }
             | Event::SecretValuesFailed { .. }
             | Event::SecretValuesHidden { .. }) => {

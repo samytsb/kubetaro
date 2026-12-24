@@ -21,6 +21,7 @@ pub mod meta;
 pub mod pod;
 pub mod pod_index;
 pub mod pod_status;
+pub mod quantity;
 pub mod secret;
 pub mod state;
 pub mod text;

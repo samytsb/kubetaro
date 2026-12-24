@@ -33,7 +33,7 @@ fn external_secrets() -> TableSnapshot<ExternalSecretRow> {
 }
 
 /// A generic table of Deployments: its rows read their detail from the cluster.
-struct Deployments(Vec<ObjectKey>);
+struct Deployments(Vec<ObjectKey>, kd_api::view::TableChecks);
 
 impl Deployments {
     fn new() -> Self {
@@ -43,6 +43,7 @@ impl Deployments {
                 .into_iter()
                 .map(|name| ObjectKey::namespaced(Kind::Resource(id), "shop", name))
                 .collect(),
+            Default::default(),
         )
     }
 }
@@ -65,6 +66,12 @@ impl NavTable for Deployments {
     }
     fn view_gen(&self) -> u64 {
         1
+    }
+    fn context_gen(&self) -> u64 {
+        1
+    }
+    fn checks(&self) -> &kd_api::view::TableChecks {
+        &self.1
     }
 }
 

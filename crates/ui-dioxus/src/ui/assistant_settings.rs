@@ -314,7 +314,7 @@ pub fn dialog(view: &View) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog protected-confirm assistant-settings",
+            class: "dialog protected-confirm assistant-settings on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",

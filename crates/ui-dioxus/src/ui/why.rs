@@ -1120,7 +1120,7 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                         {icons::more(16)}
                     }
                     if menu {
-                        div { class: "pmenu", role: "menu",
+                        div { class: "pmenu on-slab", role: "menu",
                             if with_json {
                                 button {
                                     class: "pmenu-item",
@@ -1782,7 +1782,7 @@ mod tests {
         shown.ui.borrow_mut().chain.cursor = Some(ChainFocus::Node(0));
         let dom = mounted(Harness, &shown);
         let html = dioxus_ssr::render(&dom);
-        assert!(html.contains("class=\"pmenu\""), "{html}");
+        assert!(html.contains("class=\"pmenu on-slab\""), "{html}");
         assert!(html.contains("pmenu-item exec"), "{html}");
         assert_eq!(
             crate::keys::chain_exec_target(

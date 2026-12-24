@@ -487,12 +487,15 @@ mod tests {
             probe: Probe::Nodes,
             at: START,
             result: ProbeResult::Ready {
-                value: ProbeValue::Nodes(NodeCounts {
-                    ready: 9,
-                    not_ready: 1,
-                    scheduling_disabled: 0,
-                    not_ready_nodes: vec!["node-9".to_string()],
-                }),
+                value: ProbeValue::Nodes {
+                    counts: NodeCounts {
+                        ready: 9,
+                        not_ready: 1,
+                        scheduling_disabled: 0,
+                        not_ready_nodes: vec!["node-9".to_string()],
+                    },
+                    rows: Vec::new(),
+                },
                 truncated: false,
             },
         });

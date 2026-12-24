@@ -5,7 +5,10 @@
 //!
 //! The page is served by Dioxus on its own `dioxus://` scheme. Every resource of this
 //! crate (the stylesheet and the bundled fonts) is served on a second custom scheme,
-//! `kd://`, by [`AssetServer`]; nothing is inline except what Dioxus itself injects.
+//! `kd://`, by [`AssetServer`]; nothing is inline except what Dioxus itself injects. The
+//! script of the header is the exception: it is answered on the origin of the page, at
+//! `/fx/header.js` ([`crate::fx`]), so the policy has no word for it. The index names no
+//! script: it is added once its layer is there.
 //!
 //! The policy is as strict as Dioxus 0.7 desktop allows (README, "Desktop transport"):
 //! - `default-src 'self'`: nothing from the network;
@@ -26,6 +29,7 @@
 use std::path::PathBuf;
 
 use kd_catalog::Locale;
+use kd_tokens::fonts::{EMBEDDED_FONTS, css_embedded_font_faces};
 use kd_tokens::{FontFile, FontPlan, Theme};
 
 /// The scheme of the asset protocol of this crate.
@@ -57,17 +61,23 @@ base-uri 'none'; \
 form-action 'none'";
 
 /// The hand-written stylesheet of the app (layout and components). Colors, sizes and
-/// durations are `var(--...)` from [`kd_tokens::css_root`].
-/// The dashboard has its own file (`assets/overview.css`), appended, then the lists
+/// durations are `var(--...)` from [`kd_tokens::css_root`] and, for the frame and the
+/// Overview, [`kd_tokens::room::css_room`].
+/// The Overview has its own file (`assets/overview.css`), appended, then the lists
 /// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
-/// then the assistant panel and its settings dialog (`assets/assistant.css`).
+/// then the assistant panel and its settings dialog (`assets/assistant.css`), then what is
+/// not in a panel: the frame of the window (`assets/frame.css`: its layers, the sidebar,
+/// the main bar) and what lies over it (`assets/overlays.css`: dialogs, palette, sheet,
+/// menus, toasts).
 pub const APP_CSS: &str = concat!(
     include_str!("../assets/app.css"),
     include_str!("../assets/overview.css"),
     include_str!("../assets/lists.css"),
     include_str!("../assets/issues.css"),
-    include_str!("../assets/assistant.css")
+    include_str!("../assets/assistant.css"),
+    include_str!("../assets/frame.css"),
+    include_str!("../assets/overlays.css"),
 );
 
 /// The index page given to Dioxus, in the language the window opens in (the root
@@ -86,17 +96,27 @@ pub fn index_html(language: Locale) -> String {
 }
 
 /// The full stylesheet: the `@font-face` rules of the bundled fonts, the tokens of the
-/// theme as CSS custom properties (with the reduce-motion rule), then [`APP_CSS`].
+/// theme as CSS custom properties (with the reduce-motion rule), those of the frame and of
+/// the Overview, then [`APP_CSS`].
 pub fn stylesheet(theme: Theme, fonts: &FontPlan) -> String {
     let mut css = fonts.css_font_faces(font_url);
+    css.push_str(&css_embedded_font_faces(|font| {
+        font_file_url(font.file_name)
+    }));
     css.push_str(&kd_tokens::css_root_with_fonts(theme, fonts));
+    css.push_str(&kd_tokens::room::css_room());
     css.push_str(APP_CSS);
     css
 }
 
 /// The `kd://` URL of a bundled font file.
 fn font_url(file: &FontFile) -> String {
-    format!("{ASSET_ORIGIN}{FONTS_PREFIX}{}", file.spec.file_name)
+    font_file_url(file.spec.file_name)
+}
+
+/// The `kd://` URL of the font served under `file_name`.
+fn font_file_url(file_name: &str) -> String {
+    format!("{ASSET_ORIGIN}{FONTS_PREFIX}{file_name}")
 }
 
 /// One answer of the asset protocol.
@@ -123,7 +143,8 @@ impl Asset {
 /// Serves the stylesheet and the bundled fonts on `kd://app/`.
 ///
 /// Only the files of the font plan can be read, by exact file name: a request can never
-/// reach another file of the disk.
+/// reach another file of the disk. The two fonts of the frame and the Overview are answered
+/// from memory ([`EMBEDDED_FONTS`]).
 #[derive(Debug, Clone)]
 pub struct AssetServer {
     stylesheet: String,
@@ -160,6 +181,16 @@ impl AssetServer {
         let Some(file_name) = path.strip_prefix(FONTS_PREFIX) else {
             return Asset::not_found();
         };
+        if let Some(font) = EMBEDDED_FONTS
+            .iter()
+            .find(|font| font.file_name == file_name)
+        {
+            return Asset {
+                status: 200,
+                content_type: "font/ttf",
+                body: font.bytes.to_vec(),
+            };
+        }
         let Some((_, font_path)) = self.fonts.iter().find(|(name, _)| *name == file_name) else {
             return Asset::not_found();
         };
@@ -207,6 +238,19 @@ mod tests {
         );
     }
 
+    /// Every word of it was tried in the real window: a character more or less can stop
+    /// every click, or open the page.
+    #[test]
+    fn the_policy_is_this_one_to_the_byte() {
+        assert_eq!(
+            CONTENT_SECURITY_POLICY,
+            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
+             style-src kd:; font-src kd:; img-src 'self' data:; \
+             connect-src 'self' ws://127.0.0.1:*; object-src 'none'; frame-src 'none'; \
+             worker-src 'none'; base-uri 'none'; form-action 'none'"
+        );
+    }
+
     #[test]
     fn the_index_has_the_policy_the_stylesheet_and_the_root() {
         let index = index_html(Locale::En);
@@ -234,5 +278,19 @@ mod tests {
             assert_eq!(font.status, 200);
             assert!(!font.body.is_empty());
         }
+        // The two fonts of the frame come from memory, at the address of the stylesheet.
+        for font in &EMBEDDED_FONTS {
+            let served = server.respond(&format!("/fonts/{}", font.file_name));
+            assert_eq!((served.status, served.content_type), (200, "font/ttf"));
+            assert_eq!(served.body, font.bytes);
+            let url = format!("url(\"kd://app/fonts/{}\")", font.file_name);
+            assert!(server.stylesheet().contains(&url), "{url}");
+        }
+        let css = server.stylesheet();
+        let (old, new) = (css.find(":root {"), css.find("@property --r-air"));
+        assert!(
+            old.is_some() && old < new,
+            "the new tokens come after the old ones"
+        );
     }
 }

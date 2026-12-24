@@ -227,6 +227,7 @@ pub(crate) fn is_kind_command(command: &Command) -> bool {
         | Command::SetSort { table, .. }
         | Command::Select { table, .. }
         | Command::ScrollStateChanged { table, .. }
+        | Command::CheckRows { table, .. }
         | Command::Reorder { table } => *table == TableId::Resources,
         _ => false,
     }
@@ -307,6 +308,17 @@ impl KindHost {
                 .values()
                 .map(move |row| (cache.columns.as_slice(), row))
         })
+    }
+
+    /// The rows checked in the open table for a group action: in the order of the list,
+    /// then the hidden ones by key.
+    pub(crate) fn checked(&self) -> Vec<ObjectKey> {
+        self.browser.checked()
+    }
+
+    /// Unchecks these rows of the open table: their group action was accepted.
+    pub(crate) fn uncheck(&mut self, keys: &[ObjectKey]) {
+        self.browser.uncheck(keys);
     }
 
     /// Whether a table of `kind` runs now (its rows are in [`KindHost::held_rows`]).
@@ -2238,5 +2250,276 @@ mod tests {
                 "{action:?}"
             );
         }
+    }
+
+    /// A group resolves the rows checked in the open table by the resolvers of the single
+    /// actions, from one index: the same targets. It skips what the app knows is already
+    /// done and says so; two Jobs of one group never have the same name.
+    #[test]
+    fn a_group_resolves_each_checked_object_as_its_single_action() {
+        use kd_api::Code;
+        use kd_api::group::{GroupAction, GroupNote, GroupReason, OwnerCount};
+        use kd_api::view::CheckChange;
+
+        use crate::live_runtime::group_target::{GroupTarget, ResolvedGroup, resolve};
+        use crate::live_runtime::{delete_target, write_target};
+
+        let (mut kinds, engine, _channels) = host();
+        let created = format_rfc3339(NOW - DAY).unwrap_or_default();
+        let uid = |number: u64| format!("00000000-0000-4000-8000-{number:012x}");
+        let open = |kinds: &mut KindHost, kind: ResourceId, body: &Value| {
+            let message = |body| CommandMessage {
+                generation: Generation::default(),
+                body,
+            };
+            assert!(kinds.intercept(&message(Command::OpenKind { kind }), NOW));
+            let table = started(&kinds.take_actions()).remove(0);
+            listed(kinds, &table, body);
+            let check = Command::CheckRows {
+                table: TableId::Resources,
+                serial: 1,
+                change: CheckChange::Shown { checked: true },
+            };
+            assert!(kinds.intercept(&message(check), NOW));
+        };
+        let group = |kinds: &KindHost, action: GroupAction| {
+            resolve(&engine, kinds, TableId::Resources, action, NOW)
+        };
+        // Each object of a group is the one its single action resolves.
+        let as_single = |kinds: &KindHost, action: GroupAction, group: &ResolvedGroup| {
+            for object in &group.objects {
+                match &object.target {
+                    GroupTarget::Delete(target) => assert_eq!(
+                        Ok(target),
+                        delete_target::resolve(&engine, kinds, &object.key).as_ref()
+                    ),
+                    GroupTarget::Write(target) => assert_eq!(
+                        Ok(target),
+                        write_target::resolve(kinds, &action.on(object.key.clone()), NOW).as_ref()
+                    ),
+                }
+            }
+        };
+        let names = |group: &ResolvedGroup| -> Vec<String> {
+            group
+                .objects
+                .iter()
+                .map(|object| object.key.name.clone())
+                .collect()
+        };
+        let skipped = |group: &ResolvedGroup| -> Vec<(Code, Vec<String>)> {
+            let names =
+                |reason: &GroupReason| reason.objects.iter().map(|key| key.name.clone()).collect();
+            group
+                .skipped
+                .iter()
+                .map(|reason| (reason.code, names(reason)))
+                .collect()
+        };
+        let one = |code: Code, name: &str| (code, vec![name.to_string()]);
+
+        // Nothing checked.
+        let nothing = Some(Code::GroupNothingToSend);
+        let code = |result: Result<ResolvedGroup, (Code, kd_api::Params)>| {
+            result.err().map(|(code, _)| code)
+        };
+        assert_eq!(code(group(&kinds, GroupAction::Delete)), nothing);
+
+        // Nodes: a cordoned one, one whose uid is not known.
+        let node = |name: &str, status: &str, uid: Option<String>| {
+            let mut meta = json!({"name": name, "creationTimestamp": created});
+            if let Some(uid) = uid {
+                meta["uid"] = json!(uid);
+            }
+            (json!([name, status, "10d"]), meta)
+        };
+        let status = [
+            ("Name", "string", 0),
+            ("Status", "string", 0),
+            ("Age", "string", 0),
+        ];
+        let body = server_table(
+            &status,
+            vec![
+                node("worker-1", "Ready", Some(uid(1))),
+                node("worker-2", "Ready,SchedulingDisabled", Some(uid(2))),
+                node("worker-3", "Ready", None),
+            ],
+        );
+        open(&mut kinds, ResourceId::of("", "nodes"), &body);
+        let cordon = |unschedulable| GroupAction::Cordon { unschedulable };
+        let resolved = group(&kinds, cordon(true)).expect("a group");
+        assert_eq!(names(&resolved), ["worker-1"]);
+        as_single(&kinds, cordon(true), &resolved);
+        let mut reasons = skipped(&resolved);
+        reasons.sort();
+        let mut expected = [
+            one(Code::GroupAlreadyCordoned, "worker-2"),
+            one(Code::ProtectedUidUnknown, "worker-3"),
+        ];
+        expected.sort();
+        assert_eq!(reasons, expected);
+        let resolved = group(&kinds, cordon(false)).expect("a group");
+        assert_eq!(names(&resolved), ["worker-2"]);
+        assert!(skipped(&resolved).contains(&one(Code::GroupAlreadyUncordoned, "worker-1")));
+        // The kind does not take the action: every object is skipped.
+        assert_eq!(code(group(&kinds, GroupAction::Restart)), nothing);
+
+        // CronJobs: two long names cut to the same Job name, and a suspended one.
+        let long = "a-very-long-cron-job-name-that-does-not-fit-in-the-name";
+        let cron_job = |name: &str, suspend: bool, number: u64| {
+            (
+                json!([name, "0 3 * * *", suspend, "10d"]),
+                json!({"name": name, "namespace": "payments", "uid": uid(number),
+                    "labels": {"argocd.argoproj.io/instance": "ops"},
+                    "creationTimestamp": created}),
+            )
+        };
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Schedule", "string", 0),
+                ("Suspend", "boolean", 0),
+                ("Age", "string", 0),
+            ],
+            vec![
+                cron_job(&format!("{long}-1"), false, 11),
+                cron_job(&format!("{long}-2"), false, 12),
+                cron_job("backup", true, 13),
+            ],
+        );
+        open(&mut kinds, ResourceId::of("batch", "cronjobs"), &body);
+        let resolved = group(&kinds, GroupAction::Trigger).expect("a group");
+        assert_eq!(resolved.objects.len(), 3);
+        assert!(resolved.notes.is_empty());
+        let jobs: BTreeSet<String> = resolved
+            .objects
+            .iter()
+            .filter_map(|object| match &object.target {
+                GroupTarget::Write(target) => target.job.clone(),
+                GroupTarget::Delete(_) => None,
+            })
+            .collect();
+        assert_eq!(jobs.len(), 3, "{jobs:?}");
+        assert!(jobs.iter().all(|job| job.len() <= 63), "{jobs:?}");
+        let suspend = |suspend| GroupAction::Suspend { suspend };
+        let resolved = group(&kinds, suspend(true)).expect("a group");
+        as_single(&kinds, suspend(true), &resolved);
+        assert_eq!(resolved.objects.len(), 2);
+        assert_eq!(
+            skipped(&resolved),
+            [one(Code::GroupAlreadySuspended, "backup")]
+        );
+        assert_eq!(
+            resolved.notes,
+            [GroupNote::ArgoCd {
+                objects: 2,
+                applications: vec!["ops".to_string()],
+                more: 0,
+            }]
+        );
+        let resolved = group(&kinds, suspend(false)).expect("a group");
+        assert_eq!(names(&resolved), ["backup"]);
+        assert_eq!(skipped(&resolved)[0].0, Code::GroupAlreadyActive);
+        assert_eq!(skipped(&resolved)[0].1.len(), 2);
+
+        // Deployments: the HPA that drives one, a count already right, and what a delete
+        // of them does.
+        let hpas = ResourceId::of("autoscaling", "horizontalpodautoscalers");
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Reference", "string", 0),
+                ("Age", "string", 0),
+            ],
+            vec![(
+                json!(["checkout-cpu", "Deployment/checkout", "10d"]),
+                json!({"name": "checkout-cpu", "namespace": "payments", "uid": uid(20),
+                    "creationTimestamp": created}),
+            )],
+        );
+        open(&mut kinds, hpas, &body);
+        let deployment = |name: &str, ready: &str, number: u64| {
+            (
+                json!([name, ready, 1, 1, "10d"]),
+                json!({"name": name, "namespace": "payments", "uid": uid(number),
+                    "ownerReferences": [{"apiVersion": "v1", "kind": "Shop", "name": "eu",
+                        "uid": uid(99), "controller": true}],
+                    "creationTimestamp": created}),
+            )
+        };
+        let body = server_table(
+            &[
+                ("Name", "string", 0),
+                ("Ready", "string", 0),
+                ("Up-to-date", "integer", 0),
+                ("Available", "integer", 0),
+                ("Age", "string", 0),
+            ],
+            vec![
+                deployment("checkout", "1/3", 21),
+                deployment("worker", "1/5", 22),
+            ],
+        );
+        open(&mut kinds, ResourceId::of("apps", "deployments"), &body);
+        let scale = |replicas| GroupAction::Scale { replicas };
+        let resolved = group(&kinds, scale(5)).expect("a group");
+        as_single(&kinds, scale(5), &resolved);
+        assert_eq!(names(&resolved), ["checkout"]);
+        assert_eq!(resolved.objects[0].shown(scale(5)).replicas, Some(3));
+        assert_eq!(
+            skipped(&resolved),
+            [one(Code::GroupAlreadyScaled, "worker")]
+        );
+        assert_eq!(
+            resolved.notes,
+            [GroupNote::Autoscalers {
+                objects: 1,
+                names: vec!["checkout-cpu".to_string()],
+                more: 0,
+            }]
+        );
+        assert_eq!(
+            code(group(&kinds, scale(kd_api::protected::MAX_REPLICAS + 1))),
+            nothing,
+            "no more than a single scale"
+        );
+        let resolved = group(&kinds, GroupAction::Delete).expect("a group");
+        as_single(&kinds, GroupAction::Delete, &resolved);
+        assert_eq!(names(&resolved), ["checkout", "worker"]);
+        assert_eq!(
+            resolved.notes,
+            [
+                GroupNote::Recreated {
+                    objects: 2,
+                    owners: vec![OwnerCount {
+                        kind: "Shop".to_string(),
+                        name: "eu".to_string(),
+                        count: 2,
+                    }],
+                    more: 0,
+                },
+                GroupNote::Dependents {
+                    objects: 2,
+                    known: None,
+                },
+            ]
+        );
+
+        // More than one action takes: refused before anything is resolved.
+        let rows = (0..=kd_api::group::MAX_GROUP_OBJECTS)
+            .map(|number| node(&format!("worker-{number}"), "Ready", Some(uid(1))))
+            .collect();
+        let body = server_table(&status, rows);
+        open(&mut kinds, ResourceId::of("", "persistentvolumes"), &body);
+        let (code, params) = group(&kinds, GroupAction::Delete).expect_err("too many objects");
+        assert_eq!(code, Code::GroupTooMany);
+        assert_eq!(
+            params,
+            kd_api::Params::from([
+                ("count".to_string(), "1000".to_string()),
+                ("total".to_string(), "1001".to_string()),
+            ])
+        );
     }
 }

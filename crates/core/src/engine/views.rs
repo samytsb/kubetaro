@@ -51,15 +51,30 @@ impl<R: TableRow> PublishedTable<R> {
         &mut self.table
     }
 
+    /// The checked rows in the order of the list, then the hidden ones by key.
+    pub(crate) fn checked(&self) -> Vec<ObjectKey> {
+        self.table.checked()
+    }
+
+    /// Unchecks these rows; the view is published at the next tick.
+    pub(crate) fn uncheck(&mut self, keys: &[ObjectKey]) {
+        if self.table.uncheck(keys) {
+            self.note_command_change();
+        }
+    }
+
     /// Every row in key order, before the filter and the namespace of the UI (deleted
     /// rows kept greyed are not returned).
     pub(crate) fn rows(&self) -> impl Iterator<Item = &R> {
         self.table.rows_by_key()
     }
 
-    /// Inserts or replaces a row changed by a delta of `scope`.
-    pub(crate) fn upsert(&mut self, row: R, scope: &Scope) -> bool {
-        let changed = self.table.upsert(row);
+    /// Inserts or replaces a row changed by a delta of `scope`. `replaced`: the row is
+    /// another object than the one held under this name (another uid). The user did not
+    /// check this one, so the check goes away, even when both rows look the same.
+    pub(crate) fn upsert(&mut self, row: R, scope: &Scope, replaced: bool) -> bool {
+        let unchecked = replaced && self.table.uncheck(std::slice::from_ref(row.key()));
+        let changed = self.table.upsert(row) || unchecked;
         if changed {
             self.note_change(scope);
         }

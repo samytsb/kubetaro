@@ -10,8 +10,10 @@ use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::{TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
+use kd_shell::settings::SidebarPref;
 use kd_ui_dioxus::chain::{ChainFocus, CopyFormat};
 use kd_ui_dioxus::fixture;
+use kd_ui_dioxus::frame;
 use kd_ui_dioxus::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, chain_click,
     drawer_double_click, handle_key, note_row_click, open_detail, open_picker, request_chain,
@@ -210,6 +212,27 @@ fn shift_r_reorders() {
     );
     // A lowercase r is not a shortcut.
     assert!(!press(&mut ui, &view, KeyInput::char("r")).handled);
+}
+
+/// `b` folds and unfolds the sidebar, and saves the choice; a text field keeps its letter.
+#[test]
+fn b_folds_the_sidebar_and_the_filter_keeps_its_letter() {
+    let view = view();
+    let mut ui = UiState::default();
+    assert!(!frame::folded(&ui));
+    let outcome = press(&mut ui, &view, KeyInput::char("b"));
+    assert!(outcome.handled && frame::folded(&ui));
+    assert_eq!(
+        outcome.effects,
+        [Effect::SaveSidebar(Some(SidebarPref::Folded))]
+    );
+    press(&mut ui, &view, KeyInput::char("b"));
+    assert!(!frame::folded(&ui));
+
+    ui.show_screen(Screen::Pods);
+    press(&mut ui, &view, KeyInput::char("/"));
+    press(&mut ui, &view, KeyInput::char("b"));
+    assert!(!frame::folded(&ui));
 }
 
 #[test]
@@ -456,6 +479,23 @@ fn a_section_folds_and_opens_from_the_keyboard() {
     assert!(ui.kinds.sidebar_entries.contains(&services.into()));
     press_and_sync(&mut ui, key(KeyName::ArrowRight));
     assert!(!ui.kinds.folded.contains(&KindCategory::Network));
+}
+
+/// In the rail the custom resources are one icon (O9): Enter unfolds the sidebar on their
+/// section, open, as a click does, and the width chosen is saved.
+#[test]
+fn enter_on_a_section_of_the_rail_unfolds_the_sidebar_on_it() {
+    let mut ui = UiState::default();
+    ui.window.width = 1100.0;
+    assert!(frame::folded(&ui));
+    ui.focus = Region::Sidebar;
+    ui.sidebar_cursor = SidebarStop::Section(KindCategory::Custom);
+    let outcome = press(&mut ui, &view(), key(KeyName::Enter));
+    let saved = Effect::SaveSidebar(Some(SidebarPref::Open));
+    assert!(outcome.effects.contains(&saved));
+    assert!(!frame::folded(&ui));
+    assert!(!ui.kinds.folded.contains(&KindCategory::Custom));
+    assert_eq!(ui.focus, Region::Sidebar);
 }
 
 /// The caption of a custom resource group is a stop of the sidebar cursor, so that its

@@ -137,9 +137,12 @@ These hold for code, tests, scripts and examples alike:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): the crates, the data flow, the live path and the
   security rules;
-- [DESIGN.md](DESIGN.md): the design tokens (Triage);
-- [docs/behaviour.md](docs/behaviour.md): the behaviour rules of the UI (R1 to R8, L1 to L8),
-  which code comments cite by id.
+- [DESIGN.md](DESIGN.md): the look the app moves to, in place for the frame of the
+  window and the Overview;
+- [docs/design/triage/DESIGN.md](docs/design/triage/DESIGN.md): the look of every other
+  screen until it is ported (Triage);
+- [docs/behaviour.md](docs/behaviour.md): the behaviour rules of the UI (R1 to R9, L1 to L8,
+  O1 to O10 and the others), which code comments cite by id.
 
 The design changes only on evidence from code or measurements.
 

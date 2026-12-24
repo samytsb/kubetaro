@@ -374,6 +374,44 @@ pub struct SectionFreshness {
     pub undecoded: u32,
 }
 
+/// The rows checked in one table (for a group action, [`crate::group`]). The core owns
+/// them: only it sees the rows a filter hides, the removals and the replacements.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableChecks {
+    /// Serial of the last [`crate::Command::CheckRows`] applied (0: none).
+    pub serial: u64,
+    /// The keys checked, the hidden ones included. A sorted persistent set: a clone is
+    /// `O(1)`, and its JSON form is stable.
+    pub keys: rpds::RedBlackTreeSetSync<ObjectKey>,
+    /// How many of them the filter, the view or the namespaces hide.
+    pub hidden: u32,
+    /// Every row shown and not deleted is checked, and there is at least one.
+    pub all_shown: bool,
+}
+
+/// A change of the checks of a table ([`crate::Command::CheckRows`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum CheckChange {
+    /// Checks these rows. A key that is not shown, or deleted, is ignored.
+    Check {
+        /// The rows.
+        keys: Vec<ObjectKey>,
+    },
+    /// Unchecks these rows.
+    Uncheck {
+        /// The rows.
+        keys: Vec<ObjectKey>,
+    },
+    /// Checks or unchecks every row shown. Hidden checks stay.
+    Shown {
+        /// `true` checks them, `false` unchecks them.
+        checked: bool,
+    },
+    /// Unchecks everything, the hidden rows too.
+    Clear,
+}
+
 /// One immutable published view of a table.
 ///
 /// `rows` is a persistent vector: publishing a new view after one delta shares most of
@@ -411,7 +449,10 @@ pub struct TableSnapshot<R> {
     pub sort: SortSpec,
     /// The selected row, if any.
     pub selected: Option<ObjectKey>,
-    /// The order is frozen (a row is selected or the table scrolled).
+    /// The rows checked for a group action.
+    #[serde(default)]
+    pub checks: TableChecks,
+    /// The order is frozen (a row is selected or checked, or the table scrolled).
     pub frozen: bool,
     /// Number of updates waiting for a reorder ("n updates · R to reorder").
     pub pending_updates: u32,
@@ -437,6 +478,7 @@ impl<R: Clone> TableSnapshot<R> {
             view_counts: ViewCounts::default(),
             sort: SortSpec::default(),
             selected: None,
+            checks: TableChecks::default(),
             frozen: false,
             pending_updates: 0,
             highlight_changes: true,
@@ -619,8 +661,20 @@ mod tests {
     fn snapshot_round_trips_through_json() {
         let mut snapshot: TableSnapshot<PodRow> = TableSnapshot::empty(TableId::Pods);
         snapshot.rows = snapshot.rows.push_back(row("a"));
+        snapshot.checks.serial = 3;
+        snapshot.checks.keys.insert_mut(row("a").key);
+        snapshot.checks.all_shown = true;
         let json = serde_json::to_string(&snapshot).unwrap();
         let back: TableSnapshot<PodRow> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, snapshot);
+        // A view written before the checks reads as one without any.
+        let mut older: serde_json::Value = serde_json::from_str(&json).expect("a JSON view");
+        older
+            .as_object_mut()
+            .and_then(|view| view.remove("checks"))
+            .expect("the checks are written");
+        let back: TableSnapshot<PodRow> =
+            serde_json::from_value(older).expect("a view without checks");
+        assert_eq!(back.checks, TableChecks::default());
     }
 }

@@ -1,6 +1,10 @@
 //! The line icons of the app (the tables, the sidebar, the main bar), as inline SVG
 //! elements. They use `currentColor`, so CSS gives them their color: no icon carries
 //! a color of its own.
+//!
+//! The frame has its own set, thinner and on the 24 grid: [`frame`].
+
+pub mod frame;
 
 use dioxus::prelude::*;
 
@@ -88,20 +92,14 @@ pub fn search(size: u32) -> Element {
     )
 }
 
-/// A globe (the language of the UI).
-pub fn globe(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            circle { cx: "8", cy: "8", r: "5.75" }
-            path { d: "M2.25 8h11.5M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25" }
-        },
-    )
-}
-
 /// A check mark.
 pub fn check(size: u32) -> Element {
     icon(size, rsx! { path { d: "m3.5 8.5 3 3 6-7" } })
+}
+
+/// A dash: a box with some of its rows checked.
+pub fn dash(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M4 8h8" } })
 }
 
 /// Two arrows in a circle (sync, resync).
@@ -132,11 +130,6 @@ pub fn restart(size: u32) -> Element {
             path { d: "M3 3v3h3" }
         },
     )
-}
-
-/// Three lines of decreasing length (sort).
-pub fn sort(size: u32) -> Element {
-    icon(size, rsx! { path { d: "M4 5h8M5.5 8h5M7 11h2" } })
 }
 
 /// An arrow pointing up (an edge read from the lower object to the upper one).
@@ -215,41 +208,6 @@ pub fn terminal(size: u32) -> Element {
     )
 }
 
-/// Tiles of a dashboard (the overview).
-pub fn overview(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            rect { x: "2", y: "2", width: "5", height: "6", rx: "1.4" }
-            rect { x: "9", y: "2", width: "5", height: "3.5", rx: "1.4" }
-            rect { x: "9", y: "7.5", width: "5", height: "6.5", rx: "1.4" }
-            rect { x: "2", y: "10", width: "5", height: "4", rx: "1.4" }
-        },
-    )
-}
-
-/// A cube (workloads).
-pub fn workloads(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M8 1.8 13.6 5v6L8 14.2 2.4 11V5Z" }
-            path { d: "M2.6 5.1 8 8.2l5.4-3.1M8 8.2v5.8" }
-        },
-    )
-}
-
-/// A globe (network).
-pub fn network(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            circle { cx: "8", cy: "8", r: "6.2" }
-            path { d: "M1.9 8h12.2M8 1.8c1.9 2 2.8 4 2.8 6.2S9.9 12.2 8 14.2C6.1 12.2 5.2 10.2 5.2 8S6.1 3.8 8 1.8Z" }
-        },
-    )
-}
-
 /// Two sliders (configuration).
 pub fn config(size: u32) -> Element {
     icon(
@@ -258,40 +216,6 @@ pub fn config(size: u32) -> Element {
             path { d: "M3 4.5h6.2M12.2 4.5H13M3 11.5h1.4M7.4 11.5H13" }
             circle { cx: "10.7", cy: "4.5", r: "1.5" }
             circle { cx: "5.9", cy: "11.5", r: "1.5" }
-        },
-    )
-}
-
-/// A cylinder (storage).
-pub fn storage(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            ellipse { cx: "8", cy: "3.8", rx: "5.2", ry: "2" }
-            path { d: "M2.8 3.8v8.4c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V3.8M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2" }
-        },
-    )
-}
-
-/// Two stacked servers (cluster).
-pub fn cluster(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            rect { x: "2.2", y: "2.4", width: "11.6", height: "4.4", rx: "1.3" }
-            rect { x: "2.2", y: "9.2", width: "11.6", height: "4.4", rx: "1.3" }
-            path { d: "M4.8 4.6h.01M4.8 11.4h.01", stroke_width: "2" }
-        },
-    )
-}
-
-/// A shield with a check (access).
-pub fn access(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M8 1.8 13 3.8v3.9c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.8Z" }
-            path { d: "m5.8 8 1.6 1.6 2.9-3" }
         },
     )
 }
@@ -332,13 +256,6 @@ pub fn certificate(size: u32) -> Element {
             path { d: "m10.4 11.7-.6 2.8 1.7-.9 1.7.9-.6-2.8" }
         },
     )
-}
-
-/// Two chevrons, up and down: the context switcher opens a list.
-pub fn chevrons_up_down(size: u32) -> Element {
-    rsx! {
-        span { class: "chev", {icon(size, rsx! { path { d: "m5.5 10 2.5 2.5 2.5-2.5M5.5 6 8 3.5 10.5 6" } })} }
-    }
 }
 
 /// Three dots: a menu of more actions ("⋯").
@@ -424,16 +341,6 @@ pub fn database(size: u32) -> Element {
     )
 }
 
-/// A hexagon: a context.
-pub fn hex(size: u32) -> Element {
-    icon24(
-        size,
-        rsx! {
-            path { d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" }
-        },
-    )
-}
-
 /// A keyboard: the shortcuts sheet.
 pub fn keyboard(size: u32) -> Element {
     icon24(
@@ -485,16 +392,6 @@ pub fn clipboard(size: u32) -> Element {
         rsx! {
             rect { width: "8", height: "4", x: "8", y: "2", rx: "1" }
             path { d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" }
-        },
-    )
-}
-
-/// A folder: a namespace.
-pub fn folder(size: u32) -> Element {
-    icon24(
-        size,
-        rsx! {
-            path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
         },
     )
 }
@@ -585,17 +482,6 @@ pub fn check_circle(size: u32) -> Element {
         rsx! {
             circle { cx: "8", cy: "8", r: "6" }
             path { d: "m5.6 8.1 1.7 1.7 3.2-3.4" }
-        },
-    )
-}
-
-/// An inbox tray (the Issues screen).
-pub fn inbox(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M2.5 9.5h3l1 2h3l1-2h3" }
-            path { d: "M3.6 4.1 2.5 9.5v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3l-1.1-5.4a1 1 0 0 0-1-.8H4.6a1 1 0 0 0-1 .8Z" }
         },
     )
 }

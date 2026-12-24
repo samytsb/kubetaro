@@ -52,7 +52,7 @@ pub(crate) fn can_i_list_all_namespaces(resource: &str, context: Option<&str>) -
 }
 
 /// Serves the overview readings of a small cluster on `server` (tests and the UI
-/// testkit): 3 nodes (one `NotReady`), 2 Deployments (one with 2 unavailable replicas
+/// testkit): 3 nodes in 2 zones (one `NotReady`, all with room for 8 Pods), 2 Deployments (one with 2 unavailable replicas
 /// in `payments`), 2 claims (one pending), 3 Services, 3 Endpoints (2 ready), and a
 /// count of 4 for every other kind (`limit=1` and `remainingItemCount`).
 #[cfg(any(test, feature = "testkit"))]
@@ -206,6 +206,30 @@ pub(crate) fn serve_overview_probes(server: &kd_core::live::fake::FakeApiServer)
             ),
         ),
     ];
+    // The full turn of the Nodes, registered first: routes match in order.
+    let full_node = |name: &str, status: &str, zone: &str, day: u8| {
+        json!({"cells": [name, status, "<none>", "5d", "v1.33.1"],
+            "object": {"kind": "Node", "apiVersion": "v1",
+                "metadata": {"name": name, "labels": {"topology.kubernetes.io/zone": zone},
+                    "creationTimestamp": format!("2025-10-0{day}T00:00:00Z")},
+                "status": {"allocatable": {"pods": "8", "cpu": "3920m", "memory": "16Gi"}}}})
+    };
+    let columns: Vec<Value> = ["Name", "Status", "Roles", "Age", "Version"]
+        .iter()
+        .map(|name| json!({"name": name, "type": "string", "format": "", "priority": 0}))
+        .collect();
+    let full_nodes = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1",
+    "metadata": {"resourceVersion": "100"}, "columnDefinitions": columns,
+    "rows": [
+        full_node("node-a", "Ready", "zone-1", 1),
+        full_node("node-b", "Ready", "zone-1", 2),
+        full_node("node-c", "NotReady", "zone-2", 3),
+    ]})
+    .to_string();
+    server.always(
+        RouteMatch::get(Probe::Nodes.collection()).query("includeObject", "Object"),
+        FakeResponse::json(200, &full_nodes),
+    );
     for (probe, body) in tables {
         server.always(
             RouteMatch::get(probe.collection()).query("limit", "500"),

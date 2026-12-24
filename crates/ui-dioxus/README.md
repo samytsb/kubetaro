@@ -1,31 +1,29 @@
 # kd-ui-dioxus
 
-The Kubetaro desktop app (binary `kd-dioxus`), drawn in a Dioxus 0.7 desktop webview
-from the kd-shell live host (the context of `--context`, else the kubeconfig's
+The Kubetaro desktop app (binary `kd-dioxus`), drawn in a Dioxus 0.7 desktop webview from
+the kd-shell live host (the context of `--context`, else the kubeconfig's
 `current-context` once a context was opened in the app; on the first launch the context
-picker with nothing connected until a pick), in the "Triage" window
-(`docs/design/triage/`, DESIGN.md):
-a full-height sidebar (the context switcher, "Search or run…", the tree of sections and
-entries with their failing counts, the Assistant entry, the connection, the language
-button and "⋯" in its foot) and the
-content in an inset panel under one main bar per screen (title and count, live, read
-only). The screens: the **Issues** screen (frame A1, Cmd+0 or G then I
-from anywhere: one row per problem grouped by root cause, the tabs Open, Watching and
-Resolved today, the healthy strip and the recent events, the issue pane with its "Why?"
-and "Check the permission"), the "Overview" dashboard the app opens on, at launch and
-after each context pick (health line, KPI tiles
-with sparklines, Workloads,
-Cluster, Deployments, External Secrets, Réseau, Stockage and Événements récents cards,
-range 1 h / 24 h / 7 j, every card clickable to its section, G then O),
-the context picker (frame A7: the whole main panel, the contexts, "Open a kubeconfig
-file…"), and the lists (frame A2): Pods, External Secrets and every kind
-(Applications and Certificates included), each with its saved views and their counts in the main bar
-("All", "Failing 312"..., keys `1` to `4`), its filter row (the namespace token and
-its popover of checkboxes, one choice of namespaces for every list and the Issues
-screen, saved per context, `lists::set_namespace`; the token of a saved view, the `/`
-filter, the sort label). The
-charts are on the dashboard only (no chart band, no KPI tiles, no key-hint strip on a
-list).
+picker with nothing connected until a pick). Two looks live side by side while the screens
+are ported one by one: the frame of the window and the Overview follow `DESIGN.md`, the panel of every other screen follows Triage
+(`docs/design/triage/DESIGN.md`). The frame is a full-height sidebar (the context
+switcher, "Search or run…", the tree of sections and entries with their failing counts,
+the Assistant entry, the connection, the language button and "⋯" in its foot), folded into
+a rail of icons in a narrow window, and one top bar per screen (title and count, the light,
+live, "Protected"); the content lies in an inset panel under it. The
+screens: the **Issues** screen (frame A1, Cmd+0 or G then I from anywhere: one row per
+problem grouped by root cause, the tabs Open, Watching and Resolved today, the healthy
+strip and the recent events, the issue pane with its "Why?" and "Check the permission"),
+the **Overview** the app opens on, at launch and after each context pick (one
+sentence in a header with a quiet picture, then the charts and the open problems on a
+dark slab, range 1 h / 24 h / 7 j, G then O; O1 to O10 of `docs/behaviour.md`), the
+context picker (frame A7: the whole main panel, the contexts, "Open a kubeconfig file…"),
+and the lists (frame A2): Pods, External Secrets and every kind (Applications and
+Certificates included), each with its saved views and their counts in the main bar ("All",
+"Failing 312"..., keys `1` to `4`), its filter row (the namespace token and its popover of
+checkboxes, one choice of namespaces for every list and the Issues screen, saved per
+context, `lists::set_namespace`; the token of a saved view, the `/` filter, the sort
+label). The charts are on the Overview only (no chart band, no KPI tiles, no key-hint
+strip on a list).
 
 The **detail drawer** (frames A2 and A3, `src/drawer.rs` plain, `src/ui/detail.rs`
 drawn, rules V4, V5 and D1 to D8 of `docs/behaviour.md`): the one layer of the detail,
@@ -45,19 +43,19 @@ Previous run, the levels with their counts (read once per line, stack traces kee
 their level), the search "3 / 9", Timestamps, Wrap, Follow, Paused, the download
 (`~/Downloads`, never over a file, 0600) and "N new lines · resume End".
 
-The **assistant panel** (⌘J, rules C1 to C6 of `docs/behaviour.md`, DESIGN.md
-"Assistant panel"): a 440 px drawer over the right of the screen, above the detail drawer, that
-asks an OpenAI-compatible server about the open context once the user set it up. It
-reads and proposes, never acts: a proposal is a card whose button opens the usual
-delete or port-forward dialog.
+The **assistant panel** (⌘J, rules C1 to C6 of `docs/behaviour.md`,
+`docs/design/triage/DESIGN.md` "Assistant panel"): a 440 px drawer over the right of the
+screen, above the detail drawer, that asks an OpenAI-compatible server about the open
+context once the user set it up. It reads and proposes, never acts: a proposal is a
+card whose button opens the usual delete or port-forward dialog.
 
-The crate imports `kd-api`, `kd-shell`, `kd-tokens` and `kd-catalog` only (no
-Kubernetes type, no kd-core type). Every word on screen comes from `kd-catalog`, in the
-language of the UI: English by default, or French, Spanish, German or Brazilian Portuguese
-from the language button of the sidebar foot (`src/language.rs`) or `--lang`; the theme is
-dark only (light is planned for v0.2). Below, a label is quoted in English where its
-English text is settled (Overview, Why?, Protected, Show values, Copy chain, Diagnostic
-report), else in French, as the French locale that the tests pin
+The crate imports `kd-api`, `kd-shell`, `kd-tokens` and `kd-catalog` only (no Kubernetes
+type, no kd-core type). Every word on screen comes from `kd-catalog`, in the language of
+the UI: English by default, or French, Spanish, German or Brazilian Portuguese from the
+language button of the sidebar foot (`src/language.rs`) or `--lang`; the Triage panels are
+dark only; the frame takes the light, day or night. Below, a label is quoted in
+English where its English text is settled (Overview, Why?, Protected, Show values, Copy
+chain, Diagnostic report), else in French, as the French locale that the tests pin
 (`Catalog::french_utc()`) shows it.
 
 ## Build and run
@@ -90,7 +88,14 @@ No check opens the app in a window. For a look at the screens, the SSR tests wri
 each of their renders as a standalone page when `KD_DIOXUS_DUMP_DIR` names an existing
 folder: the app rendered once without a window (dioxus-ssr) on fixture data, in French
 (`Catalog::french_utc()`), with the real stylesheet and fonts (as `file://` URLs),
-movements off, the `.app` box at 1440 x 900. `tests/smoke.rs` writes the picker, the
+movements off, the `.app` box at 1440 x 900. `tests/overview.rs` writes the Overview at 6,
+40 and 500 Nodes, calm, broken, in the past and without rights. The page itself has no
+script, so its header is the plain ground; to see the picture, serve a copy of the page on
+`127.0.0.1` with `assets/fx/header.js` as `/fx/header.js`, and add
+`<script src="/fx/header.js"></script>` at the end of its body. `tests/group.rs` writes the checked
+rows of a list, their bar and menu, and the popup of a group action at each step
+(`group-pods`, `group-asking`, `group-result`...), each also by night, at 1100 x 700, and in
+the languages with the longest words. `tests/smoke.rs` writes the picker, the
 Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
 tables
 and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
@@ -103,50 +108,59 @@ Render them with headless Chrome:
 
 ```sh
 mkdir -p /tmp/kd-dump
-KD_DIOXUS_DUMP_DIR=/tmp/kd-dump cargo test --test smoke --test live
+KD_DIOXUS_DUMP_DIR=/tmp/kd-dump cargo test --test smoke --test overview --test group --test live
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
   --disable-gpu --hide-scrollbars --window-size=1440,900 \
   --screenshot=/tmp/kd-dump/screen-2.png file:///tmp/kd-dump/screen-2.html
 ```
 
-Fonts: the system fonts first (SF Pro Text, SF Mono); Inter Tight and JetBrains Mono
-(variable files in `crates/tokens/assets/fonts/`, `kd_tokens::font_plan()`) are the
+Fonts: the frame and the Overview use Mona Sans and Spline Sans Mono, held in the binary
+(`kd_tokens::fonts::EMBEDDED_FONTS`) and served from there. A Triage panel uses the system
+fonts first (SF Pro Text, SF Mono); Inter Tight and JetBrains Mono
+(variable files in `crates/tokens/assets/fonts/`, `kd_tokens::font_plan()`) are its
 bundled fallback off macOS, then the generic families.
 
-## Triage: the window, dashboard, lists, drawer and mouse
+## The window, the Overview, the lists, the drawer and the mouse
 
-The look follows `docs/design/triage/` (DESIGN.md has the tokens; Aurore, in
-`docs/design/aurore/`, is history). What the UI adds on top of the tokens:
+The frame and the Overview follow `DESIGN.md`; the panels of the other screens follow
+`docs/design/triage/` (its DESIGN.md has the tokens; Aurore, in
+`docs/design/aurore/`, is history). The class of an element says which: `.on-air` and
+`.on-slab` give the Triage names the values of the new look inside them, `.main.triage`
+keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
 
-- **Window** (`src/ui/mod.rs`): the sidebar on the window background (`ui/sidebar.rs`,
-  its foot in `ui/foot.rs`), then the main panel inset by 8 px: the main bar
-  (`ui/mainbar.rs`), the one banner slot, the screen and the detail drawer (docked
-  beside it from 1 280 px, over it below; a window-wide `.drag-shield` while its edge
-  is dragged). While
+- **Window** (`src/ui/mod.rs`): the layer of the picture of the header behind everything
+  (`ui/header.rs`, seen on the Overview only), the sidebar on air (`ui/sidebar.rs`,
+  its foot in `ui/foot.rs`), then the main panel: the top bar without a ground of its own
+  (`ui/mainbar.rs`), the one banner slot, the screen in its inset panel and the detail
+  drawer (docked beside it from 1 280 px, over it below; a window-wide `.drag-shield`
+  while its edge is dragged). While
   a dialog is open, the main panel, the sidebar entries and the foot are `inert`; the
   context switcher and the language button stay usable (L4).
-- **Sidebar**: the context switcher (opens the picker), "Search or run…" ⌘K (opens the
-  command palette), then the tree (`ui/kinds/mod.rs`, as in Lens): "Cluster"
-  (Overview, Issues, Nodes, Namespaces, Events, APIServices, FlowSchemas,
-  PriorityLevelConfigs), "Workloads" (Pods first), "Config",
-  "Network" (its kinds, then "Redirections de port", the page of the forwards),
-  "Storage", "Access control", "Custom resources" (the CRDs, then one caption per API
-  group, folded until opened). Each screen has one entry (ExternalSecrets opens the
-  External Secrets view); a kind the cluster does not serve or the user cannot list has
-  none. Every section starts open, a click on its title folds it (for the session);
-  j/k also stop on the section titles and the group captions, where Enter opens or
-  folds the section or the group (→ opens, ← folds). Counts:
-  failing in critical text (failing Pods, failing ExternalSecrets), to watch in warning
-  text (degraded Deployments, NotReady nodes and pending claims from the dashboard
-  summary); the Applications and the Certificates from their periodic readings
-  (Applications Degraded or Missing failing, OutOfSync to watch; Certificates not Ready
-  failing, ending within 30 days to watch), else from the rows of their table while it
-  is open; the number of running forwards; a folded section or group adds up what it
-  hides. The foot: the "Assistant" entry ⌘J (opens and closes the assistant panel,
-  marked while it is open), the connection with the identity (or
+- **Light** (`src/light.rs` plain, `src/ui/light.rs` drawn, O7): day or night, by the clock
+  of the computer or as the user chose (`data-light` on `.app`).
+- **Sidebar** (`src/frame.rs` says whether it is folded): the context switcher (opens the
+  picker), "Search or run…" ⌘K (opens the command palette), then the tree
+  (`ui/kinds/mod.rs`, as in Lens): "Cluster" (Overview, Issues, Nodes, Namespaces, Events,
+  APIServices, FlowSchemas, PriorityLevelConfigs), "Workloads" (Pods first), "Config",
+  "Network" (its kinds, then "Redirections de port", the page of the forwards), "Storage",
+  "Access control", "Custom resources" (the CRDs, then one caption per API group, folded
+  until opened). Each screen has one entry (ExternalSecrets opens the External Secrets
+  view); a kind the cluster does not serve or the user cannot list has none. Every section
+  starts open, a click on its title folds it (for the session); j/k also stop on the
+  section titles and the group captions, where Enter opens or folds the section or the
+  group (→ opens, ← folds). Counts: failing in critical text (failing Pods, failing
+  ExternalSecrets), to watch in warning text (degraded Deployments, NotReady nodes and
+  pending claims from the Overview summary); the Applications and the Certificates from
+  their periodic readings (Applications Degraded or Missing failing, OutOfSync to watch;
+  Certificates not Ready failing, ending within 30 days to watch), else from the rows of
+  their table while it is open; the number of running forwards; a folded section or group
+  adds up what it hides. The foot: the "Assistant" entry ⌘J (opens and closes the
+  assistant panel, marked while it is open), the connection with the identity (or
   "Cancel") on the line under it, the language button (its menu opens upward), "⋯" with
-  "Assistant settings…" and "Diagnostic report…" (↑ ↓ between them), and the last
-  notice above them.
+  "Assistant settings…" and "Diagnostic report…" (↑ ↓ between them), and the last notice
+  above them. Folded (`b`, or under 1 350 px of width until the user chose), it is a rail
+  of icons (`ui/icons/frame.rs`: one icon, one meaning): a name is a tooltip, a count a
+  dot, the custom resources one icon that opens the sidebar on them (O9).
 - **Assistant panel** (`src/assistant.rs` plain, `src/ui/assistant.rs` drawn,
   `assets/assistant.css`): the last child of the columns, absolute at the right
   (`--drawer-min-w`, above the detail drawer), not modal, inert under a dialog. The header
@@ -160,10 +174,12 @@ The look follows `docs/design/triage/` (DESIGN.md has the tokens; Aurore, in
   is `src/ui/assistant_settings.rs`: base URL, model, the key in a password field that
   is never drawn back (saved or forgotten on a `kd-ui-keychain` thread through
   `Source::key_store`, the store `main.rs` gives the host), "Enregistrer et tester".
-- **Main bar**: the title and the count of the screen (the dashboard's range switch
-  next to them), then the stale watches chip, "n not decoded", the resync progress,
-  the TLS badge, "Live · HH:MM" (the objects watched in its tooltip) and "Protected"
-  with its lock (which never shrinks; the other items end with an ellipsis in a narrow window). It
+- **Top bar** (the main bar of the Triage documents and of the code): the fold button of
+  the sidebar, the title and the count of the screen, its tabs, then the stale watches
+  chip, "n not decoded", the resync progress, the TLS badge, and one pill with the
+  light, "Live · HH:MM" (the objects watched in its tooltip; "State at HH:MM" while the
+  Overview shows a past moment) and "Protected" with its lock. The pill never shrinks; the
+  other items end with an ellipsis, or keep their dot alone, in a narrow window (L3). It
   stays above the scrim of a dialog; dialogs are centred over the main panel.
 
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
@@ -182,15 +198,24 @@ The look follows `docs/design/triage/` (DESIGN.md has the tokens; Aurore, in
   subscribed once a context is open, for the session (`ui::subscribe_issues`: the
   sidebar entry shows the open count on every screen); moving over the list sends
   nothing (`docs/behaviour.md`, I1 to I7).
-- **Dashboard** ("Overview", `Screen::Overview`, `src/ui/overview.rs` +
-  `assets/overview.css`): the first entry of the sidebar. Health line, four KPI tiles with a
-  sparkline, then seven cards: Workloads (stacked area), Cluster (ring), Deployments
-  (bars per namespace), External Secrets (bars, failure window, app-closed hatching),
-  Réseau, Stockage (squares), Événements récents. Two rows from 1 340 px, three rows
-  and a scrolling page below. Range 1 h / 24 h / 7 j (keys 1, 2, 3), card cursor
-  (j/k, Home/End), pinned mark (h/l), Enter opens the card's section. Data:
+- **Overview** (`Screen::Overview`, `src/overview/` plain, `src/ui/overview/` drawn,
+  `assets/overview.css`; O1 to O6): the first entry of the sidebar. The headline
+  (`hero.rs`) in the header, then on the dark slab the lead chart with its lanes (`lead.rs`)
+  and the open problems (`problems.rs`), the cabinets (`cabinets.rs`), the Pods not Running
+  by namespace (`namespaces.rs`), what is free (`capacity.rs`) and the last line.
+  `overview::deck::Deck` shares the window between them; the slab scrolls only when a chart
+  has a sentence to say that does not fit.
+  Every part starts from one `page::Page`, so two figures of one thing never disagree. A
+  chart is SVG written from Rust; `T` shows it as a table (`table.rs`). Range 1 h / 24 h /
+  7 j (keys 1, 2, 3), stops (j/k), the mark inside one (h/l), Space pins, Enter opens. Data:
   `OverviewUpdated` and `OverviewSeriesUpdated`, subscribed once per context and range
-  (`ui::subscribe_overview`).
+  (`ui::subscribe_overview`), and the `FleetSnapshot` of the core for the seats and the
+  counts of this second.
+- **Header** (`src/fx.rs`, `src/ui/header.rs`, `assets/fx/header.js`; O8, O10): the picture
+  behind the top bar and the headline of the Overview. The app draws one empty element,
+  `#header-fx`, and says in `data-shown` whether it is in sight; the script puts its canvas
+  in it, draws until the picture is finished, and stops. See "What the script of the header
+  may receive".
 - **Lists** (`src/lists.rs` plain, `src/ui/lists.rs` drawn, `assets/lists.css`):
   the saved views of each list (`lists::views`: the fixed ones of Pods and External
   Secrets, those the kind of a generic table announces, `KindView::views`), keys `1`
@@ -239,19 +264,16 @@ The look follows `docs/design/triage/` (DESIGN.md has the tokens; Aurore, in
   The cause banner reads a known chain (`chain::known_chain`, `chain::cause`), the links
   of raw messages come from `src/linkify.rs`, the badges of a generic row from
   `ui::badges`.
-- **Chart kit** (`src/ui/charts`): sparkline, stacked area, bars, horizontal bars,
-  ring, meter, squares, all SVG drawn from Rust; tooltips and hover
-  states are CSS only (no script, no re-render on mouse moves). X labels that would
-  overlap are thinned (`geom::shown_labels`), a short area plot gets two value steps,
-  and a failure window label reads left of its line near the right edge.
+- **Sparkline** (`src/ui/charts.rs`): the small line of the healthy strip of Issues, SVG
+  drawn from Rust. It is what is left of the chart kit of the old dashboard.
 
 Mouse navigation (the keyboard is unchanged, `tests/keyboard.rs`):
 
 | Where | Click | Other |
 |---|---|---|
 | Sidebar | the context switcher opens the picker; "Search or run…" opens the command palette (as ⌘K); an entry opens its screen ("Assistant" opens or closes the assistant panel); a section title folds or opens it; the language button opens the language menu (a click picks, a click outside closes); "⋯" opens its menu | the top 44 px drag the window; the chevron of a section shows on hover; smooth scrolling |
-| Main bar | the dashboard's range switch | the bar but its controls drags the window; "Protected", the live state and the stale watches chip have a hover title |
-| Dashboard | a tile or a card opens its section; a namespace row opens Deployments with that namespace picked for every list, a pending claim or an event row opens its object | hover washes the card and shows the tooltips |
+| Top bar | the fold button of the sidebar; the light button goes to the other light, day or night; "Revenir au direct" while a past moment is pinned | the bar but its controls drags the window; "Protected", the live state and the stale watches chip have a hover title |
+| Overview | the buttons of the headline open Issues or the Pods; a moment, a status or a namespace is pinned, a second click on a status or a namespace opens its Pods; a lane opens its list; a cell opens its Node, a problem or its number on the chart its issue; a click on nothing releases | hover shows the same thing in all the charts (O4); the blades of the header turn near the pointer (O8) |
 | Tables | a header sorts; a row selects and opens its drawer (the focus stays on the list); the name opens the drawer with the focus; "⋮" opens the menu of the row (a click outside closes it) | double click on a row focuses its drawer, also when its second click lands in the drawer the first one opened; a right-click on a row (or a row of Issues) opens its menu |
 | Lists | a view tab shows its view; the namespace token opens its popover (a row toggles its namespace, a click outside closes it), a × removes its filter; the sort label goes back to the default sort | |
 | Assistant panel | the gear (settings), new conversation, close; a suggestion fills the composer; "Envoyer", "Arrêter"; "Copier" under a code block; a card's "Ouvrir" (the drawer), "Supprimer…" and "Redirection de port…" (the usual dialog); "Réessayer" | the answer text is selectable; the conversation follows its end until the user scrolls up |
@@ -283,10 +305,12 @@ zero under reduce motion) and never changes layout on hover.
 | `/` (a list, Issues) | focuses the filter field (the search of Issues); Escape clears it, Enter keeps it, both give the focus back to the rows | `keys::table_key`, `issues::list_key`, `keys::filter_key` |
 | `c` (a list, beside a drawer too) | opens the column chooser (↑ ↓ or j k move, Space toggles, Enter, Escape and `c` close; the other keys are held) | `keys::table_key`, `columns::menu_key`, `ui::columns_menu_key` |
 | ⇧F10, the context-menu key (a list, Issues) | opens the menu of the selected row (of the cause of the issue highlighted), its first item under the cursor: ↑ ↓ (j k), Home, End move, Enter or Space runs, Escape, Tab or ⇧F10 close (the focus goes back to the rows); the other keys are held | `keys::handle_key`, `row_menu::menu_key`, `ui::row_menu_key` |
-| j/k (a list; the drawer on Overview or Events, over its own list) | select the row; an open drawer follows it (a generic kind asks once the selection rests); over Issues, the dashboard or the port-forwards they do nothing in the drawer | `keys::select_row`, `drawer::follow` |
+| j/k (a list; the drawer on Overview or Events, over its own list) | select the row; an open drawer follows it (a generic kind asks once the selection rests); over Issues, the Overview or the port-forwards they do nothing in the drawer | `keys::select_row`, `drawer::follow` |
 | a click (a list) | select the row and open (or move) its drawer, the focus on the list | `drawer::click_row` |
 | Enter or `d`, `l`, `w` (a list) | open the drawer of the selected row on Overview, Logs (a Pod) or Why (a Pod, an ExternalSecret), the focus in it | `keys::table_key`, `keys::open_drawer` |
-| Escape (a list, Issues, the dashboard, the drawer) | closes the drawer and gives the focus back to the list (the row stays selected); in a list without a drawer, clears the filter | `keys::table_key`, `issues::list_key`, `overview::overview_key`, `keys::detail_key`, `keys::close_detail` |
+| Escape (a list, Issues, the Overview, the drawer) | closes the drawer and gives the focus back to the list (the row stays selected); in a list without a drawer, clears the filter; on the Overview gives back one step: the table, what is pinned, what is pointed at, the mark | `keys::table_key`, `issues::list_key`, `overview::overview_key`, `keys::detail_key`, `keys::close_detail` |
+| `1` `2` `3`, j/k, h/l, Space, Enter, `T`, `w` (the Overview) | the period, the stop, the mark inside it, pins it, opens it, the chart as a table, the main issue (O6) | `overview::overview_key` |
+| `b` | folds and unfolds the sidebar (O9) | `keys::handle_key` |
 | `z` (a list, the drawer) | the drawer takes the whole main panel, and back | `drawer::toggle_wide` |
 
 Single letters and `?` type in text fields (filter, log search, palette field, picker
@@ -351,9 +375,13 @@ src/
                sentence, area, age, affected), the stats of the healthy strip, the
                strict parse of an RBAC denial and its `kubectl auth can-i` command
   issues/tests.rs  its tests (keys, what is sent, titles, the permission parser)
-  overview.rs  the dashboard as plain data: OverviewUi (range, card cursor, pinned
-               mark), its keys, what each card opens, health line, history coverage,
-               storage squares, relative times
+  frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
+               shows
+  light.rs     day or night: the clock or the choice of the user
+  fx.rs        the script of the header and the answers under /fx/
+  overview/    the Overview as plain data: OverviewUi (range, stop, mark), its keys, what
+               each thing opens; deck.rs (the geometry of the page), lead.rs (that of the
+               lead chart: threads, lanes, causes), marks.rs (what is pointed at and pinned)
   lists.rs     the lists as plain data: the saved views of each list, keys 1 to 4,
                the namespaces of every list (`set_namespace`, its choices, the
                popover and its keys, saved per context)
@@ -424,7 +452,8 @@ src/
   fixture.rs   (feature fixtures: the tests only) hand-built data for headless
                renders: a Pods table resyncing from the cache, the ESO view, the S1
                chain, the multi-track chain and S4, the twelve contexts of the picker
-  fixture/overview.rs  the dashboard data of the fixtures (summary and series)
+  fixture/overview.rs  the Overview data of the fixtures (summary and series)
+  fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
     mod.rs       App (the only component with hooks), View, run_effects, wake loop,
                  status wash tracker
@@ -433,13 +462,15 @@ src/
     foot.rs      the sidebar foot: the Assistant entry, connection and identity, language button and
                  menu, the "⋯" menu (assistant settings, diagnostic report), the last
                  notice
-    mainbar.rs   the main bar of every screen: title and count, range switch, stale
-                 watches, resync, TLS badge, live state, "Protected" mark
-    charts/      the chart kit (mod.rs), its geometry (geom.rs)
+    mainbar.rs   the top bar of every screen: fold button, title and count, tabs, stale
+                 watches, resync, TLS badge, then the pill: light, live state, "Protected"
+    light.rs     the light button
+    header.rs    the layer of the picture of the header, and the asset handler of /fx/
+    charts.rs    the sparkline of Issues
     issues.rs    the Issues screen: tabs (in the main bar), groups and rows, healthy
                  strip, recent events, the issue pane and "Check the permission"
-    overview.rs  the dashboard: health line, range switch (in the main bar), tiles,
-                 cards (chart kit)
+    overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
+                 problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
                  (the namespace token and its popover, the search field, the column
                  chooser; the filter row of Issues: the token and its search field)
@@ -487,14 +518,18 @@ src/
                  files opened in the app and "Forget"
     banner.rs    live mode: the one banner slot, access lines above a table
     dialogs.rs   live mode: plugin approval, context switch confirmation
-    icons.rs     inline SVG icons
+    icons.rs     inline SVG icons; icons/frame.rs, those of the sidebar and the top bar
 assets/app.css   layout and components; colors, durations and shared sizes are kd-tokens
                  CSS variables, one-off sizes are px values
-assets/overview.css  the dashboard, appended to app.css (page.rs)
+assets/fx/header.js  the script that draws the picture of the header, held in the binary
+assets/overview.css  the Overview, appended to app.css (page.rs)
 assets/lists.css     the lists: saved views, filter row, table, the detail drawer and the
                      issue pane; appended after it
 assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appended after it
-assets/assistant.css the assistant panel and its settings dialog; appended last
+assets/assistant.css the assistant panel and its settings dialog; appended after it
+assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
+assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;
+                     appended last
 ```
 
 Data flow:
@@ -521,7 +556,7 @@ Data flow:
 Screens are switched by `UiState::screen` (`Screen::Issues`, `Screen::Overview`,
 `Screen::Pods`, `Screen::ExternalSecrets`, `Screen::PortForwards`, `Screen::Kind`): the
 sidebar (click, or Cmd+1 then j/k and Enter), Cmd+0 (the Issues screen), the G keys and
-the dashboard cards set it, and `ui::screen()` picks the
+what the Overview opens set it, and `ui::screen()` picks the
 page. Regions (`Region::Sidebar`, `Table`, `Chain`, `Detail`) follow Tab and Cmd+1 to
 Cmd+4 by physical key (`KeyInput::digit` comes from `Code::DigitN`, so AZERTY works);
 `UiState::available_regions()` lists the regions on screen (the issue pane of the
@@ -643,7 +678,7 @@ wash under 20 changes/s, middle truncation), its "24 h" column one cell per hour
 (`ui/eso_history.rs`). Selecting a row (click or j/k) sends `Select`, then
 `RequestChain` for that ExternalSecret: its drawer shows the cause banner of that
 chain, `w` the whole chain in its Why tab. The KPI row and the history band are
-gone with the list redesign: the dashboard keeps the External Secrets charts.
+gone with the list redesign: the Overview keeps a lane of the syncs.
 
 ## Chain "Why?" (the Why tab of the drawer)
 
@@ -1058,12 +1093,12 @@ app:
 - `'unsafe-eval'` in `script-src` is needed for element queries: without it WebKit
   answers "Refused to evaluate a string as JavaScript because 'unsafe-eval' ... is not
   an allowed source", and focus moves and scroll-into-view fail.
-- Styles and fonts are strict: `style-src kd:` and `font-src kd:`. The page has no
-  inline `<style>` and no `style` attribute; Dioxus sets style properties through the
-  CSSOM (`style.setProperty`), which CSP does not restrict. The stylesheet (`@font-face`
-  rules, `kd_tokens::css_root` and `assets/app.css`) is served by `page::AssetServer` on
-  `kd://app/`, which only serves the stylesheet and the font files of the font plan, by
-  exact file name.
+- Styles and fonts are strict: `style-src kd:` and `font-src kd:`. The page has no inline
+  `<style>` and no `style` attribute; Dioxus sets style properties through the CSSOM
+  (`style.setProperty`), which CSP does not restrict. The stylesheet (`@font-face` rules,
+  `kd_tokens::css_root`, `kd_tokens::room::css_room` and the files of `assets/`) is served
+  by `page::AssetServer` on `kd://app/`, which only serves the stylesheet and the font
+  files of the font plan, by exact file name.
 
 So the protection against injected markup rests on: no `dangerous_inner_html` anywhere,
 every cluster string rendered as text (Dioxus escapes it; `tests/smoke.rs` runs the
@@ -1071,10 +1106,24 @@ every cluster string rendered as text (Dioxus escapes it; `tests/smoke.rs` runs 
 every picker field), C0/C1 controls and bidi overrides removed at display, no
 navigation (Dioxus opens `http(s)` links in the system browser and our navigation
 handler refuses every other URL), no context menu, so no devtools or reload. The charts
-are SVG elements and HTML boxes built in Rust (the chart kit, `ui/charts`): no chart data
-ever goes through JavaScript, and the page loads no script of its own. `tests/smoke.rs`
+are SVG elements and HTML boxes built in Rust (`ui/overview`, `ui/charts.rs`): no chart
+data ever goes through JavaScript. `tests/smoke.rs`
 also runs the injection corpus on the chain (raw messages, names, key parameters,
 sibling statuses) and on the ExternalSecrets rows.
+
+### What the script of the header may receive
+
+Nothing of the cluster (O10 of `docs/behaviour.md`). The app has one script of its own,
+`assets/fx/header.js`, held in the binary. It loads from the page's own origin
+(`dioxus://index.html/fx/header.js`, an asset handler) once its layer is there, so the policy
+above did not change. A tighter policy has to keep that address in `script-src`. The handler
+answers that one path without a query, and a 404 to all the rest: it never reads a file
+(`fx::answer`).
+
+The script reads two attributes the app writes, `data-shown` on `#header-fx` and `data-light`
+on `.app`, the size of its layer, the place of the pointer over it and the "Reduce motion"
+setting. It sends nothing back, reaches no address, keeps nothing, and makes no code or markup
+(`the_script_makes_no_code_or_markup_and_talks_to_nobody`).
 
 ## Dioxus 0.7.10 findings worth keeping
 

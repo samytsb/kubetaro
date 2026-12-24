@@ -10,18 +10,17 @@
 //! - The consequences, in display order: a Namespace, a CustomResourceDefinition, a
 //!   controller owner that recreates it, the objects it owns that the app holds.
 
-use std::collections::BTreeSet;
-
 use kd_api::codes::param;
 use kd_api::protected::DeleteConsequence;
-use kd_api::resources::{OwnerLink, ResourceKind};
-use kd_api::{Code, Kind, ObjectKey, Params};
+use kd_api::resources::ResourceKind;
+use kd_api::{Code, ObjectKey, Params};
 use kd_core::delete::DeleteRequest;
 use kd_core::engine::Engine;
 use kd_core::kinds::ESO_GROUP;
 use kd_core::model::Uid;
 use serde_json::Value;
 
+use super::held_index::{Dependents, HeldIndex};
 use crate::kinds::KindHost;
 
 /// The group of the CustomResourceDefinitions.
@@ -71,6 +70,48 @@ pub(crate) fn resolve(
     kinds: &KindHost,
     object: &ObjectKey,
 ) -> Result<DeleteTarget, (Code, Params)> {
+    let held = HeldIndex::of(kinds, [object]);
+    let uid = uid_of(engine, kinds, object, &held);
+    let dependents = Dependents::of(engine, kinds, uid.as_deref());
+    resolve_in(engine, kinds, object, &held, &dependents)
+}
+
+/// The uid of `object`: its generic detail, then the engine, then its row.
+pub(super) fn uid_of(
+    engine: &Engine,
+    kinds: &KindHost,
+    object: &ObjectKey,
+    held: &HeldIndex<'_>,
+) -> Option<String> {
+    kinds
+        .detail_object(object)
+        .and_then(|object| object.pointer("/metadata/uid"))
+        .and_then(Value::as_str)
+        .filter(|uid| !uid.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            engine
+                .state()
+                .meta(object)
+                .filter(|meta| meta.uid != Uid::NIL)
+                .map(|meta| meta.uid.to_string())
+        })
+        .or_else(|| {
+            held.row(object)
+                .and_then(|held| held.identified)
+                .and_then(|row| row.uid.clone())
+        })
+}
+
+/// [`resolve`], for an object of an index already built (a group reads the rows once
+/// for all of its objects).
+pub(super) fn resolve_in(
+    engine: &Engine,
+    kinds: &KindHost,
+    object: &ObjectKey,
+    held: &HeldIndex<'_>,
+    dependents: &Dependents,
+) -> Result<DeleteTarget, (Code, Params)> {
     let Some(kind) = kinds
         .kind_of_key(object)
         .filter(|kind| kind.namespaced == object.namespace.is_some())
@@ -101,18 +142,8 @@ pub(crate) fn resolve(
         .state()
         .meta(object)
         .filter(|meta| meta.uid != Uid::NIL);
-    let row = kinds
-        .held_rows()
-        .map(|(_, row)| row)
-        .find(|row| &row.key == object && row.uid.as_deref().is_some_and(|uid| !uid.is_empty()));
-    let uid = detail
-        .and_then(|object| object.pointer("/metadata/uid"))
-        .and_then(Value::as_str)
-        .filter(|uid| !uid.is_empty())
-        .map(str::to_string)
-        .or_else(|| meta.map(|meta| meta.uid.to_string()))
-        .or_else(|| row.and_then(|row| row.uid.clone()));
-    let Some(uid) = uid else {
+    let row = held.row(object).and_then(|held| held.identified);
+    let Some(uid) = uid_of(engine, kinds, object, held) else {
         return Err((Code::DeleteUidUnknown, params(&kind.name, object)));
     };
     let controller = meta
@@ -152,7 +183,7 @@ pub(crate) fn resolve(
             owner_name,
         });
     }
-    let known = dependents(engine, kinds, &uid);
+    let known = dependents.count(&uid);
     if known > 0 {
         consequences.push(DeleteConsequence::Dependents {
             known: Some(u32::try_from(known).unwrap_or(u32::MAX)),
@@ -211,44 +242,6 @@ fn detail_controller(object: &Value) -> Option<(String, String)> {
         let name = owner.get("name")?.as_str()?;
         Some((kind.to_string(), name.to_string()))
     })
-}
-
-/// How many objects the app holds whose `ownerReferences` carry `uid`: the engine Pods
-/// and Secrets, and the rows of the running generic tables (each object once).
-fn dependents(engine: &Engine, kinds: &KindHost, uid: &str) -> usize {
-    let parsed = Uid::parse(uid).ok();
-    let owned_by = |owners: &[kd_core::model::OwnerRef]| {
-        parsed.is_some_and(|parsed| owners.iter().any(|owner| owner.uid == parsed))
-    };
-    let state = engine.state();
-    let mut held: BTreeSet<&ObjectKey> = BTreeSet::new();
-    held.extend(
-        state
-            .pods
-            .iter()
-            .filter(|(_, pod)| owned_by(&pod.meta.owner_references))
-            .map(|(key, _)| key),
-    );
-    held.extend(
-        state
-            .secrets
-            .iter()
-            .filter(|(_, secret)| owned_by(&secret.meta.owner_references))
-            .map(|(key, _)| key),
-    );
-    let row_owned = |owners: &[OwnerLink]| {
-        owners
-            .iter()
-            .any(|owner| owner.uid.eq_ignore_ascii_case(uid))
-    };
-    held.extend(
-        kinds
-            .held_rows()
-            .filter(|(_, row)| row_owned(&row.owners))
-            .map(|(_, row)| &row.key),
-    );
-    held.retain(|key| key.kind != Kind::Owner);
-    held.len()
 }
 
 /// Whether the kind owns objects by design (workload controllers, ExternalSecrets).

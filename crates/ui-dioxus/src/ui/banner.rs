@@ -786,7 +786,7 @@ mod tests {
             }]
         );
         assert!(
-            !html.contains("class=\"toast\""),
+            !html.contains("class=\"toast on-slab\""),
             "a folder added says nothing"
         );
 
@@ -795,7 +795,7 @@ mod tests {
         let html = act(&mut dom, &app, |view| folder_picked(view, &file));
         assert_eq!(answers(&source).len(), 1, "a refused folder sends nothing");
         let toast = html
-            .split("class=\"toast\"")
+            .split("class=\"toast on-slab\"")
             .nth(1)
             .expect("the refusal says why");
         assert!(

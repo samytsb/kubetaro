@@ -95,7 +95,8 @@ jobs:
           install -m 755 crates/ui-dioxus/target/release/kd-dioxus "dist/$name/kubetaro"
           install -m 644 crates/ui-dioxus/assets/linux/kubetaro.desktop "dist/$name/"
           install -m 644 crates/ui-dioxus/assets/macos/icon.svg "dist/$name/kubetaro.svg"
-          install -m 644 LICENSE NOTICE "dist/$name/"
+          install -m 644 LICENSE NOTICE crates/tokens/assets/fonts/OFL-*.txt \
+            crates/ui-dioxus/src/ui/LICENSE-Lucide.txt "dist/$name/"
           (cd dist && tar -czf "$name.tar.gz" "$name" && rm -r "$name")
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

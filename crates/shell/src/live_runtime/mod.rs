@@ -32,6 +32,8 @@ mod engine_loop;
 mod eso_release;
 mod eviction;
 mod forward_io;
+pub(crate) mod group_target;
+mod held_index;
 mod io;
 mod kinds_io;
 #[cfg(any(test, feature = "testkit"))]
@@ -57,6 +59,8 @@ pub(crate) mod write_target;
 mod assistant_tests;
 #[cfg(test)]
 mod detail_tests;
+#[cfg(test)]
+mod fleet_tests;
 #[cfg(test)]
 mod launch_tests;
 #[cfg(test)]
@@ -487,6 +491,7 @@ pub(crate) fn start(
         kinds: handles.kinds,
         kind_view: handles.kind_view,
         palette,
+        fleet: handles.fleet,
         events: EventReceiver {
             events: handles.events,
         },

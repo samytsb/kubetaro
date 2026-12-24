@@ -42,7 +42,8 @@
 //!   kept, never sent anywhere else.
 //! - **No retry**, a deadline of [`TRIGGER_DEADLINE`] for each request. A read that
 //!   fails creates nothing; its codes are `trigger.*` with [`TriggerStep::Read`] (403:
-//!   the host adds the `kubectl auth can-i get` command). The `POST` answers like a
+//!   the host adds the `kubectl auth can-i get` command), or the one of the transport
+//!   without an answer (`watch.unreachable`, a timeout too). The `POST` answers like a
 //!   write ([`TriggerStep::Create`], 403: `kubectl auth can-i create`): 2xx
 //!   [`TriggerOutcome::Created`] (its body dropped unread), 404 `trigger.not_found`
 //!   (the namespace is gone), 409 `trigger.conflict` (a Job of that name exists), 400
@@ -281,7 +282,9 @@ pub async fn send_trigger(
         {
             Ok(Ok(cron_job)) => cron_job,
             Ok(Err(outcome)) => return outcome,
-            Err(_) => return fail(Code::TriggerFailed, TriggerStep::Read),
+            // As when the transport gives up first (its own delay is the same): the cluster
+            // refused nothing.
+            Err(_) => return fail(Code::WatchUnreachable, TriggerStep::Read),
         };
     // A CronJob of the same name made since the popup: nothing is created.
     if cron_job.pointer("/metadata/uid").and_then(Value::as_str) != Some(request.uid.as_str()) {
@@ -584,6 +587,34 @@ mod tests {
         assert_eq!(
             request().params().get(param::KIND).map(String::as_str),
             Some("CronJob")
+        );
+    }
+
+    /// A transport that never answers.
+    struct Silent;
+
+    impl ApiTransport for Silent {
+        fn send(
+            &self,
+            _request: ApiRequest,
+        ) -> crate::live::BoxFuture<'_, Result<crate::live::ApiResponse, crate::live::TransportError>>
+        {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// The CronJob is never read: nothing was created, and nothing was refused either.
+    #[tokio::test(start_paused = true)]
+    async fn a_read_without_an_answer_is_not_a_failed_trigger() {
+        let TriggerOutcome::Failed {
+            code, step, status, ..
+        } = send_trigger(&Silent, &request()).await
+        else {
+            panic!("nothing was created");
+        };
+        assert_eq!(
+            (code, step, status),
+            (Code::WatchUnreachable, TriggerStep::Read, None)
         );
     }
 }

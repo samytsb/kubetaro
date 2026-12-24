@@ -1,18 +1,22 @@
-//! The main bar (Triage): 46 px on top of the main panel, one component for every
-//! screen. A press on it drags the window, but on its controls.
+//! The top bar: one component for every screen, at the very top of the window, on the
+//! picture of the header or on the air. It has no ground of its own. A press on it drags the window, but
+//! on its controls.
 //!
-//! - Left: the title of the screen and, where the screen has one, its object count
+//! - Left: the button that folds the sidebar (`b`); the title of the screen and, where the
+//!   screen has one, its object count
 //!   ("Pods 50 000"; "120 / 50 000" on a list while its filters hide rows: the search,
-//!   a saved view or the namespaces, the whole sentence in its tooltip); on a list, its
-//!   saved views with their counts ("All", "Failing
-//!   312"..., [`super::lists::view_tabs`]); on the dashboard, the range switch (1 h,
-//!   24 h, 7 j).
+//!   a saved view or the namespaces, the whole sentence in its tooltip; the Nodes and the
+//!   Pods of the cluster on the Overview); on a list, its saved views with their counts
+//!   ("All", "Failing 312"..., [`super::lists::view_tabs`]).
 //! - Right, in this order: the possibly stale watches (a warning chip, only when there
 //!   are some) and the objects that could not be decoded; the resync progress of the
-//!   Pods list and the "TLS non vérifié" badge, when they apply; "live · HH:MM", or the
-//!   state of the connection when it is not live (rule L3), the number of objects
-//!   watched in its tooltip; then "Protégé" with its lock, on every screen (rule L8):
-//!   viewing changes nothing, and every action that does asks for a confirmation.
+//!   Pods list and the "TLS non vérifié" badge, when they apply; then one pill, on its own
+//!   piece of air so that it reads over the picture of the header: the light of the frame
+//!   ([`super::light`]), "live · HH:MM", or the state of the connection when it is not live
+//!   (rule L3), the number of objects watched in its tooltip, or "État à HH:MM" on the color of an alarm while the Overview
+//!   shows a past moment (O5), with "Revenir au direct" when it is pinned; then "Protégé"
+//!   with its lock, on every screen (rule L8): viewing changes nothing, and every action
+//!   that does asks for a confirmation. The pill is never cut: the rest gives way first.
 
 use dioxus::prelude::*;
 use kd_api::Freshness;
@@ -21,18 +25,23 @@ use kd_api::view::{ListView, SectionFreshness, TableSnapshot};
 use kd_catalog::keys;
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::overview::keys as ov_keys;
+use kd_catalog::room::keys as room_keys;
 
-use super::{View, icons};
+use super::View;
+use super::icons::frame::FrameIcon;
+use crate::keys::{KeyInput, KeyName};
 use crate::state::Screen;
 use crate::table::list_totals;
 
-/// The main bar: the title of the screen, its count, the saved views of a list, the
+/// A day, in milliseconds.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The top bar: the title of the screen, its count, the saved views of a list, the
 /// state chips and "Protégé". It stays the bar of the list while a drawer is open.
 pub fn render(view: &View) -> Element {
     let (title, count) = title_and_count(view);
     let count_title = count.as_ref().and_then(|count| count.title.clone());
     let count = count.map(|count| count.text);
-    let range = (view.ui.screen == Screen::Overview).then(|| super::overview::range_switch(view));
     let tabs = if view.ui.screen == Screen::Issues {
         Some(super::issues::tabs(view))
     } else {
@@ -41,27 +50,57 @@ pub fn render(view: &View) -> Element {
     let right = state_items(view);
     rsx! {
         header {
-            class: "mainbar",
+            class: "mainbar on-air",
             onmousedown: move |_| dioxus::desktop::window().drag(),
-            h1 { "{title}" }
-            if let Some(count) = count {
-                span { class: "count", title: count_title, "{count}" }
+            {fold_button(view)}
+            div { class: "what", title: "{title}",
+                h1 { "{title}" }
+                if let Some(count) = count {
+                    span { class: "count", title: count_title, "{count}" }
+                }
             }
             if let Some(tabs) = tabs {
                 {tabs}
             }
-            if let Some(range) = range {
-                // A press on the switch must not start a window drag.
-                div {
-                    class: "mb-tools",
-                    onmousedown: move |event| event.stop_propagation(),
-                    {range}
-                }
-            }
-            // In a narrow window the informational items give up their width (each
-            // text ends with an ellipsis, whole in its tooltip); "Protégé" never
+            // In a narrow window the title, the tabs and the chips give up their width
+            // (each text ends with an ellipsis, whole in its tooltip); the pill never
             // does.
             div { class: "mb-right", {right} }
+        }
+    }
+}
+
+/// The first button of the bar: folds the sidebar to a rail, or unfolds it (`b`).
+fn fold_button(view: &View) -> Element {
+    let folded = crate::frame::folded(&view.ui);
+    let label = view.catalog().text(if folded {
+        kd_catalog::room::keys::UNFOLD
+    } else {
+        kd_catalog::room::keys::FOLD
+    });
+    let click_view = view.clone();
+    let key_view = view.clone();
+    rsx! {
+        button {
+            id: "fold",
+            r#type: "button",
+            title: "{label} (b)",
+            "aria-label": "{label}",
+            "aria-expanded": if folded { "false" } else { "true" },
+            // A press on it must not start a window drag.
+            onmousedown: move |event| event.stop_propagation(),
+            onclick: move |_| click_view.update(crate::frame::toggle),
+            onkeydown: move |event: KeyboardEvent| {
+                let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+                // The button uses these keys itself: the window would open the selected
+                // row.
+                if input.is(&KeyName::Enter) || input.is_char(" ") {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    key_view.update(crate::frame::toggle);
+                }
+            },
+            {FrameIcon::Fold.draw(16)}
         }
     }
 }
@@ -147,15 +186,81 @@ pub(super) fn state_items(view: &View) -> Element {
                 span { class: "t", "{badge}" }
             }
         }
-        if let Some(live) = live {
-            span { class: "live-state", title: "{live.watched}",
-                i { class: live.dot }
-                span { class: "t", "{live.text}" }
+        div { class: "live-pill",
+            {super::light::button(view)}
+            if let Some(at) = past_moment(view) {
+                {past_state(view, at)}
+            } else if let Some(live) = live {
+                span { class: "live-state", title: "{live.watched}",
+                    i { class: live.dot }
+                    span { class: "t", "{live.text}" }
+                }
+            }
+            span { class: "ro", title: "{protected_title}",
+                {FrameIcon::Lock.draw(13)}
+                span { class: "t", "{protected}" }
             }
         }
-        span { class: "ro", title: "{protected_title}",
-            {icons::lock(13)}
-            "{protected}"
+    }
+}
+
+/// The end of the period the Overview shows: the page counts what had happened by then, and
+/// the headline, the axis and the pill say that one time.
+fn past_moment(view: &View) -> Option<kd_api::UnixMillis> {
+    let start = crate::frame::moment(&view.ui)?;
+    let series = view.data.overview_series.as_deref();
+    series
+        .and_then(|series| crate::overview::moment(series, start))
+        .map(|moment| moment.end)
+        .or_else(|| crate::overview::moment_end(&view.ui, view.frame.now))
+}
+
+/// "État à 06:20" in the place of "live": the page shows a past moment, and must never be
+/// read as now (O5). Pinned, the way back is beside it.
+fn past_state(view: &View, at: kd_api::UnixMillis) -> Element {
+    let catalog = view.catalog();
+    let now = view.frame.now;
+    // Over a day the hour alone says when; further back, its date too.
+    let time = if now.saturating_sub(at) < DAY_MS {
+        catalog.time(at)
+    } else {
+        catalog.date_time(at, now)
+    };
+    let text = catalog.text_with(room_keys::STATE_AT, &[("time", &time)]);
+    let back = view
+        .ui
+        .marks
+        .pin
+        .moment
+        .is_some()
+        .then(|| catalog.text(room_keys::BACK_TO_LIVE));
+    let click_view = view.clone();
+    let key_view = view.clone();
+    rsx! {
+        span { class: "live-state past",
+            i { class: "held" }
+            span { class: "t", "{text}" }
+            if let Some(back) = back {
+                button {
+                    class: "to-live",
+                    r#type: "button",
+                    // A press on it must not start a window drag.
+                    onmousedown: move |event| event.stop_propagation(),
+                    onclick: move |_| click_view.update(crate::frame::back_to_live),
+                    onkeydown: move |event: KeyboardEvent| {
+                        let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
+                        // The button uses these keys itself: the page would open what is
+                        // marked.
+                        if input.is(&KeyName::Enter) || input.is_char(" ") {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            key_view.update(crate::frame::back_to_live);
+                        }
+                    },
+                    "{back}"
+                    span { class: "kbd", "esc" }
+                }
+            }
         }
     }
 }
@@ -212,13 +317,48 @@ fn list_count<R: Clone>(view: &View, table: &TableSnapshot<R>) -> Count {
     }
 }
 
+/// "500 Nodes, 49 870 Pods" of the Overview, at the moment it shows; what is not known, or
+/// not allowed, is left out.
+fn cluster_count(view: &View) -> Option<Count> {
+    let catalog = view.catalog();
+    let (nodes, pods) = if crate::frame::moment(&view.ui).is_some() {
+        let bucket = super::sidebar::past_bucket(view)?;
+        (
+            bucket.nodes_total,
+            bucket.pods.as_ref().map(|pods| pods.total()),
+        )
+    } else {
+        let summary = view.data.overview_summary.as_deref();
+        let nodes = summary.and_then(|summary| summary.kinds.nodes.value());
+        let pods = view.frame.pods.unfiltered_count;
+        (nodes.map(|nodes| nodes.total()), (pods > 0).then_some(pods))
+    };
+    let nodes = nodes.and_then(|count| {
+        let kind = view.frame.kinds.get(crate::overview::kinds::nodes())?;
+        // "1 Node": the name of the kind itself.
+        let label = if count == 1 {
+            kind.name.clone()
+        } else {
+            catalog.kind_label(kind)
+        };
+        Some(format!("{} {label}", catalog.count(u64::from(count))))
+    });
+    let pods = pods.map(|count| catalog.text_count(keys::TABLE_POD_COUNT, u64::from(count), &[]));
+    let parts: Vec<String> = nodes.into_iter().chain(pods).collect();
+    (!parts.is_empty()).then(|| Count {
+        text: parts.join(", "),
+        title: None,
+    })
+}
+
 /// The title of the screen shown and its object count, formatted.
 fn title_and_count(view: &View) -> (String, Option<Count>) {
     let catalog = view.catalog();
     let kind_view = &view.frame.kind_view;
     let screen = view.ui.screen;
     let count = match screen {
-        Screen::Issues | Screen::Overview => None,
+        Screen::Issues => None,
+        Screen::Overview => cluster_count(view),
         Screen::Pods => Some(list_count(view, &view.frame.pods)),
         Screen::ExternalSecrets => Some(list_count(view, &view.frame.external_secrets)),
         Screen::PortForwards => {
@@ -415,7 +555,7 @@ mod tests {
             };
             let html = render(with_nodes().0, ui);
             assert_eq!(
-                html.matches("<header class=\"mainbar\"").count(),
+                html.matches("<header class=\"mainbar on-air\"").count(),
                 1,
                 "{screen:?}"
             );
@@ -437,11 +577,44 @@ mod tests {
         ui.sidebar_cursor = Screen::Pods.into();
         ui.window.width = 1920.0;
         let detail = render(fixture::detail_fixture(fixture::pod_detail()), ui);
-        assert_eq!(detail.matches("<header class=\"mainbar\"").count(), 1);
+        assert_eq!(
+            detail.matches("<header class=\"mainbar on-air\"").count(),
+            1
+        );
         assert!(detail.contains("<h1>Pods</h1>"), "{detail}");
         assert!(detail.contains(">payments</button>"), "{detail}");
         assert!(detail.contains(">Protégé<"));
         assert!(detail.contains(PROTECTED_TITLE));
         assert_eq!(detail.matches("<h1").count(), 1, "one title, the bar's");
+    }
+
+    /// A past moment is never read as now: its hour takes the place of "live", with the way
+    /// back once it is pinned; "Protégé" stays. The moment holds the start of its period, and
+    /// the pill says its end, as the headline does. A list always shows now.
+    #[test]
+    fn a_past_moment_takes_the_place_of_live() {
+        let ui = |screen: Screen, pinned: bool| {
+            let mut ui = UiState {
+                screen,
+                sidebar_cursor: screen.into(),
+                ..UiState::default()
+            };
+            let at = Some(fixture::NOW - 7_200_000);
+            if pinned {
+                ui.marks.pin.moment = at;
+            } else {
+                ui.marks.point.moment = at;
+            }
+            ui
+        };
+        let pointed = render(fixture::screen_two(), ui(Screen::Overview, false));
+        assert!(pointed.contains("class=\"live-state past\""), "{pointed}");
+        assert!(pointed.contains(">État à 08:12<"), "{pointed}");
+        assert!(!pointed.contains(">live · ") && !pointed.contains("class=\"to-live\""));
+        let pinned = render(fixture::screen_two(), ui(Screen::Overview, true));
+        assert!(pinned.contains(">Revenir au direct<"), "{pinned}");
+        assert!(pinned.contains(">Protégé<"));
+        let list = render(fixture::screen_two(), ui(Screen::Pods, true));
+        assert!(list.contains("class=\"live-state\"") && list.contains(">live · "));
     }
 }

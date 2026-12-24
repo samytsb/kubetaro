@@ -7,8 +7,8 @@ use kd_api::Code;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::AssistantPrefs;
 use kd_shell::settings::{
-    self, AppDirs, ExecShell, Platform, PluginApprovals, Preferences, PreferencesWriter, Settings,
-    SettingsError, app_dirs_for,
+    self, AppDirs, ExecShell, LightPref, Platform, PluginApprovals, Preferences, PreferencesWriter,
+    Settings, SettingsError, SidebarPref, app_dirs_for,
 };
 
 /// Preferences with `language` and nothing else.
@@ -233,6 +233,92 @@ fn an_unknown_language_gives_english() {
             "{language}"
         );
     }
+}
+
+#[test]
+fn the_light_and_the_sidebar_are_read_merged_and_written() {
+    let dir = scratch("preferences-frame");
+    let path = dir.join("preferences.toml");
+    let saved = |thread: Option<std::thread::JoinHandle<()>>| {
+        thread.expect("a write").join().expect("the writer thread");
+    };
+    let mine = PreferencesWriter::new(path.clone());
+    let theirs = PreferencesWriter::new(path.clone());
+    // Two windows: each writes the key it changed, the other's stays.
+    saved(mine.set_light(Some(LightPref::Night)));
+    saved(theirs.set_sidebar(Some(SidebarPref::Folded)));
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(
+        (loaded.light, loaded.sidebar),
+        (Some(LightPref::Night), Some(SidebarPref::Folded))
+    );
+    let text = std::fs::read_to_string(&path).expect("read back");
+    assert!(text.contains("\nlight = \"night\"\n"), "{text}");
+    assert!(text.contains("\nsidebar = \"folded\"\n"), "{text}");
+    // The clock and the width again: the keys go away.
+    saved(mine.set_light(None));
+    let theirs = PreferencesWriter::new(path.clone());
+    saved(theirs.set_sidebar(None));
+    let text = std::fs::read_to_string(&path).expect("read back");
+    assert!(!text.contains("\nlight ="), "{text}");
+    assert!(!text.contains("\nsidebar ="), "{text}");
+
+    // Each key is read alone.
+    for (light, sidebar, expected) in [
+        (
+            "\"day\"",
+            "\"open\"",
+            (Some(LightPref::Day), Some(SidebarPref::Open)),
+        ),
+        ("\"night\"", "true", (Some(LightPref::Night), None)),
+        ("\"noon\"", "\"open\"", (None, Some(SidebarPref::Open))),
+        ("1170", "\"half\"", (None, None)),
+    ] {
+        let text = format!("language = \"fr\"\nlight = {light}\nsidebar = {sidebar}\n");
+        std::fs::write(&path, &text).expect("write");
+        let loaded = settings::load_preferences(&path);
+        assert_eq!((loaded.light, loaded.sidebar), expected, "{text}");
+        assert_eq!(loaded.language, Locale::Fr, "{text}");
+    }
+}
+
+/// A file of an app of before, with an hour: its light holds, everything else too, and the
+/// next save of anything writes the light in place of the hour.
+#[test]
+fn a_file_with_an_hour_gives_its_light_and_loses_the_hour_at_the_next_save() {
+    let dir = scratch("preferences-hour");
+    let path = dir.join("preferences.toml");
+    let before = "# light_minutes: the fixed light of the room, in minutes of the day, 0 to 1439\n\
+                  language = \"fr\"\n\
+                  last_context = \"prod-eu-west\"\n\
+                  light_minutes = 1170\n\
+                  sidebar = \"open\"\n\n\
+                  [namespaces]\n\
+                  prod-eu-west = [\"payments\"]\n";
+    std::fs::write(&path, before).expect("write");
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(loaded.light, Some(LightPref::Night));
+    let writer = PreferencesWriter::new(path.clone());
+    writer
+        .set_sidebar(Some(SidebarPref::Folded))
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    let text = std::fs::read_to_string(&path).expect("read back");
+    assert!(!text.contains("light_minutes"), "{text}");
+    assert!(text.contains("\nlight = \"night\"\n"), "{text}");
+    let expected = Preferences {
+        sidebar: Some(SidebarPref::Folded),
+        ..loaded
+    };
+    assert_eq!(settings::load_preferences(&path), expected);
+    // Back to the clock: neither key stays.
+    writer
+        .set_light(None)
+        .expect("a write")
+        .join()
+        .expect("the writer thread");
+    assert_eq!(settings::load_preferences(&path).light, None);
 }
 
 #[test]
@@ -477,7 +563,7 @@ key_saved = true
         kubeconfig_files: vec![PathBuf::from("/Users/me/work/kwok-lab.yaml")],
         plugin_folders: vec![PathBuf::from("/Users/me/tools/bin")],
         assistant: witness_assistant(),
-        namespaces: std::collections::BTreeMap::new(),
+        ..Preferences::default()
     };
     assert_eq!(settings::load_preferences(&path), expected);
     // The next write (any change) leaves the table, and its header line, out.

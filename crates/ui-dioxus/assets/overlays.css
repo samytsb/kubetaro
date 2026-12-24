@@ -1,0 +1,405 @@
+/* ======================================================================
+   What lies over the window: the dialogs and their scrim, the diagnostic preview, the
+   palette, the shortcuts sheet, the "⋯" menus, the protected actions, the dialog of a
+   port-forward, the toasts. Every one of them is `.on-slab`: a sheet of smoked glass with a
+   ring and the shadow it casts. Their layers are in the list of frame.css.
+   ====================================================================== */
+
+/* The scrim covers the window; the traffic-light strip, the context switcher, the language
+   button and the pill of the top bar stay above it. A dialog is centred over the main panel
+   (the `translate` property, so that the opening animation does not move it sideways). */
+.modal-scrim { position: absolute; inset: 0; z-index: 20; background: var(--r-scrim); animation: scrim-in var(--r-t-scrim) linear; }
+@keyframes scrim-in { from { opacity: 0; } }
+.dialog {
+  position: absolute; z-index: 21; top: 18%;
+  left: calc(var(--sidebar-w) + (100% - var(--sidebar-w)) / 2); translate: -50% 0;
+  width: var(--r-size-dialog-width-recap); max-width: calc(100% - var(--sidebar-w) - 2 * var(--space-6));
+  padding: 18px 20px;
+  display: flex; flex-direction: column; gap: 10px;
+  border-radius: var(--r-radius-dialog); background: var(--pop); box-shadow: var(--popover-shadow);
+  animation: popover-in var(--dur-panel) var(--ease-out);
+}
+.dialog h2 { margin: 0; font-size: 17px; font-weight: 590; line-height: 1.35; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
+.dialog p { margin: 0; line-height: 1.5; color: var(--text-2); }
+.dialog dl { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.dialog dd { margin: 0; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.dialog code { font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); letter-spacing: 0; }
+.dialog .note { font-size: 12.5px; color: var(--text-2); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: 6px; }
+/* The buttons of a dialog: a wash of the slab, the first choice inverted. */
+.dialog .btn {
+  height: var(--r-size-button); padding: 0 13px; border-radius: var(--r-radius-button); gap: 9px; font-size: 13px; font-weight: 560;
+  background: var(--r-slab-wash-2); box-shadow: none;
+}
+.dialog .btn.small { height: var(--r-size-control); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 12.5px; }
+.dialog .btn:hover:not(:disabled) { background: var(--r-slab-wash-3); }
+.dialog .btn.primary { background: var(--btn-bg); }
+.dialog .btn.primary:hover:not(:disabled) { background: var(--r-slab-solid-hover); }
+.dialog .btn:disabled, .dialog .btn.primary:disabled, .dialog .btn.primary[aria-disabled="true"], .dialog .btn.primary[aria-disabled="true"]:hover {
+  color: var(--text-3); background: var(--r-slab-wash); box-shadow: none;
+}
+/* A dialog that asks one short question. */
+.dialog.leave-edit, .dialog.exec-chooser { width: var(--r-size-dialog-width); }
+.switch-target {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
+  background: var(--r-slab-wash); font-size: 12.5px; color: var(--text-2);
+}
+.switch-target .cname { color: var(--text); overflow-wrap: anywhere; }
+.switch-target .chost { font-size: 11.5px; color: var(--text-3); }
+.switch-target .cache { text-align: right; color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .dialog, .modal-scrim { animation: none; } }
+/* The diagnostic report preview: the text as it will be copied */
+.dialog.diagnostic { top: max(8%, calc(var(--r-size-topbar) + var(--space-3))); width: 680px; }
+.diagnostic-text {
+  margin: 0; max-height: min(52vh, 460px); overflow: auto; padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-radius-control); background: var(--well);
+  font-family: var(--mono); font-size: 12px; line-height: 1.62; color: var(--text); white-space: pre; letter-spacing: 0;
+}
+.dialog.diagnostic .dialog-actions { align-items: center; }
+.dialog.diagnostic .dialog-actions .copied { margin-right: auto; }
+
+/* ---------- Command palette (⌘K) ---------- */
+/* At the top left of the page, where the title is, and without a scrim: the page stays in
+   sight beside it. What takes a click outside is clear. */
+.palette-catcher { position: absolute; inset: 0; z-index: 11; }
+.palette {
+  position: absolute; z-index: 12; top: 58px; left: calc(var(--sidebar-w) + var(--r-size-xl));
+  width: var(--r-size-palette-width); max-width: calc(100% - var(--sidebar-w) - 2 * var(--r-size-xl)); max-height: min(620px, calc(100% - 58px - var(--r-size-xl)));
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--r-radius-panel); background: var(--pop); box-shadow: var(--popover-shadow);
+  animation: palette-in var(--r-t-palette) var(--r-ease-enter);
+}
+@keyframes palette-in { from { opacity: 0; transform: translateY(-8px); } }
+.palette-in {
+  flex: none; height: var(--r-size-palette-field); display: flex; align-items: center; gap: 10px;
+  padding: 0 14px 0 16px; box-shadow: inset 0 -1px 0 var(--line);
+}
+.palette-in > .icon { color: var(--text-2); }
+.palette-in input {
+  flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent;
+  font-size: 18px; font-weight: 500; letter-spacing: -0.012em; color: var(--text); caret-color: var(--accent); text-overflow: ellipsis;
+  -webkit-user-select: text; user-select: text;
+}
+.palette-in input::placeholder { color: var(--text-3); text-overflow: ellipsis; }
+.palette-in input:focus-visible { outline: none; box-shadow: none; }
+.palette-scope { flex: 0 1 auto; min-width: 0; display: flex; gap: 6px; }
+.pchip {
+  min-width: 0; max-width: 140px; height: var(--r-size-tag); padding: 0 var(--space-2); border-radius: var(--r-radius-tag); background: var(--r-slab-wash);
+  font-size: 12px; line-height: var(--r-size-tag); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.palette-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: var(--space-1) 6px var(--space-2); }
+.palette-group {
+  padding: 10px 10px var(--space-1); font-size: 12px; font-weight: 540; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.palette-empty { padding: var(--space-5) 10px; font-size: 12.5px; color: var(--text-2); }
+.prow {
+  height: var(--r-size-palette-line); padding: 0 10px; border-radius: var(--r-radius-control);
+  display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); cursor: pointer;
+}
+.prow > .icon { color: var(--text-3); }
+.prow .pname { flex: none; max-width: 62%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 530; }
+/* A name is read, not copied, here: in the letters of the page, like the rest of the line. */
+.prow .pname.mono { font-family: var(--ui); letter-spacing: normal; }
+/* The letters that match, underlined. */
+.prow mark { background: none; color: inherit; box-shadow: inset 0 -1.5px 0 var(--r-focus); }
+.prow .sub { flex: 0 1 auto; min-width: 0; margin-left: -2px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prow .end { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-2); font-size: 12.5px; color: var(--text-2); }
+.prow .end .lock { display: flex; color: var(--text-3); }
+.prow .st { white-space: nowrap; font-weight: 540; }
+.prow .st.bad { color: var(--critical-text); }
+.prow .st.warn { color: var(--warning-text); }
+.prow .st.ok { font-weight: 440; color: var(--text-2); }
+.prow.disabled { cursor: default; }
+.prow.disabled .pname { color: var(--text-3); }
+/* The line of the keyboard is inverted, and everything on it. */
+.prow.on { background: var(--r-slab-solid); color: var(--r-slab-on-solid); }
+.prow.on > .icon, .prow.on .pname, .prow.on .sub, .prow.on .end, .prow.on .end .lock, .prow.on .st { color: inherit; }
+.prow.on > .icon, .prow.on .sub, .prow.on .end { opacity: 0.82; }
+.prow.on.disabled .pname { opacity: 0.6; }
+.prow.on mark { box-shadow: inset 0 -1.5px 0 currentColor; }
+.prow.on .kbd { color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
+.palette-ft {
+  flex: none; height: 36px; display: flex; align-items: center; gap: var(--space-4);
+  padding: 0 14px; box-shadow: inset 0 1px 0 var(--line); font-size: 12px; color: var(--text-3); white-space: nowrap;
+}
+.palette-ft > span { display: inline-flex; align-items: center; gap: 6px; }
+.palette-ft > span .kbd + .kbd { margin-left: -2px; }
+.palette-sheet {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--space-2); margin-right: calc(-1 * var(--space-2));
+  border: 0; border-radius: var(--r-radius-tag); background: transparent; font-size: 12px; color: var(--text-2);
+}
+.palette-sheet:hover { background: var(--hover-wash); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .palette { animation: none; } }
+
+/* ---------- Shortcuts sheet (?) ---------- */
+.sheet {
+  position: absolute; z-index: 21; top: 70px; left: 50%; translate: -50% 0;
+  width: 860px; max-width: calc(100% - 2 * var(--space-6)); max-height: calc(100% - 70px - var(--space-6));
+  overflow-y: auto; padding: 18px 22px var(--space-4);
+  border-radius: var(--r-radius-dialog); background: var(--pop); box-shadow: var(--popover-shadow);
+  animation: popover-in var(--dur-panel) var(--ease-out);
+}
+.sheet:focus-visible { outline: none; }
+.sheet-h { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.sheet-h h2 { margin: 0; font-size: 17px; font-weight: 590; letter-spacing: -0.012em; color: var(--text); }
+.sheet-h .close { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); }
+.sheet-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) 28px; }
+.sheet-group + .sheet-group { margin-top: var(--space-1); }
+.sheet-gt {
+  margin: 10px 0 var(--space-1); font-size: 12px; font-weight: 540; color: var(--text-3);
+}
+.sheet-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-1); font-size: var(--fs-xs); color: var(--text-3); line-height: 1.4; text-wrap: balance; }
+.sk {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 3px 0;
+  font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line);
+}
+.sk .label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.sk .ptag { margin-left: 6px; color: var(--text-3); }
+.sk .keys { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-3); }
+.sk .keys .sep { padding: 0 2px; }
+.sheet-note { margin: 14px 0 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
+.sheet-note .icon { flex: none; }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+
+/* ---------- The "⋯" menus (the drawer, the Why, a row) ---------- */
+.pmenu {
+  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; min-width: 230px; padding: 6px;
+  border-radius: var(--r-radius-panel); background: var(--raised); box-shadow: var(--popover-shadow);
+}
+.pmenu-item {
+  width: 100%; height: var(--r-size-menu-item); display: flex; align-items: center; gap: 9px; padding: 0 10px; white-space: nowrap;
+  border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text); font-size: 13px; cursor: pointer;
+}
+.pmenu-item:hover { background: var(--r-slab-wash-2); }
+.pmenu-item .icon { color: var(--text-3); }
+.pmenu-item .kbd { margin-left: auto; }
+.pmenu-exec { display: block; }
+.pmenu-item:disabled { color: var(--text-3); cursor: default; }
+.pmenu-item:disabled:hover { background: transparent; }
+/* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
+.pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
+.pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }
+.pmenu-item.danger:disabled, .pmenu-item.danger:disabled .icon { color: var(--text-3); }
+/* The menu: over the rows of a table, its top set from the row (under it, over it near
+   the bottom), its right edge under the "⋮"; under the "⋮" of an issue. */
+.pmenu.rowmenu { bottom: auto; right: var(--space-3); }
+.rmenu > .pmenu.rowmenu { top: calc(100% + var(--space-1)); right: 0; }
+.pmenu-item.on { background: var(--r-slab-wash-2); }
+/* The menu of a checked row acts on the group: its first line counts it. */
+.pmenu-cap { height: 28px; padding: 0 10px; display: flex; align-items: center; font-size: 12px; font-weight: 540; color: var(--text-3); white-space: nowrap; }
+
+/* ---------- Protected actions ---------- */
+/* The confirmation popup of the host: the recap, then "Annuler" (focused when it opens)
+   and the action button. */
+.dialog.protected-confirm { top: 12%; }
+/* Two columns of values, or fields with their helpers, need more room. */
+.dialog.protected-confirm:has(.edit-changes), .dialog.port-forward, .dialog.assistant-settings { width: 560px; }
+/* A name of up to 253 characters with no hyphen (a dotted CRD name) wraps inside the
+   popup: the action line, the waiting line. */
+.dialog.protected-confirm p { overflow-wrap: anywhere; }
+.dialog .dialog-action { color: var(--text); font-weight: 540; overflow-wrap: anywhere; }
+.recap { display: grid !important; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) 14px !important; }
+.recap-row { display: contents; }
+.recap dt { font-size: 12.5px; color: var(--text-3); line-height: 20px; }
+.recap dd { line-height: 20px; color: var(--text) !important; }
+/* Enter activates the focused button only: it always shows its ring, even when the
+   popup gave it the focus after a click. */
+.dialog.protected-confirm .dialog-actions .btn:focus {
+  outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
+}
+.dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
+/* A delete: what it does, under the recap (fixed lines, the last one always: it cannot
+   be undone), and its button in the danger style. */
+.delete-consequences {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
+  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+}
+.dialog .delete-consequences p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dialog .delete-consequences p.final { color: var(--critical-text); font-weight: 560; }
+/* An edit: the changed paths under the recap, the path in mono, then the value before
+   and after it ("valeur masquée" for a value of a Secret, in --text-3). */
+.edit-changes { display: flex; flex-direction: column; gap: var(--space-1); }
+.dialog .edit-changes .edit-changes-title { font-size: var(--fs-sm); color: var(--text-3); }
+.edit-changes ul {
+  margin: 0; padding: var(--space-2) var(--space-3); list-style: none; display: flex; flex-direction: column; gap: var(--space-1);
+  max-height: 200px; overflow-y: auto; border-radius: var(--radius-md); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+.edit-change { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.edit-change .path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); overflow-wrap: anywhere; }
+.edit-change .values { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); }
+.edit-change .values .before, .edit-change .values .after { min-width: 0; overflow-wrap: anywhere; }
+.edit-change .values.masked .before, .edit-change .values.masked .after { font-family: var(--ui); font-style: italic; color: var(--text-3); }
+.edit-change .values .arrow { flex: none; color: var(--text-3); }
+/* A scale: "Réplicas 3 → 5" in the recap, in mono. A scale or a restart: what the app
+   holds about it under the recap (an HPA, Argo CD) in the warning well; what a restart
+   does in a plain well. */
+.recap dd.replicas code { font-family: var(--mono); }
+.recap dd.replicas .arrow { color: var(--text-3); }
+.write-notes {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
+  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--warning);
+}
+.write-notes.plain { background: var(--well); box-shadow: none; }
+.dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.btn.danger { color: var(--on-critical); background: var(--critical); box-shadow: inset 0 0 0 1px var(--critical); }
+.btn.danger .icon { color: inherit; }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--critical) 88%, var(--on-critical)); }
+.btn.danger:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.btn.danger:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* In a dialog, the red that carries white text (the one of the charts does not). */
+.dialog .btn.danger { color: var(--r-wire); background: var(--r-danger); box-shadow: none; }
+.dialog .btn.danger:hover:not(:disabled) { background: var(--r-danger-hover); }
+/* Dimmed while its request goes, as every button. */
+.dialog .btn.danger:disabled { color: var(--text-3); background: var(--r-slab-wash); }
+/* The banner of a failed delete, scale or restart: what the cluster answered, plain,
+   and the causes it gave (the field in mono). */
+.exec-banner .server-message code { color: var(--text-2); }
+.exec-banner .banner-causes {
+  margin: var(--space-1) 0 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--text-2);
+}
+.exec-banner .banner-causes li { display: flex; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.exec-banner .banner-causes code { flex: none; color: var(--text); }
+
+/* ---------- The popup of a group action (src/ui/group.rs) ---------- */
+/* The protected popup, as wide as the one of an edit. In a short window the box of the
+   objects gives its height, never the consequences nor the buttons. */
+.dialog.protected-confirm.group { width: 560px; max-height: calc(88% - var(--space-6)); }
+.dialog.group > :not(.group-list, .group-reasons) { flex: none; }
+/* The namespaces with their counts, on as many lines as they need. */
+.group-ns { display: flex; flex-wrap: wrap; gap: 0 var(--r-size-md); font-variant-numeric: tabular-nums; }
+.group-ns .n { color: var(--text-2); }
+.group-ns code + .n { margin-left: 5px; }
+/* Every object, in the order of the list, under a header that stays. Eight lines and a
+   half: the cut line says that there are more. */
+.group-list {
+  margin: 0; padding: 0 0 var(--space-1); list-style: none; flex: 0 1 auto; min-height: 100px; max-height: calc(27px + 8.5 * 24px);
+  overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-radius-control); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+.group-list:focus { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.group-list > li { height: 24px; padding: 0 var(--space-3); display: flex; align-items: center; gap: var(--space-3); min-width: 0; white-space: nowrap; font-family: var(--mono); font-size: 12px; font-stretch: 100%; }
+.group-list > .head {
+  position: sticky; z-index: 1; top: 0; height: 27px; margin-bottom: 2px; font-family: var(--ui); font-size: 11.5px;
+  border-radius: var(--r-radius-control) var(--r-radius-control) 0 0; background: linear-gradient(var(--well), var(--well)), var(--pop); box-shadow: inset 0 0 0 1px var(--line);
+}
+.group-list .obj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.group-list .obj .ns { color: var(--text-3); }
+.group-list .change { flex: none; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.group-list.jobs .change { flex: 0 1 46%; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.group-list .uid { flex: none; width: 8ch; text-align: right; font-size: 11.5px; color: var(--text-3); }
+.group-list > .head > span { font-size: 11.5px; color: var(--text-3); }
+.dialog .write-notes code { overflow-wrap: anywhere; }
+/* The progress stands in the empty half of the line of the buttons: nothing moves when the
+   popup starts to send. */
+.dialog.group .dialog-actions { align-items: center; }
+.dialog.group .dialog-actions .btn { flex: none; min-width: 78px; }
+.dialog.group .dialog-actions .note { flex: 1; margin-right: var(--space-3); }
+/* "Arrêter" keeps the focus once there is nothing left to stop: dimmed, not disabled. */
+.dialog .btn[aria-disabled="true"], .dialog .btn[aria-disabled="true"]:hover { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
+.group-progress { flex: 1; min-width: 0; margin-right: var(--space-3); font-size: 13px; color: var(--text-2); }
+.group-progress .line { display: flex; align-items: center; gap: var(--space-3); line-height: 16px; }
+.group-progress .n { flex: none; font-weight: 560; font-variant-numeric: tabular-nums; color: var(--text); }
+.group-progress .track { flex: 1; max-width: 200px; height: 4px; overflow: hidden; border-radius: var(--r-radius-full); background: var(--r-slab-wash-2); }
+.group-progress .fill { height: 100%; border-radius: inherit; background: var(--r-slab-solid); }
+.group-progress .line.said { font-size: 12px; }
+.group-progress .line.said:empty { display: none; }
+.group-progress .no { color: var(--critical-text); }
+/* The result: one well per reason, in a box that scrolls when there are many. */
+.group-reasons { flex: 0 1 auto; min-height: 100px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.group-refusal {
+  flex: none; padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 6px;
+  border-radius: var(--r-radius-control); background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+}
+/* No answer and not sent: nothing was refused. */
+.group-refusal.silent { box-shadow: inset 2px 0 0 var(--warning); }
+.group-refusal.unsent { box-shadow: inset 2px 0 0 var(--line-strong); }
+.dialog .group-refusal .why { font-weight: 560; color: var(--critical-text); }
+.dialog .group-refusal.silent .why { color: var(--warning-text); }
+.dialog .group-refusal.unsent .why { color: var(--text); }
+.dialog .group-refusal > .said { font-size: 12.5px; }
+.group-refusal > ul { margin: 0; padding: 0; list-style: none; line-height: 20px; overflow-wrap: anywhere; }
+.group-refusal > .names { max-height: calc(5.5 * 20px); overflow-y: auto; overscroll-behavior: contain; }
+.group-refusal > .names .ns { color: var(--text-3); }
+.group-refusal > .causes { font-size: 12.5px; color: var(--text-2); }
+.group-command { padding: 6px 10px; border-radius: var(--r-radius-row); background: var(--well); }
+.group-command code { overflow-wrap: anywhere; }
+.group-refusal > .head { display: flex; align-items: center; gap: var(--space-3); font-size: 12.5px; color: var(--text-2); }
+.group-refusal > .head > .why { flex: 1; min-width: 0; }
+.group-refusal > .head > .btn { flex: none; }
+
+/* ---------- Port-forward ---------- */
+/* The dialog: the frame of the protected confirmation (560 px, top 12 %), two port
+   fields, the declared ports as chips, what a forward reaches in a well, and Start as
+   the primary button: a forward writes nothing to the cluster. */
+/* The recap values start in the column of the inputs. */
+.dialog.port-forward .recap { grid-template-columns: 110px minmax(0, 1fr); column-gap: var(--space-3) !important; }
+.pf-fields { display: flex; flex-direction: column; gap: var(--space-2); }
+/* Aligned on the first line: the label and a one-line helper are centred on the input,
+   a block of chips starts there. */
+.pf-field {
+  display: grid; grid-template-columns: 110px 96px minmax(0, 1fr); align-items: start; gap: var(--space-3);
+  font-size: var(--fs-sm); color: var(--text-2);
+}
+.pf-field label { color: var(--text-3); line-height: var(--control-h); }
+.pf-field input {
+  width: 100%; height: var(--control-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well);
+  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.pf-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.pf-help {
+  min-width: 0; min-height: var(--control-h); display: flex; align-items: center;
+  font-size: var(--fs-xs); color: var(--text-3);
+}
+/* At most three lines of chips (22 px), then they scroll: Start stays in a 700 px
+   window whatever the object declares. */
+.pf-declared {
+  flex-wrap: wrap; gap: var(--space-1);
+  max-height: calc(3 * 22px + 2 * var(--space-1)); overflow-y: auto; overscroll-behavior: contain;
+}
+.pf-chip {
+  height: 22px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--line); background: transparent;
+  font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.pf-chip:hover { background: var(--hover-wash); color: var(--text); }
+.pf-chip.current { background: var(--selection-wash); color: var(--text); }
+.pf-chip:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.pf-info {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--well);
+}
+.dialog .pf-info p { font-size: var(--fs-sm); color: var(--text-2); }
+.dialog .pf-info .pf-reach { color: var(--text); }
+.dialog .pf-info code { font-size: var(--fs-sm); color: var(--text); }
+
+/* A button of a detail that acts at once, just opened ("Afficher les valeurs", "Shell",
+   "Terminal"), and the action button of a confirmation popup just opened: no pointer
+   event while its click guard runs, so the second click of the double click that
+   opened the detail (or the popup) cannot reach it, faded in or not */
+.guarded { pointer-events: none; }
+
+/* A toast ("Shell ouvert dans Terminal"), at the bottom of the window, one at a time. */
+.toast {
+  position: absolute; z-index: 30; left: 50%; translate: -50% 0; bottom: 26px; width: max-content;
+  max-width: min(640px, 80vw); padding: 10px 15px; border-radius: var(--r-radius-panel);
+  background: var(--pop); box-shadow: var(--popover-shadow);
+  font-size: 13px; font-weight: 520; color: var(--text); overflow-wrap: anywhere;
+  animation: toast-in var(--r-t-toast) var(--r-ease-enter);
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px); } }
+/* What to do, under the reason (a delete refused for a uid the app does not hold). */
+.toast .toast-action { display: block; margin-top: 2px; font-weight: 440; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+/* The toast of a download: where the file went, "Show in Finder", × */
+.toast.download { display: flex; align-items: center; gap: var(--space-3); padding: 7px 9px 7px 15px; }
+.toast.download .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast.download .lnk { flex: none; padding: 0; border: 0; background: transparent; color: var(--link); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.toast.download .icon-btn { flex: none; }
+.toast.download.failed { box-shadow: inset 3px 0 0 var(--critical), var(--popover-shadow); }

@@ -5,8 +5,8 @@
 //! With an empty query: "Aller à" (the suggested screens: the dashboard, Issues, Pods,
 //! Deployments, the External Secrets view, Applications and Certificates when served,
 //! the port-forwards) and "Actions" (change the context, the namespace, open a
-//! kubeconfig file, the diagnostic report, the language, the shortcuts sheet). With a
-//! query: "Ressources" (the best [`RESOURCE_LIMIT`] objects of the host index,
+//! kubeconfig file, the diagnostic report, the language, the light, the shortcuts sheet).
+//! With a query: "Ressources" (the best [`RESOURCE_LIMIT`] objects of the host index,
 //! [`crate::matcher`]), "Actions sur <name>" for the highlighted object, the screens
 //! whose label matches (every entry of the sidebar: each kind the user can list), "Contextes" (the contexts whose name or host matches, every
 //! context when the query matches "Changer de contexte…": Enter opens one through the
@@ -58,6 +58,7 @@ use kd_api::rows::Severity;
 use kd_api::view::TableId;
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_shell::palette::PaletteIndex;
+use kd_tokens::room::Light;
 
 use crate::drawer::{open_object, show_list_of};
 use crate::keys::{
@@ -170,6 +171,8 @@ pub enum RowAction {
     OpenKubeconfigFile,
     /// "Langue…": the language menu of the sidebar foot.
     Language,
+    /// "Lumière : jour", "Lumière : nuit", or "Lumière : automatique" (`None`: the clock).
+    Light(Option<Light>),
     /// "Changer de namespace…": the namespace mode.
     SwitchNamespace,
     /// "Rapport de diagnostic…".
@@ -833,6 +836,10 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
             acted
         }
         RowAction::Language => Vec::new(),
+        RowAction::Light(chosen) => {
+            ui.light.choose(chosen);
+            vec![Effect::SaveLight(chosen)]
+        }
         RowAction::SwitchNamespace => Vec::new(),
         RowAction::Diagnostic => vec![Effect::OpenDiagnostic],
         RowAction::Assistant => crate::assistant::open(ui),

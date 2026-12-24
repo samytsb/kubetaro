@@ -115,8 +115,6 @@ pub mod keys {
     pub const LOADING_PROGRESS_UNKNOWN_TOTAL: &str = "loading.progress_unknown_total";
 
     // ---- ESO view: KPIs, segments, charts ----
-    /// "Réussies": the bar series.
-    pub const CHART_LEGEND_SUCCESSES: &str = "chart.legend.successes";
     /// "Fenêtre d'échec": the background tint.
     pub const CHART_LEGEND_FAILURE_WINDOW: &str = "chart.legend.failure_window";
 
@@ -141,8 +139,6 @@ pub mod keys {
     pub const HISTORY_SUMMARY_FAILING: &str = "history.summary_failing";
 
     // ---- chain panel ----
-    /// "Pourquoi ?".
-    pub const CHAIN_PANEL_TITLE: &str = "chain.panel_title";
     /// "Pourquoi {name} n'est pas Ready ?".
     pub const CHAIN_TITLE_POD: &str = "chain.title_pod";
     /// "Pourquoi {name} échoue ?".
@@ -980,6 +976,14 @@ pub mod keys {
     pub const PALETTE_SWITCH_NAMESPACE: &str = "palette.switch_namespace";
     /// "Langue…": opens the language menu of the sidebar foot.
     pub const PALETTE_LANGUAGE: &str = "palette.language";
+    /// "Lumière : automatique": the light follows the clock of the computer (O7).
+    pub const PALETTE_LIGHT_AUTO: &str = "palette.light_auto";
+    /// "Actuelle": beside the choice of the light in force.
+    pub const PALETTE_LIGHT_CURRENT: &str = "palette.light_current";
+    /// "Lumière : jour".
+    pub const PALETTE_LIGHT_DAY: &str = "palette.light_day";
+    /// "Lumière : nuit".
+    pub const PALETTE_LIGHT_NIGHT: &str = "palette.light_night";
     /// "actions": the footer hint after ⇥.
     pub const PALETTE_HINT_ACTIONS: &str = "palette.hint.actions";
     /// "voir dans la liste": the footer hint after ⌘↵ (the row selected in its list).
@@ -1106,7 +1110,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::EMPTY_LIMITED_VIEW,
     keys::LOADING_PROGRESS,
     keys::LOADING_PROGRESS_UNKNOWN_TOTAL,
-    keys::CHART_LEGEND_SUCCESSES,
     keys::CHART_LEGEND_FAILURE_WINDOW,
     keys::HISTORY_COLUMN,
     keys::HISTORY_SYNCS,
@@ -1117,7 +1120,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::HISTORY_BEFORE,
     keys::HISTORY_SUMMARY,
     keys::HISTORY_SUMMARY_FAILING,
-    keys::CHAIN_PANEL_TITLE,
     keys::CHAIN_TITLE_POD,
     keys::CHAIN_TITLE_EXTERNAL_SECRET,
     keys::CHAIN_TITLE_POD_READY_WARNING,
@@ -1496,6 +1498,10 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PALETTE_SWITCH_CONTEXT,
     keys::PALETTE_SWITCH_NAMESPACE,
     keys::PALETTE_LANGUAGE,
+    keys::PALETTE_LIGHT_AUTO,
+    keys::PALETTE_LIGHT_CURRENT,
+    keys::PALETTE_LIGHT_DAY,
+    keys::PALETTE_LIGHT_NIGHT,
     keys::PALETTE_HINT_ACTIONS,
     keys::PALETTE_HINT_SHOW_IN_LIST,
     keys::PALETTE_ALL_SHORTCUTS,

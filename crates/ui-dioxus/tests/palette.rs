@@ -30,7 +30,9 @@ use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
+use kd_tokens::room::Light;
 use kd_ui_dioxus::actions::ObjectAction;
+use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two_pods};
 use kd_ui_dioxus::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, handle_key, open_detail,
@@ -1057,6 +1059,75 @@ fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened(
     );
 }
 
+/// The three choices of the light (O7), in the palette only for "automatic": the one in
+/// force says so, and Enter keeps a choice and saves it.
+#[test]
+fn the_palette_has_the_three_choices_of_the_light() {
+    // The labels of the choices, in order, each with whether it says it is in force.
+    let choices = |chosen: Option<Light>| -> Vec<(String, bool)> {
+        let mut initial = UiState::default();
+        initial.light.choose(chosen);
+        kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
+        kd_ui_dioxus::palette::set_query(&mut initial, "lumière".to_string());
+        let context = AppContext {
+            source: Source::fixture(kd_ui_dioxus::fixture::screen_two()),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial,
+            downloads: None,
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(context);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        dump_page("palette-light", &html, &Catalog::french_utc());
+        let text = |row: &str| -> String {
+            row.split('<')
+                .map(|part| part.split_once('>').map_or("", |(_, text)| text))
+                .collect()
+        };
+        html.split("role=\"option\"")
+            .skip(1)
+            .map(|row| text(&format!("<{row}")))
+            .filter_map(|row| {
+                let word = row.split("Lumière\u{a0}: ").nth(1)?;
+                let end = word
+                    .find(|letter: char| !letter.is_alphabetic() || letter.is_uppercase())
+                    .unwrap_or(word.len());
+                Some((word[..end].to_string(), word.contains("Actuelle")))
+            })
+            .collect()
+    };
+    for (chosen, in_force) in [(None, 0), (Some(Light::Day), 1), (Some(Light::Night), 2)] {
+        let words = ["automatique", "jour", "nuit"];
+        let expected: Vec<(String, bool)> = words
+            .iter()
+            .enumerate()
+            .map(|(index, word)| (word.to_string(), index == in_force))
+            .collect();
+        assert_eq!(choices(chosen), expected, "{chosen:?}");
+    }
+
+    for chosen in [Some(Light::Night), Some(Light::Day), None] {
+        let mut ui = UiState::default();
+        press(&mut ui, command("k"));
+        let row = PaletteRow {
+            group: Group::Actions,
+            action: RowAction::Light(chosen),
+            object: None,
+            found: None,
+            list: None,
+            disabled: None,
+        };
+        let effects = kd_ui_dioxus::palette::run_row(&mut ui, &row, None);
+        assert!(!ui.palette.open);
+        assert_eq!(ui.light.chosen, chosen);
+        if let Some(light) = chosen {
+            assert_eq!(ui.light.shown, light);
+        }
+        assert!(effects.contains(&Effect::SaveLight(chosen)), "{effects:?}");
+    }
+}
+
 // ------------------------------------------------------------------ safety
 
 /// The Shell of the palette runs what `s` runs, in the same place: the same detail,
@@ -1292,7 +1363,7 @@ fn go_to_finds_every_listable_kind_by_its_name() {
     let mut dom = VirtualDom::new(App).with_root_context(context);
     let _ = dom.rebuild_to_vec();
     let palette = |html: &str| -> String {
-        html.split("class=\"palette\"")
+        html.split("class=\"palette on-slab\"")
             .nth(1)
             .unwrap_or_default()
             .to_string()
@@ -1376,7 +1447,7 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
         let html = change(&mut dom, |ui| {
             kd_ui_dioxus::palette::set_query(ui, query.to_string())
         });
-        assert!(html.contains("class=\"palette\""), "{query}");
+        assert!(html.contains("class=\"palette on-slab\""), "{query}");
         if query == "db-cred" {
             assert!(html.contains(">Ressources<"));
             assert!(html.contains("Actions sur db-credentials"));
@@ -1474,5 +1545,5 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
     let html = change(&mut dom, |ui| {
         let _ = kd_ui_dioxus::palette::close_palette(ui);
     });
-    assert!(!html.contains("class=\"palette\""));
+    assert!(!html.contains("class=\"palette on-slab\""));
 }

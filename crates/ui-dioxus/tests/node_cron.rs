@@ -411,7 +411,7 @@ fn the_answers_of_a_cordon_a_trigger_and_a_drain_are_toasts() {
         &[("kind", "Node"), ("name", "worker-1")],
     );
     assert!(html.contains(&format!(
-        "<div class=\"toast\" role=\"status\">{}</div>",
+        "<div class=\"toast on-slab\" role=\"status\">{}</div>",
         esc(&uncordoned)
     )));
 

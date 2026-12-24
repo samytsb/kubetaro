@@ -167,9 +167,8 @@ fn r1_the_stylesheet_wraps_inside_tokens_and_clamps_to_six_lines() {
     let head = rule(".raw .cond");
     assert!(head.contains("white-space: nowrap"), "the head is one line");
     assert!(APP_CSS.contains(".raw.clamped:hover .raw-tip { display: flex; }"));
-    // The tooltip uses the chart's tooltip style (the popped surface).
+    // The tooltip has the popped surface.
     assert!(rule(".tip").contains("background: var(--pop)"));
-    assert!(rule(".kc-tip").contains("background: var(--pop)"));
 }
 
 // ------------------------------------------------------------------ R2
@@ -483,7 +482,9 @@ fn the_why_scroller_fades_its_last_24_px_above_the_actions() {
         assert_eq!(values[2], "var(--space-6)", "{selector}: {padding}");
     }
     // Only the scroller is masked: never the actions row, "Copied", the menu or the body.
-    assert_eq!(APP_CSS.matches("mask-image").count(), 1);
+    // The one other mask of the app is the list of the sidebar, over its foot.
+    assert!(css_rule(".side-nav").contains("mask-image: "));
+    assert_eq!(APP_CSS.matches("mask-image").count(), 2);
 }
 
 // ------------------------------------------------- the label column of long languages

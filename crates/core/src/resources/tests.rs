@@ -339,6 +339,123 @@ fn the_namespace_picked_filters_in_memory_and_stays_across_kinds() {
     assert!(cell.load().namespace.is_all());
 }
 
+/// A row of `kind` with this uid.
+fn uid_row(
+    kind: &kd_api::ResourceKind,
+    namespace: &str,
+    name: &str,
+    uid: &str,
+) -> kd_api::resources::GenericRow {
+    kd_api::resources::GenericRow {
+        key: kd_api::ObjectKey::namespaced(kd_api::Kind::Resource(kind.id), namespace, name),
+        uid: Some(uid.to_string()),
+        resource_version: None,
+        cells: Vec::new(),
+        primary_cells: 0,
+        created_at: None,
+        severity: kd_api::rows::Severity::Healthy,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        deleted: false,
+    }
+}
+
+/// The checked rows: another namespace of the same kind keeps them (hidden until their
+/// rows are read, then only the ones that still exist), another kind or another context
+/// drops them, and an object replaced under the same name loses its own.
+#[test]
+fn checked_rows_follow_their_objects_across_namespaces() {
+    use kd_api::view::CheckChange;
+
+    let kind = deployments();
+    let row = |namespace: &str, name: &str, uid: &str| uid_row(&kind, namespace, name, uid);
+    let list = |browser: &mut KindBrowser, rows: Vec<kd_api::resources::GenericRow>| {
+        browser.apply(KindFeed::ListStarted);
+        browser.apply(KindFeed::Rows(rows));
+        browser.apply(KindFeed::ListDone {
+            mode: KindMode::Watching,
+        });
+    };
+    let check_all = |browser: &mut KindBrowser, serial: u64| {
+        let message = CommandMessage {
+            generation: Generation {
+                context_gen: 1,
+                view_gen: 0,
+            },
+            body: Command::CheckRows {
+                table: TableId::Resources,
+                serial,
+                change: CheckChange::Shown { checked: true },
+            },
+        };
+        assert_eq!(
+            browser.handle_command(&message),
+            crate::table::CommandOutcome::Applied
+        );
+    };
+    let names = |browser: &KindBrowser| -> Vec<String> {
+        browser.checked().into_iter().map(|key| key.name).collect()
+    };
+    let cell = KindViewCell::default();
+    let mut browser = KindBrowser::new();
+    browser.set_context_gen(1);
+    browser.open(kind.clone(), NamespaceFilter::all());
+    list(
+        &mut browser,
+        vec![
+            row("shop", "api", "u1"),
+            row("shop", "gone", "u2"),
+            row("shop", "new", "u3"),
+            row("web", "front", "u4"),
+        ],
+    );
+    check_all(&mut browser, 7);
+    assert_eq!(names(&browser), ["api", "gone", "new", "front"]);
+
+    // The same kind in one namespace: every check is hidden while the rows are read, and
+    // the order is not frozen by them.
+    browser.open(kind.clone(), NamespaceFilter::one("shop"));
+    browser.publish(&cell, 1_000, true);
+    let checks = cell.load().table.checks.clone();
+    assert_eq!((checks.serial, checks.hidden), (7, 4));
+    assert!(!cell.load().table.frozen);
+    list(
+        &mut browser,
+        vec![row("shop", "new", "u3-again"), row("shop", "api", "u1")],
+    );
+    browser.publish(&cell, 2_000, true);
+    let view = cell.load();
+    assert_eq!(
+        names(&browser),
+        ["api", "front"],
+        "one is gone, one is another object under the same name"
+    );
+    assert_eq!(view.table.checks.hidden, 1, "front is not in this scope");
+    assert!(view.table.frozen);
+    assert_eq!(view.table.pending_updates, 0);
+
+    // A replacement seen by the watch, even when the two rows look the same.
+    browser.apply(KindFeed::Upsert(row("shop", "api", "u1")));
+    assert_eq!(names(&browser), ["api", "front"]);
+    browser.apply(KindFeed::Upsert(row("shop", "api", "u9")));
+    assert_eq!(names(&browser), ["front"]);
+
+    // Another kind, then another context: nothing stays checked.
+    let services = resource_kind(
+        &KindRef::namespaced("", "v1", "services", "Service"),
+        kd_api::resources::KindCategory::Network,
+    );
+    browser.open(services.clone(), NamespaceFilter::all());
+    assert!(browser.checked().is_empty());
+    list(&mut browser, vec![uid_row(&services, "web", "front", "u5")]);
+    check_all(&mut browser, 8);
+    browser.set_context_gen(1);
+    assert_eq!(browser.checked().len(), 1, "the same context");
+    browser.set_context_gen(2);
+    assert!(browser.checked().is_empty());
+}
+
 fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_api::ObjectKey {
     converter.key_of(&page.rows[index].meta)
 }

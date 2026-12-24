@@ -45,6 +45,7 @@ use kd_api::{Kind, ObjectKey, UnixMillis};
 use crate::model::State;
 
 pub use self::merge::{ChainCache, MergeStats, main_cause, merge};
+pub(crate) use self::pods::{not_ready_since, pod_problem};
 pub use self::tracker::{IssueMemory, IssueTiming, IssueTracker, RESOLVE_AFTER_MS};
 
 /// The key of an object of the generic browser (`group`, `plural`).

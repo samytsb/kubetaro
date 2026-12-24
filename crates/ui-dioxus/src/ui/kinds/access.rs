@@ -16,12 +16,6 @@ use kd_catalog::kinds::access::keys;
 use crate::text::display_safe;
 use crate::ui::View;
 
-/// Inline styles of the two tables (the stylesheet has no detail table yet).
-const TABLE_STYLE: &str = "width: 100%; border-collapse: collapse; font-size: var(--fs-sm);";
-const HEAD_STYLE: &str = "text-align: left; font-weight: var(--fw-medium); color: var(--text-3); padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line);";
-const CELL_STYLE: &str = "padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-family: var(--mono); color: var(--text);";
-const LINK_STYLE: &str = "cursor: pointer; text-decoration: underline;";
-
 /// Whether the generic summary leaves a field to this file (drawn as a table here).
 pub fn draws_field(label: &str) -> bool {
     label == keys::FIELD_RULE || label == keys::FIELD_SUBJECT
@@ -72,7 +66,7 @@ fn header(view: &View, titles: [&str; 3]) -> Element {
         thead {
             tr {
                 for (index , title) in titles.into_iter().enumerate() {
-                    th { key: "{index}", style: HEAD_STYLE, scope: "col", "{title}" }
+                    th { key: "{index}", scope: "col", "{title}" }
                 }
             }
         }
@@ -96,14 +90,14 @@ fn rules_table(view: &View, summary: &ResourceSummary) -> Element {
     rsx! {
         section { class: "dsec",
             h3 { "{title}" }
-            table { style: TABLE_STYLE,
+            table { class: "rules",
                 {head}
                 tbody {
                     for (index , (groups , resources , verbs)) in rules.into_iter().enumerate() {
                         tr { key: "{index}",
-                            td { style: CELL_STYLE, "{groups}" }
-                            td { style: CELL_STYLE, "{resources}" }
-                            td { style: CELL_STYLE, "{verbs}" }
+                            td { "{groups}" }
+                            td { "{resources}" }
+                            td { "{verbs}" }
                         }
                     }
                 }
@@ -165,18 +159,13 @@ fn subjects_table(view: &View, summary: &ResourceSummary) -> Element {
                 namespace.as_str()
             };
             let target = subject_key(summary, &kind, raw_namespace, &name);
-            let name_style = if target.is_some() {
-                format!("{CELL_STYLE} {LINK_STYLE}")
-            } else {
-                CELL_STYLE.to_string()
-            };
             let click_view = view.clone();
             rsx! {
                 tr { key: "{index}",
-                    td { style: CELL_STYLE, "{kind}" }
-                    td { style: CELL_STYLE, "{namespace}" }
+                    td { "{kind}" }
+                    td { "{namespace}" }
                     td {
-                        style: "{name_style}",
+                        class: if target.is_some() { "opens" },
                         onclick: move |_| {
                             if let Some(key) = target.clone() {
                                 super::super::badges::open_in_drawer(&click_view, key);
@@ -191,7 +180,7 @@ fn subjects_table(view: &View, summary: &ResourceSummary) -> Element {
     rsx! {
         section { class: "dsec",
             h3 { "{title}" }
-            table { style: TABLE_STYLE,
+            table { class: "rules",
                 {head}
                 tbody { {rows.into_iter()} }
             }

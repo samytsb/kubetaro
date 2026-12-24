@@ -291,7 +291,7 @@ fn the_chooser_starts_on_the_default_container() {
     ui.protected.chooser = chooser_for(&pod_detail());
     fixture.data.detail = Some(Box::new(pod_detail()));
     let html = render(fixture, ui);
-    assert!(html.contains("class=\"dialog exec-chooser\""));
+    assert!(html.contains("class=\"dialog exec-chooser on-slab\""));
     assert!(html.contains("role=\"listbox\""));
     for name in ["migrate", "envoy", "app"] {
         assert!(html.contains(&format!("<span class=\"mono\">{name}</span>")));
@@ -566,7 +566,7 @@ fn the_answers_of_an_exec_become_a_toast_or_a_banner() {
     let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
     let launched = catalog().text_with(keys::EXEC_LAUNCHED, &[("terminal", "Terminal")]);
     assert!(html.contains(&format!(
-        "<div class=\"toast\" role=\"status\">{}</div>",
+        "<div class=\"toast on-slab\" role=\"status\">{}</div>",
         esc(&launched)
     )));
 
@@ -801,7 +801,7 @@ fn the_protected_buttons_take_no_pointer_event_while_the_guard_runs() {
     // A detail built without `open_detail` has no guard.
     let html = render(secret_fixture(), secret_ui());
     assert!(!html.contains("guarded"));
-    let css = include_str!("../assets/app.css");
+    let css = include_str!("../assets/overlays.css");
     assert!(css.contains(".guarded { pointer-events: none; }"));
 }
 

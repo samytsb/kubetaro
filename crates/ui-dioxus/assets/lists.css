@@ -1,23 +1,25 @@
 /* ======================================================================
    Lists (Triage, frame A2): the saved-view tabs of the main bar, the filter row
    (tokens, the "/" field, the sort label), the table edge to edge (34 px rows under a
-   32 px header) and the detail drawer on its right (--drawer-w, docked from 1 280 px,
+   32 px header) and the detail drawer on its right (560 px at first, docked from 1 280 px,
    over the list below). Colors and shared sizes are kd-tokens variables.
    ====================================================================== */
 
 /* ---------- Saved views in the main bar ---------- */
-/* The tabs keep their width (never a tab cut through its count): the informational
-   items of the right group give up theirs instead (app.css). */
-.vtabs { flex: none; display: flex; gap: 2px; margin-left: var(--space-2); }
+/* The tab of the view shown is inverted, on the air of the bar. In a narrow window the
+   tabs give up width before the pill of the bar does: a name ends with an ellipsis (whole in
+   its tooltip), a count is never cut. */
+.vtabs { flex: 0 100000 auto; min-width: 0; display: flex; gap: 2px; margin-left: var(--space-1); }
 .vtab {
-  flex: none; height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px;
-  border: var(--border) solid transparent; border-radius: var(--radius-md); background: transparent;
-  font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); cursor: pointer; white-space: nowrap;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+  flex: 0 1 auto; min-width: 0; height: var(--r-size-control); padding: 0 10px; display: inline-flex; align-items: center; gap: 6px;
+  border: 0; border-radius: var(--r-radius-control); background: transparent;
+  font-size: 13px; font-weight: 560; color: var(--text-2); cursor: pointer; white-space: nowrap;
 }
+.vtab .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vtab:hover { background: var(--hover-wash); color: var(--text); }
-.vtab.on { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); border-color: var(--line); }
-.vtab .c { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.vtab.on { flex: none; color: var(--r-on-solid); background: var(--r-solid); }
+.vtab .c { flex: none; font-size: 12px; font-weight: 440; color: var(--text-3); }
+.vtab.on .c { color: inherit; }
 
 /* ---------- A list page: no padding, the table runs edge to edge ---------- */
 .center.list { padding: 0; }
@@ -61,14 +63,14 @@
 .ns-pick .tok { z-index: 1; }
 .ns-pick.open .tok { background: var(--hover-wash); }
 .ns-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: 260px; padding: var(--space-1);
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: 260px; padding: 6px;
   display: flex; flex-direction: column; gap: var(--space-1); white-space: nowrap;
-  border-radius: var(--radius-xl); background: var(--raised); color: var(--text); font-size: var(--fs-md);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
+  border-radius: var(--r-radius-panel); background: var(--raised); color: var(--text); font-size: 13px;
+  box-shadow: var(--popover-shadow);
   animation: popover-in var(--dur-panel) var(--ease-out);
 }
 .ns-search {
-  flex: none; display: flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--space-2);
+  flex: none; display: flex; align-items: center; gap: 6px; height: var(--r-size-menu-item); padding: 0 10px;
   border-bottom: var(--border) solid var(--line); color: var(--text-3); cursor: text;
 }
 .ns-search .icon { flex: none; }
@@ -80,7 +82,6 @@
 .ns-search input::placeholder { color: var(--text-3); }
 .ns-search input:focus-visible { outline: none; box-shadow: none; }
 .ns-list { max-height: 320px; overflow-y: auto; }
-.ns-list .option { gap: var(--space-2); padding: 0 var(--space-2); }
 .ns-list .option .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ns-list .option .name.mono { overflow-wrap: normal; }
 /* The checkbox of a namespace: a ring, filled with the primary button colour when the
@@ -137,9 +138,12 @@
 }
 .cols-toggle:hover { background: var(--hover-wash); color: var(--text); }
 .fbar-right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
-.fbar-right .frozen { flex: none; }
+/* Beside an open drawer the sort gives way first, then the pill ends with an ellipsis. */
+.fbar-right .frozen { flex: 0 1 auto; min-width: 0; }
+.fbar-right .frozen i { flex: none; }
+.fbar-right .frozen .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sortlbl {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent;
+  flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: transparent;
   font-size: var(--fs-md); color: var(--text-3); cursor: pointer; transition: color var(--dur-hover) var(--ease-out);
 }
 .sortlbl:hover { color: var(--text-2); }
@@ -148,8 +152,142 @@
 .center.list .table { border-radius: 0; box-shadow: none; }
 .center.list .th { padding: 0 10px; }
 .center.list .cell { padding: 0 10px; }
-.center.list .row > .cell:first-child, .center.list .thead > .th:first-child { padding-left: 18px; }
+/* The name follows the box of the row, which holds the padding of the panel. */
+.center.list .row > .rcheck + .cell, .center.list .thead > .rcheck + .th { padding-left: 10px; }
 .center.list .row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* ---------- The boxes of the checked rows (src/ui/checks.rs) ---------- */
+/* The first track of a list (CHECK_WIDTH, src/table.rs), in the header and in the rows. The
+   whole cell takes the click: the box alone is too small a target. */
+.rcheck {
+  height: 100%; min-width: 0; padding: 0 0 0 var(--content-pad); display: flex; align-items: center;
+  border: 0; background: transparent; cursor: pointer;
+}
+.rcheck.none { cursor: default; }
+.rcheck > .box {
+  flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
+}
+.rcheck:hover > .box { box-shadow: inset 0 0 0 1px var(--text-2); background: var(--hover-wash); }
+.rcheck > .box.on, .rcheck > .box.some { background: var(--btn-bg); box-shadow: none; }
+.rcheck:hover > .box.on, .rcheck:hover > .box.some { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
+/* On a row: under the pointer, on the current row, and on every row once one is checked
+   (`.checking`). The one of the header is always there. */
+.row > .rcheck > .box { opacity: 0; }
+.row:hover > .rcheck > .box, .row.sel > .rcheck > .box, .table.checking .row > .rcheck > .box { opacity: 1; }
+/* A checked row takes a wash of the accent, never an edge: the 2 px edge and the neutral
+   wash stay those of the current row. */
+.center.list .row.checked { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.center.list .row.checked:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.center.list .row.sel.checked { background: color-mix(in srgb, var(--accent) 19%, transparent); }
+/* Tertiary text is never drawn on a tinted row. */
+.row.checked .st.done { color: var(--text-2); }
+
+/* ---------- The bar of the checked rows (src/ui/group.rs) ---------- */
+/* At the bottom of the table, over the rows, centred. The slot is the container of the
+   queries below, never the table: a container also holds what is `fixed` in it, and the
+   menu of a row has its catcher there. Under the menu of a row (6). When the drawer lies over
+   the list, its right edge is the one of the drawer (set by Rust). */
+.selbar-slot {
+  position: absolute; z-index: 3; left: 0; bottom: var(--r-size-md); padding: 0 var(--space-3);
+  display: flex; justify-content: center; container-type: inline-size; pointer-events: none;
+}
+.selbar {
+  min-width: 0; max-width: 100%; height: var(--r-size-selection-bar); padding: 0 6px 0 var(--space-4);
+  display: flex; align-items: center; gap: 2px; white-space: nowrap; pointer-events: auto;
+  border-radius: var(--r-radius-panel); background: var(--pop); box-shadow: 0 0 0 1px var(--r-slab-ring), 0 4px 28px 4px var(--r-cast);
+  font-size: 13px; animation: selbar-in var(--r-t-toast) var(--r-ease-enter);
+}
+@keyframes selbar-in { from { opacity: 0; transform: translateY(10px); } }
+/* "12 Pods sélectionnés", then how many of them the filter hides. */
+.selbar > .count { min-width: 0; margin-right: var(--space-2); display: flex; overflow: hidden; white-space: pre; color: var(--text); }
+/* A long kind is cut before any number is. */
+.selbar > .count > * { flex: none; }
+.selbar > .count > .word { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.selbar > .count b { font-weight: 630; font-variant-numeric: tabular-nums; }
+.selbar > .count .hid { color: var(--warning-text); }
+.selbar > .count .short { display: none; }
+.selbar > .sep { flex: none; width: var(--border); height: 18px; margin: 0 6px; background: var(--line); }
+/* An action: an icon, its word, its key. No ground at rest, as in the bar of a detail. */
+.selbar > .act {
+  flex: none; height: var(--r-size-menu-item); padding: 0 10px; display: inline-flex; align-items: center; gap: 7px;
+  border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text); font-weight: 500; cursor: pointer;
+}
+.selbar > .act .icon { color: var(--text-2); }
+.selbar > .act:hover { background: var(--hover-wash); }
+.selbar > .act:active { background: var(--r-slab-wash-2); }
+.selbar > .act.danger, .selbar > .act.danger .icon { color: var(--critical-text); }
+.selbar > .act.clear { padding: 0 var(--space-2); color: var(--text-2); }
+.selbar > .act[aria-disabled="true"], .selbar > .act[aria-disabled="true"] .icon { color: var(--text-3); background: transparent; }
+.selbar > .act[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+/* A narrow list (beside an open drawer). What a tooltip can say goes first: the keycaps and
+   "Copier les noms", then "sélectionnés", then the words of the actions. How many rows are
+   checked, how many are hidden and "Supprimer…" stay down to the narrowest list (400 px): a
+   long kind is cut before them. A kind with several actions (`.many`, `.most`) starts
+   earlier, a bar that says how many are hidden (`.hides`) too. Measured in the five
+   languages, with 1 000 rows checked and most of them hidden. */
+@container (max-width: 570px) {
+  .selbar .kbd, .selbar > .copy .t { display: none; }
+  .selbar > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 760px) {
+  .selbar.hides > .count .whole { display: none; }
+  .selbar.hides > .count .short { display: inline; }
+}
+@container (max-width: 690px) {
+  .selbar.hides .kbd, .selbar.hides > .copy .t { display: none; }
+  .selbar.hides > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 490px) { .selbar.hides .long { display: none; } }
+@container (max-width: 870px) {
+  .selbar.many .kbd, .selbar.many > .copy .t { display: none; }
+  .selbar.many > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 680px) { .selbar.many .long { display: none; } }
+@container (max-width: 590px) { .selbar.many > .act:not(.danger) .t { display: none; } }
+@container (max-width: 1060px) {
+  .selbar.many.hides > .count .whole { display: none; }
+  .selbar.many.hides > .count .short { display: inline; }
+}
+@container (max-width: 990px) {
+  .selbar.many.hides .kbd, .selbar.many.hides > .copy .t { display: none; }
+  .selbar.many.hides > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 800px) { .selbar.many.hides .long { display: none; } }
+@container (max-width: 730px) { .selbar.many.hides > .act:not(.danger) .t { display: none; } }
+/* CronJobs: one action more. */
+@container (max-width: 950px) {
+  .selbar.most .kbd, .selbar.most > .copy .t { display: none; }
+  .selbar.most > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 730px) { .selbar.most .long { display: none; } }
+@container (max-width: 650px) { .selbar.most > .act:not(.danger) .t { display: none; } }
+@container (max-width: 1180px) {
+  .selbar.most.hides > .count .whole { display: none; }
+  .selbar.most.hides > .count .short { display: inline; }
+}
+@container (max-width: 1100px) {
+  .selbar.most.hides .kbd, .selbar.most.hides > .copy .t { display: none; }
+  .selbar.most.hides > .act { padding: 0 var(--space-2); }
+}
+@container (max-width: 900px) { .selbar.most.hides .long { display: none; } }
+@container (max-width: 830px) { .selbar.most.hides > .act:not(.danger) .t { display: none; } }
+/* The names can still be copied from the menu of a checked row. */
+@container (max-width: 540px) { .selbar.most.hides > .copy { display: none; } }
+@container (max-width: 480px) {
+  .selbar.many.hides > .copy, .selbar.many.hides > .danger .icon { display: none; }
+  .selbar.many.hides > .sep { margin: 0 2px; }
+}
+@container (max-width: 400px) {
+  .selbar { padding-left: var(--space-3); }
+  .selbar > .sep { margin: 0 2px; }
+}
+/* The room of the bar after the last row (SELECTION_ROOM, src/table.rs): its height and
+   its two margins. */
+.table.checking .table-scroll > .spacer:last-child { box-sizing: content-box; padding-bottom: calc(var(--r-size-selection-bar) + 2 * var(--r-size-md)); }
+/* A toast ("5 noms copiés") stands over the bar, not on it. */
+.app:has(.selbar) .toast { bottom: calc(var(--main-inset) + var(--r-size-selection-bar) + 2 * var(--r-size-md)); }
+@media (prefers-reduced-motion: reduce) { .selbar { animation: none; } }
 
 /* ---------- The "⋮" of a row and its menu (src/ui/row_menu.rs) ---------- */
 /* The last track of a list (ROW_MENU_WIDTH, src/table.rs): the button, then
@@ -162,14 +300,9 @@
 .row:hover > .rmenu > .icon-btn, .row.sel > .rmenu > .icon-btn, .irow:hover > .rmenu > .icon-btn,
 .irow.on > .rmenu > .icon-btn, .rmenu.open > .icon-btn { opacity: 1; }
 .rmenu.open > .icon-btn { background: var(--hover-wash); color: var(--text); }
-/* The menu: over the rows of a table, its top set from the row (under it, over it near
-   the bottom), its right edge under the "⋮"; under the "⋮" of an issue. */
-.pmenu.rowmenu { bottom: auto; right: var(--space-3); }
-.rmenu > .pmenu.rowmenu { top: calc(100% + var(--space-1)); right: 0; }
-.pmenu-item.on { background: var(--hover-wash); }
-
 /* ---------- Columns of the main panel with the drawer docked ---------- */
-.cols.with-drawer { grid-template-columns: minmax(0, 1fr) var(--drawer-w); }
+/* The drawer brings its own width, set by Rust. */
+.cols.with-drawer { grid-template-columns: minmax(0, 1fr) auto; }
 
 /* ---------- Side panels: the detail drawer and the issue pane ---------- */
 .drawer, .pane {
@@ -230,18 +363,6 @@
 .plink:hover { text-decoration-color: var(--link); }
 /* The "⋯" menus (the drawer, the Why, a row). */
 .pmore { margin-left: auto; position: relative; }
-.pmenu {
-  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; min-width: 200px; padding: var(--space-1);
-  border-radius: var(--radius-lg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-}
-.pmenu-item {
-  width: 100%; height: 30px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2);
-  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: var(--fs-md); cursor: pointer;
-}
-.pmenu-item:hover { background: var(--hover-wash); }
-.pmenu-item .icon { color: var(--text-3); }
-.pmenu-item .kbd { margin-left: auto; }
-
 /* The issue pane: the shared "Why?". */
 .pchain { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .pchain > .chain.inpane { flex: 1; min-height: 0; background: transparent; }

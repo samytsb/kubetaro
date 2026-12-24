@@ -30,23 +30,20 @@ use kd_api::codes::param;
 use kd_api::protected::{
     ProtectedAction, WriteFacts, WriteNote, is_cron_job, is_node, restartable, scalable,
 };
-use kd_api::resources::{GenericRow, ResourceId};
-use kd_api::{Code, Kind, ObjectKey, Params, UnixMillis};
-use kd_core::kinds::RowCells;
+use kd_api::resources::GenericRow;
+use kd_api::{Code, ObjectKey, Params, UnixMillis};
 use kd_core::trigger::{TriggerRequest, manual_job_name};
 use kd_core::workload::{WorkloadChange, WorkloadRequest};
 use serde_json::Value;
 
+use super::held_index::{HeldIndex, HeldRow};
 use crate::kinds::KindHost;
 
 /// The annotation Argo CD sets on what it applies: `<application>:<group>/<kind>:...`.
-const ARGO_TRACKING_ID: &str = "argocd.argoproj.io/tracking-id";
+pub(super) const ARGO_TRACKING_ID: &str = "argocd.argoproj.io/tracking-id";
 
 /// The label Argo CD sets when it is configured to track with its own label.
-const ARGO_INSTANCE_LABEL: &str = "argocd.argoproj.io/instance";
-
-/// The group and plural of the HorizontalPodAutoscalers.
-const HPA: (&str, &str) = ("autoscaling", "horizontalpodautoscalers");
+pub(super) const ARGO_INSTANCE_LABEL: &str = "argocd.argoproj.io/instance";
 
 /// The object a confirmed scale, restart, cordon or suspend sends its one `PATCH` for
 /// (a trigger: the CronJob it reads, then the Job it creates), as the popup showed it.
@@ -120,6 +117,18 @@ pub(crate) fn resolve(
     action: &ProtectedAction,
     now: UnixMillis,
 ) -> Result<WriteTarget, (Code, Params)> {
+    let held = HeldIndex::of(kinds, [action.object()]);
+    resolve_in(kinds, action, now, &held)
+}
+
+/// [`resolve`], for an object of an index already built (a group reads the rows once
+/// for all of its objects).
+pub(super) fn resolve_in(
+    kinds: &KindHost,
+    action: &ProtectedAction,
+    now: UnixMillis,
+    held: &HeldIndex<'_>,
+) -> Result<WriteTarget, (Code, Params)> {
     let object = action.object();
     let (applies, namespaced) = match action {
         ProtectedAction::Scale { .. } => (scalable(object.kind), true),
@@ -167,14 +176,14 @@ pub(crate) fn resolve(
         return Err((Code::ProtectedInvalidTarget, params(&kind.name, object)));
     }
     let detail = kinds.detail_object(object);
-    let row = kinds.held_rows().find(|(_, row)| &row.key == object);
+    let row = held.row(object);
     let uid = detail
         .and_then(|object| object.pointer("/metadata/uid"))
         .and_then(Value::as_str)
         .filter(|uid| !uid.is_empty())
         .map(str::to_string)
         .or_else(|| {
-            row.and_then(|(_, row)| row.uid.clone())
+            row.and_then(|held| held.row.uid.clone())
                 .filter(|uid| !uid.is_empty())
         });
     let Some(uid) = uid else {
@@ -188,15 +197,20 @@ pub(crate) fn resolve(
         target.replicas = detail
             .and_then(|object| object.pointer("/spec/replicas"))
             .and_then(Value::as_u64)
-            .or_else(|| row.and_then(|(columns, row)| row_replicas(columns, row)))
+            .or_else(|| row.and_then(|held| row_replicas(&held)))
             .and_then(|replicas| u32::try_from(replicas).ok());
     }
     match action {
         ProtectedAction::Scale { .. } => {
-            target.notes = scale_notes(kinds, &target, detail, row.map(|(_, row)| row));
+            target.notes = held
+                .autoscalers(target.namespace.as_deref(), &target.kind_name, &target.name)
+                .into_iter()
+                .map(|name| WriteNote::Autoscaler { name })
+                .chain(argo_note(detail, row.map(|held| held.row)))
+                .collect();
         }
         ProtectedAction::Suspend { .. } => {
-            target.notes = argo_note(detail, row.map(|(_, row)| row))
+            target.notes = argo_note(detail, row.map(|held| held.row))
                 .into_iter()
                 .collect();
         }
@@ -207,12 +221,8 @@ pub(crate) fn resolve(
 
 /// The replicas a row shows: `Desired` (a ReplicaSet), else the total of `Ready`
 /// ("2/3": a Deployment, a StatefulSet).
-fn row_replicas(columns: &[kd_api::resources::ColumnDef], row: &GenericRow) -> Option<u64> {
-    let cells = RowCells {
-        columns,
-        cells: &row.cells,
-        now: None,
-    };
+fn row_replicas(held: &HeldRow<'_>) -> Option<u64> {
+    let cells = held.cells();
     cells
         .integer("Desired")
         .and_then(|desired| u64::try_from(desired).ok())
@@ -222,44 +232,9 @@ fn row_replicas(columns: &[kd_api::resources::ColumnDef], row: &GenericRow) -> O
         })
 }
 
-/// The notes of the popup of a scale: the HPAs held that target the workload, then the
-/// Argo CD tracking ([`argo_note`]).
-fn scale_notes(
-    kinds: &KindHost,
-    target: &WriteTarget,
-    detail: Option<&Value>,
-    row: Option<&GenericRow>,
-) -> Vec<WriteNote> {
-    let reference = format!("{}/{}", target.kind_name, target.name);
-    let hpa = Kind::Resource(ResourceId::of(HPA.0, HPA.1));
-    let mut autoscalers: Vec<String> = kinds
-        .held_rows()
-        .filter(|(_, row)| {
-            row.key.kind == hpa && row.key.namespace.as_deref() == target.namespace.as_deref()
-        })
-        .filter(|(columns, row)| {
-            let cells = RowCells {
-                columns,
-                cells: &row.cells,
-                now: None,
-            };
-            cells.text("Reference") == Some(reference.as_str())
-        })
-        .map(|(_, row)| row.key.name.clone())
-        .collect();
-    autoscalers.sort();
-    autoscalers.dedup();
-    let mut notes: Vec<WriteNote> = autoscalers
-        .into_iter()
-        .map(|name| WriteNote::Autoscaler { name })
-        .collect();
-    notes.extend(argo_note(detail, row));
-    notes
-}
-
 /// The Argo CD tracking of an object: its `argocd.argoproj.io/tracking-id` annotation
 /// (the detail), else its `argocd.argoproj.io/instance` label (the detail, the row).
-fn argo_note(detail: Option<&Value>, row: Option<&GenericRow>) -> Option<WriteNote> {
+pub(super) fn argo_note(detail: Option<&Value>, row: Option<&GenericRow>) -> Option<WriteNote> {
     let tracking = detail
         .and_then(|object| object.pointer("/metadata/annotations"))
         .and_then(|annotations| annotations.get(ARGO_TRACKING_ID))

@@ -716,6 +716,10 @@ pub fn download_toast(view: &View) -> Element {
     let Some(notice) = view.ui.download.clone() else {
         return rsx! {};
     };
+    // One toast at a time: the answer to an action first.
+    if super::protected::shows_toast(view) {
+        return rsx! {};
+    }
     if wall_clock().saturating_sub(notice.at) > DOWNLOAD_TOAST_MS {
         return rsx! {};
     }
@@ -742,7 +746,7 @@ pub fn download_toast(view: &View) -> Element {
         .then(|| catalog.text(dkeys::LOGS_SHOW_IN_FINDER));
     rsx! {
         div {
-            class: if notice.result.is_ok() { "toast download" } else { "toast download failed" },
+            class: if notice.result.is_ok() { "toast download on-slab" } else { "toast download failed on-slab" },
             role: "status",
             span { class: "t", title: "{text}", "{text}" }
             if let (Some(reveal), Some(path)) = (reveal, path) {

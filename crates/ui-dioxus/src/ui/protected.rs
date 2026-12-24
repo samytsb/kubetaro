@@ -3,7 +3,7 @@
 //! and the toast. The buttons of the action bar ("Shell", "Mettre à l'échelle…",
 //! "Redémarrer…", "Cordonner…", "Drainer…", "Déclencher…", "Suspendre…", "Éditer",
 //! "Supprimer…") are drawn by [`super::actions`]; the editor of an edit by
-//! [`super::edit`].
+//! [`super::edit`], the popup of a group by [`super::group`].
 //!
 //! The rules come from [`crate::protected`]; this module draws them and wires the
 //! buttons. Everything the host must decide goes to it as a command: the UI asks, shows
@@ -23,22 +23,25 @@ use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
 use kd_api::edit::{EditChangeKind, EditFacts};
+use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
     WriteNote,
 };
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
+use kd_catalog::group::{keys as group_keys, toast_key};
 use kd_catalog::keys;
 
 use super::{Handles, View, icons};
 use crate::clipboard;
 use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::protected::{
-    ConfirmButton, ContainerChooser, ExecBanner, ProtectedKey, ProtectedModal, ProtectedNotice,
-    ScaleDialog, Toast, action_guarded, cancel_commands, exec_block, exec_click,
-    forget_on_navigation, held_replicas, modal, modal_key, move_chooser, open_pending_exec,
-    popup_guard_end, prefill_scale, press_action, reconcile_popup, write_in_flight,
+    ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedKey, ProtectedModal,
+    ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands, exec_block, exec_click,
+    forget_on_navigation, held_replicas, leave_group, modal, modal_key, move_chooser,
+    open_pending_exec, popup_guard_end, prefill_scale, press_action, reconcile_popup,
+    write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -164,7 +167,7 @@ pub fn dialog_open(view: &View) -> bool {
 /// The keys while a protected dialog is open; returns whether one was open (the dialog
 /// then owns every key: the window shortcuts are off). In the popup, Enter activates
 /// only the button that has the focus (never by default: the key is held), and Tab
-/// stays between its two buttons.
+/// stays between its two buttons (and the names of a group).
 pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> bool {
     let ui = view.state.peek().clone();
     let data = view.host_data.peek().protected.clone();
@@ -175,6 +178,10 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
         ProtectedKey::Cancel => {
             event.prevent_default();
             cancel(view);
+        }
+        ProtectedKey::Leave => {
+            event.prevent_default();
+            leave(view, false);
         }
         ProtectedKey::Press => {
             event.prevent_default();
@@ -187,6 +194,7 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             let usable = match button {
                 ConfirmButton::Action => !ui.protected.popup.sent,
                 ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
+                ConfirmButton::Names => true,
             };
             if usable {
                 view.update(|ui| {
@@ -222,8 +230,13 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
 /// "Annuler" or Escape: the chooser or the scale dialog closes, or the confirmation is
 /// cancelled. The focus goes back to the region it was in. A delete, an edit, a scale
 /// or a restart already sent cannot be cancelled: nothing happens until the host
-/// answers.
+/// answers. Escape on the popup of a group cancels it, stops it or closes its result
+/// ([`leave`]).
 pub fn cancel(view: &View) {
+    if view.host_data.peek().protected.group.request().is_some() {
+        leave(view, true);
+        return;
+    }
     let pending = view.host_data.peek().protected.confirmation.clone();
     if pending.is_some() {
         let commands = cancel_commands(
@@ -242,6 +255,37 @@ pub fn cancel(view: &View) {
     view.update(|ui| {
         ui.protected.chooser = None;
         ui.protected.scale = None;
+        ui.protected.group.scale = None;
+        ui.protected.popup = crate::protected::ConfirmPopup::default();
+        vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
+    });
+}
+
+/// The safe button of the popup of a group, or Escape (`escape`): "Annuler" before it is
+/// sent, "Arrêter" while it runs (the popup stays until the last answer), "Fermer" on its
+/// result ([`leave_group`]). A popup that closes gives the focus back to its region.
+pub(super) fn leave(view: &View, escape: bool) {
+    let protected = view.host_data.peek().protected.clone();
+    let mut next = view.state.peek().clone();
+    let command = match leave_group(&mut next, &protected, escape) {
+        GroupLeave::Stay => return,
+        GroupLeave::Stop(command) => {
+            send(&view.app.source, &view.frame, command);
+            view.update(move |ui| {
+                ui.protected.popup = next.protected.popup;
+                Vec::new()
+            });
+            return;
+        }
+        GroupLeave::Cancel(command) => Some(command),
+        GroupLeave::Close => None,
+    };
+    if let Some(command) = command {
+        send(&view.app.source, &view.frame, command);
+    }
+    let mut data = view.host_data;
+    data.with_mut(|data| data.protected.group.close());
+    view.update(|ui| {
         ui.protected.popup = crate::protected::ConfirmPopup::default();
         vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
     });
@@ -251,8 +295,20 @@ pub fn cancel(view: &View) {
 /// scale to the replicas typed (or says why it cannot run), and the dialog closes. The
 /// focus goes back to the region it was in, as on "Annuler": the field that had it is
 /// gone, and a refusal is a toast with no popup to take it. Nothing while the field is
-/// not a number from 0 to the maximum.
+/// not a number from 0 to the maximum. The dialog of a group asks for the group.
 pub fn submit_scale(view: &View) {
+    let group = view.state.peek().protected.group.scale.clone();
+    if let Some(dialog) = group {
+        let list = super::row_menu::nav_table(&view.frame, dialog.table);
+        view.update(|ui| {
+            let Some(mut effects) = crate::group::submit_scale(ui, list) else {
+                return Vec::new();
+            };
+            effects.push(Effect::Focus(FocusTarget::of_region(ui.focus)));
+            effects
+        });
+        return;
+    }
     let mut next = view.state.peek().protected.clone();
     let Some(command) = crate::protected::submit_scale(&mut next) else {
         return;
@@ -267,9 +323,11 @@ pub fn submit_scale(view: &View) {
 /// The action button of the popup ("Supprimer", "Ouvrir le shell") clicked, or Enter
 /// while it has the focus: sends the confirmation once, unless its guard runs
 /// ([`press_action`]). The popup then waits for the host; the keys stay with the window
-/// (the button, now disabled, cannot keep the focus).
+/// (the button, now disabled, cannot keep the focus). For a group the focus goes to
+/// "Arrêter", which comes in place of "Annuler".
 pub fn press(view: &View) {
     let data = view.host_data.peek().protected.clone();
+    let group = data.group.request().is_some();
     let mut next = view.state.peek().clone();
     let Some(command) = press_action(&mut next, &data) else {
         return;
@@ -279,6 +337,9 @@ pub fn press(view: &View) {
         ui.protected.popup = next.protected.popup;
         Vec::new()
     });
+    if group {
+        return;
+    }
     if let Some(app) = view.handles.app.peek().clone() {
         spawn(async move {
             let _ = app.set_focus(true).await;
@@ -287,9 +348,21 @@ pub fn press(view: &View) {
 }
 
 /// Remembers a mounted button of the popup, for Tab to move to it.
-fn remember_popup_button(handles: Handles, button: ConfirmButton, element: Rc<MountedData>) {
+pub(super) fn remember_popup_button(
+    handles: Handles,
+    button: ConfirmButton,
+    element: Rc<MountedData>,
+) {
     let mut buttons = handles.popup_buttons;
     buttons.write().insert(button, element);
+}
+
+/// Gives the DOM focus to an element as it comes on screen (best effort).
+pub(super) fn focus_on_mount(event: &MountedEvent) {
+    let element = event.data();
+    spawn(async move {
+        let _ = element.set_focus(true).await;
+    });
 }
 
 /// Gives the DOM focus to a button of the popup (best effort).
@@ -303,14 +376,14 @@ fn focus_popup_button(handles: Handles, button: ConfirmButton) {
 }
 
 /// A button of the popup took the focus (Tab, a click, the focus given when it opens).
-fn popup_focused(mut state: Signal<UiState>, button: ConfirmButton) {
+pub(super) fn popup_focused(mut state: Signal<UiState>, button: ConfirmButton) {
     if state.peek().protected.popup.focus != Some(button) {
         state.with_mut(|ui| ui.protected.popup.focus = Some(button));
     }
 }
 
 /// A button of the popup lost the focus: Enter activates nothing until one has it again.
-fn popup_blurred(mut state: Signal<UiState>, button: ConfirmButton) {
+pub(super) fn popup_blurred(mut state: Signal<UiState>, button: ConfirmButton) {
     if state.peek().protected.popup.focus == Some(button) {
         state.with_mut(|ui| ui.protected.popup.focus = None);
     }
@@ -413,6 +486,8 @@ pub fn dialogs(view: &View) -> Element {
         Some(ProtectedModal::Confirm(request)) => confirm_dialog(view, &request),
         Some(ProtectedModal::Scale(dialog)) => scale_dialog(view, &dialog),
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
+        Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
+        Some(ProtectedModal::Group(step)) => super::group::dialog(view, step),
         None => rsx! {},
     }
 }
@@ -636,7 +711,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog protected-confirm",
+            class: "dialog protected-confirm on-slab",
             role: "alertdialog",
             "aria-modal": "true",
             "aria-label": "{title}",
@@ -876,23 +951,26 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
         catalog.text(keys::CONFIRM_NAMESPACE),
         catalog.text(keys::CONFIRM_OBJECT),
     ];
-    let field_label = catalog.text(keys::SCALE_REPLICAS);
     let current = dialog.current.map(|replicas| {
         catalog.text_with(keys::SCALE_CURRENT, &[("replicas", &replicas.to_string())])
     });
     let bounds = catalog.text_with(keys::SCALE_BOUNDS, &[("max", &MAX_REPLICAS.to_string())]);
+    let help = match current {
+        Some(current) => format!("{current} · {bounds}"),
+        None => bounds,
+    };
+    let field = replicas_field(view, &dialog.value, help, |ui, text| {
+        crate::protected::type_scale(&mut ui.protected, text);
+    });
     let cancel_label = catalog.text(keys::ACTION_CANCEL);
     let continue_label = catalog.text(keys::SCALE_CONTINUE);
     let ready = dialog.replicas().is_some();
-    let value = dialog.value.clone();
-    let max_length = MAX_REPLICAS.to_string().len().to_string();
-    let input_view = view.clone();
     let cancel_view = view.clone();
     let submit_view = view.clone();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog protected-confirm port-forward scale",
+            class: "dialog protected-confirm port-forward scale on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",
@@ -916,41 +994,7 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
                     }
                 }
             }
-            div { class: "pf-fields",
-                div { class: "pf-field",
-                    label { r#for: SCALE_FIELD_ID, "{field_label}" }
-                    input {
-                        id: SCALE_FIELD_ID,
-                        r#type: "text",
-                        inputmode: "numeric",
-                        maxlength: "{max_length}",
-                        spellcheck: "false",
-                        autocomplete: "off",
-                        value: "{value}",
-                        "aria-describedby": SCALE_BOUNDS_ID,
-                        onmounted: move |event| {
-                            let element = event.data();
-                            spawn(async move {
-                                let _ = element.set_focus(true).await;
-                            });
-                        },
-                        oninput: move |event| {
-                            let text = event.value();
-                            input_view.update(move |ui| {
-                                crate::protected::type_scale(&mut ui.protected, text);
-                                Vec::new()
-                            });
-                        },
-                    }
-                    span { class: "pf-help", id: SCALE_BOUNDS_ID,
-                        if let Some(current) = current {
-                            "{current} · {bounds}"
-                        } else {
-                            "{bounds}"
-                        }
-                    }
-                }
-            }
+            {field}
             div { class: "dialog-actions",
                 button {
                     class: "btn",
@@ -965,6 +1009,45 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
                     onclick: move |_| submit_scale(&submit_view),
                     "{continue_label}"
                 }
+            }
+        }
+    }
+}
+
+/// The number field of a dialog of the replicas: `value`, focused as it opens, `help`
+/// under it; `typed` keeps the new text.
+pub(super) fn replicas_field(
+    view: &View,
+    value: &str,
+    help: String,
+    typed: fn(&mut UiState, String),
+) -> Element {
+    let label = view.catalog().text(keys::SCALE_REPLICAS);
+    let max_length = MAX_REPLICAS.to_string().len().to_string();
+    let view = view.clone();
+    rsx! {
+        div { class: "pf-fields",
+            div { class: "pf-field",
+                label { r#for: SCALE_FIELD_ID, "{label}" }
+                input {
+                    id: SCALE_FIELD_ID,
+                    r#type: "text",
+                    inputmode: "numeric",
+                    maxlength: "{max_length}",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    value: "{value}",
+                    "aria-describedby": SCALE_BOUNDS_ID,
+                    onmounted: move |event| focus_on_mount(&event),
+                    oninput: move |event| {
+                        let text = event.value();
+                        view.update(move |ui| {
+                            typed(ui, text);
+                            Vec::new()
+                        });
+                    },
+                }
+                span { class: "pf-help", id: SCALE_BOUNDS_ID, "{help}" }
             }
         }
     }
@@ -1138,7 +1221,7 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog exec-chooser",
+            class: "dialog exec-chooser on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",
@@ -1384,6 +1467,14 @@ fn names_object(code: Code) -> bool {
     )
 }
 
+/// Whether the toast of the last action shows ([`toast`]): no other one does then.
+pub(super) fn shows_toast(view: &View) -> bool {
+    matches!(
+        view.data.protected.notice,
+        Some(ProtectedNotice::Toast { .. })
+    )
+}
+
 /// The toast of the last action: "Shell ouvert dans Terminal", "Drainage ouvert dans
 /// Terminal", "Commande copiée", what a write did ("Cordonné : Node worker-1", "Job
 /// backup-manual-tq6nvk créé depuis CronJob backup"…), or why an action did not run. A
@@ -1477,6 +1568,29 @@ pub fn toast(view: &View) -> Element {
             };
             catalog.text_with(key, &[("kind", &kind), ("name", &name)])
         }
+        Toast::Group {
+            action,
+            kind,
+            count,
+        } => {
+            let word = crate::group::kind_word(catalog, &view.frame.kinds, kind, *count as usize);
+            let replicas = match action {
+                GroupAction::Scale { replicas } => replicas.to_string(),
+                _ => String::new(),
+            };
+            catalog.text_with(
+                toast_key(*action),
+                &[
+                    ("count", &catalog.count(u64::from(*count))),
+                    ("kind", &word),
+                    ("replicas", &replicas),
+                ],
+            )
+        }
+        Toast::NamesCopied { count } => {
+            let count = u64::try_from(*count).unwrap_or(u64::MAX);
+            catalog.text_count(group_keys::NAMES_COPIED, count, &[])
+        }
         Toast::Triggered { job, kind, name } => {
             let job = display_safe(job).into_owned();
             let kind = display_safe(kind).into_owned();
@@ -1501,7 +1615,7 @@ pub fn toast(view: &View) -> Element {
         }
     };
     rsx! {
-        div { class: "toast", role: "status",
+        div { class: "toast on-slab", role: "status",
             "{text}"
             if let Some(action) = action {
                 span { class: "toast-action", "{action}" }

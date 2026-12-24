@@ -22,8 +22,10 @@ This product includes icons from Lucide (https://github.com/lucide-icons/lucide)
 License, Copyright (c) Lucide Icons and Contributors; the Lucide icons derived from
 Feather (https://github.com/feathericons/feather) are under the MIT License, Copyright
 (c) 2013-present Cole Bemis. Their path data is used, some of it simplified, in the
-24 px icons of crates/ui-dioxus/src/ui/icons.rs and in
-docs/design/triage/shared/icons.js. Licence: crates/ui-dioxus/src/ui/LICENSE-Lucide.txt.
+24 px icons of crates/ui-dioxus/src/ui/icons.rs and of
+crates/ui-dioxus/src/ui/icons/frame.rs, in docs/design/triage/shared/icons.js and in
+docs/design/server-room/index.html. Licence: LICENSE-Lucide.txt, beside this file in a
+release, in crates/ui-dioxus/src/ui/ in the repository.
 
 This repository also ships third-party files, unmodified:
 
@@ -34,4 +36,10 @@ README.md of that folder; each licence text sits next to its fonts):
   - JetBrains Mono (JetBrainsMono-Variable.ttf), Copyright 2020 The JetBrains Mono
     Project Authors (https://github.com/JetBrains/JetBrainsMono).
     Licence: OFL-JetBrainsMono.txt.
+  - Mona Sans (MonaSans-Variable.ttf), Copyright 2022 The Mona Sans Project Authors
+    (https://github.com/github/mona-sans), with Reserved Font Name "Mona".
+    Licence: OFL-MonaSans.txt.
+  - Spline Sans Mono (SplineSansMono-Variable.ttf), Copyright 2022 The Spline Sans Mono
+    Project Authors (https://github.com/SorkinType/SplineSansMono).
+    Licence: OFL-SplineSansMono.txt.
 

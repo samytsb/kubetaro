@@ -15,6 +15,7 @@ use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::detail::{DetailView, LogLine, LogState, LogTarget, YamlText};
 use crate::edit::{EditCause, EditDraft};
+use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
@@ -23,7 +24,7 @@ use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::resources::ResourceId;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
-use crate::view::{ListView, NamespaceFilter, SortSpec, TableId};
+use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
 
 /// The generations a message refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -116,6 +117,17 @@ pub enum Command {
         /// The table.
         table: TableId,
     },
+    /// Changes the rows checked in a table for a group action. A checked row freezes the
+    /// order. The next view carries `serial` back ([`crate::view::TableChecks::serial`])
+    /// even when nothing changed, so that the UI knows the command was applied.
+    CheckRows {
+        /// The table.
+        table: TableId,
+        /// The number of the change, strictly increasing for the life of the window.
+        serial: u64,
+        /// The change.
+        change: CheckChange,
+    },
     /// Asks for the "Why?" chain of an object; the core answers with
     /// [`Event::ChainUpdated`] and keeps it up to date while it stays requested.
     RequestChain {
@@ -197,6 +209,30 @@ pub enum Command {
         object: ObjectKey,
         /// The edited text (never logged: its `Debug` shows its length only).
         draft: EditDraft,
+    },
+    /// Asks for the popup of a group action on the rows checked in `table` (the set the
+    /// host holds, never a list of the UI): the host answers
+    /// [`Event::GroupConfirmationRequired`] or [`Event::GroupUnavailable`]. Nothing is
+    /// sent before [`Command::ConfirmGroupAction`]. See [`crate::group`].
+    RequestGroupAction {
+        /// The table.
+        table: TableId,
+        /// The action.
+        action: GroupAction,
+    },
+    /// The action button of the group popup `request`: the host starts to send the
+    /// requests if `request` is still the pending one and the context and the identity
+    /// are the ones shown, or answers [`Event::GroupRejected`].
+    ConfirmGroupAction {
+        /// [`GroupConfirmation::request`].
+        request: u64,
+    },
+    /// "Annuler" of the group popup: nothing is sent. Never stale.
+    CancelGroupAction,
+    /// "Arrêter" of a running group: what is not sent yet is not sent. Never stale.
+    StopGroupAction {
+        /// [`GroupConfirmation::request`].
+        request: u64,
     },
     /// Reads every value of the Secret open in the detail ("Afficher les valeurs"): one
     /// `GET`, no confirmation. The host answers [`Event::SecretValuesShown`] or
@@ -607,6 +643,45 @@ pub enum Event {
         /// The causes the server gave (a 400 or a 422).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         causes: Vec<EditCause>,
+    },
+    /// A group action waits for its confirmation: show its popup.
+    GroupConfirmationRequired {
+        /// What the popup shows, and what its button sends.
+        confirmation: Box<GroupConfirmation>,
+    },
+    /// No popup for a group action: the reason, for a toast (`protected.*`,
+    /// `group.too_many`, `group.running`, `group.nothing_to_send`).
+    GroupUnavailable {
+        /// The table.
+        table: TableId,
+        /// The action asked for.
+        action: GroupAction,
+        /// Why.
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// The group popup `request` cannot be confirmed any more. Nothing was sent.
+    GroupRejected {
+        /// [`GroupConfirmation::request`].
+        request: u64,
+        /// Why (`protected.request_stale`, `protected.offline`,
+        /// `protected.identity_unconfirmed`).
+        code: Code,
+        /// Its parameters.
+        params: Params,
+    },
+    /// Where a running group is: sent when it starts, then at most every
+    /// [`crate::group::GROUP_PROGRESS_INTERVAL_MS`] when a number changed. None after its
+    /// [`Event::GroupFinished`].
+    GroupProgressed {
+        /// The numbers.
+        progress: GroupProgress,
+    },
+    /// The group ended: the one report, once nothing is in flight.
+    GroupFinished {
+        /// What was accepted, refused and not sent.
+        report: Box<GroupReport>,
     },
     /// The discovered kinds changed: read the host's
     /// [`crate::resources::KindListCell`] again.
@@ -1092,6 +1167,126 @@ mod tests {
             assert_eq!(
                 serde_json::from_str::<EventMessage>(&json).ok(),
                 Some(event)
+            );
+        }
+    }
+
+    #[test]
+    fn group_messages_round_trip() {
+        use crate::group::{GroupEnd, GroupNote, GroupObject, GroupReason, NamespaceCount};
+
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+        let commands = [
+            Command::CheckRows {
+                table: TableId::Pods,
+                serial: 4,
+                change: CheckChange::Check {
+                    keys: vec![pod.clone()],
+                },
+            },
+            Command::CheckRows {
+                table: TableId::Resources,
+                serial: 5,
+                change: CheckChange::Shown { checked: true },
+            },
+            Command::RequestGroupAction {
+                table: TableId::Resources,
+                action: GroupAction::Scale { replicas: 3 },
+            },
+            Command::ConfirmGroupAction { request: 7 },
+            Command::CancelGroupAction,
+            Command::StopGroupAction { request: 7 },
+        ];
+        for body in commands {
+            let command = CommandMessage {
+                generation: Generation::default(),
+                body,
+            };
+            let json = serde_json::to_string(&command).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<CommandMessage>(&json).ok(),
+                Some(command),
+                "{json}"
+            );
+        }
+        let reason = GroupReason {
+            code: Code::DeleteForbidden,
+            params: Params::new(),
+            objects: vec![pod],
+            causes: Vec::new(),
+        };
+        let events = [
+            Event::GroupConfirmationRequired {
+                confirmation: Box::new(GroupConfirmation {
+                    request: 7,
+                    table: TableId::Pods,
+                    action: GroupAction::Delete,
+                    context: "ctx".to_string(),
+                    identity: "jane".to_string(),
+                    kind_name: "Pod".to_string(),
+                    objects: vec![GroupObject {
+                        namespace: Some("payments".to_string()),
+                        name: "api-0".to_string(),
+                        uid: "7e6c0f2e-0000-4000-8000-000000000001".to_string(),
+                        replicas: None,
+                        job: None,
+                    }],
+                    namespaces: vec![NamespaceCount {
+                        name: "payments".to_string(),
+                        count: 1,
+                    }],
+                    notes: vec![GroupNote::Dependents {
+                        objects: 1,
+                        known: None,
+                    }],
+                    skipped: vec![reason.clone()],
+                }),
+            },
+            Event::GroupUnavailable {
+                table: TableId::Pods,
+                action: GroupAction::Delete,
+                code: Code::GroupTooMany,
+                params: Params::new(),
+            },
+            Event::GroupRejected {
+                request: 7,
+                code: Code::ProtectedRequestStale,
+                params: Params::new(),
+            },
+            Event::GroupProgressed {
+                progress: GroupProgress {
+                    request: 7,
+                    total: 2,
+                    accepted: 1,
+                    refused: 0,
+                    in_flight: 1,
+                    stopping: true,
+                },
+            },
+            Event::GroupFinished {
+                report: Box::new(GroupReport {
+                    request: 7,
+                    table: TableId::Pods,
+                    action: GroupAction::Delete,
+                    kind_name: "Pod".to_string(),
+                    total: 2,
+                    accepted: 1,
+                    refused: vec![reason],
+                    not_sent: Vec::new(),
+                    end: GroupEnd::Done,
+                }),
+            },
+        ];
+        for body in events {
+            let event = EventMessage {
+                generation: Generation::default(),
+                body,
+            };
+            let json = serde_json::to_string(&event).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<EventMessage>(&json).ok(),
+                Some(event),
+                "{json}"
             );
         }
     }

@@ -4,7 +4,7 @@
 //!
 //! | Probe | Request | Read |
 //! |---|---|---|
-//! | Nodes | `Table`, pages of 500, `includeObject=None` | `Status`: Ready, NotReady, SchedulingDisabled |
+//! | Nodes | `Table`, pages of 500, `includeObject=None`, sometimes `Object` (below) | `Status`: Ready, NotReady, SchedulingDisabled; from the full object the zone, the creation time and `status.allocatable` |
 //! | Deployments | `Table`, pages of 500, `includeObject=Metadata` | `Ready` (desired) and `Available`, by namespace |
 //! | PersistentVolumeClaims | `Table`, pages of 500, `includeObject=Metadata` | `Status`, names of pending claims |
 //! | Services | `Table`, pages of 500, `includeObject=None` | `Type` |
@@ -18,6 +18,14 @@
 //! cert-manager never sees them. Certificates are listed like the generic table lists
 //! them: with the full objects, of which only the metadata and the two `status` paths
 //! of their columns are read ([`crate::resources::parse_table_with`]).
+//!
+//! The Nodes reading has two forms (`NodeReads`). An ordinary turn reads the cells only.
+//! A full turn asks for the objects, to learn what the Overview needs once per Node:
+//! its zone, its creation time and what it offers. A turn is full when nothing was read
+//! yet, while at most [`NODES_ALWAYS_FULL`] Nodes are known, when the last ordinary turn
+//! named an unknown Node and the last full one is [`NODES_FULL_AFTER_MS`] old, and when it
+//! is [`NODES_FULL_EVERY_MS`] old. After a full turn that failed comes an ordinary one: a
+//! slow answer never costs the counts.
 //!
 //! The `Table` probes keep, besides their counts, a bounded list of the objects
 //! concerned (pending claims, `NotReady` nodes, Deployments with unavailable replicas,
@@ -59,6 +67,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
+use kd_api::fleet::NodeAllocatable;
 use kd_api::overview::{
     ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeploymentCounts,
     EndpointCounts, KindReadings, NamespaceCount, NodeCounts, OVERVIEW_MAX_APPLICATIONS,
@@ -66,20 +75,23 @@ use kd_api::overview::{
     OVERVIEW_MAX_UNAVAILABLE_DEPLOYMENTS, OVERVIEW_TOP_NAMESPACES, PvcCounts, Reading,
     ServiceCounts, UnavailableDeployment,
 };
-use kd_api::resources::{ColumnDef, ResourceId, ResourceKind, argo, cert_manager};
+use kd_api::resources::{ColumnDef, ColumnType, ResourceId, ResourceKind, argo, cert_manager};
+use kd_api::time::DurationMillis;
 use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use crate::decode_meta::METADATA_MEDIA_TYPE;
+use crate::kinds::StatusColumn;
 use crate::kinds::cert_manager::CERTIFICATE_STATUS_COLUMNS;
 use crate::live::{
     ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, code_for_status, retry_after,
 };
+use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::text::RawMessage;
 use crate::model::time::parse_rfc3339_millis;
-use crate::resources::{RawRow, TABLE_MEDIA_TYPE, TablePage, parse_table, parse_table_with};
+use crate::resources::{RawRow, TABLE_MEDIA_TYPE, TablePage, parse_table_with};
 use crate::watch::backoff::{clamp_retry_after, jittered};
 use crate::watch::media::{
     is_metadata_list_kind, is_metadata_refusal_status, metadata_media_type_ok,
@@ -105,6 +117,50 @@ const FORBIDDEN_TURNS: u32 = 10;
 
 /// Longest wait between two probes after consecutive push backs (before jitter).
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// Up to this many Nodes, every turn of the Nodes reading is full.
+pub const NODES_ALWAYS_FULL: usize = 50;
+
+/// How old the last full turn must be before an unknown Node asks for another.
+pub const NODES_FULL_AFTER_MS: DurationMillis = 5 * 60_000;
+
+/// How old the last full turn may get.
+pub const NODES_FULL_EVERY_MS: DurationMillis = 60 * 60_000;
+
+/// The labels that name the zone of a Node, the present one first.
+const ZONE_LABELS: [&str; 2] = [
+    "topology.kubernetes.io/zone",
+    "failure-domain.beta.kubernetes.io/zone",
+];
+
+/// The headers of [`NODE_STATUS_COLUMNS`] (no server column has a dot in its name).
+mod allocatable {
+    pub(super) const PODS: &str = "allocatable.pods";
+    pub(super) const CPU: &str = "allocatable.cpu";
+    pub(super) const MEMORY: &str = "allocatable.memory";
+}
+
+/// What a full turn reads from the `status` of a Node.
+const NODE_STATUS_COLUMNS: &[StatusColumn] = &[
+    StatusColumn {
+        name: allocatable::PODS,
+        column_type: ColumnType::String,
+        path: &["allocatable", "pods"],
+        priority: 1,
+    },
+    StatusColumn {
+        name: allocatable::CPU,
+        column_type: ColumnType::String,
+        path: &["allocatable", "cpu"],
+        priority: 1,
+    },
+    StatusColumn {
+        name: allocatable::MEMORY,
+        column_type: ColumnType::String,
+        path: &["allocatable", "memory"],
+        priority: 1,
+    },
+];
 
 /// One periodic reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -216,8 +272,9 @@ impl Probe {
         )
     }
 
-    /// The form of its pages: the `Table` probes that read no row metadata (namespace,
-    /// name) ask for the cells only.
+    /// The usual form of its pages: the `Table` probes that read no row metadata
+    /// (namespace, name) ask for the cells only. Nodes have another one now and then
+    /// ([`ProbeSchedule::form_of`]).
     fn form(self) -> Form {
         match self {
             Probe::Deployments | Probe::PersistentVolumeClaims | Probe::Applications => {
@@ -239,7 +296,8 @@ enum Form {
     CellsAndMetadata,
     /// `Table` with the full objects (`includeObject=Object`), of which only the metadata
     /// and the paths of the `status` columns are read: the exception of the
-    /// Certificates, as in the generic table ([`crate::kinds::StatusColumn`]).
+    /// Certificates, as in the generic table ([`crate::kinds::StatusColumn`]), and of the
+    /// full turns of the Nodes.
     CellsAndStatus,
     /// The metadata list (`PartialObjectMetadataList`), never another form.
     Metadata,
@@ -248,8 +306,13 @@ enum Form {
 /// What a probe read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeValue {
-    /// Nodes by state.
-    Nodes(NodeCounts),
+    /// Nodes.
+    Nodes {
+        /// By state: what the readings and the store keep.
+        counts: NodeCounts,
+        /// One by one, for the seats of the Overview: never stored.
+        rows: Vec<NodeRow>,
+    },
     /// Deployments.
     Deployments(DeploymentCounts),
     /// Claims by phase.
@@ -264,6 +327,30 @@ pub enum ProbeValue {
     Applications(ApplicationCounts),
     /// cert-manager Certificates.
     Certificates(CertificateCounts),
+}
+
+/// One Node of a turn of the Nodes reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeRow {
+    /// Its name.
+    pub name: String,
+    /// `Ready` (an unknown state is not).
+    pub ready: bool,
+    /// `SchedulingDisabled`.
+    pub cordoned: bool,
+    /// What only a full turn reads.
+    pub facts: Option<NodeFacts>,
+}
+
+/// What a full turn reads of a Node.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NodeFacts {
+    /// The label of its zone, if it has one.
+    pub zone: Option<String>,
+    /// `metadata.creationTimestamp`.
+    pub created_at: Option<UnixMillis>,
+    /// `status.allocatable`.
+    pub allocatable: NodeAllocatable,
 }
 
 /// Which CRD readings the cluster serves ([`Probe::CRDS`]), shared by discovery (which
@@ -354,8 +441,8 @@ pub fn apply_outcome(readings: &mut KindReadings, outcome: &ProbeOutcome) -> boo
         (probe, ProbeResult::Ready { value, truncated }) => {
             let truncated = *truncated;
             match (probe, value) {
-                (Probe::Nodes, ProbeValue::Nodes(value)) => {
-                    readings.nodes = ready(value.clone(), at, truncated);
+                (Probe::Nodes, ProbeValue::Nodes { counts, .. }) => {
+                    readings.nodes = ready(counts.clone(), at, truncated);
                 }
                 (Probe::Deployments, ProbeValue::Deployments(value)) => {
                     readings.deployments = ready(value.clone(), at, truncated);
@@ -460,6 +547,61 @@ pub struct ProbeSchedule {
     /// Probes the server cannot answer in metadata form: never asked again in this
     /// session.
     stopped: BTreeSet<Probe>,
+    /// What the Nodes readings gave so far.
+    nodes: NodeReads,
+}
+
+/// What the Nodes readings of the session gave: it chooses the form of the next turn.
+#[derive(Debug, Clone, Default)]
+struct NodeReads {
+    /// The Nodes of the last full turn.
+    known: BTreeSet<String>,
+    /// The end of the last full turn.
+    full_at: Option<UnixMillis>,
+    /// The last ordinary turn named a Node that is not known.
+    unknown: bool,
+    /// The last turn was full and failed.
+    full_failed: bool,
+}
+
+impl NodeReads {
+    /// Whether the turn at `now` asks for the full objects.
+    fn is_full_turn(&self, now: UnixMillis) -> bool {
+        if self.full_failed {
+            return false;
+        }
+        let Some(full_at) = self.full_at else {
+            return true;
+        };
+        // A clock set back counts as old: the age is not known any more.
+        let older_than = |age: DurationMillis| now < full_at || now - full_at >= age;
+        self.known.len() <= NODES_ALWAYS_FULL
+            || (self.unknown && older_than(NODES_FULL_AFTER_MS))
+            || older_than(NODES_FULL_EVERY_MS)
+    }
+
+    fn note(&mut self, form: Form, result: &ProbeResult, now: UnixMillis) {
+        let full = form == Form::CellsAndStatus;
+        self.full_failed = full && matches!(result, ProbeResult::Failed(_));
+        if matches!(result, ProbeResult::Forbidden) {
+            // What the full turns taught was given up: the first one allowed is full.
+            self.full_at = None;
+        }
+        let ProbeResult::Ready {
+            value: ProbeValue::Nodes { rows, .. },
+            ..
+        } = result
+        else {
+            return;
+        };
+        if full {
+            self.known = rows.iter().map(|row| row.name.clone()).collect();
+            self.full_at = Some(now);
+            self.unknown = false;
+        } else {
+            self.unknown = rows.iter().any(|row| !self.known.contains(&row.name));
+        }
+    }
 }
 
 /// One turn of the rotation (8 slots).
@@ -564,9 +706,22 @@ impl ProbeSchedule {
         None
     }
 
-    /// Notes the result of a probe: a refusal makes it wait; an answer that is not in
-    /// metadata form (406, 415, another media type or `kind`) stops it for the session.
-    pub fn note(&mut self, probe: Probe, result: &ProbeResult) {
+    /// The form of the turn of `probe` at `now`.
+    fn form_of(&self, probe: Probe, now: UnixMillis) -> Form {
+        if probe == Probe::Nodes && self.nodes.is_full_turn(now) {
+            Form::CellsAndStatus
+        } else {
+            probe.form()
+        }
+    }
+
+    /// Notes the result of a turn that asked for `form` and ended at `now`: a refusal
+    /// makes the probe wait; an answer that is not in metadata form (406, 415, another
+    /// media type or `kind`) stops it for the session.
+    fn note(&mut self, probe: Probe, form: Form, result: &ProbeResult, now: UnixMillis) {
+        if probe == Probe::Nodes {
+            self.nodes.note(form, result, now);
+        }
         match result {
             ProbeResult::Forbidden => {
                 self.waiting.insert(probe, FORBIDDEN_TURNS);
@@ -679,12 +834,14 @@ pub async fn run_probes<F>(
         };
         let mut wait = gap;
         if let Some(probe) = schedule.next_served(&served) {
-            let run = run_once(&*transport, &scheduler, probe).await;
+            let form = schedule.form_of(probe, now_millis());
+            let run = run_once(&*transport, &scheduler, probe, form).await;
+            let at = now_millis();
             wait = backoff.wait_after(&run, gap, pacing.every);
-            schedule.note(probe, &run.result);
+            schedule.note(probe, form, &run.result, at);
             sink(ProbeOutcome {
                 probe,
-                at: now_millis(),
+                at,
                 result: run.result,
             });
         }
@@ -699,14 +856,15 @@ fn now_millis() -> UnixMillis {
 
 // ---------------------------------------------------------------- one probe
 
-/// Runs one probe.
+/// Runs one probe, its pages in `form`.
 async fn run_once(
     transport: &dyn ApiTransport,
     scheduler: &ListScheduler,
     probe: Probe,
+    form: Form,
 ) -> ProbeRun {
     if probe.reads_table() {
-        read_table(transport, scheduler, probe).await
+        read_table(transport, scheduler, probe, form).await
     } else {
         count(transport, scheduler, probe).await
     }
@@ -735,13 +893,23 @@ impl Failure {
     }
 }
 
+/// The `status` columns of `probe`, when its pages carry the full objects.
+fn status_columns(probe: Probe, form: Form) -> &'static [StatusColumn] {
+    match (probe, form) {
+        (Probe::Nodes, Form::CellsAndStatus) => NODE_STATUS_COLUMNS,
+        (_, Form::CellsAndStatus) => CERTIFICATE_STATUS_COLUMNS,
+        _ => &[],
+    }
+}
+
 /// Lists `probe` in `Table` pages and tallies them.
 async fn read_table(
     transport: &dyn ApiTransport,
     scheduler: &ListScheduler,
     probe: Probe,
+    form: Form,
 ) -> ProbeRun {
-    let mut tally = TableTally::new(probe, now_millis());
+    let mut tally = TableTally::new(probe, form, now_millis());
     let mut continue_token: Option<String> = None;
     let mut rows = PAGE_ROWS;
     for _ in 0..PROBE_MAX_PAGES {
@@ -749,6 +917,7 @@ async fn read_table(
             transport,
             scheduler,
             probe,
+            form,
             &mut rows,
             continue_token.as_deref(),
         )
@@ -757,12 +926,8 @@ async fn read_table(
             Ok(body) => body,
             Err(failure) => return failure.into_run(),
         };
-        let parsed = if probe.form() == Form::CellsAndStatus {
-            parse_table_with(&body, CERTIFICATE_STATUS_COLUMNS)
-        } else {
-            parse_table(&body)
-        };
-        let Ok(page) = parsed else {
+        // Without a status column this is `parse_table`: metadata only.
+        let Ok(page) = parse_table_with(&body, status_columns(probe, form)) else {
             return ProbeRun::answered(ProbeResult::Failed(Code::WatchError));
         };
         tally.add(&page);
@@ -811,6 +976,7 @@ async fn count(transport: &dyn ApiTransport, scheduler: &ListScheduler, probe: P
             transport,
             scheduler,
             probe,
+            Form::Metadata,
             limit,
             continue_token.as_deref(),
         )
@@ -856,20 +1022,21 @@ fn count_result(total: u64, truncated: bool) -> ProbeResult {
     }
 }
 
-/// One page of `probe` with `rows` rows. A body over [`MAX_PAGE_BYTES`] is asked again
+/// One page of `probe` in `form`, with `rows` rows. A body over [`MAX_PAGE_BYTES`] is asked again
 /// with half the rows, down to [`MIN_PAGE_SIZE`], as the watches do; the `continue`
 /// token does not encode the limit, so the smaller `rows` stays for the next pages.
 async fn fetch_page(
     transport: &dyn ApiTransport,
     scheduler: &ListScheduler,
     probe: Probe,
+    form: Form,
     rows: &mut u32,
     continue_token: Option<&str>,
 ) -> Result<Bytes, Failure> {
     loop {
-        let request = list_request(probe, *rows, continue_token)
+        let request = list_request(probe, form, *rows, continue_token)
             .ok_or(Failure::Failed(Code::WatchError, None))?;
-        match exchange(transport, scheduler, request, probe.form()).await {
+        match exchange(transport, scheduler, request, form).await {
             Err(Failure::TooLarge) if *rows > MIN_PAGE_SIZE => {
                 *rows = (*rows / 2).max(MIN_PAGE_SIZE);
             }
@@ -878,9 +1045,13 @@ async fn fetch_page(
     }
 }
 
-/// A LIST page request of `probe` in its form ([`Probe::form`]).
-fn list_request(probe: Probe, limit: u32, continue_token: Option<&str>) -> Option<ApiRequest> {
-    let form = probe.form();
+/// A LIST page request of `probe` in `form`.
+fn list_request(
+    probe: Probe,
+    form: Form,
+    limit: u32,
+    continue_token: Option<&str>,
+) -> Option<ApiRequest> {
     let mut query = format!("limit={limit}");
     match form {
         Form::Cells => query.push_str("&includeObject=None"),
@@ -1004,10 +1175,12 @@ fn content_type(response: &ApiResponse) -> &str {
 #[derive(Debug, Clone)]
 struct TableTally {
     probe: Probe,
+    form: Form,
     /// When the probe started (Certificates: what ends within 30 days).
     now: UnixMillis,
     columns: Vec<ColumnDef>,
     nodes: NodeCounts,
+    node_rows: Vec<NodeRow>,
     deployments: DeploymentCounts,
     unavailable_by_namespace: BTreeMap<String, u32>,
     claims: PvcCounts,
@@ -1018,12 +1191,14 @@ struct TableTally {
 }
 
 impl TableTally {
-    fn new(probe: Probe, now: UnixMillis) -> Self {
+    fn new(probe: Probe, form: Form, now: UnixMillis) -> Self {
         TableTally {
             probe,
+            form,
             now,
             columns: Vec::new(),
             nodes: NodeCounts::default(),
+            node_rows: Vec::new(),
             deployments: DeploymentCounts::default(),
             unavailable_by_namespace: BTreeMap::new(),
             claims: PvcCounts::default(),
@@ -1052,29 +1227,7 @@ impl TableTally {
 
     fn add_row(&mut self, row: &RawRow) {
         match self.probe {
-            Probe::Nodes => {
-                let status = self.text(row, "Status").unwrap_or_default();
-                let ready = status.split(',').next() == Some("Ready");
-                if status.split(',').any(|part| part == "SchedulingDisabled") {
-                    self.nodes.scheduling_disabled += 1;
-                } else if ready {
-                    self.nodes.ready += 1;
-                } else {
-                    self.nodes.not_ready += 1;
-                }
-                // A node that is not ready is named, cordoned or not
-                // ("NotReady,SchedulingDisabled": a failing node is often cordoned).
-                if !ready {
-                    // `includeObject=None`: the name is the `Name` cell.
-                    let name = self
-                        .text(row, "Name")
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or(row.meta.name.as_str());
-                    if !name.is_empty() {
-                        self.nodes.not_ready_nodes.push(name.to_string());
-                    }
-                }
-            }
+            Probe::Nodes => self.add_node(row),
             Probe::Deployments => {
                 let desired = self
                     .text(row, "Ready")
@@ -1134,6 +1287,63 @@ impl TableTally {
             Probe::Applications => self.add_application(row),
             Probe::Certificates => self.add_certificate(row),
             _ => {}
+        }
+    }
+
+    /// One Node: counted by state, named when it is not ready, and kept as a row.
+    fn add_node(&mut self, row: &RawRow) {
+        let status = self.text(row, "Status").unwrap_or_default();
+        let ready = status.split(',').next() == Some("Ready");
+        let cordoned = status.split(',').any(|part| part == "SchedulingDisabled");
+        if cordoned {
+            self.nodes.scheduling_disabled += 1;
+        } else if ready {
+            self.nodes.ready += 1;
+        } else {
+            self.nodes.not_ready += 1;
+        }
+        // `includeObject=None`: the name is the `Name` cell.
+        let name = self
+            .text(row, "Name")
+            .filter(|name| !name.is_empty())
+            .unwrap_or(row.meta.name.as_str());
+        if name.is_empty() {
+            return;
+        }
+        let name = name.to_string();
+        // A node that is not ready is named, cordoned or not
+        // ("NotReady,SchedulingDisabled": a failing node is often cordoned).
+        if !ready {
+            self.nodes.not_ready_nodes.push(name.clone());
+        }
+        let facts = (self.form == Form::CellsAndStatus).then(|| self.node_facts(row));
+        self.node_rows.push(NodeRow {
+            name,
+            ready,
+            cordoned,
+            facts,
+        });
+    }
+
+    /// What the object of a Node tells, in a full turn.
+    fn node_facts(&self, row: &RawRow) -> NodeFacts {
+        let zone = ZONE_LABELS.iter().find_map(|wanted| {
+            row.meta
+                .labels
+                .iter()
+                .find(|(label, zone)| label == wanted && !zone.is_empty())
+                .map(|(_, zone)| zone.clone())
+        });
+        NodeFacts {
+            zone,
+            created_at: row.meta.created_at,
+            allocatable: NodeAllocatable {
+                pods: self
+                    .integer(row, allocatable::PODS)
+                    .and_then(|pods| u16::try_from(pods).ok()),
+                cpu_milli: self.text(row, allocatable::CPU).and_then(cpu_milli),
+                memory_mib: self.text(row, allocatable::MEMORY).and_then(memory_mib),
+            },
         }
     }
 
@@ -1248,7 +1458,10 @@ impl TableTally {
                 self.nodes
                     .not_ready_nodes
                     .truncate(OVERVIEW_MAX_NOT_READY_NODES);
-                ProbeValue::Nodes(self.nodes)
+                ProbeValue::Nodes {
+                    counts: self.nodes,
+                    rows: self.node_rows,
+                }
             }
             Probe::Deployments => {
                 let mut namespaces: Vec<NamespaceCount> = self
@@ -1330,6 +1543,7 @@ mod tests {
 
     use super::*;
     use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+    use crate::resources::parse_table;
 
     fn table(columns: &[&str], rows: &[(Option<&str>, &str, Vec<Value>)]) -> Vec<u8> {
         let columns: Vec<Value> = columns
@@ -1352,7 +1566,7 @@ mod tests {
     /// What one `Table` page of `probe` gives, read at `now`, as the live probe reads
     /// its pages.
     fn tally_page(probe: Probe, page: &TablePage, now: UnixMillis) -> ProbeValue {
-        let mut tally = TableTally::new(probe, now);
+        let mut tally = TableTally::new(probe, probe.form(), now);
         tally.add(page);
         tally.finish()
     }
@@ -1376,14 +1590,28 @@ mod tests {
                 (None, "d", vec![json!("d"), json!("Unknown"), json!("")]),
             ],
         );
+        let row = |name: &str, ready, cordoned| NodeRow {
+            name: name.to_string(),
+            ready,
+            cordoned,
+            facts: None,
+        };
         assert_eq!(
             tally(Probe::Nodes, &body),
-            ProbeValue::Nodes(NodeCounts {
-                ready: 1,
-                not_ready: 2,
-                scheduling_disabled: 1,
-                not_ready_nodes: vec!["b".to_string(), "d".to_string()],
-            })
+            ProbeValue::Nodes {
+                counts: NodeCounts {
+                    ready: 1,
+                    not_ready: 2,
+                    scheduling_disabled: 1,
+                    not_ready_nodes: vec!["b".to_string(), "d".to_string()],
+                },
+                rows: vec![
+                    row("a", true, false),
+                    row("b", false, false),
+                    row("c", true, true),
+                    row("d", false, false),
+                ],
+            }
         );
     }
 
@@ -1517,13 +1745,20 @@ mod tests {
         let mut schedule = ProbeSchedule::new();
         schedule.note(
             Probe::ConfigMaps,
+            Form::Metadata,
             &ProbeResult::Failed(Code::WatchMetadataUnsupported),
+            0,
         );
         let asked: Vec<Probe> = (0..500).filter_map(|_| schedule.next_probe()).collect();
         assert!(!asked.contains(&Probe::ConfigMaps));
         assert!(asked.contains(&Probe::Ingresses));
         // Another failure is asked again at its next slot.
-        schedule.note(Probe::Roles, &ProbeResult::Failed(Code::WatchUnreachable));
+        schedule.note(
+            Probe::Roles,
+            Form::Metadata,
+            &ProbeResult::Failed(Code::WatchUnreachable),
+            0,
+        );
         let asked: Vec<Probe> = (0..80).filter_map(|_| schedule.next_probe()).collect();
         assert!(asked.contains(&Probe::Roles));
         // A new session (a new schedule) asks it again.
@@ -1690,9 +1925,14 @@ mod tests {
             FakeResponse::json(200, std::str::from_utf8(&page).unwrap()),
         );
         let scheduler = ListScheduler::new(6);
-        let result = run_once(&server, &scheduler, Probe::Deployments)
-            .await
-            .result;
+        let result = run_once(
+            &server,
+            &scheduler,
+            Probe::Deployments,
+            Probe::Deployments.form(),
+        )
+        .await
+        .result;
         let ProbeResult::Ready {
             value: ProbeValue::Deployments(counts),
             truncated: false,
@@ -1734,7 +1974,7 @@ mod tests {
         );
         assert_eq!(turn[3], Probe::Services);
         // A refused probe waits ten turns.
-        schedule.note(Probe::Nodes, &ProbeResult::Forbidden);
+        schedule.note(Probe::Nodes, Form::Cells, &ProbeResult::Forbidden, 0);
         let next: Vec<Option<Probe>> = (0..8).map(|_| schedule.next_probe()).collect();
         assert_eq!(next[0], None);
         assert_eq!(next[4], None);
@@ -1772,7 +2012,13 @@ mod tests {
     #[test]
     fn continue_tokens_are_encoded() {
         assert_eq!(percent_encode("a+b/c="), "a%2Bb%2Fc%3D");
-        let request = list_request(Probe::Deployments, 500, Some("x=1")).unwrap();
+        let request = list_request(
+            Probe::Deployments,
+            Probe::Deployments.form(),
+            500,
+            Some("x=1"),
+        )
+        .unwrap();
         assert_eq!(
             request.uri().to_string(),
             "/apis/apps/v1/deployments?limit=500&includeObject=Metadata&continue=x%3D1"
@@ -1781,10 +2027,112 @@ mod tests {
     }
 
     #[test]
+    fn a_full_turn_of_the_nodes_reads_their_zone_age_and_capacity() {
+        let node = |name: &str, labels: Value, allocatable: Value| {
+            json!({"cells": [name, "Ready"], "object": {"kind": "Node", "apiVersion": "v1",
+                "metadata": {"name": name, "labels": labels,
+                    "creationTimestamp": "2025-10-08T00:00:00Z"},
+                "status": {"allocatable": allocatable, "nodeInfo": {"machineID": "x"}}}})
+        };
+        let column = |name: &str| json!({"name": name, "type": "string", "priority": 0});
+        let body = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+        "columnDefinitions": [column("Name"), column("Status")],
+        "rows": [
+            node("a", json!({"topology.kubernetes.io/zone": "eu-1",
+                "failure-domain.beta.kubernetes.io/zone": "old"}),
+                json!({"pods": "110", "cpu": "3920m", "memory": "7875848Ki"})),
+            node("b", json!({"failure-domain.beta.kubernetes.io/zone": "eu-2"}),
+                json!({"pods": "many", "cpu": "4"})),
+            node("c", json!({}), json!({})),
+        ]})
+        .to_string();
+        let form = Form::CellsAndStatus;
+        let page = parse_table_with(body.as_bytes(), status_columns(Probe::Nodes, form)).unwrap();
+        let mut tally = TableTally::new(Probe::Nodes, form, 0);
+        tally.add(&page);
+        let ProbeValue::Nodes { counts, rows } = tally.finish() else {
+            panic!("Nodes expected");
+        };
+        assert_eq!(counts.ready, 3);
+        let facts = |zone: Option<&str>, pods, cpu_milli, memory_mib| {
+            Some(NodeFacts {
+                zone: zone.map(str::to_string),
+                created_at: Some(1_759_881_600_000),
+                allocatable: NodeAllocatable {
+                    pods,
+                    cpu_milli,
+                    memory_mib,
+                },
+            })
+        };
+        let read: Vec<_> = rows.into_iter().map(|row| row.facts).collect();
+        assert_eq!(
+            read,
+            [
+                facts(Some("eu-1"), Some(110), Some(3_920), Some(7_692)),
+                facts(Some("eu-2"), None, Some(4_000), None),
+                facts(None, None, None, None),
+            ]
+        );
+        // The same path and page size, another form.
+        let request = list_request(Probe::Nodes, form, 500, None).unwrap();
+        assert_eq!(
+            request.uri().to_string(),
+            "/api/v1/nodes?limit=500&includeObject=Object"
+        );
+        assert_eq!(request.headers()[header::ACCEPT], TABLE_MEDIA_TYPE);
+    }
+
+    #[test]
+    fn the_nodes_are_read_in_full_only_when_it_teaches_something() {
+        const MINUTE: UnixMillis = 60_000;
+        let turn = |count: usize| ProbeResult::Ready {
+            value: ProbeValue::Nodes {
+                counts: NodeCounts::default(),
+                rows: (0..count)
+                    .map(|index| NodeRow {
+                        name: format!("n{index}"),
+                        ready: true,
+                        cordoned: false,
+                        facts: None,
+                    })
+                    .collect(),
+            },
+            truncated: false,
+        };
+        let full = Form::CellsAndStatus;
+        let mut schedule = ProbeSchedule::new();
+        let mut run = |at: UnixMillis, result: ProbeResult| {
+            let form = schedule.form_of(Probe::Nodes, at);
+            schedule.note(Probe::Nodes, form, &result, at);
+            form
+        };
+        // A small cluster: always.
+        assert_eq!(run(0, turn(50)), full);
+        assert_eq!(run(MINUTE, turn(51)), full);
+        // A larger one: not again, unless a Node came and 5 minutes passed.
+        assert_eq!(run(2 * MINUTE, turn(51)), Form::Cells);
+        assert_eq!(run(3 * MINUTE, turn(52)), Form::Cells);
+        assert_eq!(run(5 * MINUTE, turn(52)), Form::Cells);
+        assert_eq!(run(6 * MINUTE, turn(52)), full);
+        assert_eq!(run(7 * MINUTE, turn(52)), Form::Cells);
+        // An hour later, even if nothing changed.
+        assert_eq!(run(65 * MINUTE, turn(52)), Form::Cells);
+        // A full turn that fails gives way to an ordinary one.
+        let failed = ProbeResult::Failed(Code::WatchUnreachable);
+        assert_eq!(run(66 * MINUTE, failed), full);
+        assert_eq!(run(67 * MINUTE, turn(52)), Form::Cells);
+        assert_eq!(run(68 * MINUTE, turn(52)), full);
+        // The right goes and comes back: the zones and the places are read at once.
+        assert_eq!(run(69 * MINUTE, ProbeResult::Forbidden), Form::Cells);
+        assert_eq!(run(70 * MINUTE, turn(52)), full);
+    }
+
+    #[test]
     fn each_probe_asks_only_what_it_reads() {
         // Nodes, Services and Endpoints read cells only.
         for probe in [Probe::Nodes, Probe::Services, Probe::Endpoints] {
-            let request = list_request(probe, 500, None).unwrap();
+            let request = list_request(probe, probe.form(), 500, None).unwrap();
             assert_eq!(
                 request.uri().query(),
                 Some("limit=500&includeObject=None"),
@@ -1792,17 +2140,25 @@ mod tests {
             );
             assert_eq!(request.headers()[header::ACCEPT], TABLE_MEDIA_TYPE);
         }
-        let request = list_request(Probe::PersistentVolumeClaims, 500, None).unwrap();
+        let request = list_request(
+            Probe::PersistentVolumeClaims,
+            Probe::PersistentVolumeClaims.form(),
+            500,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             request.uri().query(),
             Some("limit=500&includeObject=Metadata")
         );
         // A count asks the metadata list form only, without includeObject.
-        let request = list_request(Probe::ClusterRoles, 1, None).unwrap();
+        let request =
+            list_request(Probe::ClusterRoles, Probe::ClusterRoles.form(), 1, None).unwrap();
         assert_eq!(request.uri().query(), Some("limit=1"));
         assert_eq!(request.headers()[header::ACCEPT], METADATA_MEDIA_TYPE);
         // Applications: their cells and the metadata of each row.
-        let request = list_request(Probe::Applications, 500, None).unwrap();
+        let request =
+            list_request(Probe::Applications, Probe::Applications.form(), 500, None).unwrap();
         assert_eq!(
             request.uri().to_string(),
             "/apis/argoproj.io/v1alpha1/applications?limit=500&includeObject=Metadata"
@@ -1810,7 +2166,8 @@ mod tests {
         assert_eq!(request.headers()[header::ACCEPT], TABLE_MEDIA_TYPE);
         // Certificates: the full objects, as the generic table asks them (only the
         // metadata and the two `status` paths of their columns are read).
-        let request = list_request(Probe::Certificates, 500, None).unwrap();
+        let request =
+            list_request(Probe::Certificates, Probe::Certificates.form(), 500, None).unwrap();
         assert_eq!(
             request.uri().to_string(),
             "/apis/cert-manager.io/v1/certificates?limit=500&includeObject=Object"
@@ -1878,7 +2235,12 @@ mod tests {
         for _ in 0..Probe::ALL.len() + 2 {
             schedule.next_served(&both);
         }
-        schedule.note(Probe::Applications, &ProbeResult::Forbidden);
+        schedule.note(
+            Probe::Applications,
+            Form::CellsAndMetadata,
+            &ProbeResult::Forbidden,
+            0,
+        );
         let next: Vec<Probe> = (0..16)
             .filter_map(|_| schedule.next_served(&both))
             .collect();
@@ -2073,7 +2435,7 @@ mod tests {
                 (None, "d", vec![json!("node-d"), json!("Ready")]),
             ],
         );
-        let ProbeValue::Nodes(nodes) = tally(Probe::Nodes, &body) else {
+        let ProbeValue::Nodes { counts: nodes, .. } = tally(Probe::Nodes, &body) else {
             panic!("nodes");
         };
         assert_eq!(

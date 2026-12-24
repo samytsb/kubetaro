@@ -1,6 +1,9 @@
 //! Design tokens of the Kubetaro UI: colors, type, layout, motion and fonts.
 //!
-//! The repository-level summary is `DESIGN.md`.
+//! Two looks live side by side while the screens are ported one by one. The one of
+//! `DESIGN.md` dresses the frame of the window and the Overview: it is all in [`room`].
+//! Triage (`docs/design/triage/DESIGN.md`) dresses the panel of every other screen: it is
+//! all the rest.
 //!
 //! - [`palette`]: the dark and light palettes ([`DARK`], [`LIGHT`], [`Theme`]).
 //! - [`chart`]: chart and status mark colors and the text-label exemption list.
@@ -8,6 +11,8 @@
 //! - [`layout`]: 4 px spacing, radii, fixed sizes and breakpoints.
 //! - [`motion`]: the four movements and the reduce-motion rule.
 //! - [`fonts`]: the font files and the shared fallback rule.
+//! - [`room`]: the frame and the Overview: their colours by day and by night, their type
+//!   roles, sizes and durations, and their CSS ([`room::css_room`]).
 //! - [`css_root`]: the same tokens as CSS custom properties, for the Dioxus UI.
 //! - [`contrast_ratio`]: the WCAG contrast computation used by the tests.
 //!
@@ -21,6 +26,7 @@ pub mod fonts;
 pub mod layout;
 pub mod motion;
 pub mod palette;
+pub mod room;
 pub mod typography;
 
 pub use chart::{ChartColor, LABEL_REQUIRED, needs_text_label};

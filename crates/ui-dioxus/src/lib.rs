@@ -15,6 +15,10 @@
 //!   generations, and the context switch of live mode.
 //! - [`live`]: what live mode shows about the connection (sidebar foot sentence, the one
 //!   banner slot, access lines, dialogs), as plain data.
+//! - [`frame`]: the sidebar, open or folded to a rail (`b`), and its width.
+//! - [`light`]: the light of the frame, day or night: by the clock, or as chosen.
+//! - [`fx`]: the script of the picture of the header, and the only answers the page gets
+//!   for it.
 //! - [`state`]: the UI state (screen, focused region, context picker, table state).
 //! - [`keys`]: keyboard input and the reducer that turns a key into effects.
 //! - [`language`]: the language of the UI and the language menu of the sidebar foot.
@@ -29,8 +33,8 @@
 //! - [`issues`]: the Issues screen (a sidebar entry): its tabs, groups, highlight and
 //!   pane, its keyboard and subscription, the words of a row, the healthy strip, and the
 //!   "Check the permission" command built from a strict parse of an RBAC denial.
-//! - [`overview`]: the "Vue d'ensemble" dashboard: its state, keyboard, what each
-//!   card opens, and the computations behind its cards.
+//! - [`overview`]: the "Vue d'ensemble" screen: its state, keyboard, what each thing on
+//!   it opens, what is marked in its charts, its geometry and that of its lead chart.
 //! - [`lists`]: the saved views of each list (the tabs of its main bar, `1` to `4`)
 //!   and its filter tokens.
 //! - [`columns`]: the column chooser of each list ("Colonnes", `c`): the columns shown
@@ -82,6 +86,7 @@ pub mod assistant;
 pub mod assistant_text;
 pub mod cert_manager;
 pub mod chain;
+pub mod checks;
 pub mod cli;
 pub mod clipboard;
 pub mod columns;
@@ -90,10 +95,14 @@ pub mod drawer;
 pub mod edit;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
+pub mod frame;
+pub mod fx;
+pub mod group;
 pub mod issues;
 pub mod keys;
 pub mod language;
 pub mod launch;
+pub mod light;
 pub mod linkify;
 pub mod lists;
 pub mod live;

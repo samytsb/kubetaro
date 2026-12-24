@@ -107,33 +107,11 @@ impl Live {
     }
 }
 
-/// Writes a standalone page when `KD_DIOXUS_DUMP_DIR` is set (as `tests/smoke.rs`).
-fn dump(name: &str, body: &str) {
-    let Ok(dir) = std::env::var("KD_DIOXUS_DUMP_DIR") else {
-        return;
-    };
-    let fonts = kd_tokens::font_plan();
-    let mut css = fonts
-        .css_font_faces(|file: &kd_tokens::FontFile| format!("file://{}", file.path.display()));
-    css.push_str(&kd_tokens::css_root_with_fonts(
-        kd_tokens::APP_THEME,
-        &fonts,
-    ));
-    css.push_str(kd_ui_dioxus::page::APP_CSS);
-    css.push_str(".app { width: 1440px; height: 900px; }\n");
-    css.push_str("*, *::before { animation: none !important; }\n");
-    let page = format!(
-        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><style>{css}</style></head>\
-<body><div id=\"main\">{body}</div></body></html>"
-    );
-    std::fs::write(Path::new(&dir).join(format!("{name}.html")), page).unwrap();
-}
-
 /// Renders the app once on `source` with `ui` as the start state, and dumps it as
 /// `name` when asked.
 fn render_named(source: Source, ui: UiState, name: &str) -> String {
-    let html = render(source, ui);
-    dump(name, &html);
+    let html = render(source.clone(), ui);
+    fixture::fleet::dump_page(name, &html, &Catalog::french_utc());
     html
 }
 
@@ -411,7 +389,10 @@ fn a_refused_plugin_never_runs_and_the_app_stays_offline() {
     // Under the scrim the window is inert, so Tab cannot reach it: the main panel, the
     // entries of the sidebar and its foot; the context switcher and the language
     // button stay usable (rule L4).
-    assert!(html.contains(r#"class="main" inert="true""#), "{html}");
+    assert!(
+        html.contains(r#"class="main triage" inert="true""#),
+        "{html}"
+    );
     assert!(
         html.contains(r#"class="side-nav" tabindex="0" inert="true""#),
         "{html}"
@@ -868,9 +849,11 @@ fn a_cache_of_another_identity_is_hidden_and_said() {
     assert!(html.contains("banner warning"));
     // One banner at most (rule L6), at the top of the main panel, under the main bar.
     assert_eq!(html.matches("<section class=\"banner").count(), 1);
-    let main = html.find("<div class=\"main\"").expect("the main panel");
+    let main = html
+        .find("<div class=\"main triage\"")
+        .expect("the main panel");
     let bar = html
-        .find("<header class=\"mainbar\"")
+        .find("<header class=\"mainbar on-air\"")
         .expect("the main bar");
     let banner = html.find("<section class=\"banner").expect("the banner");
     let screen = html.find("class=\"cols\"").expect("the screen");

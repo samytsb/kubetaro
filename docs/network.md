@@ -102,7 +102,13 @@ The app sends these requests for as long as a context is connected, on any scree
   15 s. The first pass over the twelve kinds goes one second apart, right after
   connecting.
   - **What is read for each kind:**
-    - Nodes, Services and Endpoints: `Table` pages of cells only
+    - Nodes: `Table` pages. Every minute with cells only
+      (`limit=500&includeObject=None`). With the full object (`includeObject=Object`) at
+      the first reading (and the first one after a refusal), every minute up to 50 Nodes,
+      and otherwise at most every 5 minutes when a new Node appeared, or once an hour.
+      Only the name, the creation time, the zone label, the state and `allocatable` are
+      kept.
+    - Services and Endpoints: `Table` pages of cells only
       (`limit=500&includeObject=None`).
     - Deployments and PersistentVolumeClaims: `Table` pages with row metadata
       (`limit=500&includeObject=Metadata`).

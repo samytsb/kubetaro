@@ -130,6 +130,8 @@ pub(crate) struct EngineLoop {
     last_status: Option<HostStatus>,
     status_gen: u64,
     last_view_gen: u64,
+    /// The snapshot of the Overview published last: the UI wakes when it moved.
+    last_fleet_revision: u32,
     /// The context generation of the current engine.
     context_gen: u64,
     /// The YAML request and the log session of the detail view.
@@ -205,6 +207,7 @@ impl EngineLoop {
             last_status: None,
             status_gen: 0,
             last_view_gen: 0,
+            last_fleet_revision: 0,
             context_gen,
             detail: DetailHost::new(),
             protected: ProtectedHost::new(),
@@ -282,6 +285,7 @@ impl EngineLoop {
                 Err(_) => break,
             }
         }
+        self.pump_group();
         if self.wake.check(now, Instant::now()) {
             tracing::info!("wall clock jump or wake-up: every watch restarts");
             self.engine.note_wake(now);
@@ -293,11 +297,16 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::RestartWatches);
         }
         self.apply_stream_news();
+        self.engine.note_offline(matches!(
+            self.connection.state,
+            ConnectionState::Offline | ConnectionState::Failed { .. }
+        ));
         self.engine.tick(now);
         self.store_check.tick(&mut self.engine, now);
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
         let kinds_sent = self.kinds.tick(now, &self.engine, &self.channels);
         self.dispatch_kinds();
+        self.protected.tick_group(now);
         let protected_sent = self
             .protected
             .flush(self.engine.generation(), &self.channels);
@@ -316,7 +325,11 @@ impl EngineLoop {
         let view_gen = self.engine.view_gen();
         let view_changed = view_gen != self.last_view_gen;
         self.last_view_gen = view_gen;
+        let fleet_revision = self.engine.fleet_revision();
+        let fleet_published = fleet_revision != self.last_fleet_revision;
+        self.last_fleet_revision = fleet_revision;
         view_changed
+            || fleet_published
             || status_changed
             || detail_sent
             || protected_sent
@@ -410,6 +423,21 @@ impl EngineLoop {
                     ),
                     _ => None,
                 };
+                // A group resolves what is checked in the table the host holds: the UI
+                // names no object.
+                let group = match &message.body {
+                    Command::RequestGroupAction { table, action } => {
+                        let resolved = super::group_target::resolve(
+                            &self.engine,
+                            &self.kinds,
+                            *table,
+                            *action,
+                            system_now(),
+                        );
+                        Some((*table, *action, resolved))
+                    }
+                    _ => None,
+                };
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
@@ -424,8 +452,13 @@ impl EngineLoop {
                     edit: edit.as_ref(),
                     write: write.as_ref(),
                 };
+                if let Some((table, action, resolved)) = group {
+                    self.protected.request_group(table, action, resolved, &gate);
+                    return;
+                }
                 let tasks = self.protected.handle(&message.body, &gate);
                 self.dispatch_protected(tasks);
+                self.pump_group();
             }
             return;
         }
@@ -470,6 +503,34 @@ impl EngineLoop {
             ) {
                 let tasks = self.secret_values.navigated(self.detail.open_key());
                 self.dispatch_secret_values(tasks);
+            }
+        }
+    }
+
+    /// Unchecks every row: they were checked to act as another identity. A new engine
+    /// starts without checks, but a host without a cache keeps its engine.
+    fn clear_checks(&mut self) {
+        for table in [TableId::Pods, TableId::ExternalSecrets] {
+            let checked = self.engine.checked(table);
+            self.engine.uncheck(table, &checked);
+        }
+        self.kinds.uncheck(&self.kinds.checked());
+    }
+
+    /// Sends the next requests of the running group, or ends it: the objects accepted lose
+    /// their check. Everything the I/O side said is read first: the end of the session or
+    /// another identity may be waiting behind the last answer.
+    fn pump_group(&mut self) {
+        if !self.protected.group_runs() || !self.inputs.is_empty() {
+            return;
+        }
+        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        let tasks = self.protected.pump_group(&gate);
+        self.dispatch_protected(tasks);
+        if let Some((table, keys)) = self.protected.take_group_accepted() {
+            match table {
+                TableId::Resources => self.kinds.uncheck(&keys),
+                TableId::Pods | TableId::ExternalSecrets => self.engine.uncheck(table, &keys),
             }
         }
     }
@@ -773,6 +834,10 @@ impl EngineLoop {
                 request.map(|request| ConnectionEvent::ApprovalRequested { request })
             }
             ConnectionUpdate::Identity(identity) => {
+                let previous = self.connection.identity.user();
+                if previous.is_some() && previous != identity.user() {
+                    self.clear_checks();
+                }
                 self.connection.identity = identity.clone();
                 Some(ConnectionEvent::IdentityChecked { identity })
             }
@@ -811,14 +876,20 @@ impl EngineLoop {
                 Some(ConnectionEvent::LoginInTerminal { outcome })
             }
         };
+        // At once, not at the next request: a connection that comes back, or an identity
+        // that changes twice, must not let a group go on.
+        self.protected.watch_group(&group_gate(
+            &self.connection,
+            self.protected_context.as_deref(),
+        ));
         if let Some(change) = event {
             self.send_event(Event::Connection { change });
         }
     }
 
     /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
-    /// sorts, selections, the requested chain, the overview subscription and the open
-    /// detail (its YAML request and log session go on: they are not engine state).
+    /// sorts, selections, the requested chain, the overview subscription, the seats of the
+    /// Nodes and the open detail (its YAML request and log session go on: they are not engine state).
     fn rebuild(&mut self, store: Option<PathBuf>, now: UnixMillis) {
         // The previous engine writes its last batch first: the new engine then
         // publishes last, so the views never go back to the previous partition.
@@ -837,6 +908,9 @@ impl EngineLoop {
                 return;
             }
         };
+        // The seats of the Nodes belong to the context, not to the partition. Before the
+        // snapshot: loading it drops the Pods the partition does not hold.
+        engine.restore_fleet(self.engine.take_fleet());
         if let Err(error) = engine.load_snapshot(now) {
             tracing::warn!(error = %error, "the partition snapshot could not be read");
         }
@@ -1036,6 +1110,24 @@ fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
     }
 }
 
+/// What decides whether a running group may go on. No action of a group runs kubectl.
+fn group_gate<'a>(connection: &'a ConnectionStatus, context: Option<&'a str>) -> Gate<'a> {
+    Gate {
+        connected: connection.state == ConnectionState::Connected,
+        identity: &connection.identity,
+        context,
+        exec: ExecGate {
+            kubectl_found: None,
+            path_source: None,
+            kubeconfig: &[],
+            settings: None,
+        },
+        delete: None,
+        edit: None,
+        write: None,
+    }
+}
+
 /// Detects a wall-clock jump against the monotonic clock: the system slept,
 /// or its clock was changed.
 #[derive(Debug, Clone, Copy)]
@@ -1219,6 +1311,208 @@ mod tests {
         assert_eq!(engine_loop.engine.detail_key(), Some(&pod));
         ui(&mut engine_loop, before, Command::StopLogs);
         assert_eq!(detail_actions(&mut io), [DetailAction::CancelStream]);
+    }
+
+    #[test]
+    fn the_seats_of_the_nodes_survive_a_rebuild() {
+        use kd_api::fleet::{FleetSnapshot, NodeAllocatable};
+        use kd_core::model::Delta;
+        use kd_core::overview::{NodeFacts, NodeRow, Probe, ProbeOutcome, ProbeResult, ProbeValue};
+
+        let (mut engine_loop, _io) = connected_loop();
+        let cell = engine_loop.channels.ui_handles().fleet;
+        cell.set_wanted(true);
+        let mut now = system_now();
+        let list_pods = |engine_loop: &mut EngineLoop, now: UnixMillis| {
+            let object = r#"{"metadata":{"name":"api-0","namespace":"payments",
+                "uid":"00000000-0000-0000-0000-000000000001"},
+                "spec":{"nodeName":"node-2"},"status":{"phase":"Running"}}"#;
+            let deltas = [
+                ("init_started", "null"),
+                ("init_applied", object),
+                ("init_done", "null"),
+            ];
+            for (seq, (op, object)) in (1..).zip(deltas) {
+                let delta: Delta = serde_json::from_str(&format!(
+                    r#"{{"seq":{seq},"at_ms":{now},"kind":"Pod","op":"{op}","object":{object}}}"#
+                ))
+                .expect("a delta");
+                engine_loop.apply_input(EngineInput::Delta(delta), now);
+            }
+        };
+        let shown = |fleet: &FleetSnapshot| -> Vec<Option<(String, u16)>> {
+            fleet
+                .seats
+                .iter()
+                .map(|seat| seat.as_ref().map(|node| (node.name.to_string(), node.pods)))
+                .collect()
+        };
+        let node = |name: &str| NodeRow {
+            name: name.to_string(),
+            ready: true,
+            cordoned: false,
+            facts: Some(NodeFacts {
+                zone: None,
+                created_at: None,
+                allocatable: NodeAllocatable::default(),
+            }),
+        };
+        engine_loop.apply_input(
+            EngineInput::Overview(ProbeOutcome {
+                probe: Probe::Nodes,
+                at: now,
+                result: ProbeResult::Ready {
+                    value: ProbeValue::Nodes {
+                        counts: Default::default(),
+                        rows: vec![node("node-1"), node("node-2")],
+                    },
+                    truncated: false,
+                },
+            }),
+            now,
+        );
+        list_pods(&mut engine_loop, now);
+        engine_loop.step(now);
+        let before = cell.load();
+        let seats = |pods| {
+            vec![
+                Some(("node-1".to_string(), 0)),
+                Some(("node-2".to_string(), pods)),
+            ]
+        };
+        assert_eq!(shown(&before), seats(1));
+
+        // The identity is confirmed: the new partition holds no Pod yet.
+        now += 2_000;
+        engine_loop.apply_input(EngineInput::Rebuild { store: None }, now);
+        engine_loop.step(now);
+        let rebuilt = cell.load();
+        assert_eq!(rebuilt.epoch, before.epoch);
+        assert!(rebuilt.revision > before.revision);
+        assert_eq!(shown(&rebuilt), seats(0));
+
+        now += 2_000;
+        list_pods(&mut engine_loop, now);
+        engine_loop.step(now);
+        let listed = cell.load();
+        assert_eq!((listed.epoch, shown(&listed)), (before.epoch, seats(1)));
+    }
+
+    /// The connection is lost and back between two requests of a group: the group stops
+    /// there, the rest is never sent, and only the accepted rows lose their check.
+    #[test]
+    fn a_group_does_not_survive_a_lost_connection() {
+        use kd_api::connection::IdentityStatus;
+        use kd_api::group::{GroupAction, GroupEnd};
+        use kd_api::view::CheckChange;
+        use kd_core::model::Delta;
+
+        use crate::protected::{DeleteResult, ProtectedInput};
+
+        let (mut engine_loop, mut io) = connected_loop();
+        let mut now = system_now();
+        let state = |state| EngineInput::Connection(ConnectionUpdate::State(state));
+        engine_loop.apply_input(
+            EngineInput::Connection(ConnectionUpdate::Identity(IdentityStatus::Confirmed {
+                user: "jane".to_string(),
+                groups: Vec::new(),
+            })),
+            now,
+        );
+        for seq in 1..=6 {
+            let delta: Delta = serde_json::from_str(&format!(
+                r#"{{"seq":{seq},"at_ms":{now},"kind":"Pod","op":"applied","object":
+                    {{"metadata":{{"name":"api-{seq}","namespace":"payments",
+                    "uid":"00000000-0000-0000-0000-00000000000{seq}"}},
+                    "spec":{{}},"status":{{"phase":"Running"}}}}}}"#
+            ))
+            .expect("a delta");
+            engine_loop.apply_input(EngineInput::Delta(delta), now);
+        }
+        let handles = engine_loop.channels.ui_handles();
+        let events = handles.events;
+        let group_event = |engine_loop: &mut EngineLoop, now: UnixMillis| {
+            engine_loop.step(now);
+            events.try_iter().map(|message| message.body).find(|event| {
+                matches!(
+                    event,
+                    Event::GroupConfirmationRequired { .. } | Event::GroupFinished { .. }
+                )
+            })
+        };
+        let mut deletes = || {
+            let mut ids = Vec::new();
+            while let Ok(command) = io.try_recv() {
+                if let IoCommand::Protected(ProtectedTask::Delete { id, .. }) = command {
+                    ids.push(id);
+                }
+            }
+            ids
+        };
+        let generation = engine_loop.engine.generation();
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::CheckRows {
+                table: TableId::Pods,
+                serial: 1,
+                change: CheckChange::Shown { checked: true },
+            },
+        );
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::RequestGroupAction {
+                table: TableId::Pods,
+                action: GroupAction::Delete,
+            },
+        );
+        let Some(Event::GroupConfirmationRequired { confirmation }) =
+            group_event(&mut engine_loop, now)
+        else {
+            panic!("no popup");
+        };
+        assert_eq!(confirmation.objects.len(), 6);
+        assert_eq!(confirmation.context, "dev");
+        assert!(deletes().is_empty());
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::ConfirmGroupAction {
+                request: confirmation.request,
+            },
+        );
+        let ids = deletes();
+        assert_eq!(ids.len(), 4);
+
+        engine_loop.apply_input(state(ConnectionState::Starting), now);
+        engine_loop.apply_input(state(ConnectionState::Connected), now);
+        for id in ids {
+            let result = DeleteResult::Requested;
+            engine_loop.apply_input(
+                EngineInput::Protected(ProtectedInput::Delete { id, result }),
+                now,
+            );
+        }
+        now += 1_000;
+        let Some(Event::GroupFinished { report }) = group_event(&mut engine_loop, now) else {
+            panic!("no report");
+        };
+        assert_eq!((report.accepted, report.end), (4, GroupEnd::Disconnected));
+        assert_eq!(report.not_sent.len(), 2);
+        assert!(deletes().is_empty());
+        assert_eq!(engine_loop.engine.checked(TableId::Pods), report.not_sent);
+        assert_eq!(handles.pods.load().checks.keys.size(), 2);
+
+        // The rows were checked to act as jane.
+        engine_loop.apply_input(
+            EngineInput::Connection(ConnectionUpdate::Identity(IdentityStatus::Confirmed {
+                user: "john".to_string(),
+                groups: Vec::new(),
+            })),
+            now,
+        );
+        assert!(engine_loop.engine.checked(TableId::Pods).is_empty());
     }
 
     #[test]

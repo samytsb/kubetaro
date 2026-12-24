@@ -556,3 +556,54 @@ fn a_full_secret_stops_the_metadata_watch() {
     );
     assert!(!format!("{:?}", engine.state()).contains("a2Qtd2l0bmVzcw=="));
 }
+
+/// A Pod replaced under the same name (a StatefulSet, a delete then a create the watch
+/// tells as one update) is another object: the user did not check it. The new row looks
+/// the same, so only the uid tells, and the view is still published.
+#[test]
+fn a_checked_pod_replaced_under_the_same_name_loses_its_check() {
+    use kd_api::view::CheckChange;
+
+    let (mut engine, handles) = memory_engine(64);
+    let mut now = session_end();
+    let first = pod("payments", "db-0", None, 0, PodState::Running);
+    let other = pod("payments", "db-1", None, 0, PodState::Running);
+    for (seq, object) in [(1, &first), (2, &other)] {
+        engine.apply_delta(
+            &delta(seq, now, DeltaOp::Applied, Some(object.clone())),
+            now,
+        );
+    }
+    engine.publish(now);
+    let check = CommandMessage {
+        generation: engine.generation(),
+        body: Command::CheckRows {
+            table: TableId::Pods,
+            serial: 1,
+            change: CheckChange::Shown { checked: true },
+        },
+    };
+    engine.handle_command(&check);
+    now += 1_000;
+    engine.publish(now);
+    assert_eq!(handles.pods.load().checks.keys.size(), 2);
+
+    let mut again = first.clone();
+    again["metadata"]["uid"] = serde_json::json!("00000000-0000-4000-8000-0000000000ff");
+    engine.apply_delta(&delta(3, now, DeltaOp::Applied, Some(first)), now);
+    assert_eq!(engine.checked(TableId::Pods).len(), 2, "the same object");
+    engine.apply_delta(&delta(4, now, DeltaOp::Applied, Some(again)), now);
+    now += 1_000;
+    engine.publish(now);
+    let checked: Vec<String> = engine
+        .checked(TableId::Pods)
+        .into_iter()
+        .map(|key| key.name)
+        .collect();
+    assert_eq!(checked, ["db-1"]);
+    assert_eq!(handles.pods.load().checks.keys.size(), 1);
+    engine.uncheck(TableId::Pods, &engine.checked(TableId::Pods));
+    engine.publish(now + 1_000);
+    assert!(handles.pods.load().checks.keys.is_empty());
+    assert!(!handles.pods.load().frozen);
+}

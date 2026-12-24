@@ -45,6 +45,7 @@ mod chain_request;
 mod decode;
 mod detail_request;
 mod eso_history_request;
+mod fleet_request;
 mod issues_request;
 mod maintenance;
 mod outbox;
@@ -58,6 +59,7 @@ use std::path::PathBuf;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use kd_api::charts::{EsoKpis, EsoSegments};
+use kd_api::fleet::FleetCell;
 use kd_api::resources::{KindListCell, KindViewCell};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::TableId;
@@ -129,6 +131,8 @@ pub struct UiHandles {
     pub kinds: KindListCell,
     /// The generic table of the open kind, published by the host.
     pub kind_view: KindViewCell,
+    /// The Nodes and the Pods of the Overview, published while the UI wants them.
+    pub fleet: FleetCell,
 }
 
 /// The channels and published views of a host, shared by the successive engines of
@@ -143,6 +147,7 @@ pub struct EngineChannels {
     external_secrets: ViewCell<ExternalSecretRow>,
     kinds: KindListCell,
     kind_view: KindViewCell,
+    fleet: FleetCell,
 }
 
 impl EngineChannels {
@@ -160,6 +165,7 @@ impl EngineChannels {
             external_secrets: ViewCell::new(TableId::ExternalSecrets),
             kinds: KindListCell::default(),
             kind_view: KindViewCell::default(),
+            fleet: FleetCell::default(),
         }
     }
 
@@ -182,6 +188,7 @@ impl EngineChannels {
             external_secrets: self.external_secrets.clone(),
             kinds: self.kinds.clone(),
             kind_view: self.kind_view.clone(),
+            fleet: self.fleet.clone(),
         }
     }
 
@@ -264,6 +271,8 @@ pub struct Engine {
     eso_history: eso_history_request::EsoHistoryState,
     /// The issue list and its subscription.
     issues: issues_request::Issues,
+    /// The Nodes and the Pods of the Overview.
+    fleet: fleet_request::Fleet,
     persistence: Persistence,
     /// The journal purge and the WAL checkpoints of the store.
     maintenance: maintenance::Maintenance,
@@ -327,6 +336,7 @@ impl Engine {
             overview,
             eso_history,
             issues: issues_request::Issues::new(now),
+            fleet: fleet_request::Fleet::new(channels.fleet.clone()),
             persistence: Persistence::new(store),
             maintenance: maintenance::Maintenance::new(now),
             context_gen: context_gen.max(FIRST_CONTEXT_GEN),
@@ -348,10 +358,15 @@ impl Engine {
     /// rebuilt empty, with a notice. Without a store, this only
     /// publishes the empty views.
     pub fn load_snapshot(&mut self, now: UnixMillis) -> Result<(), EngineError> {
-        match self.persistence.load() {
-            Some(Ok(loaded)) => self.install_state(loaded.state, now),
-            Some(Err(_)) => self.rebuild_store(now)?,
-            None => {}
+        let loaded = self.persistence.load();
+        if let Some(Ok(loaded)) = loaded {
+            self.install_state(loaded.state, now);
+        } else {
+            // No Pod of the previous engine is known here.
+            self.fleet.tracker.keep_only(std::iter::empty());
+            if loaded.is_some() {
+                self.rebuild_store(now)?;
+            }
         }
         self.publish(now);
         Ok(())
@@ -451,6 +466,27 @@ impl Engine {
         }
     }
 
+    /// The rows checked in `table` for a group action: in the order of the list, then the
+    /// hidden ones by key. Always empty for [`TableId::Resources`], which belongs to the
+    /// host.
+    pub fn checked(&self, table: TableId) -> Vec<ObjectKey> {
+        match table {
+            TableId::Pods => self.pods.checked(),
+            TableId::ExternalSecrets => self.external_secrets.checked(),
+            TableId::Resources => Vec::new(),
+        }
+    }
+
+    /// Unchecks these rows of `table`: their group action was accepted. Published at the
+    /// next tick.
+    pub fn uncheck(&mut self, table: TableId, keys: &[ObjectKey]) {
+        match table {
+            TableId::Pods => self.pods.uncheck(keys),
+            TableId::ExternalSecrets => self.external_secrets.uncheck(keys),
+            TableId::Resources => {}
+        }
+    }
+
     /// The object of the open detail, if any.
     pub fn detail_key(&self) -> Option<&ObjectKey> {
         self.detail.as_ref().map(DetailRequest::key)
@@ -478,6 +514,7 @@ impl Engine {
         self.tick_overview(now);
         self.tick_eso_history(now);
         self.tick_issues(now);
+        self.tick_fleet(now);
         self.outbox.flush(self.generation());
     }
 
@@ -597,14 +634,17 @@ impl Engine {
         }
         self.pod_index = PodIndex::from_state(&self.state);
         self.overview.sampler.clear_baselines();
+        self.fleet.tracker.keep_only(self.state.pods.keys());
         for (key, pod) in &self.state.pods {
             let row = pod_row(key, pod);
             self.overview.sampler.pods_mut().load(key, pod, &row);
-            self.pods.upsert(row, &scope_of(key));
+            self.fleet.tracker.observe(key, pod, &row, now);
+            // The first rows of the table: none is checked yet.
+            self.pods.upsert(row, &scope_of(key), false);
         }
         for (key, external_secret) in &self.state.external_secrets {
             let row = external_secret_row(key, external_secret, now);
-            self.external_secrets.upsert(row, &scope_of(key));
+            self.external_secrets.upsert(row, &scope_of(key), false);
         }
         let scopes: Vec<Scope> = self.state.freshness.keys().cloned().collect();
         for scope in &scopes {
@@ -700,7 +740,8 @@ impl Engine {
         self.last_eso_refresh_at = Some(now);
         for (key, external_secret) in &self.state.external_secrets {
             let row = external_secret_row(key, external_secret, now);
-            if self.external_secrets.upsert(row, &scope_of(key)) {
+            // The same object, whose state depends on the time.
+            if self.external_secrets.upsert(row, &scope_of(key), false) {
                 if let Some(chain) = self.chain.as_mut() {
                     chain.note_object_change(key);
                 }

@@ -14,10 +14,15 @@
 //!   fixtures) is read like a missing field. `Option` fields already read `null` as
 //!   `None`.
 
-use serde::de::IgnoredAny;
+use std::fmt;
+
+use serde::de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::model::wire::WireMeta;
+
+/// Longest text read as a quantity.
+const MAX_QUANTITY_BYTES: usize = 64;
 
 /// Reads a field whose JSON value may be `null`: `null` gives the default value, as if
 /// the field were missing.
@@ -31,6 +36,60 @@ where
 {
     let value = Option::<T>::deserialize(deserializer)?;
     Ok(value.unwrap_or_default())
+}
+
+/// Reads a quantity: a text, or the number of a hand-written object. Anything else is no
+/// quantity and never rejects the Pod.
+fn quantity_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct Quantity;
+
+    impl<'de> Visitor<'de> for Quantity {
+        type Value = Option<String>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a quantity")
+        }
+
+        fn visit_str<E: de::Error>(self, text: &str) -> Result<Self::Value, E> {
+            // The longest quantity of the API server is far shorter.
+            Ok((text.len() <= MAX_QUANTITY_BYTES).then(|| text.to_string()))
+        }
+
+        fn visit_u64<E: de::Error>(self, number: u64) -> Result<Self::Value, E> {
+            Ok(Some(number.to_string()))
+        }
+
+        fn visit_f64<E: de::Error>(self, number: f64) -> Result<Self::Value, E> {
+            Ok(Some(number.to_string()))
+        }
+
+        fn visit_i64<E: de::Error>(self, _: i64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Self::Value, A::Error> {
+            while items.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
+            while fields.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+    }
+
+    deserializer.deserialize_any(Quantity)
 }
 
 /// A Pod: a `PodList` item or the object of a watch event.
@@ -73,10 +132,13 @@ pub struct WirePodSpec {
     pub image_pull_secrets: Vec<WireNameRef>,
     /// `serviceAccountName`.
     pub service_account_name: Option<String>,
+    /// `overhead` (of the RuntimeClass).
+    #[serde(deserialize_with = "null_as_default")]
+    pub overhead: WireQuantities,
 }
 
 /// The kept part of a container: its name, its `restartPolicy`, its references, its
-/// image and its ports.
+/// image, its ports and its requests.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainer {
@@ -96,6 +158,31 @@ pub struct WireContainer {
     /// `ports`.
     #[serde(deserialize_with = "null_as_default")]
     pub ports: Vec<WireContainerPort>,
+    /// `resources`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub resources: WireResources,
+}
+
+/// `resources` of a container. `limits` and `claims` are skipped.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WireResources {
+    /// `requests`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub requests: WireQuantities,
+}
+
+/// The two quantities the app adds up. The others (`ephemeral-storage`, GPUs) are
+/// skipped.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WireQuantities {
+    /// `cpu`.
+    #[serde(deserialize_with = "quantity_text")]
+    pub cpu: Option<String>,
+    /// `memory`.
+    #[serde(deserialize_with = "quantity_text")]
+    pub memory: Option<String>,
 }
 
 /// One `ports` entry of a container. `hostPort` and `hostIP` are skipped.

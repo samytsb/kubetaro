@@ -3,16 +3,20 @@
 These rules fix how the app behaves where the screens alone do not say it. Code comments
 and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 to L8
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
-files opened in the app, K1 to K6 for the keyboard, V1 to V9 for the lists, their saved
-views, their tokens, the detail drawer, their search, their columns and the menu of a row, D1 to D8 for the detail and its logs, I1 to I7 for the
-Issues screen, C1 to C6 for the cluster assistant. A change to a rule is written here first.
+files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
+views, their tokens, the detail drawer, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I7 for the
+Issues screen, O1 to O10 for the overview, its header and the frame, C1 to C6 for the
+cluster assistant. A change to a rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
-are the strings of the French locale of `kd-catalog`, the one the tests pin. The look
-itself follows [DESIGN.md](../DESIGN.md) and the Triage reference in
-[design/triage/](design/triage/) (Aurore, in [design/aurore/](design/aurore/), is
-history).
+are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
+live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
+menus, the shortcuts sheet, the toasts) and the Overview follow
+[DESIGN.md](../DESIGN.md). The panel of every other screen, the context picker, the
+banners, the detail drawer and the assistant follow
+[design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
+are ported (Aurore, in [design/aurore/](design/aurore/), is history).
 
 ## R1 to R9: chain, tables and flags
 
@@ -57,7 +61,9 @@ adapter follows its object (a node's id comes from its kind and name): a live up
 that adds or reorders a resource leaves it where it was.
 
 **R4. Reduce motion.** The app follows the OS setting while it runs, through the
-`prefers-reduced-motion` media query.
+`prefers-reduced-motion` media query. The header of the Overview follows it live too (O8):
+one still picture, no entrance, and nothing under the pointer. The light (O7) then changes
+without a fade.
 
 **R5. Status wash.** The wash of a row whose status changed plays once per row and
 change: a row scrolled out of view and back does not play it again.
@@ -209,19 +215,22 @@ a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
 the last context before its start returns (P1). When a dialog (plugin approval) or the
-chain of an object is on screen (the Why tab of a drawer), a confirmation comes first:
+chain of an object is on screen (the Why tab of a drawer), or while a group action runs
+(L8, the dialog then says that the rest will not be sent), a confirmation comes first:
 the context name and server in mono, its auth type and when it was last opened as in
 the picker, "Ouvrir" (Enter) and "Annuler" (Escape). The new host starts before the old
 one stops (which kills its plugin); if it cannot start, the old one is kept (or, before
 a first pick, the picker) and the sidebar foot says why. The new context opens on
-"Vue d'ensemble", the landing view, as at launch; the drawer and its chain and the
-dialogs start over (the width dragged for the drawer stays); the filter texts and the saved views of the Pods and
+"Vue d'ensemble", the landing view, as at launch; the drawer and its chain, the
+dialogs and what is pointed at or pinned on the Overview (O4) start
+over (the width dragged for the drawer, the light, O7, and the fold of the sidebar, O9,
+stay); the filter texts and the saved views of the Pods and
 External Secrets lists are sent again to the new host (a generic table opens its kind
 again on "All"), with the namespaces picked the last time this context was open (V3;
 every namespace when none were). A context of the command
 palette (K2) is picked the same way.
 
-**L3. Sidebar foot and main bar.** The foot of the sidebar shows the connection state,
+**L3. Sidebar foot and top bar.** The foot of the sidebar shows the connection state,
 with the plugin, the URL or the code: "Lecture du kubeconfig de <ctx>…", "Connexion à
 <ctx>… (<plugin>)", "Hors ligne · échec de connexion à <ctx>", and, once connected,
 "Connecté" (the context is the one of the context switcher, at the top of the sidebar).
@@ -234,18 +243,36 @@ whole ARN in the tooltip); "identité non confirmée", followed by "(SelfSubject
 indisponible)" when the API does not serve `SelfSubjectReview`; or, for a cache that
 belonged to another identity, the whole sentence of L6 ("Ce cache appartenait à une
 autre identité : masqué · données de <user>"), in mono. A line too long for the foot
-ends with an ellipsis and shows in full in its tooltip; "Annuler" never shrinks. The main bar shows "live · HH:MM" with a green dot, or "Hors ligne
-· cache local" with a grey dot while the host is not connected (the number of objects
-watched is in its tooltip), the "TLS non vérifié" badge for a context that skips TLS
-verification, the "watches périmées (n)" chip only while some watches are possibly
-stale (the first one in its tooltip), "n non décodés" while some objects could not be
-decoded, and "Protégé" with its lock on every screen (L8). In a narrow window the title and
-these items end with an ellipsis (whole in their tooltip) before "Protégé" loses
-any width. The main bar stays above the scrim of a dialog, at full contrast (inert
-like the rest of the main panel).
+ends with an ellipsis and shows in full in its tooltip; "Annuler" never shrinks. In the
+folded sidebar the foot is the assistant icon, the mark of the state (the dot or the sync
+icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
+It never hides a question: while a login waits, a plugin approval is asked or the
+connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
+
+The top bar (called the main bar in the Triage documents and in the code) lies above the
+panel of every screen, without a ground of its own. On the left: the fold button of the
+sidebar (O9), the title of the screen, its count, then the tabs of the list shown (V2) or
+of the Issues screen (I1). On the right, first the chips, each only when it applies and in
+this order: "watches périmées (n)" while some watches are possibly stale (the first one in
+its tooltip), "n non décodés" while some objects could not be decoded, the progress of a
+resync of the Pods list, and "TLS non vérifié" for a context that skips TLS verification.
+Then one pill, the last thing on the right, with three parts: the light button (O7); the
+state, "live · HH:MM" with a green dot, or "Hors ligne · cache local" with a grey dot
+while the host is not connected (the number of objects watched is in its tooltip), or
+"État à HH:MM" while the Overview shows a past moment (O5); and "Protégé" with its lock,
+on every screen (L8). In a narrow window the title, the tabs and the chips give way first
+(an ellipsis, the whole text in the tooltip); the pill and "TLS non vérifié" are never cut.
+Under 1 240 px, with the sidebar open and tabs in the bar, there is no room for words: the
+stale watches are their dot alone, the sentence in its tooltip, and the resync is said by the
+strip over the list only. Beside "Hors ligne · cache local" they are a dot in the rail too.
+
+Over the scrim of a dialog four things stay at full contrast: the strip of the traffic
+lights, the context switcher, the language button and the pill, so that you always read
+which cluster is open and "Protégé". The switcher and the language button stay usable; the
+pill is inert, like the rest of the main panel.
 
 "Redirections de port", the last entry of "Network" in the sidebar, opens the page of
-the port-forwards of the context (L8); the entry shows the number running. The main
+the port-forwards of the context (L8); the entry shows the number running. The top
 bar titles it with the number of forwards; without one, the page says how to start one
 (`⇧F` on a Service, a Pod, a Deployment or a StatefulSet). One row per forward, newest
 first: a dot (Starting amber, Active green, Failed red, Stopped grey), the full
@@ -270,7 +297,8 @@ de diagnostic…"; it opens on the first, and ↑ ↓ move between the two.
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
 a scrim, centred over the main panel. The context switcher and the language button stay
-usable above it, so that another context can be picked instead. The
+usable above it, so that another context can be picked instead; the strip of the traffic
+lights and the pill of the top bar stay readable above it (L3). The
 dialog names the plugin and the context, shows the program and the kubeconfig file that
 defines it (paths in mono) and a note that the arguments and the environment are part of
 the approval, then "Ne pas lancer" (Escape) and "Approuver et se connecter" (primary, a
@@ -299,7 +327,8 @@ URL is shown as plain mono text that cannot be clicked. All of it follows the ho
 status live.
 
 **L6. Banner and access lines.** One banner at most shows at the top of the main
-panel, under the main bar, by priority:
+panel, under the top bar, by priority (on the Overview it takes its height at the top of
+the page and the headline starts under it, O1):
 
 1. An exec that did not start (no terminal opened and the command could not be copied,
    kubectl not found, or the script could not be written): its reason, with the command
@@ -382,14 +411,17 @@ un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordon
 typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
-between the two buttons and stay in the popup. The action button ignores every click
+between the two buttons and stay in the popup. A button that cannot act (the request is
+on its way) is dimmed, the red one too. The action button ignores every click
 and key for 500 ms after the popup opened, and it sends once: a second press does
 nothing. The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
 the popup showed (for a delete, the same object and uid too; for an edit, the same
 object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend or a
 trigger, the same object and uid, for a scale the same count, and for a trigger the
-same Job name), and the reasons that refuse the action are checked again. The main bar says so with "Protégé" and its lock (L3); its tooltip reads
+same Job name), and the reasons that refuse the action are checked again. The popup is 460
+px wide, 560 px for the list of changes of an edit and for a group. The pill of the top bar says so with "Protégé"
+and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
 scale, restart, cordon, suspend, trigger, drain and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
@@ -399,8 +431,9 @@ Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of 
 that are not a listed kind cannot. "Supprimer…" is a button of the action bar of the
 detail drawer (D1), last of the buttons of the object, and the last action of an
 object in the command palette (K2). ⌘⌫ (Ctrl+⌫ outside macOS) asks for the object of
-the drawer when the drawer has the focus, or else for the selected row of a list; never
-on Problems or the overview, never in a text field, never while a dialog or a menu is open. Plain ⌫ does
+the drawer when the drawer has the focus, or else for the selected row of a list, or for
+the checked rows when there are two or more and the selected row is one of them (or no row
+is selected, V10); never on Problems or the overview, never in a text field, never while a dialog or a menu is open. Plain ⌫ does
 nothing, and ⌘⌫ only opens the popup. Without a confirmed identity, or offline, the
 button and the palette row are dimmed with the reason in their tooltip, and ⌘⌫ gets the
 same reason as a toast.
@@ -582,6 +615,41 @@ a body. A drain has its own line (`drain answered`): the context, the Node, and
 whether the terminal opened or the command was copied (or why not), never the script
 or the command. The assistant never proposes, prepares or sends any of them.
 
+*Group actions.* Two or more checked rows (V10) can be deleted, restarted, scaled, cordoned,
+uncordoned, suspended, resumed or triggered together. One popup asks for the whole group, with
+the rules of the others ("Annuler" focused, 500 ms, sends once, nothing typed, 560 px):
+its title names the action and its objects ("Supprimer 12 Pods"), then come the context, the
+identity, the namespaces with their counts, the new count of replicas for a scale,
+every object in a box that scrolls (its namespace and name, the first 8 characters of its uid
+with the whole one in the tooltip, the count before and after for a scale, the Job for a
+trigger), the consequences grouped (managed by a controller, the content of the Namespaces,
+the objects of the definitions, dependents, HorizontalPodAutoscaler, Argo CD), and what will
+be skipped with its reason: the uid is not known yet, the name cannot be carried, or the
+object is already in the state asked for. "Mettre à l'échelle…" first opens the small dialog
+of the replicas, with the number of objects in its title and one count for all. With nothing
+left to send, or more than 1 000 objects, no popup opens and a toast says why. The popup lists
+the rows the host holds as checked: it is asked for only once the host has every check made.
+On the button, the host sends for each object the request of the single action, with the uid
+the popup showed, in the order of the list, 4 at most in flight, 30 s each, no retry; never a
+request on a collection. The popup then shows "7 sur 12", a thin bar, how many were not
+accepted so far, and "Arrêter" (focused, its own 500 ms; Escape does the same): what is not sent yet is not
+sent, what is sent cannot be cancelled. "Arrêter" is dimmed once everything was sent. A lost
+connection, an identity change or four requests in a row without an answer stop it the same
+way, and it never starts again by itself. So does one request that finds the cluster out of
+reach (no route, no TLS, no credentials): its object is counted as not sent, never as refused.
+A refusal (a 403, a conflict) does not stop it. A
+context switch asks first (L2); after it, or after the app quits, the rest is never sent.
+Everything accepted closes the popup with one toast ("Suppression demandée : 12 Pods"), and an
+open detail of a deleted object closes; an object already gone when its delete arrives (404)
+counts as deleted. Otherwise the popup stays until "Fermer": how many were accepted, then one
+block per reason: how many were refused with their names (a 403 with its `kubectl auth can-i`
+command, one per namespace, and "Copier la commande"), how many got no answer (the cluster may
+have done it: never said "refused"), and how many were not sent, and why. The accepted objects
+lose their check, the others keep it (after an identity change none is left, V10, and the
+popup does not say so). Nothing is removed ahead of the watch. The log has the
+line of each object, one line when the group starts and one when it ends, with counts and no
+name. The assistant never proposes, prepares or sends a group action.
+
 *Port-forward.* "Redirection de port…" (`⇧F`) on a Pod, Service, Deployment or
 StatefulSet runs `kubectl port-forward --address=127.0.0.1` as a child process of the
 app, in its own process group, with the resolved environment an exec gets. It writes
@@ -651,10 +719,10 @@ Aucun contexte" (tertiary text), "Problèmes" and "Vue d'ensemble" are dimmed an
 no other entry, no search row; the foot reads "Non connecté" with a grey dot, the `?`
 keycap (the shortcuts sheet) and the language button. ⌘K opens the palette over the
 picker with the contexts and the actions that need no cluster ("Changer de contexte…",
-"Ouvrir un fichier kubeconfig…", "Langue…", "Raccourcis clavier"); every other key that
-needs a cluster does nothing.
+"Ouvrir un fichier kubeconfig…", "Langue…", the light, "Raccourcis clavier"); every other
+key that needs a cluster does nothing.
 
-**P3. The picker.** It fills the main panel (the sidebar stays; no main bar): a block
+**P3. The picker.** It fills the main panel (the sidebar stays; no top bar): a block
 720 px wide, centred, 92 px from the top. "Ouvrir un cluster" (22 px); the sub-line says
 where the contexts come from (one file: its path, the home folder as `~`; several: "3
 fichiers kubeconfig", their paths in a tooltip), then "Rien n'est contacté avant votre
@@ -775,15 +843,19 @@ host. The diagnostic report never names an opened file. `settings.toml`
 opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context picker
 (P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
 popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
-(V2), from the list or the sidebar (not in a text field, not under a wide drawer);
+(V2), from the list or the sidebar (not in a text field, not under a wide drawer); on
+the Overview `1` to `3` set the period of the charts, and `T` and `w` show a chart as a
+table and open the main issue (O6); `b` folds and unfolds the sidebar on every screen, but
+in a text field (O9);
 G then I, P, E or O within one second shows "Problèmes" (the Issues screen, I1), Pods,
 the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
 of a capital included, does not; after one second, I, P, E and O are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
-selected row of a list (never on Problems or the overview, never in a text field); it
-only opens the confirmation popup of L8, and plain ⌫ does nothing. ⌘E (Ctrl+E outside
+selected row of a list, or the checked rows when there are two or more and the selected row
+is one of them (or no row is selected) (never on Problems or the overview, never in a text
+field); it only opens the confirmation popup of L8, and plain ⌫ does nothing. ⌘E (Ctrl+E outside
 macOS) opens the YAML tab of the same target in edit mode (L8); nothing is sent before
 its "Vérifier…" and the popup. `⇧F` asks for a
 port-forward of the same target when it is a Pod, Service, Deployment or StatefulSet
@@ -792,21 +864,24 @@ assistant panel (C1) with the focus in its question field, and closes it again (
 goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
 there otherwise, D3), `e` "Événements", `l` "Logs" and `v` "YAML"; the arrows move to
-the next tab without asking for the chain (D3). Escape keeps its
+the next tab without asking for the chain (D3). In a list, `x` checks the selected row, ⇧↓ and
+⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
+the text. Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
 macOS); ⌘1 to ⌘4 the physical key, as before; ⌘[ is the produced `[` whatever Alt and
 Shift (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US layout).
 
-**K2. Command palette.** 680 px wide, 104 px from the top of the window and centred on
-it, over the scrim of the dialogs (the traffic-light strip, the context switcher, the
-language button and the main bar with "Protégé" stay above it). With an empty
+**K2. Command palette.** 560 px wide, 24 px right of the sidebar and 58 px from the top
+of the window, without a scrim: the page stays readable beside it, but it is inert, and a
+click outside the palette closes it, as Escape does. With an empty
 query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Pods,
 Deployments, External Secrets, Applications and Certificates when served, Redirections
 de port while one exists, with their counts and G keys) and "Actions" (Changer de
 contexte… ⌘O, Changer de namespace… ⌘⇧N, Ouvrir un fichier kubeconfig…, Rapport de
-diagnostic…, Langue…, Raccourcis clavier `?`, and, once a context is open, "Assistant"
-⌘J, "Poser une question sur ce contexte", which opens the panel, and "Réglages de
-l'assistant…", which opens its settings, C2). With a query: "Ressources", the 8 best
+diagnostic…, Langue…, "Lumière : automatique", "Lumière : jour" and "Lumière : nuit", O7,
+"Actuelle" beside the one in force, Raccourcis clavier `?`, and, once a context is open,
+"Assistant" ⌘J, "Poser une question sur ce contexte", which opens the panel, and "Réglages
+de l'assistant…", which opens its settings, C2). With a query: "Ressources", the 8 best
 objects of what the app already holds (Pods, Deployments, ExternalSecrets, SecretStores,
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
 tables still loaded), then "Actions sur <nom>" for the highlighted object, then the
@@ -873,9 +948,11 @@ In the question field, Enter sends, ⇧Enter adds a line, Escape closes the pane
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
 waiting for its detail, the container chooser, the plugin approval, the confirmation
-popup) or any dialog (the settings of the assistant included), menu (the menu of a row
+popup, the one of a group included until its report is closed) or any dialog (the settings of the assistant included), menu (the menu of a row
 included, V9), popover of the filter row (the namespaces, the columns) or the unfolded
-row of a port-forward is open, ⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[, ⌘⌫, ⌘E and `⇧F` do nothing (the lock of the language button); they do not open over the context picker
+row of a port-forward is open, ⌘K, `?`, ⌘O, ⌘⇧N, ⌘J, the G keys, ⌘[, ⌘⌫, ⌘E, `⇧F`, `b`,
+`T`, the Space that pins (O6), `x`, ⇧↓, ⇧↑ and ⌘A (V10) do nothing (the lock of the language button); they do not
+open over the context picker
 either. The palette never runs a protected action itself and never skips a step: its
 Shell starts what `s` starts (the container chooser, the approval of the exec plugin,
 the confirmation popup), disabled with the reason of the Shell button when exec cannot
@@ -896,9 +973,15 @@ then), then "Copier la chaîne `y`", "Retour ⌘[", the shell,
 "Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
-"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N". "Listes" holds "Ouvrir le détail ↵", "Fermer le détail
-esc", "Pleine largeur et retour `z`", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`" and
-"Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
+"Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", and "Replier ou déplier la
+barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period `1` … `3`,
+"Graphique suivant ou précédent", "Déplacer le repère dans un graphique", "Épingler le
+repère", "Ouvrir ce qui est marqué", "Le graphique en tableau `T`", "Problème principal
+`w`" and "Relâcher, pas à pas" (esc); the same test presses them on the Overview, and `b`
+in every place. "Listes" holds "Ouvrir le détail ↵", "Fermer le détail
+esc", "Pleine largeur et retour `z`", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`",
+"Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), "Cocher la ligne `x`", "Étendre la sélection ⇧↑ ⇧↓",
+"Cocher toutes les lignes affichées ⌘A" and "Tout désélectionner esc" (V10), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
 ou déplier un groupe" (← →), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
 and a test presses every key it lists in every place it says the key works (the Pods,
 ESO and Applications lists and the sidebar for the views, where each digit must show its
@@ -909,19 +992,19 @@ keys (and of a running one, where `w` does nothing and `y` asks for the chain) a
 its Logs tab for the "Logs" keys): it lists only keys that work. "Partout" has "Aller à
 Problèmes" (G then I) first.
 
-## V1 to V9: lists, saved views, tokens, the detail drawer, search, columns and the row menu
+## V1 to V10: lists, saved views, tokens, the detail drawer, search, columns, the row menu and the checked rows
 
 **V1. A list page.** Pods, External Secrets and every generic kind (Applications and
-Certificates included): the main bar (the title, the count, the saved views, then live and
-"Protégé"), the filter row (44 px: the tokens, the filter field with its `/` keycap,
+Certificates included): the top bar (the title, the count, the saved views, then the
+chips and the pill with "Protégé", L3), the filter row (44 px: the tokens, the filter field with its `/` keycap,
 "Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge, and the
 detail drawer of a row on the right once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
 over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no chart band, no KPI tiles, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard only.
 
-**V2. Saved views.** The tabs of the main bar, "Tous" first, each with the count of
-its rows (12 px `--text-3`; "Tous" has none, the count is the main bar's): Pods
+**V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
+its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
 "En échec", "En attente" (starting: `Pending`, `ContainerCreating`, `PodInitializing`,
 `Init:n/m`), "Redémarrés" (a container restarted at least once); External Secrets "En
 échec", "En retard"; Applications "Dégradées" (`Degraded` or `Missing`), "Désynchronisées",
@@ -996,8 +1079,8 @@ tabs go back to Overview, which asks nothing again. A click on another row moves
 drawer there. The list does not move: its scroll stays, the selected row is scrolled
 into view only when it left the view. Escape (in the list or in the drawer, also on
 the Issues screen and the dashboard under a drawer) closes the drawer and gives the
-focus back to the list, the row still selected; in the list it clears the filter only
-when no drawer is open. The drawer is the region of ⌘4 and Tab.
+focus back to the list, the row still selected; in the list it first clears the checked
+rows (V10), then closes the drawer, and clears the filter only when no drawer is open. The drawer is the region of ⌘4 and Tab.
 Everything that opens an object (the palette, the Issues screen, a node of a chain, a
 link of "Liés" or of a message, the dashboard) opens its drawer over the list of its
 kind when it has one: that list is shown, its row selected once the list holds it (the
@@ -1097,6 +1180,46 @@ menus of the sidebar foot, and opening one of those closes it. ↑ ↓ (j k), Ho
 move its cursor (a disabled item can hold it; Enter does nothing there), Enter or
 Space runs the item; the window shortcuts are held while it is open (K5). The menu
 reads no Secret value: "Afficher les valeurs" stays in the detail of the Secret (D4).
+On a checked row, when two or more are checked, the menu is the one of the group: how many
+are checked on its first line, then the actions of the bar (V10) in the same order. On a row
+that is not checked it stays the menu of that row alone.
+
+**V10. Checked rows and group actions.** Every row of every list (Pods, External Secrets,
+every generic kind; not Problems, not the overview) starts with a box, seen on hover, on the
+current row, and on every row once one is checked. The box of the header checks every row
+shown, or unchecks them when they all are; it shows none, some or all. The current row (the
+cursor, the drawer) and the checked rows are two things, drawn in two ways: the current row
+keeps its wash and its 2 px edge, a checked row has a filled box and a light wash of the
+accent. A click on the box toggles the row and moves nothing else: it never opens the drawer;
+⌘click on a row (Ctrl+click outside macOS) does the same; ⇧click gives the rows between the
+last one toggled and this one the state of the last one (it toggles this one alone when there
+is none, or when that row left the list); a plain click selects the row as before and keeps
+the checks. `x` toggles the current row, ⇧↓ and ⇧↑ extend from it (going back unchecks), ⌘A
+(Ctrl+A) checks every row shown, Escape in the list clears the checks before it closes the
+drawer or clears the filter. None of these keys acts in the drawer.
+The checks belong to one list. They stay when the filter, the view, the namespaces or the sort
+change, and the bar then says how many are hidden. They go away with a context switch, an
+identity change, or when another kind opens. An object that goes away, or comes back under the
+same name with another uid, loses its check. While a row is checked the order is frozen (new
+rows at the end, deleted rows greyed, without a box), so no row moves under the pointer.
+While at least one row is checked, a bar floats at the bottom centre of the list: "12 Pods
+sélectionnés" ("dont 3 masqués par le filtre"), the actions of the kind, "Copier les noms" (one
+per line, in the order of the list, the hidden ones last), "Supprimer…" last in the danger
+style, and a cross that clears. The list keeps room for it: the last row scrolls clear of it,
+no key leaves the current row under it, and a toast goes above it. A click never scrolls the
+list. In a narrow list its words give way before its numbers: how many are checked, how many
+are hidden and "Supprimer…" never go. When the drawer lies over the list (under 1 280 px), the
+bar stands in the part of the list it leaves. Tab goes from region to region and not into the bar: from
+the keyboard, its actions are ⌘⌫, Escape and the menu of a checked row (⇧F10). The actions:
+"Redémarrer…" (Deployment, StatefulSet, DaemonSet); "Mettre à l'échelle…" (Deployment,
+StatefulSet, ReplicaSet, one count for all); "Cordonner…" and "Décordonner…" (Node);
+"Déclencher…", "Suspendre…" and "Reprendre…" (CronJob); "Supprimer…" (every kind). Drain,
+shell, logs, edit and port-forward take one object. With one row checked, an action is the one
+of that object (L8). With two or more it is a group action (L8), and so are ⌘⌫ and the menu
+(V9) of a checked row; on a row that is not checked, they act on that row alone. The gates are
+those of the single action (offline, identity not confirmed), with the same reasons. Above
+1 000 checked rows the actions are dimmed with the reason; "Copier les noms" is never dimmed.
+Under a wide drawer the list and its bar are not drawn; the checks stay.
 
 **Focus.** The keys of the window are read on `.app`: every focus move checks that its
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
@@ -1112,7 +1235,7 @@ state, so its selected row is on screen.
 **D1. The eyebrow and the action bar.** The drawer (V4) starts with its eyebrow: the
 kind icon, the kind and its namespace (a button: the list of the object with the
 namespace of every list set to it, as the token sets it, V3, the drawer staying open;
-none for a cluster-scoped object), then "⤢" (`z`, V4) and × (Escape). The main bar
+none for a cluster-scoped object), then "⤢" (`z`, V4) and × (Escape). The top bar
 stays the list's: its title, count, saved views, state chips and "Protégé". ⌘[ goes
 back one place (K4): the drawer of the object opened before it (on its Overview), then
 the list with the row still selected. Under the header (D2) comes the action bar of the
@@ -1321,9 +1444,9 @@ Secret value.
 
 **I1. The Issues screen.** "Problèmes" (frame A1) is the second entry of the sidebar
 (under "Cluster", after "Vue d'ensemble"); ⌘0 and G then I show it from anywhere. The app opens on "Vue d'ensemble" (G then O),
-at launch and after each context pick (L2). The main bar: "Problèmes", the tabs
+at launch and after each context pick (L2). The top bar: "Problèmes", the tabs
 "Ouverts n" (Critical and Needs attention), "En observation n" and "Résolus aujourd'hui
-n" (`1` to `3`, from the list, the pane or the sidebar), then live and "Protégé".
+n" (`1` to `3`, from the list, the pane or the sidebar), then the chips and the pill (L3).
 Under it, the filter row with the namespace token of every list (V3) and the search
 field ("Filtrer par nom, namespace, cause…", `/`, V8), on top while the list scrolls:
 the namespaces picked keep the issues whose cause, or an affected object they name, is
@@ -1362,8 +1485,8 @@ colour only when worse than 24 h ago); a stat a reading cannot give shows "—",
 reason in a styled tooltip; a click opens its list (Pods on "En échec", Nodes, Pods on
 "Redémarrages" sorted by restarts, External Secrets on "En échec"). Then "Événements
 récents": the six latest Warning Events (reason, `ns/name` · message, its full text in
-a styled tooltip, ×count, age); a click opens its object on its Events tab, as on the
-dashboard; "Tous les événements" opens the Events list.
+a styled tooltip, ×count, age); a click opens its object on its Events tab; "Tous les
+événements" opens the Events list.
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
@@ -1472,9 +1595,234 @@ list (`OpenDetail`); `w` on an Application or a Certificate asks for its detail
 only while the pane still shows it (the highlight moved: nothing); a double click
 through the drawer sends one `OpenDetail`, as on a docked row; `w` on another cause
 gives the focus to the pane; a recent event opens
-its object as on the dashboard; `s` opens a shell in the Pod of the chain (the
+its object on its Events tab; `s` opens a shell in the Pod of the chain (the
 protected flow). No Secret is ever listed or watched cluster-wide for this screen
 (S1/ENG-24), and phase 2 never widens the namespaces of interest.
+
+## O1 to O10: the overview, its header and the frame
+
+**O1. The Overview.** "Vue d'ensemble" says in one screen whether the cluster is well, what is
+wrong, and since when. From top to bottom:
+- The header: the top bar and the headline, over a quiet picture that says nothing (O8). The
+  headline is "Depuis HH:MM, <age>" ("Vu depuis" when the cluster gives no start and the time
+  is when the app first saw it), the title of the first open issue (the order of I3), one
+  sentence of cause, then its buttons. The cause is the sentence of the chain the issue
+  already carries (I4), never a new request; it is left out when there is none or when it
+  says the title again. "Pourquoi ? `w`" opens the Issues screen on that issue, "280 Pods en
+  échec" the Pods on their view "En échec"; it shows only when some fail.
+- The title is on one line. A long one is written a little smaller, then on two lines; what
+  is still longer ends with an ellipsis, whole in its tooltip and for a screen reader. It is
+  never under the picture.
+- The lead chart: the number of Pods en échec and of those en attente, their curves by
+  status over the period (`1` `2` `3`: 1 h, 24 h, 7 j), the start of the first issues, and
+  under them, on the same time axis, the lanes: restarts, Warning Events, ExternalSecret
+  syncs (the failed ones point down; the lane is absent in a cluster without an
+  ExternalSecret), Nodes not ready or cordoned (the history counts these two together, and
+  the lane says so). A click on a lane opens its list: the Pods by restarts, the Events, the
+  External Secrets on "En échec", the Nodes.
+- "Problèmes", at its right: the first five open issues, in the order and with the numbers of
+  the lead chart: title, object, since when and for how long. A click opens the issue as
+  "Pourquoi ?" does. With more than five, "Voir les 40 problèmes" opens the Issues screen.
+  When nothing is open, it lists what ended in the period of the chart, the newest first, from
+  the history the app keeps: from when to when, how many Pods. A click on one pins that moment
+  (O5).
+- Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
+  more namespaces, five and "n autres", which opens the table); "Place libre" (cores, memory and
+  Pod places that no Pod has asked for, "demandé" and not used: the app reads no metrics); and
+  a last line with the volume claims and the Services.
+
+The grid is the same in every window. A small one (under 1 240 px wide or 780 px high) has a
+lower header, smaller type and tighter rows; no part is left out. When the charts need more
+height than the window has, they scroll under the header.
+
+"Libre" is what a new Pod could still take. What is left on a Node that is not ready or
+that is cordoned is not free: it is the hatched end of the bar, a sentence in its tooltip
+and a column of its table.
+
+Each figure has one source, and two figures of one thing never disagree for longer than
+one refresh: the number, the last point of its curve, the legend, the namespaces and the
+cabinets are the same count of the same second; the past of the curves is the
+history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
+figure of the period under way names its start ("depuis 08:00") and never says "last
+hour". A period when the app was closed is hatched and named, never a zero. The failing
+count is the one of the sidebar and of the list.
+
+What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
+read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
+"Vérifié à HH:MM" and the totals when no issue is open and no Pod fails, with "Voir les
+Pods" and "Voir les Events" as its buttons; the number of failing Pods as the title, and no
+cause, while Pods fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state with its time when the
+host is offline (the pill says "Hors ligne · cache local"); at a figure whose reading was
+refused, the refusal and its `kubectl auth can-i` command with "Copier la commande". A
+chart whose data the app does not have is not drawn, and the others close up: never an
+empty meter. With no context open, or a host that never answered, the page is the one of
+P2 or the waiting sentence, without the picture of the header.
+
+"Tout va bien" is said of what was read, never of what could not be. An account that reads some
+namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
+cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
+HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
+les Pods n'ont pu être lus"; when only the Pods are refused, "Les Pods n'ont pas pu être lus".
+Under it, "Vous n'avez pas le droit de lister les Pods : l'état de ce cluster n'est pas connu.",
+with the check of that right. No count is shown: neither a total nor "0 problème".
+
+A banner (L6) takes its height at the top of the page; the headline starts under it. When
+it no longer fits in the header, the cause goes first, then the "Depuis" line; the title and
+the buttons stay, and the charts do not move. The Overview asks the
+cluster nothing that it did not ask before: the subscription and the readings are those of
+the session (I7, `docs/network.md`).
+
+**O2. The cabinets.** One cell is one Node, a cabinet is a group of Nodes of one zone (it
+means nothing else: no rack and no number is ever written). The colour of a cell is the share
+of its Pods that fail. A Node that is not Ready is an empty outline, a cordoned one has two
+brackets. The class of a Pod is the one of the counters: the cabinets never show a failure
+they do not have.
+
+- They count every Pod the app watches, whatever the namespaces picked for the lists (V3):
+  picking a namespace never empties them.
+- They follow the Pods as they change, once a second at most. A Node is read once a minute:
+  one that goes down shows up to a minute late.
+- Seats are stable. A Node keeps its seat while it exists; one that leaves gives a blank,
+  one that arrives takes the first blank of its zone, one that comes back its own if it is
+  still blank. When its zone has none, a cabinet is added, and every Node stays in its
+  cabinet. The size of the cabinets (2, 7 or 14 Nodes: up to 12, up to 90, up to 500) is
+  chosen when the context opens and stays until the next start or context, even when the
+  count crosses 12 or 90; only 500 is a hard limit (O3).
+- A new Node whose zone is not read yet waits: "1 nouveau Node, pas encore placé". Its Pods
+  are in every other count meanwhile.
+- A click on a cell opens the detail of the Node.
+- The cabinets never show the Nodes of one context under the name of another: at a context
+  switch they go away in the same drawing that changes the title, and come back with the new
+  cluster.
+
+**O3. Rights and limits.** The Overview draws what the account may read and says what is
+missing. It never invents a Node, and never calls a place free when it does not know it.
+
+| Situation | What is drawn | What is said |
+|---|---|---|
+| Nodes and Pods readable | every Node, and the free room | nothing |
+| Nodes refused (403) | the Nodes that run a Pod you can see, in one group, without zone or state; no free room | "Vous n'avez pas le droit de lister les Nodes. Seuls les 12 Nodes où tournent vos Pods sont montrés : …", with `kubectl auth can-i list nodes --all-namespaces` and "Copier la commande" |
+| Nodes not read (a failure) | the same | "Nodes non lus (<raison>). Seuls les Nodes où tournent vos Pods sont montrés." |
+| Offline, with a cache | the Nodes of the Pods in the cache | "Hors ligne : seuls les Nodes des Pods du cache sont montrés." |
+| Only some namespaces readable | every Node, the Pods seen; no free room | "Seuls les Pods de 3 namespaces vous sont visibles : les places libres ne sont pas montrées." |
+| Nodes refused and no Pod | no cabinets | "Vous n'avez pas le droit de lister les Nodes, et aucun Pod ne vous est visible : il n'y a aucun Node à montrer." |
+| No Node in the cluster | no cabinets | "Ce cluster n'a aucun Node.", once: under "Tout va bien" when nothing fails, else at the charts |
+| More than 500 Nodes | no cabinets; the namespaces and the free room stay | "612 Nodes : au-dessus de 500, les armoires ne sont pas dessinées." |
+| More Nodes than one reading holds (5 000) | the same | "Seuls les 5 000 premiers Nodes sont lus." |
+
+The sentence stands in the place of the part that is missing. A refused reading is asked
+again after about ten minutes, or at the next connection: a right given meanwhile shows
+then, and the sentence promises nothing sooner.
+
+**O4. One thing pointed at, everywhere.** The charts share one state: what is pointed
+at, and what is pinned. It is a moment, a status, a namespace, a Node or an issue.
+- Pointing (the pointer, or the mark moved with the keyboard, O6) shows it everywhere at
+  once and nothing stays when the pointer leaves. What is pointed at wins over what is
+  pinned, one kind of thing at a time: a namespace pinned stays while a moment is pointed
+  at.
+- A click pins a moment, a status or a namespace ("Épinglé. Échap le relâche."). A
+  second click on the same namespace opens the Pods in it, on the same status the Pods on
+  the view that holds it ("En échec" or "En attente"). A moment has no list: a second click
+  on it changes nothing.
+- A Node or an issue is not pinned: a click on it, in a chart or in the list, opens it at
+  once.
+- What follows: a status or a namespace dims the others in the charts and the cabinets, where
+  the zones count again; an issue joins its row and its number on the chart; a moment is O5.
+- Escape gives back one step at a time: the table of a chart, then what is pinned, then what
+  is pointed at, then the mark of the keyboard; a drawer open over the page closes first
+  (V4).
+- When a cabinet is added (O2), a pinned moment, status or namespace stays. On another
+  screen what was pointed at is forgotten and what is pinned waits. A context switch forgets
+  all of it (L2).
+- Pointing, pinning and moving the mark send nothing to the cluster.
+
+**O5. The past.** A moment is one period of the lead chart: a minute, an hour or six hours,
+by the range. While one is pointed at or pinned:
+- The headline, the lead chart and the counts that have a history show the numbers of that
+  period, and the pill reads "État à HH:MM" on the colour of an alarm, so that it is never
+  read as live; pinned, it adds "Revenir au direct" with its `esc` keycap. The time is the
+  **end** of the period in the pill, the headline and the axis: the hour from 07:00 reads
+  "État à 08:00". The chart names both ends ("07:00 – 08:00").
+- A figure without a history goes away, rather than show a number of now beside a number of
+  then: the free room, the last line, the counts of the sidebar. Their place stays empty.
+- The zones, the cabinets, the namespaces and "Problèmes" have no history: they show what
+  fails, waits or is open now and already did at the end of that period. The page says it:
+  "Les Nodes et les namespaces ne montrent que les Pods encore en échec maintenant.", the
+  zones count "52 encore", the list "3 problèmes encore ouverts". A Pod whose start is not
+  known counts as failing before any moment; an issue whose start is not known is not listed.
+- "L'app était fermée à HH:MM : rien n'a été compté." for a period when the app was closed,
+  and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
+
+The live data goes on arriving meanwhile, and shows at once when the moment is released.
+
+**O6. Keys of the Overview.** With the focus on the page (not in a text field, not in a
+drawer over it), and never while K5 holds them:
+
+| Key | What it does |
+|---|---|
+| `1` `2` `3` | the period: 1 h, 24 h, 7 j |
+| `j` `k` or ↓ ↑ | the next or previous stop: the headline, the lead chart, the problems, the cabinets, the namespaces, the free room, the last line. A stop that is not drawn is passed over |
+| `h` `l` or ← → | the mark inside the stop: the previous or next period, row, bar, cell or button |
+| Space | pins what is marked, when it can be pinned (O4) |
+| Enter | opens what is marked: an issue, a namespace, a Node, a lane, a button |
+| `T`, with or without Shift | the chart as a table, with the same numbers; again, or Escape, closes it |
+| `w` | the main issue, as its "Pourquoi ?" button; nothing when all is well |
+| Escape | gives back one step (O4) |
+
+Each stop says its current mark as a sentence ("06:20 : 280 hors Running", "eu-west-1a : 167
+Nodes, 41 Pods en échec"). `T` shows every chart as a real table, Pods succeeded or of
+unknown state included. The keys of the window (K1) keep their meaning.
+
+**O7. The light.** The frame has two lights, day and night. The panels that hold data are dark
+in both.
+- By default it follows the clock of the computer: day from 06:12, night from 18:18. A new
+  light shows at the next click or key, never by itself: a window at rest is never drawn again
+  for it.
+- The light button, first in the pill of the top bar, shows a sun by day and a moon by night; a
+  click goes to the other one and keeps it. The palette (K2) has the three choices: automatic,
+  day, night. The button has no letter.
+- A light that was chosen is saved (`light` of `preferences.toml`) and comes back at the next
+  launch, for every context; the automatic one saves nothing. A file of an app of before, with
+  an hour (`light_minutes`), is read as the light of that hour; the next save writes `light` in
+  its place.
+- The light never means a state of the cluster, a context has none of its own, and a moment of
+  the past (O5) does not change it.
+
+**O8. The picture of the header.** Behind the top bar and the headline of the Overview there
+is one abstract picture. It is an ornament: it says nothing of the cluster, it gets nothing
+from it (O10), and it is hidden from a screen reader.
+- It comes in once, at the first Overview of a launch. Coming back shows it finished. At
+  rest, on another screen, under the context picker and in a hidden window, nothing is drawn.
+- It answers the pointer over the header, and nothing else. Under a dialog, a menu or the
+  palette it stays as it is.
+- The page never waits for it. A computer without WebGL 2, a picture that fails or a graphics
+  context taken away leave the header on its plain ground; the picture comes back by itself
+  when the context does.
+- With "Reduce motion" (R4, followed live) it is one still picture.
+
+**O9. The folded sidebar.** The sidebar is 216 px wide with its words, or 56 px as a rail of
+icons. Under 1 350 px of window width it is folded, above it is open, until you choose: `b`,
+or the first button of the top bar, folds and unfolds it, on every screen. The choice is
+saved (`sidebar` of `preferences.toml`), then holds at every width.
+
+| Part | In the rail |
+|---|---|
+| Context switcher | the first letter of the context, its whole name (and its look-alike mark, P3) in the tooltip; a click opens the picker, also over a dialog (L4) |
+| "Rechercher ou lancer…" | its icon |
+| An entry | its icon, the one of its section when it has none of its own; its name in a tooltip |
+| A count | a 7 px dot in the colour of the count, the number in its tooltip and its label ("Pods : 280 en échec") |
+| Custom resources | one icon, whatever the number of API groups; a click or Enter unfolds the sidebar on that section |
+| Foot | L3: the assistant, the mark of the state, the language, "⋯", and "Annuler" when there is something to cancel |
+
+No entry is lost: j/k and the mouse reach all of them in the rail, in the same order. In the
+open sidebar a count is never cut; a name too long for its line ends with an ellipsis, whole
+in its tooltip.
+
+**O10. What the script of the header may receive.** Nothing of the cluster. The script reads
+whether its layer is shown, the light of the frame, the size of the window, "Reduce motion",
+whether the window is visible and where the pointer is. It is sent no message, sends none, and
+asks for no address but its own file, which the app holds in memory. It makes no code and no
+markup, and stores nothing.
 
 ## C1 to C6: the cluster assistant
 
@@ -1617,7 +1965,8 @@ answer, what was read or the key.
 - A status label that does not fit next to its dot ends with an ellipsis. The Store
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,
-  `TABLE_HEADER_HEIGHT`), the names in mono 12 px, the first cell padded 18 px. A
+  `TABLE_HEADER_HEIGHT`), the names in mono 12 px. The box of a row (V10) stands in a first
+track of 32 px, 16 px from the edge; the name starts at 42 px. A
   narrower table (the drawer docked next to it) gives up columns by priority before it
   cuts the names (`table::fit_columns`): on the Pods list Node goes first, then the
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
@@ -1629,7 +1978,7 @@ answer, what was read or the key.
 
 ### ESO list
 
-- The External Secrets list is a list like the others (V1 to V9): no KPI row and no
+- The External Secrets list is a list like the others (V1 to V10): no KPI row and no
   history band (the charts are on the dashboard only). The "24 h" column of its table
   stays; the coverage of an hour ("App ouverte 47 min sur 60 min") is in its tooltips.
 
@@ -1641,11 +1990,12 @@ answer, what was read or the key.
   line breaks and tabs are shown as a space.
 - The search field of the context picker shows the "⌘O" keycap on its right (⌘O closes
   the picker like Escape when a context is open).
-- The window title is "Kubetaro" (hidden behind the transparent OS title bar; the
-  traffic lights sit in the top 44 px of the sidebar, which drags the window, like the
-  main bar but its controls). That strip stays a drag area while the picker or a
-  dialog is open.
-- The page of a screen has no head: its title and its object count are in the main bar.
+- The window title is "Kubetaro" (hidden behind the transparent OS title bar; on macOS
+  the traffic lights sit in the top 44 px of the sidebar, which drags the window, like the
+  top bar but its controls). That strip stays a drag area while the picker or a
+  dialog is open. The folded sidebar (56 px, O9) is narrower than the traffic lights: the
+  top bar then starts 28 px further right, and the strip still drags the window.
+- The page of a screen has no head: its title and its object count are in the top bar.
 - The sidebar is one tree, as in Lens: "Cluster" (Vue d'ensemble, Problèmes (I1),
   Nodes, Namespaces, Events), "Workloads" (Pods first), "Config", "Network" (its kinds,
   then "Redirections de port", L3), "Storage", "Contrôle d'accès" and "Ressources

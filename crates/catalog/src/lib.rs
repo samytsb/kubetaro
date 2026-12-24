@@ -56,11 +56,13 @@ pub mod chain_look;
 pub mod codes;
 pub mod detail;
 pub mod format;
+pub mod group;
 pub mod issues;
 pub mod kinds;
 pub mod lists;
 pub mod locale;
 pub mod overview;
+pub mod room;
 pub mod strings;
 pub mod tables;
 pub mod template;
@@ -831,6 +833,12 @@ impl Catalog {
     /// "18:31" in the catalog time zone.
     pub fn time(&self, at: UnixMillis) -> String {
         format::time_hm(at, &self.time_zone)
+    }
+
+    /// The minute of the day of `at` in the catalog time zone (0 to 1439): "06:12" is
+    /// 372. The light of the window follows it, so it agrees with [`Catalog::time`].
+    pub fn minute_of_day(&self, at: UnixMillis) -> u16 {
+        format::minute_of_day(at, &self.time_zone)
     }
 
     /// "18:31" today, "13/11 18:31" (French) or "Nov 13 18:31" (English) another day.
@@ -1631,5 +1639,6 @@ mod tests {
     fn local_time_zone_shifts_times() {
         let paris = Catalog::french_with_offset_hours(1);
         assert_eq!(paris.time(NOW), "19:31");
+        assert_eq!(paris.minute_of_day(NOW), 19 * 60 + 31);
     }
 }

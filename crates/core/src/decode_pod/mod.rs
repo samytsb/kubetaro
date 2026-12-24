@@ -101,6 +101,57 @@ mod tests {
     }
 
     #[test]
+    fn the_requests_of_a_pod_are_added_as_the_scheduler_does() {
+        use crate::model::pod::PodRequests;
+        let requests = |spec: &str| {
+            let pod = format!(r#"{{"metadata":{{"name":"a","namespace":"n"}},"spec":{spec}}}"#);
+            decode_pod(&pod, &mut Interner::new())
+                .unwrap()
+                .requests
+                .map(|requests| (requests.cpu_milli, requests.memory_mib))
+        };
+        // The containers with the sidecar, against the init container after it.
+        assert_eq!(
+            requests(
+                r#"{"initContainers":[
+                    {"name":"first","resources":{"requests":{"cpu":"900m"}}},
+                    {"name":"proxy","restartPolicy":"Always",
+                     "resources":{"requests":{"cpu":"100m","memory":"64Mi"}}},
+                    {"name":"migrate","resources":{"requests":{"memory":"2Gi"}}}],
+                  "containers":[
+                    {"name":"app","resources":{"requests":{"cpu":"0.5","memory":"512Mi"},
+                     "limits":{"cpu":"4"}}},
+                    {"name":"other","resources":{"requests":{"cpu":1}}}],
+                  "overhead":{"cpu":"10m","memory":"1Mi"}}"#
+            ),
+            Some((1_610, 2_113))
+        );
+        // Nothing asked, or nothing that can be read: never a rejected Pod.
+        for spec in [
+            r#"{"containers":[{"name":"app"}]}"#,
+            r#"{"containers":[{"name":"app","resources":null}]}"#,
+            r#"{"containers":[{"name":"app","resources":{"requests":null,"claims":[]}}]}"#,
+            r#"{"containers":[{"name":"app","resources":{"requests":{"cpu":"lots","memory":{"a":[1]}}}}]}"#,
+        ] {
+            assert_eq!(requests(spec), None, "{spec}");
+        }
+        // A snapshot written before the field still loads, and one without requests
+        // does not hold it.
+        let old = serde_json::to_string(&Pod::default()).unwrap();
+        assert!(!old.contains("requests"), "{old}");
+        assert_eq!(serde_json::from_str::<Pod>(&old).unwrap().requests, None);
+        let kept = Pod {
+            requests: Some(PodRequests {
+                cpu_milli: 5,
+                memory_mib: 6,
+            }),
+            ..Pod::default()
+        };
+        let text = serde_json::to_string(&kept).unwrap();
+        assert_eq!(serde_json::from_str::<Pod>(&text).unwrap(), kept);
+    }
+
+    #[test]
     fn other_kind_is_rejected() {
         let mut interner = Interner::new();
         let error = decode_pod(

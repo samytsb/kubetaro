@@ -154,7 +154,7 @@ fn the_drawer_docks_from_1280_px_and_lies_over_the_list_below() {
     let docked = at(1280.0, false);
     assert!(docked.contains("class=\"cols with-drawer\""), "{docked}");
     assert!(docked.contains("<aside class=\"drawer docked\""));
-    assert!(docked.contains("--drawer-w: 560px;"));
+    assert!(docked.contains("style=\"width:560px;\""));
     assert!(
         docked.contains("class=\"drawer-edge\""),
         "its edge drags its width"
@@ -885,7 +885,8 @@ fn the_why_tab_shows_only_while_the_object_fails() {
     let html = render(detail_fixture(detail), detail_ui(key, DetailTab::Overview));
     assert!(!html.contains(">Pourquoi"), "a Deployment has no Why tab");
     assert!(html.contains(">Liés<"));
-    assert!(html.contains("title=\"ReplicaSet · Enfant\">ReplicaSet<"));
+    assert!(html.contains("title=\"ReplicaSet · Enfant\""));
+    assert!(html.contains(">ReplicaSet</span>"));
     assert!(html.contains(">checkout-api-7d9f8<"));
 
     // An Application: no Why tab while it is synced and healthy, Why with its dot once

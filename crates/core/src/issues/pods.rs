@@ -202,7 +202,7 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
 
 /// When the Pod stopped being ready: the transition of its `Ready` (else
 /// `ContainersReady`) condition that is not `True`, else its creation.
-fn not_ready_since(pod: &Pod) -> Option<UnixMillis> {
+pub(crate) fn not_ready_since(pod: &Pod) -> Option<UnixMillis> {
     ["Ready", "ContainersReady"]
         .into_iter()
         .filter_map(|kind| pod.condition(kind))
@@ -223,13 +223,31 @@ pub(crate) struct PodOwner {
     pub(crate) folded: Option<(String, String)>,
 }
 
-/// The group of the Pod `key`.
-pub(crate) fn pod_owner(key: &ObjectKey, pod: &Pod) -> PodOwner {
-    let namespace = key.namespace.as_deref();
-    let Some(owner) = pod.meta.direct_owner() else {
-        return PodOwner {
-            kind: "Pod".to_string(),
-            key: key.clone(),
+/// The group of a Pod, borrowed from it: what the issue list calls its owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PodGroup<'a> {
+    /// The Kubernetes kind of the group (`Deployment`, `Pod` for a bare Pod).
+    kind: &'a str,
+    /// Its name.
+    name: &'a str,
+    /// The Pod is its own group: no owner, or a static (mirror) Pod.
+    alone: bool,
+    /// The kind and name of the ReplicaSet folded into the Deployment above it.
+    folded: Option<(&'a str, &'a str)>,
+}
+
+/// The group of the Pod `key`, without a copy.
+fn pod_group<'a>(key: &'a ObjectKey, pod: &'a Pod) -> PodGroup<'a> {
+    // A static Pod is its own group too: the Node that owns it is only where it runs.
+    let Some(owner) = pod
+        .meta
+        .direct_owner()
+        .filter(|owner| owner.kind.as_str() != "Node")
+    else {
+        return PodGroup {
+            kind: "Pod",
+            name: &key.name,
+            alone: true,
             folded: None,
         };
     };
@@ -238,36 +256,49 @@ pub(crate) fn pod_owner(key: &ObjectKey, pod: &Pod) -> PodOwner {
     if kind == "ReplicaSet"
         && let Some(deployment) = deployment_of(name, pod)
     {
-        return PodOwner {
-            kind: "Deployment".to_string(),
-            key: resource_key("apps", "deployments", namespace, deployment),
-            folded: Some((kind.to_string(), name.to_string())),
+        return PodGroup {
+            kind: "Deployment",
+            name: deployment,
+            alone: false,
+            folded: Some((kind, name)),
         };
     }
-    let key = match kind {
-        "ReplicaSet" => resource_key("apps", "replicasets", namespace, name),
-        "StatefulSet" => resource_key("apps", "statefulsets", namespace, name),
-        "DaemonSet" => resource_key("apps", "daemonsets", namespace, name),
-        "Job" => resource_key("batch", "jobs", namespace, name),
-        "ReplicationController" => resource_key("", "replicationcontrollers", namespace, name),
-        // A static (mirror) Pod: its own group, the Node is only where it runs.
-        "Node" => {
-            return PodOwner {
-                kind: "Pod".to_string(),
-                key: key.clone(),
-                folded: None,
-            };
+    PodGroup {
+        kind,
+        name,
+        alone: false,
+        folded: None,
+    }
+}
+
+/// The group of the Pod `key`, with the key that opens it.
+pub(crate) fn pod_owner(key: &ObjectKey, pod: &Pod) -> PodOwner {
+    let group = pod_group(key, pod);
+    let namespace = key.namespace.as_deref();
+    let object = match group.kind {
+        _ if group.alone => key.clone(),
+        "Deployment" if group.folded.is_some() => {
+            resource_key("apps", "deployments", namespace, group.name)
+        }
+        "ReplicaSet" => resource_key("apps", "replicasets", namespace, group.name),
+        "StatefulSet" => resource_key("apps", "statefulsets", namespace, group.name),
+        "DaemonSet" => resource_key("apps", "daemonsets", namespace, group.name),
+        "Job" => resource_key("batch", "jobs", namespace, group.name),
+        "ReplicationController" => {
+            resource_key("", "replicationcontrollers", namespace, group.name)
         }
         _ => ObjectKey {
             kind: Kind::Owner,
             namespace: namespace.map(str::to_string),
-            name: name.to_string(),
+            name: group.name.to_string(),
         },
     };
     PodOwner {
-        kind: kind.to_string(),
-        key,
-        folded: None,
+        kind: group.kind.to_string(),
+        key: object,
+        folded: group
+            .folded
+            .map(|(kind, name)| (kind.to_string(), name.to_string())),
     }
 }
 

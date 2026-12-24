@@ -224,7 +224,7 @@ fn namespace_menu(view: &View, label: &str) -> Element {
             onclick: move |_| outside_view.update(crate::lists::close_namespace_menu),
         }
         div {
-            class: "ns-menu",
+            class: "ns-menu on-slab",
             // A press in the popover must not start a window drag.
             onmousedown: move |event| event.stop_propagation(),
             label { class: "ns-search",
@@ -482,6 +482,7 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                     span {
                         class: "frozen",
                         role: "status",
+                        title: "{pending}",
                         onclick: move |_| {
                             reorder_view
                                 .update(|_| {
@@ -492,7 +493,7 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                                 })
                         },
                         i {}
-                        "{pending}"
+                        span { class: "t", "{pending}" }
                     }
                 }
                 button {
@@ -619,7 +620,7 @@ fn columns_menu(view: &View, label: &str) -> Element {
             onclick: move |_| outside_view.update(crate::columns::close_menu),
         }
         div {
-            class: "ns-menu cols-menu",
+            class: "ns-menu cols-menu on-slab",
             // A press in the popover must not start a window drag.
             onmousedown: move |event| event.stop_propagation(),
             ul {
@@ -1019,7 +1020,7 @@ mod tests {
         let back = rerender(&mut dom);
         assert!(!back.contains("class=\"x clear\""));
         assert!(back.contains("class=\"tok ns\""));
-        assert!(!back.contains("class=\"ns-menu\""));
+        assert!(!back.contains("class=\"ns-menu on-slab\""));
     }
 
     /// The drawer follows the selection from one object to another and swaps its

@@ -53,6 +53,10 @@
 //! kubeconfig_files = ["/Users/me/work/kwok-lab.yaml", "/Users/me/Downloads/old-staging.yaml"]
 //! # Folders added with "Add folder…" (a plugin not found), searched for exec plugins.
 //! plugin_folders = ["/Users/me/tools/bin"]
+//! # The light of the frame: "day" or "night"; without it, the light follows the clock.
+//! light = "night"
+//! # The sidebar: "folded" or "open".
+//! sidebar = "folded"
 //!
 //! # The cluster assistant (the API key is in the Keychain, never here).
 //! [assistant]
@@ -86,6 +90,11 @@
 //!   its approval. The app has no button to remove one in v0.1: delete its entry here by
 //!   hand, while the app is closed (an open window keeps searching it, and counts it
 //!   toward the cap, until it quits).
+//! - `light`: the light the user chose, `day` or `night`. Absent: the clock of the
+//!   computer. An app of before wrote an hour, `light_minutes` (0 to 1439): without
+//!   `light` it is read as the light of that hour, and it is never written again.
+//! - `sidebar`: whether the sidebar is folded to its rail. Absent: by the width of the
+//!   window.
 //! - `[assistant]`: the base URL and the model of the cluster assistant, and whether a
 //!   key was saved in the key store ([`crate::assistant`]); left out when all three are
 //!   empty. Each key is read on its own; the URL and the model are checked again each
@@ -101,7 +110,7 @@
 //!
 //! Reading it never fails, and each key is read on its own: a missing file gives the
 //! defaults; a file that cannot be read or is not valid TOML gives the defaults; a
-//! value of the wrong type or an unknown language is ignored (the other keys are
+//! value of the wrong type or out of its range is ignored (the other keys are
 //! kept); each entry of `kubeconfig_files` and of `plugin_folders` is read on
 //! its own (one that is not a string, is empty, is not absolute, holds a NUL byte, is
 //! too long or repeats an earlier one is skipped, and so is every entry after the
@@ -574,6 +583,62 @@ pub fn save_approvals(path: &Path, approvals: &PluginApprovals) -> io::Result<()
     write_private_file(path, &text)
 }
 
+/// The last minute `light_minutes`, a key of an app of before, may name (23:59).
+const LAST_MINUTE_OF_DAY: u16 = 1439;
+
+/// The minutes of the day of `light_minutes` that were light: from 06:12 to 18:18.
+const DAY_MINUTES: std::ops::Range<u16> = 372..1098;
+
+/// The light of the frame, when the user chose one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LightPref {
+    /// Day.
+    Day,
+    /// Night.
+    Night,
+}
+
+impl LightPref {
+    /// Its value in the file.
+    fn code(self) -> &'static str {
+        match self {
+            LightPref::Day => "day",
+            LightPref::Night => "night",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<LightPref> {
+        [LightPref::Day, LightPref::Night]
+            .into_iter()
+            .find(|pref| pref.code() == code)
+    }
+}
+
+/// The sidebar as the user left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SidebarPref {
+    /// Its rail of icons.
+    Folded,
+    /// Its full width.
+    Open,
+}
+
+impl SidebarPref {
+    /// Its value in the file.
+    fn code(self) -> &'static str {
+        match self {
+            SidebarPref::Folded => "folded",
+            SidebarPref::Open => "open",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<SidebarPref> {
+        [SidebarPref::Folded, SidebarPref::Open]
+            .into_iter()
+            .find(|pref| pref.code() == code)
+    }
+}
+
 /// What the user picked in the app ([`AppDirs::preferences_file`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Preferences {
@@ -592,6 +657,10 @@ pub struct Preferences {
     /// after the login-shell `PATH` and `extra_path`
     /// ([`crate::live::LiveConfig::plugin_extra_path`]).
     pub plugin_folders: Vec<PathBuf>,
+    /// The light of the frame, day or night; `None`: the clock of the computer.
+    pub light: Option<LightPref>,
+    /// The sidebar, folded or open; `None`: by the width of the window.
+    pub sidebar: Option<SidebarPref>,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
     pub assistant: AssistantPrefs,
     /// The namespaces picked for every list, per context name (`[namespaces]`): each
@@ -653,6 +722,13 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         || ignored("a plugin folder entry"),
         || ignored("plugin_folders is not a list"),
     );
+    preferences.light = read_light(&table, &ignored);
+    if let Some(value) = table.get("sidebar") {
+        preferences.sidebar = value.as_str().and_then(SidebarPref::from_code);
+        if preferences.sidebar.is_none() {
+            ignored("sidebar is neither folded nor open");
+        }
+    }
     match table.get("assistant") {
         None => {}
         Some(toml::Value::Table(assistant)) => {
@@ -680,6 +756,35 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
     }
     preferences.namespaces = read_namespaces(table.get("namespaces"), &ignored);
     Some(preferences)
+}
+
+/// The light of `preferences.toml`: `light`, else the light of the hour an app of before
+/// wrote (`light_minutes`), which is not a mistake and has no warning.
+fn read_light(table: &toml::Table, ignored: &impl Fn(&'static str)) -> Option<LightPref> {
+    if let Some(value) = table.get("light") {
+        let light = value.as_str().and_then(LightPref::from_code);
+        if light.is_none() {
+            ignored("light is neither day nor night");
+        }
+        return light;
+    }
+    let minute = table.get("light_minutes")?.as_integer();
+    let Some(minute) = minute.and_then(minute_of_day) else {
+        ignored("light_minutes is not a minute of the day");
+        return None;
+    };
+    Some(if DAY_MINUTES.contains(&minute) {
+        LightPref::Day
+    } else {
+        LightPref::Night
+    })
+}
+
+/// `minutes` as a minute of the day, `None` when there is no such minute.
+fn minute_of_day(minutes: i64) -> Option<u16> {
+    u16::try_from(minutes)
+        .ok()
+        .filter(|minutes| *minutes <= LAST_MINUTE_OF_DAY)
 }
 
 /// The `[namespaces]` table of `preferences.toml`, each entry read on its own: a context
@@ -826,6 +931,10 @@ struct WrittenPreferences<'a> {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     plugin_folders: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    light: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sidebar: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     namespaces: BTreeMap<&'a str, Vec<&'a str>>,
@@ -851,6 +960,8 @@ const PREFERENCES_HEADER: &str = "\
 # others at each launch (never their current-context).
 # plugin_folders: folders added with \"Add folder…\" (a plugin not found), searched
 # for exec plugins after the PATH and extra_path (remove one here by hand).
+# light: \"day\" or \"night\"; without it, the light follows the clock.
+# sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # [assistant]: base URL and model of the cluster assistant (the API key is in
 # the Keychain, never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
@@ -901,6 +1012,8 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         last_context,
         kubeconfig_files,
         plugin_folders,
+        light: preferences.light.map(LightPref::code),
+        sidebar: preferences.sidebar.map(SidebarPref::code),
         assistant,
         namespaces,
     };
@@ -977,8 +1090,10 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         &mine.plugin_folders,
         &theirs.plugin_folders,
     );
-    // The assistant fields merge one by one, like `language`.
     let pick = |mine_changed: bool| if mine_changed { mine } else { theirs };
+    let light = pick(mine.light != base.light).light;
+    let sidebar = pick(mine.sidebar != base.sidebar).sidebar;
+    // The assistant fields merge one by one, like `language`.
     let assistant = AssistantPrefs {
         base_url: pick(mine.assistant.base_url != base.assistant.base_url)
             .assistant
@@ -1019,6 +1134,8 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         last_context,
         kubeconfig_files,
         plugin_folders,
+        light,
+        sidebar,
         assistant,
         namespaces,
     }
@@ -1157,6 +1274,18 @@ impl PreferencesWriter {
     /// Sets the language of the UI.
     pub fn set_language(&self, language: Locale) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.language = language)
+    }
+
+    /// Records the light the user chose, or gives it back to the clock of the computer
+    /// (`None`).
+    pub fn set_light(&self, light: Option<LightPref>) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.light = light)
+    }
+
+    /// Records the sidebar as the user left it, or gives it back to the width of the
+    /// window (`None`).
+    pub fn set_sidebar(&self, sidebar: Option<SidebarPref>) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.sidebar = sidebar)
     }
 
     /// The namespaces picked for every list in `context` (empty: every namespace, or
@@ -1352,6 +1481,36 @@ mod tests {
 
     fn home() -> PathBuf {
         PathBuf::from("/home/test")
+    }
+
+    /// What a line gives, and how many warnings it takes: an hour of an app of before is
+    /// not a mistake.
+    #[test]
+    fn the_light_is_read_from_its_key_else_from_the_hour_of_before() {
+        use LightPref::{Day, Night};
+        for (text, light, warnings) in [
+            ("", None, 0),
+            ("light = \"day\"", Some(Day), 0),
+            ("light = \"night\"", Some(Night), 0),
+            ("light_minutes = 0", Some(Night), 0),
+            ("light_minutes = 371", Some(Night), 0),
+            ("light_minutes = 372", Some(Day), 0),
+            ("light_minutes = 1097", Some(Day), 0),
+            ("light_minutes = 1098", Some(Night), 0),
+            ("light_minutes = 1439", Some(Night), 0),
+            ("light = \"day\"\nlight_minutes = 1170", Some(Day), 0),
+            // A wrong value is ignored alone, and the other key does not stand in for it.
+            ("light = \"noon\"\nlight_minutes = 1170", None, 1),
+            ("light = 780", None, 1),
+            ("light_minutes = 1440", None, 1),
+            ("light_minutes = -1", None, 1),
+            ("light_minutes = \"19:30\"", None, 1),
+        ] {
+            let table: toml::Table = toml::from_str(text).expect("valid TOML");
+            let count = std::cell::Cell::new(0);
+            let read = read_light(&table, &|_| count.set(count.get() + 1));
+            assert_eq!((read, count.get()), (light, warnings), "{text}");
+        }
     }
 
     #[test]

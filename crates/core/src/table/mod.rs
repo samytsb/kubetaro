@@ -13,12 +13,14 @@
 //!   a filter or namespace change counts them again, as it sorts them again);
 //! - default sort: severity (highest first), then namespace, then name; a sort by a
 //!   column breaks ties with namespace then name, always ascending;
-//! - frozen while a row is selected or the table is scrolled: new rows go to the end, deleted
-//!   rows stay greyed (`deleted: true`) until reorder, `pending_updates` counts the updates;
+//! - frozen while a row is selected or checked, or the table is scrolled: new rows go to the
+//!   end, deleted rows stay greyed (`deleted: true`) until reorder, `pending_updates` counts the updates;
 //!   a filter change reorders, and so does a sort change;
 //! - if the selected row disappears (filter or delta), the selection moves to the next
 //!   row, or to the previous one at the end of the table. A deleted selected row stays
 //!   selected, greyed, until the next reorder;
+//! - the checked rows ([`Table::check`]) stay checked when the filter hides them; a row that
+//!   goes away loses its check;
 //! - above 20 changes per second, `highlight_changes` is `false`.
 //!
 //! Cost of a publish: both orders (live and frozen) are kept in a persistent vector
@@ -30,10 +32,11 @@
 //! Depends only on [`crate::model`] and `kd-api` (never on decoders or the chain).
 //!
 //! Files: `row` (filter and column comparisons), `build` (rows from model objects),
-//! `summary` (ESO KPIs and segments), `live` (live order), `frozen` (frozen order),
+//! `checks` (checked rows), `summary` (ESO KPIs and segments), `live` (live order), `frozen` (frozen order),
 //! `rate` (change rate), `command` (UI commands and stale commands).
 
 mod build;
+mod checks;
 mod command;
 mod frozen;
 mod live;
@@ -45,7 +48,9 @@ use std::collections::BTreeMap;
 
 use kd_api::search::{SearchQuery, ShownWords};
 use kd_api::time::DurationMillis;
-use kd_api::view::{ListView, NamespaceFilter, SectionFreshness, SortSpec, TableId, ViewCounts};
+use kd_api::view::{
+    CheckChange, ListView, NamespaceFilter, SectionFreshness, SortSpec, TableId, ViewCounts,
+};
 use kd_api::{ObjectKey, TableSnapshot, UnixMillis};
 use rpds::VectorSync;
 
@@ -57,6 +62,7 @@ pub use rate::{ChangeRate, HIGHLIGHT_MAX_CHANGES_PER_SECOND};
 pub use row::{TableRow, compare_rows, is_pending_status};
 pub use summary::{eso_kpis, eso_segments};
 
+use checks::Checks;
 use frozen::{FrozenView, replacement_selection};
 use live::LiveOrder;
 
@@ -72,7 +78,7 @@ pub const PUBLISH_INTERVAL_MS: DurationMillis = 50;
 enum Order<R> {
     /// Not frozen: the rows that match the filter, sorted.
     Live(LiveOrder<R>),
-    /// Frozen while a row is selected or the table is scrolled.
+    /// Frozen while a row is selected or checked, or the table is scrolled.
     Frozen(FrozenView<R>),
 }
 
@@ -100,6 +106,8 @@ pub struct Table<R: TableRow> {
     scope_counts: ViewCounts,
     sort: SortSpec,
     selected: Option<ObjectKey>,
+    /// The rows checked for a group action, the hidden ones included.
+    checks: Checks,
     scrolled: bool,
     /// The rows shown, in display order: [`Order::Frozen`] exactly when
     /// [`Table::is_frozen`] is true.
@@ -124,6 +132,7 @@ impl<R: TableRow> Table<R> {
             scope_counts: ViewCounts::default(),
             sort: SortSpec::default(),
             selected: None,
+            checks: Checks::default(),
             scrolled: false,
             order: Order::Live(LiveOrder::new(VectorSync::new_sync())),
             change_rate: ChangeRate::new(),
@@ -147,9 +156,10 @@ impl<R: TableRow> Table<R> {
         self.rows.is_empty()
     }
 
-    /// Whether the order is frozen (a row is selected or the table is scrolled).
+    /// Whether the order is frozen (a row is selected or checked, or the table is
+    /// scrolled).
     pub fn is_frozen(&self) -> bool {
-        self.selected.is_some() || self.scrolled
+        self.selected.is_some() || self.scrolled || self.checks.freeze()
     }
 
     /// The current row of a key (deleted rows are not returned).
@@ -253,12 +263,20 @@ impl<R: TableRow> Table<R> {
             counts.add(row.view_marks());
         }
         self.scope_counts = counts;
-        match &mut self.order {
+        let shown_rows_changed = match &mut self.order {
             Order::Live(live) => {
                 let shown_before = previous.filter(|_| shown_before_now);
                 live.note_upsert(shown_before, &row, shown_now, self.sort);
+                shown_before_now != shown_now
             }
-            Order::Frozen(frozen) => frozen.note_upsert(&row, shown_now),
+            Order::Frozen(frozen) => {
+                let before = frozen.live_count();
+                frozen.note_upsert(&row, shown_now);
+                frozen.live_count() != before
+            }
+        };
+        if shown_rows_changed {
+            self.checks.mark_stale();
         }
         if is_new {
             *self
@@ -270,8 +288,8 @@ impl<R: TableRow> Table<R> {
         true
     }
 
-    /// Removes a row (kept greyed while the order is frozen). Returns whether the row
-    /// existed.
+    /// Removes a row (kept greyed while the order is frozen) and its check. Returns
+    /// whether the row existed.
     pub fn remove(&mut self, key: &ObjectKey) -> bool {
         let Some(row) = self.rows.remove(key) else {
             return false;
@@ -297,6 +315,9 @@ impl<R: TableRow> Table<R> {
             }
             Order::Frozen(frozen) => frozen.note_removal(row),
         }
+        self.checks.remove(key);
+        self.checks.mark_stale();
+        self.sync_freeze();
         true
     }
 
@@ -372,6 +393,114 @@ impl<R: TableRow> Table<R> {
         true
     }
 
+    /// Changes the rows checked for a group action (`checks.rs`). Only a row shown and not
+    /// deleted can be checked. A check freezes the order, as a selection does.
+    ///
+    /// Returns whether a view must be published: always when `serial` is newer than the
+    /// ones seen, even if no key changed (the UI waits for its serial).
+    pub fn check(&mut self, serial: u64, change: &CheckChange) -> bool {
+        let newer = self.checks.note_serial(serial);
+        let mut changed = false;
+        match change {
+            CheckChange::Check { keys } => {
+                for key in keys {
+                    if self.rows.contains_key(key) && self.is_shown(key) {
+                        changed |= self.checks.insert(key);
+                    }
+                }
+            }
+            CheckChange::Uncheck { keys } => {
+                for key in keys {
+                    changed |= self.checks.remove(key);
+                }
+            }
+            CheckChange::Shown { checked: true } => {
+                for row in self.shown_rows().iter() {
+                    if self.rows.contains_key(row.key()) {
+                        changed |= self.checks.insert(row.key());
+                    }
+                }
+            }
+            CheckChange::Shown { checked: false } => {
+                for key in self.checks.keys().clone().iter() {
+                    if self.is_shown(key) {
+                        changed |= self.checks.remove(key);
+                    }
+                }
+            }
+            CheckChange::Clear => changed = self.checks.clear(),
+        }
+        if changed {
+            self.checks.settle();
+            self.sync_freeze();
+        }
+        newer || changed
+    }
+
+    /// Unchecks these rows: the object of a key was replaced by another one, or a group
+    /// action was accepted for it. Returns whether one was checked.
+    pub fn uncheck(&mut self, keys: &[ObjectKey]) -> bool {
+        let mut changed = false;
+        for key in keys {
+            changed |= self.checks.remove(key);
+        }
+        if changed {
+            self.sync_freeze();
+        }
+        changed
+    }
+
+    /// Unchecks everything. Returns whether something was checked.
+    pub fn clear_checks(&mut self) -> bool {
+        let changed = self.checks.clear();
+        if changed {
+            self.sync_freeze();
+        }
+        changed
+    }
+
+    /// The checked rows in the order of the list, then the hidden ones by key.
+    pub fn checked(&self) -> Vec<ObjectKey> {
+        let (mut shown, hidden): (Vec<&ObjectKey>, Vec<&ObjectKey>) = self
+            .checks
+            .keys()
+            .iter()
+            .partition(|key| self.is_shown(key));
+        match &self.order {
+            Order::Frozen(frozen) => shown.sort_by_key(|key| frozen.position(key)),
+            // Checks carried over from another scope, while the rows are read.
+            Order::Live(_) => {
+                shown.sort_by(|first, second| match (self.get(first), self.get(second)) {
+                    (Some(first), Some(second)) => compare_rows(first, second, self.sort),
+                    _ => first.cmp(second),
+                });
+            }
+        }
+        shown.into_iter().chain(hidden).cloned().collect()
+    }
+
+    /// Takes the checks of `previous`, the table of the same kind in another scope of
+    /// namespaces, with their serial. They freeze the order once
+    /// [`Table::settle_checks`] says the rows are read.
+    pub fn carry_checks(&mut self, previous: &Table<R>) {
+        self.checks = previous.checks.clone().carried_over();
+    }
+
+    /// The rows of the namespaces `listed` allows are all read: a checked key of these
+    /// namespaces without a row is an object that is gone, and loses its check. The ones
+    /// of other namespaces stay, hidden. Returns whether a check went away.
+    pub fn settle_checks(&mut self, listed: &NamespaceFilter) -> bool {
+        let mut changed = false;
+        for key in self.checks.keys().clone().iter() {
+            if !self.rows.contains_key(key) && listed.allows(key.namespace.as_deref()) {
+                changed |= self.checks.remove(key);
+            }
+        }
+        self.checks.settle();
+        self.sync_freeze();
+        changed
+    }
+
     /// Records whether the table is scrolled away from its top. A scrolled table
     /// freezes the order. Returns whether the state changed.
     pub fn set_scrolled(&mut self, scrolled: bool) -> bool {
@@ -422,11 +551,13 @@ impl<R: TableRow> Table<R> {
     /// So the engine does not publish after every delta: it applies the deltas as they
     /// come and publishes at most once per [`PUBLISH_INTERVAL_MS`].
     pub fn snapshot(&mut self, context_gen: u64, view_gen: u64) -> TableSnapshot<R> {
+        let rows = self.shown_rows();
+        let checks = self.published_checks(&rows);
         TableSnapshot {
             context_gen,
             view_gen,
             table: self.table,
-            rows: self.shown_rows(),
+            rows,
             unfiltered_count: u32::try_from(self.rows.len()).unwrap_or(u32::MAX),
             filter: self.filter.clone(),
             namespace: self.namespace.clone(),
@@ -435,11 +566,25 @@ impl<R: TableRow> Table<R> {
             view_counts: self.scope_counts,
             sort: self.sort,
             selected: self.selected.clone(),
+            checks,
             frozen: self.is_frozen(),
             pending_updates: self.pending_updates(),
             highlight_changes: self.highlight_changes,
             sections: self.sections.clone(),
         }
+    }
+
+    /// The checks of the next view, given the rows it shows. The counting is `O(checked)`,
+    /// only after a change that can move the numbers.
+    fn published_checks(&mut self, shown: &VectorSync<R>) -> kd_api::view::TableChecks {
+        let shown_rows = match &self.order {
+            Order::Frozen(frozen) => frozen.live_count(),
+            Order::Live(_) => shown.len(),
+        };
+        let mut checks = std::mem::take(&mut self.checks);
+        let published = checks.publish(shown_rows, |key| self.is_shown(key));
+        self.checks = checks;
+        published
     }
 
     /// The frozen order, if the order is frozen.
@@ -509,6 +654,7 @@ impl<R: TableRow> Table<R> {
     /// A live order is only marked stale: the next snapshot sorts it. A frozen order is
     /// computed now, because the selection may have to move.
     fn rebuild_order(&mut self) {
+        self.checks.mark_stale();
         match &mut self.order {
             Order::Live(live) => live.mark_stale(),
             Order::Frozen(_) => self.rebuild_frozen_order(),
@@ -516,8 +662,8 @@ impl<R: TableRow> Table<R> {
     }
 
     /// Computes the frozen order again and moves the selection if its row is no longer
-    /// shown. If nothing is selected any more and the table is not scrolled, the order
-    /// becomes live.
+    /// shown. If nothing is selected any more, nothing is checked and the table is not
+    /// scrolled, the order becomes live.
     fn rebuild_frozen_order(&mut self) {
         let new_view = FrozenView::new(self.sorted_rows());
         if let (Order::Frozen(old_view), Some(selected)) = (&self.order, &self.selected)
@@ -889,5 +1035,111 @@ mod tests {
         assert!(table.set_namespace(NamespaceFilter::one("web")));
         assert_eq!(names(&mut table), vec!["a", "c"]);
         assert!(matches!(selected_name(&table), Some("a" | "c")));
+    }
+
+    fn check(table: &mut Table<PodRow>, serial: u64, names: &[&str]) -> bool {
+        let keys = names.iter().map(|name| key(name)).collect();
+        table.check(serial, &CheckChange::Check { keys })
+    }
+
+    fn checked(table: &Table<PodRow>) -> Vec<String> {
+        table.checked().into_iter().map(|key| key.name).collect()
+    }
+
+    #[test]
+    fn a_check_follows_a_filter_and_comes_back_with_it() {
+        let mut table = table_a_to_e();
+        assert!(check(&mut table, 1, &["d", "b", "gone"]));
+        let view = table.snapshot(1, 1);
+        assert_eq!(view.checks.serial, 1);
+        assert_eq!(view.checks.hidden, 0);
+        assert!(!view.checks.all_shown);
+        assert_eq!(
+            checked(&table),
+            ["b", "d"],
+            "a key without a row is ignored"
+        );
+
+        table.set_filter("b");
+        let view = table.snapshot(1, 2);
+        assert_eq!((view.checks.hidden, view.checks.all_shown), (1, true));
+        assert_eq!(view.checks.keys.size(), 2);
+        assert_eq!(checked(&table), ["b", "d"], "the hidden ones come last");
+        // A hidden row cannot be checked.
+        assert!(check(&mut table, 2, &["a"]));
+        assert_eq!(checked(&table), ["b", "d"]);
+
+        table.set_filter("");
+        assert_eq!(table.snapshot(1, 3).checks.hidden, 0);
+        table.set_sort(SortSpec {
+            column: SortColumn::Name,
+            direction: SortDirection::Descending,
+        });
+        assert_eq!(checked(&table), ["d", "b"], "the order of the list");
+    }
+
+    #[test]
+    fn every_row_shown_is_checked_and_hidden_checks_stay() {
+        let mut table = table_a_to_e();
+        check(&mut table, 1, &["a"]);
+        table.set_filter("b");
+        table.check(2, &CheckChange::Shown { checked: true });
+        let view = table.snapshot(1, 1);
+        assert!(view.checks.all_shown);
+        assert_eq!((view.checks.keys.size(), view.checks.hidden), (2, 1));
+        table.check(3, &CheckChange::Shown { checked: false });
+        assert_eq!(checked(&table), ["a"]);
+        table.set_filter("");
+        table.check(4, &CheckChange::Shown { checked: true });
+        assert!(table.snapshot(1, 2).checks.all_shown);
+        // A new row at the end of the frozen order is shown and not checked.
+        table.upsert(pod("0", Severity::Healthy));
+        assert!(!table.snapshot(1, 3).checks.all_shown);
+        table.check(5, &CheckChange::Clear);
+        assert!(checked(&table).is_empty());
+        assert!(!table.snapshot(1, 4).checks.all_shown);
+    }
+
+    #[test]
+    fn a_checked_table_is_frozen_and_thaws_with_the_last_check() {
+        let mut table = table_a_to_e();
+        check(&mut table, 1, &["b", "d"]);
+        assert!(table.is_frozen());
+        table.upsert(pod("0", Severity::Failing));
+        assert_eq!(names(&mut table), ["a", "b", "c", "d", "e", "0"]);
+
+        // A row that goes away stays greyed and loses its check. It cannot be checked.
+        table.remove(&key("b"));
+        assert_eq!(names(&mut table), ["a", "b", "c", "d", "e", "0"]);
+        assert_eq!(checked(&table), ["d"]);
+        check(&mut table, 2, &["b"]);
+        assert_eq!(checked(&table), ["d"]);
+        table.check(3, &CheckChange::Shown { checked: true });
+        assert_eq!(checked(&table), ["a", "c", "d", "e", "0"]);
+        assert!(
+            table.snapshot(1, 1).checks.all_shown,
+            "a greyed row does not count"
+        );
+
+        // The accepted rows of a group are unchecked in one go.
+        let done: Vec<ObjectKey> = table.checked();
+        assert!(table.uncheck(&done));
+        assert!(!table.uncheck(&done));
+        assert!(!table.is_frozen());
+        assert_eq!(names(&mut table), ["0", "a", "c", "d", "e"]);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_still_publishes_its_serial() {
+        let mut table = table_a_to_e();
+        assert!(check(&mut table, 1, &["gone"]));
+        assert_eq!(table.snapshot(1, 1).checks.serial, 1);
+        assert!(!table.is_frozen());
+        assert!(table.check(2, &CheckChange::Clear));
+        assert_eq!(table.snapshot(1, 2).checks.serial, 2);
+        assert!(
+            !table.check(2, &CheckChange::Clear),
+            "nothing new to publish"
+        );
     }
 }

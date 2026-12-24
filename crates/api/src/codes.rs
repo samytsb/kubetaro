@@ -146,6 +146,8 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
+    /// `group.*`: a group action that has no popup, and why it skips an object.
+    Group,
     /// `port_forward.*`: a port-forward that cannot start or that ended.
     PortForward,
     /// `assistant.*`: the cluster assistant (settings, its server, its tools).
@@ -760,6 +762,33 @@ pub enum Code {
     #[serde(rename = "trigger.no_answer")]
     TriggerNoAnswer,
 
+    // ---- group.* ----
+    /// More objects are checked than one group action takes (`count` at most, `total`
+    /// checked).
+    #[serde(rename = "group.too_many")]
+    GroupTooMany,
+    /// A group action is still running.
+    #[serde(rename = "group.running")]
+    GroupRunning,
+    /// Every object checked is skipped, or nothing is checked: nothing to send.
+    #[serde(rename = "group.nothing_to_send")]
+    GroupNothingToSend,
+    /// Skipped by a cordon: the Node is cordoned already.
+    #[serde(rename = "group.already_cordoned")]
+    GroupAlreadyCordoned,
+    /// Skipped by an uncordon: the Node is not cordoned.
+    #[serde(rename = "group.already_uncordoned")]
+    GroupAlreadyUncordoned,
+    /// Skipped by a suspend: the CronJob is suspended already.
+    #[serde(rename = "group.already_suspended")]
+    GroupAlreadySuspended,
+    /// Skipped by a resume: the CronJob is not suspended.
+    #[serde(rename = "group.already_active")]
+    GroupAlreadyActive,
+    /// Skipped by a scale: the workload asks for this number of replicas already.
+    #[serde(rename = "group.already_scaled")]
+    GroupAlreadyScaled,
+
     // ---- port_forward.* ----
     /// kubectl is not on the resolved PATH (the path source as `path`).
     #[serde(rename = "port_forward.kubectl_not_found")]
@@ -895,7 +924,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 198] = [
+    pub const ALL: [Code; 206] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1060,6 +1089,14 @@ impl Code {
         Code::TriggerInvalid,
         Code::TriggerFailed,
         Code::TriggerNoAnswer,
+        Code::GroupTooMany,
+        Code::GroupRunning,
+        Code::GroupNothingToSend,
+        Code::GroupAlreadyCordoned,
+        Code::GroupAlreadyUncordoned,
+        Code::GroupAlreadySuspended,
+        Code::GroupAlreadyActive,
+        Code::GroupAlreadyScaled,
         Code::PortForwardKubectlNotFound,
         Code::PortForwardLimit,
         Code::PortForwardNoPorts,
@@ -1263,6 +1300,14 @@ impl Code {
             Code::TriggerInvalid => "trigger.invalid",
             Code::TriggerFailed => "trigger.failed",
             Code::TriggerNoAnswer => "trigger.no_answer",
+            Code::GroupTooMany => "group.too_many",
+            Code::GroupRunning => "group.running",
+            Code::GroupNothingToSend => "group.nothing_to_send",
+            Code::GroupAlreadyCordoned => "group.already_cordoned",
+            Code::GroupAlreadyUncordoned => "group.already_uncordoned",
+            Code::GroupAlreadySuspended => "group.already_suspended",
+            Code::GroupAlreadyActive => "group.already_active",
+            Code::GroupAlreadyScaled => "group.already_scaled",
             Code::PortForwardKubectlNotFound => "port_forward.kubectl_not_found",
             Code::PortForwardLimit => "port_forward.limit",
             Code::PortForwardNoPorts => "port_forward.no_ports",
@@ -1337,6 +1382,7 @@ impl Code {
             "cordon" => CodeFamily::Cordon,
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
+            "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,
             "assistant" => CodeFamily::Assistant,
             _ => CodeFamily::Generic,
@@ -1418,6 +1464,7 @@ mod tests {
         assert_eq!(Code::ScaleConflict.family(), CodeFamily::Scale);
         assert_eq!(Code::RestartNoAnswer.family(), CodeFamily::Restart);
         assert_eq!(Code::ProtectedUidUnknown.family(), CodeFamily::Protected);
+        assert_eq!(Code::GroupAlreadyScaled.family(), CodeFamily::Group);
         assert_eq!(
             Code::PortForwardLostConnection.family(),
             CodeFamily::PortForward

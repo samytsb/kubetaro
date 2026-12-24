@@ -1,23 +1,28 @@
-//! The foot of the sidebar (Triage): the entry of the assistant panel, the connection
+//! The foot of the sidebar: the entry of the assistant panel, the connection
 //! and the identity, the language button and the "⋯" menu; between the entry and the
 //! connection, the last notice of the host, when there is one.
 //!
-//! - The assistant entry: the chat icon, "Assistant" and its ⌘J keycap. A click opens
+//! - The assistant entry: its icon, "Assistant" and its ⌘J keycap. A click opens
 //!   the assistant panel, or closes it; it looks selected while the panel is open. The
 //!   keyboard reaches it with ⌘J (not a stop of the sidebar cursor).
 //! - Connection (rule L3): "Connected" with a green dot, the identity on the line under
-//!   it (the confirmed user in mono, an AWS ARN cut to its resource, or "identité non
+//!   it (the confirmed user, an AWS ARN cut to its resource, or "identité non
 //!   confirmée"); while the host starts, connects or waits for a login, its state
 //!   sentence with a sync icon and "Annuler" on the line under it; after a failure,
 //!   offline or stopped, its sentence with a red or grey dot. A line too long for the
 //!   foot ends with an ellipsis; the whole of it is in the tooltip. The context itself
 //!   is the switcher's, at the top of the sidebar.
-//! - The language button: a globe (the code of the language is its accessible name);
+//! - The language button: its icon (the code of the language is its accessible name);
 //!   its listbox of the five languages opens upward ([`crate::language`]). It is
 //!   locked while a protected action is under way, and stays usable over the dialogs.
 //! - "⋯": a small menu with "Réglages de l'assistant…" (its settings dialog,
 //!   [`super::assistant_settings`]) and "Rapport de diagnostic…", which opens the
 //!   preview of the report ([`super::diagnostic`]); ↑ and ↓ move between them.
+//!
+//! In the rail (O9) each of them is an icon, one under the other: the mark of the
+//! connection keeps its sentence and the identity in its tooltip, the notice too, and
+//! "Annuler" is a button of its own under the mark. Nothing that asks for an answer goes
+//! away with the words.
 //!
 //! Before the first pick (no context open, frame A7): "Non connecté" with a grey dot,
 //! the `?` keycap (the shortcuts sheet) and the language button; no "⋯".
@@ -26,6 +31,7 @@ use dioxus::prelude::*;
 use kd_api::ConnectionCommand;
 use kd_catalog::keys;
 
+use super::icons::frame::FrameIcon;
 use super::{View, icons};
 use crate::keys::{KeyInput, KeyName};
 use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, toggle_menu};
@@ -45,7 +51,14 @@ pub fn render(view: &View) -> Element {
                 {assistant_entry(view, inert)}
             }
             if let Some(notice) = notice {
-                p { class: "notice", "inert": inert, title: "{notice}", "{notice}" }
+                if rail(view) {
+                    div { class: "notice", "inert": inert,
+                        {FrameIcon::Notice.draw(15)}
+                        span { class: "said", "{notice}" }
+                    }
+                } else {
+                    p { class: "notice", "inert": inert, title: "{notice}", "{notice}" }
+                }
             }
             div { class: "foot-row",
                 {connection(view, inert)}
@@ -59,6 +72,11 @@ pub fn render(view: &View) -> Element {
             }
         }
     }
+}
+
+/// Whether the sidebar is a rail of icons now.
+fn rail(view: &View) -> bool {
+    crate::frame::folded(&view.ui)
 }
 
 /// The entry of the assistant panel (⌘J): a click opens it, or closes it. It looks
@@ -76,7 +94,7 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
             class: class,
             "inert": inert,
             onclick: move |_| click_view.update(crate::assistant::toggle),
-            {icons::chat(15)}
+            {FrameIcon::Assistant.draw(15)}
             span { class: "nl", "{label}" }
             span { class: "kbd", "⌘J" }
         }
@@ -123,7 +141,8 @@ fn connection_line(view: &View) -> ConnectionLine {
 }
 
 /// "● Connected" with the identity under it ("alice"), or the state of the connection
-/// with "Annuler" under it: each line gets the whole width of the foot.
+/// with "Annuler" under it: each line gets the whole width of the foot. In the rail the
+/// lines are the tooltip of the mark, and "Annuler" a cross under it.
 fn connection(view: &View, inert: Option<&'static str>) -> Element {
     let line = connection_line(view);
     let title = match &line.identity {
@@ -135,9 +154,19 @@ fn connection(view: &View, inert: Option<&'static str>) -> Element {
         let shown = if *user { short_identity(text) } else { text };
         (shown.to_string(), *user)
     });
+    let in_rail = rail(view);
     let cancel_view = view.clone();
+    let cancel = move |_| {
+        // A stopped host shows in the foot.
+        let _ = cancel_view.app.source.answer(ConnectionCommand::Cancel);
+    };
+    let (under, beside) = if in_rail {
+        (None, line.cancel)
+    } else {
+        (line.cancel, None)
+    };
     rsx! {
-        div { class: "conn", "inert": inert, title: "{title}",
+        div { class: "conn", "inert": inert, title: (!in_rail).then_some(title),
             match line.dot {
                 Some(dot) => rsx! {
                     i { class: dot }
@@ -149,19 +178,27 @@ fn connection(view: &View, inert: Option<&'static str>) -> Element {
                 if let Some((identity, user)) = identity {
                     span { class: if user { "identity mono" } else { "identity" }, "{identity}" }
                 }
-                if let Some(cancel) = line.cancel {
+                if let Some(label) = under {
                     span { class: "conn-act",
                         button {
                             class: "link-btn",
                             r#type: "button",
-                            onclick: move |_| {
-                                // A stopped host shows in the foot.
-                                let _ = cancel_view.app.source.answer(ConnectionCommand::Cancel);
-                            },
-                            "{cancel}"
+                            onclick: cancel.clone(),
+                            "{label}"
                         }
                     }
                 }
+            }
+        }
+        if let Some(label) = beside {
+            button {
+                class: "conn-cancel",
+                r#type: "button",
+                "inert": inert,
+                title: "{label}",
+                "aria-label": "{label}",
+                onclick: cancel,
+                {FrameIcon::Cancel.draw(15)}
             }
         }
     }
@@ -202,7 +239,7 @@ fn short_identity(user: &str) -> &str {
 /// `<id>-<code>`.
 const LANGUAGE_MENU_ID: &str = "kd-language-menu";
 
-/// The language button: a globe; the code of the language shown ("EN") is in its
+/// The language button: its icon; the code of the language shown ("EN") is in its
 /// accessible name. It opens the language menu above it.
 fn language_button(view: &View) -> Element {
     let label = view.catalog().text(keys::SIDEBAR_LANGUAGE);
@@ -238,7 +275,7 @@ fn language_button(view: &View) -> Element {
                         key_view.update(toggle_menu);
                     }
                 },
-                {icons::globe(15)}
+                {FrameIcon::Language.draw(15)}
             }
             if open {
                 {language_menu(view, &label)}
@@ -272,7 +309,7 @@ fn language_menu(view: &View, label: &str) -> Element {
         }
         ul {
             id: LANGUAGE_MENU_ID,
-            class: "chooser lang-menu",
+            class: "chooser lang-menu on-slab",
             role: "listbox",
             tabindex: "-1",
             "aria-label": "{label}",
@@ -364,7 +401,7 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                         key_view.update(toggle_more_menu);
                     }
                 },
-                {icons::more(16)}
+                {FrameIcon::More.draw(15)}
             }
             if open {
                 div {
@@ -372,7 +409,7 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                     "aria-hidden": "true",
                     onclick: move |_| outside_view.update(close_more_menu),
                 }
-                ul { class: "chooser more-menu", role: "menu", "aria-label": "{label}",
+                ul { class: "chooser more-menu on-slab", role: "menu", "aria-label": "{label}",
                     li { role: "none",
                         button {
                             class: "option assistant-settings-open",
@@ -481,6 +518,7 @@ mod tests {
     use kd_catalog::{Catalog, Locale};
 
     use crate::fixture;
+    use crate::frame::SidebarFold;
     use crate::language::{choose, open_menu};
     use crate::source::Source;
     use crate::state::{Screen, UiState};
@@ -505,6 +543,53 @@ mod tests {
             "system:serviceaccount:ci:deployer"
         );
         assert_eq!(short_identity("arn:"), "arn:");
+    }
+
+    /// A login waits: the rail says so in the tooltip of its mark, and "Annuler" is a button
+    /// of its own there. The open sidebar has both as text.
+    #[test]
+    fn the_rail_shows_the_login_and_its_cancel() {
+        let page = |fold: SidebarFold| -> String {
+            let mut fixture = fixture::screen_two();
+            fixture.status.connection.state = kd_api::connection::ConnectionState::Interactive {
+                plugin: "aws".to_string(),
+                url: Some("https://device.sso.example.internal/".to_string()),
+                device_code: Some("KDTX-QRMN".to_string()),
+                stderr_tail: Vec::new(),
+            };
+            let context = AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial: UiState {
+                    screen: Screen::Pods,
+                    fold,
+                    ..UiState::default()
+                },
+                downloads: None,
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(context);
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        };
+        let rail = page(SidebarFold::Folded);
+        assert!(
+            rail.contains("<span class=\"state\">Connexion à "),
+            "{rail}"
+        );
+        assert!(rail.contains("KDTX-QRMN"));
+        assert!(
+            rail.contains(
+                "class=\"conn-cancel\" type=\"button\" title=\"Annuler\" aria-label=\"Annuler\""
+            ),
+            "{rail}"
+        );
+        assert!(!rail.contains("class=\"conn-act\""));
+        let open = page(SidebarFold::Open);
+        assert!(open.contains(
+            "<span class=\"conn-act\"><button class=\"link-btn\" type=\"button\">Annuler</button>"
+        ));
+        assert!(!open.contains("class=\"conn-cancel\""));
     }
 
     /// Text as dioxus-ssr writes it in the page.

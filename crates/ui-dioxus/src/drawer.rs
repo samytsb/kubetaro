@@ -192,6 +192,7 @@ pub fn resize_to(ui: &mut UiState, x: f64) {
     ui.drawer_width = Some(kd_tokens::layout::drawer_width(
         Some(wanted),
         ui.window.width as f32,
+        crate::frame::sidebar_width(ui),
     ));
 }
 

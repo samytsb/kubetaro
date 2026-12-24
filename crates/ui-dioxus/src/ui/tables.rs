@@ -22,7 +22,8 @@ use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
 use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
 
-use super::{View, focus_table, icons, row_menu};
+use super::{View, checks, focus_table, group, icons, row_menu};
+use crate::checks::RowPress;
 use crate::keys::{Effect, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::source::Frame;
@@ -31,7 +32,7 @@ use crate::table::{
     ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want, cell_width,
     columns_width, fit_columns_hiding, header_width, list_key, list_totals, mono_width,
     name_chars_in, name_want, next_sort, pod_status_tone, row_window, sort_arrow, status_width,
-    with_row_menu,
+    with_side_tracks,
 };
 use crate::text::{display_safe, middle_truncate};
 
@@ -84,13 +85,17 @@ pub trait TableKind: 'static {
 pub type OpenRow = Rc<dyn Fn()>;
 
 /// The name cell of a row: the name is a link to the detail view (the click does not
-/// reach the row, which would only select it).
+/// reach the row, which would only select it). With a modifier the click is for the row,
+/// which checks it.
 fn name_cell(name: &str, short: &str, open: OpenRow) -> Element {
     rsx! {
         div { class: "cell id", title: "{name}",
             span {
                 class: "open",
                 onclick: move |event: MouseEvent| {
+                    if RowPress::with(event.modifiers()).checks() {
+                        return;
+                    }
                     event.stop_propagation();
                     open();
                 },
@@ -440,6 +445,8 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let fit = fit::<T>(view, &snapshot, window.start, window.len);
     let name_chars = name_chars_in(fit.first_width);
     let selected = table_ui.displayed_selection(snapshot.selected.as_ref());
+    let checked = table_ui.checks(&snapshot.checks);
+    let checking = checked.any();
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
@@ -457,6 +464,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
             }
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(row.key()),
+                checked: checking && checked.contains(row.key()),
                 stale: stale.contains(row.key().namespace.as_deref()),
                 washed: snapshot.highlight_changes
                     && wash.observe(row.key(), T::status_of(row), now),
@@ -467,6 +475,8 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     wash.end_frame();
     drop(wash);
     let menu = row_menu::table_menu(view, T::TABLE, menu_index);
+    let check_all = checks::header_box(view, T::TABLE);
+    let bar = group::selection_bar(view, T::TABLE);
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| empty_text::<T>(view));
@@ -493,11 +503,12 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         })
         .collect();
     rsx! {
-        div { class: "table",
+        div { class: if checking { "table checking" } else { "table" },
             div {
                 class: "thead grid",
                 role: "row",
                 grid_template_columns: "{template}",
+                {check_all}
                 {headers.into_iter()}
                 if let Some(label) = extra_label {
                     div { class: "th static", role: "columnheader",
@@ -561,6 +572,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
                 {rows.into_iter()}
                 div { class: "spacer", height: "{bottom}px" }
             }
+            {bar}
             {menu}
         }
     }
@@ -601,7 +613,7 @@ fn fit<T: TableKind>(
     for row in snapshot.window(start, len) {
         T::measure(view, row, &mut wants);
     }
-    // The "⋮" of the rows takes its track at the end.
+    // The box of the rows takes its track at the start, their "⋮" at the end.
     let width = columns_width(view.ui.table_width(T::TABLE));
     // The columns hidden by hand ([`crate::columns`]): the others share their room.
     let columns = crate::columns::columns(T::SCREEN, &view.frame.kind_view, false);
@@ -619,7 +631,7 @@ fn fit<T: TableKind>(
     ));
     let mut memory = view.handles.columns;
     let wants = memory.write().remember(T::TABLE, list, wants);
-    with_row_menu(fit_columns_hiding(
+    with_side_tracks(fit_columns_hiding(
         T::TRACKS,
         &wants,
         T::GIVES,
@@ -633,6 +645,7 @@ fn fit<T: TableKind>(
 #[derive(Debug, Clone, Copy)]
 struct RowMarks {
     selected: bool,
+    checked: bool,
     stale: bool,
     washed: bool,
 }
@@ -657,16 +670,20 @@ fn row_element<T: TableKind>(
     if marks.selected {
         class.push_str(" sel");
     }
+    let deleted = T::is_deleted(row);
+    if marks.checked && !deleted {
+        class.push_str(" checked");
+    }
     if marks.stale {
         class.push_str(" stale");
     }
-    if T::is_deleted(row) {
+    if deleted {
         class.push_str(" deleted");
     }
     if marks.washed {
         class.push_str(" wash");
     }
-    let deleted_title = T::is_deleted(row).then(|| view.catalog().text(keys::TABLE_ROW_DELETED));
+    let deleted_title = deleted.then(|| view.catalog().text(keys::TABLE_ROW_DELETED));
     let aria_selected = if marks.selected { "true" } else { "false" };
     let click_view = view.clone();
     let click_snapshot = Arc::clone(snapshot);
@@ -685,6 +702,13 @@ fn row_element<T: TableKind>(
     let context_menu = menu.clone();
     let context_view = view.clone();
     let more = row_menu::button(view, menu);
+    let check = checks::row_box(
+        view,
+        T::TABLE,
+        index,
+        &key,
+        (!deleted).then_some(marks.checked),
+    );
     rsx! {
         div {
             key: "{dom_key}",
@@ -696,7 +720,11 @@ fn row_element<T: TableKind>(
             oncontextmenu: move |event: MouseEvent| {
                 row_menu::open_on_right_click(&context_view, &event, context_menu.clone())
             },
-            onclick: move |_| {
+            onclick: move |event: MouseEvent| {
+                let press = RowPress::with(event.modifiers());
+                if checks::press(&click_view, T::TABLE, index, &key, press) {
+                    return;
+                }
                 let key = key.clone();
                 let snapshot = Arc::clone(&click_snapshot);
                 click_view
@@ -715,7 +743,12 @@ fn row_element<T: TableKind>(
                         effects
                     })
             },
-            ondoubleclick: move |_| double_click(),
+            ondoubleclick: move |event: MouseEvent| {
+                if !RowPress::with(event.modifiers()).checks() {
+                    double_click();
+                }
+            },
+            {check}
             {T::cells(view, row, fit, name_chars, open)}
             {more}
         }

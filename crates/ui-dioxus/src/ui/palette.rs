@@ -1,12 +1,12 @@
-//! The command palette (⌘K, Triage frame A4), drawn: 680 px wide, 104 px from the top
-//! of the window and centred on it, on `--pop` over the scrim (the traffic-light strip,
-//! the context switcher, the language button and the main bar with "Protected" stay
-//! above it, as for the dialogs).
+//! The command palette (⌘K), drawn: a slab at the top left of the page, without a scrim, so
+//! that the page stays in sight beside it. A clear sheet under it takes the click outside;
+//! the context switcher, the language button and the pill of the top bar stay above, as for
+//! the dialogs.
 //!
 //! The field with the search icon, the context and the namespace scope as two chips on
 //! its right; the groups of rows ([`crate::palette::rows`]); the footer of its keys.
-//! A row: its icon, its name (mono for an object, the chars the query matched in the
-//! link color), "Kind · namespace" in secondary text, the state in the color of its
+//! A row: its icon (the one its kind has in the sidebar), its name (the chars the query
+//! matched underlined), "Kind · namespace" in secondary text, the state in the color of its
 //! status at the right, its own keys, and the ↵ keycap on the highlighted row (only
 //! there: Enter runs the highlighted row; a disabled row has none). Every item of the
 //! list is a keyed element (group headings included).
@@ -25,7 +25,9 @@ use kd_api::{Kind, ObjectKey};
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
 use kd_shell::palette::{PaletteEntry, PaletteIndex};
+use kd_tokens::room::Light;
 
+use super::icons::frame::FrameIcon;
 use super::sidebar::{Count, entry_label, screen_count};
 use super::{View, icons};
 use crate::matcher::{self, Found};
@@ -43,7 +45,7 @@ const LIST_ID: &str = "palette-list";
 /// A screen of "Aller à" as drawn.
 struct GoToView {
     item: GoToItem,
-    icon: fn(u32) -> Element,
+    icon: FrameIcon,
     count: Option<Count>,
     keys: &'static [&'static str],
 }
@@ -182,29 +184,34 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
     let forwards = !view.frame.status.forwards.is_empty();
     super::kinds::tree(&view.frame.kinds)
         .iter()
-        .flat_map(|section| section.entries.iter())
-        .map(|entry| {
+        .flat_map(|section| {
+            section
+                .entries
+                .iter()
+                .map(|entry| (section.category, entry))
+        })
+        .map(|(category, entry)| {
             let screen = entry.screen;
-            let (icon, keys, suggested): (fn(u32) -> Element, &'static [&'static str], bool) =
-                match screen {
-                    Screen::Overview => (icons::overview, &["G", "O"], true),
-                    Screen::Issues => (icons::inbox, &["G", "I"], true),
-                    Screen::Pods => (icons::workloads, &["G", "P"], true),
-                    Screen::ExternalSecrets => (icons::key, &["G", "E"], true),
-                    Screen::PortForwards => (icons::forward, &[], forwards),
-                    Screen::Kind(id) if id == argo::applications() => (icons::argo, &[], true),
-                    Screen::Kind(id) if id == cert_manager::certificates() => {
-                        (icons::certificate, &[], true)
-                    }
-                    Screen::Kind(id) => (icons::layers, &[], id == deployments),
-                };
+            let (keys, suggested): (&'static [&'static str], bool) = match screen {
+                Screen::Overview => (&["G", "O"], true),
+                Screen::Issues => (&["G", "I"], true),
+                Screen::Pods => (&["G", "P"], true),
+                Screen::ExternalSecrets => (&["G", "E"], true),
+                Screen::PortForwards => (&[], forwards),
+                Screen::Kind(id) => (
+                    &[],
+                    id == argo::applications()
+                        || id == cert_manager::certificates()
+                        || id == deployments,
+                ),
+            };
             GoToView {
                 item: GoToItem {
                     screen,
                     label: entry_label(view, entry),
                     suggested,
                 },
-                icon,
+                icon: FrameIcon::of_entry(screen, entry.kind, category),
                 count: screen_count(view, screen),
                 keys,
             }
@@ -213,9 +220,9 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
 }
 
 /// The actions of "Actions": the context, the namespace, a kubeconfig file, the
-/// assistant and its settings, the diagnostic report, the language, the shortcuts
-/// sheet. Before the first pick, only those that need no cluster: the context, a
-/// kubeconfig file, the language, the shortcuts sheet.
+/// assistant and its settings, the diagnostic report, the language, the light, the
+/// shortcuts sheet. Before the first pick, only those that need no cluster: the context, a
+/// kubeconfig file, the language, the light, the shortcuts sheet.
 fn action_items(view: &View) -> Vec<ActionView> {
     let catalog = view.catalog();
     let contexts = u64::try_from(view.frame.contexts.len()).unwrap_or(u64::MAX);
@@ -226,7 +233,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 action: RowAction::SwitchContext,
                 label: catalog.text(keys::PALETTE_SWITCH_CONTEXT),
             },
-            icon: icons::hex,
+            icon: |size| FrameIcon::Cluster.draw(size),
             sub: Some(catalog.text_count(
                 keys::PALETTE_CONTEXTS,
                 contexts,
@@ -239,7 +246,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 action: RowAction::SwitchNamespace,
                 label: catalog.text(keys::PALETTE_SWITCH_NAMESPACE),
             },
-            icon: icons::folder,
+            icon: |size| FrameIcon::Namespaces.draw(size),
             sub: None,
             keys: &["⌘", "⇧", "N"],
         },
@@ -257,7 +264,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 action: RowAction::Assistant,
                 label: catalog.text(keys::ASSISTANT_TITLE),
             },
-            icon: icons::chat,
+            icon: |size| FrameIcon::Assistant.draw(size),
             sub: Some(catalog.text(keys::ASSISTANT_PALETTE_HINT)),
             keys: &["⌘", "J"],
         },
@@ -284,10 +291,13 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 action: RowAction::Language,
                 label: catalog.text(keys::PALETTE_LANGUAGE),
             },
-            icon: icons::globe,
+            icon: |size| FrameIcon::Language.draw(size),
             sub: Some(crate::language::button_code(view.ui.language)),
             keys: &[],
         },
+        light_action(view, None),
+        light_action(view, Some(Light::Day)),
+        light_action(view, Some(Light::Night)),
         ActionView {
             item: ActionItem {
                 action: RowAction::Shortcuts,
@@ -310,6 +320,29 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 )
         })
         .collect()
+}
+
+/// A choice of the light (O7): automatic (`None`), day or night. The one in force says so.
+fn light_action(view: &View, choice: Option<Light>) -> ActionView {
+    let catalog = view.catalog();
+    let light = &view.ui.light;
+    ActionView {
+        item: ActionItem {
+            action: RowAction::Light(choice),
+            label: catalog.text(match choice {
+                None => keys::PALETTE_LIGHT_AUTO,
+                Some(Light::Day) => keys::PALETTE_LIGHT_DAY,
+                Some(Light::Night) => keys::PALETTE_LIGHT_NIGHT,
+            }),
+        },
+        // Automatic has the icon of the light there is now.
+        icon: match choice.unwrap_or(light.shown) {
+            Light::Day => |size| FrameIcon::Sun.draw(size),
+            Light::Night => |size| FrameIcon::Moon.draw(size),
+        },
+        sub: (light.chosen == choice).then(|| catalog.text(keys::PALETTE_LIGHT_CURRENT)),
+        keys: &[],
+    }
 }
 
 /// Whether the screen shown has the namespace token (the namespaced lists and Issues):
@@ -450,6 +483,8 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::OpenContext(name)) => format!("ctx-{name}"),
         (_, RowAction::OpenKubeconfigFile) => "kubeconfig-file".to_string(),
         (_, RowAction::Language) => "language".to_string(),
+        (_, RowAction::Light(None)) => "light-auto".to_string(),
+        (_, RowAction::Light(Some(light))) => format!("light-{}", light.code()),
         (_, RowAction::SwitchNamespace) => "namespace".to_string(),
         (_, RowAction::Diagnostic) => "diagnostic".to_string(),
         (_, RowAction::Shortcuts) => "shortcuts".to_string(),
@@ -460,7 +495,7 @@ pub fn row_key(row: &PaletteRow) -> String {
     }
 }
 
-/// The palette, when open: its scrim and its panel.
+/// The palette, when open: the clear sheet under it and its panel.
 pub fn render(view: &View) -> Element {
     let catalog = view.catalog();
     let model = model(view);
@@ -484,23 +519,23 @@ pub fn render(view: &View) -> Element {
     // ⇥ and ⌘↵ act on an object row: their hints show only when one is listed.
     let objects = model.rows.iter().any(|row| row.object.is_some());
     let footer = footer(view, objects);
-    let scrim_view = view.clone();
+    let outside_view = view.clone();
     let input_view = view.clone();
     let mut input_handle = view.handles.palette_input;
     let mut list_handle = view.handles.palette_list;
     rsx! {
         div {
-            class: "modal-scrim",
+            class: "palette-catcher",
             "aria-hidden": "true",
-            onclick: move |_| scrim_view.update(close_palette),
+            onclick: move |_| outside_view.update(close_palette),
         }
         div {
-            class: "palette",
+            class: "palette on-slab",
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "{title}",
             div { class: "palette-in",
-                {icons::search(18)}
+                {FrameIcon::Search.draw(17)}
                 input {
                     r#type: "text",
                     value: "{query}",
@@ -750,7 +785,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 )
             });
             rsx! {
-                {object_icon(key)}
+                {FrameIcon::of_object(key.kind, &view.frame.kinds).draw(16)}
                 span { class: "pname mono", title: "{name}", {segments.into_iter()} }
                 span { class: "sub", title: "{sub}", "{sub}" }
                 span { class: "end",
@@ -886,7 +921,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             let item = model.go_to.iter().find(|item| item.item.screen == *screen);
             let (icon, label, keys) = match item {
                 Some(item) => (item.icon, item.item.label.clone(), item.keys),
-                None => (icons::layers as fn(u32) -> Element, String::new(), &[][..]),
+                None => (FrameIcon::Custom, String::new(), &[][..]),
             };
             // A count with a tone only (the running port-forwards are not a problem).
             let count = item
@@ -901,7 +936,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                     };
                     catalog.text_count(key, count.value, &[("count", &number)])
                 });
-            action_body(icon, label, count, keys, false, enter)
+            action_body(|size| icon.draw(size), label, count, keys, false, enter)
         }
         RowAction::OpenContext(name) => context_body(view, name, enter, twin),
         RowAction::Namespace(namespace) => {
@@ -910,7 +945,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 None => catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES),
             };
             rsx! {
-                {icons::folder(16)}
+                {FrameIcon::Namespaces.draw(16)}
                 span { class: if namespace.is_some() { "pname mono" } else { "pname" }, "{label}" }
                 span { class: "end", {enter_cap} }
             }
@@ -935,7 +970,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
     }
 }
 
-/// The body of a context row: its icon, the name in mono with the chars the query
+/// The body of a context row: its icon, the name with the chars the query
 /// matched, its host, and "ouvert" at the right for the context the app has open. A look-alike (`twin`) shows its name with its hidden characters
 /// as their code (no match highlight) and the "sosie" chip after it.
 fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
@@ -975,7 +1010,7 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
         .is_some_and(|context| context.current && !view.frame.kubeconfig_unread())
         .then(|| catalog.text(keys::CONTEXT_OPEN_CHIP));
     rsx! {
-        {icons::hex(16)}
+        {FrameIcon::Cluster.draw(16)}
         span { class: "pname mono", title: "{shown}", {name_view} }
         {twin_tag}
         span { class: "sub mono", title: "{host}", "{host}" }
@@ -993,7 +1028,7 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
 /// The body of an action row: its icon, label, secondary text, the lock of a protected
 /// action, its own keycaps, then ↵ when it is highlighted and can run (`enter`).
 fn action_body(
-    icon: fn(u32) -> Element,
+    icon: impl Fn(u32) -> Element,
     label: String,
     sub: Option<String>,
     keys: &[&str],

@@ -13,8 +13,8 @@ use kd_api::view::{NamespaceFilter, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
-use kd_tokens::{APP_THEME, FontFile};
 use kd_ui_dioxus::fixture;
+use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::lists::NamespaceMenu;
 use kd_ui_dioxus::page::APP_CSS;
@@ -45,10 +45,10 @@ fn render_with(
     catalog: Catalog,
     preferences: Option<kd_shell::settings::PreferencesWriter>,
 ) -> String {
-    let language = catalog.locale().code();
+    let source = Source::fixture(fixture);
     let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog,
+        source: source.clone(),
+        catalog: catalog.clone(),
         preferences,
         initial: ui,
         downloads: None,
@@ -56,28 +56,12 @@ fn render_with(
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    dump(name, &html, language);
+    // The window draws every page again, at least with the clock: a list where some elements
+    // have a key and others none stops there, not here.
+    dom.mark_all_dirty();
+    dom.render_immediate_to_vec();
+    dump_page(name, &html, &catalog);
     html
-}
-
-/// Writes a standalone page in `language` when `KD_DIOXUS_DUMP_DIR` is set.
-fn dump(name: &str, body: &str, language: &str) {
-    let Ok(dir) = std::env::var("KD_DIOXUS_DUMP_DIR") else {
-        return;
-    };
-    let fonts = kd_tokens::font_plan();
-    let mut css = fonts.css_font_faces(|file: &FontFile| format!("file://{}", file.path.display()));
-    css.push_str(&kd_tokens::css_root_with_fonts(APP_THEME, &fonts));
-    css.push_str(APP_CSS);
-    css.push_str(".app { width: 1440px; height: 900px; }\n");
-    // A dumped page is a still: it shows the end state of the opening movements.
-    css.push_str("*, *::before { animation: none !important; }\n");
-    let page = format!(
-        "<!DOCTYPE html><html lang=\"{language}\"><head><meta charset=\"utf-8\"><style>{css}</style></head>\
-<body><div id=\"main\">{body}</div></body></html>"
-    );
-    let path = std::path::Path::new(&dir).join(format!("{name}.html"));
-    std::fs::write(&path, page).unwrap();
 }
 
 /// The UI state of screen 1: the picker open on the current context.
@@ -94,8 +78,8 @@ fn count(html: &str, needle: &str) -> usize {
     html.matches(needle).count()
 }
 
-/// The width of the columns of the list after the name: the pixels of the grid
-/// template of its header row (the name is `minmax(0, 1fr)`).
+/// The width of the columns of the list but the name: the pixels of the grid template of
+/// its header row (the box, then the name, `minmax(0, 1fr)`, then the others).
 fn other_columns_width(html: &str) -> f64 {
     let thead = html.find("class=\"thead grid\"").expect("the header row");
     let style = &html[thead..];
@@ -106,7 +90,7 @@ fn other_columns_width(html: &str) -> f64 {
             .expect("the end of the template");
     let template = &style[start..end];
     assert!(
-        template.trim_start().starts_with("minmax(0, 1fr)"),
+        template.trim_start().starts_with("32px minmax(0, 1fr)"),
         "{template}"
     );
     template
@@ -212,10 +196,10 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
 
     // Middle truncation with the full name in the tooltip.
     assert!(html.contains(&format!("title=\"{}\"", fixture::LONG_POD_NAME)));
-    // The rows of a 1440 px window run edge to edge in the main panel (1 194 px): the
+    // The rows of a 1440 px window run edge to edge in the main panel (1 214 px): the
     // name column takes what the other columns (in pixels) leave, and shows at least
     // the target of the name column (its longest name is past it: one ellipsis).
-    let first_width = 1194.0 - other_columns_width(&html);
+    let first_width = 1214.0 - other_columns_width(&html);
     assert!(
         name_chars_in(first_width) >= NAME_TARGET_CHARS,
         "{first_width}"
@@ -299,7 +283,8 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
             "{header}"
         );
     }
-    // Five columns: the name, then four widths, then the track of the "⋮" of the rows.
+    // Five columns: the name, then four widths, between the track of the box and the one of
+    // the "⋮" of the rows.
     let thead = &table[table.find("grid-template-columns:").expect("a template")..];
     let template = &thead[..thead.find(['"', ';']).expect("its end")];
     assert_eq!(
@@ -307,12 +292,12 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
             .split_whitespace()
             .filter(|track| track.ends_with("px"))
             .count(),
-        5
+        6
     );
     assert!(template.ends_with(" 36px"), "{template}");
     // The popover: "Colonnes par défaut" unchecked, the name always shown, Node off.
     let menu = &html[html
-        .find("class=\"ns-menu cols-menu\"")
+        .find("class=\"ns-menu cols-menu on-slab\"")
         .expect("the chooser")..];
     assert!(menu.contains("Colonnes par défaut"));
     assert!(menu.contains("title=\"Toujours affichée\""));
@@ -748,7 +733,7 @@ fn pods_is_pinned_and_the_tables_pick_a_namespace() {
     assert!(html.contains("class=\"tok ns\""));
     assert!(html.contains("class=\"tok-open\""));
     assert!(html.contains("aria-expanded=\"false\""));
-    assert!(!html.contains("class=\"ns-menu\""));
+    assert!(!html.contains("class=\"ns-menu on-slab\""));
     assert!(!html.contains("Retirer le filtre Namespace"));
 
     // Namespaces picked (those of every list): the token shows the one picked, or how
@@ -784,7 +769,7 @@ fn pods_is_pinned_and_the_tables_pick_a_namespace() {
         "namespace-menu",
     );
     assert!(html.contains("aria-expanded=\"true\""));
-    let menu = &html[html.find("class=\"ns-menu\"").expect("the popover")..];
+    let menu = &html[html.find("class=\"ns-menu on-slab\"").expect("the popover")..];
     let all = menu.find(">Tous les namespaces<").expect("every namespace");
     let chosen = menu.find(">payments<").expect("the namespace chosen");
     let other = menu.find(">batch<").expect("another namespace seen");
@@ -936,7 +921,7 @@ fn the_applications_table_counts_and_tones_the_applications() {
     // No KPI tiles, no band: the views count.
     assert!(!html.contains("card kpis") && !html.contains(">Synchronisation<"));
     assert!(
-        html.contains("class=\"nav kind active\""),
+        html.contains("class=\"nav kind grouped active\""),
         "the Applications entry active, its group open"
     );
     assert!(html.contains("<span class=\"nl\">argoproj.io</span>"));
@@ -1137,7 +1122,7 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     }
     assert!(!html.contains("card kpis") && !html.contains(">Par émetteur<"));
     assert!(
-        html.contains("class=\"nav kind active\""),
+        html.contains("class=\"nav kind grouped active\""),
         "the Certificates entry active"
     );
 }
@@ -1405,7 +1390,7 @@ fn the_external_secrets_screen_renders_its_table() {
         assert!(html.contains(text), "{text} missing");
     }
     assert!(
-        html.contains("class=\"nav kind active\""),
+        html.contains("class=\"nav kind grouped active\""),
         "its entry, its group open"
     );
 }
@@ -1529,7 +1514,11 @@ fn the_eso_chain_panel_follows_ds2() {
 /// and their `kubectl auth can-i` text. ("Terminal" on a Pod node is exec: drawn,
 /// disabled while the identity is not confirmed.)
 fn assert_out_of_scope_actions_absent(html: &str) {
-    for text in ["Correctifs proposés", "auth can-i", "class=\"toast\""] {
+    for text in [
+        "Correctifs proposés",
+        "auth can-i",
+        "class=\"toast on-slab\"",
+    ] {
         assert!(!html.contains(text), "{text} is out of scope");
     }
 }
@@ -1617,7 +1606,7 @@ fn the_more_menu_of_the_why_holds_json_and_the_shell() {
     }
     let html = render(fixture, ui, "chain-s1-menu");
     let menu = html
-        .find("class=\"pmenu\" role=\"menu\"")
+        .find("class=\"pmenu on-slab\" role=\"menu\"")
         .expect("the menu");
     let menu = &html[menu..];
     assert!(menu.contains(">Copier en JSON</button>"));
@@ -1987,7 +1976,7 @@ fn the_more_menu_opens_a_diagnostic_report_without_names() {
     });
     let html = render(data, ui, "diagnostic");
     for expected in [
-        "class=\"dialog diagnostic\"",
+        "class=\"dialog diagnostic on-slab\"",
         "role=\"dialog\"",
         ">Rapport de diagnostic</h2>",
         "Relisez-le avant de le partager.",
@@ -1999,7 +1988,7 @@ fn the_more_menu_opens_a_diagnostic_report_without_names() {
         ">Copier le rapport<",
         ">Fermer<",
         ">Copié dans le presse-papiers<",
-        r#"class="main" inert="true""#,
+        r#"class="main triage" inert="true""#,
     ] {
         assert!(html.contains(expected), "{expected} missing");
     }
@@ -2195,7 +2184,7 @@ fn the_delete_pages_render() {
     assert!(button.contains("class=\"btn delete\""), "{button}");
     assert!(html[delete..].starts_with(">Supprimer…<span class=\"kbd\">⌘⌫</span>"));
     let menu = &html[html
-        .find("class=\"pmenu\" role=\"menu\"")
+        .find("class=\"pmenu on-slab\" role=\"menu\"")
         .expect("the menu")..];
     let menu = &menu[..menu.find("</div>").expect("its end")];
     assert!(menu.contains(">Copier le nom<") && menu.contains(">Copier la chaîne<"));
@@ -2700,7 +2689,7 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         Catalog::french_utc(),
         configured(),
     );
-    assert!(html.contains("class=\"dialog protected-confirm assistant-settings\""));
+    assert!(html.contains("class=\"dialog protected-confirm assistant-settings on-slab\""));
     assert!(html.contains(">Réglages de l&#39;assistant<"));
     assert!(html.contains("value=\"https://llm.example.internal/v1\""));
     assert!(html.contains(">Enregistrée dans le trousseau<"));
@@ -2713,4 +2702,37 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let (fixture, ui) = settings();
     let html = render_with(fixture, ui, "assistant-settings-de", german(), configured());
     assert!(html.contains(">Assistent-Einstellungen<"));
+}
+
+/// The page policy refuses a `style` attribute, so a rule written that way is lost in the
+/// window and only there: geometry goes through named style properties (`width: "…"`), a
+/// state through a class. No source of the crate writes one.
+#[test]
+fn no_source_writes_a_style_attribute() {
+    fn walk(folder: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).expect("a source folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let source = std::fs::read_to_string(&path).expect("a source file");
+                for (index, line) in source.lines().enumerate() {
+                    // Not `border_style: "…"` nor any other property that ends this way.
+                    let attribute = line.match_indices("style: ").any(|(at, _)| {
+                        !line[..at]
+                            .ends_with(|before: char| before.is_alphanumeric() || before == '_')
+                    });
+                    if attribute && !line.trim_start().starts_with("//") {
+                        found.push(format!("{}:{}: {line}", path.display(), index + 1));
+                    }
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    assert!(found.is_empty(), "{found:#?}");
 }

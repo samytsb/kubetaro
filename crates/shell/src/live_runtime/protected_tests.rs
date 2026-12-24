@@ -9,6 +9,10 @@
 //! - Delete: nothing reaches the cluster before the button of its popup, then exactly
 //!   one `DELETE` with the uid precondition (a second press sends nothing); the body of
 //!   its answer is never read.
+//! - Group delete: the same for every checked Pod, one `DELETE` each on its own path with
+//!   its own uid, never one on the collection; one report, a refusal by reason.
+//! - Group scale and stop: a list that changes under the popup, or a second press, changes
+//!   nothing in what is sent; after "Arrêter" nothing leaves.
 //! - Edit: a draft that changes nothing sends nothing; a change sends exactly one dry
 //!   run (`dryRun=All&fieldValidation=Strict`), and only the button of its popup sends
 //!   the one `PATCH` (`fieldValidation=Strict`), both `application/merge-patch+json`
@@ -496,6 +500,438 @@ fn a_delete_reaches_the_cluster_only_after_the_button_of_its_popup() {
         }
     }
     assert!(!logged.contains(DELETED_WITNESS) && !logged.contains(&encoded));
+}
+
+/// A group delete: the popup lists the objects checked, nothing is sent before its button,
+/// then each object gets the `DELETE` of a single action on its own path (never one on the
+/// collection). The one refused keeps its check.
+#[test]
+fn a_group_delete_reaches_the_cluster_only_after_the_button_of_its_popup() {
+    use kd_api::group::{GroupAction, GroupEnd};
+    use kd_api::view::{CheckChange, TableId};
+
+    let _turn = capture_turn();
+    let logs = captured_logs();
+    let logged_before = logs.lock().map(|buffer| buffer.len()).unwrap_or_default();
+    CAPTURING.store(true, Ordering::SeqCst);
+    let fixture = Fixture::new();
+    let pods = dataset_pods(6);
+    let text = |pod: &Value, path: &str| {
+        pod.pointer(path)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let path_of =
+        |namespace: &str, name: &str| format!("/api/v1/namespaces/{namespace}/pods/{name}");
+    let server = pods_cluster("jane", &pods);
+    let refused = &pods[2];
+    for pod in &pods {
+        let path = path_of(
+            &text(pod, "/metadata/namespace"),
+            &text(pod, "/metadata/name"),
+        );
+        let answer = if pod == refused {
+            FakeResponse::kube_status(403, "Forbidden", "pods is forbidden")
+        } else {
+            let body = json!({"kind": "Pod", "apiVersion": "v1",
+                "metadata": {"annotations": {"witness": DELETED_WITNESS}}});
+            FakeResponse::json(200, &body.to_string())
+        };
+        server.always(RouteMatch::new(Method::DELETE, &path), answer);
+    }
+    let host = start_live(fixture.config(Some(CONTEXT)), &server);
+    wait_live(&host, |status| {
+        status.object_count(Kind::Pod) == pods.len() && status.connection.identity.is_confirmed()
+    });
+    let deletes = || {
+        server
+            .requests()
+            .into_iter()
+            .filter(|sent| sent.method == Method::DELETE)
+            .collect::<Vec<_>>()
+    };
+    let mut seen: Vec<EventMessage> = Vec::new();
+    send(
+        &host,
+        Command::CheckRows {
+            table: TableId::Pods,
+            serial: 1,
+            change: CheckChange::Shown { checked: true },
+        },
+    );
+    send(
+        &host,
+        Command::RequestGroupAction {
+            table: TableId::Pods,
+            action: GroupAction::Delete,
+        },
+    );
+    let Event::GroupConfirmationRequired { confirmation } =
+        next_matching(&host, &mut seen, is_group_answer)
+    else {
+        panic!("{:?}", seen.last());
+    };
+    assert_eq!(confirmation.context, CONTEXT);
+    assert_eq!(confirmation.identity, "jane");
+    assert_eq!(confirmation.objects.len(), 6);
+    assert!(deletes().is_empty(), "nothing before the button");
+
+    send(
+        &host,
+        Command::ConfirmGroupAction {
+            request: confirmation.request,
+        },
+    );
+    let Event::GroupFinished { report } = next_matching(&host, &mut seen, is_group_answer) else {
+        panic!("{:?}", seen.last());
+    };
+    assert_eq!((report.total, report.accepted), (6, 5));
+    assert_eq!(report.end, GroupEnd::Done);
+    let [reason] = report.refused.as_slice() else {
+        panic!("{:?}", report.refused);
+    };
+    assert_eq!(reason.code, Code::DeleteForbidden);
+    let key = ObjectKey::namespaced(
+        Kind::Pod,
+        &text(refused, "/metadata/namespace"),
+        &text(refused, "/metadata/name"),
+    );
+    assert_eq!(reason.objects, std::slice::from_ref(&key));
+    assert!(
+        reason
+            .params
+            .get(param::COMMAND)
+            .is_some_and(|command| command.starts_with("kubectl auth can-i delete pods"))
+    );
+    // Only the refused one is still checked.
+    let deadline = Instant::now() + STEP;
+    loop {
+        let checks = host.pods().load().checks.clone();
+        if checks.keys.iter().eq([&key]) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{checks:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    host.shutdown().expect("host stops");
+    CAPTURING.store(false, Ordering::SeqCst);
+
+    // One DELETE per object of the popup, on its own path, with its uid.
+    let sent = deletes();
+    let mut got: Vec<(String, Value)> = sent
+        .iter()
+        .map(|sent| {
+            assert!(sent.query_pairs().is_empty(), "{sent:?}");
+            let body = serde_json::from_slice(&sent.body).unwrap_or(Value::Null);
+            (sent.path.clone(), body)
+        })
+        .collect();
+    let mut wanted: Vec<(String, Value)> = confirmation
+        .objects
+        .iter()
+        .map(|object| {
+            let namespace = object.namespace.as_deref().unwrap_or_default();
+            let body = json!({"propagationPolicy": "Background",
+                "preconditions": {"uid": object.uid}});
+            (path_of(namespace, &object.name), body)
+        })
+        .collect();
+    got.sort_by(|first, second| first.0.cmp(&second.0));
+    wanted.sort_by(|first, second| first.0.cmp(&second.0));
+    assert_eq!(got, wanted);
+    assert!(server.unmatched().is_empty(), "no other request");
+    assert!(
+        !seen.iter().any(|message| matches!(
+            message.body,
+            Event::DeleteRequested { .. } | Event::DeleteFailed { .. }
+        )),
+        "no event per object"
+    );
+
+    // The log: one line per request, one at the start and one at the end, which name no
+    // object, and no body anywhere.
+    let logged = logs.lock().map(|buffer| buffer.clone()).unwrap_or_default();
+    let logged =
+        String::from_utf8_lossy(logged.get(logged_before..).unwrap_or_default()).into_owned();
+    assert_eq!(logged.matches("delete answered").count(), 6);
+    assert!(!logged.contains(DELETED_WITNESS));
+    let group_lines: Vec<&str> = logged
+        .lines()
+        .filter(|line| line.contains("group started") || line.contains("group ended"))
+        .collect();
+    // The tests of the group host log their own groups meanwhile: this one is known by its
+    // numbers.
+    for numbers in ["count=6 skipped=0", "accepted=5 refused=1 not_sent=0"] {
+        assert!(
+            group_lines.iter().any(|line| line.contains(numbers)),
+            "{group_lines:?}"
+        );
+    }
+    for object in &confirmation.objects {
+        assert!(
+            group_lines
+                .iter()
+                .all(|line| !line.contains(&object.name) && !line.contains(&object.uid)),
+            "{group_lines:?}"
+        );
+    }
+}
+
+/// Whether `event` answers a group: its popup, a refusal or its report.
+fn is_group_answer(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::GroupConfirmationRequired { .. }
+            | Event::GroupUnavailable { .. }
+            | Event::GroupRejected { .. }
+            | Event::GroupFinished { .. }
+    )
+}
+
+/// Sends `command` with the generation of `table`, as the UI does.
+fn send_to(host: &LiveHost, table: kd_api::TableId, command: Command) {
+    let generation = match table {
+        kd_api::TableId::Resources => generation_of(&host.kind_view().load().table),
+        _ => generation_of(&host.pods().load()),
+    };
+    host.send(generation, command).expect("command sent");
+}
+
+/// Checks every row of `table`, asks for `action` and returns the popup.
+fn ask_group(
+    host: &LiveHost,
+    seen: &mut Vec<EventMessage>,
+    table: kd_api::TableId,
+    action: kd_api::group::GroupAction,
+) -> Box<kd_api::group::GroupConfirmation> {
+    let change = kd_api::view::CheckChange::Shown { checked: true };
+    send_to(
+        host,
+        table,
+        Command::CheckRows {
+            table,
+            serial: 1,
+            change,
+        },
+    );
+    send(host, Command::RequestGroupAction { table, action });
+    let answer = next_matching(host, seen, is_group_answer);
+    let Event::GroupConfirmationRequired { confirmation } = answer else {
+        panic!("{answer:?}");
+    };
+    confirmation
+}
+
+/// The list changes under the popup (a filter, no check left, another kind) and its button
+/// is pressed twice: each object of the popup gets one `PATCH`, on its own path with the uid
+/// shown, and nothing else goes. An object replaced meanwhile (409) is refused, one without
+/// an answer is not.
+#[test]
+fn a_group_scale_sends_what_its_popup_showed_whatever_the_list_does_next() {
+    use kd_api::TableId;
+    use kd_api::group::{GroupAction, GroupEnd};
+    use kd_api::view::CheckChange;
+    use kd_core::live::TransportError;
+
+    // Not while another test counts the log lines of its requests.
+    let _turn = capture_turn();
+    let server = pods_cluster("jane", &dataset_pods(1));
+    let collection = "/apis/apps/v1/deployments";
+    let name = |index: usize| format!("api-{index}");
+    let uid = |index: usize| format!("0b7c1d4e-0000-4000-8000-{index:012x}");
+    let path_of = |name: &str| format!("/apis/apps/v1/namespaces/payments/deployments/{name}");
+    let columns: Vec<Value> = ["Name", "Ready"]
+        .iter()
+        .map(|name| json!({"name": name, "type": "string", "format": "", "priority": 0}))
+        .collect();
+    let rows: Vec<Value> = (0..7)
+        .map(|index| {
+            json!({"cells": [name(index), "1/1"], "object": {
+                "kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
+                "metadata": {"name": name(index), "namespace": "payments", "uid": uid(index)}}})
+        })
+        .collect();
+    let list = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1",
+        "metadata": {"resourceVersion": "7"}, "columnDefinitions": columns, "rows": rows});
+    server.always(
+        RouteMatch::get(collection).query("watch", "true"),
+        FakeResponse::watch().then_hang(),
+    );
+    server.always(
+        RouteMatch::get(collection).query("limit", "500"),
+        FakeResponse::json(200, &list.to_string()),
+    );
+    for index in 0..7 {
+        let answer = match index {
+            2 => FakeResponse::kube_status(409, "Conflict", "Precondition failed: UID"),
+            5 => FakeResponse::fail(TransportError::ConnectionLost {
+                server: "https://fake".to_string(),
+                reason: "reset".to_string(),
+            }),
+            _ => FakeResponse::json(200, "{}"),
+        };
+        server.always(
+            RouteMatch::new(Method::PATCH, &path_of(&name(index))),
+            answer.delay(Duration::from_millis(20)),
+        );
+    }
+    let fixture = Fixture::new();
+    let host = start_live(fixture.config(Some(CONTEXT)), &server);
+    let deployments = kd_api::ResourceId::of("apps", "deployments");
+    let kinds = host.kinds();
+    wait_live(&host, |status| {
+        status.connection.identity.is_confirmed() && kinds.load().get(deployments).is_some()
+    });
+    send(&host, Command::OpenKind { kind: deployments });
+    let deadline = Instant::now() + STEP;
+    while host.kind_view().load().table.row_count() != 7 {
+        assert!(Instant::now() < deadline, "the Deployments never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut seen: Vec<EventMessage> = Vec::new();
+    let table = TableId::Resources;
+    let popup = ask_group(&host, &mut seen, table, GroupAction::Scale { replicas: 2 });
+    assert_eq!(popup.objects.len(), 7);
+    assert!(writes(&server).is_empty(), "nothing before the button");
+
+    send_to(
+        &host,
+        table,
+        Command::SetFilter {
+            table,
+            text: "api-6".to_string(),
+            words: Default::default(),
+        },
+    );
+    send_to(
+        &host,
+        table,
+        Command::CheckRows {
+            table,
+            serial: 2,
+            change: CheckChange::Clear,
+        },
+    );
+    let deadline = Instant::now() + STEP;
+    loop {
+        let table = host.kind_view().load().table.clone();
+        if table.row_count() == 1 && table.checks.keys.is_empty() && table.checks.hidden == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the list never changed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let services = kd_api::ResourceId::of("", "services");
+    send(&host, Command::OpenKind { kind: services });
+    let request = popup.request;
+    send(&host, Command::ConfirmGroupAction { request });
+    send(&host, Command::ConfirmGroupAction { request });
+    let answer = next_matching(&host, &mut seen, is_group_answer);
+    let Event::GroupFinished { report } = answer else {
+        panic!("{answer:?}");
+    };
+    // Once the group is over, its popup is no longer pending.
+    send(&host, Command::ConfirmGroupAction { request });
+    let again = next_matching(&host, &mut seen, is_group_answer);
+    assert!(
+        matches!(
+            again,
+            Event::GroupRejected {
+                code: Code::ProtectedRequestStale,
+                ..
+            }
+        ),
+        "{again:?}"
+    );
+    host.shutdown().expect("host stops");
+
+    assert_eq!(
+        (report.total, report.accepted, report.end),
+        (7, 5, GroupEnd::Done)
+    );
+    let reasons: Vec<(Code, Vec<&str>)> = report
+        .refused
+        .iter()
+        .map(|reason| {
+            let names = reason.objects.iter().map(|key| key.name.as_str());
+            (reason.code, names.collect())
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (Code::ScaleConflict, vec!["api-2"]),
+            (Code::ScaleNoAnswer, vec!["api-5"])
+        ]
+    );
+    let mut sent: Vec<(Method, String, Value)> = writes(&server)
+        .into_iter()
+        .map(|sent| {
+            let body = serde_json::from_slice(&sent.body).unwrap_or(Value::Null);
+            (sent.method, sent.path, body)
+        })
+        .collect();
+    sent.sort_by(|first, second| first.1.cmp(&second.1));
+    let wanted: Vec<(Method, String, Value)> = popup
+        .objects
+        .iter()
+        .map(|object| {
+            let body = json!({"metadata": {"uid": object.uid}, "spec": {"replicas": 2}});
+            (Method::PATCH, path_of(&object.name), body)
+        })
+        .collect();
+    assert_eq!(sent, wanted);
+}
+
+/// "Arrêter" while four requests wait for their answer: they are the only ones the cluster
+/// ever gets.
+#[test]
+fn a_stopped_group_sends_nothing_more() {
+    use kd_api::TableId;
+    use kd_api::group::{GROUP_IN_FLIGHT, GroupAction, GroupEnd};
+
+    // Not while another test counts the log lines of its requests.
+    let _turn = capture_turn();
+    let pods = dataset_pods(12);
+    let server = pods_cluster("jane", &pods);
+    for pod in &pods {
+        let text = |path: &str| pod.pointer(path).and_then(Value::as_str).unwrap_or("");
+        let path = format!(
+            "/api/v1/namespaces/{}/pods/{}",
+            text("/metadata/namespace"),
+            text("/metadata/name")
+        );
+        server.always(
+            RouteMatch::new(Method::DELETE, &path),
+            FakeResponse::json(200, "{}").delay(Duration::from_millis(400)),
+        );
+    }
+    let fixture = Fixture::new();
+    let host = start_live(fixture.config(Some(CONTEXT)), &server);
+    wait_live(&host, |status| {
+        status.object_count(Kind::Pod) == pods.len() && status.connection.identity.is_confirmed()
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    let popup = ask_group(&host, &mut seen, TableId::Pods, GroupAction::Delete);
+    let request = popup.request;
+    send(&host, Command::ConfirmGroupAction { request });
+    next_matching(&host, &mut seen, |event| {
+        matches!(event, Event::GroupProgressed { .. })
+    });
+    send(&host, Command::StopGroupAction { request });
+    let answer = next_matching(&host, &mut seen, is_group_answer);
+    let Event::GroupFinished { report } = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(report.end, GroupEnd::Stopped);
+    assert_eq!(report.accepted as usize, GROUP_IN_FLIGHT);
+    assert_eq!(report.not_sent.len(), pods.len() - GROUP_IN_FLIGHT);
+    // The next command is handled after everything the group could still send.
+    send(&host, Command::ConfirmGroupAction { request });
+    next_matching(&host, &mut seen, is_group_answer);
+    host.shutdown().expect("host stops");
+    assert_eq!(writes(&server).len(), GROUP_IN_FLIGHT);
 }
 
 /// The new value an edit draft carries: never in a log line.

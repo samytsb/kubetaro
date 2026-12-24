@@ -152,6 +152,15 @@ pub fn time_hm(at: UnixMillis, time_zone: &TimeZone) -> String {
     )
 }
 
+/// The minute of the day of `at` in `time_zone`, 0 to 1439. An out of range time gives 0
+/// (midnight).
+pub fn minute_of_day(at: UnixMillis, time_zone: &TimeZone) -> u16 {
+    zoned(at, time_zone).map_or(0, |zoned| {
+        let minute = i32::from(zoned.hour()) * 60 + i32::from(zoned.minute());
+        u16::try_from(minute).unwrap_or(0)
+    })
+}
+
 /// `"2026-11-18T08:41:02.118Z"`: `at` in UTC as RFC 3339 with milliseconds, as
 /// `kubectl logs --timestamps` writes a line (the downloaded logs). An out of range time
 /// gives an empty string.
@@ -231,6 +240,20 @@ mod tests {
         assert_eq!(file_stamp(at, &TimeZone::UTC), "20261118-084106");
         assert_eq!(file_stamp(at, &paris), "20261118-094106");
         assert_eq!(rfc3339_utc(at + 118), "2026-11-18T08:41:06.118Z");
+    }
+
+    #[test]
+    fn the_minute_of_the_day_is_the_one_of_the_shown_time() {
+        let paris = TimeZone::fixed(jiff::tz::offset(1));
+        // 2026-11-18 08:41:06 UTC, then the last minute of that day in Paris.
+        let at = 1_794_991_266_000;
+        assert_eq!(minute_of_day(at, &TimeZone::UTC), 8 * 60 + 41);
+        assert_eq!(minute_of_day(at, &paris), 9 * 60 + 41);
+        let last = at + (14 * 60 + 18) * MINUTE;
+        assert_eq!(time_hm(last, &paris), "23:59");
+        assert_eq!(minute_of_day(last, &paris), 1439);
+        assert_eq!(minute_of_day(last + MINUTE, &paris), 0);
+        assert_eq!(minute_of_day(i64::MAX, &paris), 0);
     }
 
     #[test]

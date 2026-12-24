@@ -261,6 +261,13 @@ pub struct TableUi {
     pub pending_selection: Option<PendingSelection>,
     /// The last `ScrollStateChanged` sent.
     pub scrolled_sent: bool,
+    /// The changes of the checked rows sent to the core and not applied yet
+    /// ([`crate::checks`]).
+    pub pending_checks: Vec<crate::checks::PendingCheck>,
+    /// The last row checked or unchecked: ⇧click starts from it.
+    pub check_anchor: Option<ObjectKey>,
+    /// The run of ⇧↑ ⇧↓ under way.
+    pub check_run: Option<crate::checks::CheckRun>,
 }
 
 impl Default for TableUi {
@@ -275,6 +282,9 @@ impl Default for TableUi {
             resized: false,
             pending_selection: None,
             scrolled_sent: false,
+            pending_checks: Vec::new(),
+            check_anchor: None,
+            check_run: None,
         }
     }
 }
@@ -316,7 +326,10 @@ fn default_viewport_height() -> f64 {
 /// The width of the table of a 1440 px window before the first resize event: the whole
 /// main panel (the table runs edge to edge; a docked drawer takes its own column).
 fn default_viewport_width() -> f64 {
-    f64::from(layout::main_panel_width(layout::DEFAULT_WINDOW_WIDTH))
+    f64::from(layout::main_panel_width(
+        layout::DEFAULT_WINDOW_WIDTH,
+        layout::SIDEBAR_WIDTH,
+    ))
 }
 
 /// The size of the window content, in points.
@@ -670,6 +683,9 @@ pub struct UiState {
     pub port_forward: crate::port_forward::PortForwardUi,
     /// The generic table of the open kind.
     pub resources: TableUi,
+    /// The serial of the last change of the checked rows sent, one counter for every
+    /// list. Never reset: the core ignores a serial it already saw.
+    pub check_serial: u64,
     /// The namespaces picked for every namespaced list (empty: every namespace): the
     /// Pods, the External Secrets, the generic tables of the namespaced kinds (Events
     /// included) and the Issues screen. One choice, the value of every namespace token
@@ -726,6 +742,12 @@ pub struct UiState {
     /// The toast of the last download of the logs (where the file went, or why it
     /// could not be written).
     pub download: Option<DownloadNotice>,
+    /// The light of the frame: by the clock, or the one the user chose.
+    pub light: crate::light::LightUi,
+    /// The sidebar: open, or folded to a rail (`b`).
+    pub fold: crate::frame::SidebarFold,
+    /// The charts of the Overview: what is pointed at, what is pinned, which one is a table.
+    pub marks: crate::overview::marks::MarksUi,
     /// The cluster assistant panel (⌘J): open or not, the draft, the turn counter, the
     /// settings dialog. Kept across context switches (the conversation itself is in
     /// the host data).
@@ -885,6 +907,7 @@ impl Default for UiState {
             secret_values: crate::secret_values::SecretValuesUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),
+            check_serial: 0,
             namespace: kd_api::view::NamespaceFilter::all(),
             namespace_menu: None,
             row_menu: None,
@@ -906,6 +929,9 @@ impl Default for UiState {
             show_pending: None,
             chain_copy_pending: None,
             download: None,
+            light: crate::light::LightUi::default(),
+            fold: crate::frame::SidebarFold::default(),
+            marks: crate::overview::marks::MarksUi::default(),
             assistant: crate::assistant::AssistantUi::default(),
         }
     }
@@ -960,6 +986,11 @@ impl UiState {
         self.namespace_menu = None;
         self.columns.menu = None;
         self.row_menu = None;
+        // A group action not asked for yet was about the list that is left.
+        self.protected.group.wanted = None;
+        // What the pointer was on goes away without a word when the keyboard changes the
+        // screen: the Overview would come back at a moment nobody points at. A pin stays.
+        self.marks.clear();
         if screen.has_chain() && owner != screen {
             std::mem::swap(&mut self.chain, &mut self.hidden_chain);
             self.hidden_chain.copied = None;
@@ -992,7 +1023,11 @@ impl UiState {
     /// The width of the detail drawer: the width the user dragged it to, kept within
     /// its bounds for this window ([`layout::drawer_width`]).
     pub fn drawer_width(&self) -> f32 {
-        layout::drawer_width(self.drawer_width, self.window.width as f32)
+        layout::drawer_width(
+            self.drawer_width,
+            self.window.width as f32,
+            crate::frame::sidebar_width(self),
+        )
     }
 
     /// The list is not drawn: the detail drawer takes the whole main panel ("⤢").
@@ -1007,7 +1042,10 @@ impl UiState {
         if state.resized {
             return state.viewport_width;
         }
-        let panel = f64::from(layout::main_panel_width(self.window.width as f32));
+        let panel = f64::from(layout::main_panel_width(
+            self.window.width as f32,
+            crate::frame::sidebar_width(self),
+        ));
         if !self.drawer_docked() || self.list_covered() {
             panel
         } else if self.detail.is_some() {
@@ -1094,6 +1132,8 @@ impl UiState {
         self.chain = ChainUi::default();
         self.hidden_chain = ChainUi::default();
         self.pane = PaneUi::default();
+        // The seats of the Nodes are those of the context that was left.
+        self.marks = crate::overview::marks::MarksUi::default();
         self.detail = None;
         self.drawer_drag = None;
         self.row_click = None;
@@ -1330,6 +1370,23 @@ mod tests {
     }
 
     #[test]
+    fn what_was_pointed_at_does_not_wait_on_the_overview_and_a_pin_does() {
+        let marked = |moment| crate::overview::marks::Mark {
+            moment: Some(moment),
+            ..Default::default()
+        };
+        let mut ui = UiState {
+            screen: Screen::Overview,
+            ..UiState::default()
+        };
+        ui.marks.pin(marked(1));
+        ui.marks.point(marked(2));
+        ui.show_screen(Screen::Pods);
+        ui.show_screen(Screen::Overview);
+        assert_eq!(ui.marks.shown(), marked(1));
+    }
+
+    #[test]
     fn the_drawer_docks_from_1280_px_and_narrows_the_rows() {
         let mut ui = UiState {
             screen: Screen::ExternalSecrets,
@@ -1337,13 +1394,17 @@ mod tests {
         };
         assert!(ui.drawer_docked());
         ui.detail = Some(DetailUi::new(key("a"), DetailTab::Overview, Region::Table));
-        // 1 440 px: the main panel (1 194 px) less the drawer (560 px).
-        assert_eq!(ui.table_width(TableId::ExternalSecrets), 634.0);
+        // 1 440 px: the main panel (1 214 px) less the drawer (560 px).
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 654.0);
+        // The rail gives its room to the list.
+        ui.fold = crate::frame::SidebarFold::Folded;
+        assert_eq!(ui.table_width(TableId::ExternalSecrets), 814.0);
+        ui.fold = crate::frame::SidebarFold::Open;
         ui.window.width = 1_279.0;
         assert!(!ui.drawer_docked(), "over the list under 1 280 px");
         assert_eq!(
             ui.table_width(TableId::ExternalSecrets),
-            f64::from(layout::main_panel_width(1_279.0))
+            f64::from(layout::main_panel_width(1_279.0, layout::SIDEBAR_WIDTH))
         );
         ui.window.width = 1_280.0;
         assert!(ui.drawer_docked());
@@ -1453,11 +1514,11 @@ mod tests {
     #[test]
     fn the_default_viewport_fits_the_default_window() {
         let table = TableUi::default();
-        // 835 px of page, minus the 44 px filter row and the 32 px header and their
+        // 842 px of page, minus the 44 px filter row and the 32 px header and their
         // lines: 22 rows of 34 px.
-        assert_eq!(table.viewport_height, 757.0);
+        assert_eq!(table.viewport_height, 764.0);
         assert_eq!(crate::table::page_rows(table.viewport_height), 22);
-        // The main panel (1440 - 236 sidebar - 8 inset - 2 ring), edge to edge.
-        assert_eq!(table.viewport_width, 1194.0);
+        // The main panel (1440 - 216 sidebar - 8 inset - 2 ring), edge to edge.
+        assert_eq!(table.viewport_width, 1214.0);
     }
 }

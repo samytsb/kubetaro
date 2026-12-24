@@ -8,9 +8,9 @@ the UI are in [`docs/behaviour.md`](docs/behaviour.md).
 
 | Package | Path | Role |
 |---|---|---|
-| `kd-api` | `crates/api` | The contract between the core and the UI: keys, freshness, rows, the search rules of every list (`search`: terms, labels, `key=value`, the translated words a list shows), published views (`ViewCell`), the chain JSON (`ChainDocument`, schema version 1), commands and events (the assistant's: `AssistantAsk`, `AssistantStop`, `AssistantClear`, `AssistantTest`, and the `Assistant*` events of a turn, with the types of `kd_api::assistant`), codes (`Code`) and catalog keys. No Kubernetes dependency. |
-| `kd-core` | `crates/core` | The engine: decoders, state, local store, "Why?" chain, tables. No UI dependency. Details in [`crates/core/README.md`](crates/core/README.md). |
-| `kd-tokens` | `crates/tokens` | Design tokens, the single source of the UI's look (the Triage palette, see [`DESIGN.md`](DESIGN.md)): palettes, type scale, 4 px layout and breakpoints, the movements and reduce motion, the font plan (the system fonts SF Pro Text and SF Mono, with Inter Tight and JetBrains Mono bundled as the fallback off macOS), chart colors, and the same tokens as CSS variables. No dependency. |
+| `kd-api` | `crates/api` | The contract between the core and the UI: keys, freshness, rows, the search rules of every list (`search`: terms, labels, `key=value`, the translated words a list shows), published views (`ViewCell`), the Nodes and Pods of the Overview (`fleet`: the seat, the state and the failures of each Node, the counts, and the `FleetCell` they are published in), the chain JSON (`ChainDocument`, schema version 1), commands and events (the assistant's: `AssistantAsk`, `AssistantStop`, `AssistantClear`, `AssistantTest`, and the `Assistant*` events of a turn, with the types of `kd_api::assistant`), codes (`Code`) and catalog keys. No Kubernetes dependency. |
+| `kd-core` | `crates/core` | The engine: decoders, state, local store, "Why?" chain, tables, the fleet of the Overview. No UI dependency. Details in [`crates/core/README.md`](crates/core/README.md). |
+| `kd-tokens` | `crates/tokens` | Design tokens, the single source of the UI's look. Two looks live side by side while the screens are ported one by one. [`DESIGN.md`](DESIGN.md) (the frame and the Overview) is the module `room`: colours by day and by night, type roles, sizes, durations, and its two fonts Mona Sans and Spline Sans Mono, in the binary. Triage ([`docs/design/triage/DESIGN.md`](docs/design/triage/DESIGN.md), the panel of every other screen) is the rest: palettes, type scale, 4 px layout and breakpoints, the movements and reduce motion, the font plan (the system fonts SF Pro Text and SF Mono, with Inter Tight and JetBrains Mono bundled as the fallback off macOS), chart colors, and the same tokens as CSS variables. No dependency. |
 | `kd-catalog` | `crates/catalog` | Every word the UI shows, from one JSON locale file per language (`locales/{en,fr,es,de,pt}.json`, English the default and the fallback); the rules that are not words (plurals, number and date formats, French typography) stay in Rust (`Locale`). Renders kd-api codes, params, catalog keys, times and ages. Depends on `kd-api` only. |
 | `kd-shell` | `crates/shell` | The hosts around the engine, with the same UI-facing handles: the live host (v0.1: kubeconfig, exec plugins with approval, identity, store partitions, watches, the protected actions) and the no-context host of the first launch (the context list only: no thread, no request), chosen by the launch rule. With the `testkit` feature (tests only), ready-made live hosts over an in-process fake cluster. Also the CLI flags, lock, panic hook, logs, settings, the move of the app folders from the old name `k8s-desktop` at startup (`migration`), the public `assistant` module (the assistant's settings and checks, `ApiKey`, the `ApiKeyStore` trait with `MemoryKeyStore` and the macOS Keychain store, which copies a key saved under the old name (`MovedKeyStore`), given to the host through `LiveConfig::key_store`), the diagnostic report (names pseudonymized with the installation key), and the `kd` binary (`kd contexts`, `kd print-env`, `kd probe`). Exposes kd-api types only (checked by `tests/public_api.rs`). It is the only crate the UI uses to reach kd-core. |
 | `kd-ui-dioxus` | `crates/ui-dioxus` | The desktop app in a Dioxus 0.7 desktop webview (binary `kd-dioxus`). Its own Cargo workspace. |
@@ -79,7 +79,9 @@ store/        SQLite snapshot (WAL), change journal purged after 7 days or above
               delta reader and recorder (tests only), overview history (one sample
               per minute for 25 h, per hour for 7 days + 6 h, size cap) and the last
               periodic readings
-overview/     the 24 h history of each ExternalSecret (from the change journal);
+overview/     the fleet (`fleet`: which Node stands on which seat and how many of its Pods
+              fail, kept Pod by Pod like the counters, with the same classes);
+              the 24 h history of each ExternalSecret (from the change journal);
               the dashboard: Pods by status and restart deltas, ESO syncs, Warning
               occurrences sampled per minute (engine side), the periodic LISTs of the
               other kinds (live host, through the LIST scheduler), summary and series
@@ -208,6 +210,13 @@ recorded deltas (JSON Lines)          raw Kubernetes objects (tests/fixtures/e2e
              (SetFilter, SetSort, Select, Reorder, RequestChain, ...)
 ```
 
+The Nodes and Pods of the Overview take the path of the views, not of the events. The
+engine keeps them delta by delta and publishes a `FleetSnapshot` in a `FleetCell` (arc-swap),
+once a second at most and only while the UI wants it (`set_wanted`: the Overview is on
+screen). A render of the app loads it once, so that the headline and the charts show the
+same snapshot. The picture of the header is drawn by a script of the app in the webview,
+which receives nothing of it ([Security rules](#security-rules)).
+
 Every message carries a `Generation {context_gen, view_gen}`; stale messages are dropped.
 A message from another context is stale. A table command is stale too when it claims a
 view the engine never published. An action (a port-forward, a protected action, a
@@ -267,7 +276,10 @@ PersistentVolumeClaims, Services and Endpoints; a metadata list with `limit=1` a
 `remainingItemCount` for Ingresses, ConfigMaps, ServiceAccounts and the RBAC kinds;
 `Table` pages for Argo CD Applications and cert-manager Certificates when discovery
 finds their CRD (Certificates with the full objects, of which only the metadata and
-`status.notAfter` / `status.renewalTime` are read, as in the generic table). Besides
+`status.notAfter` / `status.renewalTime` are read, as in the generic table). The Nodes
+page asks for the full objects from time to time ([`docs/network.md`](docs/network.md)),
+to read the zone, the creation time and `status.allocatable` of each: the cabinets and
+the free room of the Overview are drawn from them. Besides
 their counts they keep bounded lists of the objects concerned (pending claims,
 `NotReady` nodes, Deployments with unavailable replicas, Applications and Certificates
 that need attention), from which the engine builds the issue list.
@@ -328,6 +340,12 @@ log or the assistant. Wire structs declare only kept fields; the core never asks
 Secrets on its own: only "Show values" and the YAML tab do (a full object on a metadata
 watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
+
+The script that draws the picture of the header (`crates/ui-dioxus/assets/fx/header.js`) is
+the one script the app has of its own, and it is handed nothing of the cluster: it reads
+whether its layer is in sight and whether it is day or night (O10 of
+[`docs/behaviour.md`](docs/behaviour.md)). It comes from the binary, talks to nothing,
+stores nothing and answers nothing.
 
 The only writes are the protected ones, sent by the host only after the button of their
 confirmation dialog (`crates/shell/src/protected.rs` checks the request, the context,

@@ -85,7 +85,7 @@ fn approval(view: &View, request: &PluginApprovalRequest) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog approval",
+            class: "dialog approval on-slab",
             role: "alertdialog",
             "aria-modal": "true",
             "aria-label": "{title}",
@@ -160,13 +160,20 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             let name = display_safe(&detail.key.name).into_owned();
             catalog.text_with(keys::EDIT_LEAVE_BODY, &[("kind", &kind), ("name", &name)])
         });
+    // The rest of a group that runs is never sent after the switch.
+    let group = view
+        .data
+        .protected
+        .group
+        .runs()
+        .then(|| catalog.text(kd_catalog::group::keys::SWITCH_NOTE));
     let cancel_view = view.clone();
     let open_view = view.clone();
     let target = name.to_string();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog confirm-switch",
+            class: "dialog confirm-switch on-slab",
             role: "alertdialog",
             "aria-modal": "true",
             "aria-label": "{title}",
@@ -179,6 +186,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             }
             if let Some(draft) = draft {
                 p { class: "note", "{draft}" }
+            }
+            if let Some(group) = group {
+                p { class: "note", "{group}" }
             }
             div { class: "dialog-actions",
                 button {

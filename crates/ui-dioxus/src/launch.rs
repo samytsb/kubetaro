@@ -16,8 +16,12 @@ use dioxus::desktop::wry::http::Response;
 use dioxus::desktop::{Config, LogicalPosition, LogicalSize, WindowBuilder};
 use dioxus::prelude::LaunchBuilder;
 use kd_catalog::Locale;
+use kd_shell::settings::PreferencesWriter;
+use kd_tokens::room::Light;
 use kd_tokens::{APP_THEME, FontPlan};
 
+use crate::frame::SidebarFold;
+use crate::light::{LightUi, of_pref};
 use crate::page::{ASSET_SCHEME, AssetServer, index_html};
 use crate::ui::{App, AppContext};
 
@@ -34,19 +38,40 @@ pub struct WindowPlacement {
     pub origin: Option<(f64, f64)>,
 }
 
-/// Opens the window and runs the app until it closes. Never returns on macOS.
-pub fn launch(context: AppContext, placement: WindowPlacement) {
-    let config = desktop_config(placement, &kd_tokens::font_plan(), context.catalog.locale());
+/// Opens the window and runs the app until it closes. Never returns on macOS. The light
+/// and the sidebar are those saved in the preferences: known before the first drawing, so
+/// that nothing changes colour or width when the window opens.
+pub fn launch(mut context: AppContext, placement: WindowPlacement) {
+    let saved = context
+        .preferences
+        .as_ref()
+        .map(PreferencesWriter::current)
+        .unwrap_or_default();
+    let now = context.catalog.minute_of_day(context.source.frame().now);
+    context.initial.light = LightUi::started(saved.light.map(of_pref), now);
+    context.initial.fold = SidebarFold::of(saved.sidebar);
+    let config = desktop_config(
+        placement,
+        &kd_tokens::font_plan(),
+        context.catalog.locale(),
+        context.initial.light.shown,
+    );
     LaunchBuilder::desktop()
         .with_cfg(config)
         .with_context(context)
         .launch(App);
 }
 
-/// The Dioxus desktop configuration; the page opens in `language`.
-pub fn desktop_config(placement: WindowPlacement, fonts: &FontPlan, language: Locale) -> Config {
+/// The Dioxus desktop configuration; the page opens in `language`, on the air of `light`
+/// until its first drawing.
+pub fn desktop_config(
+    placement: WindowPlacement,
+    fonts: &FontPlan,
+    language: Locale,
+    light: Light,
+) -> Config {
     let assets = AssetServer::new(APP_THEME, fonts);
-    let app = APP_THEME.palette().app;
+    let air = light.air();
     Config::new()
         .with_window(window_builder(placement))
         .with_custom_index(index_html(language))
@@ -55,7 +80,7 @@ pub fn desktop_config(placement: WindowPlacement, fonts: &FontPlan, language: Lo
         })
         .with_navigation_handler(|_url| false)
         .with_disable_context_menu(true)
-        .with_background_color((app.r, app.g, app.b, 255))
+        .with_background_color((air.r, air.g, air.b, 255))
 }
 
 /// The window: size, position, minimum size and title bar style.

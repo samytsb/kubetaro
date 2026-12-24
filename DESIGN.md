@@ -1,1024 +1,429 @@
-# Design system: Triage
+---
+# gstack: design-md-format=spec
+name: Kubetaro, blades and slab
+description: One quiet 3D ornament in the header, then dark panels of data where only what is broken burns.
+# Names without a suffix are the day, "-night" the night. The slab family is dark in both.
+colors: {
+  air: "#e8ebea", air-night: "#0f181d", # ground of the window, the sidebar, the top bar and the headline
+  slab: "#0e1a1e", slab-night: "#091115", # ground of charts, lists, details, dialogs
+  ink: "#1b1920", ink-night: "#eef2f1", # air, first ink: titles, names; also the focus ring on air
+  ink-2: "#443f49", ink-2-night: "#bcc7c9", ink-3: "#575159", ink-3-night: "#a5b2b5", # air: entries, counts beside a title; group titles, role
+  alarm: "#902200", alarm-night: "#ff9468", on-alarm: "#ffffff", on-alarm-night: "#1d0b04", # failing, in words and counts; ground of the "State at" pill
+  watch: "#7a4d00", watch-night: "#e9c067", good: "#115440", good-night: "#7fd6b4", # counts to watch in the sidebar; connected, live, all is well
+  solid: "#17222a", solid-night: "#eef4f0", on-solid: "#f3f1ec", on-solid-night: "#0b1a1f", # selected entry, primary button
+  solid-hover: "#2d373d", solid-hover-night: "#d7dedb",
+  quiet: "rgb(255 253 250 / 0.86)", quiet-night: "rgb(40 52 58 / 0.9)", quiet-hover: "#fffdfa", quiet-hover-night: "#3a4a52", # secondary button on the picture
+  line: "rgb(27 25 32 / 0.14)", line-night: "rgb(214 230 236 / 0.15)", wash: "rgb(27 25 32 / 0.07)", wash-night: "rgb(214 230 236 / 0.08)",
+  band-glow: "#ffffff", band-glow-night: "#6f93a0", # faint light behind the picture of the header, mixed with the air
+  sun: "#c5680e", # the sun of the light button; the moon is ink-night
+  slab-ink: "#eef4f0", slab-ink-2: "#bac9c7", slab-ink-3: "#a1b3b3", # names and values; cells and sentences; headers, ages, zeros
+  slab-line: "rgb(214 236 232 / 0.13)", slab-line-soft: "rgb(214 236 232 / 0.06)", slab-ring: "rgb(214 236 232 / 0.16)",
+  slab-wash: "rgb(214 236 232 / 0.09)", slab-wash-2: "rgb(214 236 232 / 0.16)", slab-wash-3: "rgb(214 236 232 / 0.24)", # three steps of one tint; the third carries slab-ink only
+  row-cursor: "rgb(214 236 232 / 0.13)", row-cursor-ring: "rgb(214 236 232 / 0.28)",
+  hot: "#ff9468", amber: "#e9c067", # words on slab: failing; waiting or to watch
+  focus: "#9fe0d2", code-key: "#9fcfc6", # keyboard focus on slab; keys of a YAML text
+  cause: "#c23a14", danger: "#c8421c", danger-hover: "#b0340f", # number of the main cause; the button that destroys; both carry white text
+  row-ember: "#ff6a34", row-ember-halo: "rgb(255 96 40 / 0.6)", # dot of a failing row
+  well: "rgb(0 0 0 / 0.22)", scrim: "rgb(6 12 16 / 0.34)", cast: "rgb(4 10 14 / 0.55)",
+  wire: "#ffffff",
+  chart-crash: "#dc4f28", chart-image: "#ecd5b5", chart-other: "#8497a1", chart-pending: "#d9a21c", # marks, never text
+  chart-calm: "#65797d", chart-measured: "#dbe6e3", chart-fibre: "#ff7a3c", chart-lit: "#ffdcc4", # healthy or requested; used now; the cause; edge of a cell with a failure
+  chart-heat-1: "#a84a33", chart-heat-2: "#c4522f", chart-heat-3: "#e2602f", chart-heat-4: "#ff9460", # share of failing Pods of a Node
+  chart-cell-1: "#4a2820", chart-cell-2: "#672f22", chart-cell-3: "#8a3a26", chart-cell-4: "#ae4628", # the same steps when the cell carries a name
+  chart-body: "#1d2a31", chart-tip: "#1a2a30", # front of a cabinet; chart tooltip
+  chart-grid: "rgb(243 241 234 / 0.1)", chart-axis: "rgb(243 241 234 / 0.34)", chart-hatch: "rgb(243 241 234 / 0.19)" }
+typography:
+  headline: { fontFamily: Mona Sans, fontSize: 30px, lineHeight: 36px, fontWeight: 560, fontStretch: 102%, letterSpacing: -0.028em } # the sentence of the Overview
+  numeral: { fontFamily: Mona Sans, fontSize: 58px, lineHeight: 0.86, fontWeight: 240, fontStretch: 92%, letterSpacing: -0.045em } # one per page; its unit is 0.42em, weight 300
+  numeral-strip: { fontFamily: Mona Sans, fontSize: 20px, lineHeight: 20px, fontWeight: 300, fontStretch: 92%, letterSpacing: -0.02em, fontFeature: tnum } # summary above a list
+  numeral-title: { fontFamily: Mona Sans, fontSize: 22px, fontWeight: 320, fontStretch: 100%, letterSpacing: -0.025em } # number that opens a small chart title
+  numeral-room: { fontFamily: Mona Sans, fontSize: 18px, fontWeight: 360, fontStretch: 92%, letterSpacing: -0.02em, fontFeature: tnum } # free cores, free memory
+  object-name: { fontFamily: Mona Sans, fontSize: 20px, lineHeight: 30px, fontWeight: 590, fontStretch: 95%, letterSpacing: -0.02em } # title of a detail
+  empty-title: { fontFamily: Mona Sans, fontSize: 18px, fontWeight: 590, fontStretch: 95%, letterSpacing: -0.012em } # the palette field is the same at weight 500
+  dialog-title: { fontFamily: Mona Sans, fontSize: 17px, fontWeight: 590, fontStretch: 95%, letterSpacing: -0.012em }
+  lede: { fontFamily: Mona Sans, fontSize: 16px, lineHeight: 1.4, fontWeight: 500, fontStretch: 95%, letterSpacing: -0.01em } # first sentence of a detail, 60ch at most; 15px beside a numeral
+  page-title: { fontFamily: Mona Sans, fontSize: 15px, lineHeight: 1.2, fontWeight: 630, fontStretch: 95%, letterSpacing: -0.01em } # top bar, context name
+  card-sentence: { fontFamily: Mona Sans, fontSize: 15px, lineHeight: 1.28, fontWeight: 540, fontStretch: 95%, letterSpacing: -0.008em } # one link of Why
+  sub: { fontFamily: Mona Sans, fontSize: 14px, lineHeight: 1.4, fontWeight: 440, fontStretch: 95% } # under the headline; at weight 540 and width 89%, the name of an issue
+  section: { fontFamily: Mona Sans, fontSize: 13.5px, fontWeight: 560, fontStretch: 95%, letterSpacing: -0.003em } # title inside a detail, value beside a chart; a chart title is 13px, weight 500
+  body: { fontFamily: Mona Sans, fontSize: 13px, lineHeight: 1.4, fontWeight: 440, fontStretch: 95% } # default
+  control: { fontFamily: Mona Sans, fontSize: 13px, fontWeight: 560, fontStretch: 95% } # button, selected tab or view; the "Since" line is 590
+  nav: { fontFamily: Mona Sans, fontSize: 12.8px, fontWeight: 440, fontStretch: 93% } # sidebar entry, 560 when selected; an action of a detail is the same at width 91%
+  cell: { fontFamily: Mona Sans, fontSize: 12.5px, fontWeight: 440, fontStretch: 89%, fontFeature: tnum } # table; name and status at 540
+  cell-long: { fontFamily: Mona Sans, fontSize: 12.5px, fontWeight: 540, fontStretch: 78% } # a status of more than 20 letters, nothing else
+  secondary: { fontFamily: Mona Sans, fontSize: 12.5px, fontWeight: 440, fontStretch: 91% } # search row, period, small rows, tooltip
+  caption: { fontFamily: Mona Sans, fontSize: 12px, fontWeight: 440, fontStretch: 95%, fontFeature: tnum } # notes, meters; table header at width 89%
+  count: { fontFamily: Mona Sans, fontSize: 12px, fontWeight: 630, fontStretch: 93%, fontFeature: tnum } # sidebar count, number in a disc
+  group: { fontFamily: Mona Sans, fontSize: 11.5px, fontWeight: 560, fontStretch: 95% } # sidebar group title
+  micro: { fontFamily: Mona Sans, fontSize: 11.5px, fontWeight: 400, fontStretch: 92%, fontFeature: tnum } # chart labels, legends, role
+  tick: { fontFamily: Mona Sans, fontSize: 11px, fontWeight: 400, fontStretch: 100%, fontFeature: tnum } # axis; "now" at 540; a keycap is 500 on a 16px line; a name in a cell of the cabinets chart is 540 at width 80%
+  mono: { fontFamily: Spline Sans Mono, fontSize: 12px, lineHeight: 1.62, fontWeight: 400 } # YAML, logs, raw messages (11.5px on 1.5 in a link of Why), the object named in a dialog or in a link of Why
+  mono-inline: { fontFamily: Spline Sans Mono, fontSize: 0.93em, fontWeight: 500 } # an image, a key, a path inside a line
+rounded: { key: 4px, tag: 6px, row: 7px, control: 8px, button: 9px, table: 10px, panel: 12px, dialog: 14px, full: 9999px }
+spacing: { # rhythm first, then the fixed sizes of the frame
+  hair: 1px, xs: 4px, sm: 8px, md: 14px, lg: 18px, xl: 24px, 2xl: 28px, column: 34px,
+  sidebar: 216px, rail: 56px, traffic-strip: 44px, topbar: 48px, top-pill: 32px, nav-entry: 26px, search: 30px,
+  list-strip: 42px, list-bar: 44px, list-header: 27px, list-check: 32px, selection-bar: 44px, row: 34px, row-issue: 58px, row-small: 30px, control: 28px, chip: 26px, button: 34px, tag: 22px,
+  menu-item: 32px, palette-field: 52px, palette-line: 36px, palette-width: 560px, dialog-width: 384px, dialog-width-recap: 460px, pane-min: 560px,
+  band: 230px, band-small: 188px, fx-clear: 600px, fx-clear-small: 470px }
+components:
+  nav-entry: { textColor: "{colors.ink-2}", fontSize: "{typography.nav.fontSize}", height: "{spacing.nav-entry}", rounded: "{rounded.row}" }
+  nav-entry-selected: { backgroundColor: "{colors.solid}", textColor: "{colors.on-solid}" }
+  button-primary: { backgroundColor: "{colors.solid}", textColor: "{colors.on-solid}", height: "{spacing.button}", rounded: "{rounded.button}", padding: 0 13px }
+  button-primary-hover: { backgroundColor: "{colors.solid-hover}" }
+  button-secondary: { backgroundColor: "{colors.quiet}", textColor: "{colors.ink}" }
+  button-secondary-hover: { backgroundColor: "{colors.quiet-hover}" }
+  button-slab: { backgroundColor: "{colors.slab-wash-2}", textColor: "{colors.slab-ink}" }
+  button-slab-hover: { backgroundColor: "{colors.slab-wash-3}" }
+  button-slab-primary: { backgroundColor: "{colors.solid-night}", textColor: "{colors.on-solid-night}" }
+  button-slab-primary-hover: { backgroundColor: "{colors.solid-hover-night}" }
+  button-danger: { backgroundColor: "{colors.danger}", textColor: "#ffffff" }
+  button-danger-hover: { backgroundColor: "{colors.danger-hover}" }
+  tab: { textColor: "{colors.slab-ink-2}", height: "{spacing.control}", rounded: "{rounded.control}", padding: 0 10px }
+  tab-selected: { backgroundColor: "{colors.solid-night}", textColor: "{colors.on-solid-night}" }
+  row: { textColor: "{colors.slab-ink-2}", height: "{spacing.row}", rounded: "{rounded.row}", fontSize: "{typography.cell.fontSize}" }
+  row-selected: { backgroundColor: "{colors.row-cursor}", borderColor: "{colors.row-cursor-ring}" }
+  input: { backgroundColor: "{colors.slab-wash}", borderColor: "{colors.slab-line}", rounded: "{rounded.control}", height: "{spacing.control}" }
+  input-focus: { borderColor: "{colors.focus}" }
+  chip: { backgroundColor: "{colors.slab-wash-2}", textColor: "{colors.slab-ink}", height: "{spacing.chip}", rounded: "{rounded.control}" }
+  dialog: { backgroundColor: "{colors.slab}", borderColor: "{colors.slab-ring}", rounded: "{rounded.dialog}", width: "{spacing.dialog-width}", padding: 18px 20px }
+---
 
-The design tokens of Kubetaro. The visual direction is **Triage**
-([`docs/design/triage/direction-a-triage.html`](docs/design/triage/direction-a-triage.html),
-open a frame with `?f=1` to `?f=7`; the same frames as `a-1.png` to `a-7.png`, 1440 x
-900), approved on 17/11 over the Vercel-like "Console" and a second Aurore, and
-replacing **Aurore** (16/11), now history: its mockups stay in
-[`docs/design/aurore/`](docs/design/aurore/) as the record. Triage is calm and flat:
-a near-black window behind the sidebar, the content in an inset panel one step
-lighter, white hairlines, one indigo accent, and color only where something is wrong.
+# Kubetaro, blades and slab
 
-- **Single source**: the `kd-tokens` crate ([`crates/tokens`](crates/tokens)). The
-  Dioxus UI reads it as CSS custom properties (`kd_tokens::css_root`) and never writes
-  a color or a duration literal; one-off alphas are `color-mix()` of a token. Shared
-  sizes come from token variables; a size used by one component only is still a px
-  value in the stylesheets or in a few inline styles.
-- **Scope**: dark theme only. The light palette keeps its previous values where a token
-  kept its meaning, compiles and stays tested (the light theme is planned for v0.2).
-- **Text**: always from `kd-catalog`, never hard-coded in a UI, in the language of the
-  UI: English by default, French, Spanish, German or Brazilian Portuguese from the
-  language button of the sidebar foot. A layout leaves room for longer languages
-  (German runs longer than English): labels truncate or wrap, they do not push a
-  control off its row.
-- **Flat**: no gradient, no glass (`backdrop-filter`), no glow, no lifted card. Hover
-  is a white wash; elevation is a surface step and a drop shadow on what floats
-  (popovers, dialogs, drawers, tooltips). The one exception is the fade of the last
-  24 px of the scrolled "Why?" above its actions row, an opacity mask (nothing
-  painted).
-- **Kept**: text 4.5:1 on every surface, marks and focus ring 3:1
-  (`crates/tokens/tests/contrast.rs`), visible focus ring, reduce motion, unchanged
-  keyboard navigation, no donut.
+**This is the target, and the app is on its way to it.** The frame (sidebar, top bar, palette, dialogs, menus, shortcuts sheet, toasts) and the Overview are
+ported. Every other screen keeps the **Triage** look inside its panel until it is ported.
 
-The order of the redesign is in the implementation brief (step 1, tokens and the
-window shell; step 2, the command palette and the shortcuts sheet; step 3, the lists
-with their saved views and filter tokens; step 4, the detail drawer and its logs; step 5, the shared "Why?"; step 6, the Issues screen; step 7, the first
-launch and the context picker; all in this document). The app opens on the Overview
-after a context is picked, at launch and after each pick.
+| Question | Document |
+|---|---|
+| What does a screen not ported yet look like, and every surface not drawn here? | [docs/design/triage/DESIGN.md](docs/design/triage/DESIGN.md) |
+| What are we building? | this file. The [prototype](docs/design/server-room/index.html) stays the reference of the lists, the details, Why and the dialogs not ported yet; **its server room and its four hours are no longer followed** ([why](docs/design/server-room/README.md)) |
+| How does the app behave? | [docs/behaviour.md](docs/behaviour.md). It wins over this file on behaviour. The exceptions are listed in [Status and migration](#status-and-migration) |
+
+![The Overview by day, 500 Nodes, five problems](docs/design/header/day.jpg)
+
+More pictures: [night](docs/design/header/night.jpg), [nothing wrong](docs/design/header/calm.jpg), [the smallest window](docs/design/header/small.jpg). They are drawn by the app from invented data.
+
+The prototype is one HTML file. It speaks French, its data is invented and its actions are simulated. It asks Google Fonts for its two families when it
+opens. Options: `?f=1` to `?f=9` (views), `?n=6` or `?n=40` (Nodes), `?calm=1`, `?metrics=0`, `?rm=1` (reduced motion), `?nogl=1`.
+**(changed)** marks where this file differs from it on purpose, **(new)** what it does not have: there, this file wins. A gap of 1 px, of 10 units of weight or of one step of width is folded into the nearest token without a mark. The Overview has no such mark: it is no longer the one of the prototype.
+
+## Overview
+
+**Creative North Star:** you open the app and know in one look whether the cluster is well. One precise object in the header gives the app its face; under it everything is data, and only what is broken burns.
+**Product context:** a free, open-source Kubernetes desktop client for people who run clusters. It answers "what is broken, since when, and why". Same category as Lens, Headlamp and k9s.
+**Mode per surface:**
+- Overview: Operate, with one ornament over it. One sentence, then the charts.
+- Lists, details, dialogs, palette: Operate.
+- Why: Read. The chain from the cause to what it breaks.
+
+**Key characteristics:**
+- Clarity first: data lies on a plain dark slab, never on a picture.
+- One hot family of colour. Everything else is steel and pearl.
+- The charts are one instrument: point at one and the others answer.
+- Nothing wrong is a designed state: the page says it in three words, then shows what runs and what ended.
+
+**Standing rules.** Every cluster is treated as production: no environment label, no environment colour, no token named after a context. Every dangerous action asks
+first, in one simple dialog. Navigation follows Lens: a labelled tree on the left. Lists stay readable before anything else. The value of a Secret is never in a
+chart, and never sent to the assistant. Nothing is drawn at rest.
 
 ## Colors
 
-CSS names are the custom properties; Rust names the fields of `kd_tokens::Palette`.
+**Strategy:** Restrained. There is no accent colour. A selection inverts ink and ground, keyboard focus is mint, and orange means that something fails.
+**Light or dark:** both on one screen, by family of surface and not by theme. **Air** is the window (sidebar, top bar, headline) and takes the light, day or night.
+**Slab** is what holds data or a choice (charts, lists, details, dialogs) and is dark in both. The family decides the ink. Air inks are never used on slab, nor slab inks on air.
 
-### Surfaces and lines
+| | Day | Night |
+|---|---|---|
+| Applies from | 06:12 | 18:18 |
+| Grounds | `air`, `slab` | `air-night`, `slab-night` |
+| Air inks and lines | the names without a suffix | the `-night` names |
+| Slab inks | one set for both | the same |
 
-| CSS | Rust field | Dark (Triage) | Use |
-|---|---|---|---|
-| `--win` | `win` | `#0B0C0E` | the window behind the sidebar (and its foot) |
-| `--app` | `app` | `#111215` | the inset main panel: main bar, pages, docked drawer, flat cards |
-| `--raised` | `raised` | `#17181C` | drawers, menus (language, "⋯", "⋮"), selects |
-| `--pop` | `pop` | `#1B1C21` | dialogs, the palette, popovers, tooltips |
-| `--line`, `--line-strong`, `--line-3` | `line`, `line_strong`, `line_3` | white 6.5 %, 10 %, 16 % | separators and table rows, control rings, the chain rail |
-| `--hover-wash`, `--selection-wash` | `hover_wash`, `selection_wash` | white 3.5 %, 6 % | hover; the selected row or entry (with a 2 px `--accent` bar) |
-| `--well` | `well` | black 25 % | mono boxes: raw messages, YAML, log lines, the diagnostic report |
-| `--scrim`, `--popover-shadow-color`, `--popover-ring` | `scrim`, `popover_shadow`, `popover_ring` | `#050507` 62 %, black 60 %, black 40 % | dialogs and popovers (`--popover-shadow`: ring + 0 24 px 80 px) |
+By default the light follows the clock of the computer; the user can choose day or night, and the choice is saved. A new light shows at the next gesture, so a window at rest never redraws for it. It never means a state of the cluster.
 
-### Text and accent
+**What a colour says.**
+- `alarm`, `hot`: failing, in a word or a count. `watch`, `amber`: waiting or to watch. `good`: connected, live, all is well; never in a chart and never on a row.
+- `cause`: the disc of the main cause, one per screen **(changed: the prototype also fills the second critical issue in the Issues list)**.
+- `danger`: the button that destroys. Outside the dialog, "Delete…" is only a word in `hot`.
+- `chart-*`: marks only. Text in a chart uses the slab inks.
+- `chart-other` and `chart-calm` are two greys that look alike. A failure in `chart-other` always has a second sign (height, cross, word). On the page of one workload every failing state is drawn in `chart-crash` and the word gives the reason **(changed)**.
 
-| CSS | Rust field | Dark | Note |
-|---|---|---|---|
-| `--text` | `text_primary` | `#E4E5E9` | names, values, titles |
-| `--text-2` | `text_secondary` | `#A2A5AE` | cells, labels, nav entries, the Running status |
-| `--text-3` | `text_tertiary` | `#81858F` | headers, hints, counts, the neutral chart series; never on a tinted row |
-| `--link` | `link` | `#A9B0FF` | links, YAML keys, the name link of a row |
-| `--accent` | `accent` | `#6F7BF7` | selection bar, active marks, search caret (not text) |
-| `--focus-ring`, `--focus-halo` | `focus_ring`, `focus_halo` | the accent, accent 16 % | 2 px ring, 2 px offset; a 3 px halo around a focused field |
-| `--btn-bg`, `--btn-text` | `button_bg`, `button_text` | `#5965E8`, white | primary button: a deeper accent, so that its white text reaches 4.5:1 (4.7:1; on `#6F7BF7` it would be 3.6:1) |
-| `--critical-tag-bg`, `--critical-tag-text` | | red 16 %, `#FFB4B6` | "Cause racine" tag |
+**Contrast.** Text 4.5:1 and marks 3:1, on the air and on the slab, by day and by night. A test of `kd-tokens` measures every pair in use (`tests/room_contrast.rs`). No text lies on the picture of the header but the parts of the top bar, each on its own piece of air.
 
-No token is named after a context (`prod-*`, `env-*`): every context is treated as
-production, and none carries a label or a colour of its own. The look-alike chip
-(`--warning-text`, no fill) is tested on every surface and on the highlighted and
-hovered rows of the picker and the palette (`look_alike_chip_on_every_surface`).
+**Under 3:1 on purpose**, because something else carries the meaning: `chart-grid`, `chart-axis`, `chart-hatch` (their labels); `chart-body`, `chart-cell-1` to `-4` on their cabinet and a healthy cell with a name, at 0.7 (the words in it); `chart-heat-1`, 2.59:1 on its cabinet
+(the `chart-lit` edge, 11.4:1: a failure is never told by the fill alone); `slab-line` around a field (its text and keycap); `row-cursor-ring` against its own row (the wash).
 
-### Statuses and charts
-
-| CSS | Rust | Dark | Use |
-|---|---|---|---|
-| `--critical`, `--critical-text`, `--critical-wash` | `critical`, `critical_text`, `critical_wash` | `#F2555A`, `#FF8589`, red 10 % | status only: dots, failing counts, a critical banner (with a 2 px bar), the cause border |
-| `--warning`, `--warning-text`, `--warning-wash` | `warning`, `warning_text`, `warning_wash` | `#F0B232`, `#F5C661`, amber 10 % | status only: dots, watch counts, the stale watches chip, warning banners |
-| `--good`, `--good-text` | `good`, `good_text` | `#3FB27F`, `#5CC895` | the status dot only (a Running row stays `--text-2`); "Copié" |
-| `--on-good` .. `--on-critical` | | `#111215` | counts drawn on status fills |
-| `--s1` .. `--s5` | `series_1..5`, `ChartColor::Series1..5` | `#4EA7FC`, `#8B93F8`, `#E07BB4`, `#3A8FD9`, `#D2559A` | chart series (Pending, CrashLoopBackOff, ...) |
-| `--grid`, `--axis`, `--meter-track`, `--cell-none` | | white 5 %, 12 %, 7 %, 7 % | recessive chart grid, base line, gauge tracks, empty cells |
-
-Charts are flat: the neutral series (healthy totals, successful syncs, Ready nodes,
-Bound claims) in `--text-3`, the bad ones in the status colors, the others in the
-series colors; lines 1.5 px, areas a flat 14 % fill, no gradient, no glow, no end dot.
-
-Contrast rules (`tests/contrast.rs`): every text color reaches 4.5:1 on the four
-surfaces, `--text-3` included (5.30 / 5.07 / 4.80 / 4.60 on `--win` / `--app` /
-`--raised` / `--pop`); the accent 5.2:1 on `--app`; text on its component background
-(button, tag, mono box, status wash, status fill, selection) 4.5:1; text on tinted rows
-uses primary, secondary or status text; the focus ring and the accent reach 3:1 on
-every surface; every chart color 3:1 on the main panel (`LABEL_REQUIRED` lists the
-light-theme exceptions, which carry a text label).
+**Corrected values (changed)**: `solid-hover`, `solid-hover-night`, `quiet-hover-night`, `danger-hover`, `row-cursor-ring`, and `sun`, which is 3.27:1 on the air of the day.
 
 ## Typography
 
-The system fonts first: SF Pro Text for the UI at 13 px, SF Mono for names, hosts,
-numbers in code and raw messages at 12 px. Off macOS, where they do not exist, the
-bundled Inter Tight and JetBrains Mono take over: both are variable fonts in
-`crates/tokens/assets/fonts/` (SIL OFL 1.1, provenance in its `README.md`), loaded
-with a weight range (`@font-face { font-weight: 100 900 }`); `kd_tokens::font_plan()`
-writes the families (`-apple-system, "SF Pro Text", BlinkMacSystemFont, "Inter Tight",
-system-ui, sans-serif` and `"SF Mono", ui-monospace, "JetBrains Mono", Menlo,
-monospace`) and leaves out a bundled family whose file is missing.
+**Mona Sans** for the whole interface, chosen for its width axis: 102 % for the headline, 95 % for text, 89 to 93 % where it is dense, 78 and 80 % for one case each, 100 % for ticks and keycaps. **Spline Sans Mono**
+for text that comes from a machine: raw messages, YAML, logs, images, keys, cron, object paths. Names of Pods and Nodes in lists are not mono.
+Stacks: `"Mona Sans", "Avenir Next", "Helvetica Neue", sans-serif` and `"Spline Sans Mono", "SF Mono", Menlo, monospace`.
 
-| Size | Token | Use |
+**Both fonts are in the repository** and in the binary (`crates/tokens/assets/fonts/`, with their source, checksum and licence text; credit in `NOTICE`). The Triage panels keep the system fonts, with Inter Tight and JetBrains Mono as their fallback.
+- Mona Sans variable, roman: `wght` 200 to 900, `wdth` 75 to 125. Its `@font-face` declares `font-stretch: 75% 125%`. Spline Sans Mono variable: `wght` 300 to 700; the roles use 400 and 500. Both are published under the SIL Open Font License 1.1.
+- The files ship as they are: "Mona" is a Reserved Font Name, so a subset could not keep it.
+- The fallbacks have no width axis: the 89 % table and the 78 % status do not fit with them. Column widths come from a table of glyph widths in the Dioxus crate, to be measured again when the lists are ported.
+
+**Rules.**
+- The roles above are a closed list, and the role wins over the prototype **(changed)**: chart titles and values beside a chart (100 % wide there), period and tooltip (95 %), captions of a strip (400, 92 %), number in a disc (640, 95 %), context, role and legends (440, 95 %).
+- The floor is 11 px. Drop a column or a chart before you shrink text. A cell of the cabinets chart carries a name only from 10.5 px of height; under that the name is in the tooltip **(changed: the prototype writes it in 10.5 px)**.
+- Figures are tabular wherever they line up or change live: cells, strips, counts, ticks, clock **(changed: in the prototype a 1 is 58 % as wide as a 0)**. The large numeral and the number of a chart title stay proportional.
+- Weights are folded: 530 and 550 to 540, 570 to 560, 580 and 600 to 590, 620 and 640 to 630. The toast keeps 520.
+- The headline is on one line, 576 px wide at most (446 in a small window), so that it is never under the picture. A title too long for it is written at 26 (23), then on two balanced lines at 26 / 30 (22 / 25), then ends with an ellipsis, whole in its tooltip. A hyphenated name is never broken there.
+- A name too long is cut in its middle: the last six characters of a Pod always show. A status, a time and a number are never cut. A tab is never cut through its count, a column is never narrower than its header, and a label never pushes a control off its row.
+
+| Size | Small window | Every other one |
 |---|---|---|
-| 11 px | `FONT_SIZE_XS` | keycaps, tags, axis ticks, raw message box |
-| 12 px | `FONT_SIZE_SM` | secondary text, legends, counts, captions, mono names in tables |
-| 13 px | `FONT_SIZE_MD` | body, sidebar, buttons, the main bar title (semibold) |
-| 15 px | `FONT_SIZE_LG` | dialog titles, the object name of a panel (mono) |
-| 17 px | `FONT_SIZE_TITLE` | a title sentence: the chain title, an issue title (semibold) |
-| 20 px | `FONT_SIZE_XL` | the object name of a detail (mono), KPI values, the ring value |
+| Headline, its width | 26 / 31, 446 | 30 / 36, 576 |
+| Its cause, 470 wide at most | 13.5 / 18 | 14.5 / 20 |
+| Numeral of the Overview | 44 | 58 (72 on a detail, except a Node) |
+| Title of a problem; its object | 13 / 18; 12 / 16 | 14 / 21; 12.5 / 19 |
+| Sentence of a link of Why | 15 (13.5 when the pane is narrow) | 15, then 16 from W 1700 and H 960 |
 
-Weights 400, 500, 590 (the semibold of SF Pro). Line height 1.45 (headings 1.25).
+**Languages.** Every word comes from `kd-catalog`: English by default, French, Spanish, German, Brazilian Portuguese. Kinds and statuses of Kubernetes stay in English. The view "Degraded" is "Beeinträchtigt" in
+German: tabs, buttons and strips size to their text and columns give way by priority.
 
-## Spacing and sizes
+## Layout
 
-4 px base: `space(n)`, `SPACE_1` (4) to `SPACE_8` (32). From `kd_tokens::layout`:
+W and H are the window. The minimum is 1100 × 700.
 
-| Token | Value | Token | Value |
+*Small* is H < 780 or W < 1240: the header is lower, the type smaller and the rows tighter, and no part of the Overview is left out.
+
+| Part | Rule | 1100×700 | 1440×900 | 1920×1080 |
+|---|---|---|---|---|
+| Sidebar | `sidebar`; `rail` under W 1350 **(changed)**, until the user folds or unfolds it | 56 | 216 | 216 |
+| Header of the Overview | `band`; `band-small` when small. The top bar is in it | 188 | 230 | 230 |
+| Slab of the Overview | the rest of H | 512 | 670 | 850 |
+| Its three columns | 39 : 28.3 : 32.7 of the width right of the sidebar, less 24 at the left, 26 at the right and two gaps of 36 (28 when small) | 366, 265, 307 | 430, 312, 360 | 617, 448, 517 |
+| Its second row | a quarter of the slab, from 160 (142 when small) to 230 | 142 | 168 | 213 |
+| Its last line | 48; 38 when small | 38 | 48 | 48 |
+| List or detail | the width right of the sidebar **(changed: the prototype leaves 330 px at its right, where its room showed)** | | | |
+
+- **Overview**: over the first two columns the lead chart, with its lanes and one time axis; the problems at its right. Under them, one part per column: the cabinets, the namespaces, the free room. Then the last line: the volume claims, the Services. What is missing leaves its place to the sentence that says why. The slab scrolls only for such a sentence, under the header.
+- Under H 830 a sidebar entry is 24 high. *Narrow* is a list or a detail under 770: fewer columns, actions without icons.
+- **Sidebar**: 10 px of side padding; strip of the traffic lights (macOS only), context, search, tree, foot. As a rail: icons, and a count becomes a 7 px dot. The custom resources are one icon there, whatever the number of API groups **(changed)**.
+- **Top bar**: transparent, `topbar` high. Left: fold button, title, count. Right: one pill of air with the light, live, and "Protected"; the chips stand before it, on air too. Where the bar has no room for their words they become their dot, with the words in the tooltip; the pill and "TLS not verified" are never cut **(new)**.
+- **Headline**: 24 px right of the sidebar, 12 under the top bar (4 when small), on the air. A banner takes its height from it: the cause goes first, then the time.
+- In a small window the shapes of NotReady and SchedulingDisabled keep their number and give their word to the tooltip when the line is short, and when one zone is too narrow for its count in words, all of them show the number alone **(new)**.
+- **List**: top bar, strip of figures, bar of views and filter, header, rows. The viewport is a whole number of rows: 21 at 1440 × 900. When the bar is full, the sort label gives way, then the word "Columns", then the tokens fold into a count; a view is never cut **(new)**. Charts fill the space under a short list, never above the rows.
+- **Detail**: back, name and actions on one line; facts under it; tabs; then one sentence about the state of the object (the cause comes only from a chain already held, as in D4), one lead chart, and what explains it on two columns, `2xl` between blocks.
+- **Why**: the links from left to right, cause first, with a hairline between them. Four links: the first is the widest (1.34, 1, 0.94, 1.14). Fewer: equal columns, and one or two are 480 px wide at most.
+- Every target is at least 24 px high **(changed: links in the facts line and header buttons were 18 and 22)**.
+
+## Elevation & Depth
+
+The interface has three levels, and none uses `backdrop-filter`. The only depth that is drawn is the one of the ornament in the header.
+
+| Surface | Fill |
+|---|---|
+| Air: the window, the sidebar, the header | `air`, opaque. Behind the picture, a faint `band-glow` at the right |
+| Pill and chips over the picture | air at 0.94; the pill has an inset 1 px `line` on every screen |
+| Slab of the Overview | slab, opaque, from edge to edge, without a radius |
+| Palette, dialog, menu, tooltip, toast | slab, opaque, 1 px `slab-ring`, shadow 0 24px 60px −12px `cast` |
+
+Order from back to front: air, picture of the header, headline and slab, an open chart table, top bar, sidebar, palette, tooltip, scrim, dialog, toast, skip link.
+During a dialog the strip of the traffic lights, the context block, the language button and the top right pill stay above the scrim, as today (L4) **(changed)**: one always reads which cluster, and "Protected".
+The only halo is the one of an ember: 0 0 7px 1px `row-ember-halo` on the dot of a failing row. It is the light of a thing that burns, never a decoration.
+
+## Shapes
+
+- Radii grow with the object: `key` for keycaps and links, `row`, `control`, `button`, `table` for the table of a chart, `panel`, `dialog`; `full` for discs and dots. A nested radius is smaller than the one around it (menu 12, its items 8).
+- **A disc is a Pod or a number.** On a row, the dot is the Pod or the object. A number in a disc ties two drawings of one thing on the same view: rank of an issue on the Overview, step of the chain in Why.
+- **A hexagon is a status beside a word**: filled `hot` for failing, hollow `amber` for waiting. Good is a small dot, information a line.
+- **Hollow or dashed is waiting**, everywhere: ring, bar, row dot, chart line. **A cross is failed.** **A hatch is not known**: app closed, or not measured. On a bar of free room it is the part no Pod can take, on a Node that is not ready or cordoned, as in the approved small cluster.
+- Icons: Lucide, 24 grid, 1.75 stroke, 12 to 17 px. One icon, one meaning: Delete takes the trash can the app already has **(changed: the prototype used the cross of "remove")**.
+
+## Components
+
+**States, for all.** Hover and selection are immediate, without a fade. Focus is a 2 px outline at 1 px, 6 around a chart and 2 around the cabinets (`ink` on air, `focus` on slab); a field takes a 2 px ring in place of the outline; the current row
+an inset 1.5 px ring. Pressed is the next wash up, or the hover ground of a filled button **(new)**. Disabled is opacity 0.45 with its reason in a tooltip: the prototype answers with a toast, the app keeps
+its rule. Busy keeps the width and changes the word ("Checking…"); no spinner **(new)**. Buttons keep the arrow pointer; `pointer` is for the objects of charts, `crosshair` for time charts.
+
+| Component | Anatomy and rules |
+|---|---|
+| Sidebar entry | Icon 15, name, count. A kind without an icon of its own takes the one of its section **(new)**. Failing counts in `alarm`, counts to watch in `watch` **(changed: one colour in the prototype)**, nothing at zero. In the past a count follows its history, or goes away if it has none |
+| Light button | First in the live pill, 28 × 24: a sun by day, a moon by night. A click goes to the other light and keeps it. The automatic light is chosen in the palette. No letter key |
+| Live pill | The light button, then a dot and "live · 08:46", then "Protected". In the past: ground `alarm`, a pause sign, "State at 06:20", and "Back to live Esc" once the moment is pinned. Offline: a grey dot and "Offline · local cache" |
+| Headline block | Since when; the title sentence of the first issue; one sentence of cause, from the issue already held and left out when it repeats the title; two buttons: "Why? W" and the failing Pods. Calm: "Checked at 09:12", "All is well", totals, two buttons. Nothing readable: what could not be read, with its check, and no count |
+| Problem row | A disc of 20 with its rank, the first filled with `cause`; the title; its object; "since 06:29" and how long. A 1 px line over it, 76 px high at most. The whole row is a button, and it lights with its number on the chart |
+| Ended row | When nothing is open: a square of 10 of the status, hollow for waiting; "13 failing Pods"; from when to when; how long. 62 px high at most |
+| Buttons | Primary and secondary on air, the secondary with an inset 1 px `line`; plain, primary and danger on slab. 31 px high in a small window |
+| Views and tabs | One object: selected = inverted. Views have a count, except "All". They are one Tab stop with arrows **(changed)**. The period (1 h, 24 h, 7 d) is a quieter radio group: selected = `slab-wash-2` |
+| Filter, chips | Field 148 wide with a `/` keycap. A chip is one filter; its cross removes it. The namespace token is always there (V3) |
+| Row | Dot, name in `slab-ink`, cells in `slab-ink-2`, zeros and ages in `slab-ink-3`, status in its colour and never cut |
+| List check | A box of 14 in a track of `list-check` before the name, the whole track is the target. Ring at rest, filled once checked, a dash for "some". Seen on hover, on the current row, on focus, and on every row once one is checked: it fades, nothing moves. A checked row takes a light wash of the accent, never the one of a hover; the current row keeps its own wash and edge **(new)** |
+| Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque slab with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. Beside a drawer that lies over the list, it stands in what is left. The list keeps its height and two margins after the last row **(new)** |
+| Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
+| Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
+| Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
+| Group dialog | The protected dialog, for several objects: every name with its namespace and the start of its UID, in a box that scrolls; then what is skipped, then the consequences. While it sends, "7 of 12" and a bar of 4 px stand on the line of the buttons, and nothing moves. The result has one well per reason, edged `hot` for a refusal, `amber` without an answer, a plain line when it was not sent **(new)** |
+| Other dialogs, menus | `dialog-width`; menus from 230, items `menu-item`. First item focused. Focus goes back to the button that opened them |
+| Palette | 24 px right of the sidebar, 58 from the top, no scrim. The headline hides under it **(changed)**. Match underlined in `focus`, not bold |
+| Tooltip, toast | 16 right and 18 below the pointer. Toast: weight 520, one at a time, 3.4 s, bottom centre, above a bottom bar if there is one **(changed)** |
+| Empty list | Title, one sentence, "Clear the filter" when a filter is on. Loading: the chart or the rows breathe once every 1.8 s. The Overview that waits for its first Pods has its title in its place and the axes of the chart to come, and no figure |
+
+Accessibility: the picture of the header says nothing, so it is hidden from a screen reader. Every mark of a chart has its words: a sentence when it is pointed at, and a row in the table of the chart. Screens that are not shown are `inert`. A skip link comes first. In a list, a screen reader must reach the columns (the prototype hides them). The box of a row is a `checkbox`, the one of the header can be `mixed`, and `aria-selected` stays the current row; the selection bar is a `toolbar` and its count is announced politely. No screen reader has been tried.
+
+## The header
+
+A ring cut into 420 thin blades, pearl on one side and brushed steel on the other, drawn once and left still. It is the only 3D in the app and it is on the Overview only.
+
+- It stands at the right of the headline. Nothing of it is drawn left of `fx-clear` (`fx-clear-small` in a small window), so no title ever lies on it.
+- It is never warm: a warm colour means a failure in this app.
+- Under the pointer the blades near it turn, then come back. It has no other movement after its entrance. Under a dialog, a menu or the palette it stays as it is.
+- One shape, always the same: it is a face, not a decoration that changes. By night it is the same ring in less light.
+- It knows nothing of the cluster and says nothing of it (O10 of `docs/behaviour.md`).
+- Without WebGL 2 the header is its ground: air with a faint glow at the right. That is a finished look, not an error.
+- One picture is the mean of 160 passes. They add up in the first moments, then nothing is drawn any more. The page never waits for it.
+
+## One truth for the seats
+
+One function gives the ordered cabinets with their Nodes: the drawing, the keyboard and the table read it. In the chart a cabinet is a group of Nodes of one zone and nothing else: no number, no rack, no U is ever written.
+
+**A seat is stable.** At start, Nodes are sorted in their zone by creation time, then name. After that a Node keeps its seat while it exists, a new one takes the first free seat of its zone, and a removed one leaves a blank. A cabinet holds 2 Nodes in a cluster of up to 12, 7 up to 90, 14 up to 500; the size is chosen at start and kept until the next start or context, even if the count crosses 12 or 90.
+**Above 500 Nodes nothing has been tried.** Until reading is measured there, larger clusters have no cabinets chart, and one sentence in its place says so.
+
+## Charts
+
+**Rules.** `charts.js` inside the prototype is the reference for the form of each chart. Its light palette is dead code.
+1. One lead chart per page, one sentence above it, small charts under it. One axis per plot; two quantities are two plots on one time axis.
+2. Healthy matter is pearl or slate; colour is for problems. Stack order never changes: CrashLoopBackOff, ImagePullBackOff, other failures, Pending.
+3. The last point of a curve equals the counter beside it, and the parts of a bar add up to its total. Labels sit on the marks; a legend carries the values. Marks are thin: lines 1.2 to 2 px, threads 0.8, bars 5 to 10 px.
+4. The app records only while it is open. A closed period is hatched and named, never a zero. "≥53" means at least. A number read at another moment than the one shown says so ("at 08:46").
+5. Without metrics-server: one calm sentence, the word "requested" in place of "used", a dash for the value. Never an empty meter.
+6. Every chart takes the keyboard: arrows move, Space pins, Enter opens, `T` shows the same numbers as a table, Escape releases. It speaks the sentence of the current mark.
+
+**The lead chart of the Overview** stacks, on one time axis: the numeral and its sentence; the legend with values; the *threads*, one line for 1, 2, 5, 10 Pods and so on, the smallest step that leaves 5 px between lines; the numbered causes;
+the lanes for restarts, Warning Events, syncs (refused ones point down) and unavailable Nodes. A `chart-fibre` line crosses everything at the time of the main cause. It starts in the chart, has no glow, and its time stands beside it at the top; there is no line when the cause is outside the range. When all is well, the total of Pods leads. A number of the scale never stands beside the legend, where it would read as one of its values.
+
+**One shared state.** The charts share what is pointed at or pinned: a moment, a status, a namespace, a Node, an issue. Hover points and Escape releases. A click pins a moment, a status or a namespace; a second click on a pinned namespace opens it. A click on a Node cell or on a problem opens it.
+
+| Point at | Charts |
+|---|---|
+| A moment | Crosshair; the headline, the lead chart and the counts of the sidebar take the full numbers of that moment; the future fades |
+| A status, a namespace | The others fade; the zones of the cabinets count again |
+| A Node | Free room becomes that Node |
+| A problem | Its row and its number on the chart light together |
+
+The cabinets, the namespace bars and the problems know only what is *still failing or open now*, from the moment each one began. The page says it: "The Nodes and the namespaces show only the Pods still failing now".
+
+**What each chart needs.** *Today*: the UI already receives it. *Core*: the core holds it, no message carries it. *Read*: a new read of the API server. *Metrics*: `metrics.k8s.io`, **which the app does not read at all**; container requests and limits are not decoded either. In **bold**, the pages a chart leads. Containers, conditions and related objects come after the charts, in the order of D4.
+
+| Chart | Question | Where | Data |
 |---|---|---|---|
-| `SIDEBAR_WIDTH` | 236 | `SIDEBAR_TOP_HEIGHT` (traffic lights) | 44 |
-| `MAIN_INSET` (top, right, bottom) | 8 | `MAIN_BAR_HEIGHT` | 46 |
-| `SWITCHER_HEIGHT` | 34 | `NAV_ITEM_HEIGHT` | 28 |
-| `CONTENT_PADDING` | 16 | `SECTION_GAP` | 12 |
-| `TABLE_ROW_HEIGHT` | 34 | `TABLE_HEADER_HEIGHT` | 32 |
-| `FILTER_BAR_HEIGHT` | 44 | `DRAWER_WIDTH` (`--drawer-w`) | 560 |
-| `DRAWER_MIN_WIDTH` (`--drawer-min-w`) | 440 | `DRAWER_MAX_WIDTH` (`--drawer-max-w`) | 960 |
-| `DRAWER_LIST_MIN_WIDTH` | 400 | | |
-| `CONTROL_HEIGHT`, `BUTTON_HEIGHT` | 28 | `KEYCAP_SIZE` | 18 (on white 7 %) |
-| `CONTEXT_PICKER_WIDTH` (`--picker-w`) | 720 | `ICON_BUTTON_SIZE` | 24 |
-| `CONTEXT_PICKER_TOP` (`--picker-top`) | 92 | `CONTEXT_PICKER_ROW_HEIGHT` (`--picker-row-h`) | 54 |
-| `DETAIL_SIDE_WIDTH` (`--detail-side-w`) | 330 | `LOG_LINE_HEIGHT` (`--log-line-h`) | 22 |
-| `ISSUE_PANE_WIDTH` (`--issue-pane-w`) | 452 | `ISSUE_ROW_HEIGHT` (`--issue-row-h`) | 44 |
-| `GROUP_HEADER_HEIGHT` (`--group-h`) | 34 | | |
+| Threads by status | What broke, when, how much | **Overview**, **Namespace with failures** | Today, in 1 h or 6 h steps beyond the 1 h range. By namespace: Core |
+| Lanes | What moved with it | Overview, **Events**, **ExternalSecrets**, **Secrets** (lists) | Today |
+| Problems | What is wrong, since when | **Overview** | Today: the open issues, else the troubles of the period that ended, from the history |
+| Free room | Is there room left | Overview, Namespace, quota | Read; "used" is Metrics |
+| Pods not Running by namespace | Who is hit most | Overview, Issues, Namespace | Today for the first five, failing only. The rest: Core |
+| Cabinets | Where are they | Overview, Nodes up to 12, one workload | Core, and Read for the zone of every Node |
+| Replicas, ready endpoints | How many answer | **Deployment**, **StatefulSet**, **Service**, **Ingress** | Today for one object; state of each Pod: Core; Ingress: Read |
+| Places of a Node | What is on this Node | **Node** | Today, less the exact status and start of each Pod |
+| Usage against request and limit | Is it near its limit | **Pod that started**, **Nodes up to 12**, Node, Deployment, Namespace | Metrics and Read. Curves begin when the app opened |
+| Story of each Pod | What did it do | **Pod not started**, **ConfigMap**, workload, Service | Core: the journal exists, nothing reads its Pod entries, and they lack the CrashLoopBackOff status |
+| Who uses the most; requested but unused | Where does the memory go | **Namespace without failure**, **Deployments**, **StatefulSets**, Node, workload | Metrics |
+| How full are the Nodes; why does it wait | Is there a place | **Nodes above 12**, **Pending Pod** | Read |
+| Reserved storage | How much, what waits | **Claims**, StatefulSets | Today when the claims list is open; size of a Pending claim: detail only |
+| Runs and next runs | Does it fail, is it slow | **Jobs**, **CronJobs** | Today when the Jobs list is open. A CronJob detail already receives its Jobs, without start, duration or result. Next runs are not computed |
+| Age of the last sync | How stale | **ExternalSecret**, **Secret** | Today for the strip of 24 hours of an ExternalSecret. Core for the exact time of each success. The time of a refused try is recorded nowhere: do not draw it |
+| Open since | For how long | **Issues** | Today. A start the cluster did not give reads "seen since" |
+| Expiry; ready or not, one square each | What is next, how many are broken | **Certificates**, **TLS Secret**, **Ingresses**, **Applications**, **Services** (list) | Today on their own lists; Services: Read |
+| Strip above a list, meters and 24 h strips in rows | The list in one line | Every list but Port-forwards | Counts today; CPU and memory: Metrics |
 
-`main_panel_width(window)` and `main_body_height(window)` give the size of the pages
-inside the main panel. Radii: 6 to 8 for controls (`RADIUS_MD`, `RADIUS_LG`), 10 the
-main panel (`RADIUS_PANEL`), 12 dialogs, popovers and menus (`RADIUS_XL`), 4 keycaps and
-tags. Breakpoints: window 1100 x 700 minimum, the detail drawer docked beside the
-list from 1280 px (`DRAWER_DOCKED_MIN_WIDTH`, `drawer_docked`), over the list below.
-`drawer_width(wanted, window)` keeps a dragged width between the drawer's bounds and
-leaves the list 400 px at least.
+- A chart ships when its data is true. Until then it has no empty place: the others close up. The app counts in whole hours in UTC with a partial last one. Until the core gives rolling hours, a label says "since 08:00", from the start of the bucket, not "last hour". It also counts Succeeded and Unknown Pods, which have no place in the threads yet.
+- Thresholds of the prototype, still to be confirmed: 90 % of a limit, a quota or a Node; 1.25 × the sync period; 1.3 × the median run; 7, 15 and 30 days for a certificate.
+- **Never drawn**: network traffic, requests per second, latency, disk activity, how full a volume is, temperature, power, cost, a rack or U number.
 
-## The window
+## Do's and Don'ts
 
-- **Sidebar** on `--win`, full height. Its top 44 px hold the macOS traffic lights and
-  drag the window. Then the **context switcher** (a letter mark, the context name, two
-  chevrons; it opens the context picker, and stays usable over the
-  dialogs; before a first pick it reads "? No context" in `--text-3`),
-  **"Search or run…"** with its ⌘K keycap (it opens the command palette; the label fits
-the 216 px row in every language), and
-  the **tree** (as Lens), one section per kind category in this order: **Cluster**
-  (Overview, the landing view after a context is picked; **Issues**, its open count in
-  critical text when one is Critical, else in warning text; then Nodes, Namespaces,
-  Events, APIServices, FlowSchemas, PriorityLevelConfigs), **Workloads** (Pods
-  first), **Config**, **Network** (its kinds, then **Port-forwards**, the page of the
-  running forwards), **Storage**, **Access control**, and **Custom resources** last
-  (the CRDs, then one caption per API group in mono `--fs-xs` `--text-3`, folded until
-  opened). Each screen has one entry: the ExternalSecrets entry opens the External
-  Secrets view, the Applications and Certificates entries their tables. An entry reads
-  the plural Kubernetes kind, in English; a name too long for the row has a short form
-  (HPAs, CRDs, CSRs, MutatingWebhookConfigs, ValidatingWebhookConfigs,
-  PriorityLevelConfigs). A kind the cluster does not serve, or that the user cannot
-  list, has no entry; a section without entry is left out. Every section
-  starts open; its title (its icon, the category, a chevron on hover) folds it, and the
-  folds last for the session. A folded section or group still lists the entry of the
-  screen shown. Section titles and entries are 28 px with no gap, `--space-2` between
-  two sections; the entries line up under the label of their title (32 px in). The
-  keyboard cursor walks the section titles, the captions of the API groups and the
-  entries shown (Enter opens or folds a section or a group, ← folds, → opens). An entry shows its failing count in critical text, or
-  its watch count in warning text (a degraded Deployment, a NotReady node and a pending
-  claim are to watch), from what the app already reads (the Applications and the
-  Certificates from their periodic readings); Port-forwards the number running in
-  `--text-3`; a folded section or group adds up the counts of the entries it hides;
-  nothing otherwise. Icons are `--text-3`, the active entry `--text` on the selection
-  wash; no icon has a color of its own. No "Pinned", no "Add-ons": one tree.
-- **Sidebar foot**: the **Assistant** entry on top (the chat icon and its ⌘J keycap; it
-  opens and closes the assistant panel, active while the panel is open; not a stop of
-  the keyboard cursor), then the connection ("● Connected" with the user on the line under it,
-  in mono, an AWS ARN cut to its resource such as `role/platform-oncall`; or the state
-  of the connection with a sync icon and "Cancel" on the line under it; each line ends
-  with an ellipsis, whole in the tooltip), a globe button for the language (its
-  listbox opens upward, locked during a protected action) and "⋯" (a menu with
-  "Assistant settings…" and "Diagnostic report…"); the last notice of the host above them.
-- **Main panel** on `--app`, inset by 8 px at the top, right and bottom, radius 10, a
-  1 px `--line` ring. Its **main bar** (46 px, a drag area but its controls) is one
-  component for every screen: the title and the object count ("Pods 50 000"; "120 /
-  50 000" on a list while a filter hides rows, "Shown: 120 of 50 000" in its tooltip)
-  on the left, the dashboard's range switch next to them; on the right the stale watches chip
-  (only when there are some), the resync progress and the TLS badge when they apply,
-  "Live · HH:MM" (or the connection state), and "Protected" with its lock (its tooltip:
-  "Viewing changes nothing · every action asks for a confirmation").
-  In a narrow window the title and the informational items give up their width with an
-  ellipsis; "Protected" never does. On a list, the saved views follow the count (see "Lists"). The one
-  banner slot sits under it; then the screen, with the detail drawer of a row docked on
-  its right from 1280 px or over it below (see "Detail drawer"). The assistant panel is
-  a drawer over the right of the screen, above the detail drawer (see "Assistant
-  panel").
-- **Dialogs** are centred over the main panel, on `--pop` over the `--scrim`. The
-  scrim covers the window but four things stay above it: the traffic-light strip (it
-  still drags the window), the context switcher, the language button, and the main
-  bar, so that "Protected" keeps its full contrast during a protected action (the bar
-  is inert there, like the rest of the main panel).
-- **Pages** have no page head (the main bar has the title), no key-hint strip, no KPI
-  tiles and no chart band: the charts are on the dashboard only.
-- **Cards** are flat on the main panel: a 1 px `--line`, radius 8, the hover wash under
-  the pointer or the keyboard cursor. **Tables** run edge to edge with row lines; the
-  selected row has the selection wash and a 2 px accent bar; status dots are plain.
-- **Focus**: the keys of the window are read on `.app`; a focus move whose element is
-  gone falls back on `.app`, never on `<body>`.
-- **Charts** (the dashboard and the chart kit page): axis labels in 11 px tertiary,
-  tabular figures; x labels that would overlap are thinned, a short plot gets two value
-  steps, the failure window label reads left of its line near the right edge. Names in
-  bar lists use the UI font (namespaces, classes, versions) or mono for object names
-  (claims, stores). A tooltip row marker has the tone of its mark (a neutral bar has a
-  neutral marker); the tooltip of a bar list row starts under the bar, or further left
-  so that it never sticks out of its row.
-
-## Lists (frame A2)
-
-Pods, External Secrets, Argo CD, cert-manager and every generic kind share one layout
-(`crates/ui-dioxus/assets/lists.css`):
-
-- **Saved views** in the main bar, after the title and the count: tabs of 26 px,
-  padding 0 10, radius 6, 13 px medium `--text-2`; the active one `--text` on white 5 %
-  with a 1 px `--line` ring; each count in 12 px `--text-3` (none on "All"). A list
-  whose only view is "All" has no tabs. Keys `1` to `4`. The title and the tabs keep
-  their width: in a narrow window the informational items of the right group (stale
-  watches, TLS, the live state) give up theirs, each text with an ellipsis; a tab is
-  never cut through its count.
-- **Filter row**, 44 px, a `--line` under it, padding 0 16: the **tokens** (24 px,
-  radius 6, a `--line-strong` ring, 12 px; each part 0 7 px apart by a `--line`; the
-  name in `--text-3`, the value in `--text`, the chevron or × in `--text-3`): the
-  namespace token "Namespace any ▾" (the one namespace picked, or "3 namespaces"; a ×
-  once a namespace is picked; one choice for every list, so the same value on Pods,
-  External Secrets, every namespaced kind and Issues) and the "Status <view> ×" token
-  of a saved view; then the filter field (the
-  search icon, "Filter: name, status, app=web…" in 13 px `--text-3`, the text in
-  mono 12 px with the accent caret, the `/` keycap right after the placeholder: the
-  field is as wide as its placeholder and gives up width with an ellipsis; a halo when
-  focused); then the "Columns `c`" button of every list (24 px, radius 6, a
-  `--line-strong` ring, 12 px `--text-2`; the hover wash while its popover is open); on
-  the right the frozen-order pill and the sort label ("Sorted by severity", 13 px
-  `--text-3`, `--text-2` on hover, the whole order in its tooltip).
-- **Search**: the same rules on every list and on Issues. A term matches the name, the
-  namespace, the status and every column the list can show (shown or hidden), any case;
-  `key=value` matches a label exactly, `key` alone a label key; several terms must all
-  match. Pods and ExternalSecrets carry their labels for it. A translated word a list
-  shows (the state of an ExternalSecret, "En échec") matches as it reads.
-- **Namespace popover**: a click on the namespace token, ⌘⇧N on a list or "Choose…" of
-  the namespace cap line opens it under the token (the token keeps the hover wash): 260
-  px, on `--raised`, radius 12, a `--line-strong` ring and `--popover-shadow`, padding
-  4, the transparent catcher of the menus over the window. On top the search field (the
-  search icon, "Search namespaces" in 13 px `--text-3`, a `--line` under it; it takes
-  the focus), then a listbox (the rows of the choosers, 320 px at most, then it
-  scrolls): "All namespaces" first, then one row per namespace in mono 12 px, those
-  chosen when it opened first. Each row has a 14 px checkbox (a `--line-strong` ring,
-  radius 2; filled with `--btn-bg` and a `--btn-text` check when picked). The keyboard
-  row has the selection wash and the accent bar. ↑ ↓ move, Space toggles, Enter,
-  Escape and ⌘⇧N close (the focus goes back to the filter field when it had it); a
-  click toggles; each toggle applies at once. "No namespace matches" in
-  12 px `--text-3` when the search leaves none. The namespaces offered are those of the
-  cluster when the user may list them, else the context's default namespace and those
-  seen in the rows.
-- **Column chooser**: a click on "Columns" or `c` in the rows opens it under the button
-  (beside an open drawer too; never under a wide drawer, which hides the list),
-  the namespace popover without its search field: "Default columns" first (checked
-  while the list shows its default columns), then the name (checked, in `--text-3`,
-  "Always shown" in its tooltip: it cannot be hidden), then one row per column in table
-  order, each with its checkbox. ↑ ↓ (j k) move, Space toggles, Enter, Escape and `c`
-  close; a click toggles; each toggle applies at once and the other columns take the
-  room. The default columns: every column of the Pods and External Secrets tables, the
-  priority-0 columns of a generic kind (with its namespace when several namespaces
-  show). The choice is kept per list for the session; it is not saved yet.
-- **Table**: header 32 px (12 px medium `--text-3`, padding 0 10, the first cell 18
-  from the edge), rows 34 px with a `--line`, cells `--text-2`, names in mono 12 px
-  `--text`; the selected row on the selection wash with a 2 px `--accent` bar on its
-  left edge. The columns share the width (`fit_columns`): a narrower table gives up
-  columns by priority (Pods: Node, then the text of the Restarts header; ESO: "24 h",
-  then the store; a generic kind: its IP columns, then its last ones) before the names
-  are cut with their middle ellipsis. The Pods list and the IP columns also give way
-  while the longest name drawn (up to 30 characters) would be cut, so at 1 100 px the
-  Pod names show whole without Node. A generic column is never narrower than its
-  header ("Health Status" stays whole); a name after a severity dot leaves room for
-  the dot (one ellipsis, never two). The last track of every list is the "⋮" of its
-  rows (36 px: the 24 px icon button, then 12 px so that its dots end where the
-  content of the panel ends); the last column keeps the 10 px padding of the cells.
-- **Row menu** (`ui::row_menu`): "⋮" at the right end of every row of every list (the
-  icon button, `--text-3`; seen on hover, on the selected row and while its menu is
-  open, with the hover wash), a right-click on the row, or ⇧F10 (or the context-menu
-  key) on the selected row opens the menu of that row: the "⋯" menu of the drawer (on
-  `--raised`, radius 8, a `--line-strong` ring and `--popover-shadow`, padding 4, items
-  of 30 px with a 14 px icon in `--text-3`), drawn over the rows under the row (over
-  it near the bottom of the list), its right edge under the "⋮". Its items are the
-  action bar of the object (see "Action bar": the same items, the same disabled
-  reasons as tooltip and accessible description), then "Copy name" (and "Copy chain"
-  on the lists that show a chain), then a `--line` separator and "Delete…" last, its
-  icon and label in `--critical-text`. No keycaps: the keys of the bar act on the
-  selected row, not on the row of the menu. One menu is open at a time in the app;
-  opening it does not select the row. The keyboard item has the hover wash; ↑ ↓ (j k),
-  Home and End move, Enter or Space runs, Escape closes. A click outside closes it.
-
-## Detail drawer (frames A2, A3)
-
-The detail of one object, every kind (Pods, ExternalSecrets, stores, Secrets and
-ConfigMaps, Argo CD Applications, Certificates, the generic kinds), in one drawer on
-the right of its list. The list stays visible and usable on its left: the main bar
-stays the list's, and j/k in the list move the drawer with the selection. There is no
-other layer: no peek, no full page.
-
-- **Frame**: `--drawer-w` (560 px) on `--app` with a `--line` on its left, docked
-  beside the list from 1280 px (the list narrows; it slides in with `--dur-panel`);
-  below, it lies over the list on `--raised` with the popover shadow (`z-index` 4). Its
-  left edge (`.drawer-edge`, 4 px, `col-resize`, a `--line-strong` inset line on hover)
-  drags its width between `--drawer-min-w` (440) and `--drawer-max-w` (960), the list
-  keeping 400 px; the width lasts for the session and is never saved. "⤢" (or `z`)
-  gives the drawer the whole main panel and back: the list is not drawn under a wide
-  drawer, and its Overview has its two columns where the drawer docks.
-- **Eyebrow**, padding 12 12 0 24: the kind icon, the kind and its namespace in 12 px
-  `--text-3` ("Pod · payments"; the namespace is a button that sets the namespace of
-  every list, `--text` on hover), then "⤢" and × as icon buttons on the right ("Full
-  width (z)", "Close (esc)").
-- **Header**, padding 4 24 0: the name in mono 20 px medium (`--fs-xl`), the status
-  badge (22 px, radius 6, 12 px medium: red text on the critical wash, amber on the
-  warning wash, else `--text-2` on white 5 %, with its dot; "CrashLoopBackOff · 38
-  restarts"; a Certificate has its expiry badge next to its `Ready` one, "Expires in
-  4d23h", red under 7 days, as in its row), the freshness badge when the source is not
-  live; the meta line 6 px under it, 12.5 px `--text-3` with values in `--text-2`
-  (names in mono 12 px), items 18 px apart. The Logs tab keeps the name at 17 px
-  (`--fs-title`) and the badge, padding-top 14.
-- **Actions row**, padding 12 24 0, 8 px apart, wrapping in the drawer: the action bar
-  of the object (below), then "⋯" on the right (a menu on `--raised`, opening downward:
-  "Copy name", and "Copy chain y" where a chain applies).
-- **Action bar** (`ui::actions`, the same in the menu of a row): the kind's own buttons, then
-  "Edit ⌘E" (the pencil icon; the YAML tab in edit mode) and "Delete… ⌘⌫" on every kind
-  the app lists. A Pod has "Logs l" (off its Logs tab),
-  "Shell s" (the terminal icon) and "Port-forward… ⇧F" (the forward icon); a Service, a
-  Deployment or a StatefulSet "Port-forward…" (its dialog picks the port; each declared
-  port also has its own "Forward…" in the body, see "Overview"). A Deployment, a
-  StatefulSet or a ReplicaSet has "Scale…" (a vertical arrow with a head at each end),
-  and a Deployment, a StatefulSet or a DaemonSet "Restart…" (an arrow turning back on
-  itself), before "Edit". A Node has "Cordon…" (a circle crossed out) or "Uncordon…"
-  (a check in a circle), the one of its state, then "Drain…" (an arrow out to a
-  corner); a CronJob has "Trigger…" (a lightning bolt), then "Suspend…" (two bars) or
-  "Resume…" (a triangle pointing right), the one of its state. None of these has a
-  keycap. A Secret has
-  none: "Show values" stays in its Keys section. Each is a `.btn` with its keycap.
-  "Delete…" is in the danger style of the bar: the plain button face with the trash
-  icon and the label in `--critical-text`, the critical wash on hover; the solid red
-  button stays the confirmation popup's. A disabled button is the dimmed `.btn` (and
-  "Delete…" `--text-3`); its reason is its tooltip and its accessible description, not
-  a line of the bar. "⋯" holds the copies only. An owner of the chain (a name-only
-  reference) has no button.
-- **Tabs**: 36 px, 20 px apart, padding 0 24, a `--line` under the row across the drawer;
-  13 px medium `--text-2`, the selected one `--text` with a 2 px `--text` underline
-  (radius 2). Why is there only while the object fails, and only on a Pod, an
-  ExternalSecret, an Application or a Certificate; it carries a 7 px `--critical` dot.
-  A Why tab the user is on stays until another tab is picked, without its dot once the
-  object recovers. Events carries its count in 12 px `--text-3`.
-- **Overview**: one column in the drawer, padding 16 24: the related objects, the
-  properties and the labels come after the main part. A wide drawer where the drawer
-  docks has a grid `1fr` + 330 px (`--detail-side-w`), 28 px apart. Sections have a
-  12 px medium `--text-2` title and a `--line` rule ("All n" as a `--link` at the end
-  of "Latest events"), 18 px apart. The **cause banner** (only from a chain the app
-  already holds): radius 8, a 1 px border of `--critical` at 28 %, the critical wash,
-  padding 10 12; the cause sentence as its title in medium, a light red (critical text
-  mixed with `--text`), the alert icon in `--critical`; the chain in one line (12.5 px
-  `--text-2`, names in mono) and two `--link` actions with keycaps. Containers: a 1 px `--line` box each, radius 8, padding 10 12: the name in
-  mono 12 px, the role tag, the image in mono 11.5 px `--text-3` (ellipsis), the state
-  at the right in its tone ("waiting · CreateContainerConfigError"), the restarts in
-  `--text-3`; its ports (rows of `--control-h`, no rule, see Ports); the message in
-  mono 11.5 px. Ports (a Service, the Pod template of a Deployment or a StatefulSet:
-  a section after the key fields; the ports of a container: rows in its box): one row
-  per declared port, rows of 32 px between `--line` rules, `--fs-sm` mono: the
-  container of a template port in `--text-3`, the port as kubectl writes it ("http
-  80→8080/TCP") in `--text`, "nodePort 30080" in `--fs-xs` `--text-3`; at the right of
-  a TCP port the small button "Forward…" (the forward icon, `.btn.small`; dimmed with
-  the reason of the bar's "Port-forward…" as its tooltip; no pointer event for 500 ms
-  after the detail opened), or, while a forward of that port runs, the 7 px dot of its
-  state, its address "127.0.0.1:8080" in mono `--fs-xs` (a `--link` with the external
-  icon once Active, `--text-2` while Starting) and the small "Stop" button (the stop
-  icon). A UDP or SCTP port has no button (kubectl forwards TCP only). The text lines of
-  the ports are not repeated in the key fields. Conditions: rows of 32 px between `--line`
-  rules, a grid 150 / 80 / 1fr / 70: the type in mono, the status with its dot, the
-  reason and the time in `--text-3`; the message of a condition in its bad state under
-  it in 12 px `--text-2`; no section for a kind without conditions. Events: rows of
-  32 px, a grid 16 / 130 / 1fr / count / 60 (the count column as wide as the widest
-  count of the list in its language, 40 px at least): a warning triangle in `--warning`
-  or a check in `--text-3`, the reason in `--text`, the message in `--text-2` (the
-  names of objects the app holds as `--link` underlined at 40 %), ×count and the age in
-  `--text-3`. Related: rows of 30 px, the kind in a
-  `--text-3` column as wide as the longest kind shown (140 px at most,
-  `--rel-kind-w`), the name in mono 12 px `--link`, the state at the right in its
-  status color without a dot; when both do not fit, the name is cut in its middle down
-  to 18 characters, then the state goes under it, right-aligned, on a second line.
-  Properties (one grid: the labels in `--text-3` take 96 px and grow to the longest
-  one, up to 160 px, a longer one with an ellipsis and its tooltip; values in `--text`,
-  names in mono; only the fields shown nowhere else; no section when none is left); Labels as mono 11 px chips with a `--line-strong` ring, radius 5, only when
-  there are some. The key fields of a generic kind: names, versions and dates in mono,
-  prose in the UI font. The keys of a Secret: the "Keys" section with one small
-  button at the right of its title ("Show values", "Reading the values…" disabled,
-  then "Hide"); one row per key, its name as a mono chip, and once shown its value under
-  it in a mono box (`--well`, an accent ring at 40 %, radius 6, 12 px at the body line
-  height, wrapped anywhere, ten log lines high at most, then it scrolls), a "base64"
-  tag and its `--text-2` note for a value that is not UTF-8 text, and "Copy" with its
-  "Copied · …" status. A refused read is the inline critical banner, with the
-  `kubectl auth can-i` command in mono and "Copy command".
-- **Events tab**: every event in the rows of "Latest events", each message whole and
-  wrapped (the other columns on its first line); in "Latest events" a message keeps one
-  line, whole in its tooltip. **YAML tab**: the well
-  (`--well`, a `--line` ring, radius 8), mono 12.5 px at 1.6, keys in `--link`, line
-  numbers in `--text-3` drawn by CSS counters (not copied). Its bar: the "Read only" tag,
-  then on the right "Edit" (small, the pencil icon) and "Copy". In edit mode the tag
-  says "Editing" in `--accent` on its 12 % wash, and the right of the bar has "Cancel"
-  and "Check…" (small, primary; "Checking…" and disabled while the cluster checks). The
-  editor is the same well: the line numbers in a 44 px gutter in `--text-3` (one text
-  node, not copied), then the text field in `--text` with an `--accent` caret, no wrap,
-  no spell check, as tall as its lines (the drawer scrolls); a focused field gives the
-  well the accent ring and the focus halo. Why the last check failed sits between the
-  bar and the well: the critical wash with its 2 px `--critical` bar (as the delete
-  consequences), the message in `--critical-text` medium, what to do, the causes of the
-  server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
-  for a 403, "Reload" where a new read helps, and the code on the right in `--text-3`. A
-  draft that changes nothing is a plain note (a faint wash, a `--line-strong` bar). **Why tab** (a failing
-  object only): the shared "Why?" (below) in a column of 640 px at most, or "See the
-  chain w" before the chain of a Pod or an ExternalSecret was asked for; an Application
-  and a Certificate draw it from their detail. The other kinds have no Why tab: their
-  owners, children and other relations are in Related, how each is related in the
-  tooltip of its kind.
-
-## Issues (frame A1)
-
-`crates/ui-dioxus/assets/issues.css`, the rules in `docs/behaviour.md` (I1 to I7).
-
-- **Main bar**: "Issues", then the tabs "Open n", "Watching n", "Resolved today n" (the
-  saved-view tabs of the lists: 26 px, the active one on white 5 % with a `--line`
-  ring, the count in `--text-3`).
-- **Filter row**: the filter row of the lists (44 px, a `--line` under it) with the
-  namespace token and the search field ("Filter by name, namespace, cause…", `/`; the
-  search rules of the lists, on the title, the area, the cause and the objects an issue
-  names; no column chooser); it stays on top while the list scrolls (sticky, on
-  `--app`). The namespaces picked narrow the tabs, their counts and the recent events;
-  the search narrows the tabs and their counts, and a search that leaves nothing says
-  "No results for “x” · Esc to clear"; the sidebar count stays the one of every
-  namespace.
-- **Group headers** (34 px, `--group-h`, class `.igh`: `.ghead` is the sibling fold row
-  of the "Why?"): white 1.8 % on the panel, a `--line` under them (no ring), padding 0 16 0 18, a 13 px chevron in `--text-3` (turned while folded), the
-  label 13 px medium `--text-2`, the count `--text-3`. With the keyboard cursor on a
-  header (the list focused), the selection wash and the accent bar.
-- **Rows** (44 px, `--issue-row-h`): padding 0 16 0 18, 12 px gaps, a `--line` under
-  each, the hover wash; the highlighted row the selection wash and a 2 px `--accent`
-  inset bar. The severity icon 16 px: "!" on a `--critical` square (radius 4, 11 px
-  800, `--on-critical`), the warning triangle in `--warning`, an eye in `--text-2`
-  (watched), a check in `--good` (resolved). The title 13 px medium `--text` (as wide
-  as it needs, the first to give way with an ellipsis), the cause in mono 12 px
-  `--text-3` with an ellipsis (64 px at least), then at the right (12 px `--text-3`,
-  14 px gaps, never shrinking) the chip "N affected" (20 px, radius 10, a
-  `--line-strong` ring, 11.5 px medium `--text-2`), the area (108 px, right aligned;
-  hidden when the list is under 700 px wide, the pane docked at 1 280 px), the age
-  (52 px, tabular), then the "⋮" of the menu of its cause (see "Row menu" under
-  "Lists": none when the cause is an owner the app cannot open; the menu opens under
-  it). A resolved row has "cleared at … · lasted …" in place of the area
-  and the age; a narrow list shows "HH:MM · 2h 41m", the full text in its styled
-  tooltip (below, right aligned). A group cut from the list ends with "and
-  n more" (12 px `--text-3`, padding 9 18, a `--line` under it). A namespace or a
-  search narrowing a tab the host cut ends it with "Only the N issues received were
-  filtered: others may be missing" in the same style, and that tab never shows its
-  all-clear line or check.
-- **Healthy strip** (padding 22 18 6): a check in `--good` and "Everything else is
-  healthy" in `--text-2` medium; four stats in one strip (radius 8, a `--line` ring and
-  `--line` between them, the hover wash on the ones that open a list): the label 12 px
-  `--text-3` (two lines at most in a narrow cell), the value 18 px 590 tabular with
-  "/ 50 000" or "was 310" in 12 px `--text-3` (under the value when the cell is too
-  narrow), the sparkline at the bottom of the cell, 150 x 22 at most (1.5 px, `--text-3`, `--critical` when worse than
-  a day ago); "—" in `--text-3` and a styled tooltip when a reading cannot give it.
-- **Recent events** (padding 18 18 16; classes `.ievs` / `.iev`, apart from the
-  `.evs` / `.ev` of the detail): the section rule ("Recent events", the line,
-  "All events" in `--link`), rows of 32 px (grid 16 / 140 / 1fr / 40 / 52, 10 px gaps,
-  12.5 px, a `--line` under each): the warning triangle, the reason, `ns/name` in mono
-  11.5 px `--text-3` then the message in `--text-2` (an ellipsis; the whole of both in
-  a styled tooltip), ×count and the age right aligned in `--text-3`.
-- **Empty states**: a check in `--good` and one sentence in `--text-2` medium (padding
-  22 18 0); skeleton rows (white 6 % bars) before the first list; quiet lines in 12 px
-  `--text-3` with a lock for a refused source.
-- **Pane** (452 px, `--issue-pane-w`; docked from 1280 px on `--app` with a `--line` on
-  its left; below, a drawer on `--raised` with the popover shadow): padding 18 20, the
-  issue's header drawn as the "Why?" header (eyebrow with its severity icon and "since
-  HH:MM · 2h 41m", the title 17 px semibold, "Root cause" / "Affected"), then the shared
-  "Why?" (see "Why?"), "See the full why `w`" for an Application or a Certificate (a
-  30 px row with a `--line` ring and the `w` keycap), "Check the permission" (the
-  section rule, then the command box: padding 8 10, radius 7, a `--line` ring on white
-  2 %, a terminal icon in `--text-3`, the command in mono 11.5 px `--text-2` with an
-  ellipsis, the whole command in a styled tooltip, a copy icon button; "Copied" floats
-  over its top right on `--pop`), and the actions row of the "Why?".
-
-## Why? (the right pane of frame A1)
-
-One component for every object (`ui::why`, its model `why_chain`): the chain of the
-core (a Pod, an ExternalSecret), an Argo CD Application, a cert-manager Certificate, and
-the one node of a cause the chain does not cover (a Deployment, a Node, a claim; an
-Application or a Certificate before its detail is read). It is the Why tab of the
-detail drawer and the pane of the Issues screen (under the issue's own header; padding
-14 20 there). In the Why tab of a drawer, it never offers to open the object of that
-drawer.
-
-- **Scroll and its end**: one scroller above the actions row. Its last 24 px fade (an
-  opacity mask over the content only: the actions row, "Copied" and the menu stay
-  sharp), and the content ends 24 px above the rule of the actions, so at the end of
-  the scroll the last line stops where the fade starts. The keyboard focus (j/k) is
-  brought above the fade, never into it.
-
-- **Header**: the eyebrow in 12 px `--text-3`: a 16 px severity box (radius 4; "!" on
-  `--critical` in `--on-critical` for Critical, the warning triangle in `--warning` for
-  Needs attention), "Critical · since 06:05"; the cause as a sentence, 17 px
-  (`--fs-title`) semibold, letter-spacing -0.012em, its object names in mono; a
-  key/value block (labels of 96 px in `--text-3`, wider up to 150 px for a long label
-  such as "CertificateRequest"; in German, Spanish and Portuguese, in the Why tab of the
-  detail with facts, one label column shared by the header and the facts blocks: 136 px
-  in German, 120 px in Spanish and Portuguese; values in `--text`, 12.5 px, 6 px apart,
-  18 px under it): "Root cause" (or "Probable cause") in mono `Kind ns/name`,
-  "Affected" ("5 objects · 3 Pods · 3 CreateContainerConfigError").
-- **Section rule**: "Why" in 12 px medium `--text-2`, a `--line` rule, the live
-  indicator at its right (a 7 px dot, `--good` when live) for a chain of the core.
-- **Trace**: padding-left 26 px, one rail of 1 px `--line-3` (left 7, top 10, bottom
-  26). Points of 15 px (top 3, 1.5 px ring on the surface): `--line-3` by default; a
-  failing node ringed `--critical` or `--warning`; the cause filled `--critical` with a
-  3 px halo of `--critical` at 18 % (a warning cause stays ringed); the start ringed
-  `--text-2`; a probable or absent node dashed. No card and no border around a node.
-- **Node**, 6 px apart: line 1, 8 px gaps: the kind icon 13 px and the kind in 12 px
-  `--text-3`, the tag (10.5 px semibold, radius 4: "Root cause" in
-  `--critical-tag-text` on `--critical-tag-bg`, "Probable cause" in `--warning-text` on
-  `--warning-wash`, "Start · +2 Pods" in `--text-2` on white 7 %), the state right
-  aligned (12 px, capitalized, each part in its own tone: `--critical-text` or
-  `--warning-text` when it fails, `--text-2` when fine, " · " in `--text-3` between
-  two parts: "Synced · Degraded"). The line wraps rather than cut the state: after a
-  long kind and its tag, the state moves whole to its own line, still at the right.
-  Line 2 `ns/name` in mono 12 px; line 3 one sentence in 12.5 px `--text-2` (none on
-  the cause of a chain of the core when it would repeat the headline). The raw box only
-  on the cause: margin-top 7, padding 8 10, radius 6, `--well`, a `--line` ring, mono
-  11.5 px, the head line in `--text-3`, the message in `--critical-text` (`--text-2`
-  when the node is fine), 6 lines at most (R1). Any other raw message is the tooltip
-  of its node (the chart's tooltip: `--pop`, `--line-strong` ring, popover shadow;
-  mono, its head line in `--text-3`), on hover and on the node the user moved the
-  keyboard cursor to while its pane has the focus (never on the default cursor alone).
-- **Edge**: an arrow 12 px and its name, 11.5 px `--text-3`, margin 6 0 10. A group
-  header (the folded siblings, "+2 more resources out of sync") is a 1 px `--line`
-  button with its chevron, as wide as the trace.
-- **Under the trace**: the issuance under way of a Certificate that is its own cause
-  (a rule "Issuance under way" as the section rule, 18 px above it; the `Issuing` line
-  in 12 px `--text-3`; a second trace drawn like the first, without a cause), "Other
-  leads (n)" (R2), the quiet notes in 12 px `--text-3` (an Argo CD condition that is
-  not the cause: "Argo CD also reports …"), then a key/value block with its own rule
-  ("Where it comes from" of an Application, "Certificate" of a Certificate). A synced
-  and healthy Application, or a Certificate ready and far from expiry, has no trace:
-  one line in `--text-2` with a check in `--good`.
-- **Actions**: one row at the bottom (padding 12 20, a `--line` above): "Open <kind> ↵"
-  primary (a long kind ends with an ellipsis, its ↵ kept; no ↵ on a quiet "Why?",
-  where Enter has no node; not drawn in the Why tab of the object it would open), "Copy chain y", and "⋯" on the right: the menu ("Copy as
-  JSON", "Open a shell s" with its disabled state and reason). The buttons never
-  shrink below their label. "Copied to the clipboard" (`--good-text`) floats over the
-  top right of the row, on `--pop` with a `--line-strong` ring, never in the row.
-- **Detail Why tab**: the same component in a column of 640 px of text, with 12 px
-  more at its right for the focus ring, its halo and a node's tooltip; the actions row
-  and its rule stop at the 640 px.
-
-## Logs tab (frame A6)
-
-- **Toolbar**, padding 12 24, a `--line` under it, 8 px gaps, controls 28 px, radius
-  7, a `--line-strong` ring: the container select (13 px medium, as wide as its label,
-  a chevron); the segmented controls "Current | Previous run" and "All | ● Error n |
-  ● Warn n | Info n" (12 px `--text-2`, the pressed segment `--text` on white 7 %,
-  `--line` between segments, the dots red and amber; a count of four digits in short,
-  "1.4k", the exact count in the tooltip); the search (260 to 300 px, the accent ring
-  and the focus halo while it has the focus, "3 / 9" in 12 px `--text-2`, `--text-3`
-  with no match, ↑ ↓ as a pair 2 px apart); then, kept together at the right (they go to
-  a second row before the search gets under 260 px), the toggles with a 22 x 13 switch
-  (white 14 %, the accent and a white knob when on): Timestamps (a clock), Wrap and
-  Follow as their icon and switch (the label in the tooltip); Paused (a pause icon and
-  its label, on while the stream is paused); the download icon button. In a drawer of
-  the default width the toggles take the second row; in a wide drawer at 1440 px the
-  row holds in the five languages with a full buffer (counts of four digits), the
-  search text keeping at least 120 px.
-- **State line**: only for what needs words (connecting, waiting, paused, cut, the
-  current run ended, a failure, dropped lines): 12 px, a dot in its tone (cut amber, a
-  failure on the critical wash with the action and the code). A live stream and a
-  previous run read to its end draw none, as frame A6.
-- **Lines**: mono 12 px rows of 22 px (`--log-line-h`, the unit of the virtual window),
-  padding 0 24: a grid of the time (62 px, `--text-3`), the level word (54 px at
-  least, medium: error `--critical-text`, warn `--warning-text`, info and debug
-  `--text-3`) and the text (`--text-2`; an error line's text mixed toward
-  `--critical-text`). Matches on amber 28 %; the current match's row on the focus
-  halo with a 2 px accent bar. A line without a time keeps an empty time column. Off
-  Wrap a row never wraps and the pane scrolls sideways; on Wrap the text wraps like a
-  terminal, at the last character that fits (`break-spaces`, `break-all`), so that the
-  app knows the rows of every line (a hidden probe row measures the text column and
-  the advances).
-- **"12 new lines · resume End"**: a 30 px accent pill (radius 15, white text, the
-  popover shadow), 24 px from the right and 16 px from the bottom of the lines.
-- **Download toast**: the toast of the exec, "Saved to <path>", "Show in Finder" as a
-  `--link`, a close button; a failure with a `--critical` bar.
-
-## Context picker (frame A7)
-
-The first launch (and a launch with no usable `current-context`), ⌘O, a click on the
-context switcher, "Switch context…" of the
-palette. The picker **fills the main panel**: the sidebar stays, the main bar goes. A
-block of 720 px (`--picker-w`), centred, 92 px from the top (`--picker-top`), the panel
-scrolling under it when the list is long. Frame A7's environment dots and tags, its
-⌘ E hint and its note under the box are removed (2026-12-10); the mockup is not updated.
-
-- **Heading** "Open a cluster", 22 px semibold, letter spacing -0.015 em; the
-  **sub-line** in `--text-2`, 4 px under it and 18 px above the box: "5 contexts from
-  `~/.kube/config`." (the path in mono; several files: "from 3 kubeconfig files", their
-  paths in a tooltip under the sub-line, from the left edge of the block and never wider,
-  each path breaking anywhere), then "Nothing is contacted until you pick one." with no context
-  open, or "`prod-eu-west` is open." once one is.
-- **The box** on `--raised`, radius 12, a `--line-strong` ring. The field row, 46 px, a
-  `--line` under it: the search icon, "Filter contexts", the ⌘O keycap on the right.
-  Group captions "Recent" and "Others", 11.5 px medium `--text-3` (10 px above, 4 under).
-  **Rows** of 54 px (`--picker-row-h`), a `--line` under each, grid `1fr 150px 92px`,
-  10 px gaps, 14 px padding: the name in mono 12.5 px, the `current-context` chip (the kubeconfig's) and the "open" chip (the app's; 10.5 px
-  medium, a `--line-strong` ring, `--line-3` for "open"), the host under it in mono 11 px
-  `--text-3`; the auth in 12 px `--text-2`; when it was last opened in 12 px `--text-3`,
-  right-aligned. The highlighted row has the selection wash and a 2 px `--accent` inset
-  bar, its tertiary text in `--text-2`; a hovered row the hover wash; an unsupported
-  auth greys the cells of its row at 55 % (the cells only: the washes stay whole). A
-  **look-alike** (a
-  name that looks the same as another's) has, right after its name, the "look-alike"
-  chip: lowercase, 10.5 px medium, `--warning-text`, a 1 px `--warning` ring, no fill,
-  the warning triangle 11 px, the reason in its tooltip; it never shrinks (a long name
-  ends with its ellipsis first). Its name draws each hidden or white-space character as
-  a box: "U+202E" (or "U+200B ×64" for a run) in mono 10.5 px `--warning-text`, a 1 px
-  `--warning` ring, radius 2, padding 0 3, always left to right. The palette row draws
-  the same chip and boxes; the context switcher the triangle 13 px in `--warning-text`
-  after the name; the confirmation of a switch the boxes.
-  The **footer**, 44 px, on `--well`: the keys while a row is listed (↑ ↓ move, ↵ open),
-  and on the right the "Open a kubeconfig file…" button (12 px
-  `--text-2`, the hover wash).
-- **The files box**, only with kubeconfig files opened in the app (remembered from one
-  launch to the next; without any, no files box: the picker is frame A7 without its
-  environment labels): a second, smaller box
-  10 px under the box, on its edges, with its look (`--raised`, radius 12, a
-  `--line-strong` ring). Its caption "Kubeconfig files opened in the app" as a group
-  caption (11.5 px medium `--text-3`), then one line of 36 px per file, a `--line` above
-  each, grid `auto 1fr auto auto`, 10 px gaps, 14 px padding: the file icon 14 px in
-  `--text-3`, on the left edge of the names of the rows; the path in mono 12 px `--text-2` (home as `~`, one
-  line, whole in its tooltip; its folder and its file name apart: a long path cuts its
-  folder with an ellipsis first, so the file name, which tells two files of one folder
-  apart, stays whole); the state in 12 px, right-aligned ("1
-  context", "No new context", "Already read at launch", "Not read" in `--text-3`; "File
-  not found" and "Can't be read" in `--warning-text`, the message in the tooltip); and
-  "Forget" (the look of the file button: 24 px, padding 0 8, radius 8, 12 px `--text-2`,
-  the hover wash and `--text`), ending on the right edge of the rows. The highlighted
-  line has the selection wash and the 2 px `--accent` bar, its `--text-3` texts in
-  `--text-2` and its button in `--text`; the last line keeps the bottom radius. The
-  "Forget" of the file of the open context is disabled (`--text-3` at 55 %, no hover),
-  the reason in its tooltip. While a line is highlighted no row is, and the footer reads
-  ↑ ↓ move, ↵ forget (only ↑ ↓ move on the file of the open context). The lines are
-  the options of a list of their own (labelled by the caption) that the field controls
-  with the rows, so the line its `aria-activedescendant` names is announced.
-- Under the box (and the files box): the refusal of the last file opened in 12 px
-  `--warning-text` (its code and path).
-- **Before a first pick** the sidebar shows "? No context", Overview and Issues at 35 %
-  opacity and inert, nothing else (no search row, no section title); its foot "● Not
-  connected" (a grey dot), the `?` keycap (the shortcuts sheet) and the language
-  button (no Assistant entry).
-
-## Command palette (⌘K)
-
-Frame A4. A panel of 680 px, 104 px from the top of the window and centred on the
-window (not on the main panel), on `--pop`, radius 12 (`RADIUS_XL`), the 1 px
-`--line-strong` ring and `--popover-shadow`, over the scrim of the dialogs (`--scrim`,
-`#050507` at 62 %). As for the dialogs, the traffic-light strip, the context switcher,
-the language button and the main bar ("Protected") stay above the scrim.
-
-- **Field row**, 54 px, a `--line` under it: the search icon (`--text-3`), the query at
-  15 px (`--fs-lg`) with the accent caret, and on the right two chips (20 px, radius
-  10, a `--line-strong` ring, 11 px medium `--text-2`): the context and the namespaces
-  picked for every list as the token says them ("All namespaces", also on a screen
-  without the token).
-- **Groups**: a heading in 12 px medium `--text-3` (10 px above, 4 below), then rows of
-  38 px with a 6 px side margin and radius 8: the icon in `--text-3` (`--text` on the
-  highlighted row), the name (mono 12 px for an object, the matched chars in `--link`),
-  "Kind · namespace" in 12 px `--text-2` (cut with an ellipsis, the full text in its
-  tooltip), then on the right the state in its status color (`--critical-text`,
-  `--warning-text`, else `--text-2`) and the keycaps; the highlighted row has the
-  selection wash and, after its own keycaps, the ↵ keycap: only that row shows ↵ (the
-  row Enter runs), and a disabled one shows none. An action of an object shows the key
-  that runs it in its list (`w`, `l`, `s`, `y`, `⌘E`, `⌘⌫`; "Open" has none of its own), a
-  protected one the lock and "protected · asks for a confirmation" ("Delete…", last of the
-  actions of an object, with the trash icon);
-  "Edit" (the pencil icon, protected) comes right before "Delete…", and "Scale…",
-  "Restart…", "Cordon…" or "Uncordon…", "Drain…", "Trigger…" and "Suspend…" or
-  "Resume…" (their bar icons, protected, no keycaps) right before "Edit";
-  "Port-forward…" (a Pod after Shell, a Service, Deployment or StatefulSet after its
-  other actions, before Edit) has the forward icon, the `⇧F` keycaps, no lock, and
-  "local port on 127.0.0.1" as its secondary text; a row that cannot run (Shell,
-  Port-forward…, Edit or Delete… while the identity is not confirmed) keeps its
-  place, its name in `--text-3` and the reason as its secondary text. Once a context is
-  open, "Actions" has two more rows: "Assistant" (the chat icon, "Ask about this
-  context", ⌘ J) and "Assistant settings…" (the gear icon).
-- **Go to**: every entry of the sidebar, in its order (each kind the user can list
-  included), with its count and its G keys. With an empty query only the suggested
-  ones show (Overview, Issues, Pods, Deployments, External Secrets, Applications and
-  Certificates when served, Port-forwards while one exists); a query finds any of them
-  by name ("Services").
-- **Footer**, 40 px, a `--line` above it, 12 px `--text-3`: ↑ ↓ move, ↵ open, ⇥ actions
-  and ⌘ ↵ show in list (these two only when an object is listed), and on the right
-  "All shortcuts", a button that opens the sheet.
-- **Contexts**: a context row has the hexagon icon, the name in mono (the matched chars
-  in `--link`), its host in mono `--text-2`, and "open" (the chip
-  of the picker) on the context the app has open.
-- Empty states in 12 px `--text-3`: "Nothing matches “…”", "Reading what the app
-  holds…" before the first index, "No namespace filter on this screen".
-
-## Shortcuts sheet (?)
-
-Frame A5. A panel of 860 px, 70 px from the top of the window and centred on it, on
-`--pop`, radius 12, padding 18 / 22 / 16, over the same scrim. Header: the keyboard
-icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the right.
-Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
-line); "Lists" (with "Open details ↵", "Close details esc", "Full width and back
-z" and "Open the row menu ⇧F10 or ≣") and "Why"; "Object" (one line
-per tab, the Why line tagged "when it fails", "Copy chain y", "Back ⌘[", the shell, "Port-forward… ⇧F" (not tagged: the
-tag means the confirmation popup of the protected actions), "Edit ⌘E" and "Delete… ⌘⌫"
-tagged protected) and "Logs" (search, follow,
-"Errors only ⇧E").
-A group title in 11 px semibold `--text-3`, uppercase, 0.02 em tracking ("Why" has
-a line under it in 11 px `--text-3` saying where its keys work); a line of at least
-28 px with a `--line` under it, the label in 12 px `--text-2` (it wraps rather than
-push its keys out; "Object" has one line per tab so that each label fits on one line
-in every language), a protected one tagged "protected" in `--text-3` (and `y` tagged
-"once shown": it works with the focus in the chain), the keycaps
-on the right ("then" between the two keys of a sequence, "or" between two sets, in
-11 px `--text-3`). Under the columns the lock and the note on the protected actions.
-The sheet is drawn from one table and lists only keys that work.
-
-## Protected dialog
-
-The confirmation of exec, delete, edit, scale, restart, cordon, suspend, trigger and
-drain is one popup, 560 px wide, 12 % from the top of the main panel, on `--pop` over
-the scrim: the title "Protected action on <context>" in 15 px semibold, the action
-line, a recap (`dl`, labels in 12 px `--text-3`, values in mono), then "Cancel" and the
-action button on the right: "Open the shell", "Apply", "Scale", "Restart", "Cordon",
-"Uncordon", "Suspend", "Resume" and "Create the Job" in the primary style, "Delete" and
-"Drain in a terminal" in the danger style. Nothing is
-typed. The action line, the recap values and the notes wrap anywhere, so a long name
-with no hyphen (a dotted CRD name, up to 253 characters) stays inside the 560 px.
-
-The popup is safe from the keyboard. "Cancel" has the focus when it opens, and the
-focused button always shows its ring (`--focus-ring`; the focus halo on "Delete"), even
-when the popup gave it the focus. Enter activates the focused button only, so Enter
-right after ⌘⌫ cancels; Escape cancels; Tab and Shift+Tab move between the two buttons
-and stay in the popup. For 500 ms after the popup opens, the action button takes no
-pointer event (`.guarded`) and ignores Enter and Space; once pressed it is disabled
-(the dimmed `.btn`) and sends nothing more. A delete changes three things only:
-
-- **A UID row** in the recap (mono), and no Namespace row for a cluster-scoped object.
-- **The consequence box**, under the recap: `--critical-wash` with a
-  2 px `--critical` bar on its left, `--radius-md`, padded `--space-2` `--space-3`; one
-  line per consequence in 12 px (`--fs-sm`) `--text` (a Namespace takes everything it
-  holds, a definition takes its objects, the controller that probably recreates it, its
-  dependents), always ending with "A delete cannot be undone" in `--critical-text`
-  semibold. The lines are fixed slots, not a list.
-- **The danger button**: "Delete" on `--critical`, its text `--on-critical`, a
-  `--critical` ring; hover mixes in a little `--on-critical`, focus adds the focus halo,
-  disabled is the dimmed `.btn` (`--text-3` on a faint wash). It is used by the delete
-  and drain buttons of this popup only ("Delete…" of the action bar only opens it, in
-  the quieter danger style of the bar). Once sent, "Cancel" is disabled too: a delete cannot be
-  called back.
-
-An edit adds a UID row and an "Object version" row (the resourceVersion read) to the
-recap, then "Changes": a list in the well (a `--line` ring, `--radius-md`, 200 px high
-at most, then it scrolls), one item per changed path: the path in mono 11 px `--text`,
-then the value before, "→" in `--text-3` and the value after, in mono 11 px
-`--text-2` ("—" for none). A value of a Secret (under `data` or `stringData`) is never
-shown: "hidden value" in the UI font, italic, `--text-3`, in its place. Past the list,
-"+3 more changes" in the note style. Once sent, "Cancel" is disabled and a line says
-the change is under way; a refused or failed edit closes the popup and shows why in the
-editor, the draft kept.
-
-A scale adds a UID row and "Replicas 3 → 5" to the recap (mono, "→" in `--text-3`, "—"
-when the app holds no count). The notes the app holds about it sit under the recap in
-a warning well (`--warning-wash` with a 2 px `--warning` bar on its left,
-`--radius-md`, one line per note in 12 px `--text`): an HPA that manages its replicas,
-Argo CD that tracks it. A restart adds a UID row and one line in a plain well
-(`--well`, a `--line` ring): its Pods are replaced as its update strategy says. Before
-the popup, "Scale…" opens a small dialog in the frame of the port-forward dialog: the
-title "Scale Deployment api", the recap (context, namespace, object), one "Replicas"
-field (mono, prefilled, focused) with "Currently: 3 · A number from 0 to 1000" as its
-helper, then "Cancel" and "Continue…" (primary, the dimmed `.btn` while the count is
-not valid). Enter continues, Escape closes.
-
-A cordon, an uncordon, a suspend, a resume and a trigger add a UID row (no Namespace
-row for a Node) and one line in the plain well: what the action does. A suspend adds
-the Argo CD note in the warning well when Argo CD tracks the CronJob. A trigger adds a
-"New Job" row (mono) with the name of the Job it creates. A drain adds a "Command" row
-with `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` (mono,
-selectable), no Namespace row, and one line in the plain well (kubectl cordons the
-Node and evicts its Pods; emptyDir data is lost); like exec, "Cancel" stays enabled
-once sent, until the terminal opens.
-
-"Discard your changes?" asks before a changed draft is left (another object, another
-tab, the drawer closed): a small dialog with the object named, "Discard" (`.btn`) then
-"Keep editing" (primary, focused). Escape keeps the draft.
-
-A failed delete or write (scale, restart, cordon, suspend, trigger), and a refused or
-failed edit whose editor went, is the exec banner
-(a critical banner with its 2 px bar): the code message, its action and code (an edit
-shows no action line: it speaks of the editor), "Cluster answer: …" in `--text-2` mono,
-the causes of the server (the field in mono `--text`, the message in `--text-2`), and
-for a 403 the `kubectl auth can-i` command with "Copy command". A delete or a write
-refused because the app does not hold the object's uid yet is a toast: the
-reason, then what to do ("Open its detail, then try again") on its own line in
-`--text-2`.
-
-## Port-forwards
-
-A forward runs `kubectl port-forward --address=127.0.0.1` for one object. It writes
-nothing to the cluster, so it is not one of the protected actions; it opens access from
-this machine to something in the cluster, so it is still confirmed, with a clear Start.
-
-```
-Port-forward on prod-eu-1                                            (h2)
-Forward a port of this computer to Service api.                      (action line)
-Context      prod-eu-1                                               (recap, dl)
-Namespace    payments
-Object       Service api
-Identity     jane@example.com
-Remote port  [ 80   ]  Declared: (80 · http) (443 · https)
-Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
-┌ well ───────────────────────────────────────────────────────────────┐
-│ This computer will reach Service api of prod-eu-1 at                │
-│ http://127.0.0.1:8080.                                              │
-│ Nothing changes in the cluster. kubectl port-forward listens on     │
-│ 127.0.0.1 only, and you can stop it at any time from the            │
-│ Port-forwards page.                                                 │
-└─────────────────────────────────────────────────────────────────────┘
-(verdict)                                              [Cancel] [Start]
-```
-
-- **Entry points**: "Port-forward… ⇧F" on the action bar (the dialog proposes the
-  first declared port), and "Forward…" on each declared TCP port of the detail (the
-  Ports section of a Service, a Deployment or a StatefulSet, the ports of a Pod
-  container: see "Detail drawer"), which proposes that port. A port whose forward runs
-  shows its address and "Stop" there instead, as its row on the Port-forwards page
-  does.
-- **Dialog**: the frame of the protected dialog (560 px, 12 % from the top, the same
-  scrim and inert window; the remote port field takes the focus; the language button
-  stays usable). The recap has one row per line, its values in the column of the inputs
-  (`110px`, `--space-3`). Each field row is a grid `110px | 96px | helper`, `--space-3`
-  apart, aligned on the first line (the label and a one-line helper centred on the
-  `--control-h` input); the inputs are mono, `--control-h` high, on `--well` with a
-  `--line-strong` ring and the accent focus halo. The declared ports are chips:
-  `--radius-sm`, a `--line` ring, mono `--fs-xs`, the hover wash, the selection wash on
-  the current remote; past three lines of chips they scroll, so that Start stays in a
-  700 px window. What it reaches sits in a `--well` box (`--radius-md`, `--fs-sm`,
-  `--text-2`; the reach line in `--text`, the names and the URL in mono). Start is the
-  primary button, never the danger one; disabled (a port missing or invalid) it is the
-  dimmed `.btn`, as every disabled primary button; while it waits for the host it keeps
-  the focus. A refused Start shows its reason as the verdict in `--critical-text`.
-- **Page** ("Network" → "Port-forwards"; its main bar titles it with the number of
-  forwards): one row per forward, newest first, on the main panel with its usual
-  padding; without one, a line in `--text-3` says how to start one (⇧F on a Service,
-  a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
-  hover wash; the unfolded row has the selection wash, its panel included): the 7 px
-  dot (Starting `--warning`, Active `--good`, Failed `--critical`, Stopped `--text-3`),
-  the full URL in mono `--fs-sm` `--text`, "Service api → 80" in `--fs-sm` `--text-3`
-  with an ellipsis, then the English state word when it is not Active (Starting
-  `--warning-text`, Failed `--critical-text`, Stopped `--text-3`). On the right the icon
-  button: a square (Stop) while it runs, a cross (Remove) once it ended. j/k move the
-  keyboard cursor over the rows (the focus ring, as on a list row); Enter or a click
-  unfolds the row.
-- **Unfolded row**: under its line, in the row: the state word, the URL in mono
-  (selectable) and the copy icon button (Copy URL); "Service payments/api · port 80";
-  for a failure its reason in `--critical-text`, "kubectl output" and the last
-  sanitized lines in a `--well` box (mono `--fs-xs`, 6 lines high, wrapped anywhere,
-  opened on its last line); then two small buttons on one line: Open in browser (the
-  external icon) and Stop while Active, Stop while Starting, Start again… and Remove
-  once ended. Its first button takes the focus and Tab cycles through its buttons;
-  while it is unfolded the window shortcuts wait; Escape, Enter on the row, ⌘1…⌘4 or
-  a dialog that opens fold it.
-
-## Assistant panel
-
-The cluster assistant reads and proposes; it never acts. Its panel (⌘J) is a drawer in
-the detail drawer's family, and its proposals are cards whose buttons open the usual
-dialogs.
-
-```
-┌──────────────────────────── 440 px (--drawer-min-w) ─┐
-│ [chat] Assistant · prod-eu-1        ⚙   ⊕   ✕  esc │  .as-head, --mainbar-h
-├─────────────────────────────────────────────────────┤
-│ ↗ Sent to https://llm.example.internal/v1: your     │  .as-notice: --well, --fs-xs
-│   questions and what the assistant reads, never     │
-│   Secret values.                                    │
-├─────────────────────────────────────────────────────┤
-│                       ┌───────────────────────────┐ │  .as-user: the selection wash
-│                       │ Why is api-7d9f failing?  │ │
-│                       └───────────────────────────┘ │
-│ • Read the "Why?" chain of Pod payments/api-7d9f    │  .as-tool: --fs-xs, --text-3
-│ • Read the last 100 log lines of… · 1 value hidden  │  (the count is never cut)
-│ The Pod restarts: the key `password` is missing…    │  .as-text: --fs-md, 1.5
-│ ┌─────────────────────────────────────────────────┐ │  pre: --well, --mono, wraps
-│ │ kubectl --context=prod-eu-1 get externalsecret  │ │
-│ │ db -n payments                                  │ │
-│ └─────────────────────────────────────────────────┘ │
-│                                            [Copy]   │
-│ ┃ Proposed: delete Pod payments/api-7d9f          │ │  .as-card.delete
-│ ┃ Assistant's reason: …                           │ │
-│ ┃ Nothing was done. Delete… opens the protected…  │ │
-│ ┃                              [Open] [Delete…]   │ │
-├─────────────────────────────────────────────────────┤
-│ [Ask a question…                                  ] │  .as-composer
-│ Enter to send · Shift+Enter for a new line  [Send]  │
-└─────────────────────────────────────────────────────┘
-```
-
-- **Frame**: the last child of the columns, `position: absolute` at the right, 440 px
-  (`--drawer-min-w`), `z-index` 5 (above the detail drawer's 4), on `--raised` with a 1 px
-  `--line` on its left and `--popover-shadow`; it slides in with `--dur-panel` and
-  `--ease-out` (none under reduce motion). It is not modal, and inert with the rest under
-  a dialog. The header is the main bar's height: the chat icon, "Assistant" in `--fs-md`
-  semibold, "·" and the context in mono `--text-3` (with an ellipsis), then three icon
-  buttons (settings, new conversation, close) and the `esc` keycap.
-- **Notice**: always shown under the header while the assistant is set up, on `--well`,
-  `--fs-xs` `--text-2`, the URL in mono `--text`, wrapped anywhere so it is never cut. It
-  is the one clear sentence of where the data goes, so it is never folded or dismissed:
-  whoever looks at the panel sees the server it talks to.
-- **Messages**: a keyed list, `--space-3` apart, padded `--space-4`. A question is a
-  bubble on the right (max 85 %, `--selection-wash`, `--radius-lg`), with "N values
-  hidden before sending" under it in `--fs-xs` `--text-3` when it lost some. A read is
-  one line in `--fs-xs` `--text-3` with a 6 px dot: `--text-3`, pulsing `--accent` while
-  it runs (twice the `--dur-status-wash`, static under reduce motion), `--critical` with
-  `--critical-text` when it failed (then it wraps: its reason is the point). Its text
-  ends with an ellipsis, but "· N values hidden" is its own span and is never cut. The
-  answer is `--fs-md`, line height 1.5, selectable: paragraphs, bullets, numbered lists,
-  bold lines for headings, `code` in mono on `--well` (`--radius-sm`), and fenced blocks
-  on `--well` with a `--line` ring, `--radius-md`, mono `--fs-sm`, wrapped anywhere (a
-  long `kubectl` line stays readable in 440 px), with a small "Copy" button under them.
-  No link and no HTML: a URL stays text.
-- **Cards**: the card family of a proposal: `--pop`, a 1 px `--line-strong` border,
-  `--radius-lg`, padded `--space-3`; a delete has a 3 px `--critical` left border, a
-  port-forward a 3 px `--accent` one. The title in `--fs-sm` semibold, the reason in
-  `--fs-sm` `--text-2`, the note that nothing was done in `--fs-xs` `--text-3`, the
-  buttons on the right. The buttons are plain `.btn`, never the danger button: the
-  danger is in the dialog they open (the confirmation popup of a delete, the Start of a
-  port-forward), and a red button in a conversation would read as an action already
-  armed.
-- **End notes**: a stopped or cut turn is one line in `--fs-xs` `--text-3`; a failed
-  turn is a `--critical-wash` box (`--radius-md`) with the message in `--critical-text`,
-  what to do in `--text-2`, then "Retry" and, for the key, URL or model, "Assistant
-  settings…".
-- **Empty states**: before a pick, the no-context line over a disabled field; not set
-  up, "The assistant is off" in `--fs-lg` semibold, what it sends, the read-only note
-  and the primary "Set up…"; set up and empty, "Ask about <context>", the note
-  and three suggestion chips (a `--line-strong` ring, `--radius-lg`, the hover wash).
-  After a context switch the cleared line sits on `--well` above them.
-- **Composer**: a `--line` above it; a textarea on `--well` with a `--line` ring (the
-  accent ring and the focus halo when focused), two control heights tall, growing with
-  its text (`field-sizing: content`) up to 160 px, then scrolling, 4 000 characters; under it the hint in `--fs-xs` `--text-3` (it wraps: German
-  is long) and "Send" with the arrow-up icon; while a question runs, a pulsing dot with
-  "Working…" and "Stop".
-- **Settings dialog**: the frame of the protected dialog (560 px, 12 % from the top):
-  the intro, three rows of a `110px | field` grid (base URL, model, API key; mono inputs
-  on `--well` with a `--line-strong` ring, a helper under each, in `--critical-text`
-  when it fails), the saved key as a 6 px `--good` dot, "Saved in the Keychain",
-  "Replace" and "Forget", then the "What is sent" box on `--well`, the verdict of the
-  test (`--good-text` or `--critical-text`), and the actions: "Save and test" on the
-  left, "Cancel" and the primary "Save" on the right.
+- Do: give every colour a second sign, a word or a shape.
+- Do: read seats, counts and order from the one shared source.
+- Do: keep the ornament in the header of the Overview.
+- Do: check a screen at 6, 40 and 500 Nodes, calm and broken, by day and by night, at 1100 × 700, and in German.
+- Do: take every value from `kd-tokens` and every word from `kd-catalog`.
+- Do: say in plain words what is not measured, not allowed or not known.
+- Don't: put a picture behind data, let the ornament say something of the cluster, or add a second one.
+- Don't: add blue neon, a hologram, smoke or a blinking light.
+- Don't: use `alarm`, `hot` or `row-ember` for a brand, a hover or a selection.
+- Don't: put text on the picture without its own piece of air under it.
+- Don't: mix the two looks inside one panel, or invent a colour for a surface that is not drawn.
+- Don't: draw a chart because it is beautiful when its data is estimated.
 
 ## Motion
 
-| Movement | Token | Value |
+- **Approach:** quiet. Hover, selection and focus are immediate. Every move can be cut by the next gesture and none blocks a key.
+- **Easing:** `cubic-bezier(.22,.8,.24,1)` for entrances, `ease` for fades.
+- **The one authored moment:** the blades of the header come in, once per launch.
+
+| What | Time |
+|---|---|
+| The blades come in, once per launch | 1.1 s |
+| Light, from day to night or back: the picture and the grounds together | 260 ms |
+| Content out; content in; sidebar | 90 ms; 340 ms after 160 ms; 340 ms |
+| Palette; toast; tooltip; scrim; dialog and menu | 220; 260; 120; 200 ms; none |
+
+- **The light**: the grounds fade and all the inks flip in one step of 50 ms at the middle. They never cross slowly: for a moment text and ground would be the same grey.
+- **At rest nothing is drawn.** The picture is still once it is finished: not one frame is drawn while the pointer is elsewhere, on another screen, or in a hidden window. The wash of a row whose status changed stays as it is today (R5).
+- **Reduced motion** (R4, followed live): the header is one still picture, without an entrance and without an answer to the pointer; no breathing while loading; a plain fade of 160 ms at most. The light changes without a fade.
+
+## Status and migration
+
+On 2026-12-23 the frame and the Overview are ported. Every other screen ships Triage inside its panel: the lists, the detail drawer, Issues, Why, the logs, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+
+**Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
+
+**Not drawn yet.** The list bar with its tokens, "Columns", frozen order and sort label; context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
+saved views of lists other than Pods; tabs, groups and pane of Issues; containers, ports, conditions, related objects, properties and labels of a detail; Secret values; editor check and refusal; recap of the protected dialogs, scale, drain, shell; the boxes and the checked rows of a list, drawn on the Triage look (the selection bar and the group dialog are drawn);
+log viewer; chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
+
+**Extending the look to them.**
+1. Structure, words and behaviour come from the Triage document and `docs/behaviour.md`. Only the skin changes.
+2. Navigation is air. Anything that holds data, text or a choice is slab. What floats is opaque slab with its ring and shadow.
+3. Map the Triage tokens: `--win` to air; `--app`, `--raised`, `--pop` to slab; `--text`, `-2`, `-3`, `--link` to the slab inks, links underlined; `--hover-wash` to `slab-wash`; the selection wash and its accent bar to `row-cursor` and its ring; `--btn-*` to `solid-night`; `--critical*` to `hot` or `chart-crash`; `--warning*` to `amber` or `chart-pending`; `--s1` to `--s5` to the `chart-*` family. `--accent` has no heir.
+4. If a surface needs a colour or a size that is not here, it is drawn and approved first, then added to this file.
+5. A chain of more than four links keeps the vertical rail of Triage until it is drawn.
+
+**Where the prototype contradicts `docs/behaviour.md`.** "Behaviour" means the prototype is not followed. "This file" means the rule is rewritten there first, before the screen is ported; until then the rule stands. A size, a face, a colour or a place written in `docs/behaviour.md` is the Triage look: this file wins once the screen is ported.
+
+| Rule | Prototype | Wins |
 |---|---|---|
-| Hover and press feedback (color, background, opacity) | `HOVER`, `--dur-hover` | 140 ms, ease-out |
-| Chain reveal, delay per node / per node | `CHAIN_STAGGER`, `CHAIN_REVEAL` | 60 ms / 180 ms |
-| Panel opening (drawer, popover, dialog, menu) | `PANEL_OPEN` | 160 ms |
-| Chart entry | `CHART_ENTRY` | none |
-| Status-change wash | `STATUS_WASH` | 600 ms, at most 20 changes/s |
+| L8, protected dialog | Smaller, without recap, identity, UID or 500 ms guard; a click outside closes it | Behaviour. This file gives the look and the place |
+| L8, edit | "Apply" without "Check…"; Escape leaves with a draft | Behaviour: dry run, list of changes, then the dialog |
+| L8, port-forward | `localhost`, one field, Enter confirms | Behaviour: `127.0.0.1`, recap, two ports, "Start" |
+| L8, actions | "Synchronize" on an ExternalSecret; a refused action answers with a toast | Behaviour: the first is a new write, not drawn until L8 has it; the second is dimmed, with its reason |
+| D3, V5: Why only while failing, asked only when picked | Every Pod has the tab; a failing one opens on it | Behaviour: asking widens the watches on Secrets. A detail opens on Overview; the Why button and `w` are a pick |
+| V4, detail | Takes the place of the list | This file: a page in the place of the list. Kept from V4: `j` `k` to the next object, Escape back to the same row and scroll; and what a selection may cost (V5) |
+| V1, no chart outside the dashboard | Strip above every list, charts under short ones | This file |
+| V2, views; V3, namespace token | Views only on Pods, with a count on "All"; chips only when a filter is set | Behaviour |
+| K1: `l` is Logs, `1` to `4` are the views of the list shown, Escape | `L` changes the light, `1` to `4` always go to Pods, Escape also leaves the list | Behaviour. The light has no letter; on the Overview `1` to `3` keep setting the period |
+| K1, new keys | `b` folds the sidebar, `T` shows a chart as a table, `w` on the Overview opens the main issue | This file |
+| K2, palette | 560 wide at the left, no scrim | This file for place and size. Content and Escape: Behaviour |
+| R9, chain | Left to right | This file for the direction: ← and → move along the chain, `j` `k` ↑ ↓ keep working (R3). Dashed probable links, raw message and copy: Behaviour |
+| I1 to I7, Issues | One numbered list, rows of 58, opens the issue in the room | Behaviour for tabs, groups, limits and menus. This file for the row |
+| Sidebar | 19 fixed entries, nothing folds | Behaviour: every kind served, sections that fold |
+| O4, O5, O7 | Going back in time, an hour of light, the shared state of charts | Behaviour: written there since, with two lights |
+| Words | "Stale" for a late sync, "refused" for a failed one, "run now" for a CronJob | `kd-catalog`: "Late", "Failed", "Trigger…" |
 
-Reduce motion zeroes every `--dur-*` (`css_root`) and turns smooth scrolling off.
+**What the port changed in the code, and what is left.**
+- `kd-tokens` stays the only source: its module `room` holds the front matter of this file, and a test compares the two. The Triage palette lives beside it until the last screen is ported; then the map between the two and the old names go away together.
+- The page policy did not change. It refuses remote fonts, inline styles and foreign scripts, and no worker is allowed. Fonts are bundled, styles are classes or set by code.
+- The picture of the header is drawn by one script of the app, its only one, served by the page itself from the binary. It is handed nothing of the cluster (O10 of `docs/behaviour.md`, and the README of the UI crate).
+- The module `room` of `kd-tokens` and the prefix `room.` of the catalog keep their name: it means this look, not a room.
+- Left: the type sizes, the durations and the drawer change with their screens.
+- Defects of the prototype, not to copy: the two broken hovers, the two width jumps, "1 Nodes" and unspoken refused syncs in the spoken text, the sentence about metrics read twice.
 
-## Mouse
+## Decisions Log
 
-Every clickable thing has `cursor: pointer` and a hover state within one frame:
-sidebar entries and section titles, the context switcher, the search row, table
-headers and rows (a click selects the row and opens its drawer, the focus staying on
-the list; a double click or a click on the name opens the drawer with the focus; a
-right-click or "⋮" opens the menu of the row), the saved-view
-tabs, the tokens (the namespace token opens its
-popover, a × removes its filter), the sort label (back to the default sort), the links
-of the drawer, chain nodes (a click focuses, a double click opens), the left edge of the
-drawer (a drag resizes it), tabs, buttons, chips.
-Charts show a crosshair or a lit bar and a tooltip drawn in the page, by CSS hover only
-(chart kit, `crates/ui-dioxus/src/ui/charts`).
-
-## How the UI consumes kd-tokens
-
-`crates/ui-dioxus` depends on `kd-tokens` by path and imports nothing else for visuals.
-It serves the generated CSS on its `kd://` protocol, before its embedded stylesheet, and
-writes `var(--token)` there:
-
-```rust
-let faces = kd_tokens::font_plan().css_font_faces(|file| my_font_url(file));
-let root_css = kd_tokens::css_root(kd_tokens::APP_THEME);
-```
-
-```css
-.row { height: var(--row-h); border-bottom: var(--border) solid var(--line); }
-.main { background: var(--app); border-radius: var(--radius-panel); }
-```
-
-Every CSS custom property is produced by `css_root`; the stylesheet defines only `--tone`,
-a local property set by the `.t-*` classes of the chart kit. Changing a value in
-`kd-tokens` changes the UI.
-
-Checks: `cargo test -p kd-tokens` (contrast, removed tokens, scale, grid, motion, CSS
-output), `cargo clippy -p kd-tokens --all-targets -- -D warnings`,
-`cargo fmt -p kd-tokens --check`.
+| Date | Decision | Rationale |
+|---|---|---|
+| 2026-12-22 | A server room in real 3D, seen standing in the aisle | The maintainer asked for real 3D, set the flat directions aside and chose this room between two playable ones. People who run servers must recognise it at once |
+| 2026-12-22 | Mona Sans and Spline Sans Mono replace the system fonts | They come with the approved prototype. One variable family covers the headline and the dense table by its width axis |
+| 2026-12-22 | Safety rules win over the prototype | The protected dialog, the edit check and the cost of Why protect the user. They are not a look |
+| 2026-12-22 | Prototype approved by the maintainer. Status: target, app not ported | Triage moves to `docs/design/triage/DESIGN.md` and stays the reference of what ships |
+| 2026-12-22 | The frame and the Overview are ported | One frame for every screen at once, then one screen at a time. The two looks never mix inside one panel |
+| 2026-12-23 | Checked rows and group actions in every list. Sizes: track 32, bar 44, 14 over the edge, dialog 560 | Asked by the maintainer: delete several objects at once. Drawn first. A checked row has its own wash, so that it is never taken for the current row or a hover. The bar and the dialog float over the list, so they have the slab look before the list is ported |
+| 2026-12-23 | The server room leaves the page; one abstract effect, a ring of blades, in the header of the Overview | The maintainer, on the full room: beautiful, but not professional enough, and clarity is lost. On racks in the header: no, an effect that depicts nothing. The blades were chosen among four. Clarity first: data lies on plain slab |
+| 2026-12-23 | Two lights in place of four, and a list of the open problems beside the lead chart | Four hours served the room. The list takes the place the room left and says in words what the numbers on the chart are |

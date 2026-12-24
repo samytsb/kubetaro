@@ -1,4 +1,6 @@
-/* kd-dioxus stylesheet, "Triage" (docs/design/triage/direction-a-triage.html). Every
+/* kd-dioxus stylesheet, "Triage" (docs/design/triage/direction-a-triage.html): the
+   panels. The window, the sidebar and the main bar are in frame.css, what lies over them
+   in overlays.css. Every
    color, size and duration is a token of kd-tokens (`var(--...)`, emitted by
    kd_tokens::css_root before this file); one-off alphas are `color-mix()` of a token.
    The one local custom property is `--tone`, set by the `.t-*` classes of the chart kit
@@ -45,210 +47,6 @@ button:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
-
-/* ---------- Window: the sidebar on --win, the main panel inset on --app ---------- */
-.app {
-  position: relative; height: 100vh; min-width: 1100px; min-height: 700px;
-  display: flex; overflow: hidden; background: var(--win);
-}
-.app:focus-visible { outline: none; }
-.main {
-  position: relative; flex: 1; min-width: 0; min-height: 0;
-  margin: var(--main-inset) var(--main-inset) var(--main-inset) 0;
-  display: flex; flex-direction: column; overflow: hidden;
-  background: var(--app); border: var(--border) solid var(--line); border-radius: var(--radius-panel);
-}
-
-/* ---------- Sidebar ---------- */
-.side {
-  flex: none; width: var(--sidebar-w); min-height: 0; padding: 0 10px;
-  display: flex; flex-direction: column;
-}
-/* The traffic lights sit here; a press drags the window, also while the picker or a
-   dialog is open (its own layer, over their scrims). */
-.side-top { position: relative; z-index: 22; flex: none; height: var(--sidebar-top-h); }
-/* The context switcher: usable over the scrims of the picker and of the dialogs. */
-.ctx {
-  position: relative; z-index: 22; flex: none; display: flex; align-items: center; gap: var(--space-2);
-  width: 100%; height: var(--switcher-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
-  background: transparent; text-align: left; font-weight: var(--fw-semibold); color: var(--text);
-  transition: background-color var(--dur-hover) var(--ease-out);
-}
-.ctx:hover, .ctx.open { background: var(--hover-wash); }
-.ctx .mark {
-  flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center;
-  font-size: 10px; font-weight: 700; line-height: 1; color: var(--text);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
-.ctx .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The warning icon of a look-alike, after its name. */
-.ctx .twin { flex: none; display: flex; color: var(--warning-text); }
-.ctx .chev { flex: none; display: flex; margin-left: auto; color: var(--text-3); }
-/* Before the first pick: "? Aucun contexte", in tertiary text. */
-.ctx.none { color: var(--text-3); cursor: default; }
-.ctx.none .mark { color: var(--text-3); background: color-mix(in srgb, var(--text) 8%, transparent); }
-/* The entries before the first pick: dimmed and inert. */
-.nav.idle { opacity: 0.35; cursor: default; pointer-events: none; }
-/* The "?" keycap of the sidebar foot before the first pick (the shortcuts sheet). */
-.sheet-key { flex: none; margin-right: 2px; border: 0; cursor: pointer; }
-.sheet-key:hover { color: var(--text); }
-.ctx.open .chev { color: var(--text-2); }
-/* "Search or run…" ⌘K: opens the command palette. */
-.search {
-  flex: none; display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 30px;
-  margin: var(--space-2) 0 10px; padding: 0 6px 0 var(--space-2); border: 0; border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text) 2%, transparent); box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--text-3); text-align: left; cursor: text;
-  transition: color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out);
-}
-.search .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search:hover:not(:disabled) { color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.search:disabled { opacity: 0.5; cursor: default; }
-.side-nav {
-  flex: 1; min-height: 0; display: flex; flex-direction: column;
-  overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; padding-bottom: var(--space-2);
-}
-.side-nav:focus-visible { outline: none; }
-.nav, .nav-title {
-  position: relative; flex: none; display: flex; align-items: center; gap: 9px; white-space: nowrap; height: var(--nav-h);
-  width: 100%; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; text-align: left;
-  font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text-2); cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.nav .icon, .nav-title .icon { color: var(--text-3); }
-.nav .nl, .nav-title .nl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nav:hover, .nav-title:hover { background: var(--hover-wash); }
-.nav .n, .nav-title .n {
-  flex: none; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-3); font-variant-numeric: tabular-nums;
-}
-.nav .n.bad, .nav-title .n.bad { color: var(--critical-text); }
-.nav .n.warn, .nav-title .n.warn { color: var(--warning-text); }
-.nav.active { background: var(--selection-wash); color: var(--text); }
-.nav.active .icon { color: var(--text); }
-.side.has-focus .nav.cursor, .side.has-focus .nav-title.cursor, .side.has-focus .nav-group.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-/* The sections of the tree (Lens): "Cluster" first, a small gap between two. */
-.nav-section { display: flex; flex-direction: column; }
-.nav-section + .nav-section { margin-top: var(--space-2); }
-/* The fold chevron of a section shows on hover, and stays while it is open. */
-.nav-title .arrow { flex: none; display: flex; color: var(--text-3); opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
-.nav-title .arrow .chev { display: flex; transition: transform var(--dur-panel) var(--ease-out); }
-.nav-title:hover .arrow, .nav-title:not(.folded) .arrow { opacity: 1; }
-.nav-title.folded .arrow .chev { transform: rotate(-90deg); }
-/* "Custom resources": its chevron in the place of an icon, turned down when open. */
-.nav-title.custom .chev-r { display: flex; color: var(--text-3); transition: transform var(--dur-panel) var(--ease-out); }
-.nav-title.custom:not(.folded) .chev-r { transform: rotate(90deg); }
-/* Kinds of a section line up under its label (15 px icon + 9 px gap). */
-.nav.kind { padding-left: 32px; font-weight: var(--fw-regular); }
-/* A custom resource group: a caption that opens or folds its kinds (folded at first). */
-.nav-group {
-  flex: none; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px;
-  padding: var(--space-1) var(--space-2) var(--space-1) 26px; border: 0; border-radius: var(--radius-md);
-  background: transparent; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3);
-  text-align: left; cursor: pointer; transition: color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
-}
-.nav-group .nl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-group .arrow { display: flex; flex: none; color: var(--text-3); }
-.nav-group .arrow .chev { display: flex; transition: transform var(--dur-panel) var(--ease-out); }
-.nav-group.folded .arrow .chev { transform: rotate(-90deg); }
-.nav-group:hover { color: var(--text-2); background: var(--hover-wash); }
-.nav-group:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-
-/* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */
-.foot { flex: none; padding: 6px 0 10px; }
-.foot .nav.assistant { margin-bottom: var(--space-1); }
-.foot .notice {
-  margin: 0 var(--space-2) 6px; font-size: var(--fs-sm); color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.foot-row { display: flex; align-items: center; gap: 2px; min-height: var(--control-h); padding-left: var(--space-2); }
-/* The mark, then one line or two: the state, and under it the identity or "Annuler".
-   Each line has the whole width and ends with an ellipsis (the tooltip has it all);
-   "Annuler" never shrinks. */
-.conn {
-  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 7px;
-  font-size: var(--fs-sm); line-height: 16px; color: var(--text-3); white-space: nowrap;
-}
-.conn > .dot { margin-top: 4.5px; }
-.conn > .icon { margin-top: 1.5px; color: var(--text-3); }
-.conn-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.conn .state, .conn .identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.conn .identity.mono { font-size: var(--fs-xs); }
-.conn-act { display: flex; padding: 2px 0 1px; }
-.conn .dot, .live-state .dot, .chip-warn .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
-.conn .dot.offline, .live-state .dot.offline { background: var(--text-3); }
-.conn .dot.stopped { background: var(--critical); }
-.link-btn {
-  flex: none; height: 20px; padding: 0 6px; border-radius: var(--radius-sm); border: 0; box-shadow: inset 0 0 0 1px var(--line-strong);
-  background: transparent; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text); cursor: pointer;
-}
-.link-btn:hover { background: var(--hover-wash); }
-/* The language button stays usable over the dialogs (its own layer); an open menu lifts
-   its button over everything, with a transparent catcher over the window that closes
-   it on a click outside. */
-.lang { position: relative; z-index: 22; flex: none; display: flex; }
-.more { position: relative; flex: none; display: flex; }
-.lang.menu-open, .more.menu-open { z-index: 25; }
-.lang-btn, .more-btn {
-  width: var(--icon-button); height: var(--icon-button); display: inline-flex; align-items: center; justify-content: center;
-  padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-3);
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.lang-btn:hover:not(:disabled), .more-btn:hover, .lang-btn.open, .more-btn.open { background: var(--hover-wash); color: var(--text); }
-.lang-btn:disabled { opacity: 0.5; cursor: default; }
-.menu-catcher { position: fixed; inset: 0; z-index: 0; cursor: default; }
-.chooser.lang-menu, .chooser.more-menu {
-  position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 1; min-width: 188px; padding: var(--space-1);
-  border-radius: var(--radius-xl); background: var(--raised); color: var(--text); font-size: var(--fs-md); white-space: nowrap;
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-.chooser.lang-menu:focus-visible { outline: none; }
-.lang-menu .option { gap: var(--space-2); padding: 0 var(--space-3) 0 var(--space-2); }
-.lang-menu .option .check { flex: none; width: 14px; display: flex; color: var(--accent); }
-.lang-menu .option.current .name { font-weight: var(--fw-medium); }
-.more-menu li { display: flex; }
-.more-menu .option { font-size: var(--fs-md); }
-
-/* ---------- Main bar (46 px, on top of the main panel) ---------- */
-/* Its own layer over the scrims of the picker and of the dialogs: "Protégé" and
-   the state of the connection stay at full contrast during a protected action (the
-   bar is inert under a dialog, like the rest of the main panel). */
-.mainbar {
-  position: relative; z-index: 22;
-  flex: none; height: var(--mainbar-h); display: flex; align-items: center; gap: 10px; min-width: 0;
-  padding: 0 var(--space-4); border-bottom: var(--border) solid var(--line); white-space: nowrap;
-  background: var(--app); border-radius: calc(var(--radius-panel) - var(--border)) calc(var(--radius-panel) - var(--border)) 0 0;
-}
-.mainbar h1 {
-  margin: 0; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis;
-  font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: 1.25; color: var(--text);
-}
-.mainbar .count { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.mb-tools { flex: none; display: flex; margin-left: var(--space-2); }
-/* The right group lays its items out in the bar itself (display: contents): only its
-   informational items give up width in a narrow window; the title (up to 40 % of the
-   bar), the count and the view tabs keep theirs. */
-.mb-right {
-  display: contents;
-  font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums;
-}
-.mb-right > * { flex: none; }
-.mb-right > :first-child { margin-left: auto; }
-/* In a narrow window the informational items give up their width, each text with an
-   ellipsis (whole in its tooltip); "Protégé" keeps its own. */
-.mb-right > .chip-warn, .mb-right > .tls-badge, .mb-right > .resync, .mb-right > .live-state { flex: 0 1 auto; min-width: 0; }
-.mb-right .t, .mb-right > .resync { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip-warn, .tls-badge {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-md);
-  background: var(--warning-wash); color: var(--warning-text); font-size: var(--fs-sm);
-}
-.chip-warn .dot { background: var(--warning); }
-.live-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-.mainbar .ro {
-  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2);
-}
-.mainbar .ro .icon { color: var(--text-3); }
 
 /* ---------- Columns of the main panel: the screen, the docked drawer or issue pane (lists.css) ---------- */
 .cols { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -332,8 +130,9 @@ button:disabled { cursor: default; }
 .cell.ready { font-family: var(--mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .cell.ready.partial { color: var(--text); }
 .row.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-/* Possibly stale data: the only desaturated data */
-.row.stale { color: var(--text-3); filter: saturate(0); }
+/* Possibly stale data: the only desaturated data. The check of a row keeps its color. */
+.row.stale { color: var(--text-3); }
+.row.stale > .cell { filter: saturate(0); }
 .row.stale .cell.id { color: var(--text-2); }
 .row.deleted { color: var(--text-3); }
 .row.deleted .cell.id { color: var(--text-3); text-decoration: line-through; }
@@ -415,7 +214,7 @@ button:disabled { cursor: default; }
 .wrow .hs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: 0; color: var(--text-3); }
 .wrow .au { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); }
 .wrow .rc { text-align: right; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
-/* Tertiary text is never drawn on a tinted row (DESIGN.md). */
+/* Tertiary text is never drawn on a tinted row (docs/design/triage/DESIGN.md). */
 .wrow.on .hs, .wrow.on .rc { color: var(--text-2); }
 /* The chips: "current-context" (the kubeconfig's), "ouvert" (the app's). */
 .wrow .chip, .prow .chip {
@@ -468,7 +267,7 @@ button:disabled { cursor: default; }
 .wfrow .fb { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .wfrow .fs { text-align: right; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 .wfrow .fs.warn { color: var(--warning-text); }
-/* Tertiary text is never drawn on a tinted line (DESIGN.md). */
+/* Tertiary text is never drawn on a tinted line (docs/design/triage/DESIGN.md). */
 .wfrow.on > .icon, .wfrow.on .fs:not(.warn) { color: var(--text-2); }
 .wforget {
   height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-md);
@@ -481,39 +280,6 @@ button:disabled { cursor: default; }
 .wforget:disabled { color: var(--text-3); opacity: 0.55; cursor: default; }
 .wfile-error { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--warning-text); overflow-wrap: anywhere; }
 
-/* ======================================================================
-   Cards (the dashboard, the chart kit page) and the tiles of the chart kit page:
-   flat on the main panel, a 1 px hairline.
-   ====================================================================== */
-.card { position: relative; border: var(--border) solid var(--line); border-radius: var(--radius-lg); background: transparent; }
-/* A chart card under the pointer takes the hover wash. */
-.card.chart { transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out); }
-.card.chart:hover { background: var(--hover-wash); }
-
-.kpi {
-  position: relative; min-width: 0; padding: 12px 14px; border-radius: var(--radius-lg); overflow: hidden;
-  display: flex; flex-direction: column; justify-content: flex-start;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-/* A block, not a flex box: a long label ("Plus ancienne synchro réussie" next to the
-   docked chain) then ends with an ellipsis instead of being cut. */
-.kpi .label {
-  display: block; height: 18px; line-height: 18px;
-  font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-/* A KPI in trouble: a red mark before its label; the number stays in the text color. */
-.kpi:has(.value.bad) .label::before {
-  content: "!"; display: inline-block; vertical-align: -2px; margin-right: 7px; width: 14px; height: 14px; border-radius: var(--radius-sm); background: var(--critical);
-  color: var(--btn-text); font-size: 10px; font-weight: 800; line-height: 14px; text-align: center;
-}
-.kpi .value {
-  margin-top: 4px; font-size: var(--fs-xl); font-weight: var(--fw-semibold); letter-spacing: -0.01em; line-height: 24px;
-  color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.kpi .value.bad { color: var(--text); }
-.kpi .detail { margin-top: 2px; font-size: var(--fs-sm); line-height: 16px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.kpi .detail.mono { font-family: var(--mono); color: var(--text-2); letter-spacing: 0; }
-
 .icon-btn {
   width: var(--icon-button); height: var(--icon-button); display: inline-flex; align-items: center; justify-content: center;
   padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-3); cursor: pointer;
@@ -521,169 +287,12 @@ button:disabled { cursor: default; }
 }
 .icon-btn:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
 .icon-btn .chev { display: flex; color: inherit; transition: transform var(--dur-panel) var(--ease-out); }
-.card.chart { min-width: 0; padding: var(--space-4); display: flex; flex-direction: column; }
 
-
-/* ======================================================================
-   Chart kit (src/ui/charts): SVG marks styled here, HTML hover targets on top. Flat:
-   the neutral series in --text-3, the bad ones in the status colors, the others in
-   the series colors; no fill gradient, no glow; lines 1.5 px.
-   ====================================================================== */
-.t-cyan { --tone: var(--s1); }
-.t-violet { --tone: var(--s2); }
-.t-pink { --tone: var(--s3); }
-.t-deep { --tone: var(--s4); }
-.t-magenta { --tone: var(--s5); }
+/* ---------- The small line of a stat (src/ui/charts.rs), in a tone ---------- */
 .t-neutral { --tone: var(--text-3); }
-.t-good { --tone: var(--good); }
-.t-warn { --tone: var(--warning); }
 .t-crit { --tone: var(--critical); }
-.t-muted { --tone: var(--line-3); }
-
-.kc { position: relative; flex: none; }
-.kc-svg { display: block; overflow: visible; }
-.kc-grid { stroke: var(--grid); stroke-width: 1; }
-.kc-base { stroke: var(--axis); stroke-width: 1; }
-.kc-tick { font-family: var(--ui); font-size: var(--fs-xs); fill: var(--text-3); font-variant-numeric: tabular-nums; }
-.kc-tick.win { fill: var(--text); font-weight: var(--fw-medium); }
-.kc-fill { stroke: none; fill: var(--tone); fill-opacity: 0.14; }
-.kc-line { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke: var(--tone); }
 .kc-spark { display: block; overflow: visible; }
-
-.kc-cols { position: absolute; inset: 0; }
-.kc-col { position: absolute; top: 0; bottom: 0; }
-.kc-col.pick, .kc-hrow.pick, .kc-sq.pick { cursor: pointer; }
-.kc-cross {
-  position: absolute; width: 1px; margin-left: -0.5px; pointer-events: none; opacity: 0;
-  background: var(--line-3);
-  transition: opacity var(--dur-hover) var(--ease-out);
-}
-.kc-dot {
-  position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; pointer-events: none;
-  background: var(--tone); box-shadow: 0 0 0 2px var(--app);
-  opacity: 0; transition: opacity var(--dur-hover) var(--ease-out);
-}
-.kc-col:hover .kc-cross, .kc-col.on .kc-cross { opacity: 1; }
-.kc-col:hover .kc-dot, .kc-col.on .kc-dot { opacity: 1; }
-.kc-xl {
-  position: absolute; bottom: 2px; transform: translateX(-50%); padding: 0 3px; border-radius: var(--radius-sm);
-  font-size: var(--fs-xs); line-height: 15px; color: var(--text-3); white-space: nowrap; pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-.kc-col:hover .kc-xl, .kc-col.on .kc-xl { color: var(--text); }
-
-/* Bars: neutral, the failed part red; the hovered bar is outlined. */
-.kc-bar { fill: var(--text-3); opacity: 0.55; transition: opacity var(--dur-hover) var(--ease-out); }
-.kc-bars:hover .kc-bar, .kc-bars:hover .kc-bar-alert { opacity: 0.4; }
-.kc-bar-alert { fill: var(--critical); opacity: 0.8; transition: opacity var(--dur-hover) var(--ease-out); }
-.kc-flag { fill: var(--critical); opacity: 0.08; }
-.kc-flag-line { stroke: var(--critical); stroke-opacity: 0.7; stroke-width: 1; }
-.kc-hatch { opacity: 0.6; }
-.kc-hatch-line { stroke: var(--line-strong); stroke-width: 2; }
-.kc-cov { fill: var(--meter-track); }
-.kc-cov-fill { fill: var(--text-3); }
-.kc-hl {
-  position: absolute; border-radius: 3px 3px 0 0; pointer-events: none; opacity: 0;
-  background: var(--text-2);
-  transition: opacity var(--dur-hover) var(--ease-out);
-}
-.kc-hl.alert { background: var(--critical-text); }
-.kc-col:hover .kc-hl, .kc-col.on .kc-hl { opacity: 1; }
-
-/* Tooltips: drawn in the page on the popped surface, shown on hover (or `on`), never
-   catch the pointer. */
-.kc-tip-at {
-  position: absolute; z-index: 8; width: max-content; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(3px);
-  transition: opacity var(--dur-hover) var(--ease-out), transform var(--dur-hover) var(--ease-out), visibility 0s linear var(--dur-hover);
-}
-.kc-tip-at.below { top: calc(100% + 4px); left: 0; }
-.kc-col:hover .kc-tip-at, .kc-col.on .kc-tip-at,
-.kc-hrow:hover .kc-tip-at, .kc-hrow.on .kc-tip-at,
-.kc-sq:hover .kc-tip-at, .kc-sq.on .kc-tip-at,
-.kc-ring:hover .kc-tip-at, .kc-ring.on .kc-tip-at,
-.kc-meter:hover .kc-tip-at {
-  opacity: 1; visibility: visible; transform: none; transition-delay: 0s;
-}
-.kc-tip {
-  display: grid; grid-template-columns: 16px auto auto; align-items: center; min-width: 150px;
-  padding: 8px 10px 7px; border-radius: var(--radius-lg); background: var(--pop); white-space: nowrap;
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-}
-.kc-th { grid-column: 1 / -1; margin-bottom: 4px; font-size: var(--fs-xs); line-height: 14px; font-weight: var(--fw-medium); color: var(--text-2); }
-.kc-th.mono { font-family: var(--mono); color: var(--text); }
-.kc-tr { display: contents; }
-.kc-tr > * { height: 18px; display: flex; align-items: center; }
-.kc-mk::before { content: ""; width: 10px; height: 2.5px; border-radius: 2px; background: var(--tone); }
-.kc-mk.hollow::before { height: 0; border-top: 1.5px solid var(--text-3); background: none; }
-.kc-tr > b { justify-content: flex-end; padding-right: 6px; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); font-variant-numeric: tabular-nums; }
-.kc-tr > span { font-size: var(--fs-sm); color: var(--text-2); }
-.kc-tr.sep > * { height: 22px; margin-top: 3px; padding-top: 3px; border-top: var(--border) solid var(--line); }
-
-.kc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 14px; font-size: var(--fs-sm); color: var(--text-2); }
-.kc-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.kc-legend b { font-weight: var(--fw-medium); color: var(--text); font-variant-numeric: tabular-nums; }
-.kc-sw { flex: none; display: block; width: 10px; height: 10px; border-radius: 3px; background: var(--tone); }
-.kc-sw.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
-
-.kc-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); min-height: 36px; margin-bottom: var(--space-2); min-width: 0; }
-.kc-titles { min-width: 0; }
-.kc-title { margin: 0; font-size: var(--fs-md); line-height: 18px; font-weight: var(--fw-medium); color: var(--text); white-space: nowrap; }
-.kc-sub { margin: 2px 0 0; font-size: var(--fs-sm); line-height: 16px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.kc-head .kc-legend { justify-content: flex-end; margin-top: 1px; column-gap: 10px; }
-
-/* Horizontal bars */
-.kc-hlist { display: flex; flex-direction: column; }
-.kc-hrow {
-  position: relative; height: 30px; display: flex; align-items: center; margin: 0 -8px; padding: 0 8px; border-radius: var(--radius-md);
-  transition: background-color var(--dur-hover) var(--ease-out);
-}
-.kc-hrow:hover, .kc-hrow.on { background: var(--hover-wash); }
-.kc-hname { flex: 0 0 34%; min-width: 0; padding-right: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); color: var(--text-2); transition: color var(--dur-hover) var(--ease-out); }
-.kc-hrow:hover .kc-hname, .kc-hrow.on .kc-hname { color: var(--text); }
-.kc-htrack { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.kc-hbar { flex: none; display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--tone); transition: opacity var(--dur-hover) var(--ease-out); }
-.kc-hlist:hover .kc-hbar { opacity: 0.55; }
-.kc-hlist .kc-hrow:hover .kc-hbar, .kc-hrow.on .kc-hbar { opacity: 1; }
-/* The tooltip of a row starts under its bar (34 %), or further left when it would
-   stick out of the row (the first track gives up its width first; a tooltip wider
-   than the row ends at the row's right edge), so a card at the right edge of the main
-   panel never clips it. */
-.kc-hrow .kc-tip-at.below {
-  left: 0; right: 0; width: auto; top: calc(100% + 2px);
-  display: grid; grid-template-columns: minmax(0, 34%) max-content minmax(0, 1fr); justify-content: end;
-}
-.kc-hrow .kc-tip-at.below > .kc-tip { grid-column: 2; }
-.kc-htrack b { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); font-variant-numeric: tabular-nums; }
-
-/* Ring gauge */
-.kc-ring-track { fill: none; stroke: var(--cell-none); stroke-width: 9; }
-.kc-ring-part { fill: none; stroke: var(--tone); stroke-width: 9; }
-.kc-ring-part.minor { stroke-width: 13; }
-.kc-ring-v { font-family: var(--ui); font-size: var(--fs-xl); font-weight: var(--fw-semibold); letter-spacing: -0.01em; fill: var(--text); }
-.kc-ring-l { font-family: var(--ui); font-size: var(--fs-sm); fill: var(--text-3); }
-.kc-tip-at.ring { left: calc(100% - 12px); top: 8px; }
-
-/* Linear meter */
-.kc-meter { position: relative; display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--text-2); }
-.kc-meter-l { flex: none; white-space: nowrap; }
-.kc-meter-track { flex: 1; height: 6px; border-radius: 3px; background: var(--meter-track); overflow: hidden; }
-.kc-meter-track i { display: block; height: 100%; border-radius: 3px; background: var(--text-3); }
-.kc-meter b { font-weight: var(--fw-medium); color: var(--text); font-variant-numeric: tabular-nums; }
-
-/* A sparkline in a KPI tile sits in its bottom right corner. */
-.kpi .kc-spark { position: absolute; right: 12px; bottom: 12px; }
-
-/* Square grid (PVC) */
-.kc-squares { display: grid; gap: 3px; }
-.kc-sq {
-  position: relative; height: 12px; border-radius: 3px; background-color: var(--tone);
-  transition: opacity var(--dur-hover) var(--ease-out);
-}
-.kc-sq.hollow { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
-.kc-sq:hover, .kc-sq.on { z-index: 2; outline: 1.5px solid var(--text); outline-offset: 1px; }
-.kc-tip-at.sq { top: calc(100% + 6px); }
-.kc-tip-at.sq.r { left: 0; }
-.kc-tip-at.sq.l { right: 0; }
+.kc-line { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke: var(--tone); }
 
 /* ======================================================================
    The shared "Why?" (Triage, the right pane of frame A1): the issue pane of the Issues
@@ -895,13 +504,6 @@ button:disabled { cursor: default; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }
 .why-actions .pmore { margin-left: auto; }
-.pmenu-exec { display: block; }
-.pmenu-item:disabled { color: var(--text-3); cursor: default; }
-.pmenu-item:disabled:hover { background: transparent; }
-/* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
-.pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
-.pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }
-.pmenu-item.danger:disabled, .pmenu-item.danger:disabled .icon { color: var(--text-3); }
 .btn {
   min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--button-h);
   padding: 0 10px; border-radius: var(--radius-md); white-space: nowrap; font-family: var(--ui); font-size: var(--fs-md);
@@ -974,146 +576,6 @@ button:disabled { cursor: default; }
 .access-line.unreadable { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .access-line.unreadable b { color: var(--text-2); }
 .access-line .note { color: var(--text-2); }
-
-/* Dialogs of live mode: plugin approval (L4), context switch confirmation. The scrim
-   covers the window; the traffic-light strip, the context switcher, the language
-   button and the main bar stay above it. A dialog is centred over the main panel (the
-   `translate` property, so that the opening animation does not move it sideways). */
-.modal-scrim { position: absolute; inset: 0; z-index: 20; background: var(--scrim); }
-.dialog {
-  position: absolute; z-index: 21; top: 18%;
-  left: calc(var(--sidebar-w) + (100% - var(--sidebar-w) - var(--main-inset)) / 2); translate: -50% 0;
-  width: 520px; max-width: calc(100% - var(--sidebar-w) - var(--main-inset) - 2 * var(--space-6));
-  padding: var(--space-5) var(--space-6);
-  display: flex; flex-direction: column; gap: var(--space-3);
-  border-radius: var(--radius-xl); background: var(--pop);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-.dialog h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -0.01em; color: var(--text); }
-.dialog p { margin: 0; color: var(--text-2); }
-.dialog dl { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.dialog dd { margin: 0; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
-.dialog code { font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); letter-spacing: 0; }
-.dialog .note { font-size: var(--fs-sm); color: var(--text-2); }
-.dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
-.switch-target { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); font-size: var(--fs-sm); color: var(--text-2); }
-.switch-target .cname { color: var(--text); overflow-wrap: anywhere; }
-.switch-target .chost { font-size: var(--fs-xs); color: var(--text-3); }
-.switch-target .cache { text-align: right; color: var(--text-3); }
-@media (prefers-reduced-motion: reduce) { .dialog { animation: none; } }
-/* The diagnostic report preview: the text as it will be copied */
-.dialog.diagnostic { top: max(8%, calc(var(--main-inset) + var(--mainbar-h) + var(--space-3))); width: 680px; }
-.diagnostic-text {
-  margin: 0; max-height: min(52vh, 460px); overflow: auto; padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); background: var(--well);
-  font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.55; color: var(--text); white-space: pre; letter-spacing: 0;
-}
-.dialog.diagnostic .dialog-actions { align-items: center; }
-.dialog.diagnostic .dialog-actions .copied { margin-right: auto; }
-
-/* ---------- Command palette (⌘K, Triage frame A4) ---------- */
-/* 680 px wide, 104 px from the top of the window, centred on the window (not on the
-   main panel), over the scrim of the dialogs: the traffic-light strip, the context
-   switcher, the language button and the main bar ("Protected") stay above it. */
-.palette {
-  position: absolute; z-index: 21; top: 104px; left: 50%; translate: -50% 0;
-  width: 680px; max-width: calc(100% - 2 * var(--space-6)); max-height: calc(100% - 104px - var(--space-6));
-  display: flex; flex-direction: column; overflow: hidden;
-  border-radius: var(--radius-xl); background: var(--pop);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-.palette-in {
-  flex: none; height: 54px; display: flex; align-items: center; gap: 10px;
-  padding: 0 var(--space-4); border-bottom: var(--border) solid var(--line);
-}
-.palette-in > .icon { color: var(--text-3); }
-.palette-in input {
-  flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent;
-  font-size: var(--fs-lg); color: var(--text); caret-color: var(--accent);
-  -webkit-user-select: text; user-select: text;
-}
-.palette-in input::placeholder { color: var(--text-3); }
-.palette-in input:focus-visible { outline: none; box-shadow: none; }
-.palette-scope { flex: 0 1 auto; min-width: 0; display: flex; gap: 6px; }
-.pchip {
-  min-width: 0; max-width: 200px; height: 20px; display: inline-flex; align-items: center; padding: 0 7px;
-  border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong);
-  font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.palette-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 6px; }
-.palette-group {
-  padding: 10px var(--space-4) var(--space-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.palette-empty { padding: var(--space-5) var(--space-4); font-size: var(--fs-sm); color: var(--text-3); }
-.prow {
-  height: 38px; margin: 0 6px; padding: 0 10px; border-radius: var(--radius-lg);
-  display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); cursor: pointer;
-}
-.prow > .icon { color: var(--text-3); }
-.prow.on { background: var(--selection-wash); }
-.prow.on > .icon { color: var(--text); }
-.prow .pname { flex: none; max-width: 52%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.prow .pname.mono { font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: 0; }
-.prow mark { background: none; color: var(--link); }
-.prow .sub { flex: 0 1 auto; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.prow .end { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
-.prow .end .lock { display: flex; color: var(--text-3); }
-.prow .st { white-space: nowrap; }
-.prow .st.bad { color: var(--critical-text); }
-.prow .st.warn { color: var(--warning-text); }
-.prow .st.ok { color: var(--text-2); }
-.prow.disabled { cursor: default; }
-.prow.disabled .pname { color: var(--text-3); }
-.palette-ft {
-  flex: none; height: 40px; display: flex; align-items: center; gap: var(--space-4);
-  padding: 0 var(--space-4); margin-top: 0; border-top: var(--border) solid var(--line);
-  font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap;
-}
-.palette-ft > span { display: inline-flex; align-items: center; gap: 6px; }
-.palette-ft > span .kbd + .kbd { margin-left: -2px; }
-.palette-sheet {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--space-2);
-  border: 0; border-radius: var(--radius-md); background: transparent; font-size: var(--fs-sm); color: var(--text-3);
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.palette-sheet:hover { background: var(--hover-wash); color: var(--text-2); }
-@media (prefers-reduced-motion: reduce) { .palette { animation: none; } }
-
-/* ---------- Shortcuts sheet (?, Triage frame A5) ---------- */
-.sheet {
-  position: absolute; z-index: 21; top: 70px; left: 50%; translate: -50% 0;
-  width: 860px; max-width: calc(100% - 2 * var(--space-6)); max-height: calc(100% - 70px - var(--space-6));
-  overflow-y: auto; padding: 18px 22px var(--space-4);
-  border-radius: var(--radius-xl); background: var(--pop);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--popover-shadow);
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-.sheet:focus-visible { outline: none; }
-.sheet-h { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.sheet-h h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--text); }
-.sheet-h .close { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); }
-.sheet-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) 28px; }
-.sheet-group + .sheet-group { margin-top: var(--space-1); }
-.sheet-gt {
-  margin: 10px 0 var(--space-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text-3);
-  letter-spacing: 0.02em; text-transform: uppercase;
-}
-.sheet-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-1); font-size: var(--fs-xs); color: var(--text-3); line-height: 1.4; text-wrap: balance; }
-.sk {
-  display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 3px 0;
-  font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line);
-}
-.sk .label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.sk .ptag { margin-left: 6px; color: var(--text-3); }
-.sk .keys { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-3); }
-.sk .keys .sep { padding: 0 2px; }
-.sheet-note { margin: 14px 0 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
-.sheet-note .icon { flex: none; }
-@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 
 /* ---------- Detail drawer and logs (Triage, frames A3 and A6) ---------- */
 /* The top of the drawer: the eyebrow (the kind, the namespace as a link, "⤢" and the
@@ -1216,7 +678,7 @@ button:disabled { cursor: default; }
 .conds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .conds .cond {
   display: grid; grid-template-columns: 150px 80px minmax(0, 1fr) 70px; align-items: center; column-gap: var(--space-2);
-  min-height: 32px; border-bottom: var(--border) solid var(--line); font-size: 12.5px;
+  grid-template-rows: minmax(31px, auto); min-height: 32px; border-bottom: var(--border) solid var(--line); font-size: 12.5px;
 }
 .conds .cond:first-child { border-top: var(--border) solid var(--line); }
 .conds .cond .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text); }
@@ -1248,7 +710,7 @@ button:disabled { cursor: default; }
 .evs { display: flex; flex-direction: column; }
 .evs.all { padding-top: var(--space-2); }
 .ev {
-  display: grid; grid-template-columns: 16px 130px minmax(0, 1fr) var(--ev-cnt-w, 40px) 60px; gap: 10px; align-items: center;
+  display: grid; grid-template-columns: 16px 130px minmax(0, 1fr) auto 60px; gap: 10px; align-items: center;
   height: 32px; border-bottom: var(--border) solid var(--line); font-size: 12.5px;
 }
 .ev .ic { display: flex; color: var(--text-3); }
@@ -1263,20 +725,38 @@ button:disabled { cursor: default; }
 .evs.all .ev .ic { height: 16px; align-items: center; }
 .evs.all .ev .em .msg { white-space: normal; overflow-wrap: anywhere; }
 
-/* Related: kind (as wide as the longest kind shown, --rel-kind-w), the name as a link,
+/* Related: kind (as wide as the longest kind shown, set by the app), the name as a link,
    the state at the right in its tone; under the name when both do not fit */
-.rels { --rel-kind-w: 104px; display: flex; flex-direction: column; }
+.rels { display: flex; flex-direction: column; }
 .rel { display: flex; align-items: center; gap: 10px; height: 30px; min-width: 0; font-size: 12.5px; }
-.rel .kd { flex: none; width: var(--rel-kind-w); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
-.rel .rlink, .rel .rname { flex: 0 0 auto; max-width: calc(100% - var(--rel-kind-w) - 10px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.rel .kd { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .rel.two { flex-wrap: wrap; height: auto; padding: 6px 0; row-gap: 2px; }
-.rel.two .rst { flex: 1 0 100%; margin-left: 0; padding-left: calc(var(--rel-kind-w) + 10px); justify-content: flex-end; }
+.rel.two .rst { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
 .rel .rlink { color: var(--link); text-decoration: none; }
 .rel .rlink:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
 .rel .rname { color: var(--text-2); }
 .rel .rst { margin-left: auto; flex: 0 1000 auto; min-width: 0; justify-content: flex-end; }
 .rel .rst i { display: none; }
 .rel-more { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-3); }
+
+/* A share of a whole: the quotas of a namespace, the replicas of an autoscaler */
+.share-row { display: flex; align-items: center; gap: var(--space-2); }
+.share-row.quota { margin: var(--space-1) 0; }
+.share-row .res { flex: 0 0 160px; overflow: hidden; text-overflow: ellipsis; }
+.share-row .use { flex: none; color: var(--text-2); }
+.sbar { flex: 1; min-width: 80px; height: 6px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
+.sbar i { display: block; height: 100%; background: var(--s1); }
+.sbar.good i { background: var(--good); }
+.sbar.warning i { background: var(--warning); }
+.sbar.critical i { background: var(--critical); }
+p.warns { color: var(--warning-text); }
+
+/* The rules of a Role and the subjects of a binding */
+.rules { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.rules th { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); text-align: left; font-weight: var(--fw-medium); color: var(--text-3); }
+.rules td { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-family: var(--mono); color: var(--text); }
+.rules td.opens { cursor: pointer; text-decoration: underline; }
 
 /* Labels: mono chips */
 .lbls { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1471,13 +951,6 @@ button:disabled { cursor: default; }
 .newlines .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
 .icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
 
-/* The toast of a download: where the file went, "Show in Finder", × */
-.toast.download { display: flex; align-items: center; gap: var(--space-3); max-width: 560px; }
-.toast.download .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toast.download .lnk { flex: none; padding: 0; border: 0; background: transparent; color: var(--link); cursor: pointer; }
-.toast.download .icon-btn { flex: none; }
-.toast.download.failed { box-shadow: inset 0 0 0 1px var(--line-strong), inset 2px 0 0 var(--critical), var(--popover-shadow); }
-
 /* ---- generic browser: generic table, kind banner, relations ---- */
 .kind-banner { gap: var(--space-2); flex-wrap: wrap; }
 .kind-banner .btn { margin-left: auto; }
@@ -1490,125 +963,6 @@ button:disabled { cursor: default; }
 .relation.link:hover { background: var(--hover-wash); color: var(--text); }
 .relation .rel-kind { flex: none; width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 .cell.id > .st { flex: none; margin-right: 8px; }
-
-/* ---------- Protected actions ---------- */
-/* The confirmation popup of the host: the recap, then "Annuler" (focused when it opens)
-   and the action button. */
-.dialog.protected-confirm { top: 12%; width: 560px; }
-/* A name of up to 253 characters with no hyphen (a dotted CRD name) wraps inside the
-   popup: the action line, the waiting line. */
-.dialog.protected-confirm p { overflow-wrap: anywhere; }
-.dialog .dialog-action { color: var(--text); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.recap { display: grid !important; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-4) !important; }
-.recap-row { display: contents; }
-.recap dt { font-size: var(--fs-sm); color: var(--text-3); line-height: 20px; }
-.recap dd { line-height: 20px; color: var(--text) !important; }
-/* Enter activates the focused button only: it always shows its ring, even when the
-   popup gave it the focus after a click. */
-.dialog.protected-confirm .dialog-actions .btn:focus {
-  outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset);
-}
-.dialog.protected-confirm .dialog-actions .btn.danger:focus {
-  outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo);
-}
-.dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
-/* A delete: what it does, under the recap (fixed lines, the last one always: it cannot
-   be undone), and its button in the danger style. */
-.delete-consequences {
-  display: flex; flex-direction: column; gap: var(--space-1);
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
-  background: var(--critical-wash); box-shadow: inset 2px 0 0 var(--critical);
-}
-.dialog .delete-consequences p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.dialog .delete-consequences p.final { color: var(--critical-text); font-weight: var(--fw-semibold); }
-/* An edit: the changed paths under the recap, the path in mono, then the value before
-   and after it ("valeur masquée" for a value of a Secret, in --text-3). */
-.edit-changes { display: flex; flex-direction: column; gap: var(--space-1); }
-.dialog .edit-changes .edit-changes-title { font-size: var(--fs-sm); color: var(--text-3); }
-.edit-changes ul {
-  margin: 0; padding: var(--space-2) var(--space-3); list-style: none; display: flex; flex-direction: column; gap: var(--space-1);
-  max-height: 200px; overflow-y: auto; border-radius: var(--radius-md); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
-}
-.edit-change { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.edit-change .path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); overflow-wrap: anywhere; }
-.edit-change .values { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); }
-.edit-change .values .before, .edit-change .values .after { min-width: 0; overflow-wrap: anywhere; }
-.edit-change .values.masked .before, .edit-change .values.masked .after { font-family: var(--ui); font-style: italic; color: var(--text-3); }
-.edit-change .values .arrow { flex: none; color: var(--text-3); }
-/* A scale: "Réplicas 3 → 5" in the recap, in mono. A scale or a restart: what the app
-   holds about it under the recap (an HPA, Argo CD) in the warning well; what a restart
-   does in a plain well. */
-.recap dd.replicas code { font-family: var(--mono); }
-.recap dd.replicas .arrow { color: var(--text-3); }
-.write-notes {
-  display: flex; flex-direction: column; gap: var(--space-1);
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
-  background: var(--warning-wash); box-shadow: inset 2px 0 0 var(--warning);
-}
-.write-notes.plain { background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
-.dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.btn.danger { color: var(--on-critical); background: var(--critical); box-shadow: inset 0 0 0 1px var(--critical); }
-.btn.danger .icon { color: inherit; }
-.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--critical) 88%, var(--on-critical)); }
-.btn.danger:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
-.btn.danger:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent); box-shadow: inset 0 0 0 1px var(--line-strong); }
-/* The banner of a failed delete, scale or restart: what the cluster answered, plain,
-   and the causes it gave (the field in mono). */
-.exec-banner .server-message code { color: var(--text-2); }
-.exec-banner .banner-causes {
-  margin: var(--space-1) 0 0; padding: 0; list-style: none;
-  display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--text-2);
-}
-.exec-banner .banner-causes li { display: flex; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
-.exec-banner .banner-causes code { flex: none; color: var(--text); }
-
-/* ---------- Port-forward ---------- */
-/* The dialog: the frame of the protected confirmation (560 px, top 12 %), two port
-   fields, the declared ports as chips, what a forward reaches in a well, and Start as
-   the primary button: a forward writes nothing to the cluster. */
-/* The recap values start in the column of the inputs. */
-.dialog.port-forward .recap { grid-template-columns: 110px minmax(0, 1fr); column-gap: var(--space-3) !important; }
-.pf-fields { display: flex; flex-direction: column; gap: var(--space-2); }
-/* Aligned on the first line: the label and a one-line helper are centred on the input,
-   a block of chips starts there. */
-.pf-field {
-  display: grid; grid-template-columns: 110px 96px minmax(0, 1fr); align-items: start; gap: var(--space-3);
-  font-size: var(--fs-sm); color: var(--text-2);
-}
-.pf-field label { color: var(--text-3); line-height: var(--control-h); }
-.pf-field input {
-  width: 100%; height: var(--control-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well);
-  font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); caret-color: var(--accent);
-  -webkit-user-select: text; user-select: text;
-}
-.pf-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
-.pf-help {
-  min-width: 0; min-height: var(--control-h); display: flex; align-items: center;
-  font-size: var(--fs-xs); color: var(--text-3);
-}
-/* At most three lines of chips (22 px), then they scroll: Start stays in a 700 px
-   window whatever the object declares. */
-.pf-declared {
-  flex-wrap: wrap; gap: var(--space-1);
-  max-height: calc(3 * 22px + 2 * var(--space-1)); overflow-y: auto; overscroll-behavior: contain;
-}
-.pf-chip {
-  height: 22px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line); background: transparent;
-  font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.pf-chip:hover { background: var(--hover-wash); color: var(--text); }
-.pf-chip.current { background: var(--selection-wash); color: var(--text); }
-.pf-chip:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-.pf-info {
-  display: flex; flex-direction: column; gap: var(--space-1);
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--well);
-}
-.dialog .pf-info p { font-size: var(--fs-sm); color: var(--text-2); }
-.dialog .pf-info .pf-reach { color: var(--text); }
-.dialog .pf-info code { font-size: var(--fs-sm); color: var(--text); }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
    forward of the host (dot, URL, object and remote port, state word), its stop or
@@ -1680,6 +1034,14 @@ button:disabled { cursor: default; }
 }
 .chooser .option:hover { background: var(--hover-wash); }
 .chooser .option.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+/* In a menu and in a dialog a line is as high as every item of a menu, and has no bar. */
+.on-slab .chooser, .chooser.on-slab { gap: 0; }
+.on-slab .chooser .option, .chooser.on-slab .option {
+  gap: 9px; height: var(--r-size-menu-item); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 13px; transition: none;
+}
+.on-slab .chooser .option:hover, .chooser.on-slab .option:hover, .on-slab .chooser .option.sel, .chooser.on-slab .option.sel {
+  background: var(--r-slab-wash-2); box-shadow: none;
+}
 .chooser .option .mono { font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* Exec buttons and their reason */
@@ -1709,11 +1071,6 @@ button:disabled { cursor: default; }
 /* Keys of a Secret and their values ("Afficher les valeurs") */
 .key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .key-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-/* A button of a detail that acts at once, just opened ("Afficher les valeurs", "Shell",
-   "Terminal"), and the action button of a confirmation popup just opened: no pointer
-   event while its click guard runs, so the second click of the double click that
-   opened the detail (or the popup) cannot reach it, faded in or not */
-.guarded { pointer-events: none; }
 .secret-values-action { margin-left: var(--space-2); }
 .secret-values { margin-top: var(--space-1); }
 .secret-values-head { font-size: var(--fs-sm); }
@@ -1726,15 +1083,3 @@ button:disabled { cursor: default; }
 }
 .secret-values-note { margin-top: var(--space-1); }
 .banner.inline { margin-top: var(--space-2); border: 0; border-radius: var(--radius-lg); max-height: none; }
-
-/* Toast of an exec ("Shell ouvert dans Terminal"), at the bottom of the main panel */
-.toast {
-  position: absolute; z-index: 30; right: calc(var(--main-inset) + var(--space-4)); bottom: calc(var(--main-inset) + var(--space-4));
-  max-width: 420px; padding: 10px 14px; border-radius: var(--radius-lg);
-  background: var(--pop); box-shadow: inset 0 0 0 1px var(--line-strong), inset 2px 0 0 var(--accent), var(--popover-shadow);
-  font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere;
-  animation: popover-in var(--dur-panel) var(--ease-out);
-}
-/* What to do, under the reason (a delete refused for a uid the app does not hold). */
-.toast .toast-action { display: block; margin-top: 2px; color: var(--text-2); }
-@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

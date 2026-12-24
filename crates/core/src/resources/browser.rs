@@ -65,6 +65,9 @@ pub struct KindBrowser {
     mode: KindMode,
     status: KindStatus,
     table: Table<GenericRow>,
+    /// The uid of the checked rows of the previous table of the same kind, by key, until
+    /// their rows are read again: an object replaced in between loses its check.
+    carried_uids: BTreeMap<ObjectKey, String>,
     /// Rows of a list in progress, by key.
     buffer: Option<BTreeMap<ObjectKey, GenericRow>>,
     context_gen: u64,
@@ -103,6 +106,7 @@ impl KindBrowser {
             mode: KindMode::Closed,
             status: KindStatus::Ok,
             table: Table::new(TableId::Resources),
+            carried_uids: BTreeMap::new(),
             buffer: None,
             context_gen: 0,
             view_gen: 0,
@@ -162,10 +166,26 @@ impl KindBrowser {
         self.table_rows()
     }
 
-    /// The context generation the views are published with.
+    /// The rows checked for a group action: in the order of the list, then the hidden
+    /// ones by key.
+    pub fn checked(&self) -> Vec<ObjectKey> {
+        self.table.checked()
+    }
+
+    /// Unchecks these rows: their group action was accepted.
+    pub fn uncheck(&mut self, keys: &[ObjectKey]) {
+        if self.table.uncheck(keys) {
+            self.rows_changed = true;
+        }
+    }
+
+    /// The context generation the views are published with. A new one is another context
+    /// or another identity: nothing stays checked, since the user checked the rows to act
+    /// with the rights of the previous one.
     pub fn set_context_gen(&mut self, context_gen: u64) {
         if self.context_gen != context_gen {
             self.context_gen = context_gen;
+            self.table.clear_checks();
             self.rows_changed = true;
             self.header_changed = true;
         }
@@ -174,8 +194,8 @@ impl KindBrowser {
     /// Opens a kind listed in `scope` (empty: every namespace; else one table per
     /// namespace, whose rows the host sends as one): the rows of the previous list go
     /// away. Opening the same list again keeps everything; the same kind listed in
-    /// another scope keeps its filter, its sort and its saved view. The namespaces
-    /// picked stay, and limit the rows of a namespaced kind.
+    /// another scope keeps its filter, its sort, its saved view and its checked rows. The
+    /// namespaces picked stay, and limit the rows of a namespaced kind.
     pub fn open(&mut self, kind: ResourceKind, scope: NamespaceFilter) {
         if self.kind.as_ref().map(|open| open.id) == Some(kind.id) && self.scope == scope {
             return;
@@ -188,15 +208,22 @@ impl KindBrowser {
         );
         self.kind = Some(kind);
         self.scope = scope;
-        self.table = Table::new(TableId::Resources);
+        let previous = std::mem::replace(&mut self.table, Table::new(TableId::Resources));
         self.table.set_namespace(self.rows_namespace());
         if same_kind {
-            // Another scope of the same kind keeps the filter, the sort and the saved
-            // view.
+            // Another scope of the same kind keeps the filter, the sort, the saved view
+            // and the checked rows, hidden until their rows are read again.
             self.table.set_filter(&filter);
             self.table.set_sort(sort);
             self.table.set_view(view);
+            self.table.carry_checks(&previous);
+            for key in previous.checked() {
+                if let Some(uid) = previous.get(&key).and_then(|row| row.uid.clone()) {
+                    self.carried_uids.insert(key, uid);
+                }
+            }
         } else {
+            self.carried_uids.clear();
             self.columns.clear();
             self.primary = 0;
             self.table_format = true;
@@ -251,11 +278,7 @@ impl KindBrowser {
             }
             KindFeed::Rows(rows) => self.apply_rows(rows),
             KindFeed::ListDone { mode } => self.finish_list(mode),
-            KindFeed::Upsert(row) => {
-                if self.table.upsert(row) {
-                    self.rows_changed = true;
-                }
-            }
+            KindFeed::Upsert(row) => self.put(row),
             KindFeed::Delete(key) => {
                 if self.table.remove(&key) {
                     self.rows_changed = true;
@@ -270,13 +293,29 @@ impl KindBrowser {
         }
     }
 
+    /// Inserts or replaces a row. Another object under the same name (another uid) loses
+    /// the check of the one it replaces: the user did not check this one.
+    fn put(&mut self, row: GenericRow) {
+        let carried = self.carried_uids.remove(&row.key);
+        let held = match self.table.get(&row.key) {
+            Some(held) => held.uid.as_deref(),
+            None => carried.as_deref(),
+        };
+        let replaced = matches!((held, row.uid.as_deref()), (Some(held), Some(new))
+            if !held.eq_ignore_ascii_case(new));
+        let unchecked = replaced && self.table.uncheck(std::slice::from_ref(&row.key));
+        if self.table.upsert(row) || unchecked {
+            self.rows_changed = true;
+        }
+    }
+
     fn apply_rows(&mut self, rows: Vec<GenericRow>) {
         // The first list shows its rows as they come ("12 000 / ~50 000"); a
         // relist replaces the table only at its end.
         let first_list = matches!(self.mode, KindMode::Loading { .. });
         for row in rows {
-            if (first_list || self.buffer.is_none()) && self.table.upsert(row.clone()) {
-                self.rows_changed = true;
+            if first_list || self.buffer.is_none() {
+                self.put(row.clone());
             }
             if let Some(buffer) = &mut self.buffer {
                 buffer.insert(row.key.clone(), row);
@@ -299,8 +338,11 @@ impl KindBrowser {
                 self.table.remove(&key);
             }
             for row in buffer.into_values() {
-                self.table.upsert(row);
+                self.put(row);
             }
+            self.rows_changed = true;
+        }
+        if self.table.settle_checks(&self.scope) {
             self.rows_changed = true;
         }
         self.mode = mode;

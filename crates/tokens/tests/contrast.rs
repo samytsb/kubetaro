@@ -150,9 +150,10 @@ fn triage_figures() {
 }
 
 /// Tinted rows (selected, hovered, failing, warning) carry primary, secondary and
-/// status text only: tertiary text is not used on them (DESIGN.md, "Text on tinted
-/// rows"). Rows are tinted on every surface, the raised one included (the keyboard
-/// row of the context picker is a hover wash over `raised`).
+/// status text only: tertiary text is not used on them
+/// (`docs/design/triage/DESIGN.md`, "Text on tinted rows"). Rows are tinted on every
+/// surface, the raised one included (the keyboard row of the context picker is a hover
+/// wash over `raised`).
 #[test]
 fn text_on_tinted_rows() {
     for theme in Theme::ALL {

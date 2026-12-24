@@ -123,19 +123,18 @@ fn secret_lines(view: &View, kind: &ResourceKind, key: &kd_api::ObjectKey) -> Op
 /// A horizontal gauge: the share filled, its color by the ratio.
 fn gauge(ratio: f64, tone_by_ratio: bool) -> Element {
     let width = (ratio.clamp(0.0, 1.0) * 100.0).round();
-    let color = if !tone_by_ratio {
-        "var(--s1)"
+    let class = if !tone_by_ratio {
+        "sbar"
     } else if ratio > 1.0 {
-        "var(--critical)"
+        "sbar critical"
     } else if ratio >= WARNING_RATIO {
-        "var(--warning)"
+        "sbar warning"
     } else {
-        "var(--good)"
+        "sbar good"
     };
     rsx! {
-        div {
-            style: "flex: 1; min-width: 80px; height: 6px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden;",
-            div { style: "width: {width}%; height: 100%; background: {color};" }
+        div { class: class,
+            i { width: "{width}%" }
         }
     }
 }
@@ -177,14 +176,12 @@ fn quota_part(view: &View, summary: &ResourceSummary) -> Option<Element> {
         .enumerate()
         .map(|(index, (resource, usage, ratio))| {
             rsx! {
-                div {
-                    key: "{index}",
-                    style: "display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0;",
-                    span { class: "mono", style: "flex: 0 0 160px; overflow: hidden; text-overflow: ellipsis;", "{resource}" }
+                div { key: "{index}", class: "share-row quota",
+                    span { class: "mono res", "{resource}" }
                     if let Some(ratio) = ratio {
                         {gauge(ratio, true)}
                     }
-                    span { class: "mono", style: "flex: none; color: var(--text-2);", "{usage}" }
+                    span { class: "mono use", "{usage}" }
                 }
             }
         })
@@ -226,9 +223,9 @@ fn hpa_part(view: &View, summary: &ResourceSummary) -> Option<Element> {
     Some(rsx! {
         section { class: "dsec",
             h3 { "{title}" }
-            div { style: "display: flex; align-items: center; gap: var(--space-2);",
+            div { class: "share-row",
                 {gauge(ratio, false)}
-                span { style: "flex: none; color: var(--text-2);", "{line}" }
+                span { class: "use", "{line}" }
             }
         }
     })
@@ -241,7 +238,7 @@ fn pdb_part(view: &View, summary: &ResourceSummary) -> Option<Element> {
     }
     let text = view.catalog().text(PDB_BLOCKING);
     Some(rsx! {
-        p { style: "color: var(--warning-text);", "{text}" }
+        p { class: "warns", "{text}" }
     })
 }
 

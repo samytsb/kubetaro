@@ -65,6 +65,7 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::SetSort { table, .. }
         | Command::Select { table, .. }
         | Command::ScrollStateChanged { table, .. }
+        | Command::CheckRows { table, .. }
         | Command::Reorder { table } => Some(*table),
         Command::RequestChain { .. }
         | Command::Connection { .. }
@@ -78,6 +79,10 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
         | Command::CancelProtectedAction
+        | Command::RequestGroupAction { .. }
+        | Command::ConfirmGroupAction { .. }
+        | Command::CancelGroupAction
+        | Command::StopGroupAction { .. }
         | Command::ReviewEdit { .. }
         | Command::ShowSecretValues { .. }
         | Command::HideSecretValues
@@ -128,6 +133,7 @@ impl<R: TableRow> Table<R> {
             Command::Select { key, .. } => self.select(key.clone()),
             Command::ScrollStateChanged { scrolled, .. } => self.set_scrolled(*scrolled),
             Command::Reorder { .. } => self.reorder(),
+            Command::CheckRows { serial, change, .. } => self.check(*serial, change),
             Command::RequestChain { .. }
             | Command::Connection { .. }
             | Command::OpenDetail { .. }
@@ -140,6 +146,10 @@ impl<R: TableRow> Table<R> {
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::CancelProtectedAction
+            | Command::RequestGroupAction { .. }
+            | Command::ConfirmGroupAction { .. }
+            | Command::CancelGroupAction
+            | Command::StopGroupAction { .. }
             | Command::ReviewEdit { .. }
             | Command::ShowSecretValues { .. }
             | Command::HideSecretValues

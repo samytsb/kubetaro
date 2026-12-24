@@ -469,7 +469,7 @@ fn leaving_a_changed_draft_asks_first() {
         }));
     }
     let html = render(with_yaml(live_fixture(pod_detail())), ui);
-    assert!(html.contains("class=\"dialog leave-edit\" role=\"alertdialog\""));
+    assert!(html.contains("class=\"dialog leave-edit on-slab\" role=\"alertdialog\""));
     let catalog = catalog();
     let title = catalog.text(keys::EDIT_LEAVE_TITLE);
     assert!(title.starts_with("Abandonner les modifications"));

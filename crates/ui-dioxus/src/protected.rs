@@ -21,6 +21,10 @@
 //! restart, cordon, suspend, trigger) sent cannot be cancelled: its popup stays,
 //! "Annuler" disabled, until the host answers.
 //!
+//! The popup of a group ([`crate::group`]) has the same state, the same guard and the
+//! same keys: "Annuler" gives its place to "Arrêter" while the requests go, then to
+//! "Fermer".
+//!
 //! What lives where:
 //! - [`ProtectedUi`] (in [`crate::state::UiState`]): what the UI owns: the exec waiting
 //!   for the detail of its Pod, the container chooser, the scale dialog, the
@@ -41,6 +45,7 @@ use kd_api::codes::param;
 use kd_api::connection::{ConnectionState, LoginTerminalOutcome};
 use kd_api::detail::{DetailSummary, DetailTab, DetailView};
 use kd_api::edit::EditCause;
+use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
 };
@@ -49,6 +54,7 @@ use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis}
 
 use kd_catalog::Locale;
 
+use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
 use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
 use crate::state::{CLICK_GUARD, UiState};
@@ -71,8 +77,10 @@ pub struct ProtectedUi {
     pub chooser: Option<ContainerChooser>,
     /// The dialog of a scale: the number of replicas, before the popup of the host.
     pub scale: Option<ScaleDialog>,
-    /// The confirmation popup.
+    /// The confirmation popup, of one object or of a group.
     pub popup: ConfirmPopup,
+    /// The group actions: the dialog of the replicas, the request that waits.
+    pub group: GroupUi,
 }
 
 /// The dialog of "Mettre à l'échelle…": one number field, prefilled with the replicas
@@ -110,13 +118,16 @@ pub fn parse_replicas(text: &str) -> Option<u32> {
         .filter(|replicas| *replicas <= MAX_REPLICAS)
 }
 
-/// A button of the confirmation popup.
+/// What takes the focus in the confirmation popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConfirmButton {
-    /// "Annuler": it has the focus when the popup opens.
+    /// "Annuler": it has the focus when the popup opens. "Arrêter", then "Fermer", in
+    /// the popup of a group once it was sent.
     Cancel,
     /// The action: "Supprimer" or "Ouvrir le shell".
     Action,
+    /// The box of the names of a group: the arrows scroll it.
+    Names,
 }
 
 /// The confirmation popup of a request of the host.
@@ -134,6 +145,13 @@ pub struct ConfirmPopup {
     /// The action button was pressed: the confirmation was sent and the popup waits for
     /// the host; a second press sends nothing.
     pub sent: bool,
+    /// What the popup of a group shows.
+    pub step: Option<GroupStep>,
+    /// Since when. "Arrêter" and "Fermer" come under the pointer and the focus: until
+    /// [`CLICK_GUARD`] after that, the press meant for the button before does nothing.
+    pub step_at: Option<Instant>,
+    /// "Arrêter" was pressed: a second press sends nothing.
+    pub stop_sent: bool,
 }
 
 /// The container chooser of an exec: the containers of the Pod, the keyboard row on
@@ -242,6 +260,20 @@ pub enum Toast {
         /// The name of the CronJob.
         name: String,
     },
+    /// "Suppression demandée : 12 Pods": every object of a group was accepted.
+    Group {
+        /// The action.
+        action: GroupAction,
+        /// The Kubernetes kind of the objects.
+        kind: String,
+        /// How many.
+        count: u32,
+    },
+    /// "12 noms copiés".
+    NamesCopied {
+        /// How many.
+        count: usize,
+    },
     /// "Drainage ouvert dans Terminal".
     DrainLaunched {
         /// The terminal.
@@ -344,6 +376,8 @@ pub struct ProtectedData {
     /// How many answers of the host about a protected action arrived: a check of an
     /// edit under way ends at the next one ([`crate::edit::EditUi::checking`]).
     pub answers: u64,
+    /// The popup of a group action, its progress, its result.
+    pub group: GroupData,
 }
 
 impl ProtectedData {
@@ -353,6 +387,10 @@ impl ProtectedData {
         self.answers += 1;
         match event {
             Event::ConfirmationRequired { request } => {
+                // The host forgot the popup of a group for this one.
+                if !self.group.runs() {
+                    self.group.close();
+                }
                 self.confirmation = Some(request);
             }
             Event::ConfirmationRejected {
@@ -525,6 +563,19 @@ impl ProtectedData {
         }
     }
 
+    /// Folds one event of the host about a group action.
+    pub fn apply_group(&mut self, event: Event) {
+        // To answer a request of a group, the host forgot the popup of one object and the
+        // check of an edit: both end here too. A progress is no answer.
+        if let Event::GroupConfirmationRequired { .. } | Event::GroupUnavailable { .. } = &event {
+            self.answers += 1;
+            self.confirmation = None;
+        }
+        if let Some(toast) = self.group.apply(event) {
+            self.toast(toast);
+        }
+    }
+
     /// The request is no longer pending (`protected.request_stale`): its popup closes
     /// with a toast.
     fn rejected(&mut self, request: u64, code: Code, params: Params) {
@@ -654,6 +705,11 @@ impl ProtectedData {
         } else {
             self.toast(Toast::Reason { code, params });
         }
+    }
+
+    /// "Copier les noms" copied `count` names.
+    pub fn names_copied(&mut self, count: usize) {
+        self.toast(Toast::NamesCopied { count });
     }
 
     /// A context switch stopped `count` running port-forwards of `context`.
@@ -880,46 +936,70 @@ pub fn cancel_commands(ui: &ProtectedUi, data: &ProtectedData) -> Vec<Command> {
     vec![Command::CancelProtectedAction]
 }
 
-/// Keeps the popup state with the request of the host: a new request opens a new
-/// popup at `now`, "Annuler" focused, nothing sent; no request closes it.
-pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant) {
-    let request = data.confirmation.as_ref().map(|pending| pending.request);
-    if ui.popup.request == request {
-        return;
-    }
-    ui.popup = match request {
-        Some(_) => ConfirmPopup {
-            request,
-            opened_at: Some(now),
-            focus: Some(ConfirmButton::Cancel),
-            sent: false,
-        },
-        None => ConfirmPopup::default(),
-    };
+/// The request of the popup on screen: a group, else one object. The host numbers them
+/// all with one counter.
+pub fn pending_request(data: &ProtectedData) -> Option<u64> {
+    data.group.request().or_else(|| {
+        data.confirmation
+            .as_ref()
+            .map(|confirmation| confirmation.request)
+    })
 }
 
-/// When the guard of the action button of the popup ends, while it runs: the popup of
-/// the pending request opened less than [`CLICK_GUARD`] ago. A popup not stamped yet
+/// Keeps the popup state with the request of the host: a new request opens a new
+/// popup at `now`, "Annuler" focused, nothing sent; no request closes it. In the popup
+/// of a group, "Arrêter" then "Fermer" take the focus as they come.
+pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant) {
+    let request = pending_request(data);
+    if ui.popup.request != request {
+        ui.popup = match request {
+            Some(_) => ConfirmPopup {
+                request,
+                opened_at: Some(now),
+                focus: Some(ConfirmButton::Cancel),
+                ..ConfirmPopup::default()
+            },
+            None => ConfirmPopup::default(),
+        };
+    }
+    let step = crate::group::step(ui, data);
+    if ui.popup.step != step {
+        ui.popup.step = step;
+        ui.popup.step_at = Some(now);
+        if step.is_some_and(|step| step != GroupStep::Asking) {
+            ui.popup.focus = Some(ConfirmButton::Cancel);
+        }
+    }
+}
+
+/// When the guard of the popup ends, while one runs: of its action button after it
+/// opened, of "Arrêter" and "Fermer" after they came. A popup not stamped yet
 /// ([`reconcile_popup`]) has no end yet: [`action_guarded`] holds it.
 pub fn popup_guard_end(ui: &UiState, data: &ProtectedData) -> Option<Instant> {
-    let pending = data.confirmation.as_ref()?;
+    let request = pending_request(data)?;
     let popup = &ui.protected.popup;
-    if popup.request != Some(pending.request) {
+    if popup.request != Some(request) {
         return None;
     }
-    let end = popup.opened_at?.checked_add(CLICK_GUARD)?;
+    let since = match popup.step {
+        Some(GroupStep::Sending | GroupStep::Result) => popup.step_at?,
+        Some(GroupStep::Asking) | None => popup.opened_at?,
+    };
+    let end = since.checked_add(CLICK_GUARD)?;
     (ui.clock.now() < end).then_some(end)
 }
 
-/// Whether the action button of the popup ignores activations now: its guard runs, or
-/// the popup is not stamped yet (it just arrived).
+/// Whether the action button of the popup ignores activations now (for a group,
+/// "Arrêter" and "Fermer" too): its guard runs, or the popup is not stamped yet (it just
+/// arrived).
 pub fn action_guarded(ui: &UiState, data: &ProtectedData) -> bool {
-    let Some(pending) = data.confirmation.as_ref() else {
+    let Some(request) = pending_request(data) else {
         return false;
     };
     let popup = &ui.protected.popup;
-    popup.request != Some(pending.request)
+    popup.request != Some(request)
         || popup.opened_at.is_none()
+        || popup.step != crate::group::step(&ui.protected, data)
         || popup_guard_end(ui, data).is_some()
 }
 
@@ -928,15 +1008,51 @@ pub fn action_guarded(ui: &UiState, data: &ProtectedData) -> bool {
 /// the focus no more: Enter activates nothing. `None` while its guard runs, once it was
 /// sent (no double send), or without a popup.
 pub fn press_action(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
-    let pending = data.confirmation.as_ref()?;
+    let request = pending_request(data)?;
     if action_guarded(ui, data) || ui.protected.popup.sent {
         return None;
     }
     ui.protected.popup.sent = true;
     ui.protected.popup.focus = None;
-    Some(Command::ConfirmProtectedAction {
-        request: pending.request,
+    Some(if data.group.request().is_some() {
+        Command::ConfirmGroupAction { request }
+    } else {
+        Command::ConfirmProtectedAction { request }
     })
+}
+
+/// What the safe button of the popup of a group does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroupLeave {
+    /// Nothing: its guard runs, or everything is sent.
+    Stay,
+    /// "Annuler": this command, and the popup closes.
+    Cancel(Command),
+    /// "Arrêter": this command. The popup stays until the last answer.
+    Stop(Command),
+    /// "Fermer": the popup closes. Nothing is sent.
+    Close,
+}
+
+/// The safe button of the popup of a group: pressed, or Escape (`escape`). Escape
+/// stops a group at once, with no guard: it is never the end of the press that sent it.
+/// It does not close a result that just came: it was meant for "Arrêter".
+pub fn leave_group(ui: &mut UiState, data: &ProtectedData, escape: bool) -> GroupLeave {
+    let Some(request) = data.group.request() else {
+        return GroupLeave::Stay;
+    };
+    let guarded = action_guarded(ui, data);
+    match crate::group::step(&ui.protected, data) {
+        Some(GroupStep::Asking) => GroupLeave::Cancel(Command::CancelGroupAction),
+        Some(GroupStep::Sending)
+            if crate::group::can_stop(&ui.protected, data) && (escape || !guarded) =>
+        {
+            ui.protected.popup.stop_sent = true;
+            GroupLeave::Stop(Command::StopGroupAction { request })
+        }
+        Some(GroupStep::Result) if !guarded => GroupLeave::Close,
+        _ => GroupLeave::Stay,
+    }
 }
 
 /// The container chooser of the Pod of `detail`: its containers, the keyboard row on
@@ -1201,16 +1317,26 @@ pub enum ProtectedModal {
     Scale(ScaleDialog),
     /// The confirmation popup of the host.
     Confirm(Box<ConfirmationRequest>),
+    /// The dialog of the replicas of a group.
+    GroupScale(GroupScale),
+    /// The popup of a group action, at its step.
+    Group(GroupStep),
 }
 
 /// The protected dialog to show: the confirmation popup comes over the scale dialog
 /// and the chooser.
 pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
+    if let Some(step) = crate::group::step(&ui.protected, data) {
+        return Some(ProtectedModal::Group(step));
+    }
     if let Some(request) = &data.confirmation {
         return Some(ProtectedModal::Confirm(request.clone()));
     }
     if let Some(dialog) = &ui.protected.scale {
         return Some(ProtectedModal::Scale(dialog.clone()));
+    }
+    if let Some(dialog) = &ui.protected.group.scale {
+        return Some(ProtectedModal::GroupScale(dialog.clone()));
     }
     ui.protected.chooser.clone().map(ProtectedModal::Chooser)
 }
@@ -1219,8 +1345,11 @@ pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtectedKey {
     /// Escape, "Annuler", or Enter while "Annuler" has the focus: close without running
-    /// anything.
+    /// anything. Escape in the popup of a group: [`leave_group`].
     Cancel,
+    /// Enter while "Annuler", "Arrêter" or "Fermer" of the popup of a group has the
+    /// focus: press it ([`leave_group`]).
+    Leave,
     /// Enter while the action button of the popup has the focus: press it
     /// ([`press_action`]: nothing while its guard runs or once it was sent).
     Press,
@@ -1255,18 +1384,20 @@ pub fn modal_key(
 ) -> ProtectedKey {
     let key = &input.key;
     match (modal, key) {
+        (ProtectedModal::Group(_), KeyName::Escape) if input.repeat => ProtectedKey::Hold,
         (_, KeyName::Escape) => ProtectedKey::Cancel,
+        (ProtectedModal::Group(step), _) => group_key(*step, focus, input),
         (ProtectedModal::Confirm(_), _) if input.repeat => ProtectedKey::Hold,
         (ProtectedModal::Confirm(_), KeyName::Enter) => match focus {
             Some(ConfirmButton::Cancel) => ProtectedKey::Cancel,
             Some(ConfirmButton::Action) => ProtectedKey::Press,
-            None => ProtectedKey::Hold,
+            Some(ConfirmButton::Names) | None => ProtectedKey::Hold,
         },
         (ProtectedModal::Confirm(_), KeyName::Tab) => ProtectedKey::Focus(match focus {
             Some(ConfirmButton::Cancel) => ConfirmButton::Action,
             Some(ConfirmButton::Action) => ConfirmButton::Cancel,
-            None if input.shift => ConfirmButton::Action,
-            None => ConfirmButton::Cancel,
+            Some(ConfirmButton::Names) | None if input.shift => ConfirmButton::Action,
+            Some(ConfirmButton::Names) | None => ConfirmButton::Cancel,
         }),
         (ProtectedModal::Confirm(_), KeyName::Char(text)) if text == " " => ProtectedKey::Pass,
         (ProtectedModal::Confirm(_), _) => ProtectedKey::Hold,
@@ -1278,9 +1409,66 @@ pub fn modal_key(
         (ProtectedModal::Chooser(_), KeyName::Tab) => ProtectedKey::Pass,
         (ProtectedModal::Chooser(_), _) => ProtectedKey::Hold,
         // A held Enter never sends twice: the dialog closes at the first.
-        (ProtectedModal::Scale(_), KeyName::Enter) if input.repeat => ProtectedKey::Hold,
-        (ProtectedModal::Scale(_), KeyName::Enter) => ProtectedKey::Submit,
-        (ProtectedModal::Scale(_), _) => ProtectedKey::Pass,
+        (ProtectedModal::Scale(_) | ProtectedModal::GroupScale(_), KeyName::Enter)
+            if input.repeat =>
+        {
+            ProtectedKey::Hold
+        }
+        (ProtectedModal::Scale(_) | ProtectedModal::GroupScale(_), KeyName::Enter) => {
+            ProtectedKey::Submit
+        }
+        (ProtectedModal::Scale(_) | ProtectedModal::GroupScale(_), _) => ProtectedKey::Pass,
+    }
+}
+
+/// The key `input`, but Escape, in the popup of a group at `step`: the keys of the popup
+/// of one object, with one more stop for Tab, the box of the names, which its arrows
+/// scroll. The result has buttons of its own ("Copier la commande"): Tab and Enter are
+/// the webview's there, but on "Fermer".
+fn group_key(step: GroupStep, focus: Option<ConfirmButton>, input: &KeyInput) -> ProtectedKey {
+    let scrolls = matches!(
+        input.key,
+        KeyName::ArrowUp
+            | KeyName::ArrowDown
+            | KeyName::PageUp
+            | KeyName::PageDown
+            | KeyName::Home
+            | KeyName::End
+    );
+    if scrolls && (focus == Some(ConfirmButton::Names) || step == GroupStep::Result) {
+        return ProtectedKey::Pass;
+    }
+    if input.repeat {
+        return ProtectedKey::Hold;
+    }
+    let stops: &[ConfirmButton] = match step {
+        GroupStep::Asking => &[
+            ConfirmButton::Names,
+            ConfirmButton::Cancel,
+            ConfirmButton::Action,
+        ],
+        _ => &[ConfirmButton::Names, ConfirmButton::Cancel],
+    };
+    match (&input.key, focus) {
+        (KeyName::Enter, Some(ConfirmButton::Cancel)) => ProtectedKey::Leave,
+        (KeyName::Enter, Some(ConfirmButton::Action)) => ProtectedKey::Press,
+        (KeyName::Enter | KeyName::Tab, _) if step == GroupStep::Result => ProtectedKey::Pass,
+        (KeyName::Tab, _) => {
+            let at = stops.iter().position(|stop| Some(*stop) == focus);
+            let next = match (at, input.shift) {
+                (Some(at), false) => (at + 1) % stops.len(),
+                (Some(at), true) => (at + stops.len() - 1) % stops.len(),
+                // Lost: "Annuler" first, as in the popup of one object.
+                (None, _) => 1,
+            };
+            ProtectedKey::Focus(stops[next])
+        }
+        (KeyName::Char(text), _) if text == " " => ProtectedKey::Pass,
+        // The names and the commands of a result can be copied.
+        (KeyName::Char(text), _) if step == GroupStep::Result && input.command && text == "c" => {
+            ProtectedKey::Pass
+        }
+        _ => ProtectedKey::Hold,
     }
 }
 

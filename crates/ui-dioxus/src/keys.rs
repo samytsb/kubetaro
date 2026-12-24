@@ -27,9 +27,9 @@
 //! - Cmd+0 shows the Issues screen from anywhere; on it, the list
 //!   takes j/k and the arrows (headers and rows), ← and → (fold), `1` to `3` (tabs),
 //!   Enter (the cause), `w`, `y`, and the pane the chain keys, see [`crate::issues`];
-//!   on the dashboard, the content region takes `1` `2` `3` (range), j/k and the
-//!   arrows (card cursor), h/l (a mark of the card, with its tooltip) and Enter (opens
-//!   the card's section), see [`crate::overview`];
+//!   on the Overview, the content region takes `1` `2` `3` (range), j/k and ↑ ↓ (the
+//!   stop), h/l and ← → (the mark inside it), Space, Enter, `T` and `w`, see
+//!   [`crate::overview`];
 //! - Tab and Shift+Tab move between the open regions;
 //! - a key acts only in the region that has the focus; while the filter field has the
 //!   focus, j/k type into it, Escape clears it and gives the focus back to the table,
@@ -51,7 +51,14 @@
 //! - ⇧F10 or the context-menu key in the rows of a list (or of Issues) opens the menu
 //!   of the selected row ([`crate::row_menu`]), which keeps the keys while it is open
 //!   (↑ ↓, Home, End, Enter, Space, Escape, Tab, ⇧F10) and holds the command shortcuts;
-//! - Escape in the table closes the drawer first, then clears the filter;
+//! - `x` in the rows of a list checks the selected row, ⇧↓ and ⇧↑ extend from it, ⌘A
+//!   checks every row shown ([`crate::checks`]); the selected row is not checked by
+//!   moving to it, and checking one never selects it;
+//! - Escape in the table clears the checked rows first, then closes the drawer, then
+//!   clears the filter;
+//! - ⌘⌫ asks to delete the object of the drawer, or the selected row; with two rows
+//!   checked or more, and the selected row among them or none, it asks for the group
+//!   ([`group_delete`]);
 //! - Enter, `d` or a double click on the selected row opens the drawer with the focus
 //!   in it, `l` on a Pod opens it on the Logs tab, `w` on a Pod or an ExternalSecret on
 //!   its Why tab; Escape closes the drawer and gives the focus back to the list (or to
@@ -90,7 +97,7 @@
 
 use dioxus::prelude::{Code, Key, Modifiers};
 use kd_api::detail::DetailTab;
-use kd_api::view::{HasKey, ListView, TableId, TableSnapshot};
+use kd_api::view::{HasKey, ListView, TableChecks, TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
 
 use crate::actions::ObjectAction;
@@ -194,17 +201,12 @@ impl KeyInput {
 
     /// Reads a Dioxus keyboard event.
     pub fn from_dioxus(key: &Key, code: Code, modifiers: Modifiers) -> KeyInput {
-        let command_modifier = if cfg!(target_os = "macos") {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL
-        };
         KeyInput {
             key: key_name(key),
             digit: physical_digit(code),
             bracket_key: code == Code::BracketLeft,
             shift: modifiers.contains(Modifiers::SHIFT),
-            command: modifiers.contains(command_modifier),
+            command: modifiers.contains(COMMAND),
             alt: modifiers.contains(Modifiers::ALT),
             repeat: false,
         }
@@ -266,6 +268,13 @@ fn physical_digit(code: Code) -> Option<u8> {
         _ => None,
     }
 }
+
+/// The command modifier of the platform: ⌘, or Ctrl outside macOS.
+pub const COMMAND: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::META
+} else {
+    Modifiers::CONTROL
+};
 
 /// An element that can get the DOM focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -353,6 +362,12 @@ pub enum Effect {
     /// Save the language picked in the language menu (off the UI thread; a failure is
     /// only logged).
     SaveLanguage(kd_catalog::Locale),
+    /// Save the light the user chose (`None`: it follows the clock). Off the UI thread; a
+    /// failure is only logged.
+    SaveLight(Option<kd_tokens::room::Light>),
+    /// Save the sidebar the user chose, open or folded (`None`: the width of the window
+    /// decides). Off the UI thread; a failure is only logged.
+    SaveSidebar(Option<kd_shell::settings::SidebarPref>),
     /// Save the namespaces picked for every list, for the context open (off the UI
     /// thread, in `preferences.toml` only; a failure is only logged).
     SaveNamespaces(kd_api::view::NamespaceFilter),
@@ -401,6 +416,9 @@ pub enum Effect {
     /// "Copier le nom" of the menu of a row: copy this name of an object (a name, never
     /// a value), as the "⋯" menu of the detail copies it.
     CopyName(String),
+    /// "Copier les noms" of the checked rows: these names, one per line, then a toast
+    /// that says how many.
+    CopyNames(String),
 }
 
 /// The result of a key.
@@ -441,6 +459,10 @@ pub trait NavTable {
     fn published_selection(&self) -> Option<&ObjectKey>;
     /// The `view_gen` of the view.
     fn view_gen(&self) -> u64;
+    /// The `context_gen` of the view.
+    fn context_gen(&self) -> u64;
+    /// The rows checked, as published by the core.
+    fn checks(&self) -> &TableChecks;
 }
 
 impl<R: HasKey + Clone> NavTable for TableSnapshot<R> {
@@ -466,6 +488,14 @@ impl<R: HasKey + Clone> NavTable for TableSnapshot<R> {
 
     fn view_gen(&self) -> u64 {
         self.view_gen
+    }
+
+    fn context_gen(&self) -> u64 {
+        self.context_gen
+    }
+
+    fn checks(&self) -> &TableChecks {
+        &self.checks
     }
 }
 
@@ -607,6 +637,12 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             }
             return KeyOutcome::handled(crate::shortcuts::open_sheet(ui));
         }
+        if input.is_char("b") {
+            if shortcuts_locked(ui, cx) {
+                return KeyOutcome::handled(Vec::new());
+            }
+            return KeyOutcome::handled(crate::frame::toggle(ui));
+        }
     }
     if input.is_char("s")
         && let Some(pod) = exec_target(ui, cx)
@@ -623,7 +659,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     // ⇧F: "Redirection de port…" of the open drawer or the selected row (a
     // Pod, Service, Deployment or StatefulSet). It only asks the host, which answers
     // with the dialog (or a toast): nothing starts before its Start.
-    let shared = |action: ObjectAction| {
+    let shared = |ui: &UiState, action: ObjectAction| {
         action_target(ui, cx, action)
             .and_then(|object| crate::actions::command(&object, action, ui.language))
     };
@@ -631,7 +667,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         if shortcuts_locked(ui, cx) {
             return KeyOutcome::handled(Vec::new());
         }
-        if let Some(command) = shared(ObjectAction::PortForward) {
+        if let Some(command) = shared(ui, ObjectAction::PortForward) {
             return KeyOutcome::handled(vec![Effect::Send { table, command }]);
         }
     }
@@ -648,7 +684,10 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         if shortcuts_locked(ui, cx) {
             return KeyOutcome::handled(Vec::new());
         }
-        if let Some(command) = shared(ObjectAction::Delete) {
+        if let Some(effects) = group_delete(ui, cx) {
+            return KeyOutcome::handled(effects);
+        }
+        if let Some(command) = shared(ui, ObjectAction::Delete) {
             return KeyOutcome::handled(vec![Effect::Send { table, command }]);
         }
     }
@@ -1051,6 +1090,11 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
             effects.extend(focus_region(ui, Region::Table));
             KeyOutcome::handled(effects)
         }
+        // In the rail a section is one icon: Enter unfolds the sidebar on it, as a click
+        // does (O9).
+        SidebarStop::Section(category) if input.is(&KeyName::Enter) && crate::frame::folded(ui) => {
+            KeyOutcome::handled(crate::frame::unfold_on(ui, category))
+        }
         // A section title: Enter opens or folds it, → opens it, ← folds it; the
         // cursor stays on the title (j then walks into its kinds).
         SidebarStop::Section(category) => {
@@ -1177,6 +1221,33 @@ pub fn action_target(ui: &UiState, cx: &KeyContext<'_>, action: ObjectAction) ->
     object_target(ui, cx).filter(|key| crate::actions::has(key, action))
 }
 
+/// Whether the rows of a list are on screen: the only place where rows are checked. Not
+/// the dashboard, the issues, the port-forwards, nor under a drawer that takes the whole
+/// panel.
+fn rows_shown(ui: &UiState) -> bool {
+    !ui.list_covered()
+        && !matches!(
+            ui.screen,
+            Screen::Overview | Screen::Issues | Screen::PortForwards
+        )
+}
+
+/// ⌘⌫ in a list with two rows checked or more: the delete of the group, when the
+/// selected row is one of them, or when there is none. A selected row that is not
+/// checked keeps ⌘⌫ for itself: the group is then deleted from its bar.
+fn group_delete(ui: &mut UiState, cx: &KeyContext<'_>) -> Option<Vec<Effect>> {
+    if ui.focus != Region::Table || !rows_shown(ui) {
+        return None;
+    }
+    let state = ui.table(cx.table.table_id());
+    let checks = state.checks(cx.table.checks());
+    let selected = state.displayed_selection(cx.table.published_selection());
+    if !checks.many() || selected.is_some_and(|key| !checks.contains(&key)) {
+        return None;
+    }
+    Some(crate::group::run_group(ui, cx.table, ObjectAction::Delete))
+}
+
 /// The menu ⇧F10 opens, with its cursor on the first item: the menu of the selected
 /// row of the list shown, or, on the Issues screen, of the cause of the issue
 /// highlighted (not a group header, not an owner the app cannot open). `None` on the
@@ -1201,6 +1272,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
                 .displayed_selection(cx.table.published_selection())?;
             crate::row_menu::RowMenu {
                 chain: ui.screen.has_chain(),
+                group: crate::row_menu::is_group(ui, cx.table, &key),
                 ..crate::row_menu::RowMenu::new(key, table)
             }
         }
@@ -1293,6 +1365,9 @@ pub fn start_exec(ui: &mut UiState, table: TableId, pod: ObjectKey) -> Vec<Effec
 fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutcome {
     let view = cx.table;
     let table = view.table_id();
+    if let Some(outcome) = check_key(ui, input, cx) {
+        return outcome;
+    }
     if input.is_char("/") {
         ui.table_mut(table).filter_focused = true;
         return KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Filter)]);
@@ -1335,8 +1410,14 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         };
     }
     if input.is(&KeyName::Escape) {
-        // The drawer closes first (the row stays selected); the filter is cleared only
+        // The checked rows go first: a group must never outlive the wish to leave it.
+        // Then the drawer closes (the row stays selected); the filter is cleared only
         // without a drawer.
+        if rows_shown(ui)
+            && let Some(effects) = crate::checks::clear(ui, view)
+        {
+            return KeyOutcome::handled(effects);
+        }
         if ui.detail.is_some() {
             return KeyOutcome::handled(close_detail(ui));
         }
@@ -1347,10 +1428,60 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         state.filter_draft.clear();
         return KeyOutcome::handled(vec![set_filter(table, "")]);
     }
-    match step_of(input, ui.table(table).viewport_height) {
+    let state = ui.table(table);
+    let checking = state.checks(view.checks()).any();
+    let height = crate::table::free_height(state.viewport_height, checking);
+    match step_of(input, height) {
         Some(step) => KeyOutcome::handled(move_selection(ui, view, step)),
         None => KeyOutcome::ignored(),
     }
+}
+
+/// The keys that check rows: `x`, ⇧↓, ⇧↑ and ⌘A. `None`: another key. A dialog or a menu
+/// holds them.
+fn check_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Option<KeyOutcome> {
+    let extend = input.shift && (input.is(&KeyName::ArrowDown) || input.is(&KeyName::ArrowUp));
+    let all = input.command
+        && !input.shift
+        && !input.alt
+        && matches!(&input.key, KeyName::Char(text) if text.eq_ignore_ascii_case("a"));
+    let one = input.is_char("x");
+    if !(extend || all || one) || !rows_shown(ui) {
+        return None;
+    }
+    if shortcuts_locked(ui, cx) {
+        return Some(KeyOutcome::handled(Vec::new()));
+    }
+    let view = cx.table;
+    let effects = if all {
+        crate::checks::check_shown(ui, view)
+    } else if one {
+        // A key held down would check and uncheck in turn.
+        if input.repeat {
+            Vec::new()
+        } else {
+            crate::checks::toggle_current(ui, view)
+        }
+    } else {
+        let current = ui
+            .table(view.table_id())
+            .displayed_selection(view.published_selection())
+            .and_then(|key| view.index_of(&key));
+        match current {
+            // With no current row, as ↓ and ↑: the first row, not checked.
+            None => move_selection(ui, view, Step::By(1)),
+            Some(index) => {
+                match crate::checks::extend(ui, view, index, input.key == KeyName::ArrowDown) {
+                    Some((target, key, mut effects)) => {
+                        effects.extend(select_row(ui, view, target, key));
+                        effects
+                    }
+                    None => Vec::new(),
+                }
+            }
+        }
+    };
+    Some(KeyOutcome::handled(effects))
 }
 
 /// The move of the selection of a key: j/k and the arrows by one row, the page keys

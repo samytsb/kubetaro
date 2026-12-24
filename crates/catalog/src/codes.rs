@@ -323,6 +323,15 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::CordonFailed
         | Code::SuspendFailed
         | Code::TriggerFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
+        // `count` is the most one group action takes, `total` what is checked.
+        Code::GroupTooMany => (&[], &[COUNT, TOTAL]),
+        Code::GroupRunning
+        | Code::GroupNothingToSend
+        | Code::GroupAlreadyCordoned
+        | Code::GroupAlreadyUncordoned
+        | Code::GroupAlreadySuspended
+        | Code::GroupAlreadyActive
+        | Code::GroupAlreadyScaled => (&[], &[]),
         // `path` is how the PATH was read (the login shell, the fixed environment).
         Code::PortForwardKubectlNotFound => (&[], &[PATH]),
         Code::PortForwardLimit => (&[], &[COUNT]),

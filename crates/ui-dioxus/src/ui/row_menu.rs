@@ -5,7 +5,9 @@
 //! says its reason in its tooltip and its accessible description. The copies follow,
 //! then "Supprimer…" after a separator, in the danger style. In a table the menu is
 //! drawn over the rows, under the row (over it near the bottom of the list), its right
-//! edge under the "⋮"; on the Issues screen, under the "⋮" of the row.
+//! edge under the "⋮"; on the Issues screen, under the "⋮" of the row. On a checked row,
+//! with others checked, it is the menu of the group: its first line counts the objects
+//! ("5 Pods sélectionnés"), so that nobody takes it for the menu of one row.
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
@@ -18,6 +20,7 @@ use crate::actions::{ObjectAction, Surface};
 use crate::keys::NavTable;
 use crate::row_menu::RowMenu;
 use crate::source::Frame;
+use crate::state::UiState;
 use crate::table::ROW_HEIGHT;
 use crate::text::display_safe;
 
@@ -57,15 +60,19 @@ pub const TRIGGER_REASON_ID: &str = "row-menu-trigger-reason";
 /// The id of the hidden reason of "Suspendre…" or "Reprendre…" in the menu of a row.
 pub const SUSPEND_REASON_ID: &str = "row-menu-suspend-reason";
 
-/// The height of an item (`.pmenu-item`, lists.css).
-const ITEM_HEIGHT: f64 = 30.0;
+/// The height of an item (`.pmenu-item`, overlays.css).
+const ITEM_HEIGHT: f64 = kd_tokens::room::size::MENU_ITEM as f64;
 
 /// The room of the separator before "Supprimer…": its line and its margins
-/// (`.pmenu-sep`, app.css).
+/// (`.pmenu-sep`, overlays.css).
 const SEPARATOR_HEIGHT: f64 = (layout::BORDER_WIDTH + 2.0 * layout::SPACE_1) as f64;
 
 /// The padding of the menu, above its first item and under its last (`.pmenu`).
-const PADDING: f64 = layout::SPACE_1 as f64;
+const PADDING: f64 = 6.0;
+
+/// The first line of the menu of a group, which counts its objects (`.pmenu-cap`,
+/// overlays.css).
+const CAP_HEIGHT: f64 = 28.0;
 
 /// The gap between the row and its menu.
 const GAP: f64 = layout::SPACE_1 as f64;
@@ -118,7 +125,12 @@ pub(super) fn button(view: &View, menu: RowMenu) -> Element {
                 onclick: move |event: MouseEvent| {
                     event.stop_propagation();
                     let menu = menu.clone();
-                    click_view.update(move |ui| crate::row_menu::toggle(ui, menu));
+                    let list = nav_table(&click_view.frame, menu.table);
+                    click_view
+                        .update(|ui| {
+                            let menu = with_group(ui, list, menu);
+                            crate::row_menu::toggle(ui, menu)
+                        });
                 },
                 {icons::more_vertical(16)}
             }
@@ -131,7 +143,18 @@ pub(super) fn button(view: &View, menu: RowMenu) -> Element {
 pub(super) fn open_on_right_click(view: &View, event: &MouseEvent, menu: RowMenu) {
     event.prevent_default();
     event.stop_propagation();
-    view.update(move |ui| crate::row_menu::open(ui, menu));
+    let list = nav_table(&view.frame, menu.table);
+    view.update(|ui| {
+        let menu = with_group(ui, list, menu);
+        crate::row_menu::open(ui, menu)
+    });
+}
+
+/// `menu`, as the one of the group when its row is one of the checked ones. Never the
+/// menu of an issue: its row is not in the list.
+fn with_group(ui: &UiState, list: &dyn NavTable, menu: RowMenu) -> RowMenu {
+    let group = menu.issue.is_none() && crate::row_menu::is_group(ui, list, &menu.key);
+    RowMenu { group, ..menu }
 }
 
 /// The open menu of a row of `table`, over the rows, when its row is drawn at `index`
@@ -150,9 +173,14 @@ pub(super) fn table_menu(view: &View, table: TableId, index: Option<usize>) -> E
     let Some(index) = index else {
         return catcher;
     };
-    let items = crate::row_menu::items(&menu.key, menu.chain);
+    let items = if menu.group {
+        crate::group::actions(menu.key.kind)
+    } else {
+        crate::row_menu::items(&menu.key, menu.chain)
+    };
     let separator = items.contains(&ObjectAction::Delete) && items.len() > 1;
     let height = 2.0 * PADDING
+        + if menu.group { CAP_HEIGHT } else { 0.0 }
         + ITEM_HEIGHT * items.len() as f64
         + if separator { SEPARATOR_HEIGHT } else { 0.0 };
     let table_ui = view.ui.table(table);
@@ -207,8 +235,13 @@ fn catcher(view: &View) -> Element {
 /// "Supprimer…" after a separator; the item under the keyboard cursor highlighted.
 /// `top`: its place over the rows of a table, in px from the top of the table.
 fn menu_list(view: &View, menu: &RowMenu, top: Option<f64>) -> Element {
-    let label = label(view, &menu.key);
-    let gated = crate::row_menu::gated(&view.frame, &view.data.protected, menu);
+    let list = nav_table(&view.frame, menu.table);
+    let checked = view.ui.table(menu.table).checks(list.checks()).count();
+    let cap = menu
+        .group
+        .then(|| super::group::count_text(view, menu.key.kind, checked));
+    let label = cap.clone().unwrap_or_else(|| label(view, &menu.key));
+    let gated = crate::row_menu::gated(&view.frame, &view.data.protected, menu, checked);
     let separator = gated.len() > 1;
     let mut items: Vec<Element> = Vec::new();
     let mut delete: Option<Element> = None;
@@ -227,12 +260,15 @@ fn menu_list(view: &View, menu: &RowMenu, top: Option<f64>) -> Element {
     rsx! {
         div {
             id: MENU_ID,
-            class: "pmenu rowmenu",
+            class: "pmenu rowmenu on-slab",
             role: "menu",
             top: top,
             "aria-label": "{label}",
             "aria-activedescendant": active,
             onmousedown: move |event: MouseEvent| event.prevent_default(),
+            if let Some(cap) = cap {
+                div { class: "pmenu-cap", role: "presentation", "{cap}" }
+            }
             {items.into_iter()}
             if let Some(delete) = delete {
                 if separator {
@@ -259,7 +295,11 @@ fn item(
     action: ObjectAction,
     reason: Option<String>,
 ) -> Element {
-    let text = super::actions::label(view, action);
+    let text = if menu.group {
+        super::group::label(view, action)
+    } else {
+        super::actions::label(view, action)
+    };
     let icon = super::actions::icon_of(action).map_or_else(|| icons::copy(14), |icon| icon(14));
     let mut class = String::from("pmenu-item");
     if action == ObjectAction::Delete {
@@ -269,9 +309,14 @@ fn item(
         class.push_str(" on");
     }
     let disabled = reason.is_some();
-    let reason_id = super::actions::reason_id(Surface::Row, action);
-    let described = reason.as_ref().map(|_| reason_id);
     let id = item_id(position);
+    // The menu of a group of Nodes has "Cordonner…" and "Décordonner…": one id each.
+    let reason_id = if menu.group {
+        format!("{id}-reason")
+    } else {
+        super::actions::reason_id(Surface::Row, action).to_string()
+    };
+    let described = reason.as_ref().map(|_| reason_id.clone());
     let click_view = view.clone();
     let table = menu.table;
     let title = reason.clone();
@@ -294,7 +339,7 @@ fn item(
                 span { "{text}" }
             }
             if let Some(reason) = reason {
-                span { id: reason_id, class: "protected-reason vh", "{reason}" }
+                span { id: "{reason_id}", class: "protected-reason vh", "{reason}" }
             }
         }
     }
@@ -306,5 +351,26 @@ pub(super) fn copy_name(name: &str) {
         super::banner::copy_element_text(NAME_ELEMENT_ID);
     } else {
         let _ = crate::clipboard::copy_text(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The menu goes over its row when it does not fit under it: its height is computed
+    /// here and drawn by the style sheet, from one token.
+    #[test]
+    fn an_item_is_as_high_as_the_style_sheet_draws_it() {
+        assert_eq!(ITEM_HEIGHT, 32.0);
+        let rule = |selector: &str| -> &str {
+            let css = crate::page::APP_CSS;
+            let start = css.find(selector).expect("the rule");
+            let end = css[start..].find('}').expect("its end");
+            &css[start..start + end]
+        };
+        assert!(rule("\n.pmenu-item {").contains(" height: var(--r-size-menu-item);"));
+        assert!(rule("\n.pmenu {").contains(&format!(" padding: {PADDING}px;")));
+        assert!(rule("\n.pmenu-cap {").contains(&format!(" height: {CAP_HEIGHT}px;")));
     }
 }

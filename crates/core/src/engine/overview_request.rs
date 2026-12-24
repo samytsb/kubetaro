@@ -19,7 +19,7 @@ use kd_api::overview::{OVERVIEW_SUMMARY_INTERVAL_MS, OverviewRange, OverviewSumm
 
 use super::Engine;
 use crate::overview::{
-    ProbeOutcome, Sampler, build_series, build_summary, counter_sources_live, gauges,
+    Probe, ProbeOutcome, Sampler, build_series, build_summary, counter_sources_live, gauges,
 };
 use crate::store::{SnapshotStore, StoredOverview};
 
@@ -77,10 +77,13 @@ impl Engine {
     }
 
     /// Puts what a periodic reading of the live host gave into the overview (and into
-    /// the issue list, which reads the same readings).
+    /// the issue list, which reads the same readings, and the seats of the Nodes).
     /// The issue list recomputes only when a reading it reads changed what it says
     /// (not its time).
     pub fn apply_overview_reading(&mut self, outcome: &ProbeOutcome) {
+        if outcome.probe == Probe::Nodes {
+            self.fleet.tracker.nodes(outcome);
+        }
         let before = crate::issues::IssueReadings::of(self.overview.sampler.readings());
         if self.overview.sampler.apply_outcome(outcome)
             && crate::issues::IssueReadings::of(self.overview.sampler.readings()) != before

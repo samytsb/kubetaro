@@ -988,15 +988,17 @@ mod tests {
         );
         // The palette over the pinned picker: its contexts, no screen.
         let html = press(&mut dom, &app, command("k"));
-        assert!(html.contains("class=\"palette\""));
+        assert!(html.contains("class=\"palette on-slab\""));
         assert!(
             html.contains("class=\"welcome\""),
             "the picker stays under it"
         );
         assert!(html.contains(">Contextes<") && !html.contains(">Aller à<"));
-        assert_eq!(html.matches("id=\"palette-row-").count(), 5 + 4);
+        // The five contexts, then what needs no cluster: four actions and the three
+        // choices of the light.
+        assert_eq!(html.matches("id=\"palette-row-").count(), 5 + 4 + 3);
         let html = press(&mut dom, &app, key(KeyName::Escape));
-        assert!(!html.contains("class=\"palette\""));
+        assert!(!html.contains("class=\"palette on-slab\""));
         assert!(ui_of(&dom).picker.open);
         // "Open a kubeconfig file…" on fixed data changes nothing.
         act(&mut dom, &app, |view| {
@@ -1425,7 +1427,7 @@ mod tests {
             UiState::default(),
         );
         let html = dioxus_ssr::render(&window(&app_plain));
-        assert!(html.contains("<span class=\"name\">kind-kwok-bench</span><span class=\"chev\">"));
+        assert!(html.contains("<span class=\"name\">kind-kwok-bench</span></span>"));
         assert!(!html.contains("class=\"twin\""));
         // A twin, not open: the open context is marked, its plain name kept.
         let with_twin = |twin_open: bool| {

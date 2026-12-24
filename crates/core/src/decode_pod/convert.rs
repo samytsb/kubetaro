@@ -1,4 +1,5 @@
-//! Second decoding step: wire structs into the compact [`Pod`], interning every string.
+//! Second decoding step: wire structs into the compact [`Pod`], interning every string
+//! (the requests of the containers are added up and their texts dropped).
 //!
 //! The only failures left at this step are timestamps that are not RFC 3339 and invalid
 //! UIDs; each one reports the JSON path of the field, in the same form as
@@ -9,14 +10,15 @@ use kd_api::{Code, UnixMillis};
 use super::wire::{
     WireCondition, WireContainer, WireContainerPort, WireContainerState, WireContainerStatus,
     WireEnvFromSource, WireEnvVar, WireKeySelector, WireKeyToPath, WireLastTerminated,
-    WireNamedSource, WirePod, WireVolume,
+    WireNamedSource, WirePod, WirePodSpec, WireQuantities, WireVolume,
 };
 use crate::model::condition::{Condition, ConditionStatus};
 use crate::model::interner::{Interner, Sym};
 use crate::model::pod::{
     ContainerPort, ContainerSpec, ContainerState, ContainerStatus, EnvFromRef, EnvKeyRef,
-    LastTerminated, Pod, PodPhase, RefKind, VolumeRef,
+    LastTerminated, Pod, PodPhase, PodRequests, RefKind, VolumeRef,
 };
+use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::text::RawMessage;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::undecoded::DecodeError;
@@ -31,6 +33,7 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
     let meta = wire.metadata.into_meta(interner)?;
     let spec = wire.spec;
     let status = wire.status;
+    let requests = pod_requests(&spec);
 
     let mut containers = Vec::with_capacity(spec.containers.len());
     for container in spec.containers {
@@ -80,7 +83,49 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
             INIT_CONTAINER_STATUSES_PATH,
             interner,
         )?,
+        requests,
     })
+}
+
+/// What the Pod asks for, as the scheduler adds it: the larger of the containers with
+/// every sidecar, and of each init container with the sidecars started before it; then
+/// the overhead of its RuntimeClass. `None` when it asks for nothing.
+fn pod_requests(spec: &WirePodSpec) -> Option<PodRequests> {
+    let add = |first: PodRequests, second: PodRequests| PodRequests {
+        cpu_milli: first.cpu_milli.saturating_add(second.cpu_milli),
+        memory_mib: first.memory_mib.saturating_add(second.memory_mib),
+    };
+    let mut running = spec
+        .containers
+        .iter()
+        .map(|container| requests_of(&container.resources.requests))
+        .fold(PodRequests::default(), add);
+    let mut sidecars = PodRequests::default();
+    let mut starting = PodRequests::default();
+    for container in &spec.init_containers {
+        let own = requests_of(&container.resources.requests);
+        let with_sidecars = add(sidecars, own);
+        if container.restart_policy.as_deref() == Some("Always") {
+            sidecars = with_sidecars;
+            running = add(running, own);
+        }
+        starting.cpu_milli = starting.cpu_milli.max(with_sidecars.cpu_milli);
+        starting.memory_mib = starting.memory_mib.max(with_sidecars.memory_mib);
+    }
+    let larger = PodRequests {
+        cpu_milli: running.cpu_milli.max(starting.cpu_milli),
+        memory_mib: running.memory_mib.max(starting.memory_mib),
+    };
+    let total = add(larger, requests_of(&spec.overhead));
+    (total != PodRequests::default()).then_some(total)
+}
+
+/// Two quantities as numbers; one that is absent or not understood asks for nothing.
+fn requests_of(wire: &WireQuantities) -> PodRequests {
+    PodRequests {
+        cpu_milli: wire.cpu.as_deref().and_then(cpu_milli).unwrap_or(0),
+        memory_mib: wire.memory.as_deref().and_then(memory_mib).unwrap_or(0),
+    }
 }
 
 /// Interns a string, `None` when it is absent or empty (the API server never sends an

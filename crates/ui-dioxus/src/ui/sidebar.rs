@@ -1,9 +1,9 @@
-//! The sidebar (Triage, `docs/design/triage/`): full height on the window background,
-//! the macOS traffic lights in its top 44 px (a window drag area), then
+//! The sidebar: a sheet of air at the left of the window, full height. The
+//! macOS traffic lights in its top 44 px (a window drag area), then
 //!
-//! - the context switcher: a mark, the context name and two chevrons; it opens the
-//!   context picker, and stays usable over the dialogs (rule L4).
-//!   Before the first pick (no context open) it reads "? Aucun contexte", the Overview
+//! - the context switcher: the context name and two chevrons; it opens the context picker,
+//!   and stays usable over the dialogs (rule L4).
+//!   Before the first pick (no context open) it reads "Aucun contexte", the Overview
 //!   and Issues entries are dimmed and inert, and no other entry shows;
 //! - "Search or run…" (⌘K): it opens the command palette ([`super::palette`]);
 //! - the tree of Lens ([`super::kinds::tree`]), one section per category, each open
@@ -17,24 +17,37 @@
 //! - the foot ([`super::foot`]): the assistant entry (⌘J), the connection, the language
 //!   button, the "⋯" menu.
 //!
-//! The keyboard cursor (j/k) walks the section titles, the group captions and the
-//! entries shown; Enter on a title or a caption folds or opens its section or group (←
-//! folds, → opens).
+//! An entry is an icon ([`super::icons::frame`]), a name and a count. The name gives way
+//! first, with an ellipsis and the whole of it in a tooltip; the count is never cut.
 //!
-//! An entry shows its failing count in critical text, or else its watch count in
-//! warning text, read from what the app already has: the dashboard summary (failing
+//! Folded, the sidebar is a rail of the same entries, in the same order (O9): the icon
+//! alone, the name in a tooltip, the count as a dot. A title becomes a line, or the icon of
+//! its section while that one is folded; "Custom resources" is one icon, which unfolds the
+//! sidebar on that section.
+//!
+//! The keyboard cursor (j/k) walks the section titles, the group captions and the
+//! entries shown, and scrolls to them; Enter on a title or a caption folds or opens its
+//! section or group (← folds, → opens). In the rail the tooltip follows it: icons alone do
+//! not say where one is.
+//!
+//! An entry shows its failing count in the color of an alarm, or else its watch count in
+//! the one to watch, read from what the app already has: the dashboard summary (failing
 //! Pods, degraded Deployments, NotReady nodes, pending claims), the ESO KPIs, the
 //! periodic readings of Argo CD Applications and cert-manager Certificates, else the
 //! rows of their table while it is open; the port-forwards their number running. A
 //! folded section or group shows the counts of the entries it hides, added up. No
-//! count otherwise.
+//! count otherwise. While the Overview shows a past moment, a count follows its history, and
+//! goes away when it has none (O5).
 
 use dioxus::prelude::*;
+use kd_api::overview::OverviewBucket;
 use kd_api::resources::{KindCategory, ResourceId, argo, cert_manager};
 use kd_api::rows::EsoSyncState;
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
+use kd_catalog::room::keys as room_keys;
 
+use super::icons::frame::FrameIcon;
 use super::kinds::Entry;
 use super::{View, icons, picker};
 use crate::keys::{Effect, FocusTarget, close_picker, focus_region, open_picker};
@@ -45,7 +58,11 @@ use crate::text::display_safe;
 /// The sidebar.
 pub fn render(view: &View) -> Element {
     let has_focus = view.ui.focus == Region::Sidebar;
-    let class = if has_focus { "side has-focus" } else { "side" };
+    let class = if has_focus {
+        "side on-air has-focus"
+    } else {
+        "side on-air"
+    };
     let inert = super::behind_inert(view);
     let focus_view = view.clone();
     let mut handle = view.handles.sidebar;
@@ -55,10 +72,12 @@ pub fn render(view: &View) -> Element {
     let keeps_field = view.ui.picker.open && view.ui.picker.pinned;
     rsx! {
         aside { class: class,
-            // The traffic lights sit here; a press drags the window.
-            div {
-                class: "side-top",
-                onmousedown: move |_| dioxus::desktop::window().drag(),
+            // The traffic lights of macOS sit here; a press drags the window.
+            if cfg!(target_os = "macos") {
+                div {
+                    class: "side-top",
+                    onmousedown: move |_| dioxus::desktop::window().drag(),
+                }
             }
             {switcher(view)}
             // Before the first pick (frame A7) the picker is the main panel: no search
@@ -100,8 +119,14 @@ fn nav_focused(ui: &mut crate::state::UiState) -> Vec<Effect> {
     effects
 }
 
-/// The context switcher: the mark (the first letter of the context), its name (the
-/// warning icon after it for a look-alike) and two chevrons. A click opens the context picker on the current context, or closes it. Before the
+/// Whether the sidebar is a rail of icons now.
+fn rail(view: &View) -> bool {
+    crate::frame::folded(&view.ui)
+}
+
+/// The context switcher: the context name (the warning icon after it for a look-alike),
+/// what it is, and two chevrons; in the rail, its first letter. A click opens the context
+/// picker on the current context, or closes it. Before the
 /// first pick: "?" and "Aucun contexte" (the picker is already the main panel).
 fn switcher(view: &View) -> Element {
     let open = view.ui.picker.open;
@@ -119,11 +144,16 @@ fn switcher(view: &View) -> Element {
     // A look-alike: its name with its hidden characters as their code, the warning
     // icon (the word for a screen reader, the reason in its tooltip).
     let twin = crate::picker::has_look_alike(&view.frame.contexts, &current.name);
-    let title = picker::name_text(&current.name, twin);
+    let mut title = format!("{} · {host}", picker::name_text(&current.name, twin));
     let parts = picker::name_element(&current.name, twin);
     let marker = twin.then(|| {
         let word = catalog.text(keys::CONTEXT_LOOK_ALIKE);
         let tip = catalog.text(keys::CONTEXT_LOOK_ALIKE_TIP);
+        if rail(view) {
+            // One letter has no room for a mark: the tooltip of the whole says it.
+            title.push('\n');
+            title.push_str(&tip);
+        }
         rsx! {
             span { class: "twin", role: "img", "aria-label": "{word}", title: "{tip}",
                 {icons::alert_triangle(13)}
@@ -132,25 +162,33 @@ fn switcher(view: &View) -> Element {
     });
     let class = if open { "ctx open" } else { "ctx" };
     let expanded = if open { "true" } else { "false" };
+    let what = catalog.category_label(KindCategory::Cluster);
     let click_view = view.clone();
     rsx! {
         button {
             class: class,
             r#type: "button",
-            title: "{title} · {host}",
+            title: "{title}",
             "aria-haspopup": "listbox",
             "aria-expanded": expanded,
             onclick: move |_| toggle_picker(&click_view),
-            span { class: "mark", "aria-hidden": "true", "{mark}" }
-            span { class: "name", {parts} }
-            {marker}
-            {icons::chevrons_up_down(14)}
+            if rail(view) {
+                span { class: "mark", "aria-hidden": "true", "{mark}" }
+            }
+            span { class: "who",
+                span { class: "line",
+                    span { class: "name", {parts} }
+                    {marker}
+                }
+                span { class: "what", "{what}" }
+            }
+            span { class: "chev", {FrameIcon::Switch.draw(14)} }
         }
     }
 }
 
-/// The switcher before the first pick: "?" and "Aucun contexte", in tertiary text. A
-/// click gives the focus to the field of the picker.
+/// The switcher before the first pick: "Aucun contexte" ("?" in the rail), in tertiary
+/// text. A click gives the focus to the field of the picker.
 fn no_context_switcher(view: &View) -> Element {
     let label = view.catalog().text(keys::SIDEBAR_NO_CONTEXT);
     let click_view = view.clone();
@@ -160,8 +198,12 @@ fn no_context_switcher(view: &View) -> Element {
             r#type: "button",
             title: "{label}",
             onclick: move |_| toggle_picker(&click_view),
-            span { class: "mark", "aria-hidden": "true", "?" }
-            span { class: "name", "{label}" }
+            if rail(view) {
+                span { class: "mark", "aria-hidden": "true", "?" }
+            }
+            span { class: "who",
+                span { class: "name", "{label}" }
+            }
         }
     }
 }
@@ -170,14 +212,16 @@ fn no_context_switcher(view: &View) -> Element {
 /// keeps focusing the filter of the list shown).
 fn search_row(view: &View, inert: Option<&'static str>) -> Element {
     let label = view.catalog().text(keys::SIDEBAR_SEARCH);
+    let title = rail(view).then(|| format!("{label} (⌘K)"));
     let search_view = view.clone();
     rsx! {
         button {
             class: "search",
             r#type: "button",
             "inert": inert,
+            title: title,
             onclick: move |_| open_palette(&search_view),
-            {icons::search(14)}
+            {FrameIcon::Search.draw(14)}
             span { class: "ph", "{label}" }
             span { class: "kbd", "⌘K" }
         }
@@ -232,14 +276,14 @@ fn entries(view: &View) -> Vec<Element> {
 pub(crate) struct Count {
     /// The number shown.
     pub(crate) value: u64,
-    /// Its class: `bad` (critical text), `warn` (warning text), or none (tertiary).
+    /// Its class: `bad` (an alarm), `warn` (to watch), or none (tertiary).
     pub(crate) tone: &'static str,
     /// What it counts, in its tooltip.
     pub(crate) title: Option<String>,
 }
 
-/// The count of an entry: the failing objects in critical text, else the objects to
-/// watch in warning text; `None` when both are 0 or unknown.
+/// The count of an entry: the failing objects in the color of an alarm, else the objects to
+/// watch in theirs; `None` when both are 0 or unknown.
 fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
     let catalog = view.catalog();
     if failing > 0 {
@@ -257,8 +301,42 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
     })
 }
 
+/// The period of the history the Overview shows, `None` when it shows now.
+pub(super) fn past_bucket(view: &View) -> Option<&OverviewBucket> {
+    let at = crate::frame::moment(&view.ui)?;
+    let series = view.data.overview_series.as_deref()?;
+    series
+        .buckets
+        .iter()
+        .rfind(|bucket| bucket.start <= at)
+        .filter(|bucket| at - bucket.start < series.bucket_ms)
+}
+
+/// The count of the entry of `screen` at the past moment the Overview shows: one that has no
+/// history goes away, rather than say a number of now beside numbers of then (O5).
+fn past_count(view: &View, screen: Screen) -> Option<Count> {
+    let bucket = past_bucket(view)?;
+    match screen {
+        Screen::Pods => status_count(view, u64::from(bucket.pods.as_ref()?.failing()), 0),
+        Screen::ExternalSecrets => {
+            status_count(view, u64::from(bucket.external_secrets_failing?), 0)
+        }
+        Screen::Kind(id) if id == crate::overview::kinds::nodes() => {
+            let away = bucket.nodes_total?.saturating_sub(bucket.nodes_ready?);
+            status_count(view, 0, u64::from(away))
+        }
+        Screen::Kind(id) if id == crate::overview::kinds::persistent_volume_claims() => {
+            status_count(view, 0, u64::from(bucket.pvc_pending?))
+        }
+        _ => None,
+    }
+}
+
 /// The count of the entry of `screen`.
 pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
+    if crate::frame::moment(&view.ui).is_some() {
+        return past_count(view, screen);
+    }
     let summary = view.data.overview_summary.as_deref();
     match screen {
         Screen::Pods => {
@@ -393,19 +471,70 @@ fn failing_external_secrets(view: &View) -> u32 {
     u32::try_from(failing).unwrap_or(u32::MAX)
 }
 
-/// The count of an entry, drawn at its right end.
+/// The count of an entry: its number at the right end, or a dot in the rail (the number is
+/// in the name there, [`told`]).
 fn count_element(view: &View, count: Option<Count>) -> Element {
     let Some(count) = count else {
         return rsx! {};
     };
+    let base = if rail(view) { "rail-dot" } else { "n" };
     let class = if count.tone.is_empty() {
-        "n".to_string()
+        base.to_string()
     } else {
-        format!("n {}", count.tone)
+        format!("{base} {}", count.tone)
     };
+    if rail(view) {
+        return rsx! {
+            i { class: "{class}" }
+        };
+    }
     let value = view.catalog().count(count.value);
     rsx! {
         span { class: "{class}", title: count.title, "{value}" }
+    }
+}
+
+/// The name of an entry as it is drawn: alone in the open sidebar, with its count in the
+/// rail ("Pods: 280 failing"), where the dot does not say it.
+fn told(view: &View, name: &str, count: Option<&Count>) -> String {
+    let Some(count) = count.filter(|_| rail(view)) else {
+        return name.to_string();
+    };
+    let catalog = view.catalog();
+    let key = match count.tone {
+        "bad" => room_keys::RAIL_FAILING,
+        "warn" => room_keys::RAIL_WATCH,
+        _ => room_keys::RAIL_COUNT,
+    };
+    catalog.text_with(
+        key,
+        &[("name", name), ("count", &catalog.count(count.value))],
+    )
+}
+
+/// The ring of the keyboard cursor, in the stop it is on. It is a new element each time the
+/// cursor gets there, so it is where the list scrolls to.
+fn cursor_ring(here: bool) -> Element {
+    if !here {
+        return rsx! {};
+    }
+    rsx! {
+        span {
+            class: "nav-ring",
+            onmounted: move |event| {
+                let element = event.data();
+                spawn(async move {
+                    // Best effort: an element gone by then has nothing to show.
+                    let _ = element
+                        .scroll_to_with_options(ScrollToOptions {
+                            behavior: ScrollBehavior::Instant,
+                            vertical: ScrollLogicalPosition::Nearest,
+                            horizontal: ScrollLogicalPosition::Nearest,
+                        })
+                        .await;
+                });
+            },
+        }
     }
 }
 
@@ -467,21 +596,37 @@ fn entry_key(screen: Screen) -> String {
     }
 }
 
-/// An entry of a section, indented under its title: its label and its count.
-fn entry_element(view: &View, entry: &Entry<'_>) -> Element {
+/// An entry of a section: its icon, its name and its count.
+fn entry_element(view: &View, category: KindCategory, entry: &Entry<'_>) -> Element {
     let screen = entry.screen;
     let label = entry_label(view, entry);
-    let class = entry_class(view, screen, "nav kind");
-    let count = count_element(view, screen_count(view, screen));
+    let grouped = entry.kind.is_some_and(super::kinds::in_group);
+    let class = entry_class(
+        view,
+        screen,
+        if grouped {
+            "nav kind grouped"
+        } else {
+            "nav kind"
+        },
+    );
+    let count = screen_count(view, screen);
+    let name = told(view, &label, count.as_ref());
+    let icon = FrameIcon::of_entry(screen, entry.kind, category);
+    let ring = cursor_ring(view.ui.sidebar_cursor == screen);
     let click_view = view.clone();
     let key = entry_key(screen);
     rsx! {
         div {
             key: "{key}",
             class: "{class}",
+            // The rail draws its own tooltip.
+            title: (!rail(view)).then_some(label),
             onclick: move |_| open_screen(&click_view, screen),
-            span { class: "nl", "{label}" }
-            {count}
+            {ring}
+            {icon.draw(15)}
+            span { class: "nl", "{name}" }
+            {count_element(view, count)}
         }
     }
 }
@@ -493,13 +638,13 @@ fn idle_entry(view: &View, screen: Screen) -> Element {
         Screen::Issues => (
             "issues",
             catalog.text(kd_catalog::issues::keys::TITLE),
-            icons::inbox(15),
+            FrameIcon::Issues,
         ),
-        _ => ("overview", catalog.text(ov_keys::NAV), icons::overview(15)),
+        _ => ("overview", catalog.text(ov_keys::NAV), FrameIcon::Overview),
     };
     rsx! {
         div { key: "{key}", class: "nav idle", "aria-disabled": "true",
-            {icon}
+            {icon.draw(15)}
             span { class: "nl", "{label}" }
         }
     }
@@ -510,12 +655,15 @@ fn idle_entry(view: &View, screen: Screen) -> Element {
 /// counts of the entries it hides. The entries of "Custom resources" but the CRDs sit
 /// under the caption of their API group.
 fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
-    let catalog = view.catalog();
     let kinds = &view.frame.kinds;
     let category = tree_section.category;
-    let title = catalog.category_label(category);
+    let key = category.as_str();
+    if rail(view) && category == KindCategory::Custom {
+        return rsx! {
+            div { key: "{key}", class: "nav-section", {custom_icon(view, tree_section)} }
+        };
+    }
     let folded = view.ui.kinds.folded.contains(&category);
-    let custom = category == KindCategory::Custom;
     let shown = |entry: &Entry<'_>| {
         super::kinds::entry_shown(kinds, &view.ui.kinds, category, entry, view.ui.screen)
     };
@@ -524,14 +672,11 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
         .iter()
         .filter(|entry| !shown(entry))
         .map(|entry| &entry.screen);
-    let count = count_element(
-        view,
-        if folded {
-            hidden_count(view, hidden)
-        } else {
-            None
-        },
-    );
+    let count = if folded {
+        hidden_count(view, hidden)
+    } else {
+        None
+    };
     let mut entries: Vec<Element> = Vec::new();
     let mut last_group: Option<&str> = None;
     for entry in &tree_section.entries {
@@ -554,68 +699,148 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
             entries.push(group_entry(view, &kind.group, open, group_count.flatten()));
         }
         if shown(entry) {
-            entries.push(entry_element(view, entry));
+            entries.push(entry_element(view, category, entry));
         }
     }
-    let mut class = String::from(match (custom, folded) {
-        (true, true) => "nav-title custom folded",
-        (true, false) => "nav-title custom",
+    let title = section_title(view, category, folded, count);
+    rsx! {
+        div { key: "{key}", class: "nav-section",
+            {title}
+            {entries.into_iter()}
+        }
+    }
+}
+
+/// The title of a section: a click folds or opens it. In the rail, a line between two
+/// sections, or the icon of a folded one: a click on it shows its entries again.
+fn section_title(
+    view: &View,
+    category: KindCategory,
+    folded: bool,
+    count: Option<Count>,
+) -> Element {
+    let title = view.catalog().category_label(category);
+    // The keyboard cursor rests on the title: Enter opens or folds the section.
+    let here = view.ui.sidebar_cursor == SidebarStop::Section(category);
+    let ring = cursor_ring(here);
+    if rail(view) && !folded {
+        return rsx! {
+            div { class: if here { "rail-line cursor" } else { "rail-line" },
+                {ring}
+                span { class: "nl", "{title}" }
+            }
+        };
+    }
+    let mut class = String::from(match (rail(view), folded) {
+        (true, _) => "nav folded",
         (false, true) => "nav-title folded",
         (false, false) => "nav-title",
     });
-    // The keyboard cursor rests on the title: Enter opens or folds the section.
-    if view.ui.sidebar_cursor == SidebarStop::Section(category) {
+    if here {
         class.push_str(" cursor");
     }
+    let name = told(view, &title, count.as_ref());
     let expanded = if folded { "false" } else { "true" };
     let toggle_view = view.clone();
-    let key = category.as_str();
     rsx! {
-        div { key: "{key}", class: "nav-section",
-            button {
-                class: "{class}",
-                r#type: "button",
-                "aria-expanded": expanded,
-                onclick: move |_| {
-                    toggle_view
-                        .update(move |ui| {
-                            if !ui.kinds.folded.remove(&category) {
-                                ui.kinds.folded.insert(category);
-                            }
-                            Vec::new()
-                        })
-                },
-                if custom {
-                    {icons::chevron_right(15)}
-                } else {
-                    {category_icon(category)}
-                }
-                span { class: "nl", "{title}" }
-                {count}
-                if !custom {
-                    span { class: "arrow", {icons::chevron(12)} }
+        button {
+            class: "{class}",
+            r#type: "button",
+            title: (!rail(view)).then_some(title),
+            "aria-expanded": expanded,
+            onclick: move |_| {
+                toggle_view
+                    .update(move |ui| {
+                        if !ui.kinds.folded.remove(&category) {
+                            ui.kinds.folded.insert(category);
+                        }
+                        Vec::new()
+                    })
+            },
+            {ring}
+            if rail(view) {
+                {FrameIcon::of_section(category).draw(15)}
+            }
+            span { class: "nl", "{name}" }
+            {count_element(view, count)}
+            if !rail(view) {
+                span { class: "arrow",
+                    {if folded { FrameIcon::Folded.draw(12) } else { FrameIcon::Open.draw(12) }}
                 }
             }
-            {entries.into_iter()}
+        }
+    }
+}
+
+/// "Custom resources" in the rail: one icon for its CRDs, its groups and their kinds, with
+/// their counts added up. A click unfolds the sidebar on the section. The keyboard walks
+/// through them all the same: the icon holds the cursor and its tooltip names the stop.
+fn custom_icon(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
+    let category = tree_section.category;
+    let screens = || tree_section.entries.iter().map(|entry| &entry.screen);
+    let count = hidden_count(view, screens());
+    let title = view.catalog().category_label(category);
+    let stop = match &view.ui.sidebar_cursor {
+        SidebarStop::Section(at) => (*at == category).then(|| title.clone()),
+        SidebarStop::Group(group) => Some(display_safe(group).into_owned()),
+        SidebarStop::Screen(screen) => tree_section
+            .entries
+            .iter()
+            .find(|entry| entry.screen == *screen)
+            .map(|entry| entry_label(view, entry)),
+    };
+    let mut class = String::from("nav custom");
+    if screens().any(|screen| *screen == view.ui.screen) {
+        class.push_str(" active");
+    }
+    if stop.is_some() {
+        class.push_str(" cursor");
+    }
+    let ring = cursor_ring(stop.is_some());
+    let name = match stop.filter(|stop| *stop != title) {
+        Some(stop) => stop,
+        None => told(view, &title, count.as_ref()),
+    };
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "{class}",
+            r#type: "button",
+            "aria-expanded": "false",
+            onclick: move |_| {
+                click_view.update(move |ui| crate::frame::unfold_on(ui, category));
+            },
+            {ring}
+            {FrameIcon::of_section(category).draw(15)}
+            span { class: "nl", "{name}" }
+            {count_element(view, count)}
         }
     }
 }
 
 /// The caption of a custom resource group ("external-secrets.io"): a click opens or
 /// folds its kinds, and so does Enter (or → and ←) with the keyboard cursor on it.
-/// Groups start folded; a folded one shows the counts of its kinds.
+/// Groups start folded; a folded one shows the icon of the group and the counts of its
+/// kinds, an open one a chevron over its kinds.
 fn group_entry(view: &View, group: &str, open: bool, count: Option<Count>) -> Element {
     let label = display_safe(group).into_owned();
     let mut class = String::from(if open {
-        "nav-group"
+        "nav nav-group"
     } else {
-        "nav-group folded"
+        "nav nav-group folded"
     });
     // The keyboard cursor rests on the caption.
-    if matches!(&view.ui.sidebar_cursor, SidebarStop::Group(at) if at == group) {
+    let here = matches!(&view.ui.sidebar_cursor, SidebarStop::Group(at) if at == group);
+    if here {
         class.push_str(" cursor");
     }
+    let ring = cursor_ring(here);
     let expanded = if open { "true" } else { "false" };
+    let icon = if open {
+        FrameIcon::Open
+    } else {
+        FrameIcon::of_group(group)
+    };
     let count = count_element(view, count);
     let group = group.to_string();
     let toggle_view = view.clone();
@@ -636,23 +861,15 @@ fn group_entry(view: &View, group: &str, open: bool, count: Option<Count>) -> El
                         Vec::new()
                     })
             },
-            span { class: "arrow", {icons::chevron(10)} }
+            {ring}
+            span { class: "own", {icon.draw(15)} }
+            if !open {
+                // Under the pointer: what a click does.
+                span { class: "turn", {FrameIcon::Folded.draw(15)} }
+            }
             span { class: "nl", "{label}" }
             {count}
         }
-    }
-}
-
-/// The icon of a section.
-fn category_icon(category: KindCategory) -> Element {
-    match category {
-        KindCategory::Workloads => icons::workloads(15),
-        KindCategory::Network => icons::network(15),
-        KindCategory::Config => icons::config(15),
-        KindCategory::Storage => icons::storage(15),
-        KindCategory::Cluster => icons::cluster(15),
-        KindCategory::Access => icons::access(15),
-        KindCategory::Custom => icons::layers(15),
     }
 }
 
@@ -756,6 +973,10 @@ mod tests {
         let wash = use_hook(|| Rc::new(RefCell::new(WashTracker::default())));
         let mut data = app.source.initial_data();
         data.overview_summary = summary.0.borrow().clone();
+        // The history comes with the summary.
+        data.overview_series = data.overview_summary.is_some().then(|| {
+            Box::new(fixture::overview::fixture(fixture::NOW, kd_api::OverviewRange::Day).1)
+        });
         let host_data = use_signal(|| data.clone());
         let mut frame = app.source.frame();
         frame.kinds = Arc::new(shown.0.borrow().clone());
@@ -1129,5 +1350,107 @@ mod tests {
             "{html}"
         );
         assert_eq!(toned(&html), served - 2, "{html}");
+    }
+
+    /// A summary with failing Pods, for the counts.
+    fn with_counts(summary: &Summary) -> OverviewSummary {
+        let base = fixture::overview::fixture(fixture::NOW, kd_api::OverviewRange::Day).0;
+        *summary.0.borrow_mut() = Some(Box::new(base.clone()));
+        base
+    }
+
+    /// A long name is cut by the style sheet, never its count: the whole of it is in the
+    /// tooltip of the entry.
+    #[test]
+    fn a_long_name_is_whole_in_its_tooltip() {
+        let long = "priorityandfairnessconfigurationsofthewholecluster";
+        let (mut dom, shown, _) = harness();
+        *shown.0.borrow_mut() = KindList {
+            kinds: vec![kind("example.com", long, KindCategory::Cluster)],
+            ..KindList::default()
+        };
+        let html = rerender(&mut dom);
+        assert!(
+            html.contains(&format!("class=\"nav kind\" title=\"{long}\"><svg")),
+            "{html}"
+        );
+        assert!(html.contains(&format!("<span class=\"nl\">{long}</span>")));
+    }
+
+    /// The rail draws icons only: the name of every entry is still in the page (its
+    /// tooltip, and what a screen reader says) with the number of its dot, no entry has a
+    /// second tooltip, and the custom resources are one icon with their counts added up.
+    #[test]
+    fn the_rail_names_every_entry_and_says_its_count() {
+        let (mut dom, shown, change, summary) = harness_with_summary();
+        *shown.0.borrow_mut() = every_section();
+        let failing = with_counts(&summary).pods.counts.failing();
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.fold = crate::frame::SidebarFold::Folded;
+        }));
+        let html = rerender(&mut dom);
+        assert!(
+            html.contains(&format!(
+                "<span class=\"nl\">Pods\u{a0}: {failing} en échec</span><i class=\"rail-dot bad\"></i>"
+            )),
+            "{html}"
+        );
+        order(
+            &html,
+            &[">Vue d&#39;ensemble<", ">Problèmes<", ">Services<"],
+        );
+        assert!(!html.contains("class=\"n bad\"") && !html.contains("class=\"n warn\""));
+        assert!(!html.contains("class=\"nav-title"), "a line, not a title");
+        assert!(html.contains("class=\"rail-line\""));
+        assert!(!html.contains("class=\"nav kind\" title="), "{html}");
+        assert_eq!(html.matches("class=\"nav custom\"").count(), 1);
+        assert!(html.contains("<span class=\"nl\">Ressources personnalisées\u{a0}: "));
+        assert!(!html.contains(">argoproj.io<"), "{html}");
+
+        // The keyboard still walks through the groups: the icon names the one it is on.
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.sidebar_cursor = SidebarStop::Group("argoproj.io".to_string());
+        }));
+        let html = rerender(&mut dom);
+        assert!(html.contains("class=\"nav custom cursor\""), "{html}");
+        assert!(html.contains("<span class=\"nl\">argoproj.io</span>"));
+    }
+
+    /// While the Overview shows a past moment the counts are those of that moment, and one
+    /// that has no history goes away; back to now they come back.
+    #[test]
+    fn the_counts_follow_the_past_moment_of_the_overview() {
+        let (mut dom, shown, change, summary) = harness_with_summary();
+        *shown.0.borrow_mut() = every_section();
+        let now = with_counts(&summary).pods.counts.failing();
+        let at = fixture::NOW - 7_200_000;
+        let series = fixture::overview::fixture(fixture::NOW, kd_api::OverviewRange::Day).1;
+        let then = series
+            .buckets
+            .iter()
+            .rfind(|bucket| bucket.start <= at)
+            .and_then(|bucket| bucket.pods.as_ref())
+            .expect("the history reaches back")
+            .failing();
+        assert_ne!(now, then, "two numbers to tell apart");
+        let pods = |count: u32| {
+            format!(
+                "<span class=\"nl\">Pods</span><span class=\"n bad\" title=\"En échec\u{a0}: {count}\">"
+            )
+        };
+        let deployments = "<span class=\"nl\">Deployments</span><span class=\"n warn\"";
+        *change.0.borrow_mut() = Some(Box::new(move |ui: &mut UiState| {
+            ui.screen = Screen::Overview;
+            ui.marks.pin.moment = Some(at);
+        }));
+        let html = rerender(&mut dom);
+        assert!(html.contains(&pods(then)), "{html}");
+        assert!(!html.contains(deployments), "no history: {html}");
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            let _ = crate::frame::back_to_live(ui);
+        }));
+        let html = rerender(&mut dom);
+        assert!(html.contains(&pods(now)), "{html}");
+        assert!(html.contains(deployments), "{html}");
     }
 }

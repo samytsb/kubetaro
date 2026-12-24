@@ -254,7 +254,7 @@ pub fn dialog(view: &View) -> Element {
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
-            class: "dialog protected-confirm port-forward",
+            class: "dialog protected-confirm port-forward on-slab",
             role: "alertdialog",
             "aria-modal": "true",
             "aria-label": "{title}",
