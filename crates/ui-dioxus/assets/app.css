@@ -363,7 +363,7 @@ button:disabled { cursor: default; }
 
 .icon-btn {
   width: var(--icon-button); height: var(--icon-button); display: inline-flex; align-items: center; justify-content: center;
-  padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-3); cursor: pointer;
+  padding: 0; border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 .icon-btn:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
@@ -1155,39 +1155,40 @@ p.warns { color: var(--warning-text); }
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
    forward of the host (sign, URL, object and remote port, state word), its stop or
    remove button; a row unfolds in place to its panel. */
-.center.pf-page { overflow-y: auto; overscroll-behavior: contain; outline: none; }
-.pf-empty { margin: 0; font-size: var(--fs-md); color: var(--text-3); }
-.pf-list { display: flex; flex-direction: column; gap: 2px; }
-.pf-row {
-  flex: none; display: flex; flex-direction: column; border-radius: var(--radius-md);
-  transition: background-color var(--dur-hover) var(--ease-out);
-}
+.center.pf-page { padding: 14px 6px 24px; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+.pf-empty { margin: 0; padding: 0 12px; font-size: 14px; color: var(--text-2); }
+.pf-list { display: flex; flex-direction: column; }
+.pf-row { position: relative; flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; }
+.pf-row::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.pf-row:last-child::after, .pf-row.open::after, .pf-row.cursor::after, .pf-row:has(+ .pf-row.open)::after, .pf-row:has(+ .pf-row.cursor)::after { display: none; }
 .pf-row:hover { background: var(--hover-wash); }
-/* The unfolded row: the wash spans the row and its panel. */
-.pf-row.open, .pf-row.open:hover { background: var(--selection-wash); }
+/* The unfolded row: its ground spans the row and its panel. */
+.pf-row.open, .pf-row.open:hover { background: var(--r-slab-wash); }
 /* The keyboard cursor of the page on a row (j/k), as on a list row. */
-.pf-page .pf-row.cursor { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
-.pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: var(--space-1); }
+.pf-page .pf-row.cursor { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: 6px; }
 .pf-main {
-  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--space-2);
-  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent;
-  text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
+  font-size: inherit; font-stretch: inherit; text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
 }
 .pf-main:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
+/* The dot of a forward: full while it serves, hollow while it starts, an ember when it failed. */
 .pf-row .dot, .port .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
-.pf-row .dot.starting, .port .dot.starting { background: var(--warning); }
+.pf-row .dot.starting, .port .dot.starting { background: none; box-shadow: inset 0 0 0 1.75px var(--r-amber); }
 .pf-row .dot.active, .port .dot.active { background: var(--good); }
-.pf-row .dot.failed { background: var(--critical); }
-.pf-row .dot.stopped { background: var(--text-3); }
-.pf-url { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
-.pf-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); color: var(--text-3); }
+.pf-row .dot.failed { background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
+.pf-main > .dot { margin-right: 7px; }
+/* The addresses have one width, so the objects stand in a column. */
+.pf-url { flex: none; min-width: 22ch; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); }
+.pf-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 /* While it reconnects: the two arrows of a sync in place of the dot, and why it was lost
    before the state word; that reason gives way first. */
 .pf-sign { flex: none; display: inline-flex; color: var(--warning-text); }
-.pf-main .pf-sign { margin: 0 -3px; }
-.pf-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: var(--fs-sm); color: var(--text-2); }
+.pf-main > .pf-sign { margin: 0 4px 0 -3px; }
+.pf-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--text-2); }
 .pf-main:has(.pf-why) .pf-target { flex: 0 1 auto; }
-.pf-state { flex: none; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-3); }
+.pf-state { flex: none; font-weight: 540; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .pf-state.starting, .pf-state.reconnecting { color: var(--warning-text); }
 .pf-state.failed { color: var(--critical-text); }
 .pf-state.active { color: var(--good-text); }
@@ -1196,36 +1197,39 @@ p.warns { color: var(--warning-text); }
    the object and its port, for a failure why and what kubectl said, then the actions. */
 .pf-panel {
   display: flex; flex-direction: column; gap: var(--space-2);
-  padding: 0 var(--space-3) var(--space-3) var(--space-3); font-size: var(--fs-sm); color: var(--text-2);
+  padding: 2px var(--space-3) var(--space-3) 36px; color: var(--text-2);
 }
 .pf-panel p { margin: 0; }
 .pf-panel-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.pf-panel-head code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); }
+.pf-panel-head code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); }
 .pf-panel-head .icon-btn { flex: none; }
 .pf-panel-target { overflow-wrap: anywhere; }
 .pf-failure { color: var(--critical-text); overflow-wrap: anywhere; }
 .pf-failure.reconnecting { color: var(--warning-text); }
 .pf-note { color: var(--text-3); }
-.pf-output-caption { font-size: var(--fs-xs); color: var(--text-3); }
+.pf-output-caption { font-size: 12px; color: var(--text-3); }
 /* Six lines high; it opens on its last line (the reversed column starts scrolled to its
    end), usually the one that says what went wrong. */
 .pf-output {
-  margin: 0; max-height: calc(6 * 16px + 2 * var(--space-2)); overflow-y: auto; padding: var(--space-2);
+  margin: 0; max-height: calc(6 * 17px + 2 * var(--space-2)); overflow-y: auto; padding: var(--space-2) 10px;
   display: flex; flex-direction: column-reverse;
-  border-radius: var(--radius-md); background: var(--well);
-  font-family: var(--mono); font-size: var(--fs-xs); line-height: 16px; color: var(--text-2);
+  border-radius: var(--r-radius-row); background: var(--well);
+  font-family: var(--mono); font-size: 11.5px; font-stretch: 100%; line-height: 17px; color: var(--text-2);
   white-space: pre-wrap; word-break: break-all; -webkit-user-select: text; user-select: text;
 }
 .pf-panel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pf-panel-actions a.btn { text-decoration: none; }
-.pf-panel .copied { font-size: var(--fs-xs); }
+.pf-panel .copied { align-self: center; }
 /* "Utilisées récemment", under the rows: a pin, the address (nothing listens there now, so
    it is quiet), the object, then "Démarrer…" and the cross. */
-.pf-saved h2 { margin: var(--space-5) 0 var(--space-2); padding-left: var(--space-3); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
+.pf-saved h2 { margin: 26px 0 6px; padding-left: var(--space-3); font-size: 13.5px; font-weight: 560; letter-spacing: -0.003em; color: var(--text); }
 .pf-saved:first-child h2 { margin-top: 0; }
-.pf-saved .pf-line-row { gap: var(--space-2); padding-left: 2px; white-space: nowrap; }
+.pf-saved .pf-line-row { gap: 10px; padding-left: 2px; white-space: nowrap; }
+.pf-saved .pf-line-row > .pf-pin { margin-right: -4px; }
+.pf-saved .pf-line-row > .icon-btn:last-child { margin-left: -4px; }
+.pf-saved .btn.small { height: 24px; border-radius: var(--r-radius-row); }
 .pf-saved .pf-url { color: var(--text-3); }
-.pf-saved .pf-target { color: var(--text); }
+.pf-saved .pf-target { font-weight: 540; color: var(--text); }
 .pf-pin { color: var(--text-3); }
 .pf-pin.on { color: var(--text); }
 .pf-pin.on .icon path:first-child { fill: currentColor; }

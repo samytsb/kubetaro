@@ -833,6 +833,11 @@ reason, then what to do ("Open its detail, then try again") on its own line in
 
 ## Port-forwards
 
+> History since 2026-12-24: the port-forwards follow the top-level `DESIGN.md` (its row
+> "Port-forward row") and
+> L8 of `docs/behaviour.md`. What follows keeps the parts and the words that did
+> not change; where a size, a letter or a colour differs, the top-level file wins.
+
 A forward runs `kubectl port-forward --address=127.0.0.1` for one object. It writes
 nothing to the cluster, so it is not one of the protected actions; it opens access from
 this machine to something in the cluster, so it is still confirmed, with a clear Start.

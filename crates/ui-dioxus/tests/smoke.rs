@@ -2012,7 +2012,7 @@ fn the_more_menu_opens_a_diagnostic_report_without_names() {
         ">Copier le rapport<",
         ">Fermer<",
         ">Copié dans le presse-papiers<",
-        r#"class="main triage" inert="true""#,
+        r#"class="main triage on-slab" inert="true""#,
     ] {
         assert!(html.contains(expected), "{expected} missing");
     }

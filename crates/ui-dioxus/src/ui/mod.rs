@@ -1181,7 +1181,11 @@ pub fn App() -> Element {
     // The Overview has the picture of its header behind it. Every other screen, and the
     // context picker, keep the Triage panel.
     let over = crate::overview::in_sight(&view.ui, &view.frame);
-    let main_class = if over { "main over" } else { "main triage" };
+    let main_class = if over {
+        "main over"
+    } else {
+        "main triage on-slab"
+    };
     // A moment of the past is marked: the counts that have no history go away.
     if over && view.ui.marks.shown().moment.is_some() {
         app_class.push_str(" past");
@@ -1205,7 +1209,7 @@ pub fn App() -> Element {
             {sidebar::render(&view)}
             // The context picker fills the main panel (frame A7): no main bar.
             if view.ui.picker.open {
-                div { class: "main triage", "inert": inert, {picker::render(&view)} }
+                div { class: "main triage on-slab", "inert": inert, {picker::render(&view)} }
             } else {
                 div { class: main_class, "inert": inert,
                     {mainbar::render(&view)}
