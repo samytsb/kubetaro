@@ -5,13 +5,15 @@
 # - macOS: Kubetaro.app from `cargo xtask bundle`, zipped, for Apple silicon Macs (the
 #   runner's architecture). It is not signed or notarized.
 # - Linux: the release binary with its .desktop file and icon in a .tar.gz, for x86_64,
-#   built on Ubuntu 24.04 (glibc 2.39). It needs WebKitGTK 4.1 and libxdo at run time.
+#   built on Ubuntu 24.04 (glibc 2.39). It needs WebKitGTK 4.1 and libxdo at run time. The
+#   same binary goes in a .deb, which is installed and opened on Ubuntu and Debian, on a
+#   cluster that does not exist.
 # - Windows: Kubetaro.exe in a .zip, for x86_64. It needs the WebView2 runtime, which comes
 #   with Windows 11 and Edge. It is not signed. The job also opens the app once, on a
 #   cluster that does not exist, and keeps a picture of the window.
 # - The notes are the tag's section of CHANGELOG.md (`cargo xtask release-notes`), which
 #   also fails when the tag does not match the version in Cargo.toml.
-# - Run it by hand (Actions > Release > Run workflow) to build the three archives without
+# - Run it by hand (Actions > Release > Run workflow) to build the archives without
 #   publishing anything: they stay 7 days as artifacts of the run.
 # The actions are pinned by commit SHA; the comment gives the tag.
 name: Release
@@ -101,13 +103,51 @@ jobs:
           install -m 644 LICENSE NOTICE crates/tokens/assets/fonts/OFL-*.txt \
             crates/ui-dioxus/src/ui/LICENSE-Lucide.txt "dist/$name/"
           (cd dist && tar -czf "$name.tar.gz" "$name" && rm -r "$name")
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          # A Debian version starts with a digit.
+          .github/scripts/deb.sh crates/ui-dioxus/target/release/kd-dioxus \
+            "${version/#dev/0~dev}" "dist/$name.deb"
+          (cd dist && for file in "$name.tar.gz" "$name.deb"; do
+            sha256sum "$file" > "$file.sha256"
+          done)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: dist/
           retention-days: 7
           if-no-files-found: error
+
+  debian:
+    name: Debian package on ${{ matrix.system }}:${{ matrix.version }}
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu, version: "24.04" }
+          - { system: ubuntu, version: "26.04" }
+          - { system: debian, version: "13" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist/
+      - name: Install the package and open the app
+        run: |
+          mkdir window
+          docker run --rm --shm-size=1g -v "$PWD:/work" -w /work \
+            "${{ matrix.system }}:${{ matrix.version }}" \
+            .github/scripts/open-on-linux.sh dist/*.deb window/screen.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: window-on-${{ matrix.system }}-${{ matrix.version }}
+          path: window/
+          retention-days: 7
 
   windows:
     name: Windows (x86_64)
@@ -161,7 +201,7 @@ jobs:
     name: GitHub release
     # Only for a pushed tag: a run started by hand stops after the builds.
     if: github.event_name == 'push'
-    needs: [macos, linux, windows]
+    needs: [macos, linux, debian, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -188,7 +228,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/
-          # Not the picture of the window.
+          # Not the pictures of the window.
           pattern: "{macos,linux,windows}"
           merge-multiple: true
       - name: Install instructions
@@ -207,10 +247,18 @@ jobs:
 
           ### Install on Linux (x86_64)
 
-          The Linux build is new and not yet tried much on a Linux desktop. It needs WebKitGTK
-          4.1 and libxdo (on Debian or Ubuntu: \`sudo apt install libwebkit2gtk-4.1-0
-          libxdo3\`) and glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40). The
-          assistant cannot keep an API key there yet: it has no Keychain.
+          The Linux build is new and not yet tried much on a Linux desktop. The assistant
+          cannot keep an API key there yet: it has no Keychain.
+
+          On Ubuntu 24.04, Debian 13 or later, download the \`.deb\` and let apt install it
+          with what it needs:
+
+          \`\`\`sh
+          sudo apt install ./Kubetaro-$version-linux-x86_64.deb
+          \`\`\`
+
+          Elsewhere, take the \`.tar.gz\`. It needs WebKitGTK 4.1, libxdo and glibc 2.39 or
+          later (Fedora 40).
 
           \`\`\`sh
           tar -xzf Kubetaro-$version-linux-x86_64.tar.gz
