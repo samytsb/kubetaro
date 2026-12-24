@@ -14,8 +14,8 @@ The UI speaks English by default, and French, Spanish, German or Brazilian Portu
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
 are the strings of the French locale of `kd-catalog`, the one the tests pin. Two looks
 live side by side. The frame (the sidebar, the top bar, the palette, the dialogs, the
-menus, the shortcuts sheet, the toasts), the Overview, the lists and the detail of an
-object follow [DESIGN.md](../DESIGN.md). The logs, "Why?", Issues, the port-forwards, the
+menus, the shortcuts sheet, the toasts), the Overview, the lists, the detail of an object
+and its logs follow [DESIGN.md](../DESIGN.md). "Why?", Issues, the port-forwards, the
 context picker, the banners and the assistant follow
 [design/triage/DESIGN.md](design/triage/DESIGN.md) and the frames beside it until they
 are ported (Aurore, in [design/aurore/](design/aurore/), is history).
@@ -1474,8 +1474,8 @@ for a container that never restarted), the levels "Tous | Erreur n | Avert. n | 
 "1 428 lignes"), the search with "3 / 9" and ↑ ↓ (never under 260 px, so that the text
 keeps at least 120 px with a count of four digits, "4 / 1 428", in every language at
 1 440 px; the toggles go to a second row first), then the toggles that show their
-state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon and switch
-(their name in their tooltip and for assistive technologies), "En pause" (on while the
+state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon, on a wash while
+they are on (their name in their tooltip and for assistive technologies), "En pause" (on while the
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
 words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
 ("Reprendre"), a failure with its action and code, and the lines a full buffer dropped;

@@ -312,7 +312,7 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
 > History since 2026-12-24: the detail opens in the place of its list and follows the
 > top-level `DESIGN.md` (rules V4 and D1 to D8 of `docs/behaviour.md`). What follows is
 > the drawer as it was, kept for the parts whose words did not change; its width tokens
-> are gone. The Logs tab stays below until it is ported.
+> are gone.
 
 The detail of one object, every kind (Pods, ExternalSecrets, stores, Secrets and
 ConfigMaps, Argo CD Applications, Certificates, the generic kinds), in one drawer on
@@ -581,25 +581,9 @@ drawer.
 
 ## Logs tab (frame A6)
 
-- **Toolbar**, padding 12 24, a `--line` under it, 8 px gaps, controls 28 px, radius
-  7, a `--line-strong` ring: the container select (13 px medium, as wide as its label,
-  a chevron); the segmented controls "Current | Previous run" and "All | ● Error n |
-  ● Warn n | Info n" (12 px `--text-2`, the pressed segment `--text` on white 7 %,
-  `--line` between segments, the dots red and amber; a count of four digits in short,
-  "1.4k", the exact count in the tooltip); the search (260 to 300 px, the accent ring
-  and the focus halo while it has the focus, "3 / 9" in 12 px `--text-2`, `--text-3`
-  with no match, ↑ ↓ as a pair 2 px apart); then, kept together at the right (they go to
-  a second row before the search gets under 260 px), the toggles with a 22 x 13 switch
-  (white 14 %, the accent and a white knob when on): Timestamps (a clock), Wrap and
-  Follow as their icon and switch (the label in the tooltip); Paused (a pause icon and
-  its label, on while the stream is paused); the download icon button. In a drawer of
-  the default width the toggles take the second row; in a wide drawer at 1440 px the
-  row holds in the five languages with a full buffer (counts of four digits), the
-  search text keeping at least 120 px.
-- **Toolbar of a workload**: the Pod select comes first, the same control as the
-  container's: "All Pods (3)", or a Pod name of 30 characters at most cut in its middle
-  (drawn over the native select, which would cut its end; 290 px at most). In a drawer of
-  the default width the toolbar then takes four rows, three for a Pod.
+> Since 2026-12-24 the bar, the pill of the new lines and their shapes follow the
+> top-level `DESIGN.md` (row "Logs"). What follows is what a line and a state hold.
+
 - **State line**: only for what needs words (connecting, waiting, paused, cut, the
   current run ended, a failure, dropped lines): 12 px, a dot in its tone (cut amber, a
   failure on the critical wash with the action and the code). A live stream and a
@@ -618,8 +602,6 @@ drawer.
   the advances). For a workload the short name of the Pod is between the time and the
   level, a column as wide as the longest (14 characters at most): `--text` on the first
   line of a Pod, `--text-3` on the ones that follow it; no colour tells the Pods apart.
-- **"12 new lines · resume End"**: a 30 px accent pill (radius 15, white text, the
-  popover shadow), 24 px from the right and 16 px from the bottom of the lines.
 - **Download toast**: the toast of the exec, "Saved to <path>", "Show in Finder" as a
   `--link`, a close button; a failure with a `--critical` bar.
 

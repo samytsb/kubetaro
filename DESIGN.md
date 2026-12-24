@@ -270,6 +270,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | List check | A box of 14 in a track of `list-check` before the name, the whole track is the target. Ring at rest, filled once checked, a dash for "some". Seen on hover, on the current row, on focus, and on every row once one is checked: it fades, nothing moves. A checked row takes `row-checked`, a tint of mint, never the wash of a hover; `row-checked-2` when it is also current or under the pointer; the current row keeps its edge **(new)** |
 | Selection bar | Floats at the bottom centre of a list, `md` above the edge: opaque `raised` with its ring and shadow, `selection-bar` high, radius `panel`. How many, how many are hidden in `amber`, the actions of the kind, "Copy the names", "Delete…" in `hot` last, a cross. In a narrow list the keycaps go first, then the words of the actions; the numbers and "Delete…" stay. The list keeps its height and two margins after the last row **(new)** |
 | Actions of a detail | Text with an icon, no ground; "Delete…" in `hot`, last before "⋯". Each has its keycap (R6). When the line is full, actions go into "⋯" from the right, "Delete…" last of all, and the name is cut in its middle **(new)** |
+| Logs | One bar, in the shapes of a list: the Pod and the container are chips with a chevron; the run and the levels are quiet groups, chosen = `slab-wash-2`; the mark of the errors is full, the one of the warnings is a ring; the search is the filter field, 260 to 300 wide. At the right the toggles are icons, on `slab-wash-2` while they are on, then "Paused" and the download. When the bar is full, that right group goes to a second row. A line is mono 12 on a row of 22: time and level in `slab-ink-3`, `hot` and `amber` for the levels that count, the Pod in `slab-ink` on its first line only. "12 new lines" is a primary button that floats at the bottom right **(new)** |
 | Facts, links, paths | Label column of 96 at least; small rows of `row-small`. A link is `slab-ink` with a 1 px line under it, never blue. A path between objects: steps on `slab-wash`, own object on `slab-wash-2`, a failing one ringed `hot`; an arrow between two; a broken link is dashed with a cross |
 | Protected dialog | Width `dialog-width-recap` **(new)**: title, recap, consequences, "Cancel" focused, action. Content and 500 ms guard are those of L8. It opens under the control that called it, 10 px inside the window; called by a key, under the row or the name |
 | Group dialog | The protected dialog, for several objects: every name with its namespace and the start of its UID, in a box that scrolls; then what is skipped, then the consequences. While it sends, "7 of 12" and a bar of 4 px stand on the line of the buttons, and nothing moves. The result has one well per reason, edged `hot` for a refusal, `amber` without an answer, a plain line when it was not sent **(new)** |
@@ -385,13 +386,13 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 
 ## Status and migration
 
-The frame and the Overview are ported since 2026-12-23, the lists and the detail since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are the logs, Why, Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
+The frame and the Overview are ported since 2026-12-23, the lists, the detail and the logs since 2026-12-24. Every other screen ships Triage inside its panel, in the colours of this file since 2026-12-24: its shapes, its letters and its places stay Triage. These are Why, Issues, the port-forwards, the assistant, the context picker and the banners. This line changes with each port.
 
 **Drawn in the app, not in the prototype.** The rail with every kind the cluster serves; the states of the connection in the foot; stale watches, TLS and resync marks; the language button and the "⋯" menu; the shortcuts sheet. They follow the rules below.
 
 **Not drawn yet.** Context picker and first launch; banners, access lines and refused lists; namespace popover, column chooser, row menu;
 saved views of lists other than Pods; tabs, groups and pane of Issues; recap of the protected dialogs, scale, drain, shell;
-log viewer; chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
+chains with other leads, a probable cause or more than four links; assistant; port-forward rows once unfolded; the Linux title bar.
 
 **Extending the look to them.**
 1. Structure, words and behaviour come from the Triage document and `docs/behaviour.md`. Only the skin changes.

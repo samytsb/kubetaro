@@ -438,8 +438,8 @@ fn the_logs_toolbar_marks_init_and_sidecar_containers() {
     assert!(html.contains("aria-pressed=\"true\">Tous<"));
     assert!(html.contains("<i class=\"dot bad\"></i>Erreur<span class=\"n\">1</span>"));
     // The toggles show their state: Timestamps and Follow on, Wrap off; Paused off
-    // (a click pauses). Timestamps, Wrap and Follow are compact (their icon and
-    // switch), their label their tooltip and their accessible name.
+    // (a click pauses). Timestamps, Wrap and Follow are compact (their icon, on a
+    // wash while they are on), their label their tooltip and their accessible name.
     assert!(html.contains(
         "class=\"tog compact on\" type=\"button\" title=\"Horodatage\" aria-label=\"Horodatage\" aria-pressed=\"true\""
     ));

@@ -1,4 +1,4 @@
-//! The Logs tab of a Pod detail (Triage, frame A6), and of a workload: the lines of its
+//! The Logs tab of a Pod detail, and of a workload: the lines of its
 //! Pods in one list.
 //!
 //! - Toolbar, left to right: for a workload, the Pod selector (every Pod, or one); the
@@ -216,7 +216,7 @@ fn container_label(view: &View, name: &str, role: ContainerRole) -> String {
 /// The width of a selector for the label it shows (a native select takes the width of
 /// its longest option): its chevron and padding added.
 fn select_width(label: &str, max: f64) -> f64 {
-    (crate::text::ui_text_width(label, 13.0, crate::text::Weight::Medium) + 40.0)
+    (crate::text::face_width(label, 12.5, crate::text::Face::Strong) + 40.0)
         .clamp(56.0, max)
         .round()
 }
@@ -660,7 +660,7 @@ fn search(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     }
 }
 
-/// A toggle drawn as its icon and its switch, its label in its tooltip and its
+/// A toggle drawn as its icon, on a wash while it is on, its label in its tooltip and its
 /// accessible name (Timestamps, Wrap and Follow: the row keeps its room for the search
 /// in every language at 1 440 px, with counts of four digits).
 fn compact_toggle(
@@ -680,12 +680,11 @@ fn compact_toggle(
             disabled: disabled,
             onclick: move |event| onclick.call(event),
             {icon}
-            span { class: "sw2" }
         }
     }
 }
 
-/// Timestamps, Wrap and Follow (compact: their icon and switch), then Paused (the state
+/// Timestamps, Wrap and Follow (compact: their icon), then Paused (the state
 /// of the stream: on while it is paused, a click pauses or resumes it; off and dimmed
 /// when the stream does neither).
 fn toggles(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
