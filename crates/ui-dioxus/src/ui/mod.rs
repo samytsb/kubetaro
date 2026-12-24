@@ -68,6 +68,7 @@ pub mod light;
 pub mod lists;
 pub mod logs_tab;
 pub mod mainbar;
+pub mod new_version;
 pub mod notify;
 pub mod overview;
 pub mod palette;
@@ -725,6 +726,8 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::SaveNotifications(on) => {
                 crate::notify::save(view.app.preferences.as_ref(), on);
             }
+            Effect::TurnNewVersion(on) => crate::new_version::turn(on),
+            Effect::DismissVersion(version) => crate::new_version::save_dismissed(version),
             Effect::SaveNamespaces(namespaces) => {
                 save_namespaces(view.app.preferences.as_ref(), &view.frame, &namespaces);
             }
@@ -1114,6 +1117,7 @@ pub fn App() -> Element {
     });
     quit::use_quit(&app.source, state);
     use_hook(notify::watch_focus);
+    use_hook(|| new_version::follow(state));
     use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
@@ -1140,6 +1144,7 @@ pub fn App() -> Element {
         handles,
         wash,
     };
+    new_version::begin(&view);
     protected::wake_after_click_guard(&view, guard_wake);
     copy_chain_when_shown(&view, copy_scheduled);
     let key_view = view.clone();

@@ -54,6 +54,7 @@
 //! Public: [`host`] (the handles of a running host and its status), [`contexts`] (the
 //! context picker), [`launch`] (the launch rule, the no-context start and a
 //! pick), [`live`] (the live host), [`issue_news`] (the new problems worth a notification),
+//! [`new_version`] (the newer versions of the app, once the user asks for them),
 //! [`palette`] (the flat index of the command palette,
 //! which the private `palette_build` fills on the engine thread). The v0.1 shell:
 //! [`app_startup`] (what a UI `main` calls after `early_startup`: the lock, the panic
@@ -89,6 +90,8 @@ pub mod host;
 pub mod issue_news;
 // The launch rule: which context opens at launch, the no-context start, a pick.
 pub mod launch;
+// The newer versions of the app: the rule, the switch, the thread (no kd-core).
+pub mod new_version;
 // The flat index of the command palette (plain data, built on the engine thread).
 pub mod palette;
 // The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).

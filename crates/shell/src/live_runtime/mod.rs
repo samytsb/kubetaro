@@ -54,6 +54,7 @@ mod secret_values_io;
 mod setup;
 mod shells_io;
 mod store_check;
+pub(crate) mod version_io;
 mod watches;
 pub(crate) mod write_target;
 

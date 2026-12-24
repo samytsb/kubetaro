@@ -375,6 +375,12 @@ pub enum Effect {
     /// Save the switch of the notifications ([`crate::notify::save`]). Off the UI thread; a
     /// failure is only logged.
     SaveNotifications(bool),
+    /// Save the switch of the newer versions; turned on, ask at once
+    /// ([`crate::new_version::turn`]). Off the UI thread; a failure is only logged.
+    TurnNewVersion(bool),
+    /// Save that this newer version is not to be shown again
+    /// ([`crate::new_version::save_dismissed`]). Off the UI thread; a failure is only logged.
+    DismissVersion(kd_shell::new_version::Version),
     /// Save the namespaces picked for every list, for the context open (off the UI
     /// thread, in `preferences.toml` only; a failure is only logged).
     SaveNamespaces(kd_api::view::NamespaceFilter),

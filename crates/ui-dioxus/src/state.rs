@@ -745,6 +745,9 @@ pub struct UiState {
     /// The notifications of the new problems: on or off; `None` where the system has none,
     /// and the "⋯" menu no switch ([`crate::notify`]).
     pub notifications: Option<bool>,
+    /// The newer versions of the app: their switch in the "⋯" menu, and the one the sidebar
+    /// foot shows ([`crate::new_version`]).
+    pub new_version: crate::new_version::NewVersionUi,
     /// The command palette (⌘K).
     pub palette: crate::palette::PaletteUi,
     /// The Issues screen: its tab, the highlighted issue, the folded groups, its pane.
@@ -947,6 +950,7 @@ impl Default for UiState {
             language_menu: crate::language::LanguageMenu::default(),
             more_menu: false,
             notifications: None,
+            new_version: crate::new_version::NewVersionUi::default(),
             palette: crate::palette::PaletteUi::default(),
             issues: crate::issues::IssuesUi::default(),
             shortcuts_open: false,

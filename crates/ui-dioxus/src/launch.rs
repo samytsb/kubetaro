@@ -23,6 +23,7 @@ use kd_tokens::room::Light;
 
 use crate::frame::SidebarFold;
 use crate::light::of_pref;
+use crate::new_version::VersionNews;
 use crate::page::{ASSET_SCHEME, AssetServer, index_html};
 use crate::ui::{App, AppContext};
 
@@ -42,8 +43,9 @@ pub struct WindowPlacement {
 /// Opens the window and runs the app until it closes. Never returns on macOS. The mode
 /// (without a saved one, the page asks the system) and the sidebar are those saved in the
 /// preferences: known before the first drawing, so that nothing changes colour or width when
-/// the window opens.
-pub fn launch(mut context: AppContext, placement: WindowPlacement) {
+/// the window opens. `versions` watches the newer versions of the app, once a context is
+/// open and while its switch is on.
+pub fn launch(mut context: AppContext, placement: WindowPlacement, versions: Option<VersionNews>) {
     let saved = context
         .preferences
         .as_ref()
@@ -53,6 +55,10 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement) {
     context.initial.fold = SidebarFold::of(saved.sidebar);
     context.initial.notifications = crate::notify::supported().then_some(saved.notifications);
     crate::notify::speak(context.catalog.locale());
+    context.initial.new_version = versions
+        .as_ref()
+        .map(VersionNews::state)
+        .unwrap_or_default();
     let config = desktop_config(
         placement,
         &kd_tokens::font_plan(),
@@ -62,6 +68,7 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement) {
     LaunchBuilder::desktop()
         .with_cfg(config)
         .with_context(context)
+        .with_context(versions)
         .launch(App);
 }
 

@@ -73,6 +73,8 @@
 //!   into safe blocks (no HTML, no link).
 //! - [`notify`]: the notifications of the new problems: what they say, how the system shows
 //!   them, and their switch.
+//! - [`new_version`]: the newer versions of the app: their switch, what the foot shows, and
+//!   the watch behind them.
 //! - [`clipboard`]: "Copier" of a Secret value, cleared after 30 s (macOS), and the
 //!   plain text of "Copier la chaîne".
 //! - [`fixture`]: the data of the Pods table (screen 2), of the ESO view, of the S1
@@ -112,6 +114,7 @@ pub mod lists;
 pub mod live;
 pub mod logs;
 pub mod matcher;
+pub mod new_version;
 pub mod notify;
 pub mod overview;
 pub mod page;

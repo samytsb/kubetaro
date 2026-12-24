@@ -92,7 +92,8 @@ Secrets are listed without their contents. Kubetaro reads the values of one Secr
 click "Show values" or open its YAML, and only if your account is allowed to.
 
 There's no account and no telemetry. The app talks to the clusters in your kubeconfig, and
-runs the login tools that kubeconfig names (`aws`, `kubelogin`…) once you've approved them.
+runs the login tools that kubeconfig names (`aws`, `kubelogin`…) once you've approved them. If
+you ask it to, it also looks on GitHub for a new version, once a day at most.
 [docs/network.md](docs/network.md) lists every request it sends.
 
 There is an assistant, and it's off until you connect it to an OpenAI-compatible server of
