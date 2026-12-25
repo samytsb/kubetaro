@@ -33,6 +33,7 @@
 pub mod command;
 #[cfg(any(test, feature = "testkit"))]
 pub mod fake;
+pub mod lifeline;
 pub mod protocol;
 mod socket;
 
@@ -173,11 +174,23 @@ impl ExecStream {
         self,
         size: TerminalSize,
         input: &mut mpsc::UnboundedReceiver<Input>,
+        output: impl FnMut(&[u8]),
+    ) -> Option<ShellEnd> {
+        self.carry(Some(size), input, output).await
+    }
+
+    /// The same; no size is sent to a program without a terminal ([`lifeline`]).
+    async fn carry(
+        self,
+        size: Option<TerminalSize>,
+        input: &mut mpsc::UnboundedReceiver<Input>,
         mut output: impl FnMut(&[u8]),
     ) -> Option<ShellEnd> {
         let (mut reader, mut writer) = tokio::io::split(self.connection);
         let mut socket = self.socket;
-        socket.send(protocol::resize(size));
+        if let Some(size) = size {
+            socket.send(protocol::resize(size));
+        }
         let mut waiting = BytesMut::from(&socket.take_outgoing()[..]);
         let mut flushed = false;
         // A connection that takes nothing more may still hold the last word of the server.

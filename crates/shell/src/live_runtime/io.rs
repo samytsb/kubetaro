@@ -74,6 +74,7 @@ use super::approvals::FileApprovals;
 use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
+use super::helm_io::{HelmService, HelmSession};
 use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
 use super::reach_io::ReachTasks;
@@ -111,6 +112,8 @@ pub(crate) struct IoContext {
     pub(crate) shells: Arc<crate::shell_sessions::Sessions>,
     /// The files of the containers.
     pub(crate) files: super::files_io::FilesService,
+    /// The changes of the releases.
+    pub(crate) helm: HelmService,
 }
 
 /// Runs the I/O side on a current-thread runtime of its own until shutdown.
@@ -216,6 +219,9 @@ struct Io {
     /// The service of the files, until `run` spawns it, and the session it reads in.
     files: Option<super::files_io::FilesService>,
     files_session: watch::Sender<Option<ClusterSession>>,
+    /// The same for `helm`.
+    helm: Option<HelmService>,
+    helm_session: watch::Sender<Option<HelmSession>>,
 }
 
 impl Io {
@@ -227,6 +233,7 @@ impl Io {
             context.config.exec.launcher.clone(),
             super::shells_io::ShellTasks::new(context.shells),
             Arc::clone(&context.files.copies),
+            Arc::clone(&context.helm.changes),
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
@@ -279,6 +286,8 @@ impl Io {
             assistant_session,
             files: Some(context.files),
             files_session: watch::Sender::new(None),
+            helm: Some(context.helm),
+            helm_session: watch::Sender::new(None),
         }
     }
 
@@ -326,6 +335,16 @@ impl Io {
         self.forwards.execute(task, session.as_ref(), environment);
     }
 
+    /// What `helm` runs in, while the session of `target` runs.
+    fn helm_session_of(&self, target: &Target) -> Option<HelmSession> {
+        Some(HelmSession {
+            cluster: self.cluster_session.clone()?,
+            environment: self.exec_environment()?,
+            config: self.config.clone(),
+            target: target.clone(),
+        })
+    }
+
     /// Whether the kubeconfig on disk now leads the context of this host to another
     /// cluster or user than the one it connected to. kubectl reads it again at every
     /// run, and nobody confirms a reconnection. A kubeconfig that cannot be read says
@@ -334,11 +353,7 @@ impl Io {
         let Ok(target) = &self.target else {
             return true;
         };
-        let read = setup::load(&self.config)
-            .and_then(|kubeconfig| setup::resolve(&kubeconfig, Some(&target.name), None));
-        read.is_ok_and(|now| {
-            now.spec.target != target.spec.target || now.spec.user_name != target.spec.user_name
-        })
+        setup::moved(&self.config, target)
     }
 
     /// Connects, runs the session, and tries again after failures, until shutdown;
@@ -350,6 +365,10 @@ impl Io {
         if let Some(files) = self.files.take() {
             let session = self.files_session.subscribe();
             tokio::spawn(super::files_io::serve(files, session));
+        }
+        if let Some(helm) = self.helm.take() {
+            let session = self.helm_session.subscribe();
+            tokio::spawn(super::helm_io::serve(helm, session));
         }
         loop {
             let (failure, automatic) = match self.attempt().await {
@@ -665,6 +684,8 @@ impl Io {
         });
         self.files_session
             .send_replace(self.cluster_session.clone());
+        self.helm_session
+            .send_replace(self.helm_session_of(&target));
         let ended = self
             .session(&mut watches, &mut detail, &mut kinds, &source)
             .await;
@@ -674,6 +695,7 @@ impl Io {
         drop(kinds);
         self.cluster_session = None;
         self.files_session.send_replace(None);
+        self.helm_session.send_replace(None);
         self.assistant_session
             .send_modify(|session| session.transport = None);
         self.protected.end_session();

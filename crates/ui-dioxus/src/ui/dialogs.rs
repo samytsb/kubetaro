@@ -173,6 +173,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
     let shells = crate::shell_panel::closing_note(catalog, &view.ui.shells);
     // So does a copy of the files of a container.
     let copy = crate::pod_files::closing_note(catalog, &view.app.source);
+    // `helm` goes on, but nothing here will say how it ends.
+    let helm = (!view.frame.changing.is_empty())
+        .then(|| catalog.text(kd_catalog::release_changes::keys::SWITCH_NOTE));
     // The text of a creation, or its objects not sent yet, go with the context too.
     let create = super::create::switch_note(view);
     let cancel_view = view.clone();
@@ -203,6 +206,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             }
             if let Some(copy) = copy {
                 p { class: "note", "{copy}" }
+            }
+            if let Some(helm) = helm {
+                p { class: "note", "{helm}" }
             }
             if let Some(create) = create {
                 p { class: "note", "{create}" }

@@ -4,6 +4,7 @@
 //! [`crate::fixture::pod_detail`]. The Secret values are fake (witness strings).
 
 use kd_api::connection::{ConnectionState, IdentityStatus};
+use kd_api::debug_shell::{DebugFacts, DebugRead};
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::protected::{
     ConfirmationRequest, DeleteConsequence, DeleteFacts, ExecFacts, ExecShellChoice,
@@ -68,6 +69,29 @@ pub fn exec_confirmation(request: u64) -> ConfirmationRequest {
     ConfirmationRequest {
         exec: Some(ExecFacts {
             program: Some(String::from("sh")),
+            debug: None,
+            connected: true,
+            kubectl: true,
+        }),
+        ..confirmation(request, action)
+    }
+}
+
+/// The popup of a debug container beside the app container of the Pod, whose read gave `pod`.
+pub fn debug_confirmation(request: u64, pod: DebugRead) -> ConfirmationRequest {
+    let action = ProtectedAction::Exec {
+        pod: exec_pod(),
+        container: DETAIL_APP_CONTAINER.to_string(),
+        shell: ExecShellChoice::KubectlDebug,
+        language: "fr".to_string(),
+    };
+    ConfirmationRequest {
+        exec: Some(ExecFacts {
+            program: None,
+            debug: Some(DebugFacts {
+                restricted: false,
+                pod,
+            }),
             connected: true,
             kubectl: true,
         }),

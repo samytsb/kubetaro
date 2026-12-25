@@ -233,6 +233,8 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
     match action {
         ProtectedAction::Exec { .. } => "protected.action.exec",
         ProtectedAction::SendFile { .. } => "protected.action.send_file",
+        ProtectedAction::UpgradeRelease { .. } => "protected.action.upgrade_release",
+        ProtectedAction::RollBackRelease { .. } => "protected.action.roll_back_release",
         ProtectedAction::Delete { .. } => "protected.action.delete",
         ProtectedAction::Edit { .. } => "protected.action.edit",
         ProtectedAction::Scale { .. } => "protected.action.scale",
@@ -268,6 +270,7 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
         ExecShellChoice::Sh => "exec.shell.sh",
         ExecShellChoice::Bash => "exec.shell.bash",
         ExecShellChoice::KubectlDebug => "exec.shell.kubectl_debug",
+        ExecShellChoice::DebugRestricted => "exec.shell.debug_restricted",
     }
 }
 
@@ -276,6 +279,8 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
 pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.exec",
     "protected.action.send_file",
+    "protected.action.upgrade_release",
+    "protected.action.roll_back_release",
     "protected.action.delete",
     "protected.action.edit",
     "protected.action.scale",
@@ -298,6 +303,7 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "exec.shell.sh",
     "exec.shell.bash",
     "exec.shell.kubectl_debug",
+    "exec.shell.debug_restricted",
 ];
 
 /// Key of the label of an overview range in the range switch ("1 h", "24 h", "7 j").
@@ -380,6 +386,7 @@ mod tests {
             ExecShellChoice::Sh,
             ExecShellChoice::Bash,
             ExecShellChoice::KubectlDebug,
+            ExecShellChoice::DebugRestricted,
         ] {
             assert!(PROTECTED_KEYS.contains(&exec_shell_key(shell)));
         }
@@ -395,6 +402,16 @@ mod tests {
                 pod: pod.clone(),
                 container: "app".to_string(),
                 file: 1,
+            },
+            ProtectedAction::UpgradeRelease {
+                release: pod.clone(),
+                change: 1,
+                revert: false,
+            },
+            ProtectedAction::RollBackRelease {
+                release: pod.clone(),
+                change: 1,
+                revision: 2,
             },
             ProtectedAction::Delete {
                 object: pod.clone(),

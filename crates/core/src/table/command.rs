@@ -79,6 +79,7 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RequestProtectedAction { .. }
         | Command::ConfirmProtectedAction { .. }
         | Command::OpenShell { .. }
+        | Command::OpenDebugShell { .. }
         | Command::ChangeProtectedOption { .. }
         | Command::CancelProtectedAction
         | Command::RequestGroupAction { .. }
@@ -163,6 +164,7 @@ impl<R: TableRow> Table<R> {
             | Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::OpenShell { .. }
+            | Command::OpenDebugShell { .. }
             | Command::ChangeProtectedOption { .. }
             | Command::CancelProtectedAction
             | Command::RequestGroupAction { .. }

@@ -100,6 +100,8 @@ pub mod palette;
 pub mod pod_files;
 // The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).
 pub mod pod_shell;
+// The upgrade and the roll back of a Helm release (plain data; `helm_changes` holds them).
+pub mod release_changes;
 // The names of the stories of the dataset the testkit serves (tests only).
 #[cfg(any(test, feature = "testkit"))]
 pub mod stories;
@@ -153,6 +155,9 @@ mod group;
 mod access;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
+// The change of a release being prepared and those that run (uses kd-core `helm`);
+// `release_changes` is their public face.
+mod helm_changes;
 // The generic browser: the table and detail of any kind.
 mod kinds;
 mod live_runtime;

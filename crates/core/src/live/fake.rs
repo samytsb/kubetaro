@@ -150,6 +150,21 @@ enum Outcome {
     Hang,
     /// The connection becomes the terminal of this program.
     Exec(FakeProgram),
+    /// The response is made from the body of the request.
+    Computed(Compute),
+}
+
+/// Makes a response from the body of a request.
+type Answer = dyn Fn(&[u8]) -> FakeResponse + Send + Sync;
+
+/// An [`Answer`] a scripted response keeps.
+#[derive(Clone)]
+struct Compute(Arc<Answer>);
+
+impl fmt::Debug for Compute {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Compute")
+    }
 }
 
 /// A scripted response.
@@ -222,6 +237,14 @@ impl FakeResponse {
     pub fn exec(program: FakeProgram) -> Self {
         let mut response = FakeResponse::status(101);
         response.outcome = Outcome::Exec(program);
+        response
+    }
+
+    /// The response `answer` makes from the body of the request, at each request: a server that
+    /// remembers what it was sent.
+    pub fn computed(answer: impl Fn(&[u8]) -> FakeResponse + Send + Sync + 'static) -> Self {
+        let mut response = FakeResponse::status(200);
+        response.outcome = Outcome::Computed(Compute(Arc::new(answer)));
         response
     }
 
@@ -584,13 +607,17 @@ impl FakeApiServer {
 impl ApiTransport for FakeApiServer {
     fn send(&self, request: ApiRequest) -> BoxFuture<'_, Result<ApiResponse, TransportError>> {
         let recorded = RecordedRequest::from_request(&request);
-        let response = self.next_response(recorded);
+        let mut response = self.next_response(recorded);
+        if let Outcome::Computed(answer) = &response.outcome {
+            response = (answer.0)(request.body());
+        }
         Box::pin(async move {
             tokio::time::sleep(response.delay).await;
             match response.outcome.clone() {
                 Outcome::Respond => Ok(response.into_response()),
                 Outcome::Fail(error) => Err(error),
-                Outcome::Hang => std::future::pending().await,
+                // A computed response is never another one to compute.
+                Outcome::Hang | Outcome::Computed(_) => std::future::pending().await,
                 Outcome::Exec(program) => Ok(program.answer(&request)),
             }
         })
@@ -697,6 +724,27 @@ mod tests {
         let body = bare.body_mut().next_chunk().await.unwrap().unwrap();
         assert_eq!(&body[..], br#"{"kind":"PartialObjectMetadata"}"#);
         assert!(server.unmatched().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_response_can_be_made_from_the_request() {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::post("/echo"),
+            FakeResponse::computed(|body| FakeResponse::json(201, &String::from_utf8_lossy(body))),
+        );
+        let request = http::Request::post("/echo")
+            .body(b"[1]".to_vec())
+            .expect("a request");
+        let mut response = server.send(request).await.expect("an answer");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let body = response
+            .body_mut()
+            .next_chunk()
+            .await
+            .expect("a read")
+            .expect("a body");
+        assert_eq!(&body[..], b"[1]");
     }
 
     #[tokio::test]

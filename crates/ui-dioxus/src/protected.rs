@@ -55,6 +55,7 @@ use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis}
 use kd_catalog::Locale;
 
 use crate::create::{CreateData, CreateStage, CreateUi};
+use crate::debug_shell::{DebugAsk, Stage as DebugStage};
 use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
 use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
@@ -84,6 +85,9 @@ pub struct ProtectedUi {
     pub group: GroupUi,
     /// The editor of "Créer depuis un YAML…", while it is open.
     pub create: Option<CreateUi>,
+    /// The image of a debug container that failed, for the field of the next popup
+    /// ("Changer d'image…").
+    pub debug_retry: Option<String>,
 }
 
 /// The dialog of "Mettre à l'échelle…": one number field, prefilled with the replicas
@@ -135,6 +139,10 @@ pub enum ConfirmButton {
     Names,
     /// The box to tick of a refresh or a sync ([`crate::operate::option`]).
     Option,
+    /// The field of the image of a debug container ([`crate::debug_shell`]).
+    Image,
+    /// "En ajouter un autre", when a debug container runs already.
+    Another,
 }
 
 /// The confirmation popup of a request of the host.
@@ -164,6 +172,8 @@ pub struct ConfirmPopup {
     pub asked: Option<crate::operate::Asked>,
     /// Its first request, and when it opened.
     pub first: Option<(u64, Instant)>,
+    /// What the user changed in the popup of a debug container.
+    pub debug: DebugAsk,
 }
 
 /// The container chooser of an exec: the containers of the Pod, the keyboard row on
@@ -176,6 +186,8 @@ pub struct ContainerChooser {
     pub containers: Vec<String>,
     /// The keyboard row.
     pub cursor: usize,
+    /// Those a debug container can be beside: not an init container, nor a debug one.
+    pub debuggable: Vec<String>,
 }
 
 impl ContainerChooser {
@@ -214,6 +226,17 @@ pub enum Toast {
         code: Code,
         /// Its parameters.
         params: Params,
+    },
+    /// How the change of a Helm release ended ([`crate::release_changes::tell`]).
+    Release {
+        /// The key of its text.
+        text: &'static str,
+        /// The name of the release.
+        name: String,
+        /// The number of the revision it made.
+        revision: u32,
+        /// The revision that came back, for a roll back.
+        to: u32,
     },
     /// "Suppression demandée : Pod api-0".
     DeleteRequested {
@@ -439,6 +462,8 @@ impl ProtectedData {
             Event::ShellOpened { pod } => self.close_dialog_of(&pod),
             // The Files tab shows how it goes ([`crate::pod_files`]).
             Event::FileSending { pod } => self.close_dialog_of(&pod),
+            // The page of the release shows how it goes ([`crate::release_changes`]).
+            Event::ReleaseChanging { release } => self.close_dialog_of(&release),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
                 // A drain answers with the exec events: its "pod" is the Node.
@@ -701,7 +726,7 @@ impl ProtectedData {
         }
     }
 
-    fn toast(&mut self, toast: Toast) {
+    pub(crate) fn toast(&mut self, toast: Toast) {
         self.notice = Some(ProtectedNotice::Toast {
             toast,
             shown_at: None,
@@ -850,6 +875,8 @@ pub enum ActionKind {
     Renew,
     /// "Revenir en arrière…": the popup of the host.
     Rollback,
+    /// "Mettre à jour…" of a Helm release: its page, then the popup of the host.
+    Upgrade,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,
@@ -1056,6 +1083,7 @@ pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant)
                 focus: Some(ConfirmButton::Cancel),
                 asked,
                 first: Some((first, now)),
+                debug: crate::debug_shell::first_ask(ui.debug_retry.take(), data),
                 ..ConfirmPopup::default()
             },
             None => ConfirmPopup::default(),
@@ -1107,6 +1135,9 @@ pub fn action_guarded(ui: &UiState, data: &ProtectedData) -> bool {
 /// the focus no more: Enter activates nothing. `None` while its guard runs, once it was
 /// sent (no double send), while the popup reads what it asks about, or without a popup.
 pub fn press_action(ui: &mut UiState, data: &ProtectedData) -> Option<Command> {
+    if let Some(ProtectedModal::Debug(_)) = modal(ui, data) {
+        return crate::debug_shell::press(ui, data);
+    }
     let request = take_press(ui, data)?;
     let in_app = data
         .confirmation
@@ -1135,17 +1166,18 @@ pub fn press_terminal(ui: &mut UiState, data: &ProtectedData) -> Option<Command>
 }
 
 /// Whether the popup has the second button: the shell can open in the app, which is what
-/// its action button does, and in the terminal of the user.
+/// its action button does, and in the terminal of the user. Never for a debug container of the
+/// app: kubectl would add another one, that nothing ends.
 pub fn offers_terminal(request: &ConfirmationRequest) -> bool {
     request
         .exec
         .as_ref()
-        .is_some_and(|facts| facts.in_app() && facts.in_terminal())
+        .is_some_and(|facts| facts.in_app() && facts.in_terminal() && facts.debug.is_none())
 }
 
 /// Takes the one press of the popup, for its request; `None` while its guard runs, once
 /// it was sent, or without a popup.
-fn take_press(ui: &mut UiState, data: &ProtectedData) -> Option<u64> {
+pub(crate) fn take_press(ui: &mut UiState, data: &ProtectedData) -> Option<u64> {
     let request = pending_request(data)?;
     if action_guarded(ui, data) || ui.protected.popup.sent || crate::operate::reads(data) {
         return None;
@@ -1198,6 +1230,7 @@ pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
     let containers: Vec<String> = pod
         .containers
         .iter()
+        .filter(|container| crate::debug_shell::can_enter(container))
         .map(|container| container.name.clone())
         .collect();
     if containers.is_empty() {
@@ -1212,6 +1245,7 @@ pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
         pod: detail.key.clone(),
         containers,
         cursor,
+        debuggable: crate::debug_shell::debuggable(&pod.containers),
     })
 }
 
@@ -1242,6 +1276,27 @@ pub fn exec_request(chooser: &ContainerChooser, language: Locale) -> Option<Comm
             pod: chooser.pod.clone(),
             container,
             shell: ExecShellChoice::Settings,
+            language: language.code().to_string(),
+        },
+    })
+}
+
+/// The request of a debug container beside the container of row `index` of the chooser.
+/// `None` beside one that cannot have it.
+pub fn debug_request(
+    chooser: &ContainerChooser,
+    index: usize,
+    language: Locale,
+) -> Option<Command> {
+    let container = chooser.containers.get(index)?;
+    if !chooser.debuggable.contains(container) {
+        return None;
+    }
+    Some(Command::RequestProtectedAction {
+        action: ProtectedAction::Exec {
+            pod: chooser.pod.clone(),
+            container: container.clone(),
+            shell: ExecShellChoice::KubectlDebug,
             language: language.code().to_string(),
         },
     })
@@ -1451,6 +1506,8 @@ pub enum ProtectedModal {
     Scale(ScaleDialog),
     /// The confirmation popup of the host.
     Confirm(Box<ConfirmationRequest>),
+    /// The one of a debug container, in one of its forms ([`crate::debug_shell`]).
+    Debug(DebugStage),
     /// The dialog of the replicas of a group.
     GroupScale(GroupScale),
     /// The popup of a group action, at its step, with a box to tick (`option`) or not.
@@ -1475,7 +1532,11 @@ pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
         return Some(ProtectedModal::Group { step, option });
     }
     if let Some(request) = &data.confirmation {
-        return Some(ProtectedModal::Confirm(request.clone()));
+        let debug = crate::debug_shell::stage(request, &ui.protected.popup);
+        return Some(debug.map_or_else(
+            || ProtectedModal::Confirm(request.clone()),
+            ProtectedModal::Debug,
+        ));
     }
     if let Some(stage) = crate::create::editor_stage(&ui.protected) {
         return Some(ProtectedModal::Create(stage));
@@ -1503,11 +1564,17 @@ pub enum ProtectedKey {
     Press,
     /// Enter while "Dans mon terminal" has the focus: press it ([`press_terminal`]).
     PressTerminal,
+    /// Enter while "En ajouter un autre" has the focus: press it
+    /// ([`crate::debug_shell::add_another`]).
+    PressAnother,
     /// Tab or Shift+Tab in the popup: the focus goes to this button (it stays in the
     /// popup).
     Focus(ConfirmButton),
     /// Enter in the chooser: ask for the exec into the selected container.
     Choose,
+    /// `d` in the chooser: ask for a debug container beside the selected one
+    /// ([`debug_request`]).
+    ChooseDebug,
     /// Enter in the scale dialog: ask for the popup of the scale ([`submit_scale`]).
     Submit,
     /// j/k or the arrows in the chooser.
@@ -1552,7 +1619,13 @@ pub fn modal_key(
             Some(ConfirmButton::Cancel) => ProtectedKey::Cancel,
             Some(ConfirmButton::Action) => ProtectedKey::Press,
             Some(ConfirmButton::Terminal) => ProtectedKey::PressTerminal,
-            Some(ConfirmButton::Names | ConfirmButton::Option) | None => ProtectedKey::Hold,
+            Some(
+                ConfirmButton::Names
+                | ConfirmButton::Option
+                | ConfirmButton::Image
+                | ConfirmButton::Another,
+            )
+            | None => ProtectedKey::Hold,
         },
         (ProtectedModal::Confirm(request), KeyName::Tab) => {
             use ConfirmButton::{Action, Cancel, Option, Terminal};
@@ -1568,6 +1641,10 @@ pub fn modal_key(
         }
         (ProtectedModal::Confirm(_), KeyName::Char(text)) if text == " " => ProtectedKey::Pass,
         (ProtectedModal::Confirm(_), _) => ProtectedKey::Hold,
+        (ProtectedModal::Debug(stage), _) => crate::debug_shell::key(*stage, focus, input),
+        (ProtectedModal::Chooser(_), KeyName::Char(text)) if text == "d" => {
+            ProtectedKey::ChooseDebug
+        }
         (ProtectedModal::Chooser(_), KeyName::Enter) => ProtectedKey::Choose,
         (ProtectedModal::Chooser(_), KeyName::ArrowDown) => ProtectedKey::Move(1),
         (ProtectedModal::Chooser(_), KeyName::ArrowUp) => ProtectedKey::Move(-1),
@@ -1590,7 +1667,7 @@ pub fn modal_key(
 
 /// The stop after `focus` in `stops` (before it with `back`), round and round. None when
 /// the focus is on none of them.
-fn next_stop(
+pub(crate) fn next_stop(
     stops: &[ConfirmButton],
     focus: Option<ConfirmButton>,
     back: bool,

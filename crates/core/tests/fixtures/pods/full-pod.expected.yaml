@@ -67,6 +67,10 @@ init_container_statuses:
     ready: true
     started: true
     state: running
+ephemeral_container_statuses:
+  - name: debugger
+    ready: false
+    state: {terminated: {reason: Error, exit_code: 137}}
 container_statuses:
   - name: api
     ready: false

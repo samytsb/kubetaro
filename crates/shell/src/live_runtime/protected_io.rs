@@ -52,6 +52,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
+use kd_api::debug_shell::{DebugEnd, DebugRead};
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::rollout::RollbackFacts;
 use kd_api::text::display_safe;
@@ -73,10 +74,11 @@ use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
 use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
-use super::{ClusterSession, EngineInput, create_io, operator_io, rollout_io};
+use super::{ClusterSession, EngineInput, create_io, debug_io, operator_io, rollout_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
 use crate::file_copies::Copies;
+use crate::helm_changes::Changes;
 use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask, ReadFacts};
 use crate::terminal::LauncherHandle;
 
@@ -98,9 +100,13 @@ pub(super) struct ProtectedTasks {
     pub(super) shells: ShellTasks,
     /// The files of the containers: a confirmed one goes with the other copies.
     pub(super) files: Arc<Copies>,
+    /// The changes of the releases: a confirmed one is checked, then `helm` runs it.
+    releases: Arc<Changes>,
     /// The reads of the popups of a sync and of a rollback: their numbers and tasks
     /// (aborted at the end of the session).
     facts_reads: Vec<(u64, JoinHandle<()>)>,
+    /// The reads of the popups of a debug container (aborted at the end of the session too).
+    debug_reads: Vec<(u64, JoinHandle<()>)>,
 }
 
 impl ProtectedTasks {
@@ -110,6 +116,7 @@ impl ProtectedTasks {
         launcher: LauncherHandle,
         shells: ShellTasks,
         files: Arc<Copies>,
+        releases: Arc<Changes>,
     ) -> Self {
         ProtectedTasks {
             inputs,
@@ -120,7 +127,9 @@ impl ProtectedTasks {
             writes: Vec::new(),
             shells,
             files,
+            releases,
             facts_reads: Vec::new(),
+            debug_reads: Vec::new(),
         }
     }
 
@@ -173,6 +182,31 @@ impl ProtectedTasks {
                     },
                 ),
             },
+            ProtectedTask::ReadDebug { id, pod, container } => match session {
+                Some(session) => {
+                    self.debug_reads.retain(|(_, task)| !task.is_finished());
+                    let inputs = self.inputs.clone();
+                    let session = session.clone();
+                    let task = tokio::spawn(async move {
+                        let read = debug_io::read(&session, &pod, &container).await;
+                        let read = ProtectedInput::DebugRead { id, read };
+                        let _ = inputs.send(EngineInput::Protected(read));
+                    });
+                    self.debug_reads.push((id, task));
+                }
+                None => refuse(
+                    &self.inputs,
+                    ProtectedTask::ReadDebug { id, pod, container },
+                ),
+            },
+            ProtectedTask::DebugShell { id, order } => match session {
+                Some(session) => {
+                    self.shells.open_debug(session, *order);
+                    let opened = ProtectedInput::Shell { id };
+                    let _ = self.inputs.send(EngineInput::Protected(opened));
+                }
+                None => refuse(&self.inputs, ProtectedTask::DebugShell { id, order }),
+            },
             // The copy says the rest, that the app is offline too.
             ProtectedTask::SendFile {
                 id,
@@ -186,6 +220,27 @@ impl ProtectedTasks {
                     .send(EngineInput::Protected(ProtectedInput::FileSent {
                         id,
                         file,
+                        sent,
+                    }));
+            }
+            // The page of the release says the rest, that the app is offline too.
+            ProtectedTask::ChangeRelease { id, action } => {
+                let sent = match &action {
+                    ProtectedAction::UpgradeRelease {
+                        release,
+                        change,
+                        revert,
+                    } => self.releases.confirm(*change, release, *revert),
+                    ProtectedAction::RollBackRelease {
+                        release, change, ..
+                    } => self.releases.confirm(*change, release, false),
+                    _ => false,
+                };
+                let _ = self
+                    .inputs
+                    .send(EngineInput::Protected(ProtectedInput::ReleaseSent {
+                        id,
+                        action,
                         sent,
                     }));
             }
@@ -277,6 +332,15 @@ impl ProtectedTasks {
                     id,
                     result,
                 }));
+        }
+        for (id, task) in std::mem::take(&mut self.debug_reads) {
+            if task.is_finished() {
+                continue;
+            }
+            task.abort();
+            let read = DebugRead::Refused(DebugEnd::Unreachable);
+            let read = ProtectedInput::DebugRead { id, read };
+            let _ = self.inputs.send(EngineInput::Protected(read));
         }
         for (id, task) in std::mem::take(&mut self.edits) {
             if task.is_finished() {
@@ -664,6 +728,8 @@ fn write_of(
         ),
         ProtectedAction::Exec { .. }
         | ProtectedAction::SendFile { .. }
+        | ProtectedAction::UpgradeRelease { .. }
+        | ProtectedAction::RollBackRelease { .. }
         | ProtectedAction::Delete { .. }
         | ProtectedAction::Edit { .. }
         | ProtectedAction::Drain { .. } => return None,
@@ -797,6 +863,7 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
     let input = match task {
         ProtectedTask::Exec { id, .. }
         | ProtectedTask::Shell { id, .. }
+        | ProtectedTask::DebugShell { id, .. }
         | ProtectedTask::Drain { id, .. } => ProtectedInput::Exec {
             id,
             outcome: ExecOutcome::Unavailable {
@@ -807,6 +874,11 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
         ProtectedTask::SendFile { id, file, .. } => ProtectedInput::FileSent {
             id,
             file,
+            sent: false,
+        },
+        ProtectedTask::ChangeRelease { id, action } => ProtectedInput::ReleaseSent {
+            id,
+            action,
             sent: false,
         },
         ProtectedTask::Delete { id, .. } => ProtectedInput::Delete {
@@ -841,6 +913,10 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
         ProtectedTask::ReadFacts { id, .. } => ProtectedInput::FactsRead {
             id,
             result: Err((Code::ProtectedOffline, Params::new())),
+        },
+        ProtectedTask::ReadDebug { id, .. } => ProtectedInput::DebugRead {
+            id,
+            read: DebugRead::Refused(DebugEnd::Unreachable),
         },
     };
     let _ = inputs.send(EngineInput::Protected(input));

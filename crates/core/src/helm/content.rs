@@ -67,42 +67,43 @@ pub async fn read_content(
     release: &ObjectKey,
     revision: u32,
 ) -> ContentOutcome {
+    match read_packed(transport, release, revision, decode).await {
+        Ok(content) => ContentOutcome::Read(Box::new(content)),
+        Err((code, params)) => ContentOutcome::Failed { code, params },
+    }
+}
+
+/// Reads the Secret of `revision` of `release` (one `GET`), and what `read` finds in its
+/// data, given with the name of the release and the revision.
+pub(super) async fn read_packed<T: Send + 'static>(
+    transport: &dyn ApiTransport,
+    release: &ObjectKey,
+    revision: u32,
+    read: fn(&[u8], &str, u32) -> Result<T, Code>,
+) -> Result<T, (Code, Params)> {
     let secret = ObjectKey {
         kind: Kind::Secret,
         namespace: release.namespace.clone(),
         name: secret_name(&release.name, revision),
     };
-    let Some(read) = SecretRead::of(&secret).filter(|_| kd_api::helm::is_release(release.kind))
+    let Some(secret) = SecretRead::of(&secret).filter(|_| kd_api::helm::is_release(release.kind))
     else {
-        return ContentOutcome::Failed {
-            code: Code::ProtectedInvalidTarget,
-            params: Params::new(),
-        };
+        return Err((Code::ProtectedInvalidTarget, Params::new()));
     };
-    let failed = |code: Code| ContentOutcome::Failed {
-        code,
-        params: read.params(),
-    };
-    let values = match read_secret_values(transport, &read).await {
+    let failed = |code: Code| (code, secret.params());
+    let values = match read_secret_values(transport, &secret).await {
         SecretValuesOutcome::Read(values) => values.values,
-        SecretValuesOutcome::Failed { code, params } => {
-            return ContentOutcome::Failed { code, params };
-        }
+        SecretValuesOutcome::Failed { code, params } => return Err((code, params)),
     };
     let Some(packed) = values.into_iter().find(|value| value.key == DATA_KEY) else {
-        return failed(Code::RevealInvalidAnswer);
+        return Err(failed(Code::RevealInvalidAnswer));
     };
     let name = release.name.clone();
     // Unpacking a large chart takes a while: not on the thread of the watches.
-    let decoded = tokio::task::spawn_blocking(move || {
-        decode(packed.value.expose().as_bytes(), &name, revision)
-    })
-    .await;
-    match decoded {
-        Ok(Ok(content)) => ContentOutcome::Read(Box::new(content)),
-        Ok(Err(code)) => failed(code),
-        Err(_) => failed(Code::RevealInvalidAnswer),
-    }
+    tokio::task::spawn_blocking(move || read(packed.value.expose().as_bytes(), &name, revision))
+        .await
+        .unwrap_or(Err(Code::RevealInvalidAnswer))
+        .map_err(failed)
 }
 
 /// The content in `packed`, the data of the Secret of `revision` of `name`.
@@ -118,7 +119,7 @@ pub(super) fn decode(packed: &[u8], name: &str, revision: u32) -> Result<Release
 }
 
 /// Decodes the base64 of `packed`, then the gzip inside, when there is one.
-fn unpack(packed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Code> {
+pub(super) fn unpack(packed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Code> {
     let bytes = STANDARD
         .decode(packed.trim_ascii())
         .map(Zeroizing::new)
@@ -262,7 +263,7 @@ fn merge_maps(mut user: Map<String, Value>, defaults: Map<String, Value>) -> Map
 
 /// The identity of each object of a manifest, in its order: its `apiVersion`, `kind`,
 /// name and namespace. A document without a kind or a name is skipped.
-fn objects_of(manifest: &str) -> Vec<ReleaseObject> {
+pub(super) fn objects_of(manifest: &str) -> Vec<ReleaseObject> {
     let mut objects = Vec::new();
     let mut head = Head::default();
     for line in manifest.lines() {

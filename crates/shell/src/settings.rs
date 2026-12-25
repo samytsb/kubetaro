@@ -59,6 +59,8 @@
 //! sidebar = "folded"
 //! # A notification for each new problem while the window is not in front.
 //! notifications = true
+//! # The image of the debug containers, when it is not busybox:1.36.
+//! debug_image = "nicolaka/netshoot:v0.13"
 //!
 //! # The newer versions of Kubetaro: the switch, the last request, what it said.
 //! [new_version]
@@ -110,6 +112,9 @@
 //!   window.
 //! - `notifications`: `true` once the user turned them on in the "⋯" menu; left out
 //!   otherwise.
+//! - `debug_image`: the image the last debug shell started with
+//!   ([`kd_api::debug_shell`]); left out when it is the usual one. A value that is not the
+//!   name of an image is ignored.
 //! - `[new_version]`: whether the app asks GitHub for its latest version, when it last did
 //!   (kept while the switch is off: a day holds one request at most), the version it named
 //!   and the one the user dismissed ([`crate::new_version`]); left out until the switch is
@@ -154,6 +159,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use kd_api::debug_shell::{DEFAULT_IMAGE, is_image_name};
 use kd_api::{Code, Params, codes::param};
 use kd_catalog::Locale;
 use serde::{Deserialize, Serialize};
@@ -708,6 +714,9 @@ pub struct Preferences {
     /// A notification of the system says each new problem while the window is not in front
     /// ([`crate::issue_news`]). Off until the user turns it on.
     pub notifications: bool,
+    /// The image the last debug shell started with; `None`: the usual one
+    /// ([`Preferences::debug_image`]).
+    pub debug_image: Option<String>,
     /// The newer versions of the app (`[new_version]`). Off until the user turns it on.
     pub new_version: NewVersionPrefs,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
@@ -717,6 +726,13 @@ pub struct Preferences {
     pub namespaces: BTreeMap<String, BTreeSet<String>>,
     /// The Prometheus of each context where the user picked one (`[prometheus]`).
     pub prometheus: BTreeMap<String, kd_api::usage_history::PrometheusTarget>,
+}
+
+impl Preferences {
+    /// The image the popup of a debug container proposes.
+    pub fn debug_image(&self) -> &str {
+        self.debug_image.as_deref().unwrap_or(DEFAULT_IMAGE)
+    }
 }
 
 /// Reads the preferences at `path`. Never fails: a missing file gives the defaults
@@ -784,6 +800,13 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         None => {}
         Some(toml::Value::Boolean(on)) => preferences.notifications = *on,
         Some(_) => ignored("notifications is not a boolean"),
+    }
+    match table.get("debug_image") {
+        None => {}
+        Some(toml::Value::String(image)) if is_image_name(image) => {
+            preferences.debug_image = Some(image.clone());
+        }
+        Some(_) => ignored("debug_image is not the name of an image"),
     }
     preferences.new_version = NewVersionPrefs::read(table.get("new_version"), &ignored);
     match table.get("assistant") {
@@ -995,6 +1018,8 @@ struct WrittenPreferences<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    debug_image: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     new_version: Option<WrittenNewVersion>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<WrittenAssistant<'a>>,
@@ -1027,6 +1052,7 @@ const PREFERENCES_HEADER: &str = "\
 # light: \"day\" (light) or \"night\" (dark); without it, the mode of the system.
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # notifications: true says each new problem while the window is not in front.
+# debug_image: the image of the debug containers (absent: busybox:1.36).
 # [new_version]: on = true asks GitHub for the latest version of Kubetaro, once a day
 # at most (checked: the last time; latest: its answer; dismissed: not shown again).
 # [assistant]: base URL and model of the cluster assistant (the API key is
@@ -1084,6 +1110,7 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         light: preferences.light.map(LightPref::code),
         sidebar: preferences.sidebar.map(SidebarPref::code),
         notifications: preferences.notifications,
+        debug_image: preferences.debug_image.as_deref(),
         new_version: preferences.new_version.written(),
         assistant,
         namespaces,
@@ -1166,6 +1193,9 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     let light = pick(mine.light != base.light).light;
     let sidebar = pick(mine.sidebar != base.sidebar).sidebar;
     let notifications = pick(mine.notifications != base.notifications).notifications;
+    let debug_image = pick(mine.debug_image != base.debug_image)
+        .debug_image
+        .clone();
     let new_version =
         NewVersionPrefs::merged(&base.new_version, &mine.new_version, &theirs.new_version);
     // The assistant fields merge one by one, like `language`.
@@ -1212,6 +1242,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         light,
         sidebar,
         notifications,
+        debug_image,
         new_version,
         assistant,
         namespaces,
@@ -1368,6 +1399,15 @@ impl PreferencesWriter {
     /// Turns the notifications of the new problems on or off.
     pub fn set_notifications(&self, on: bool) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.notifications = on)
+    }
+
+    /// Records the image a debug shell started with. Nothing is written when it is the one kept.
+    pub fn set_debug_image(&self, image: &str) -> Option<std::thread::JoinHandle<()>> {
+        if self.current().debug_image() == image {
+            return None;
+        }
+        let image = (image != DEFAULT_IMAGE).then(|| image.to_string());
+        self.update(|preferences| preferences.debug_image = image)
     }
 
     /// The namespaces picked for every list in `context` (empty: every namespace, or

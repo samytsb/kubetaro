@@ -8,10 +8,12 @@
 
 use std::path::{Path, PathBuf};
 
+use kd_api::debug_shell::DebugEnd;
 use kd_api::detail::YamlText;
 use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::secret_values::{RevealedEncoding, RevealedValue, SecretValue};
 use kd_api::{Event, Kind, ObjectKey};
+use kd_core::debug_container::{self, DebugOrder, PodPlace};
 use kd_core::exec_stream::fake::{FakeProgram, FromApp};
 use kd_core::exec_stream::{ExecRequest, ExecStream, Input};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
@@ -40,8 +42,12 @@ const HTTP_BODY: &str = "witness-http-body-d00d";
 const OPENSHIFT_TOKEN: &str = "sha256~witness-openshift-token-7c1a";
 const SHELL_TYPED: &str = "witness-shell-typed-2b8e";
 const SHELL_SHOWN: &str = "witness-shell-shown-c07d";
+const DEBUG_IMAGE: &str = "witness.example.com/witness-debug-image-5e0c";
+const NODE_SAID: &str = "witness-node-message-71fa";
 const FILE_NAME: &str = "witness-file-name-90ab";
 const FILE_CONTENT: &str = "witness-file-content-d1e2";
+const HELM_VALUE: &str = "witness-helm-value-58fe";
+const HELM_SAID: &str = "witness-helm-said-3a10";
 
 /// Allowed in the logs: names (context, namespace, object, user).
 const CONTEXT_NAME: &str = "prod-eu-witness-context";
@@ -100,6 +106,46 @@ fn run_a_shell() {
         });
 }
 
+/// A debug container that cannot start: the image the user typed and what the Node says of it.
+fn start_a_debug_container() {
+    let pod = "/api/v1/namespaces/payments/pods/api-0";
+    let server = FakeApiServer::new();
+    let waiting = serde_json::json!({
+        "metadata": {"name": "api-0", "uid": "6f1c2d3e-0000-4000-8000-000000000001"},
+        "status": {"phase": "Running", "ephemeralContainerStatuses": [{
+            "name": "debugger-ab12c",
+            "state": {"waiting": {"reason": "ErrImagePull", "message": NODE_SAID}},
+        }]},
+    });
+    let waiting = FakeResponse::json(200, &waiting.to_string());
+    let write = RouteMatch::new(http::Method::PATCH, &format!("{pod}/ephemeralcontainers"));
+    server.on(write, waiting.clone());
+    server.on(RouteMatch::get(pod), waiting);
+    let order = DebugOrder {
+        place: PodPlace {
+            namespace: "payments".to_string(),
+            pod: "api-0".to_string(),
+        },
+        uid: "6f1c2d3e-0000-4000-8000-000000000001".to_string(),
+        name: "debugger-ab12c".to_string(),
+        image: DEBUG_IMAGE.to_string(),
+        target: None,
+        restricted_user: None,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        debug_container::add(&server, &order).await.expect("added");
+        let end = debug_container::wait(&server, &order).await;
+        let end = end.expect_err("no image");
+        assert!(matches!(&end, DebugEnd::Image { message, .. } if message == NODE_SAID));
+        // The app logs its name alone.
+        tracing::info!(end = end.name(), "debug container answered");
+    });
+}
+
 /// A file of a container copied here: its path and what it holds go through the same
 /// connection.
 fn copy_a_file() {
@@ -147,6 +193,68 @@ fn copy_a_file() {
         state: kd_api::pod_files::FolderState::Reading,
     };
     tracing::trace!(?folder, "folder on screen");
+}
+
+/// The change of a Helm release, as it goes from the host to the page: the values it starts
+/// from, what changes in them, and what `helm` said.
+fn change_a_release() {
+    use kd_api::edit::{EditChange, EditChangeKind};
+    use kd_api::helm_change::{
+        ChangeGoal, ChangeProblem, ChangeReview, ChangeStep, ChangeView, ChartSource, KeptChart,
+        OperationState, ReleaseOperation, UpgradeBase,
+    };
+
+    let said = || RevealedValue::new(RevealedEncoding::Text, HELM_SAID.to_string().into());
+    let release = kd_api::helm::release_key("payments", "ledger");
+    let field = EditChange {
+        path: "database.host".to_string(),
+        kind: EditChangeKind::Changed,
+        before: Some(HELM_VALUE.to_string()),
+        after: Some(HELM_VALUE.to_string()),
+        masked: false,
+    };
+    let review = ChangeReview {
+        chart_before: Default::default(),
+        chart_after: Default::default(),
+        objects: Vec::new(),
+        more_objects: 0,
+        same_objects: 0,
+        values: vec![field],
+        more_values: 0,
+        hooks: Vec::new(),
+        flux: false,
+    };
+    let view = ChangeView {
+        id: 1,
+        release: release.clone(),
+        from: 3,
+        goal: ChangeGoal::Upgrade,
+        base: Some(std::sync::Arc::new(UpgradeBase {
+            chart: Default::default(),
+            kept: KeptChart::Whole,
+            values: RevealedValue::new(RevealedEncoding::Text, HELM_VALUE.to_string().into()),
+        })),
+        step: ChangeStep::Reviewed(std::sync::Arc::new(review)),
+    };
+    tracing::trace!(?view, "helm change reviewed");
+    let operation = ReleaseOperation {
+        id: 1,
+        release: release.clone(),
+        goal: ChangeGoal::Upgrade,
+        from: 3,
+        to: 4,
+        started_at: 0,
+        state: OperationState::Failed {
+            problem: ChangeProblem::Said(Some(said())),
+            reverted: false,
+        },
+    };
+    tracing::trace!(?operation, "helm change ended");
+    // The host, which no thread answers here: what it is given is not in its `Debug`.
+    let host = kd_shell::release_changes::ReleaseChanges::default();
+    host.edit(&release, 3);
+    host.check(HELM_VALUE.to_string(), ChartSource::Kept);
+    tracing::trace!(?host, "helm host");
 }
 
 /// Standard base64 (the scan also looks for the encoded forms).
@@ -287,7 +395,9 @@ fn log_everything() {
         }),
     };
     tracing::trace!(event = ?release, "helm release shown");
+    change_a_release();
     run_a_shell();
+    start_a_debug_container();
     copy_a_file();
     // The edit of a Secret: its draft, as the UI sends it, prints its length only.
     let review = kd_api::Command::ReviewEdit {
@@ -391,8 +501,12 @@ fn no_item_of_the_canonical_list_reaches_the_log_files() {
         OPENSHIFT_TOKEN,
         SHELL_TYPED,
         SHELL_SHOWN,
+        DEBUG_IMAGE,
+        NODE_SAID,
         FILE_NAME,
         FILE_CONTENT,
+        HELM_VALUE,
+        HELM_SAID,
     ];
     for witness in witnesses {
         assert!(!text.contains(witness), "{witness} logged:\n{text}");

@@ -27,6 +27,8 @@ use crate::model::undecoded::DecodeError;
 const CONTAINER_STATUSES_PATH: &str = "status.containerStatuses";
 /// JSON path of `status.initContainerStatuses`.
 const INIT_CONTAINER_STATUSES_PATH: &str = "status.initContainerStatuses";
+/// JSON path of `status.ephemeralContainerStatuses`.
+const EPHEMERAL_CONTAINER_STATUSES_PATH: &str = "status.ephemeralContainerStatuses";
 
 /// Converts a decoded wire Pod into the compact [`Pod`].
 pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, DecodeError> {
@@ -81,6 +83,11 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
         init_container_statuses: container_statuses(
             status.init_container_statuses,
             INIT_CONTAINER_STATUSES_PATH,
+            interner,
+        )?,
+        ephemeral_container_statuses: container_statuses(
+            status.ephemeral_container_statuses,
+            EPHEMERAL_CONTAINER_STATUSES_PATH,
             interner,
         )?,
         requests,
@@ -408,8 +415,8 @@ fn condition_status(text: &str, interner: &mut Interner) -> ConditionStatus {
     }
 }
 
-/// `containerStatuses` or `initContainerStatuses`; `list_path` is the JSON path of the
-/// list, used in errors.
+/// `containerStatuses`, `initContainerStatuses` or `ephemeralContainerStatuses`; `list_path` is
+/// the JSON path of the list, used in errors.
 fn container_statuses(
     wire: Vec<WireContainerStatus>,
     list_path: &str,

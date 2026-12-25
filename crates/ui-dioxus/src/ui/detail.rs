@@ -396,6 +396,8 @@ pub fn render(view: &View) -> Element {
     } else {
         "detail-body"
     };
+    // The change of a release has the place of the tabs.
+    let changes = shown_change(&state).is_some();
     let mut handle = view.handles.detail;
     let focus_on_mount = view.ui.focus == Region::Detail;
     let focus_view = view.clone();
@@ -444,9 +446,13 @@ pub fn render(view: &View) -> Element {
             if let Some(text) = deleted_text {
                 p { class: "detail-deleted", role: "status", "{text}" }
             }
-            {tab_bar(view, &state, detail)}
-            div { class: body_class, role: "tabpanel",
-                {tab_body(view, &state, detail)}
+            if changes {
+                div { class: "detail-body hu-body", {tab_body(view, &state, detail)} }
+            } else {
+                {tab_bar(view, &state, detail)}
+                div { class: body_class, role: "tabpanel",
+                    {tab_body(view, &state, detail)}
+                }
             }
             if let Some(sources) = copy_sources {
                 {sources}
@@ -795,8 +801,17 @@ fn tab_button(
     }
 }
 
+/// The change of a release being prepared, in the place of its Overview.
+fn shown_change(state: &DetailUi) -> Option<&crate::release_changes::ChangeUi> {
+    let change = state.release.change.as_ref();
+    change.filter(|_| state.tab == DetailTab::Overview)
+}
+
 /// The content of the tab shown.
 fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
+    if let Some(change) = shown_change(state) {
+        return super::release_changes::page(view, state, change, detail);
+    }
     match state.tab {
         DetailTab::Overview => match detail {
             Some(detail) => overview_tab(view, detail),
@@ -1016,7 +1031,8 @@ fn container_state(view: &View, container: &ContainerView) -> ContainerState {
             state,
             reason: None,
             message: None,
-            tone: if container.ready {
+            // The kubelet never says a debug container is ready.
+            tone: if container.ready || container.role == ContainerRole::Ephemeral {
                 StatusTone::Good
             } else {
                 StatusTone::Warning
@@ -1031,7 +1047,8 @@ fn container_state(view: &View, container: &ContainerView) -> ContainerState {
                 None => format!("({exit_code})"),
             }),
             message: None,
-            tone: if *exit_code == 0 {
+            // A debug container ends as its shell is closed, whatever its code.
+            tone: if *exit_code == 0 || container.role == ContainerRole::Ephemeral {
                 StatusTone::Done
             } else {
                 StatusTone::Critical

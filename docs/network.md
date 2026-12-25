@@ -80,7 +80,8 @@ was tried.
 - **Helm releases.** Helm keeps a release in Secrets, one per revision. The list and the
   history come from the labels of those Secrets, in metadata form. "Show content", or a
   click on a revision, sends one `GET` of the Secret of that revision in full, under the
-  same rules as "Show values". The app never runs `helm`.
+  same rules as "Show values". Upgrading a release and rolling it back are done by your own
+  `helm` ([below](#what-you-start-yourself)).
 - **Where Secrets are watched.** Only in these namespaces:
   - the namespaces that contain ExternalSecrets;
   - the namespace of the selected Pod, or of the last "Why?" chain you asked for;
@@ -263,10 +264,19 @@ The app sends these requests for as long as a context is connected, on any scree
   Opening a release sends one more metadata LIST, `labelSelector=owner=helm,name=<release>`
   in its namespace, again each time the release changes. All of them show as `list` and
   `watch` on Secrets in the audit logs.
+- **Upgrading and rolling back a Helm release.** The page of either one reads the Secrets of
+  the revisions it compares, with one full `GET` each: the last one, and the one to go back
+  to. Then:
+  - **"See what changes"** runs `helm upgrade --dry-run=server`, which asks the API server but
+    changes nothing;
+  - after you confirm, the app sends one more metadata LIST of the revisions of that release,
+    to check that nothing moved, then runs `helm upgrade` or `helm rollback`. What follows is
+    asked by Helm, not by the app: it reads and writes the objects of the chart and the
+    Secrets of the release, with the rights of your account.
 - **"Show values", the YAML tab of a Secret and the content of a Helm release.** Each
-  sends one `GET` of that one Secret in full. These are the only full Secret reads, and
-  nothing asks for them but you. There is no confirmation dialog: your account's rights
-  decide.
+  sends one `GET` of that one Secret in full. With the two pages above, these are the only
+  full Secret reads, and nothing asks for them but you. There is no confirmation dialog:
+  your account's rights decide.
 - **Exec.** `s` on a Pod asks where to open a shell, then:
   - **"Open the shell"** opens it in the app, which sends one
     `GET …/pods/<pod>/exec?container=…&command=…&stdin=true&stdout=true&tty=true` that
@@ -277,11 +287,31 @@ The app sends these requests for as long as a context is connected, on any scree
     Kubernetes 1.35. There is no retry and no reconnection. The connection closes when you
     close the tab, on a context switch and at quit.
   - **"In my terminal"** opens `kubectl exec` in your system terminal. That request is
-    kubectl's, not the app's. So is the one of `kubectl debug`, which always opens there.
+    kubectl's, not the app's.
   - What a shell of the app shows and what you type stay in memory, 5 000 lines at most:
     never in a log, a file, the diagnostic report or the assistant. The log has one line
     when a shell opens and one when it ends: the context, the Pod, the container, the
     program, why it ended.
+- **A debug container.** "Debug container…", for a container whose image has no shell, opens a
+  dialog, which sends one `GET` of the Pod. Its button then sends, in this order:
+  - one `PATCH …/pods/<pod>/ephemeralcontainers` (strategic merge) with the uid of the Pod and
+    the new container only: its image, its rights, the container it is beside, and a fixed
+    script that waits for signs of the app. No retry. **The audit log of your cluster keeps it.
+    Your Node downloads the image, from the registry its name says;** the app contacts no
+    registry;
+  - a `GET` of the Pod every second, then every two, until the container runs or cannot: five
+    minutes at most, and closing the tab stops it;
+  - one `GET …/pods/<pod>/attach?container=…&stdin=true&stdout=true` that becomes a WebSocket:
+    one empty line every 15 s keeps the container alive. It closes with the last shell of the app
+    in it, and the container ends;
+  - the `exec` of a shell, as above.
+
+  The API server checks `get` on `pods`, `patch` on `pods/ephemeralcontainers`, then `get` on
+  `pods/attach` and `pods/exec` (and `create` on both since Kubernetes 1.35). When a debug
+  container runs in the Pod already, the dialog offers a shell in it: only the `exec` is sent.
+  With a `kubectl debug` template in `settings.toml`, or while the app is not connected,
+  `kubectl debug` opens in your system terminal instead, and its requests are kubectl's. The log
+  has one line: the context, the Pod, the container and how it went, never the image.
 - **The files of a container.** The Files tab of a Pod (`f`) sends one
   `GET …/pods/<pod>/exec?container=…&command=…&stdout=true&stderr=true` for each folder you
   open, each copy and each "Read again", on a WebSocket of its own as for a shell, without a
@@ -426,9 +456,9 @@ The app sends these requests for as long as a context is connected, on any scree
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
-    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal or a
-    creation;
-  - it never opens a shell, and cannot read the ones you open;
+    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal, a
+    creation, or the upgrade or the roll back of a Helm release;
+  - it never opens a shell nor adds a debug container, and cannot read the ones you open;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine
@@ -454,6 +484,19 @@ The app sends these requests for as long as a context is connected, on any scree
     its arguments or its environment change.
 - **kubectl,** for a shell in your terminal and for port-forward, after their dialogs. A
   shell of the app runs no program on your machine.
+- **helm,** the one you installed, to upgrade a Helm release or roll it back. The app looks for
+  it when you open a release, and runs it from these pages only:
+  - `helm version`, `helm search repo` (the list Helm keeps on this machine),
+    `helm upgrade --dry-run=server`, then `helm upgrade` or `helm rollback` after the dialog;
+  - `helm repo update` when you click "Refresh", and `helm pull` for a chart of a repository
+    or of an address: these two contact the servers of your repositories, with the
+    credentials Helm keeps;
+  - `helm package` for a chart in a folder;
+  - your values go through its standard input. They are never in an argument or a file, and
+    neither they nor what `helm` answers reach a log;
+  - the chart is copied in a private folder of the cache of the app, removed after use. It
+    never holds your values;
+  - on quit the app asks a running upgrade to stop and waits 10 s at most. It never kills it.
 - **The login command of a failed connection,** in your system terminal, on a click on
   "Run in terminal" only.
   - The command is one of `aws sso login [--profile <name>]`, `gcloud auth login` or

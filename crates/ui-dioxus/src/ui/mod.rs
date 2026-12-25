@@ -52,6 +52,7 @@ pub mod changes;
 pub mod charts;
 pub mod checks;
 pub mod create;
+mod debug_shell;
 pub mod detail;
 pub mod diagnostic;
 pub mod dialogs;
@@ -81,6 +82,7 @@ pub mod ports;
 pub mod prometheus_setting;
 pub mod protected;
 pub mod quit;
+pub mod release_changes;
 pub mod rollout;
 pub mod row_menu;
 mod saved_forwards;
@@ -375,6 +377,11 @@ impl View {
             self.app.downloads.as_deref(),
             &mut self.state.clone(),
             &self.host_data,
+        );
+        sync_releases(
+            &self.app.source,
+            &mut self.state.clone(),
+            &mut self.host_data.clone(),
         );
         if let Some(target) = protected::after_change(
             &self.app.source,
@@ -743,6 +750,21 @@ fn sync_files(
     crate::pod_files::sync(source, state, detail.as_deref(), downloads);
 }
 
+/// Keeps the page of a release and the host together, and tells the changes that ended
+/// ([`crate::release_changes`]).
+fn sync_releases(source: &Source, state: &mut Signal<UiState>, data: &mut Signal<HostData>) {
+    let host = source.releases();
+    let mut next = state.peek().clone();
+    crate::release_changes::follow(&host, &mut next, data.peek().detail.as_deref());
+    let toast = crate::release_changes::tell(&host, &mut next);
+    if next != *state.peek() {
+        state.set(next);
+    }
+    if let Some(toast) = toast {
+        data.with_mut(|data| data.protected.toast(toast));
+    }
+}
+
 /// Runs effects: sends commands with the generation of the view this render shows,
 /// moves the DOM focus, scrolls a row into view.
 pub fn run_effects(effects: Vec<Effect>, view: &View) {
@@ -855,6 +877,9 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     // On a thread of its own, the other preferences stay.
                     let _ = writer.set_prometheus(context, target.as_ref());
                 }
+            }
+            Effect::SaveDebugImage(image) => {
+                save_debug_image(view.app.preferences.as_ref(), &image);
             }
             Effect::RevealNamespaceRow(index) => reveal_namespace_row(view, index),
             Effect::PaletteIndex(wanted) => {
@@ -1502,6 +1527,7 @@ pub fn pick_context(view: &View, name: &str) {
     // What a running group did not send yet would never be sent.
     let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
         || view.host_data.peek().protected.group.runs()
+        || !view.frame.changing.is_empty()
         || crate::create::holds(
             &view.state.peek().protected,
             &view.host_data.peek().protected,
@@ -1949,6 +1975,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &mut state,
         &view.host_data,
     );
+    sync_releases(&view.app.source, &mut state, &mut view.host_data.clone());
     if let Some(target) = protected::after_change(
         &view.app.source,
         &mut state,
@@ -2064,6 +2091,9 @@ impl Pump {
                 Effect::SaveNamespaces(namespaces) => {
                     save_namespaces(self.preferences.as_ref(), &frame, &namespaces);
                 }
+                Effect::SaveDebugImage(image) => {
+                    save_debug_image(self.preferences.as_ref(), &image);
+                }
                 _ => {}
             }
         }
@@ -2071,6 +2101,7 @@ impl Pump {
         after_drawer(source, &mut self.state, &frame, self.handles);
         send_pending_logs(source, &mut self.state, &self.data, &frame);
         sync_files(source, None, &mut self.state, &self.data);
+        sync_releases(source, &mut self.state, &mut self.data);
         if let Some(target) =
             protected::after_change(source, &mut self.state, &mut self.data, &frame)
         {
@@ -2113,6 +2144,13 @@ fn take_shells(source: &Source, state: &mut Signal<UiState>) -> Vec<Effect> {
     let effects = crate::shell_panel::take_list(&mut next, tabs);
     state.set(next);
     effects
+}
+
+/// Keeps the image a debug container just started with, on a thread of its own.
+fn save_debug_image(writer: Option<&kd_shell::settings::PreferencesWriter>, image: &str) {
+    if let Some(writer) = writer {
+        let _ = writer.set_debug_image(image);
+    }
 }
 
 /// Drops from the namespaces picked for every list those the cluster no longer lists

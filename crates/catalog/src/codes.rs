@@ -254,7 +254,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::DetailNotFound => (&[], &[KIND, NAMESPACE, NAME]),
         Code::DetailOffline | Code::DetailTooLarge => (&[], &[]),
         Code::LogsNoPreviousContainer => (&[], &[CONTAINER]),
-        Code::ProtectedRequestStale => (&[], &[]),
+        Code::ProtectedRequestStale | Code::ProtectedReleaseBusy => (&[], &[]),
         Code::ProtectedIdentityUnconfirmed => (&[], &[USER]),
         Code::ProtectedOffline => (&[], &[CONTEXT]),
         // A delete refused before its dialog names the namespace of the object too.

@@ -1029,7 +1029,7 @@ fn end_text(view: &View, end: &FilesEnd, container: &str) -> String {
             ShellEnd::ConnectionLost => catalog.text(keys::END_LOST),
             ShellEnd::Killed => catalog.text_with(keys::END_KILLED, &named),
             ShellEnd::Unreachable => catalog.text(keys::END_UNREACHABLE),
-            ShellEnd::Refused { .. } => catalog.text(keys::END_REFUSED),
+            ShellEnd::Refused { .. } | ShellEnd::Debug(_) => catalog.text(keys::END_REFUSED),
             ShellEnd::Exited { .. } => catalog.text(keys::END_PROGRAM),
         },
         FilesEnd::NoTool { name } => catalog.text_with(keys::END_NO_TOOL, &[("program", name)]),

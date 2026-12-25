@@ -176,6 +176,15 @@ pub(crate) fn load(config: &LiveConfig) -> Result<Kubeconfig, ConnectionFailure>
     load_sources(sources)
 }
 
+/// Whether the kubeconfig on disk now leads the context of `target` to another cluster or
+/// user. One that cannot be read says nothing.
+pub(crate) fn moved(config: &LiveConfig, target: &Target) -> bool {
+    let read = load(config).and_then(|kubeconfig| resolve(&kubeconfig, Some(&target.name), None));
+    read.is_ok_and(|now| {
+        now.spec.target != target.spec.target || now.spec.user_name != target.spec.user_name
+    })
+}
+
 /// Reads and merges `sources`.
 fn load_sources(sources: KubeconfigSources) -> Result<Kubeconfig, ConnectionFailure> {
     Kubeconfig::load(&sources).map_err(|error| failure_of(&error))

@@ -47,6 +47,9 @@ pub const DETAIL_SUSPEND_REASON_ID: &str = "detail-suspend-reason";
 /// The id of the hidden reason of "Revenir en arrière…" on the bar of the detail.
 pub const DETAIL_ROLLBACK_REASON_ID: &str = "detail-rollback-reason";
 
+/// The id of the hidden reason of "Mettre à jour…" on the bar of the detail.
+pub const DETAIL_UPGRADE_REASON_ID: &str = "detail-upgrade-reason";
+
 /// The id of the hidden reason of "Actualiser…" on the bar of the detail.
 pub const DETAIL_REFRESH_REASON_ID: &str = "detail-refresh-reason";
 
@@ -77,6 +80,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Detail, ObjectAction::Trigger) => DETAIL_TRIGGER_REASON_ID,
         (Surface::Detail, ObjectAction::Suspend | ObjectAction::Resume) => DETAIL_SUSPEND_REASON_ID,
         (Surface::Detail, ObjectAction::Rollback) => DETAIL_ROLLBACK_REASON_ID,
+        (Surface::Detail, ObjectAction::Upgrade) => DETAIL_UPGRADE_REASON_ID,
         (Surface::Detail, ObjectAction::Refresh) => DETAIL_REFRESH_REASON_ID,
         (Surface::Detail, ObjectAction::Sync) => DETAIL_SYNC_REASON_ID,
         (Surface::Detail, ObjectAction::Resync) => DETAIL_RESYNC_REASON_ID,
@@ -96,6 +100,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
             super::row_menu::SUSPEND_REASON_ID
         }
         (Surface::Row, ObjectAction::Rollback) => super::row_menu::ROLLBACK_REASON_ID,
+        (Surface::Row, ObjectAction::Upgrade) => super::row_menu::UPGRADE_REASON_ID,
         (Surface::Row, ObjectAction::Refresh) => super::row_menu::REFRESH_REASON_ID,
         (Surface::Row, ObjectAction::Sync) => super::row_menu::SYNC_REASON_ID,
         (Surface::Row, ObjectAction::Resync) => super::row_menu::RESYNC_REASON_ID,
@@ -116,6 +121,7 @@ pub(super) fn label(view: &View, action: ObjectAction) -> String {
         ObjectAction::Scale => catalog.text(keys::SCALE_ACTION),
         ObjectAction::Restart => catalog.text(keys::RESTART_ACTION),
         ObjectAction::Rollback => catalog.text(kd_catalog::rollout::keys::ACTION),
+        ObjectAction::Upgrade => catalog.text(kd_catalog::release_changes::keys::UPGRADE),
         ObjectAction::Cordon => catalog.text(keys::CORDON_ACTION),
         ObjectAction::Uncordon => catalog.text(keys::UNCORDON_ACTION),
         ObjectAction::Drain => catalog.text(keys::DRAIN_ACTION),
@@ -144,6 +150,7 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
         ObjectAction::Scale => icons::scale,
         ObjectAction::Restart => icons::restart,
         ObjectAction::Rollback => icons::undo,
+        ObjectAction::Upgrade => icons::upgrade,
         ObjectAction::Cordon => icons::ban,
         ObjectAction::Uncordon => icons::check_circle,
         ObjectAction::Drain => icons::arrow_out,
@@ -211,8 +218,11 @@ fn stay(widths: &[f64], common: usize, room: f64) -> Vec<usize> {
 /// is one of them (not on the Logs tab).
 pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_width: f64) -> Bar {
     let held = crate::actions::of_held(&view.frame, view.data.detail.as_deref(), key);
+    // The change of a release being prepared has its own buttons.
+    let prepared = crate::release_changes::change(&view.ui).is_some();
     let offered: Vec<Offered> = held
         .into_iter()
+        .filter(|_| !prepared)
         .filter(|action| action.place() == Place::Bar)
         .filter(|action| *action != ObjectAction::Logs || logs)
         .map(|action| {
@@ -262,6 +272,7 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
     let forward = button_for(ObjectAction::PortForward);
     let scale = button_for(ObjectAction::Scale);
     let restart = button_for(ObjectAction::Restart);
+    let upgrade = button_for(ObjectAction::Upgrade);
     let rollback = button_for(ObjectAction::Rollback);
     // One of each pair is drawn: the one of the state held.
     let cordon = button_for(ObjectAction::Cordon).or_else(|| button_for(ObjectAction::Uncordon));
@@ -279,6 +290,7 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
         {forward}
         {scale}
         {restart}
+        {upgrade}
         {rollback}
         {cordon}
         {drain}

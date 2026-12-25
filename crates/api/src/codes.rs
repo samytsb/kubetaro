@@ -565,6 +565,9 @@ pub enum Code {
     /// its list): nothing was sent.
     #[serde(rename = "protected.uid_unknown")]
     ProtectedUidUnknown,
+    /// `helm` already changes this release: one change at a time for each.
+    #[serde(rename = "protected.release_busy")]
+    ProtectedReleaseBusy,
 
     // ---- reveal.*: the full read of a Secret ("Afficher les valeurs", the YAML tab) ----
     /// The Secret cannot be read in full (403); the parameters carry the `kubectl auth
@@ -1102,7 +1105,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 253] = [
+    pub const ALL: [Code; 254] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1216,6 +1219,7 @@ impl Code {
         Code::ProtectedRequestStale,
         Code::ProtectedInvalidTarget,
         Code::ProtectedUidUnknown,
+        Code::ProtectedReleaseBusy,
         Code::RevealForbidden,
         Code::RevealSecretAbsent,
         Code::RevealTooLarge,
@@ -1474,6 +1478,7 @@ impl Code {
             Code::ProtectedRequestStale => "protected.request_stale",
             Code::ProtectedInvalidTarget => "protected.invalid_target",
             Code::ProtectedUidUnknown => "protected.uid_unknown",
+            Code::ProtectedReleaseBusy => "protected.release_busy",
             Code::RevealForbidden => "reveal.forbidden",
             Code::RevealSecretAbsent => "reveal.secret_absent",
             Code::RevealTooLarge => "reveal.too_large",

@@ -53,6 +53,7 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement, versions: Opt
         .unwrap_or_default();
     context.initial.light.chosen = saved.light.map(of_pref);
     context.initial.fold = SidebarFold::of(saved.sidebar);
+    context.initial.debug_image = saved.debug_image;
     context.initial.notifications = crate::notify::supported().then_some(saved.notifications);
     crate::notify::speak(context.catalog.locale());
     context.initial.new_version = versions

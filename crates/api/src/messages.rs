@@ -211,6 +211,15 @@ pub enum Command {
         /// [`ConfirmationRequest::request`].
         request: u64,
     },
+    /// The button of the popup of a debug container: adds it, or opens a shell in one that
+    /// runs, in the panel of the app. Refused the same way, and when `choice` is not
+    /// something the popup offers ([`crate::debug_shell`]).
+    OpenDebugShell {
+        /// [`ConfirmationRequest::request`].
+        request: u64,
+        /// What to open.
+        choice: crate::debug_shell::DebugChoice,
+    },
     /// Turns the option of the popup `request` on or off ([`ProtectedAction::option`]:
     /// the hard refresh, the prune of a sync). Nothing is sent to the cluster: the host
     /// answers a new [`Event::ConfirmationRequired`] with a new number, which replaces the
@@ -669,6 +678,12 @@ pub enum Event {
     FileSending {
         /// The Pod.
         pod: ObjectKey,
+    },
+    /// The change confirmed for a Helm release is checked once more, then runs: the handle of
+    /// the releases says how it goes ([`crate::helm_change`]).
+    ReleaseChanging {
+        /// The release.
+        release: ObjectKey,
     },
     /// The exec script runs in a terminal.
     ExecLaunched {

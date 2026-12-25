@@ -305,6 +305,12 @@ impl InProcessCluster {
         self.fixture.start(Some(context), waker).map(Host::Live)
     }
 
+    /// Answers every `GET` of `path` with the JSON `body` from now on; `media_type`: the one
+    /// of the answer, `application/json` when it is `None`.
+    pub fn serve(&self, path: &str, media_type: Option<&str>, body: &str) {
+        self.fixture.serve(path, media_type, body);
+    }
+
     /// How many API requests the fake cluster received.
     pub fn request_count(&self) -> usize {
         self.fixture.request_count()

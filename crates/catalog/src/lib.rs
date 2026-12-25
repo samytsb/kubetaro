@@ -56,6 +56,7 @@ pub mod chain_look;
 pub mod changes;
 pub mod codes;
 pub mod create;
+pub mod debug_shell;
 pub mod detail;
 pub mod format;
 pub mod group;
@@ -70,6 +71,7 @@ pub mod overview;
 pub mod pod_files;
 pub mod pod_shell;
 pub mod reach;
+pub mod release_changes;
 pub mod rollout;
 pub mod room;
 pub mod strings;
@@ -758,7 +760,11 @@ impl Catalog {
                 revision: Some(revision),
                 ..
             } => self.text_with(key, &[("revision", &revision.to_string())]),
-            kd_api::ProtectedAction::Delete { .. }
+            kd_api::ProtectedAction::RollBackRelease { revision, .. } => {
+                self.text_with(key, &[("revision", &revision.to_string())])
+            }
+            kd_api::ProtectedAction::UpgradeRelease { .. }
+            | kd_api::ProtectedAction::Delete { .. }
             | kd_api::ProtectedAction::Edit { .. }
             | kd_api::ProtectedAction::Restart { .. }
             | kd_api::ProtectedAction::Cordon { .. }

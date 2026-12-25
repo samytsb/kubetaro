@@ -70,13 +70,14 @@ what they asked for and their limit. In the list, the memory of a Pod about to h
 turns red. The curves start when you open the app, because metrics-server keeps no history. If
 your cluster has a Prometheus, pick it once in the `⋯` menu and they go back 24 hours or 7 days.
 
-Everything you can do to an object sits at the top of its details: edit, delete, scale,
-restart, open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same
-actions with a right-click on its row. A shell opens at the bottom of the window and stays
-while you look around, and the Files tab of a Pod lets you look through a container and copy
-files in or out. Roll a Deployment back to the version that worked, or press `⌘K`, type
-"YAML" and paste a manifest. Custom resources are in the sidebar with everything else, and so
-are your Helm releases, with the values they were installed with.
+Everything you can do to an object sits at the top of its details: edit, delete, scale, restart,
+open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same actions with
+a right-click on its row. A shell opens at the bottom of the window and stays while you look
+around. No shell in the image? A debug container can bring one along. The Files tab of a Pod
+lets you look through a container and copy files in or out. Roll a Deployment back to the
+version that worked, or press `⌘K`, type "YAML" and paste a manifest. Custom resources are in
+the sidebar with everything else, and so are your Helm releases: change their values or their
+chart, see what it does before you send it, and roll back if you need to.
 
 If you come from Lens, you'll know your way around. If you come from k9s, `j`, `k`, `/`, `l`
 and `s` do what your fingers expect.

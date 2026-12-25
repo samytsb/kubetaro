@@ -169,7 +169,7 @@ pub fn refusal(status: StatusCode, message: Option<String>) -> ShellEnd {
 }
 
 /// A text of the cluster, safe to show, on one line and not too long.
-fn clean(message: &str) -> String {
+pub(crate) fn clean(message: &str) -> String {
     let safe = display_safe(message.trim()).into_owned();
     match safe.char_indices().nth(MAX_MESSAGE_CHARS) {
         Some((end, _)) => format!("{}…", &safe[..end]),

@@ -541,6 +541,8 @@ pub struct DetailUi {
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
+    /// The changes of a Helm release: the one being prepared, in the place of its Overview.
+    pub release: crate::release_changes::ReleasePage,
     /// The two charts of its CPU and memory.
     pub usage: UsageUi,
 }
@@ -572,6 +574,7 @@ impl DetailUi {
             failing: false,
             due: None,
             edit: None,
+            release: crate::release_changes::ReleasePage::default(),
             usage: UsageUi::default(),
         }
     }
@@ -584,6 +587,7 @@ impl DetailUi {
             DetailTab::Logs => self.logs.search.focused || self.logs.container_focused,
             DetailTab::Yaml => self.edit.as_ref().is_some_and(|edit| edit.focused),
             DetailTab::Files => self.files.typing(),
+            DetailTab::Overview => crate::release_changes::typing(self),
             _ => false,
         }
     }
@@ -693,6 +697,8 @@ pub struct UiState {
     pub secret_values: crate::secret_values::SecretValuesUi,
     /// The content of a Helm release: the part shown, the "Copié" note.
     pub release: crate::helm::ReleaseUi,
+    /// The changes of releases that ended and were told ([`crate::release_changes::tell`]).
+    pub changes_told: Vec<kd_api::helm_change::ChangeId>,
     /// The versions of a Deployment: the one whose changes are unfolded.
     pub rollout: crate::rollout::RolloutUi,
     /// The port-forwards: the fields of the dialog, the cursor and the unfolded row of
@@ -787,6 +793,9 @@ pub struct UiState {
     /// The panel of the shells: its tabs, the one shown, who has the keyboard. Never what a
     /// terminal shows.
     pub shells: crate::shell_panel::ShellPanelUi,
+    /// The image the last debug container started with, whatever the context; `None`: the
+    /// default one ([`crate::debug_shell::image`]).
+    pub debug_image: Option<String>,
 }
 
 /// What the last download of the logs did.
@@ -953,8 +962,10 @@ impl Default for UiState {
             window: WindowSize::default(),
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
+            debug_image: None,
             secret_values: crate::secret_values::SecretValuesUi::default(),
             release: crate::helm::ReleaseUi::default(),
+            changes_told: Vec::new(),
             rollout: crate::rollout::RolloutUi::default(),
             port_forward: crate::port_forward::PortForwardUi::default(),
             resources: TableUi::default(),

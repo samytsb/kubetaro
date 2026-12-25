@@ -203,15 +203,23 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             event.prevent_default();
             press_button(view, press_terminal);
         }
+        ProtectedKey::PressAnother => {
+            event.prevent_default();
+            super::debug_shell::add_another(view);
+        }
         ProtectedKey::Focus(button) => {
             event.prevent_default();
             // A disabled button cannot take the focus: the action once sent, "Annuler"
             // of a delete or an edit under way.
             let usable = match button {
                 ConfirmButton::Action | ConfirmButton::Terminal => {
-                    !ui.protected.popup.sent && !crate::operate::reads(&data)
+                    !ui.protected.popup.sent
+                        && !crate::operate::reads(&data)
+                        && crate::debug_shell::can_press(&ui, &data)
                 }
-                ConfirmButton::Option => !ui.protected.popup.sent,
+                ConfirmButton::Option | ConfirmButton::Image | ConfirmButton::Another => {
+                    !ui.protected.popup.sent
+                }
                 ConfirmButton::Cancel => !write_in_flight(&ui.protected, &data),
                 ConfirmButton::Names => true,
             };
@@ -227,6 +235,12 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
             event.prevent_default();
             if let ProtectedModal::Chooser(chooser) = open {
                 choose(view, chooser.cursor);
+            }
+        }
+        ProtectedKey::ChooseDebug => {
+            event.prevent_default();
+            if let ProtectedModal::Chooser(chooser) = open {
+                choose_debug(view, chooser.cursor);
             }
         }
         ProtectedKey::Submit => {
@@ -396,7 +410,7 @@ pub(super) fn focus_on_mount(event: &MountedEvent) {
 }
 
 /// Gives the DOM focus to a button of the popup (best effort).
-fn focus_popup_button(handles: Handles, button: ConfirmButton) {
+pub(super) fn focus_popup_button(handles: Handles, button: ConfirmButton) {
     let element = handles.popup_buttons.peek().get(&button).cloned();
     if let Some(element) = element {
         spawn(async move {
@@ -431,6 +445,25 @@ pub fn choose(view: &View, index: usize) {
     if let Some(command) = crate::protected::exec_request(&chooser, language) {
         send(&view.app.source, &view.frame, command);
     }
+    view.update(|ui| {
+        ui.protected.chooser = None;
+        Vec::new()
+    });
+}
+
+/// "Conteneur de debug…" of row `index` of the chooser, or `d` on the current row: the host is
+/// asked for a debug container beside it, and the chooser closes. Nothing beside a container
+/// that cannot have one.
+pub(super) fn choose_debug(view: &View, index: usize) {
+    let ui = view.state.peek().clone();
+    let Some(command) = ui
+        .protected
+        .chooser
+        .and_then(|chooser| crate::protected::debug_request(&chooser, index, ui.language))
+    else {
+        return;
+    };
+    send(&view.app.source, &view.frame, command);
     view.update(|ui| {
         ui.protected.chooser = None;
         Vec::new()
@@ -522,6 +555,10 @@ pub fn dialogs(view: &View) -> Element {
     }
     match modal(&view.ui, &view.data.protected) {
         Some(ProtectedModal::Confirm(request)) => confirm_dialog(view, &request),
+        Some(ProtectedModal::Debug(_)) => match &view.data.protected.confirmation {
+            Some(request) => confirm_dialog(view, request),
+            None => rsx! {},
+        },
         Some(ProtectedModal::Scale(dialog)) => scale_dialog(view, &dialog),
         Some(ProtectedModal::Chooser(chooser)) => chooser_dialog(view, &chooser),
         Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
@@ -576,7 +613,11 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         .or(write.map(|write| (&write.kind_name, &write.uid)));
     let context = display_safe(&request.context).into_owned();
     let title = catalog.text_with(keys::CONFIRM_TITLE, &[("context", &context)]);
-    let action = display_safe(&catalog.protected_action(&request.action)).into_owned();
+    let debug = super::debug_shell::popup(view, request);
+    let action = match &debug {
+        Some(debug) => debug.title.clone(),
+        None => display_safe(&catalog.protected_action(&request.action)).into_owned(),
+    };
     // What an operator carries out has its own texts, and may have a box to tick.
     let operated = kd_catalog::operate::texts(&request.action);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
@@ -597,7 +638,13 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ),
         // A drain targets a Node only (the host checks it).
         None if drain => (NODE.to_string(), super::detail::qualified(&request.object)),
-        None => object_text(&request.object),
+        None => match super::release_changes::popup_kind(&request.action) {
+            Some(_) => (
+                String::new(),
+                display_safe(&request.object.name).into_owned(),
+            ),
+            None => object_text(&request.object),
+        },
     };
     let object_name = display_safe(&request.object.name).into_owned();
     let named_line = |key: &str| catalog.text_with(key, &[("kind", &kind), ("name", &object_name)]);
@@ -628,7 +675,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             named_line(keys::CONFIRM_TRIGGER_OBJECT)
         }
         (ProtectedAction::Drain { .. }, ..) => named_line(keys::CONFIRM_DRAIN_OBJECT),
-        _ => operated.map_or_else(|| action.clone(), |texts| named_line(texts.title)),
+        _ => super::release_changes::popup_title(view, &request.action).unwrap_or_else(|| {
+            operated.map_or_else(|| action.clone(), |texts| named_line(texts.title))
+        }),
     };
     // A trigger: the name of the Job it creates.
     let job = write
@@ -706,7 +755,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let labels = [
         catalog.text(keys::CONFIRM_CONTEXT),
         catalog.text(keys::CONFIRM_NAMESPACE),
-        catalog.text(keys::CONFIRM_OBJECT),
+        super::release_changes::popup_kind(&request.action)
+            .map_or_else(|| catalog.text(keys::CONFIRM_OBJECT), str::to_string),
         catalog.text(keys::CONFIRM_ACTION),
         catalog.text(keys::CONFIRM_IDENTITY),
         catalog.text(keys::CONFIRM_UID),
@@ -720,6 +770,14 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
         ProtectedAction::SendFile { .. } => (
             catalog.text(kd_catalog::pod_files::keys::SEND_SUBMIT),
+            "btn primary",
+        ),
+        ProtectedAction::UpgradeRelease { .. } => (
+            catalog.text(kd_catalog::release_changes::keys::POPUP_SUBMIT_UPGRADE),
+            "btn primary",
+        ),
+        ProtectedAction::RollBackRelease { .. } => (
+            catalog.text(kd_catalog::release_changes::keys::POPUP_SUBMIT_ROLLBACK),
             "btn primary",
         ),
         ProtectedAction::Edit { .. } => (catalog.text(keys::CONFIRM_EDIT_SUBMIT), "btn primary"),
@@ -760,17 +818,35 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         action_class.to_string()
     };
     let exec = request.exec.as_ref();
+    // A debug container has its own button, or none when the Pod cannot take one.
+    let (action_label, ready, another_label) = match &debug {
+        Some(debug) => (debug.submit.clone(), debug.ready, debug.another.clone()),
+        None => (Some(action_label), true, None),
+    };
+    let cancel_key = if action_label.is_some() {
+        keys::ACTION_CANCEL
+    } else {
+        keys::ACTION_CLOSE
+    };
+    let (debug_rows, debug_notes) = match debug {
+        Some(debug) => (debug.rows, debug.notes),
+        None => (rsx! {}, rsx! {}),
+    };
     let buttons = PopupButtons {
+        another_label,
         terminal_label: offers_terminal(request)
             .then(|| catalog.text(kd_catalog::pod_shell::keys::IN_TERMINAL)),
-        cancel_label: catalog.text(keys::ACTION_CANCEL),
+        cancel_label: catalog.text(cancel_key),
         action_label,
         action_class,
         // A delete, an edit or a write sent cannot be cancelled: the popup waits for the
         // host.
         can_cancel: !(sent && named.is_some()),
         // A sync and a rollback say what they do before their button takes a press.
-        sent: sent || crate::operate::reads(&view.data.protected),
+        sent: sent
+            || !ready
+            || crate::operate::reads(&view.data.protected)
+            || super::release_changes::gone(view, &request.action),
     };
     // The box ticked, or the Application read: another request, the same popup.
     let shown = popup.first.map_or(request.request, |(first, _)| first);
@@ -797,7 +873,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 div { class: "recap-row",
                     dt { "{labels[2]}" }
                     dd {
-                        "{kind} "
+                        if !kind.is_empty() {
+                            "{kind} "
+                        }
                         code { "{object}" }
                     }
                 }
@@ -836,6 +914,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                     }
                 }
                 {super::files_tab::recap_rows(view, &request.action)}
+                {debug_rows}
+                {super::release_changes::recap_rows(view, &request.action)}
                 {sync_rows}
                 {rollback_rows}
                 div { class: "recap-row",
@@ -852,7 +932,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {rollback_changes}
             {notes}
             {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
+            {debug_notes}
             {super::files_tab::popup_note(view, &request.action)}
+            {super::release_changes::popup_note(view, &request.action)}
+            {super::release_changes::popup_option(view, &request.action)}
             {option}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
@@ -869,10 +952,12 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
 struct PopupButtons {
     /// "Dans mon terminal", beside a shell that opens in the app.
     terminal_label: Option<String>,
-    /// "Annuler".
+    /// "En ajouter un autre", when a debug container runs already.
+    another_label: Option<String>,
+    /// "Annuler", or "Fermer" without an action button.
     cancel_label: String,
-    /// "Supprimer" or "Ouvrir le shell".
-    action_label: String,
+    /// "Supprimer" or "Ouvrir le shell". `None`: the action cannot be done.
+    action_label: Option<String>,
     /// Its class: the danger style for a delete, `guarded` while its guard runs.
     action_class: String,
     /// "Annuler" is enabled (not for a delete already sent).
@@ -888,6 +973,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
     let cancel_view = view.clone();
     let press_view = view.clone();
     let terminal_view = view.clone();
+    let another_view = view.clone();
     let handles = view.handles;
     let state = view.state;
     // The guard of the action button is the one of this button too.
@@ -898,6 +984,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
     };
     let PopupButtons {
         terminal_label,
+        another_label,
         cancel_label,
         action_label,
         action_class,
@@ -937,17 +1024,33 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                     "{label}"
                 }
             }
-            button {
-                class: "{action_class}",
-                r#type: "button",
-                disabled: *sent,
-                onmounted: move |event| {
-                    remember_popup_button(handles, ConfirmButton::Action, event.data());
-                },
-                onfocus: move |_| popup_focused(state, ConfirmButton::Action),
-                onblur: move |_| popup_blurred(state, ConfirmButton::Action),
-                onclick: move |_| press(&press_view),
-                "{action_label}"
+            if let Some(label) = another_label {
+                button {
+                    class: terminal_class,
+                    r#type: "button",
+                    disabled: *sent,
+                    onmounted: move |event| {
+                        remember_popup_button(handles, ConfirmButton::Another, event.data());
+                    },
+                    onfocus: move |_| popup_focused(state, ConfirmButton::Another),
+                    onblur: move |_| popup_blurred(state, ConfirmButton::Another),
+                    onclick: move |_| super::debug_shell::add_another(&another_view),
+                    "{label}"
+                }
+            }
+            if let Some(action_label) = action_label {
+                button {
+                    class: "{action_class}",
+                    r#type: "button",
+                    disabled: *sent,
+                    onmounted: move |event| {
+                        remember_popup_button(handles, ConfirmButton::Action, event.data());
+                    },
+                    onfocus: move |_| popup_focused(state, ConfirmButton::Action),
+                    onblur: move |_| popup_blurred(state, ConfirmButton::Action),
+                    onclick: move |_| press(&press_view),
+                    "{action_label}"
+                }
             }
         }
     }
@@ -1189,8 +1292,18 @@ pub(super) fn change_list(
     changes: &[EditChange],
     more: u32,
 ) -> Element {
+    let heading = heading.unwrap_or_else(|| view.catalog().text(keys::CONFIRM_CHANGES));
+    rsx! {
+        div { class: "edit-changes",
+            p { class: "edit-changes-title", "{heading}" }
+            {change_items(view, changes, more)}
+        }
+    }
+}
+
+/// The paths of [`change_list`], without a heading nor a box of their own.
+pub(super) fn change_items(view: &View, changes: &[EditChange], more: u32) -> Element {
     let catalog = view.catalog();
-    let heading = heading.unwrap_or_else(|| catalog.text(keys::CONFIRM_CHANGES));
     let masked = catalog.text(keys::CONFIRM_MASKED);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     // A value that is not there (the "before" of an added path, the "after" of a
@@ -1225,23 +1338,20 @@ pub(super) fn change_list(
     let more =
         (more > 0).then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(more), &[]));
     rsx! {
-        div { class: "edit-changes",
-            p { class: "edit-changes-title", "{heading}" }
-            ul {
-                for row in rows {
-                    li { key: "{row.index}", class: "edit-change",
-                        code { class: "path", "{row.path}" }
-                        span { class: if row.masked { "values masked" } else { "values" },
-                            span { class: "before", "{row.before}" }
-                            span { class: "arrow", "aria-hidden": "true", "→" }
-                            span { class: "after", "{row.after}" }
-                        }
+        ul {
+            for row in rows {
+                li { key: "{row.index}", class: "edit-change",
+                    code { class: "path", "{row.path}" }
+                    span { class: if row.masked { "values masked" } else { "values" },
+                        span { class: "before", "{row.before}" }
+                        span { class: "arrow", "aria-hidden": "true", "→" }
+                        span { class: "after", "{row.after}" }
                     }
                 }
             }
-            if let Some(more) = more {
-                p { class: "note", "{more}" }
-            }
+        }
+        if let Some(more) = more {
+            p { class: "note", "{more}" }
         }
     }
 }
@@ -1319,7 +1429,7 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
     let pod = super::detail::qualified(&chooser.pod);
     let heading = catalog.text(keys::DETAIL_CONTAINERS);
     let cancel_label = catalog.text(keys::ACTION_CANCEL);
-    let rows: Vec<(usize, String, bool)> = chooser
+    let rows: Vec<(usize, String, bool, bool)> = chooser
         .containers
         .iter()
         .enumerate()
@@ -1328,6 +1438,7 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
                 index,
                 display_safe(name).into_owned(),
                 index == chooser.cursor,
+                chooser.debuggable.contains(name),
             )
         })
         .collect();
@@ -1345,8 +1456,8 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
             }
             p { class: "note", "{heading}" }
             ul { class: "chooser", role: "listbox", "aria-label": "{heading}",
-                for (index , name , selected) in rows {
-                    {chooser_row(view, index, name, selected)}
+                for (index , name , selected , debug) in rows {
+                    {chooser_row(view, index, name, selected, debug)}
                 }
             }
             div { class: "dialog-actions",
@@ -1362,11 +1473,12 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
 }
 
 /// One container of the chooser; the selected one takes the focus.
-fn chooser_row(view: &View, index: usize, name: String, selected: bool) -> Element {
+fn chooser_row(view: &View, index: usize, name: String, selected: bool, debug: bool) -> Element {
     let click_view = view.clone();
     rsx! {
-        li { key: "{index}",
+        li { key: "{index}", class: "dbg-row",
             button {
+                title: "{name}",
                 class: if selected { "option sel" } else { "option" },
                 r#type: "button",
                 role: "option",
@@ -1381,6 +1493,9 @@ fn chooser_row(view: &View, index: usize, name: String, selected: bool) -> Eleme
                 },
                 onclick: move |_| choose(&click_view, index),
                 span { class: "mono", "{name}" }
+            }
+            if debug {
+                {super::debug_shell::chooser_button(view, index, selected)}
             }
         }
     }
@@ -1624,6 +1739,21 @@ pub fn toast(view: &View) -> Element {
         }
         Toast::Copied => catalog.text(keys::EXEC_COPIED),
         Toast::Reason { code, params } => reason_text(view, *code, params),
+        Toast::Release {
+            text,
+            name,
+            revision,
+            to,
+        } => {
+            let name = display_safe(name).into_owned();
+            let (revision, to) = (revision.to_string(), to.to_string());
+            let values = [
+                ("name", name.as_str()),
+                ("revision", revision.as_str()),
+                ("to", to.as_str()),
+            ];
+            catalog.text_with(text, &values)
+        }
         Toast::DeleteRequested { kind, name } => {
             let kind = display_safe(kind).into_owned();
             let name = display_safe(name).into_owned();

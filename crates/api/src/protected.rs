@@ -3,7 +3,8 @@
 //! drain of one Node, and the suspend (or resume) and the trigger of one CronJob; and
 //! the requests an operator carries out: the refresh and the sync of one Argo CD
 //! Application, the resync of one ExternalSecret, the renewal of one cert-manager
-//! Certificate; and the rollback of one Deployment.
+//! Certificate; the rollback of one Deployment; and the upgrade and the roll back of one
+//! Helm release, which `helm` does.
 //!
 //! # What the UI sends and receives
 //!
@@ -59,6 +60,9 @@
 //!      `exec.launch_failed`);
 //!    - send a file: [`crate::Event::FileSending`] (the popup closes); how it goes and how it
 //!      ends are in the handle of the files, with the other copies ([`crate::pod_files`]);
+//!    - upgrade and roll back a Helm release: [`crate::Event::ReleaseChanging`] (the popup
+//!      closes); the last check, how it goes and how it ends are in the handle of the
+//!      releases ([`crate::helm_change`]);
 //!    - delete: [`crate::Event::DeleteRequested`] (the API server accepted the one
 //!      `DELETE`; the object then goes away through the watch, after its finalizers),
 //!      or [`crate::Event::DeleteFailed`] (`delete.forbidden` with the `kubectl auth
@@ -101,7 +105,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::debug_shell::DebugFacts;
 use crate::edit::EditFacts;
+use crate::helm::releases;
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
 use crate::rollout::RollbackFacts;
@@ -335,6 +341,30 @@ pub enum ProtectedAction {
         /// The number of the file prepared.
         file: crate::pod_files::CopyId,
     },
+    /// Upgrade one Helm release ("Mettre à jour…"): once confirmed in the popup, one
+    /// `helm upgrade` with the values and the chart that `helm` simulated under `change`.
+    /// They are not here, nor what they change: values hold passwords, and an action is read
+    /// in more than one place. The popup reads what it says from the handle of the releases
+    /// ([`crate::helm_change::ChangeFacts`]).
+    UpgradeRelease {
+        /// The release.
+        release: ObjectKey,
+        /// The number of the change prepared.
+        change: crate::helm_change::ChangeId,
+        /// Whether `helm` puts the revision before back if the upgrade fails. False unless
+        /// the user turned it on in the popup.
+        revert: bool,
+    },
+    /// Roll one Helm release back to an older revision ("Revenir en arrière…"): once
+    /// confirmed in the popup, one `helm rollback`.
+    RollBackRelease {
+        /// The release.
+        release: ObjectKey,
+        /// The number of the change prepared.
+        change: crate::helm_change::ChangeId,
+        /// The revision that comes back.
+        revision: u32,
+    },
     /// Open a shell in a container, in the system terminal (`s`).
     Exec {
         /// The Pod.
@@ -360,6 +390,8 @@ impl ProtectedAction {
     pub fn object(&self) -> &ObjectKey {
         match self {
             ProtectedAction::Exec { pod, .. } | ProtectedAction::SendFile { pod, .. } => pod,
+            ProtectedAction::UpgradeRelease { release, .. }
+            | ProtectedAction::RollBackRelease { release, .. } => release,
             ProtectedAction::Delete { object }
             | ProtectedAction::Edit { object }
             | ProtectedAction::Scale { object, .. }
@@ -395,6 +427,12 @@ impl ProtectedAction {
             ProtectedAction::Exec { pod, container, .. }
             | ProtectedAction::SendFile { pod, container, .. } => {
                 pod.kind == Kind::Pod && pod.namespace.is_some() && !container.is_empty()
+            }
+            ProtectedAction::UpgradeRelease { release, .. }
+            | ProtectedAction::RollBackRelease { release, .. } => {
+                release.kind == Kind::Resource(releases())
+                    && release.namespace.is_some()
+                    && !release.name.is_empty()
             }
             ProtectedAction::Delete { object } | ProtectedAction::Edit { object } => {
                 object.kind != Kind::Owner && !object.name.is_empty()
@@ -432,11 +470,13 @@ impl ProtectedAction {
     }
 
     /// The option the popup of the action offers, and whether it is on: the hard refresh
-    /// of a refresh, the prune of a sync. `None` for the other actions.
+    /// of a refresh, the prune of a sync, the way back of an upgrade that fails. `None` for
+    /// the other actions.
     pub fn option(&self) -> Option<bool> {
         match self {
             ProtectedAction::Refresh { hard, .. } => Some(*hard),
             ProtectedAction::Sync { prune, .. } => Some(*prune),
+            ProtectedAction::UpgradeRelease { revert, .. } => Some(*revert),
             _ => None,
         }
     }
@@ -450,6 +490,13 @@ impl ProtectedAction {
                 ProtectedAction::Refresh { object, hard: on }
             }
             ProtectedAction::Sync { object, .. } => ProtectedAction::Sync { object, prune: on },
+            ProtectedAction::UpgradeRelease {
+                release, change, ..
+            } => ProtectedAction::UpgradeRelease {
+                release,
+                change,
+                revert: on,
+            },
             other => other,
         }
     }
@@ -487,9 +534,13 @@ pub enum ExecShellChoice {
     Sh,
     /// `bash`.
     Bash,
-    /// `kubectl debug` with the template of the settings, or
-    /// `kubectl debug -it <pod> --image=busybox:1.36 --target=<container>` without one.
+    /// A debug container beside the one aimed at ([`crate::debug_shell`]): the app adds it.
+    /// `kubectl debug` in the terminal of the system when the settings have a template for it,
+    /// or while the app is not connected
+    /// (`kubectl debug -it <pod> --image=busybox:1.36 --target=<container>`).
     KubectlDebug,
+    /// The same with the restricted rights, which only the app does.
+    DebugRestricted,
 }
 
 /// What the confirmation popup shows: the context, the namespace, the object and the
@@ -541,9 +592,12 @@ pub struct ConfirmationRequest {
 /// host opens no popup otherwise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecFacts {
-    /// The program the shell runs (`sh`, `bash`). `None` for `kubectl debug`: it adds a
-    /// container to the Pod, which only kubectl does.
+    /// The program the shell runs (`sh`, `bash`). `None` for a debug container.
     pub program: Option<String>,
+    /// The debug container the app adds. `None` for a shell in the container itself, and for
+    /// the `kubectl debug` of the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debug: Option<DebugFacts>,
     /// The app is connected to the cluster.
     pub connected: bool,
     /// kubectl was found.
@@ -553,7 +607,7 @@ pub struct ExecFacts {
 impl ExecFacts {
     /// The app can open the shell itself.
     pub fn in_app(&self) -> bool {
-        self.connected && self.program.is_some()
+        self.connected && (self.program.is_some() || self.debug.is_some())
     }
 
     /// The terminal of the system can open it.

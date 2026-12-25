@@ -350,8 +350,7 @@ pub struct WireProjection {
     pub config_map: Option<WireNamedSource>,
 }
 
-/// The kept part of `status`. `message`, IPs, `qosClass` and
-/// `ephemeralContainerStatuses` are skipped.
+/// The kept part of `status`. `message`, IPs and `qosClass` are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WirePodStatus {
@@ -368,6 +367,9 @@ pub struct WirePodStatus {
     /// `initContainerStatuses`.
     #[serde(deserialize_with = "null_as_default")]
     pub init_container_statuses: Vec<WireContainerStatus>,
+    /// `ephemeralContainerStatuses`.
+    #[serde(deserialize_with = "null_as_default")]
+    pub ephemeral_container_statuses: Vec<WireContainerStatus>,
 }
 
 /// One `status.conditions[]` entry. `lastProbeTime` is skipped.
@@ -391,8 +393,8 @@ pub struct WireCondition {
     pub last_transition_time: Option<String>,
 }
 
-/// One `containerStatuses[]` or `initContainerStatuses[]` entry. Image names, IDs,
-/// resources and volume mounts are skipped.
+/// One `containerStatuses[]`, `initContainerStatuses[]` or `ephemeralContainerStatuses[]`
+/// entry. Image names, IDs, resources and volume mounts are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainerStatus {
