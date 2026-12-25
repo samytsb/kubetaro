@@ -77,13 +77,15 @@ impl Engine {
     }
 
     /// Puts what a periodic reading of the live host gave into the overview (and into
-    /// the issue list, which reads the same readings, and the seats of the Nodes).
+    /// the issue list, which reads the same readings, the seats of the Nodes, and what
+    /// changed).
     /// The issue list recomputes only when a reading it reads changed what it says
     /// (not its time).
     pub fn apply_overview_reading(&mut self, outcome: &ProbeOutcome) {
         if outcome.probe == Probe::Nodes {
             self.fleet.tracker.nodes(outcome);
         }
+        self.note_changes_of_reading(outcome);
         let before = crate::issues::IssueReadings::of(self.overview.sampler.readings());
         if self.overview.sampler.apply_outcome(outcome)
             && crate::issues::IssueReadings::of(self.overview.sampler.readings()) != before

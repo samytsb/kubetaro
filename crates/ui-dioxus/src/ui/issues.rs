@@ -780,7 +780,8 @@ fn pane_head(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
 }
 
 /// What follows the "Why?" of the pane: "See the full why `w`" (or the line of the
-/// detail being read) for an Application or a Certificate, then "Check the permission"
+/// detail being read) for an Application or a Certificate, "What changed just before"
+/// (J5), then "Check the permission"
 /// when the cause message is an RBAC denial.
 fn pane_tail(view: &View, issue: &Issue) -> Element {
     let catalog = view.catalog();
@@ -808,8 +809,10 @@ fn pane_tail(view: &View, issue: &Issue) -> Element {
         },
         FullWhy::None => rsx! {},
     };
+    let failure = crate::changes::failure_of_issue(issue, view.frame.now);
     rsx! {
         {full}
+        {super::changes::before_link(view, failure)}
         if let Some(command) = command {
             {permission_box(view, &command)}
         }

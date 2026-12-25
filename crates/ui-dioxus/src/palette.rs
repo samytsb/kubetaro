@@ -964,7 +964,11 @@ fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
     }
     match ui.screen {
         Screen::Overview | Screen::PortForwards => return Vec::new(),
-        Screen::Issues | Screen::Pods | Screen::ExternalSecrets | Screen::Kind(_) => {}
+        Screen::Issues
+        | Screen::Changes
+        | Screen::Pods
+        | Screen::ExternalSecrets
+        | Screen::Kind(_) => {}
     }
     let namespace = kd_api::view::NamespaceFilter::from_names(namespace);
     let mut effects = crate::lists::set_namespace(ui, namespace);

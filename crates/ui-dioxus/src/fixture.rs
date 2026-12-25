@@ -41,6 +41,7 @@ use kd_api::detail::{
 use crate::source::{Fixture, HostData, KubeconfigSource};
 use crate::state::{DetailUi, Region, Screen, UiState};
 
+pub mod changes;
 pub mod fleet;
 pub mod group;
 pub mod helm;

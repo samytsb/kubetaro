@@ -13,6 +13,7 @@
 //! - [`snapshot`]: [`SnapshotStore`] (snapshot, scope and journal tables) and
 //!   [`SnapshotBatch`] (objects, scopes and journal entries, one transaction per batch);
 //! - [`recovery`]: [`open_or_recover`] (memory-only mode, corrupt file renamed and rebuilt);
+//! - [`changes`]: the records of the page "What changed" ([`crate::changes`]);
 //! - [`journal`]: the change journal ([`TrackedChange`], [`JournalEntry`]);
 //! - [`overview`]: the overview history (one sample per minute, retention and size
 //!   cap) and the last periodic readings;
@@ -26,6 +27,7 @@
 //! Depends only on [`crate::model`] and `kd-api` (never on decoders). No timer, no thread:
 //! the engine calls [`SnapshotBatch::flush`] every 100 ms and passes `now` everywhere.
 
+pub mod changes;
 pub mod error;
 pub mod journal;
 pub mod overview;

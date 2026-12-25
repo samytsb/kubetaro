@@ -21,7 +21,7 @@ use crate::state::{Region, Screen, UiState};
 /// view of its table (the generic table only while it shows the kind of the screen).
 fn counts(view: &View) -> Option<ViewCounts> {
     match view.ui.screen {
-        Screen::Issues | Screen::Overview | Screen::PortForwards => None,
+        Screen::Issues | Screen::Changes | Screen::Overview | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),
         Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
         Screen::Kind(id) => {

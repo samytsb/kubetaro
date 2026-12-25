@@ -18,6 +18,8 @@ pub enum FrameIcon {
     Overview,
     /// The Issues screen.
     Issues,
+    /// What changed: a clock that goes back.
+    Changes,
     /// Nodes.
     Nodes,
     /// Namespaces.
@@ -114,6 +116,7 @@ impl FrameIcon {
         match screen {
             Screen::Overview => FrameIcon::Overview,
             Screen::Issues => FrameIcon::Issues,
+            Screen::Changes => FrameIcon::Changes,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -197,6 +200,11 @@ impl FrameIcon {
                 "m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3",
                 "M12 9v4",
                 "M12 17h.01",
+            ],
+            FrameIcon::Changes => &[
+                "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+                "M3 3v5h5",
+                "M12 7v5l4 2",
             ],
             FrameIcon::Nodes => &[
                 "M4.5 3h15a2 2 0 0 1 2 2v3.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
@@ -401,6 +409,7 @@ mod tests {
         let all = [
             Overview,
             Issues,
+            Changes,
             Nodes,
             Namespaces,
             Events,

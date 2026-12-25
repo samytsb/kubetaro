@@ -9,7 +9,10 @@ use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 use super::decode::{Decoded, decode_object, event_with_key, identity_key, is_metadata_refusal};
 use super::relist::{covers, covers_key};
 use super::{ApplyOutcome, Engine, scope_of};
-use crate::model::{DecodeError, Delta, DeltaOp, EventCompact, Meta, Uid, Undecoded};
+use crate::changes::Readiness;
+use crate::model::{
+    DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, Meta, SecretStore, Uid, Undecoded,
+};
 use crate::store::TrackedChange;
 use crate::table::{external_secret_row, pod_row};
 
@@ -177,6 +180,7 @@ impl Engine {
         }
         match decode_object(delta.kind, json, &mut self.interner) {
             Ok(object) => {
+                self.note_secret_change(&object, json, scope, now);
                 if let Some(buffer) = self.relists.buffer_mut(scope) {
                     buffer.objects.push(object);
                 }
@@ -203,6 +207,7 @@ impl Engine {
         };
         match decode_object(delta.kind, json, &mut self.interner) {
             Ok(object) => {
+                self.note_secret_change(&object, json, scope, now);
                 self.upsert_object(object, scope, now);
                 ApplyOutcome::Upserted
             }
@@ -241,6 +246,7 @@ impl Engine {
             self.overview.sampler.forget_event(&key, uid);
         }
         if self.remove_object(&key, event, scope, now) {
+            self.note_deletion(&key, scope, now);
             ApplyOutcome::Removed
         } else {
             ApplyOutcome::Ignored
@@ -261,10 +267,16 @@ impl Engine {
         }
         if let Some(buffer) = self.relists.finish(scope) {
             let listed: BTreeSet<ObjectKey> = buffer.objects.iter().map(Decoded::key).collect();
+            // Listed too, though it is not shown: it was not deleted.
+            let undecoded: BTreeSet<ObjectKey> =
+                buffer.undecoded.iter().filter_map(undecoded_key).collect();
             for key in self.keys_covered_by(scope) {
                 if !listed.contains(&key) {
                     let event = self.state.events.get(&key).cloned();
                     self.remove_object(&key, event, scope, now);
+                    if !undecoded.contains(&key) {
+                        self.note_deletion(&key, scope, now);
+                    }
                 }
             }
             self.clear_undecoded_covered_by(scope);
@@ -433,6 +445,7 @@ impl Engine {
     fn upsert_object(&mut self, object: Decoded, scope: &Scope, now: UnixMillis) {
         let key = object.key();
         self.forget_undecoded(&key);
+        let seen = self.seen(scope);
         match object {
             Decoded::Pod(pod) => {
                 if let Some(change) = TrackedChange::of_pod(self.state.pods.get(&key), &pod) {
@@ -441,6 +454,10 @@ impl Engine {
                 self.pod_index.update(&key, Some(&pod));
                 let replaced =
                     is_replaced(self.state.pods.get(&key).map(|pod| &pod.meta), &pod.meta);
+                let is_new = replaced || !self.state.pods.contains_key(&key);
+                self.changes
+                    .recorder
+                    .note_pod(&key, &pod, is_new, seen, now);
                 let mut row = pod_row(&key, &pod);
                 row.meters = row.meters.with_used(self.usage.tracker.used(&key));
                 let restarts = self.overview.sampler.pods_mut().observe(&key, &pod, &row);
@@ -453,6 +470,17 @@ impl Engine {
             Decoded::ExternalSecret(external_secret) => {
                 let before = self.state.external_secrets.get(&key);
                 let replaced = is_replaced(before.map(|held| &held.meta), &external_secret.meta);
+                if let Some(ready) = external_secret.ready_condition() {
+                    let was = before.and_then(ExternalSecret::ready_condition);
+                    self.changes.recorder.note_readiness(
+                        &key,
+                        external_secret.meta.created_at,
+                        was.map(|was| Readiness::of(was).ready),
+                        Readiness::of(ready),
+                        seen,
+                        now,
+                    );
+                }
                 let changes = TrackedChange::of_external_secret(before, &external_secret, now);
                 if let Some(old_target) = before.map(|before| target_key(&key, before)) {
                     self.note_object_change(&old_target);
@@ -470,6 +498,18 @@ impl Engine {
                 self.eso_summary_dirty = true;
             }
             Decoded::SecretStore(store) => {
+                if let Some(ready) = store.ready_condition() {
+                    let before = self.state.secret_stores.get(&key);
+                    let was = before.and_then(SecretStore::ready_condition);
+                    self.changes.recorder.note_readiness(
+                        &key,
+                        store.meta.created_at,
+                        was.map(|was| Readiness::of(was).ready),
+                        Readiness::of(ready),
+                        seen,
+                        now,
+                    );
+                }
                 self.persistence.upsert(store.clone());
                 self.state.upsert_secret_store(store);
                 self.eso_summary_dirty = true;
@@ -489,6 +529,49 @@ impl Engine {
             && *chain.start() == key
         {
             chain.note_start_present();
+        }
+    }
+
+    /// The metadata of a Secret tell that it was written: its resource version moved. Only
+    /// a mark of it is kept, in memory ([`crate::changes`]).
+    fn note_secret_change(&mut self, object: &Decoded, json: &str, scope: &Scope, now: UnixMillis) {
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            metadata: Version,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Version {
+            resource_version: String,
+        }
+        if !matches!(object, Decoded::Secret(_)) {
+            return;
+        }
+        let Ok(wire) = serde_json::from_str::<Wire>(json) else {
+            return;
+        };
+        let seen = self.seen(scope);
+        self.changes.recorder.note_secret(
+            &object.key(),
+            &wire.metadata.resource_version,
+            seen,
+            now,
+        );
+    }
+
+    /// An object is gone for good: those a page of what changed names are recorded. A Pod
+    /// that goes is the business of its workload.
+    fn note_deletion(&mut self, key: &ObjectKey, scope: &Scope, now: UnixMillis) {
+        if matches!(
+            key.kind,
+            Kind::ExternalSecret
+                | Kind::SecretStore
+                | Kind::ClusterSecretStore
+                | Kind::Secret
+                | Kind::ConfigMap
+        ) {
+            let seen = self.seen(scope);
+            self.changes.recorder.note_deleted(key, seen, now);
         }
     }
 

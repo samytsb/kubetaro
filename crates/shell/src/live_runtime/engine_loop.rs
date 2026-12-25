@@ -138,6 +138,8 @@ pub(crate) struct EngineLoop {
     /// The issue subscription, replayed on the next engine (which also keeps the issues
     /// resolved today).
     issues: bool,
+    /// The page of what changed that is open, replayed on the next engine.
+    changes: Option<kd_api::ChangeQuery>,
     /// Namespaces of the selected Pod and of the chain start.
     selected_namespaces: BTreeSet<String>,
     /// The namespaces picked for every list (the last `SetNamespace` of the Pods
@@ -232,6 +234,7 @@ impl EngineLoop {
             chain: None,
             overview: None,
             issues: false,
+            changes: None,
             selected_namespaces: BTreeSet::new(),
             picked_namespaces: BTreeSet::new(),
             interest: Interest::default(),
@@ -853,6 +856,8 @@ impl EngineLoop {
             Command::UnsubscribeOverview => self.overview = None,
             Command::SubscribeIssues => self.issues = true,
             Command::UnsubscribeIssues => self.issues = false,
+            Command::SubscribeChanges { query } => self.changes = Some(query.clone()),
+            Command::UnsubscribeChanges => self.changes = None,
             _ => {}
         }
     }
@@ -952,7 +957,19 @@ impl EngineLoop {
                 };
                 self.assistant.apply(input, &held);
             }
-            EngineInput::Overview(outcome) => self.engine.apply_overview_reading(&outcome),
+            EngineInput::Overview(outcome) => {
+                self.engine.apply_overview_reading(&outcome);
+                if outcome.probe == kd_core::overview::Probe::Applications {
+                    let moved = self.engine.applications_to_read();
+                    if !moved.is_empty() {
+                        let _ = self.io.send(IoCommand::Applications(moved));
+                    }
+                }
+            }
+            EngineInput::Application { key, result } => {
+                self.engine
+                    .apply_application(&key, result.as_ref().map_err(|code| *code));
+            }
             EngineInput::Usage(reading) => {
                 self.engine.apply_usage_reading(&reading);
                 self.kinds.set_node_meters(self.engine.node_meters());
@@ -1176,6 +1193,11 @@ impl EngineLoop {
                     .map(|range| Command::SubscribeOverview { range }),
             )
             .chain(self.issues.then_some(Command::SubscribeIssues))
+            .chain(
+                self.changes
+                    .clone()
+                    .map(|query| Command::SubscribeChanges { query }),
+            )
             .collect();
         for body in replayed {
             self.engine

@@ -15,6 +15,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use crossbeam_channel::{Sender, TrySendError};
+use kd_api::changes::ChangeList;
 use kd_api::charts::{EsoHistory, EsoKpis, EsoSegments};
 use kd_api::issues::IssueList;
 use kd_api::overview::{OverviewSeries, OverviewSummary};
@@ -57,6 +58,7 @@ pub(crate) struct Outbox {
     eso_history: Option<EsoHistory>,
     /// The latest issue list not sent yet.
     issues: Option<IssueList>,
+    changes: Option<ChangeList>,
     /// Number of times the channel was found full.
     overflows: u64,
 }
@@ -75,6 +77,7 @@ impl Outbox {
             overview_series: None,
             eso_history: None,
             issues: None,
+            changes: None,
             overflows: 0,
         }
     }
@@ -95,6 +98,7 @@ impl Outbox {
             || self.overview_series.is_some()
             || self.eso_history.is_some()
             || self.issues.is_some()
+            || self.changes.is_some()
     }
 
     /// Announces a new view of `table`. `scopes` are the (kind, namespace) whose deltas
@@ -180,6 +184,17 @@ impl Outbox {
     /// Drops the issue list not sent yet (the UI unsubscribed).
     pub(crate) fn clear_issues(&mut self) {
         self.issues = None;
+    }
+
+    /// Sends the page of what changed; a pending older one is dropped.
+    pub(crate) fn send_changes(&mut self, generation: Generation, changes: ChangeList) {
+        self.changes = Some(changes);
+        self.flush(generation);
+    }
+
+    /// Drops the page of what changed not sent yet (the UI unsubscribed).
+    pub(crate) fn clear_changes(&mut self) {
+        self.changes = None;
     }
 
     /// Drops the overview events not sent yet (the UI unsubscribed).
@@ -272,6 +287,15 @@ impl Outbox {
             };
             if self.try_send(generation, event) == Sent::Full {
                 self.issues = Some(issues);
+                return;
+            }
+        }
+        if let Some(changes) = self.changes.take() {
+            let event = Event::ChangesUpdated {
+                changes: Box::new(changes.clone()),
+            };
+            if self.try_send(generation, event) == Sent::Full {
+                self.changes = Some(changes);
             }
         }
     }

@@ -85,6 +85,11 @@ overview/     the fleet (`fleet`: which Node stands on which seat and how many o
               the dashboard: Pods by status and restart deltas, ESO syncs, Warning
               occurrences sampled per minute (engine side), the periodic LISTs of the
               other kinds (live host, through the LIST scheduler), summary and series
+changes/      what moved, for the page "What changed": the recorder (always on) groups the
+              new Pod templates, the failures of a workload, the syncs of Argo CD, the
+              conditions, writes and deletions into one record per thing, kept for 7 days in
+              its own tables of the store (names, kinds, codes, numbers, times, images);
+              when the cluster was watched; the lines of one query, with the gaps
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at

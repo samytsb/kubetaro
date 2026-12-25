@@ -390,7 +390,7 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             })
         }
         Screen::Kind(id) => kind_count(view, id),
-        Screen::Overview => None,
+        Screen::Overview | Screen::Changes => None,
     }
 }
 
@@ -590,6 +590,7 @@ pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
     match (entry.screen, entry.kind) {
         (Screen::Overview, _) => catalog.text(ov_keys::NAV),
         (Screen::Issues, _) => catalog.text(kd_catalog::issues::keys::TITLE),
+        (Screen::Changes, _) => catalog.text(kd_catalog::changes::keys::TITLE),
         (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
         (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
         (Screen::ExternalSecrets, _) => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -603,6 +604,7 @@ fn entry_key(screen: Screen) -> String {
     match screen {
         Screen::Overview => "overview".to_string(),
         Screen::Issues => "issues".to_string(),
+        Screen::Changes => "changes".to_string(),
         Screen::Pods => "pods".to_string(),
         Screen::ExternalSecrets => "eso".to_string(),
         Screen::PortForwards => "port-forwards".to_string(),

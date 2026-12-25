@@ -13,6 +13,7 @@
 pub mod assistant;
 pub mod catalog;
 pub mod chain;
+pub mod changes;
 pub mod charts;
 pub mod codes;
 pub mod connection;
@@ -43,6 +44,7 @@ pub mod usage_history;
 pub mod view;
 
 pub use chain::ChainDocument;
+pub use changes::{ChangeList, ChangeQuery};
 pub use codes::{Code, Params};
 pub use connection::{
     ConnectionCommand, ConnectionEvent, ConnectionState, ConnectionStatus, IdentityStatus,

@@ -67,6 +67,8 @@ pub struct RowMeta {
     pub owners: Vec<OwnerLink>,
     /// `metadata.creationTimestamp`.
     pub created_at: Option<UnixMillis>,
+    /// The annotation `deployment.kubernetes.io/revision` of a Deployment.
+    pub revision: Option<u32>,
 }
 
 /// One row of a `Table` page, before conversion.
@@ -418,6 +420,7 @@ fn row_meta(wire: WireMeta) -> RowMeta {
             .creation_timestamp
             .as_deref()
             .and_then(|text| parse_rfc3339_millis(text).ok()),
+        revision: wire.annotations.1,
     }
 }
 

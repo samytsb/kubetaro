@@ -211,6 +211,8 @@ pub enum Place {
     Files,
     /// The list of the Issues screen, an issue highlighted.
     Issues,
+    /// The page of what changed, its first row current.
+    Changes,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -254,7 +256,7 @@ const fn line(label: Label, keys: Keys, place: Place) -> Shortcut {
 }
 
 /// "Partout".
-const ANYWHERE: [Shortcut; 13] = [
+const ANYWHERE: [Shortcut; 14] = [
     line(
         Label::Text(text::SHORTCUTS_SEARCH),
         Keys::One(Stroke::Command("k")),
@@ -283,6 +285,11 @@ const ANYWHERE: [Shortcut; 13] = [
     line(
         Label::GoTo(Screen::Issues),
         Keys::Then(Stroke::Char("g"), Stroke::Char("i")),
+        Place::Anywhere,
+    ),
+    line(
+        Label::GoTo(Screen::Changes),
+        Keys::Then(Stroke::Char("g"), Stroke::Char("c")),
         Place::Anywhere,
     ),
     line(
@@ -416,6 +423,26 @@ const ISSUES: [Shortcut; 3] = [
         Label::Text(kd_catalog::issues::keys::SHORTCUT_FOLD),
         Keys::Each(&[Stroke::Left, Stroke::Right]),
         Place::Issues,
+    ),
+];
+
+/// "Ce qui a changé": its tabs and its period (j/k and Enter work there as in the lists).
+const CHANGES: [Shortcut; 2] = [
+    line(
+        Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
+        Keys::Span(&[
+            Stroke::Char("1"),
+            Stroke::Char("2"),
+            Stroke::Char("3"),
+            Stroke::Char("4"),
+            Stroke::Char("5"),
+        ]),
+        Place::Changes,
+    ),
+    line(
+        Label::Text(kd_catalog::changes::keys::SHORTCUT_RANGE),
+        Keys::One(Stroke::Char("p")),
+        Place::Changes,
     ),
 ];
 
@@ -631,8 +658,8 @@ const OVERVIEW: [Shortcut; 8] = [
     ),
 ];
 
-/// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi"
-/// and "Problèmes"; "Objet", "Logs" and "Fichiers".
+/// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi",
+/// "Problèmes" and "Ce qui a changé"; "Objet", "Logs" and "Fichiers".
 pub const COLUMNS: [&[Group]; 3] = [
     &[
         Group {
@@ -661,6 +688,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Text(kd_catalog::issues::keys::TITLE),
             hint: None,
             shortcuts: &ISSUES,
+        },
+        Group {
+            title: Label::Text(kd_catalog::changes::keys::TITLE),
+            hint: None,
+            shortcuts: &CHANGES,
         },
     ],
     &[
@@ -866,6 +898,15 @@ mod tests {
                 },
                 List::Issues,
             )],
+            Place::Changes => {
+                let mut ui = UiState {
+                    clock,
+                    ..crate::fixture::changes::changes_ui()
+                };
+                let list = crate::fixture::changes::change_list();
+                ui.changes.stops = crate::changes::stops(Some(&list), &ui.changes);
+                vec![(ui, List::Pods)]
+            }
             Place::Overview => vec![(overview(clock), List::Pods)],
         }
     }
@@ -1143,6 +1184,7 @@ mod tests {
                 Label::Text(kd_catalog::overview::keys::RANGE_LABEL),
                 Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
+                Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
             ]
         );
         assert_eq!(COLUMNS.len(), 3);

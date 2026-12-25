@@ -53,6 +53,7 @@
 
 pub mod chain_copy;
 pub mod chain_look;
+pub mod changes;
 pub mod codes;
 pub mod create;
 pub mod detail;

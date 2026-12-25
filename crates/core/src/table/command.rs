@@ -101,6 +101,8 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::UnsubscribeOverview
         | Command::SubscribeIssues
         | Command::UnsubscribeIssues
+        | Command::SubscribeChanges { .. }
+        | Command::UnsubscribeChanges
         | Command::RequestPortForward { .. }
         | Command::ConfirmPortForward { .. }
         | Command::CancelPortForward
@@ -180,6 +182,8 @@ impl<R: TableRow> Table<R> {
             | Command::UnsubscribeOverview
             | Command::SubscribeIssues
             | Command::UnsubscribeIssues
+            | Command::SubscribeChanges { .. }
+            | Command::UnsubscribeChanges
             | Command::RequestPortForward { .. }
             | Command::ConfirmPortForward { .. }
             | Command::CancelPortForward

@@ -96,6 +96,7 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// The Overview has its own file (`assets/overview.css`), appended, then the lists
 /// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
+/// then the page of what changed (`assets/changes.css`),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
 /// panel of the shells (`assets/shell.css`), then the files of a container
 /// (`assets/files.css`), then what is
@@ -107,6 +108,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/overview.css"),
     include_str!("../assets/lists.css"),
     include_str!("../assets/issues.css"),
+    include_str!("../assets/changes.css"),
     include_str!("../assets/assistant.css"),
     include_str!("../assets/shell.css"),
     include_str!("../assets/files.css"),

@@ -45,6 +45,9 @@ that went away, volumes nobody provides, Argo CD Applications out of sync, certi
 won't renew. If one broken SecretStore takes six objects down with it, you get one issue marked
 "6 affected" instead of six alerts to connect yourself.
 
+And when you wonder what moved just before it broke, **What changed** lists the new versions,
+the syncs and the failures in order of time.
+
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
 Markdown, ready to paste in the incident channel.

@@ -95,8 +95,8 @@ pub struct Section<'a> {
 
 /// The tree of the sidebar (Lens): every section with its entries, each screen once.
 ///
-/// - "Cluster": the dashboard (the landing view), Issues, then Nodes, Namespaces,
-///   Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
+/// - "Cluster": the dashboard (the landing view), Issues, what changed, then Nodes,
+///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
 /// - "Workloads": Pods first (its entry is there before the discovery), then the
 ///   workload kinds;
 /// - "Config", "Storage", "Access control": their kinds;
@@ -114,7 +114,11 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
         .into_iter()
         .filter_map(|category| {
             let mut entries = match category {
-                KindCategory::Cluster => vec![fixed(Screen::Overview), fixed(Screen::Issues)],
+                KindCategory::Cluster => vec![
+                    fixed(Screen::Overview),
+                    fixed(Screen::Issues),
+                    fixed(Screen::Changes),
+                ],
                 KindCategory::Workloads => vec![Entry {
                     screen: Screen::Pods,
                     kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
@@ -589,6 +593,7 @@ mod tests {
                     vec![
                         Screen::Overview,
                         Screen::Issues,
+                        Screen::Changes,
                         Screen::Kind(nodes.id),
                         Screen::Kind(events.id),
                     ]
@@ -637,7 +642,7 @@ mod tests {
             vec![
                 (
                     KindCategory::Cluster,
-                    vec![Screen::Overview, Screen::Issues]
+                    vec![Screen::Overview, Screen::Issues, Screen::Changes]
                 ),
                 (KindCategory::Workloads, vec![Screen::Pods]),
                 (KindCategory::Network, vec![Screen::PortForwards]),
@@ -670,6 +675,7 @@ mod tests {
                 SidebarStop::Section(KindCategory::Cluster),
                 Screen::Overview.into(),
                 Screen::Issues.into(),
+                Screen::Changes.into(),
                 SidebarStop::Section(KindCategory::Workloads),
                 Screen::Pods.into(),
                 SidebarStop::Section(KindCategory::Network),

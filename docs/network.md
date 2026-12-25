@@ -140,7 +140,8 @@ The app sends these requests for as long as a context is connected, on any scree
     - Services and Endpoints: `Table` pages of cells only
       (`limit=500&includeObject=None`).
     - Deployments and PersistentVolumeClaims: `Table` pages with row metadata
-      (`limit=500&includeObject=Metadata`).
+      (`limit=500&includeObject=Metadata`). Of a Deployment, the number of its revision is
+      kept too, for the page "What changed".
     - At most 10 pages for each of those kinds.
     - Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles and
       ClusterRoleBindings: counted with a metadata list (`limit=1`, read from
@@ -151,7 +152,12 @@ The app sends these requests for as long as a context is connected, on any scree
     one of the two extra readings below is served.
   - **Two extra readings for the Issues screen,** when the cluster serves them: every 2
     minutes when only one is served, each every 4 minutes when both are:
-    - Argo CD Applications (`includeObject=Metadata`);
+    - Argo CD Applications (`includeObject=Metadata`). When the sync or the revision of an
+      Application is not the one of the reading before, one more `GET` reads that
+      Application, for the page "What changed": at most 10 after each reading, one after the
+      other. Only the revisions, the times and the results of its syncs, whether each was
+      automatic, and the namespace it deploys to are kept: not who started them, nor a
+      message;
     - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`
       and `renewalTime` are kept).
   - **When the server says no:**
@@ -160,6 +166,9 @@ The app sends these requests for as long as a context is connected, on any scree
       next connection.
     - A server that pushes back (429, 5xx, no answer) gets its `Retry-After` and a pause
       that doubles, up to 5 minutes.
+  - **The page "What changed" sends nothing.** It reads what the app recorded on this
+    computer. The new versions come from the Pods that the app watches, never from a list
+    or a watch of the ReplicaSets.
   - **Secrets are never among these readings.** The app's Secret count is the count of
     the namespace watches.
 - **The CPU and memory used.** When discovery lists `metrics.k8s.io` (metrics-server), two

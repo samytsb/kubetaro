@@ -10,6 +10,7 @@ use crate::assistant::{
     AssistantTurn, Proposal, TestResult, ToolCallId, ToolRead, ToolState, TurnEnd,
 };
 use crate::chain::ChainDocument;
+use crate::changes::{ChangeList, ChangeQuery};
 use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
@@ -337,6 +338,17 @@ pub enum Command {
     /// Stops the issue events (the list is still computed, so that "Resolved today"
     /// holds what cleared meanwhile). Never stale.
     UnsubscribeIssues,
+    /// Subscribes to what changed (the page "What changed"), or changes the query of the
+    /// subscription: the host answers [`Event::ChangesUpdated`] at its next tick, then
+    /// sends it again when it changed, at most every
+    /// [`crate::changes::CHANGES_INTERVAL_MS`] (see [`crate::changes`]). It sends nothing
+    /// to the cluster: the page reads what the host recorded.
+    SubscribeChanges {
+        /// What the page shows.
+        query: ChangeQuery,
+    },
+    /// Stops the events of what changed (the host goes on recording). Never stale.
+    UnsubscribeChanges,
     /// Asks for a port-forward of `object` (see [`crate::port_forward`]): the host
     /// answers [`Event::PortForwardConfirmation`] or [`Event::PortForwardUnavailable`].
     /// The ports are only what the dialog proposes first. Dropped when stale.
@@ -882,6 +894,13 @@ pub enum Event {
         /// The list.
         issues: Box<IssueList>,
     },
+    /// What changed, for a subscription ([`Command::SubscribeChanges`]): sent at the next
+    /// tick, then when it changed, at most every
+    /// [`crate::changes::CHANGES_INTERVAL_MS`].
+    ChangesUpdated {
+        /// The page.
+        changes: Box<ChangeList>,
+    },
     /// The port-forward dialog to show for a [`Command::RequestPortForward`].
     PortForwardConfirmation {
         /// What it shows.
@@ -1096,6 +1115,47 @@ mod tests {
         };
         let json = serde_json::to_string(&event).unwrap_or_default();
         assert!(json.contains(r#""event":"issues_updated""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<EventMessage>(&json).ok(),
+            Some(event)
+        );
+    }
+
+    #[test]
+    fn change_messages_round_trip() {
+        let query = ChangeQuery {
+            namespaces: vec!["shop".to_string()],
+            ..ChangeQuery::default()
+        };
+        let command = CommandMessage {
+            generation: Generation::default(),
+            body: Command::SubscribeChanges {
+                query: query.clone(),
+            },
+        };
+        let json = serde_json::to_string(&command).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CommandMessage>(&json).ok(),
+            Some(command)
+        );
+        let event = EventMessage {
+            generation: Generation::default(),
+            body: Event::ChangesUpdated {
+                changes: Box::new(ChangeList {
+                    at: 5,
+                    query,
+                    from: 1,
+                    to: 5,
+                    lines: Vec::new(),
+                    cut: false,
+                    followed_since: Some(2),
+                    external_secrets_only_before: None,
+                    current: None,
+                }),
+            },
+        };
+        let json = serde_json::to_string(&event).unwrap_or_default();
+        assert!(json.contains(r#""event":"changes_updated""#), "{json}");
         assert_eq!(
             serde_json::from_str::<EventMessage>(&json).ok(),
             Some(event)
