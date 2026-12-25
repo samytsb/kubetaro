@@ -389,6 +389,9 @@ pub enum Effect {
     /// Save the Prometheus of the context open, `None` when it is turned off (off the UI
     /// thread, in `preferences.toml` only; a failure is only logged).
     SavePrometheus(Option<kd_api::usage_history::PrometheusTarget>),
+    /// Save the image a debug container just started with (off the UI thread, in
+    /// `preferences.toml` only; a failure is only logged).
+    SaveDebugImage(String),
     /// Scroll the popover of the namespace token so that its row `index` is visible
     /// (nearest edge).
     RevealNamespaceRow(usize),

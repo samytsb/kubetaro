@@ -1912,6 +1912,7 @@ mod tests {
             Command::RequestProtectedAction { .. }
                 | Command::ConfirmProtectedAction { .. }
                 | Command::OpenShell { .. }
+                | Command::OpenDebugShell { .. }
         )));
         // No host, no events, no relaunch, no file opened.
         assert!(matches!(app.source, Source::Fixture(_)));

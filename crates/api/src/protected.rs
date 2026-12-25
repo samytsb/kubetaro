@@ -101,6 +101,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::debug_shell::DebugFacts;
 use crate::edit::EditFacts;
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
@@ -487,9 +488,13 @@ pub enum ExecShellChoice {
     Sh,
     /// `bash`.
     Bash,
-    /// `kubectl debug` with the template of the settings, or
-    /// `kubectl debug -it <pod> --image=busybox:1.36 --target=<container>` without one.
+    /// A debug container beside the one aimed at ([`crate::debug_shell`]): the app adds it.
+    /// `kubectl debug` in the terminal of the system when the settings have a template for it,
+    /// or while the app is not connected
+    /// (`kubectl debug -it <pod> --image=busybox:1.36 --target=<container>`).
     KubectlDebug,
+    /// The same with the restricted rights, which only the app does.
+    DebugRestricted,
 }
 
 /// What the confirmation popup shows: the context, the namespace, the object and the
@@ -541,9 +546,12 @@ pub struct ConfirmationRequest {
 /// host opens no popup otherwise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecFacts {
-    /// The program the shell runs (`sh`, `bash`). `None` for `kubectl debug`: it adds a
-    /// container to the Pod, which only kubectl does.
+    /// The program the shell runs (`sh`, `bash`). `None` for a debug container.
     pub program: Option<String>,
+    /// The debug container the app adds. `None` for a shell in the container itself, and for
+    /// the `kubectl debug` of the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debug: Option<DebugFacts>,
     /// The app is connected to the cluster.
     pub connected: bool,
     /// kubectl was found.
@@ -553,7 +561,7 @@ pub struct ExecFacts {
 impl ExecFacts {
     /// The app can open the shell itself.
     pub fn in_app(&self) -> bool {
-        self.connected && self.program.is_some()
+        self.connected && (self.program.is_some() || self.debug.is_some())
     }
 
     /// The terminal of the system can open it.

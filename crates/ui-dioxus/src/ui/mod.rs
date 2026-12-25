@@ -52,6 +52,7 @@ pub mod changes;
 pub mod charts;
 pub mod checks;
 pub mod create;
+mod debug_shell;
 pub mod detail;
 pub mod diagnostic;
 pub mod dialogs;
@@ -855,6 +856,9 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     // On a thread of its own, the other preferences stay.
                     let _ = writer.set_prometheus(context, target.as_ref());
                 }
+            }
+            Effect::SaveDebugImage(image) => {
+                save_debug_image(view.app.preferences.as_ref(), &image);
             }
             Effect::RevealNamespaceRow(index) => reveal_namespace_row(view, index),
             Effect::PaletteIndex(wanted) => {
@@ -2064,6 +2068,9 @@ impl Pump {
                 Effect::SaveNamespaces(namespaces) => {
                     save_namespaces(self.preferences.as_ref(), &frame, &namespaces);
                 }
+                Effect::SaveDebugImage(image) => {
+                    save_debug_image(self.preferences.as_ref(), &image);
+                }
                 _ => {}
             }
         }
@@ -2113,6 +2120,13 @@ fn take_shells(source: &Source, state: &mut Signal<UiState>) -> Vec<Effect> {
     let effects = crate::shell_panel::take_list(&mut next, tabs);
     state.set(next);
     effects
+}
+
+/// Keeps the image a debug container just started with, on a thread of its own.
+fn save_debug_image(writer: Option<&kd_shell::settings::PreferencesWriter>, image: &str) {
+    if let Some(writer) = writer {
+        let _ = writer.set_debug_image(image);
+    }
 }
 
 /// Drops from the namespaces picked for every list those the cluster no longer lists

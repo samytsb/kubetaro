@@ -56,6 +56,7 @@ pub mod chain_look;
 pub mod changes;
 pub mod codes;
 pub mod create;
+pub mod debug_shell;
 pub mod detail;
 pub mod format;
 pub mod group;

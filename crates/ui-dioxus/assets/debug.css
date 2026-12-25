@@ -1,0 +1,33 @@
+/* ---------- A debug container (T7 to T12) ---------- */
+/* Its popup: the field of the image in the recap, on the line of the other values. */
+.dbg-image {
+  width: 100%; height: var(--r-size-control); padding: 0 var(--space-2); border: 0; border-radius: var(--r-radius-control);
+  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well);
+  font-family: var(--mono); font-size: 12px; color: var(--text); caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.dbg-image:focus-visible { outline: none; box-shadow: 0 0 0 var(--focus-ring-width) var(--r-focus); }
+.dbg-image:disabled { color: var(--text-3); }
+/* Its label is centred on it. */
+.recap-row:has(.dbg-image) dt { line-height: var(--r-size-control); }
+/* Why the Pod cannot take one, with what the cluster said. */
+.dbg-refused { display: flex; flex-direction: column; gap: var(--space-2); }
+.dialog .dbg-refused p { color: var(--text); font-size: 13px; }
+.dialog .dbg-refused .dbg-said { max-height: 6em; overflow: auto; font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--text-2); }
+/* The command that checks a right, in the popup and under a shell. */
+.dbg-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.dbg-check code {
+  min-width: 0; padding: 3px 7px; border-radius: var(--r-radius-key); background: var(--well);
+  font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--text); overflow-wrap: anywhere;
+}
+.dbg-check .btn { flex: none; }
+.dbg-check .copied { font-size: 12.5px; color: var(--text-2); }
+
+/* The list of the containers: the name, then "Debug container…" on the row in hand. */
+.dialog.exec-chooser:has(.dbg-open) { width: var(--r-size-dialog-width-recap); }
+.dbg-row { position: relative; }
+.dbg-row .option .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbg-row:has(.dbg-open) .option { padding-right: 190px; }
+.dbg-row .dbg-open { position: absolute; top: 3px; right: 4px; height: calc(var(--r-size-menu-item) - 6px); visibility: hidden; }
+.dbg-row:hover .dbg-open, .dbg-row .option.sel + .dbg-open { visibility: visible; }
+.dbg-open .kbd { margin-left: 6px; }

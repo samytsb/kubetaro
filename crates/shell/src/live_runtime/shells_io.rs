@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use super::ClusterSession;
+use super::debug_io::Lifelines;
 use crate::shell_sessions::Sessions;
 
 /// How long the shells have to say goodbye to the cluster when the host stops.
@@ -20,8 +21,10 @@ const GOODBYE: Duration = Duration::from_millis(400);
 
 /// The tasks of the shells.
 pub(super) struct ShellTasks {
-    sessions: Arc<Sessions>,
-    tasks: JoinSet<()>,
+    pub(super) sessions: Arc<Sessions>,
+    pub(super) tasks: JoinSet<()>,
+    /// What keeps the debug containers alive.
+    pub(super) lifelines: Lifelines,
 }
 
 impl ShellTasks {
@@ -30,6 +33,7 @@ impl ShellTasks {
         ShellTasks {
             sessions,
             tasks: JoinSet::new(),
+            lifelines: Lifelines::default(),
         }
     }
 
@@ -48,7 +52,9 @@ impl ShellTasks {
             container: container.clone(),
             program: program.clone(),
         };
-        let mut opened = self.sessions.add(&session.context, pod, container, program);
+        let mut opened = self
+            .sessions
+            .add(&session.context, pod, container, program, None);
         let sessions = Arc::clone(&self.sessions);
         let transport = Arc::clone(&session.transport);
         self.tasks.spawn(async move {
@@ -84,6 +90,6 @@ impl ShellTasks {
 /// Waits until the tab of a shell that is still opening is closed. What is typed meanwhile
 /// is dropped: nothing runs yet to read it, and a program that starts later must not get
 /// keys meant for nothing.
-async fn closed(input: &mut mpsc::UnboundedReceiver<Input>) {
+pub(super) async fn closed(input: &mut mpsc::UnboundedReceiver<Input>) {
     while input.recv().await.is_some() {}
 }

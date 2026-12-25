@@ -231,7 +231,7 @@ pub struct LastTerminated {
     pub finished_at: Option<UnixMillis>,
 }
 
-/// One entry of `containerStatuses` or `initContainerStatuses`.
+/// One entry of `containerStatuses`, `initContainerStatuses` or `ephemeralContainerStatuses`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContainerStatus {
@@ -292,6 +292,10 @@ pub struct Pod {
     pub container_statuses: Vec<ContainerStatus>,
     /// `status.initContainerStatuses`.
     pub init_container_statuses: Vec<ContainerStatus>,
+    /// `status.ephemeralContainerStatuses`. They say nothing of the health of the Pod: no rule
+    /// of a chain nor of an issue reads them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ephemeral_container_statuses: Vec<ContainerStatus>,
     /// The CPU and memory requests of the whole Pod; `None` when it asks for nothing, and
     /// for a Pod of a snapshot written before this field.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -121,6 +121,9 @@ pub fn reads(data: &ProtectedData) -> bool {
         match pending.action {
             ProtectedAction::Sync { .. } => facts.is_none_or(|facts| facts.sync.is_none()),
             ProtectedAction::Rollback { .. } => facts.is_none_or(|facts| facts.rollback.is_none()),
+            ProtectedAction::Exec { .. } => {
+                crate::debug_shell::facts(pending).is_some_and(|debug| debug.ready().is_none())
+            }
             _ => false,
         }
     })

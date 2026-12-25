@@ -71,6 +71,7 @@ use std::sync::Arc;
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::create::CreateProblem;
+use kd_api::debug_shell::{DebugChoice, DebugRead};
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
@@ -82,6 +83,7 @@ use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, 
 use kd_catalog::Locale;
 use kd_core::exec_script::ExecProgram;
 
+pub(crate) use self::debug_shell::DebugTask;
 use crate::create::CreateHost;
 use crate::detail::EventSink;
 use crate::exec_run::{
@@ -159,6 +161,23 @@ pub(crate) enum ProtectedTask {
         container: String,
         /// The program.
         program: String,
+    },
+    /// Read the Pod for the popup of a debug container beside `container`; answer
+    /// [`ProtectedInput::DebugRead`] with `id`.
+    ReadDebug {
+        /// Number of the read.
+        id: u64,
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container aimed at.
+        container: String,
+    },
+    /// Open a debug shell in the panel of the app; answered as [`ProtectedTask::Shell`] is.
+    DebugShell {
+        /// Number of the shell (shared with the execs).
+        id: u64,
+        /// What the popup showed, and its button.
+        order: Box<DebugTask>,
     },
     /// Send a confirmed file into a container; answer [`ProtectedInput::FileSent`] with
     /// `id`.
@@ -300,6 +319,13 @@ pub(crate) enum ProtectedInput {
         /// What the action does, or why the popup cannot say it.
         result: Result<ReadFacts, (Code, Params)>,
     },
+    /// The answer of the read of the popup of a debug container.
+    DebugRead {
+        /// Number of the read.
+        id: u64,
+        /// The Pod, or why it cannot take one.
+        read: DebugRead,
+    },
 }
 
 /// What the popup of an action needs from the cluster before it can be confirmed.
@@ -357,6 +383,7 @@ pub(crate) fn is_protected_command(command: &Command) -> bool {
         Command::RequestProtectedAction { .. }
             | Command::ConfirmProtectedAction { .. }
             | Command::OpenShell { .. }
+            | Command::OpenDebugShell { .. }
             | Command::ChangeProtectedOption { .. }
             | Command::CancelProtectedAction
             | Command::ReviewEdit { .. }
@@ -447,6 +474,9 @@ impl ProtectedHost {
                 self.confirm(*request, ExecPlace::Terminal, gate)
             }
             Command::OpenShell { request } => self.confirm(*request, ExecPlace::App, gate),
+            Command::OpenDebugShell { request, choice } => {
+                self.confirm(*request, ExecPlace::Debug(choice), gate)
+            }
             Command::CancelProtectedAction => {
                 // A sent delete, edit or write is not cancelled: only the popup goes
                 // (and the dry run in flight opens none).
@@ -687,6 +717,9 @@ impl ProtectedHost {
         self.reading_facts = None;
         self.group.drop_pending();
         let opened = self.ask(action, gate);
+        if opened && matches!(action, ProtectedAction::Exec { .. }) {
+            return self.read_debug();
+        }
         if !opened || !needs_facts(action) {
             return Vec::new();
         }
@@ -895,13 +928,22 @@ impl ProtectedHost {
 
     /// The action button of the popup of `request` was pressed: for an exec, the one that
     /// opens the shell in `place`.
-    fn confirm(&mut self, request: u64, place: ExecPlace, gate: &Gate<'_>) -> Vec<ProtectedTask> {
+    fn confirm(
+        &mut self,
+        request: u64,
+        place: ExecPlace<'_>,
+        gate: &Gate<'_>,
+    ) -> Vec<ProtectedTask> {
         let Some(pending) = self
             .pending
             .as_ref()
             .filter(|pending| pending.request == request)
-            // The app opens shells, and nothing else.
-            .filter(|pending| place == ExecPlace::Terminal || pending.exec.is_some())
+            // The app opens shells, and nothing else; each kind of popup has its own button.
+            .filter(|pending| match place {
+                ExecPlace::Terminal => !adds_a_container(pending),
+                ExecPlace::App => pending.exec.is_some() && !adds_a_container(pending),
+                ExecPlace::Debug(choice) => debug_shell::offers(pending, choice),
+            })
         else {
             self.outbox.push_back(Event::ConfirmationRejected {
                 request,
@@ -911,6 +953,10 @@ impl ProtectedHost {
             return Vec::new();
         };
         let action = pending.action.clone();
+        let debug = match place {
+            ExecPlace::Debug(choice) => debug_shell::task(pending, choice),
+            ExecPlace::App | ExecPlace::Terminal => None,
+        };
         // The situation may have changed while the popup was open: the action runs only
         // in the context and as the identity the popup showed (a delete: on the object
         // and the uid it showed).
@@ -949,6 +995,10 @@ impl ProtectedHost {
             } => {
                 let id = self.next_id();
                 self.execs.insert(id, (pod.clone(), container.clone()));
+                if let Some(order) = debug {
+                    let order = Box::new(order);
+                    return vec![ProtectedTask::DebugShell { id, order }];
+                }
                 if let (ExecPlace::App, Some(program)) = (place, exec_facts(shell, gate).program) {
                     return vec![ProtectedTask::Shell {
                         id,
@@ -1226,6 +1276,7 @@ impl ProtectedHost {
                 self.outbox.push_back(event);
             }
             ProtectedInput::FactsRead { id, result } => self.facts_read(id, result),
+            ProtectedInput::DebugRead { id, read } => self.debug_read(id, read),
         }
     }
 
@@ -1288,9 +1339,11 @@ impl ProtectedHost {
 
 /// Where the user wants the shell of an exec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExecPlace {
+enum ExecPlace<'a> {
     /// In the panel of the app.
     App,
+    /// In the panel of the app, in a debug container.
+    Debug(&'a DebugChoice),
     /// In the terminal of the system.
     Terminal,
 }
@@ -1303,10 +1356,22 @@ fn exec_program(shell: ExecShellChoice, gate: &Gate<'_>) -> ExecProgram {
     }
 }
 
+/// Whether the popup of `pending` is the one of a debug container the app adds.
+fn adds_a_container(pending: &ConfirmationRequest) -> bool {
+    pending
+        .exec
+        .as_ref()
+        .is_some_and(|exec| exec.debug.is_some())
+}
+
 /// Where a shell can open now.
 fn exec_facts(shell: ExecShellChoice, gate: &Gate<'_>) -> ExecFacts {
+    let program = exec_program(shell, gate);
     ExecFacts {
-        program: match exec_program(shell, gate) {
+        // Someone with a template of their own keeps it: only kubectl knows what it says.
+        debug: (gate.connected && program == ExecProgram::KubectlDebug(None))
+            .then(|| debug_shell::facts(shell)),
+        program: match program {
             ExecProgram::Shell(program) => Some(program),
             ExecProgram::KubectlDebug(_) => None,
         },
@@ -1318,7 +1383,7 @@ fn exec_facts(shell: ExecShellChoice, gate: &Gate<'_>) -> ExecFacts {
 /// Why the shell of `action` cannot open in `place`, if it is an exec and it cannot.
 fn exec_refusal(
     action: &ProtectedAction,
-    place: ExecPlace,
+    place: ExecPlace<'_>,
     gate: &Gate<'_>,
 ) -> Option<(Code, Params)> {
     let ProtectedAction::Exec {
@@ -1332,8 +1397,11 @@ fn exec_refusal(
     };
     let context = gate.context?;
     match place {
-        ExecPlace::App if exec_facts(*shell, gate).in_app() => None,
-        ExecPlace::App => Some((
+        ExecPlace::Debug(choice) if !debug_shell::is_valid(choice) => {
+            Some((Code::ExecInvalidArgument, Params::new()))
+        }
+        ExecPlace::App | ExecPlace::Debug(_) if exec_facts(*shell, gate).in_app() => None,
+        ExecPlace::App | ExecPlace::Debug(_) => Some((
             Code::ProtectedOffline,
             Params::from([(param::CONTEXT.to_string(), context.to_string())]),
         )),
@@ -1441,6 +1509,8 @@ pub(crate) fn target_params(object: &ObjectKey) -> Params {
         (param::NAME.to_string(), object.name.clone()),
     ])
 }
+
+mod debug_shell;
 
 #[cfg(test)]
 mod tests;

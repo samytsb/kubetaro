@@ -77,6 +77,7 @@ fn pod_with_large_skipped_fields() -> (String, usize) {
         "/status/message",
         "/status/initContainerStatuses/0/state/terminated/message",
         "/status/initContainerStatuses/0/lastState/terminated/message",
+        "/status/ephemeralContainerStatuses/0/state/terminated/message",
     ];
     for pointer in skipped_fields {
         let field = pod

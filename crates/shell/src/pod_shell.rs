@@ -95,6 +95,7 @@ impl PodShells {
             pod.clone(),
             container.to_string(),
             program.to_string(),
+            None,
         );
         DrawnShell {
             id: opened.id,
@@ -102,10 +103,38 @@ impl PodShells {
             opened,
         }
     }
+
+    /// Adds a debug shell beside the container `debug` names, whose container is not in the Pod
+    /// yet.
+    pub fn draw_debug(
+        &self,
+        pod: &kd_api::ObjectKey,
+        debug: kd_api::debug_shell::DebugShell,
+    ) -> DrawnShell {
+        let opened = self.0.add(
+            "test",
+            pod.clone(),
+            "debugger-test1".to_string(),
+            "sh".to_string(),
+            Some(debug),
+        );
+        let shell = DrawnShell {
+            id: opened.id,
+            shells: self.clone(),
+            opened,
+        };
+        shell.step(Some(kd_api::debug_shell::DebugStep::Adding));
+        shell
+    }
 }
 
 #[cfg(any(test, feature = "testkit"))]
 impl DrawnShell {
+    /// Its debug container is at `step`; `None`: it runs, and the app connects.
+    pub fn step(&self, step: Option<kd_api::debug_shell::DebugStep>) {
+        self.shells.0.starting(self.id, step);
+    }
+
     /// The program runs, and wrote `bytes`.
     pub fn write(&self, bytes: impl AsRef<[u8]>) {
         self.shells.0.opened(self.id);

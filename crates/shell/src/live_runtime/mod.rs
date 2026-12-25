@@ -26,6 +26,7 @@
 mod applications_io;
 mod approvals;
 mod assistant_io;
+mod debug_io;
 pub(crate) mod delete_target;
 mod detail_io;
 pub(crate) mod edit_target;
@@ -76,6 +77,8 @@ mod assistant_tests;
 mod changes_tests;
 #[cfg(test)]
 mod create_tests;
+#[cfg(test)]
+mod debug_tests;
 #[cfg(all(test, unix))]
 mod detail_tests;
 #[cfg(all(test, unix))]

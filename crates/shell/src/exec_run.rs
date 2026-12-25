@@ -121,7 +121,9 @@ pub(crate) fn program_for(choice: ExecShellChoice, settings: &Settings) -> ExecP
         ExecShellChoice::Settings => from_settings(),
         ExecShellChoice::Sh => ExecProgram::Shell("sh".to_string()),
         ExecShellChoice::Bash => ExecProgram::Shell("bash".to_string()),
-        ExecShellChoice::KubectlDebug => match &settings.exec_shell {
+        ExecShellChoice::KubectlDebug | ExecShellChoice::DebugRestricted => match &settings
+            .exec_shell
+        {
             ExecShell::KubectlDebug(template) => ExecProgram::KubectlDebug(Some(template.clone())),
             ExecShell::Sh | ExecShell::Bash => ExecProgram::KubectlDebug(None),
         },

@@ -9,6 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::debug_shell::{DebugEnd, DebugShell, DebugStep};
 use crate::key::ObjectKey;
 
 /// The number of one shell, unique for the whole life of the app: a shell closed never
@@ -26,6 +27,8 @@ pub struct ShellSummary {
     pub container: String,
     /// The program asked for (`sh`, `bash`).
     pub program: String,
+    /// What it is beside, when the app opened it in a debug container.
+    pub debug: Option<DebugShell>,
     /// Where it stands.
     pub state: ShellState,
 }
@@ -40,6 +43,8 @@ impl ShellSummary {
 /// Where a shell stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellState {
+    /// Its debug container is not there yet.
+    Starting(DebugStep),
     /// The connection is being made.
     Connecting,
     /// The program runs.
@@ -72,6 +77,8 @@ pub enum ShellEnd {
     NotRunning,
     /// The API server could not be reached.
     Unreachable,
+    /// Its debug container could not be added, or never ran.
+    Debug(DebugEnd),
     /// Anything else the cluster, or what stands before it, answered.
     Refused {
         /// What it said, cleaned for display (empty: nothing).

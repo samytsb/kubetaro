@@ -268,6 +268,7 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
         ExecShellChoice::Sh => "exec.shell.sh",
         ExecShellChoice::Bash => "exec.shell.bash",
         ExecShellChoice::KubectlDebug => "exec.shell.kubectl_debug",
+        ExecShellChoice::DebugRestricted => "exec.shell.debug_restricted",
     }
 }
 
@@ -298,6 +299,7 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "exec.shell.sh",
     "exec.shell.bash",
     "exec.shell.kubectl_debug",
+    "exec.shell.debug_restricted",
 ];
 
 /// Key of the label of an overview range in the range switch ("1 h", "24 h", "7 j").
@@ -380,6 +382,7 @@ mod tests {
             ExecShellChoice::Sh,
             ExecShellChoice::Bash,
             ExecShellChoice::KubectlDebug,
+            ExecShellChoice::DebugRestricted,
         ] {
             assert!(PROTECTED_KEYS.contains(&exec_shell_key(shell)));
         }
