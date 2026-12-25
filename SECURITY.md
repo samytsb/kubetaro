@@ -32,6 +32,12 @@ In scope:
 - anything typed or shown in a shell of the app that reaches the logs, the disk, the
   diagnostic report or the assistant, or text of a container that makes the app do
   something else than draw it (set the clipboard, open a link, type in the shell);
+- a value of a Helm release (typed in the editor, read from a revision, given by a dry run) or
+  a text that `helm` answered that reaches an argument of a program, a file, the logs, the
+  cache, the diagnostic report or the assistant; a value of a Secret shown in what an upgrade
+  or a roll back changes; a name, a version, an address or a path that `helm` reads as an
+  option; an upgrade or a roll back of another release, revision, chart or values than the
+  ones shown, or run on another context;
 - an exec plugin that runs without your approval, or after its program, arguments or
   environment changed without a new approval;
 - a plugin folder added with "Add folder…" (kept in `plugin_folders` of
@@ -39,7 +45,8 @@ In scope:
   the `extra_path` of `settings.toml`, or a plugin found there that runs without its
   approval;
 - a bypass of the protected actions (delete, edit, scale, restart, cordon, uncordon,
-  suspend, resume, trigger, drain, exec and a file sent to a container) or of their confirmation dialog, which the
+  suspend, resume, trigger, drain, exec, a file sent to a container, and the upgrade and the
+  roll back of a Helm release) or of their confirmation dialog, which the
   host checks: an action that runs without a press on its action button, a press that
   runs on another request, context, identity or (for a delete, an edit, a scale, a
   restart, a cordon, a suspend or a trigger) object or uid than the dialog showed, an
@@ -61,7 +68,7 @@ In scope:
   its CronJob whose uid must be the one shown, with the Job template of that CronJob,
   the `cronjob.kubernetes.io/instantiate: manual` annotation and its ownerReference
   only), or one sent without the confirmation. A drain sends nothing itself: kubectl
-  does, in your terminal;
+  does, in your terminal. Neither does the change of a Helm release: your `helm` does;
 - a port-forward that listens on anything but 127.0.0.1, starts without the dialog's
   Start, or outlives a Stop, a context switch, a quit or a relaunch;
 - a login command opened in a terminal without a click on "Run in terminal", a
@@ -94,8 +101,11 @@ your Downloads folder, for your account only, that nothing removes; what an exec
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
 does; a hard kill of the app (SIGKILL, power loss) leaves kubectl running until you kill
-it; on Windows, which has no process group, the app ends kubectl and what it started with
-`taskkill`, so a process whose parent is already gone is missed. The optional assistant
+it; the same kill leaves a `helm` that changes a release running to its end; the values of a
+Helm release you edit live in the webview, whose heap is not wiped, and what `helm` answers
+can quote one of them on screen; a value under 4 characters (6 for a number) is hidden in what
+changes only when it is the whole text; on Windows, which has no process group, the app
+ends kubectl and what it started with `taskkill`, so a process whose parent is already gone is missed. The optional assistant
 sends cluster data (names, YAML, events, logs) to the server you chose: choose one you
 trust. Its redaction is heuristic: a
 credential that does not look like one (a short password in a log line) can pass, and a
