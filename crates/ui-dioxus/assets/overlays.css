@@ -436,7 +436,7 @@
 .toast.download .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast.download .lnk { flex: none; padding: 0; border: 0; background: transparent; color: var(--link); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .toast.download .icon-btn { flex: none; }
-.toast.download.failed { box-shadow: inset 3px 0 0 var(--critical), var(--popover-shadow); }
+.toast.download.failed .t { color: var(--critical-text); }
 
 /* ---------- Prometheus history ---------- */
 /* The setting of the past of the CPU and memory: the fields and the well of the settings
