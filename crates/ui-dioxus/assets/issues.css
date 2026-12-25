@@ -10,8 +10,9 @@
   scroll-behavior: smooth; container-type: inline-size;
 }
 .center.issues:focus-visible { outline: none; }
-/* The filter row (the namespace token of every list) stays on top while the list scrolls;
-   a row revealed by the keyboard is not hidden under it. */
+/* The filter row (the namespace token of every list) stays on top while the list scrolls. The
+   padding keeps what the browser itself reveals (the focus) out of it; a row revealed by the
+   keyboard is kept out by chain::below_filter_row. */
 .center.issues { scroll-padding-top: var(--fbar-h); }
 .center.issues > .fbar { position: sticky; top: 0; z-index: 1; background: var(--app); }
 

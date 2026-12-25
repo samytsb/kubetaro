@@ -13,7 +13,7 @@ use kd_api::{Kind, ObjectKey};
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys;
 
-use super::{Handles, View, icons};
+use super::{View, icons};
 use crate::access::{
     AccessTab, Asked, Choice, Field, Fold, GapText, Icon, Line, Link, Page, Part, Row, Tone,
 };
@@ -237,35 +237,6 @@ fn place_answer(view: &View, about: &str) {
     });
 }
 
-/// Brings the row `key` into view at the nearest edge, below the filter row, which stays over
-/// the page (best effort).
-pub fn reveal(handles: Handles, key: &str) {
-    let item = handles.issue_rows.read().get(key).cloned();
-    let scroller = handles.table.peek().clone();
-    let bar = handles.access_bar.peek().clone();
-    let (Some(item), Some(scroller), Some(bar)) = (item, scroller, bar) else {
-        return;
-    };
-    spawn(async move {
-        let (Ok(row), Ok(area), Ok(bar), Ok(offset)) = (
-            item.get_client_rect().await,
-            scroller.get_client_rect().await,
-            bar.get_client_rect().await,
-            scroller.get_scroll_offset().await,
-        ) else {
-            return;
-        };
-        let clear = (area.min_y() + bar.height(), area.max_y());
-        if let Some(top) =
-            crate::chain::nearest_scroll_top((row.min_y(), row.max_y()), clear, offset.y)
-        {
-            let _ = scroller
-                .scroll(PixelsVector2D::new(offset.x, top), ScrollBehavior::Instant)
-                .await;
-        }
-    });
-}
-
 /// Grey bars where the rows will be, before the first answer.
 fn skeleton(view: &View) -> Element {
     let label = view.catalog().text(keys::READING);
@@ -289,7 +260,7 @@ fn filter_row(view: &View) -> Element {
         AccessTab::Who => who_tokens(view),
         AccessTab::Account => account_tokens(view),
     };
-    let mut bar = view.handles.access_bar;
+    let mut bar = view.handles.filter_row;
     rsx! {
         div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
             {asked}
@@ -814,7 +785,7 @@ fn row(view: &View, row: &Row, on: bool) -> Element {
             onmounted: move |event| {
                 mounted_rows.write().insert(mount_key.clone(), event.data());
                 if come_back {
-                    reveal(handles, &mount_key);
+                    super::reveal_issue(handles, &mount_key);
                 }
             },
             onclick: move |_| {

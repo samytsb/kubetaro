@@ -355,8 +355,9 @@ pub fn issues_bar(view: &View) -> Element {
         .text(kd_catalog::issues::keys::FILTER_PLACEHOLDER);
     let draft = view.ui.issues.search.clone();
     let table = view.ui.active_table();
+    let mut bar = view.handles.filter_row;
     rsx! {
-        div { class: "fbar",
+        div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
             {namespace_token(view)}
             {search_field(view, table, draft, placeholder, set_issues_search)}
         }

@@ -333,6 +333,15 @@ pub fn why_clear_area(scroller: (f64, f64)) -> (f64, f64) {
     (top, bottom - f64::from(WHY_FADE))
 }
 
+/// The part of a scrolled page where a row is drawn in full: the scroller's (top, bottom) in
+/// client pixels, less its filter row, of height `filter_row`, which stays over the rows. The
+/// `scroll-padding-top` of the CSS does not count here: the browser leaves it out when the
+/// offset itself is set.
+pub fn below_filter_row(scroller: (f64, f64), filter_row: f64) -> (f64, f64) {
+    let (top, bottom) = scroller;
+    (top + filter_row, bottom)
+}
+
 /// The scroll offset that brings an item into view at the nearest edge of its
 /// scrolled area (rule R3), or `None` when it is fully visible already. `item` and
 /// `area` are (top, bottom) in the same coordinates (client pixels); `scroll_top` is
@@ -702,6 +711,21 @@ mod tests {
             nearest_scroll_top((-30.0, -10.0), why_clear_area((0.0, 814.0)), 100.0),
             Some(70.0)
         );
+    }
+
+    #[test]
+    fn a_row_is_never_left_under_the_filter_row() {
+        // A page from 48 to 900 px, scrolled by 300, with a filter row of 44 px over it: its
+        // rows show in full from 92 px.
+        let page = below_filter_row((48.0, 900.0), 44.0);
+        // Under the filter row, in full then in part: its top lands on its bottom edge.
+        assert_eq!(nearest_scroll_top((50.0, 84.0), page, 300.0), Some(258.0));
+        assert_eq!(nearest_scroll_top((80.0, 114.0), page, 300.0), Some(288.0));
+        // Right below it, nothing moves.
+        assert_eq!(nearest_scroll_top((92.0, 126.0), page, 300.0), None);
+        // The bottom edge is the one of the page.
+        assert_eq!(nearest_scroll_top((866.0, 900.0), page, 300.0), None);
+        assert_eq!(nearest_scroll_top((880.0, 914.0), page, 300.0), Some(314.0));
     }
 
     #[test]
