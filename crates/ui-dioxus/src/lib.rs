@@ -154,5 +154,6 @@ pub mod state;
 pub mod table;
 pub mod text;
 pub mod ui;
+pub mod upgrade;
 pub mod usage_history;
 pub mod why_chain;

@@ -149,3 +149,5 @@ pub mod issues;
 pub mod access_rights;
 // What the workloads ask for beside what they used over 7 days, and the values proposed.
 pub mod sizing;
+// What to settle before the cluster goes to another version of Kubernetes.
+pub mod upgrade;

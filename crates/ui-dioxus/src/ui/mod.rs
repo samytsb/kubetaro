@@ -94,6 +94,7 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod sizing;
 pub mod tables;
+pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 pub mod why;
@@ -201,8 +202,11 @@ pub struct Handles {
     pub sizing_scroll: CopyValue<f64>,
     /// The row of that page whose containers were brought into view: once, as it unfolds.
     pub sizing_open: CopyValue<Option<String>>,
+    /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
+    pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
-    /// what changed, of the access rights or of the right-sizing, the last one mounted.
+    /// what changed, of the access rights, of the right-sizing or of the page "Before an
+    /// upgrade", the last one mounted.
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
@@ -292,6 +296,7 @@ impl Handles {
             access_scroll: CopyValue::new((String::new(), 0.0)),
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
+            upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
             filter_row: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
@@ -440,6 +445,12 @@ impl View {
             &self.frame,
         );
         subscribe_sizing(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
+        subscribe_upgrade(
             &self.app.source,
             &self.state,
             &mut self.host_data.clone(),
@@ -772,6 +783,35 @@ pub fn subscribe_sizing(
     }
 }
 
+/// Asks the host for the answer of the page "Before an upgrade" while it is open, again when
+/// its target changes, and says when it is left ([`crate::upgrade::subscription`]).
+pub fn subscribe_upgrade(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::upgrade::query(&state.peek());
+    let sent = crate::upgrade::subscription(
+        data.peek().upgrade_sent.as_ref(),
+        frame.context_gen(),
+        wanted,
+    );
+    let Some((command, next)) = sent else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        data.with_mut(|data| data.upgrade_sent = next);
+    }
+}
+
 /// Narrows the issue list to the namespaces picked for every list and to the search of
 /// the Issues screen (its titles in the language of the UI, from `catalog`), when they
 /// changed ([`HostData::narrow_issues`]), then keeps the highlight of the Issues screen
@@ -996,6 +1036,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
             Effect::CopySizing => sizing::copy(view),
+            Effect::CopyUpgrade => upgrade::copy(view),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
@@ -1112,7 +1153,8 @@ async fn scroll_sidebar(
     Ok(())
 }
 
-/// Scrolls the page (Issues, what changed, the access rights, right-sizing) so that its row (or group
+/// Scrolls the page (Issues, what changed, the access rights, right-sizing, before an upgrade) so
+/// that its row (or group
 /// header) `key` is visible, at the nearest edge below the filter row, without animation (best
 /// effort).
 fn reveal_issue(handles: Handles, key: &str) {
@@ -1763,6 +1805,7 @@ fn screen(view: &View) -> Element {
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
+        Screen::Upgrade => upgrade::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -2083,6 +2126,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Sizing && next.focus == Region::Table {
         next.sizing.stops = sizing::stops(view);
     }
+    if next.screen == Screen::Upgrade && next.focus == Region::Table {
+        next.upgrade.shown = upgrade::shown(view);
+    }
     // And those of the two tabs of an Application.
     argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
@@ -2090,6 +2136,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
+    next.upgrade.shown = None;
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
     }
@@ -2150,6 +2197,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_sizing(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_upgrade(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
@@ -2265,6 +2318,7 @@ impl Pump {
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
+        subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.
@@ -2462,7 +2516,8 @@ fn reconcile(state: &mut Signal<UiState>, frame: &Frame) -> Vec<Effect> {
         .into_iter()
         .filter_map(|table| crate::group::reconcile(&mut next, row_menu::nav_table(frame, table)))
         .collect();
-    next.kinds.sidebar_entries = kinds::sidebar_entries(&frame.kinds, &next.kinds, next.screen);
+    next.kinds.sidebar_entries =
+        kinds::sidebar_entries(&frame.kinds, &next.kinds, next.screen.entry());
     if next != *state.peek() {
         state.set(next);
     }

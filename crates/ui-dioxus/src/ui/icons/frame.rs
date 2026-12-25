@@ -100,6 +100,8 @@ pub enum FrameIcon {
     Notice,
     /// A newer version of the app.
     NewVersion,
+    /// The page before an upgrade of the cluster.
+    Upgrade,
     /// The light of the day.
     Sun,
     /// The light of the night.
@@ -123,6 +125,7 @@ impl FrameIcon {
             Screen::Changes => FrameIcon::Changes,
             Screen::Access => FrameIcon::Rights,
             Screen::Sizing => FrameIcon::Sizing,
+            Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -373,7 +376,7 @@ impl FrameIcon {
                 "M12 16v-4",
                 "M12 8h.01",
             ],
-            FrameIcon::NewVersion => &[
+            FrameIcon::NewVersion | FrameIcon::Upgrade => &[
                 "M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0-19 0",
                 "m16 12-4-4-4 4",
                 "M12 16V8",

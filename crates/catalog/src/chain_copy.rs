@@ -515,7 +515,7 @@ fn clean_strings(value: &mut Value) {
 /// inline markup or an entity is backslash-escaped (emphasis, code, links and images,
 /// HTML and autolinks, entities, tables, strikethrough, math). Plain words, digits,
 /// accents and French punctuation stay as they are.
-fn escape_text(text: &str) -> String {
+pub(crate) fn escape_text(text: &str) -> String {
     let safe = display_safe(text);
     let mut escaped = String::with_capacity(safe.len());
     for character in safe.chars() {
@@ -551,7 +551,7 @@ fn guarded(line: &str) -> String {
 /// breaks as spaces, delimited by one backtick more than the longest run inside, and
 /// padded with a space when the content starts or ends with a backtick or a space
 /// (CommonMark strips one space on each side).
-fn code_span(text: &str) -> String {
+pub(crate) fn code_span(text: &str) -> String {
     let flat: String = display_safe(text)
         .chars()
         .map(|character| match character {

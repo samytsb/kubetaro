@@ -175,7 +175,8 @@ pub fn model(view: &View) -> Model {
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
-/// before. None before the first pick (no context open).
+/// before. The page before an upgrade, which has no entry, comes last. None before the first
+/// pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
         return Vec::new();
@@ -197,7 +198,8 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
-                Screen::Access | Screen::Sizing => (&[], false),
+                // The page before an upgrade is not in the sidebar (see below).
+                Screen::Access | Screen::Sizing | Screen::Upgrade => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -219,6 +221,17 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 keys,
             }
         })
+        // The one page the sidebar does not have.
+        .chain(std::iter::once(GoToView {
+            item: GoToItem {
+                screen: Screen::Upgrade,
+                label: view.catalog().text(kd_catalog::upgrade::keys::TITLE),
+                suggested: false,
+            },
+            icon: FrameIcon::Upgrade,
+            count: None,
+            keys: &[],
+        }))
         .collect()
 }
 
@@ -399,6 +412,7 @@ fn list_title(view: &View) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),

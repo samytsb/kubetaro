@@ -71,6 +71,7 @@ mod setup;
 mod shells_io;
 mod sizing_io;
 mod store_check;
+mod upgrade_io;
 mod usage_history_io;
 pub(crate) mod version_io;
 mod watches;
@@ -117,6 +118,8 @@ mod shell_tests;
 mod sizing_tests;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod upgrade_tests;
 #[cfg(all(test, unix))]
 mod usage_history_tests;
 
@@ -206,6 +209,8 @@ pub(crate) enum EngineInput {
     Access(crate::access::AccessInput),
     /// What the workloads used over 7 days, or the workload of the unfolded row.
     Sizing(crate::sizing::SizingInput),
+    /// A part of what is read for the page of the upgrade.
+    Upgrade(crate::upgrade::UpgradeInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -309,6 +314,9 @@ pub(crate) enum IoCommand {
     /// What the workloads used over 7 days to read, or the workload of the unfolded row, or the
     /// readings in flight to forget (dropped outside a session too).
     Sizing(crate::sizing::SizingTask),
+    /// What to read for the page of the upgrade, or to stop reading (dropped outside a
+    /// session too).
+    Upgrade(crate::upgrade::UpgradeTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),

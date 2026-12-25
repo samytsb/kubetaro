@@ -52,6 +52,7 @@ use crate::secret_values::{
 use crate::settings::Settings;
 use crate::sizing::{SizingHost, is_sizing_command};
 use crate::status_parts::{cached_count, object_counts, scope_states};
+use crate::upgrade::{UpgradeHost, is_upgrade_command};
 use crate::usage_history::{UsageHistoryHost, is_usage_history_command};
 
 /// Deltas applied between two ticks at most, so that a burst never starves the UI of
@@ -183,6 +184,8 @@ pub(crate) struct EngineLoop {
     access: AccessHost,
     /// What the workloads ask for beside what they used.
     sizing: SizingHost,
+    /// What to settle before an upgrade.
+    upgrade: UpgradeHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -266,6 +269,7 @@ impl EngineLoop {
             usage_history: UsageHistoryHost::new(),
             access: AccessHost::new(),
             sizing: SizingHost::new(),
+            upgrade: UpgradeHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -421,6 +425,10 @@ impl EngineLoop {
             }
         }
         let sizing_sent = self.sizing.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.upgrade.tick(connected) {
+            let _ = self.io.send(IoCommand::Upgrade(task));
+        }
+        let upgrade_sent = self.upgrade.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -452,6 +460,7 @@ impl EngineLoop {
             || history_sent
             || access_sent
             || sizing_sent
+            || upgrade_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -504,6 +513,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.sizing.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Sizing(task));
+            }
+            return;
+        }
+        if is_upgrade_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Upgrade(task));
             }
             return;
         }
@@ -945,6 +961,7 @@ impl EngineLoop {
                 self.usage_history.session_ended();
                 self.access.session_ended();
                 self.sizing.session_ended();
+                self.upgrade.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -1015,6 +1032,7 @@ impl EngineLoop {
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::Access(input) => self.access.apply(input, now),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
+            EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1130,6 +1148,7 @@ impl EngineLoop {
                     self.usage_history.session_ended();
                     self.access.session_ended();
                     self.sizing.session_ended();
+                    self.upgrade.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the

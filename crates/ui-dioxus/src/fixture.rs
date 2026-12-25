@@ -51,6 +51,7 @@ pub mod helm_change;
 pub mod overview;
 pub mod reach;
 pub mod sizing;
+pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 

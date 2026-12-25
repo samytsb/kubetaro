@@ -108,6 +108,9 @@ raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-rai
 `tests/application.rs` writes what an Argo CD Application deploys and deployed,
 and the popup that takes it back (`application-resources`, `application-history`,
 `application-popup`...), by day and by night, and at 1100 x 760 in every language.
+`tests/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
+nothing, a refusal, its tabs and unfolded rows (`upgrade`, `upgrade-calm`, `upgrade-refused`...),
+by day and by night, and at 1100 x 700 in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -216,6 +219,13 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   containers and the YAML to copy (`c`); "Edit…" opens the editor with the values written
   (`sizing::Proposal`). The host is asked only while the page shows and once the context has a
   Prometheus (`sizing::subscription`).
+- **Before an upgrade** (`Screen::Upgrade`, `src/upgrade.rs` + `src/ui/upgrade.rs` +
+  `assets/upgrade.css`; U1 to U9 of `docs/behaviour.md`): no entry in the sidebar, the filter row
+  of the Nodes and the palette open it (`Screen::entry` keeps "Nodes" lit). Main bar tabs with
+  their numbers (keys 1 to 5), the target in the filter row (`p`), one sentence, what could not be
+  read, the versions on a line, then one row of 34 px per thing to settle or to check. `y` copies
+  the whole page in Markdown (`upgrade::markdown`), `r` reads the cluster again. The host is asked
+  only while the page shows (`upgrade::subscription`).
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -418,6 +428,9 @@ src/
                is asked, the sentence, the rows, the containers and the notes in words, its keys
   sizing/draft.rs  the values proposed, written into the YAML of the editor
   sizing/tests.rs  its tests
+  upgrade.rs   the page before an upgrade as plain data: UpgradeUi (tab, target, current row, what
+               is unfolded), the question sent, the answer in words, its Markdown, its keys
+  upgrade/tests.rs  its tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -549,6 +562,8 @@ src/
                  with their bars, the containers and the YAML of the unfolded one
     argo_tabs.rs the tabs "Resources" and "History" of an Application, their short form in its
                  Overview, and the rows of the popup that takes it back
+    upgrade.rs   the page before an upgrade: tabs, target, sentence, versions, rows, and its
+                 button on the list of the Nodes
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -613,6 +628,7 @@ assets/access.css    the page of the access rights: tokens, answer, rows, folded
                      after it
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
+assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

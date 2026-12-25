@@ -125,7 +125,11 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RefreshSizing
         | Command::ReadMoreSizing
         | Command::UnfoldSizing { .. }
-        | Command::LeaveSizing => None,
+        | Command::LeaveSizing
+        | Command::AskUpgrade { .. }
+        | Command::RefreshUpgrade
+        | Command::ReadUpgradeManifests
+        | Command::LeaveUpgrade => None,
     }
 }
 
@@ -215,7 +219,11 @@ impl<R: TableRow> Table<R> {
             | Command::RefreshSizing
             | Command::ReadMoreSizing
             | Command::UnfoldSizing { .. }
-            | Command::LeaveSizing => false,
+            | Command::LeaveSizing
+            | Command::AskUpgrade { .. }
+            | Command::RefreshUpgrade
+            | Command::ReadUpgradeManifests
+            | Command::LeaveUpgrade => false,
         };
         if changed {
             CommandOutcome::Applied

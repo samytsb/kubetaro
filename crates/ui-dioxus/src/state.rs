@@ -77,6 +77,9 @@ pub enum Screen {
     /// The page of what the workloads ask for and use ("Dimensionnement"), the first entry of
     /// "Workloads" ([`crate::sizing`]).
     Sizing,
+    /// The page "Before an upgrade" ([`crate::upgrade`]). It has no entry of its own: the list
+    /// of the Nodes and the palette open it ([`Screen::entry`]).
+    Upgrade,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -109,6 +112,15 @@ impl Screen {
         Screen::Access,
     ];
 
+    /// The screen whose entry of the sidebar is lit while this one shows: itself, but for the
+    /// page "Before an upgrade", which belongs to the Nodes.
+    pub fn entry(self) -> Screen {
+        match self {
+            Screen::Upgrade => Screen::Kind(crate::overview::kinds::nodes()),
+            screen => screen,
+        }
+    }
+
     /// The table of this screen. The Issues screen, the dashboard and the port-forwards
     /// have none: their commands (the subscriptions, the forwards) carry the generation
     /// of the Pods view.
@@ -118,6 +130,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Upgrade
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -134,6 +147,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Upgrade
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -166,6 +180,7 @@ impl Screen {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Upgrade
                 | Screen::Overview
                 | Screen::PortForwards
         )
@@ -794,6 +809,8 @@ pub struct UiState {
     pub access: crate::access::AccessUi,
     /// The page of what the workloads ask for and use ([`crate::sizing`]).
     pub sizing: crate::sizing::SizingUi,
+    /// The page "Before an upgrade" ([`crate::upgrade`]).
+    pub upgrade: crate::upgrade::UpgradeUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -1024,6 +1041,7 @@ impl Default for UiState {
             changes: crate::changes::ChangesUi::default(),
             access: crate::access::AccessUi::default(),
             sizing: crate::sizing::SizingUi::default(),
+            upgrade: crate::upgrade::UpgradeUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1247,6 +1265,7 @@ impl UiState {
         self.changes = self.changes.for_new_context();
         self.access = self.access.for_new_context();
         self.sizing = crate::sizing::SizingUi::default();
+        self.upgrade = crate::upgrade::UpgradeUi::default();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();

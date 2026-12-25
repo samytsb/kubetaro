@@ -31,6 +31,7 @@ use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::sizing::SizingReport;
+use crate::upgrade::{Minor, UpgradeReport};
 use crate::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
 
@@ -480,6 +481,18 @@ pub enum Command {
     },
     /// The page is closed: a reading that runs stops. Never stale.
     LeaveSizing,
+    /// Asks what to settle before an upgrade ([`crate::upgrade`]); answered with
+    /// [`Event::UpgradeUpdated`]. The cluster is read when nothing is, or something old.
+    AskUpgrade {
+        /// The version to go to. `None`: the one after the version of the cluster.
+        target: Option<Minor>,
+    },
+    /// Reads the cluster again, then answers the last question.
+    RefreshUpgrade,
+    /// Reads the manifests of the Helm releases, on a click of the user.
+    ReadUpgradeManifests,
+    /// The page of the upgrade is closed: what is being read stops. Never stale.
+    LeaveUpgrade,
 }
 
 /// Events from the core.
@@ -1067,6 +1080,12 @@ pub enum Event {
     SizingUpdated {
         /// What the page shows.
         report: Box<SizingReport>,
+    },
+    /// The answer to [`Command::AskUpgrade`]: sent at once with what is known, then each time
+    /// a part of the reading ends.
+    UpgradeUpdated {
+        /// What to settle, and what was not checked.
+        report: Box<UpgradeReport>,
     },
 }
 

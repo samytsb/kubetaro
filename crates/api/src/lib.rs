@@ -45,6 +45,7 @@ pub mod secret_values;
 pub mod sizing;
 pub mod text;
 pub mod time;
+pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 pub mod view;

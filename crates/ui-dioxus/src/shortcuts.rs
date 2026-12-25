@@ -224,6 +224,8 @@ pub enum Place {
     Rights,
     /// On the page of what the workloads ask for and use.
     Sizing,
+    /// On the page before an upgrade.
+    Upgrade,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -502,6 +504,31 @@ const SIZING: [Shortcut; 3] = [
     ),
 ];
 
+/// "Avant une mise à jour": its tabs, its target, its refresh and its copy (j/k, Enter, ← and →
+/// work there as in the lists and on Issues).
+const UPGRADE: [Shortcut; 4] = [
+    line(
+        Label::Text(kd_catalog::upgrade::keys::SHORTCUT_TABS),
+        Keys::Span(&[Stroke::Char("1"), Stroke::Char("5")]),
+        Place::Upgrade,
+    ),
+    line(
+        Label::Text(kd_catalog::upgrade::keys::SHORTCUT_TARGET),
+        Keys::One(Stroke::Char("p")),
+        Place::Upgrade,
+    ),
+    line(
+        Label::Text(kd_catalog::upgrade::keys::REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Upgrade,
+    ),
+    line(
+        Label::Text(kd_catalog::upgrade::keys::COPY),
+        Keys::One(Stroke::Char("y")),
+        Place::Upgrade,
+    ),
+];
+
 /// "Pourquoi" (Pods, External Secrets, Services, Ingresses and HTTPRoutes: the other generic
 /// lists have no chain; the Why of an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
@@ -747,7 +774,8 @@ const OVERVIEW: [Shortcut; 8] = [
 ];
 
 /// The three columns of the sheet: "Partout", "Vue d'ensemble" and "Dimensionnement"; "Listes",
-/// "Pourquoi", "Problèmes", "Ce qui a changé" and "Droits d'accès"; "Objet", "Logs", "Fichiers" and "Application Argo CD".
+/// "Pourquoi", "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour";
+/// "Objet", "Logs", "Fichiers" and "Application Argo CD".
 pub const COLUMNS: [&[Group]; 3] = [
     &[
         Group {
@@ -791,6 +819,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Text(kd_catalog::rights::keys::TITLE),
             hint: None,
             shortcuts: &RIGHTS,
+        },
+        Group {
+            title: Label::Text(kd_catalog::upgrade::keys::TITLE),
+            hint: None,
+            shortcuts: &UPGRADE,
         },
     ],
     &[
@@ -1030,6 +1063,14 @@ mod tests {
                 },
                 List::Pods,
             )],
+            Place::Upgrade => {
+                let mut ui = UiState {
+                    clock,
+                    ..crate::fixture::upgrade::upgrade_ui()
+                };
+                ui.upgrade.shown = Some(crate::fixture::upgrade::shown(&ui.upgrade));
+                vec![(ui, List::Pods)]
+            }
             Place::Overview => vec![(overview(clock), List::Pods)],
         }
     }
@@ -1337,6 +1378,7 @@ mod tests {
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::rights::keys::SHORTCUT_TABS),
+                Label::Text(kd_catalog::upgrade::keys::SHORTCUT_TABS),
             ]
         );
         assert_eq!(COLUMNS.len(), 3);

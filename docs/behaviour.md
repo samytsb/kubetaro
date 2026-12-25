@@ -9,8 +9,9 @@ Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header
 frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, G1 to
-G7 for what an Argo CD Application deploys and deployed, C1 to C6 for the cluster assistant, N1
-for the newer versions of the app. A change to a rule is written here first.
+G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
+upgrade, C1 to C6 for the cluster assistant, N1 for the newer versions of the app. A change to a
+rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
@@ -1732,7 +1733,8 @@ at launch and after each context pick (L2). The top bar: "Problèmes", the tabs
 n" (`1` to `3`, from the list, the pane or the sidebar), then the chips and the pill (L3).
 Under it, the filter row with the namespace token of every list (V3) and the search
 field ("Filtrer par nom, namespace, cause…", `/`, V8), on top while the list scrolls (the row
-of the keyboard always stops below it; the same on "Ce qui a changé" and "Droits d'accès"):
+of the keyboard always stops below it; the same on "Ce qui a changé", "Droits d'accès"
+and "Avant une mise à jour"):
 the namespaces picked keep the issues whose cause, or an affected object they name, is
 in one of them, and their recent events; the search keeps the issues that hold its
 terms; the tabs count what stays; a search that leaves nothing says "Aucun résultat pour
@@ -3020,6 +3022,95 @@ The names there open like the rows of G2.
   the text and goes back to the rows, Escape clears it.
 - Enter opens the resource, or the popup of G6. A version that cannot come back says why in a
   toast.
+
+## U1 to U9: before an upgrade
+
+**U1. The page.** "Avant une mise à jour" says what stands between the cluster and another version
+of Kubernetes: the versions, the APIs that go away, what a drain of the Nodes will meet, the
+admission webhooks that answer nobody. It reads, and changes nothing.
+- It has no entry of its own in the sidebar. The button "Avant une mise à jour" of the list of the
+  Nodes and the palette open it, and "Nodes" stays lit in the sidebar.
+- The tabs are "Tout", "Versions", "API", "Drain" and "Webhooks" (`1` to `5`), each with the
+  number of things to settle or to check, none when there is nothing. "Tout" has them all.
+- `j` `k` and the arrows move from row to row, → unfolds and ← folds. Enter or a click opens the
+  object of a row, or unfolds the row when it has several; ⌘[ comes back. `p` goes to the next
+  target, `r` reads again, `y` copies the page.
+- The tab, the current row and what is unfolded are kept while the context stays open. Another
+  context starts afresh.
+
+**U2. The target.** The filter row offers the next minor versions, three at most and none past
+what the app knows, but for the next one, which is always there. The page opens on the next one.
+An API server goes through every minor version, one at a time: past the next one, the page says
+which ones.
+
+**U3. The answer never says that the upgrade can start.** The sentence counts what the cluster
+proves: "7 points à régler avant de passer en 1.32". With none, it is "Rien de bloquant dans ce
+qui a été lu". Under it: how many others are to check, how many workloads will stop for a while
+during the drain, and how many checks could not be made.
+- A row with a dot is sure: the cluster says it. A row with a ring is something to check, and its
+  text says why.
+- A green dot is something that was read and holds. What was not read never has one.
+- At most 200 rows a section, and 200 objects a row: the numbers are the whole ones, and a last
+  line says how many are not shown.
+
+**U4. The versions.** A line of versions has the API server, its target, the kubelets the target
+accepts and the Nodes by version of their kubelet. By the version skew policy of Kubernetes, an API
+server accepts kubelets three minor versions older (two for a kubelet before 1.25), and none
+newer. The Nodes out of it are to settle first, one row for each version. The versions of the
+other components (kube-proxy, the container runtime) are not read.
+
+**U5. The APIs that go away.** The app knows the versions that each version of Kubernetes stops
+serving, from its deprecation guide and its code, up to the one the end of the page names. For each
+one on the way to the target, under what replaces it:
+
+| Where it comes from | How sure | What it says |
+|---|---|---|
+| "Compteur d'appels" | sure | somebody asked the API server for it since it started (`apiserver_requested_deprecated_apis`). Only its audit log says who |
+| "Trace dans l'objet" | to check | a field manager wrote an object with it, from `managedFields`; it may have changed since. The controllers of Kubernetes itself are left out, and so is a manager that wrote since with a version that stays |
+| the objects | sure | nothing replaces the kind, and the cluster has some |
+
+- A version the cluster does not serve is used by nobody: one line counts them.
+- A version it serves without any of the three is "sans trace d'utilisation", unless the counter
+  or the objects could not be read: then the page says that its use was not read to the end.
+- The counter is the one of the API server that answered; a cluster can have several.
+
+**U6. The Helm releases.** An upgrade of a release fails when its last manifest names an API the
+cluster does not serve any more, even if the new chart does not. The manifests are in Secrets, so
+the page counts the releases by their labels and reads no manifest until "Lire les manifestes" is
+pressed. It then keeps the `apiVersion` and the `kind` of their objects, and nothing else. The
+versions already gone are said too: they break the next upgrade of the release today.
+
+**U7. The drain.** By the rules of `kubectl drain` and of the eviction:
+- The Pods of a DaemonSet, those the kubelet starts from a file, those that ended and those being
+  deleted are left where they are, and stop nothing.
+- A budget that needs every Pod it covers never lets one go. One that lets none go now says how
+  many more must be ready. One that covers no Pod of a Node stops nothing.
+- Pods in two budgets cannot be evicted at all.
+- A Pod without a controller stops the drain, and nothing makes it again.
+- A Pod whose PersistentVolume is on its Node (`local` or `hostPath`, with a Node affinity) is to
+  check: it cannot start on another one.
+- Two folded lines are only good to know: the Deployments and StatefulSets with one replica,
+  which stop while their Pod moves, and the Pods with an `emptyDir`, whose content goes with them.
+
+**U8. The admission webhooks.** Only the ones with `failurePolicy: Fail` count: without a ready Pod
+behind their Service they refuse everything they are asked about. The row says what, and which
+Service. The ones reached by a URL are outside of the cluster, and the page says that it cannot
+tell whether they answer.
+
+**U9. What the page did not read, and what it does not check.**
+- Each check is on its own. A refusal, a list past the limits or a late answer takes its check
+  out, and the page says which one, why, and the `kubectl auth can-i` command to copy; the others
+  stay. A tab only names what is missing from it.
+- The Pods, the budgets, the workloads and the webhooks are read for the whole cluster: a drain
+  does not stop at a namespace. An account limited to some namespaces has these checks refused.
+- The end of the page always says what is not covered: Argo CD, External Secrets, cert-manager and
+  the other controllers, which each publish the versions they accept, then what the host of the
+  cluster runs, and the last version the app knows.
+- "Copier en Markdown" copies the whole page whatever the tab, as a list of tasks: what is to
+  settle open, what holds ticked, what was not read and what is not covered.
+- The cluster is read when the page opens and at "Relire le cluster". What was read then answers
+  for 5 minutes, whatever the target: past that, the page opened again or another target reads
+  again. Nothing is watched, and leaving the page stops the reading.
 
 ## C1 to C6: the cluster assistant
 
