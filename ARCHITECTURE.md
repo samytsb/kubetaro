@@ -94,6 +94,11 @@ access_rights/ who can do what, for the page "Access rights", worked out from th
               bindings alone: `rules` (what one rule gives, as the API server reads it), `who`
               (the accounts that hold a right), `account` (the rights of an account by role,
               the sensitive ones first), `read` (their lists, in pages, up to a limit)
+upgrade/      what stands between the cluster and another version of Kubernetes, for the page
+              "Before an upgrade": `table` (the API versions each version stops serving), `read`
+              (the lists, in pages, up to a limit, one refusal being one check less), `calls`
+              (the counter of the deprecated APIs in `/metrics`, as a stream), `drain` (what a
+              drain meets), `answer` (all of it for one target)
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -343,6 +348,14 @@ bindings, for 5 minutes, and the question of the page; `live_runtime/access_io.r
 which stops with the page or the context. The answer is worked out in kd-core and goes to the UI
 whole, as one `kd_api::access::AccessReport` with what could not be read. In the app, `access.rs`
 puts it in words and `ui/access.rs` draws it.
+
+Before an upgrade: in kd-shell, `upgrade.rs` (private) holds what was read of the cluster for 5
+minutes and the target of the page; `live_runtime/upgrade_io.rs` is the reading, which stops with
+the page or the context: the lists and, beside them, the counter of the calls, which can be long and
+which the page does not wait for; the manifests of the Helm releases when the user asks for them.
+Another target is worked out from what was
+read. The answer goes to the UI whole, as one `kd_api::upgrade::UpgradeReport`. In the app,
+`upgrade.rs` puts it in words and in Markdown, and `ui/upgrade.rs` draws it.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one
