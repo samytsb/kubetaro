@@ -1,6 +1,7 @@
-//! The texts of the "Pourquoi ?" of a Service and of an Ingress: the way of a request, the
-//! step where it stops, and what was checked when nothing is wrong. The words shared with
-//! the other "Pourquoi ?" are in [`crate::why`]. Kubernetes words are never translated.
+//! The texts of the "Pourquoi ?" of a Service, of an Ingress and of an HTTPRoute: the way of
+//! a request, the step where it stops, and what was checked when nothing is wrong. The words
+//! shared with the other "Pourquoi ?" are in [`crate::why`]. Kubernetes words are never
+//! translated.
 
 /// The keys, each with its English text.
 pub mod keys {
@@ -56,14 +57,41 @@ pub mod keys {
     pub const TARGET_UNDECLARED: &str = "reach.target_undeclared";
     /// "{service} has no ready address": no ready address in the EndpointSlices.
     pub const NO_ENDPOINT: &str = "reach.no_endpoint";
+    /// "The Gateway {gateway} does not exist": the Gateway does not exist.
+    pub const GATEWAY_MISSING: &str = "reach.gateway_missing";
+    /// "The GatewayClass {class} does not exist": the GatewayClass does not exist.
+    pub const GATEWAY_CLASS_MISSING: &str = "reach.gateway_class_missing";
+    /// "The Gateway {gateway} is not ready": its controller says that the Gateway is not ready.
+    pub const GATEWAY_NOT_READY: &str = "reach.gateway_not_ready";
+    /// "The listener {listener} of the Gateway {gateway} is not ready": its controller says that
+    /// a listener is not ready.
+    pub const LISTENER_NOT_READY: &str = "reach.listener_not_ready";
+    /// "The Gateway {gateway} does not accept {name}": the Gateway refuses the HTTPRoute.
+    pub const ROUTE_NOT_ACCEPTED: &str = "reach.route_not_accepted";
+    /// "No controller has answered for {name} on the Gateway {gateway} yet": the status of the
+    /// HTTPRoute says nothing of the Gateway (a lead).
+    pub const ROUTE_UNANSWERED: &str = "reach.route_unanswered";
+    /// "{name} is attached to no Gateway": the HTTPRoute has no parent.
+    pub const NO_GATEWAY: &str = "reach.no_gateway";
+    /// "A backend of {name} cannot be used": `ResolvedRefs` is `False`, and nothing else says
+    /// which backend.
+    pub const BACKEND_REFUSED: &str = "reach.backend_refused";
+    /// "Some rules of {name} are ignored": the controller ignores some rules.
+    pub const RULES_LEFT_OUT: &str = "reach.rules_left_out";
+    /// "Some rules of {name} have no backend": rules with neither a backend nor a redirect (a
+    /// lead).
+    pub const RULE_WITHOUT_BACKEND: &str = "reach.rule_without_backend";
+    /// "The namespace {namespace} does not let {name} use the Service {service}": no
+    /// ReferenceGrant lets the HTTPRoute use a Service of another namespace.
+    pub const NOT_GRANTED: &str = "reach.not_granted";
 
     /// "No controller takes an Ingress of a class that does not exist".
     pub const CLASS_MISSING_WHY: &str = "reach.class_missing_why";
     /// "The Ingress names it for HTTPS: its certificate cannot be served".
     pub const TLS_MISSING_WHY: &str = "reach.tls_missing_why";
-    /// "The Ingress sends to a Service that is not in the namespace {namespace}".
+    /// "A rule sends to a Service that is not in the namespace {namespace}".
     pub const SERVICE_MISSING_WHY: &str = "reach.service_missing_why";
-    /// "The Ingress asks for a port that is not one of the Service".
+    /// "A rule asks for a port that is not one of the Service".
     pub const PORT_MISSING_WHY: &str = "reach.port_missing_why";
     /// "The cluster has not given this LoadBalancer an address".
     pub const NO_ADDRESS_WHY: &str = "reach.no_address_why";
@@ -94,6 +122,30 @@ pub mod keys {
     pub const TARGET_NONE_WHY: &str = "reach.target_none_why";
     /// "A Service sends its requests to the ready addresses written here, and there is none".
     pub const NO_ENDPOINT_WHY: &str = "reach.no_endpoint_why";
+    /// "The route is attached to it: no request can come in there".
+    pub const GATEWAY_MISSING_WHY: &str = "reach.gateway_missing_why";
+    /// "No controller takes a Gateway of a class that does not exist".
+    pub const GATEWAY_CLASS_MISSING_WHY: &str = "reach.gateway_class_missing_why";
+    /// "The controller of the Gateway gives the reason: {reason}".
+    pub const CONTROLLER_SAYS: &str = "reach.controller_says";
+    /// "No listener of the Gateway lets this route in: their allowedRoutes filter the namespaces
+    /// and the kinds of routes".
+    pub const NOT_ALLOWED_WHY: &str = "reach.not_allowed_why";
+    /// "The listeners of the Gateway take none of the host names of this route: {listeners}".
+    pub const HOSTNAME_WHY: &str = "reach.hostname_why";
+    /// "The route asks for the listener {asked}, which the Gateway does not have. Its listeners:
+    /// {listeners}".
+    pub const LISTENER_MISSING_WHY: &str = "reach.listener_missing_why";
+    /// "The status of the route says nothing of this Gateway: its controller has not seen it
+    /// yet, or is not running".
+    pub const ROUTE_UNANSWERED_WHY: &str = "reach.route_unanswered_why";
+    /// "Its parentRefs are empty: no request comes in through this route".
+    pub const NO_GATEWAY_WHY: &str = "reach.no_gateway_why";
+    /// "Neither backendRefs nor a redirect: a request goes nowhere from there".
+    pub const RULE_WITHOUT_BACKEND_WHY: &str = "reach.rule_without_backend_why";
+    /// "A route needs a ReferenceGrant in {namespace} to send to its Services, and none allows
+    /// this one".
+    pub const NOT_GRANTED_WHY: &str = "reach.not_granted_why";
 
     /// "Not found": the state of an object that does not exist.
     pub const MISSING: &str = "reach.missing";
@@ -115,7 +167,7 @@ pub mod keys {
     /// "Class {class}, the default one": the default class of the cluster, for an Ingress
     /// that names none.
     pub const CLASS_DEFAULT: &str = "reach.class_default";
-    /// "sends to": the Ingress to a Service.
+    /// "sends to": the Ingress or the HTTPRoute to a Service, the Gateway to the HTTPRoute.
     pub const EDGE_SENDS: &str = "reach.edge_sends";
     /// "sends to port {port}": the Ingress to a port of a Service.
     pub const EDGE_SENDS_PORT: &str = "reach.edge_sends_port";
@@ -129,6 +181,15 @@ pub mod keys {
     pub const EDGE_SELECTS: &str = "reach.edge_selects";
     /// "selects the Pods of": a Service to the workload its Pods would come from.
     pub const EDGE_SELECTS_OF: &str = "reach.edge_selects_of";
+    /// "Weight 0": the state of a Service that gets no request.
+    pub const IDLE: &str = "reach.idle";
+    /// "attached to": the HTTPRoute to a Gateway that is the cause.
+    pub const EDGE_ATTACHED: &str = "reach.edge_attached";
+    /// "sends through the listener {listener}": the Gateway to the HTTPRoute, through one
+    /// listener.
+    pub const EDGE_LISTENER: &str = "reach.edge_listener";
+    /// "does not accept": the Gateway to an HTTPRoute it refuses.
+    pub const EDGE_REFUSES: &str = "reach.edge_refuses";
     /// "+{count} Pods" (counted): counted: the Pods not drawn.
     pub const MORE_PODS: &str = "reach.more_pods";
     /// "+{count} Services" (counted): counted: the Services not drawn.
@@ -160,9 +221,15 @@ pub mod keys {
     /// "The app does not follow the Pods of the namespace {namespace}": the Pods of the
     /// namespace are not followed.
     pub const PODS_UNTRACKED: &str = "reach.pods_untracked";
-    /// "{count} other Services of this Ingress were not followed" (counted): counted: the
-    /// Services of the Ingress past the limit.
+    /// "{count} other Services were not followed" (counted): counted: the Services of the
+    /// Ingress or of the HTTPRoute past the limit.
     pub const NOT_FOLLOWED: &str = "reach.not_followed";
+    /// "{count} other Gateways were not followed" (counted): counted: the Gateways of the
+    /// HTTPRoute past the limit.
+    pub const GATEWAYS_NOT_FOLLOWED: &str = "reach.gateways_not_followed";
+    /// "Also attached to {names}: not a Gateway, not followed": the parents of the HTTPRoute
+    /// that are not a Gateway.
+    pub const OTHER_PARENTS: &str = "reach.other_parents";
     /// "{step}: not checked, {verb} is refused on {resource}. To check the right: {command}":
     /// a step the cluster refused.
     pub const FORBIDDEN: &str = "reach.forbidden";
@@ -178,6 +245,17 @@ pub mod keys {
     pub const MORE_ROUTES: &str = "reach.more_routes";
     /// "not a Service": a route to something else than a Service.
     pub const RESOURCE_BACKEND: &str = "reach.resource_backend";
+    /// "{to}, weight {weight}": a backend that is not alone in its rule.
+    pub const WEIGHT: &str = "reach.weight";
+    /// "{name} (not a Service)": a backend that is not a Service.
+    pub const OTHER_BACKEND: &str = "reach.other_backend";
+    /// "redirect": a rule that answers with a redirect.
+    pub const REDIRECT: &str = "reach.redirect";
+    /// "no backend": a rule that sends nowhere.
+    pub const WITHOUT_BACKEND: &str = "reach.without_backend";
+    /// "Open Gateway": the button that opens the Gateway that is the cause (its kind has a
+    /// gender in some languages).
+    pub const OPEN_GATEWAY: &str = "reach.open_gateway";
 }
 
 /// Every key of this file.
@@ -253,4 +331,36 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ROUTE_COUNT,
     keys::MORE_ROUTES,
     keys::RESOURCE_BACKEND,
+    keys::GATEWAY_MISSING,
+    keys::GATEWAY_CLASS_MISSING,
+    keys::GATEWAY_NOT_READY,
+    keys::LISTENER_NOT_READY,
+    keys::ROUTE_NOT_ACCEPTED,
+    keys::ROUTE_UNANSWERED,
+    keys::NO_GATEWAY,
+    keys::BACKEND_REFUSED,
+    keys::RULES_LEFT_OUT,
+    keys::RULE_WITHOUT_BACKEND,
+    keys::NOT_GRANTED,
+    keys::GATEWAY_MISSING_WHY,
+    keys::GATEWAY_CLASS_MISSING_WHY,
+    keys::CONTROLLER_SAYS,
+    keys::NOT_ALLOWED_WHY,
+    keys::HOSTNAME_WHY,
+    keys::LISTENER_MISSING_WHY,
+    keys::ROUTE_UNANSWERED_WHY,
+    keys::NO_GATEWAY_WHY,
+    keys::RULE_WITHOUT_BACKEND_WHY,
+    keys::NOT_GRANTED_WHY,
+    keys::IDLE,
+    keys::EDGE_ATTACHED,
+    keys::EDGE_LISTENER,
+    keys::EDGE_REFUSES,
+    keys::GATEWAYS_NOT_FOLLOWED,
+    keys::OTHER_PARENTS,
+    keys::WEIGHT,
+    keys::OTHER_BACKEND,
+    keys::REDIRECT,
+    keys::WITHOUT_BACKEND,
+    keys::OPEN_GATEWAY,
 ];

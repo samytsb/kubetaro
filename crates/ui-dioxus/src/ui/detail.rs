@@ -973,7 +973,7 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let one_column = !two_columns(view);
     let failure = crate::changes::failure_of_detail(
         detail,
-        // Nobody records since when a Service or an Ingress stops a request (rule W3).
+        // Nobody records since when a request stops there (rule W3).
         why_failing(view, Some(detail)) && !kd_api::reach::has_reach(detail.key.kind),
         view.data.issues.as_deref(),
     );

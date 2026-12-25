@@ -1,5 +1,5 @@
-//! The way of a request to a Service or through an Ingress, on the `kd-io` thread: the read
-//! of the detail ([`ReachTasks`]).
+//! The way of a request to a Service, through an Ingress or an HTTPRoute, on the `kd-io` thread:
+//! the read of the detail ([`ReachTasks`]).
 //!
 //! - A read runs as a tokio task over the session transport (`kd_core::reach`); its answer
 //!   goes to the engine thread as [`EngineInput::Reach`]. One read at a time: a newer read,
@@ -35,8 +35,13 @@ impl ReachTasks {
         let inputs = self.inputs.clone();
         let task = match task {
             ReachTask::Cancel => return,
-            ReachTask::Read { id, start, refused } => tokio::spawn(async move {
-                let outcome = read(&*session.transport, &start, &refused).await;
+            ReachTask::Read {
+                id,
+                start,
+                versions,
+                refused,
+            } => tokio::spawn(async move {
+                let outcome = read(&*session.transport, &start, &versions, &refused).await;
                 let said = match &outcome {
                     ReadOutcome::Read(_) => "read",
                     ReadOutcome::Gone => "gone",
@@ -47,10 +52,10 @@ impl ReachTasks {
             }),
             ReachTask::Workloads {
                 id,
-                namespace,
+                namespaces,
                 refused,
             } => tokio::spawn(async move {
-                let workloads = read_workloads(&*session.transport, &namespace, &refused).await;
+                let workloads = read_workloads(&*session.transport, &namespaces, &refused).await;
                 let _ = inputs.send(EngineInput::Reach(ReachInput::Workloads { id, workloads }));
             }),
         };

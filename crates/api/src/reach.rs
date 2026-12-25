@@ -1,11 +1,11 @@
-//! Why a Service or an Ingress does not answer: the way of a request, from the Ingress to
-//! the Service, its EndpointSlices and its Pods, and where it stops.
+//! Why a Service, an Ingress or an HTTPRoute does not answer: the way of a request, from the
+//! Ingress, or the Gateway and its HTTPRoute, to the Service, its EndpointSlices and its
+//! Pods, and where it stops.
 //!
 //! # What the UI receives
 //!
-//! While the detail of a Service or of an Ingress is open, the host reads what stands on
-//! that way and sends [`crate::Event::ReachUpdated`] with a [`ReachState`]. The UI asks for
-//! nothing.
+//! While the detail of one of them is open, the host reads what stands on that way and sends
+//! [`crate::Event::ReachUpdated`] with a [`ReachState`]. The UI asks for nothing.
 //!
 //! # What it says, and what it does not
 //!
@@ -26,7 +26,7 @@ use crate::resources::cert_manager::ChainRead;
 use crate::rows::Severity;
 use crate::time::UnixMillis;
 
-/// Most Services of one Ingress that are followed; [`Reach::more_services`] counts the
+/// Most Services of one Ingress or HTTPRoute that are followed; [`Reach::more_services`] counts the
 /// others.
 pub const MAX_SERVICES: usize = 10;
 
@@ -39,8 +39,19 @@ pub const MAX_PODS: usize = 20;
 /// Most NetworkPolicies named for one Service.
 pub const MAX_POLICIES: usize = 10;
 
-/// Most routes of one Ingress listed; [`IngressHop::more_routes`] counts the others.
+/// Most routes of one Ingress or HTTPRoute listed; [`IngressHop::more_routes`] and
+/// [`RouteHop::more_routes`] count the others.
 pub const MAX_ROUTES: usize = 20;
+
+/// Most Gateways of one HTTPRoute that are followed; [`RouteHop::more_gateways`] counts the
+/// others.
+pub const MAX_GATEWAYS: usize = 3;
+
+/// Most listeners of one Gateway named.
+pub const MAX_LISTENERS: usize = 20;
+
+/// The group of the Gateway API.
+pub const GATEWAY_GROUP: &str = "gateway.networking.k8s.io";
 
 /// The id of the Services kind.
 pub fn services() -> ResourceId {
@@ -62,10 +73,31 @@ pub fn endpoint_slices() -> ResourceId {
     ResourceId::of("discovery.k8s.io", "endpointslices")
 }
 
-/// Whether the way of a request is followed from an object of `kind`: a Service or an
-/// Ingress.
+/// The id of the HTTPRoutes kind.
+pub fn http_routes() -> ResourceId {
+    ResourceId::of(GATEWAY_GROUP, "httproutes")
+}
+
+/// The id of the Gateways kind.
+pub fn gateways() -> ResourceId {
+    ResourceId::of(GATEWAY_GROUP, "gateways")
+}
+
+/// The id of the GatewayClasses kind.
+pub fn gateway_classes() -> ResourceId {
+    ResourceId::of(GATEWAY_GROUP, "gatewayclasses")
+}
+
+/// The id of the ReferenceGrants kind.
+pub fn reference_grants() -> ResourceId {
+    ResourceId::of(GATEWAY_GROUP, "referencegrants")
+}
+
+/// Whether the way of a request is followed from an object of `kind`: a Service, an Ingress
+/// or an HTTPRoute.
 pub fn has_reach(kind: Kind) -> bool {
-    matches!(kind, Kind::Resource(id) if id == services() || id == ingresses())
+    matches!(kind, Kind::Resource(id)
+        if id == services() || id == ingresses() || id == http_routes())
 }
 
 /// Where the reading of the way of a request stands.
@@ -79,27 +111,30 @@ pub enum ReachState {
         /// What it says.
         reach: Box<Reach>,
     },
-    /// The Service or the Ingress itself cannot be read: nothing can be followed.
+    /// The object itself cannot be read: nothing can be followed.
     Unread {
         /// Why (never [`ChainRead::Listed`]).
         read: ChainRead,
     },
-    /// The Service or the Ingress does not exist any more.
+    /// The object does not exist any more.
     Gone,
 }
 
 /// The way of a request, as read at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reach {
-    /// The Service or the Ingress the way starts from.
+    /// The Service, the Ingress or the HTTPRoute the way starts from.
     pub start: ObjectKey,
     /// When it was read.
     pub read_at: UnixMillis,
     /// The Ingress, when the way starts from one.
     pub ingress: Option<IngressHop>,
-    /// The Service, or the Services of the Ingress, at most [`MAX_SERVICES`].
+    /// The HTTPRoute and its Gateways, when the way starts from one.
+    pub route: Option<RouteHop>,
+    /// The Service, or the Services of the Ingress or of the HTTPRoute, at most
+    /// [`MAX_SERVICES`].
     pub services: Vec<ServiceHop>,
-    /// How many more Services the Ingress sends to.
+    /// How many more Services the Ingress or the HTTPRoute sends to.
     pub more_services: u32,
     /// Where a request stops, then the other leads.
     pub breaks: Vec<ReachBreak>,
@@ -122,7 +157,24 @@ impl Reach {
                 .iter()
                 .chain(ingress.tls.iter().map(|tls| &tls.read))
         });
-        ingress.chain(self.services.iter().flat_map(ServiceHop::reads))
+        let gateways = self
+            .route
+            .iter()
+            .flat_map(|route| &route.gateways)
+            .flat_map(|gateway| std::iter::once(&gateway.read).chain(&gateway.class_read));
+        ingress
+            .chain(gateways)
+            .chain(self.services.iter().flat_map(ServiceHop::reads))
+    }
+
+    /// The routes of the Ingress or of the HTTPRoute, and how many more there are; `None` for
+    /// a Service.
+    pub fn routes(&self) -> Option<(&[Route], u32)> {
+        let ingress = self.ingress.as_ref();
+        let route = self.route.as_ref();
+        ingress
+            .map(|hop| (hop.routes.as_slice(), hop.more_routes))
+            .or_else(|| route.map(|hop| (hop.routes.as_slice(), hop.more_routes)))
     }
 }
 
@@ -147,9 +199,22 @@ pub struct ReachBreak {
     pub gravity: BreakGravity,
     /// Proven by what the cluster says; `false`: a lead.
     pub certain: bool,
-    /// The Service it is about: its index in [`Reach::services`]; `None` for the Ingress
-    /// itself.
+    /// The Service it is about: its index in [`Reach::services`]; `None` for the Ingress or
+    /// the HTTPRoute itself, and for a Gateway.
     pub service: Option<usize>,
+    /// The Gateway it is about: its index in [`RouteHop::gateways`].
+    pub gateway: Option<usize>,
+}
+
+/// What a controller of the Gateway API says of an object, in one of its conditions.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Verdict {
+    /// The type of the condition (`Accepted`).
+    pub condition: String,
+    /// Its reason (`NotAllowedByListeners`).
+    pub reason: String,
+    /// Its message, as the controller wrote it.
+    pub message: String,
 }
 
 /// What is wrong at one place of the way.
@@ -170,9 +235,55 @@ pub enum BreakKind {
         /// Its name.
         secret: String,
     },
-    /// The Service the Ingress sends to does not exist.
+    /// The HTTPRoute names no parent: no request comes in through it.
+    NoGateway,
+    /// The Gateway does not exist.
+    GatewayMissing,
+    /// The GatewayClass of the Gateway does not exist: no controller takes it.
+    GatewayClassMissing {
+        /// Its name.
+        class: String,
+    },
+    /// The controller says that the Gateway itself is not ready (`Accepted` or `Programmed`
+    /// is `False`).
+    GatewayNotReady {
+        /// What it says.
+        verdict: Verdict,
+    },
+    /// The controller says that a listener the HTTPRoute comes in through is not ready.
+    ListenerNotReady {
+        /// The name of the listener.
+        listener: String,
+        /// What it says.
+        verdict: Verdict,
+    },
+    /// The Gateway does not accept the HTTPRoute (`Accepted` is `False`).
+    RouteNotAccepted {
+        /// What its controller says.
+        verdict: Verdict,
+    },
+    /// The status of the HTTPRoute says nothing yet of the Gateway: no controller has looked
+    /// at it, or none runs.
+    RouteUnanswered,
+    /// A backend of the HTTPRoute cannot be used (`ResolvedRefs` is `False`), and what was
+    /// read does not already say which.
+    BackendRefused {
+        /// What the controller says.
+        verdict: Verdict,
+    },
+    /// The controller left some rules of the HTTPRoute out (`PartiallyInvalid`).
+    RulesLeftOut {
+        /// What it says.
+        verdict: Verdict,
+    },
+    /// Rules of the HTTPRoute have neither a backend nor a redirect.
+    NoBackend,
+    /// The Service is in another namespace, where no ReferenceGrant lets the HTTPRoute use
+    /// it.
+    NotGranted,
+    /// The Service the Ingress or the HTTPRoute sends to does not exist.
     ServiceMissing,
-    /// The Ingress asks for a port the Service does not have.
+    /// The Ingress or the HTTPRoute asks for a port the Service does not have.
     PortMissing {
         /// The port asked for: a name or a number.
         port: String,
@@ -234,15 +345,82 @@ pub struct IngressHop {
     pub tls: Vec<TlsHop>,
 }
 
-/// One route of an Ingress.
+/// The HTTPRoute a request follows, and the Gateways it comes in through.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RouteHop {
+    /// Its Gateways, in the order of `spec.parentRefs`, at most [`MAX_GATEWAYS`].
+    pub gateways: Vec<GatewayHop>,
+    /// How many more Gateways it names.
+    pub more_gateways: u32,
+    /// Its parents that are not a Gateway (`Service shop/web`, for a mesh): named, not
+    /// followed.
+    pub other_parents: Vec<String>,
+    /// Its routes, in the order of the spec, at most [`MAX_ROUTES`].
+    pub routes: Vec<Route>,
+    /// How many more routes it has.
+    pub more_routes: u32,
+}
+
+/// One Gateway of an HTTPRoute.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayHop {
+    /// The Gateway.
+    pub key: ObjectKey,
+    /// How it was read ([`ChainRead::Listed`]: the cluster answered).
+    pub read: ChainRead,
+    /// Whether it exists, once the cluster answered.
+    pub exists: bool,
+    /// `spec.gatewayClassName`.
+    pub class: String,
+    /// How its GatewayClass was read; `None`: a controller answered for the Gateway, so
+    /// nothing was asked.
+    pub class_read: Option<ChainRead>,
+    /// Its controller says that it is ready (`Programmed`).
+    pub programmed: bool,
+    /// `status.addresses`, joined.
+    pub addresses: String,
+    /// The listeners the HTTPRoute asks for, by name or by port; empty: any of them.
+    pub asked: Vec<String>,
+    /// Its listeners (`https 443/HTTPS *.example.com`), at most [`MAX_LISTENERS`].
+    pub listeners: Vec<String>,
+    /// It accepted the HTTPRoute.
+    pub accepted: bool,
+}
+
+/// One route of an Ingress or of an HTTPRoute.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
-    /// Host and path (`shop.example.com/api`, `*` without a host).
+    /// Host and path (`shop.example.com/api`, `*` without a host), then what else an
+    /// HTTPRoute asks of a request (`(GET, header x-canary)`): a header by its name only.
     pub from: String,
-    /// The Service it sends to; `None`: the backend is another resource.
-    pub service: Option<String>,
-    /// The port it asks for, a name or a number.
-    pub port: Option<String>,
+    /// Where it goes.
+    pub to: RouteTo,
+}
+
+/// Where a route goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "to", rename_all = "snake_case")]
+pub enum RouteTo {
+    /// A Service.
+    Service {
+        /// Its namespace.
+        namespace: String,
+        /// Its name.
+        name: String,
+        /// The port asked for, a name or a number.
+        port: Option<String>,
+        /// Its weight, when it is not alone or gets nothing.
+        weight: Option<u32>,
+    },
+    /// Something that is not a Service: named, not followed.
+    Other {
+        /// Its kind and its name (`InferencePool llm`), when the spec gives them.
+        name: Option<String>,
+    },
+    /// The Gateway answers with a redirect.
+    Redirect,
+    /// Nothing: neither a backend nor a redirect.
+    Nothing,
 }
 
 /// One TLS Secret of an Ingress.
@@ -293,8 +471,14 @@ pub struct ServiceHop {
     pub publishes_not_ready: bool,
     /// Its ports.
     pub ports: Vec<PortHop>,
-    /// The ports the Ingress asks for, once each.
+    /// The ports the Ingress or the HTTPRoute asks for, once each.
     pub asked: Vec<String>,
+    /// Every rule of the HTTPRoute gives it the weight 0: it gets no request, so nothing
+    /// that is wrong behind it stops one.
+    pub idle: bool,
+    /// How the ReferenceGrants of its namespace were read; `None`: it is in the namespace of
+    /// the HTTPRoute, or no HTTPRoute sends to it.
+    pub grants_read: Option<ChainRead>,
     /// Its Pods.
     pub pods: PodsHop,
     /// Its EndpointSlices.
@@ -319,6 +503,8 @@ impl ServiceHop {
             publishes_not_ready: false,
             ports: Vec::new(),
             asked: Vec::new(),
+            idle: false,
+            grants_read: None,
             pods: PodsHop::default(),
             slices: SlicesHop::default(),
             workloads_read: None,
@@ -334,6 +520,7 @@ impl ServiceHop {
             .then_some([&self.slices.read, &self.policies.read]);
         let pods = (self.exists && self.backing == Backing::Selector).then_some(&self.pods.read);
         std::iter::once(&self.read)
+            .chain(&self.grants_read)
             .chain(behind.into_iter().flatten())
             .chain(pods)
             .chain(&self.workloads_read)
@@ -486,13 +673,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_way_starts_from_a_service_or_an_ingress() {
-        assert!(has_reach(Kind::Resource(services())));
-        assert!(has_reach(Kind::Resource(ingresses())));
+    fn a_way_starts_from_a_service_an_ingress_or_an_http_route() {
+        for start in [services(), ingresses(), http_routes()] {
+            assert!(has_reach(Kind::Resource(start)));
+        }
         for kind in [
             Kind::Pod,
             Kind::Resource(endpoint_slices()),
             Kind::Resource(ingress_classes()),
+            Kind::Resource(gateways()),
+            Kind::Resource(ResourceId::of(GATEWAY_GROUP, "grpcroutes")),
             // The Service of Knative is another kind.
             Kind::Resource(ResourceId::of("serving.knative.dev", "services")),
         ] {
@@ -507,6 +697,7 @@ mod tests {
             start: key.clone(),
             read_at: 1,
             ingress: None,
+            route: None,
             services: vec![ServiceHop::unread(key.clone(), ChainRead::Listed)],
             more_services: 0,
             breaks: vec![ReachBreak {
@@ -514,6 +705,7 @@ mod tests {
                 gravity,
                 certain,
                 service: Some(0),
+                gateway: None,
             }],
         };
         assert!(reach(BreakGravity::Critical, true).fails());

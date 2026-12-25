@@ -137,8 +137,8 @@ impl Screen {
     }
 
     /// Whether `w` on a row of this screen opens the Why tab of its detail: a screen with a
-    /// chain, and the lists of the Services and of the Ingresses, whose "Why?" is the way of
-    /// a request.
+    /// chain, and the lists of the Services, of the Ingresses and of the HTTPRoutes, whose
+    /// "Why?" is the way of a request.
     pub fn has_why(self) -> bool {
         self.has_chain()
             || matches!(self, Screen::Kind(id) if kd_api::reach::has_reach(kd_api::Kind::Resource(id)))
@@ -820,8 +820,8 @@ pub struct DiagnosticUi {
     pub copied: bool,
 }
 
-/// What the UI owns about the "Why?" of an Application, a Certificate, a Service or an
-/// Ingress (the Why tab of its detail, the pane of the Issues screen).
+/// What the UI owns about the "Why?" of an Application, a Certificate, a Service, an
+/// Ingress or an HTTPRoute (the Why tab of its detail, the pane of the Issues screen).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WhyUi {
     /// The object the keyboard cursor and the unfolded group below belong to: they
@@ -832,7 +832,7 @@ pub struct WhyUi {
     /// The folded resources (Argo CD), Challenges (cert-manager), or Pods of a Service are
     /// unfolded.
     pub expanded: bool,
-    /// "Autres pistes" of a Service or an Ingress is unfolded.
+    /// "Autres pistes" of a Service, an Ingress or an HTTPRoute is unfolded.
     pub leads: bool,
 }
 

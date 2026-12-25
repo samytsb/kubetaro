@@ -1,11 +1,11 @@
-//! The host side of the "Pourquoi ?" of a Service and of an Ingress: the way of a request
-//! from the object open in the detail. Private: it uses kd-core.
+//! The host side of the "Pourquoi ?" of a Service, of an Ingress and of an HTTPRoute: the way
+//! of a request from the object open in the detail. Private: it uses kd-core.
 //!
 //! The live host owns one [`ReachHost`] on its engine thread. The UI asks for nothing:
-//! - opening the detail of a Service or of an Ingress reads the way once
-//!   ([`ReachTask::Read`]), then the workloads of the namespace only when a selector
-//!   matches no Pod ([`ReachTask::Workloads`]). [`Event::ReachUpdated`] says that it is
-//!   being read, then gives it;
+//! - opening the detail of one of them reads the way once ([`ReachTask::Read`]), then the
+//!   workloads of a namespace only when a selector matches no Pod there
+//!   ([`ReachTask::Workloads`]). [`Event::ReachUpdated`] says that it is being read, then gives
+//!   it;
 //! - the Pods come from the engine, without a request. When those of the way change, the
 //!   way is explained again at once with what was read, then read again: the EndpointSlices
 //!   follow the Pods;
@@ -21,11 +21,13 @@
 use std::collections::VecDeque;
 
 use kd_api::reach::{Reach, ReachState, has_reach};
+use kd_api::resources::KindList;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::model::State;
 use kd_core::reach::{
-    ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads, pods_mark,
+    GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
+    pods_mark,
 };
 use kd_core::resources::KindFeed;
 
@@ -52,17 +54,19 @@ pub(crate) enum ReachTask {
     Read {
         /// Number of the read.
         id: u64,
-        /// The Service or the Ingress.
+        /// The Service, the Ingress or the HTTPRoute.
         start: ObjectKey,
+        /// The versions the cluster serves the Gateway API in.
+        versions: GatewayVersions,
         /// What is not asked again.
         refused: Refusals,
     },
-    /// Read the workloads of `namespace`; answer [`ReachInput::Workloads`] with `id`.
+    /// Read the workloads of `namespaces`; answer [`ReachInput::Workloads`] with `id`.
     Workloads {
         /// Number of the read they belong to.
         id: u64,
-        /// The namespace of the way.
-        namespace: String,
+        /// The namespaces where a selector matches no Pod.
+        namespaces: Vec<String>,
         /// What is not asked again.
         refused: Refusals,
     },
@@ -98,7 +102,7 @@ struct Shown {
     mark: u64,
 }
 
-/// The Service or the Ingress open in the detail.
+/// The Service, the Ingress or the HTTPRoute open in the detail.
 #[derive(Debug)]
 struct Open {
     key: ObjectKey,
@@ -240,6 +244,7 @@ impl ReachHost {
         now: UnixMillis,
         connected: bool,
         state: &State,
+        kinds: &KindList,
     ) -> Option<ReachTask> {
         if let Some(reach) = self
             .open
@@ -262,6 +267,7 @@ impl ReachHost {
         Some(ReachTask::Read {
             id: self.last_id,
             start: open.key.clone(),
+            versions: GatewayVersions::served(kinds),
             refused: open.refused.clone(),
         })
     }
@@ -282,13 +288,12 @@ impl ReachHost {
             ReachInput::Read { outcome, .. } => match outcome {
                 ReadOutcome::Read(facts) => {
                     open.refused = facts.refused.clone();
-                    if needs_workloads(&facts, state)
-                        && let Some(namespace) = open.key.namespace.clone()
-                    {
+                    let namespaces = needs_workloads(&facts, state);
+                    if !namespaces.is_empty() {
                         open.waiting = Some(*facts);
                         return Some(ReachTask::Workloads {
                             id,
-                            namespace,
+                            namespaces,
                             refused: open.refused.clone(),
                         });
                     }
@@ -360,7 +365,11 @@ fn follow_pods(open: &mut Open, state: &State, now: UnixMillis) -> Option<Reach>
     open.changed(now);
     // The last Pod went: whether somebody scaled its workload to 0 has to be read before
     // anything is said.
-    if shown.workloads.is_none() && needs_workloads(&shown.facts, state) {
+    let known = |namespace: &String| {
+        let workloads = shown.workloads.as_ref();
+        workloads.is_some_and(|workloads| workloads.holds(namespace))
+    };
+    if !needs_workloads(&shown.facts, state).iter().all(known) {
         shown.mark = mark;
         open.shown = Some(shown);
         return None;

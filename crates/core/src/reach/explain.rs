@@ -13,7 +13,11 @@ use kd_api::resources::cert_manager::ChainRead;
 use kd_api::time::UnixMillis;
 use kd_api::{Kind, ObjectKey};
 
-use super::read::{IngressFacts, ReachFacts, ServiceFacts, ServiceRead, SliceFacts, WorkloadFacts};
+use super::gateway_breaks::{backend_breaks, route_breaks};
+use super::read::{
+    IngressFacts, ReachFacts, ServiceFacts, ServiceRead, SliceFacts, SpaceFacts, SpaceWorkloads,
+    WorkloadFacts,
+};
 use crate::model::pod::ContainerPort;
 use crate::model::pod_status::display_status;
 use crate::model::{Pod, State};
@@ -28,9 +32,10 @@ pub fn explain(
     now: UnixMillis,
 ) -> Reach {
     let mut breaks = facts.ingress.as_ref().map_or_else(Vec::new, ingress_breaks);
+    breaks.extend(facts.route.iter().flat_map(route_breaks));
     let mut services = Vec::new();
     for (index, service) in facts.services.iter().enumerate() {
-        let (hop, kinds) = match &service.step {
+        let (mut hop, mut kinds) = match &service.step {
             Err(read) => (unread(service, read.clone(), false), Vec::new()),
             Ok(None) => (
                 unread(service, ChainRead::Listed, false),
@@ -42,11 +47,32 @@ pub fn explain(
                 (view.hop, kinds)
             }
         };
+        if let Some(grants) = facts
+            .space(&service.key)
+            .and_then(|space| space.grants.as_ref())
+        {
+            hop.grants_read = Some(match grants {
+                Ok(_) => ChainRead::Listed,
+                Err(read) => read.clone(),
+            });
+            if facts.is_not_granted(&service.key) {
+                // The Gateway stops the request before the Service.
+                kinds.insert(0, certain(BreakKind::NotGranted, BreakGravity::Critical));
+            }
+        }
         breaks.extend(kinds.into_iter().map(|found| ReachBreak {
             service: Some(index),
-            ..found
+            // Nothing is sent to it: nothing that is wrong there stops a request.
+            ..if service.idle {
+                lead(found.what)
+            } else {
+                found
+            }
         }));
         services.push(hop);
+    }
+    if let Some(route) = &facts.route {
+        breaks.extend(backend_breaks(route, &services, &breaks));
     }
     // A stable sort: the order of the way stays among equals.
     breaks.sort_by_key(rank);
@@ -54,23 +80,28 @@ pub fn explain(
         start: facts.start.clone(),
         read_at: now,
         ingress: facts.ingress.as_ref().map(|ingress| ingress.hop.clone()),
+        route: facts.route.as_ref().map(|route| route.hop.clone()),
         services,
         more_services: facts.more_services,
         breaks,
     }
 }
 
-/// Whether the workloads of the namespace have to be read: a selector matches no Pod, and
-/// nothing says yet whether somebody scaled their workload to 0.
-pub fn needs_workloads(facts: &ReachFacts, state: &State) -> bool {
-    facts.selecting().any(|(service, found)| {
+/// The namespaces whose workloads have to be read: a selector matches no Pod there, and
+/// nothing says yet whether somebody scaled their workload to 0. Empty: none.
+pub fn needs_workloads(facts: &ReachFacts, state: &State) -> Vec<String> {
+    let empty = facts.selecting().filter(|(service, found)| {
         let pods = pods_hop(&service.key, &found.selector, state).0;
         pods.read == ChainRead::Listed
             && pods.selected == 0
             && facts
-                .slices_of(&service.key.name)
+                .slices_of(&service.key)
                 .is_none_or(|slices| slices.ready() == 0)
-    })
+    });
+    let namespaces: BTreeSet<String> = empty
+        .filter_map(|(service, _)| service.key.namespace.clone())
+        .collect();
+    namespaces.into_iter().collect()
 }
 
 /// A mark of the Pods behind the Services: it changes when they do, and the way is then
@@ -104,20 +135,21 @@ fn rank(found: &ReachBreak) -> u8 {
     }
 }
 
-fn found(what: BreakKind, gravity: BreakGravity, certain: bool) -> ReachBreak {
+pub(super) fn found(what: BreakKind, gravity: BreakGravity, certain: bool) -> ReachBreak {
     ReachBreak {
         what,
         gravity,
         certain,
         service: None,
+        gateway: None,
     }
 }
 
-fn certain(what: BreakKind, gravity: BreakGravity) -> ReachBreak {
+pub(super) fn certain(what: BreakKind, gravity: BreakGravity) -> ReachBreak {
     found(what, gravity, true)
 }
 
-fn lead(what: BreakKind) -> ReachBreak {
+pub(super) fn lead(what: BreakKind) -> ReachBreak {
     found(what, BreakGravity::Attention, false)
 }
 
@@ -165,16 +197,30 @@ impl ReachFacts {
             })
     }
 
+    /// What was read in the namespace of `service`.
+    fn space(&self, service: &ObjectKey) -> Option<&SpaceFacts> {
+        self.spaces.get(service.namespace.as_deref()?)
+    }
+
     /// The addresses of a Service; `None` when nothing can be concluded from them.
-    fn slices_of(&self, service: &str) -> Option<SliceFacts> {
-        match &self.slices {
-            Ok((slices, cut)) => match slices.get(service) {
-                Some(found) => Some(found.clone()),
-                // None in a list that was cut proves nothing.
-                None => (!cut).then(SliceFacts::default),
-            },
-            Err(_) => None,
+    fn slices_of(&self, service: &ObjectKey) -> Option<SliceFacts> {
+        let (slices, cut) = self.space(service)?.slices.as_ref().ok()?;
+        match slices.get(&service.name) {
+            Some(found) => Some(found.clone()),
+            // None in a list that was cut proves nothing.
+            None => (!cut).then(SliceFacts::default),
         }
+    }
+
+    /// Whether the ReferenceGrants of the namespace of `service` were read, and none lets the
+    /// HTTPRoute use it.
+    fn is_not_granted(&self, service: &ObjectKey) -> bool {
+        let grants = self.space(service).and_then(|space| space.grants.as_ref());
+        let Some(Ok((grants, cut))) = grants else {
+            return false;
+        };
+        let from = self.start.namespace.as_deref().unwrap_or_default();
+        !cut && !grants.iter().any(|grant| grant.allows(from, &service.name))
     }
 }
 
@@ -193,6 +239,7 @@ impl SliceFacts {
 fn unread(service: &ServiceRead, read: ChainRead, exists: bool) -> ServiceHop {
     ServiceHop {
         asked: service.asked.clone(),
+        idle: service.idle,
         exists,
         ..ServiceHop::unread(service.key.clone(), read)
     }
@@ -201,7 +248,8 @@ fn unread(service: &ServiceRead, read: ChainRead, exists: bool) -> ServiceHop {
 /// One Service that exists, with what its breaks are decided on.
 struct ServiceView {
     hop: ServiceHop,
-    from_ingress: bool,
+    /// A request comes in through an Ingress or a Gateway.
+    from_outside: bool,
     pending_address: bool,
     /// Its addresses; `None` when they prove nothing.
     slices: Option<SliceFacts>,
@@ -235,11 +283,13 @@ impl ServiceView {
                 ..port.clone()
             })
             .collect();
-        let slices = facts.slices_of(&service.key.name);
+        let space = facts.space(&service.key);
+        let slices = facts.slices_of(&service.key);
         let slices_hop = SlicesHop {
-            read: match &facts.slices {
-                Ok(_) => ChainRead::Listed,
-                Err(read) => read.clone(),
+            read: match space.map(|space| &space.slices) {
+                Some(Ok(_)) => ChainRead::Listed,
+                Some(Err(read)) => read.clone(),
+                None => ChainRead::Loading,
             },
             names: slices
                 .as_ref()
@@ -251,7 +301,10 @@ impl ServiceView {
             }),
         };
         let unselected = pods.read == ChainRead::Listed && pods.selected == 0 && found.selects();
-        let workloads = workloads.filter(|_| unselected);
+        let namespace = service.key.namespace.as_deref().unwrap_or_default();
+        let workloads = workloads
+            .filter(|_| unselected)
+            .and_then(|workloads| workloads.spaces.get(namespace));
         let workload = workloads.and_then(|workloads| workloads.selected_by(&found.selector));
         let hop = ServiceHop {
             service_type: found.service_type.clone(),
@@ -261,14 +314,15 @@ impl ServiceView {
             publishes_not_ready: found.publishes_not_ready,
             ports,
             workloads_read: workloads.map(|workloads| workloads.read.clone()),
-            policies: policies_hop(facts, &selected),
+            policies: space
+                .map_or_else(PoliciesHop::default, |space| policies_hop(space, &selected)),
             pods,
             slices: slices_hop,
             ..unread(service, ChainRead::Listed, true)
         };
         ServiceView {
             hop,
-            from_ingress: facts.ingress.is_some(),
+            from_outside: facts.ingress.is_some() || facts.route.is_some(),
             pending_address: found.pending_address,
             slices,
             workload,
@@ -289,8 +343,8 @@ impl ServiceView {
                 certain(what, BreakGravity::Critical)
             })
             .collect();
-        // An Ingress reaches the Pods without the external address.
-        if self.pending_address && !self.from_ingress {
+        // An Ingress and a Gateway reach the Pods without the external address.
+        if self.pending_address && !self.from_outside {
             breaks.push(certain(
                 BreakKind::NoExternalAddress,
                 BreakGravity::Attention,
@@ -298,7 +352,7 @@ impl ServiceView {
         }
         if hop.backing == Backing::Manual {
             if self.no_ready_address() {
-                breaks.push(if self.from_ingress {
+                breaks.push(if self.from_outside {
                     certain(BreakKind::NoEndpoint, BreakGravity::Critical)
                 } else {
                     // Something else writes them, maybe later: a lead.
@@ -375,8 +429,8 @@ impl ServiceView {
             .copied()
             .filter(|port| port.by_name && port.declared_by == 0)
             .collect();
-        // Every port, or a port the Ingress asks for: a request cannot get through.
-        let gravity = if self.from_ingress || unknown.len() == on_the_way.len() {
+        // Every port, or a port that is asked for: a request cannot get through.
+        let gravity = if self.from_outside || unknown.len() == on_the_way.len() {
             BreakGravity::Critical
         } else {
             BreakGravity::Attention
@@ -388,7 +442,7 @@ impl ServiceView {
             };
             // The name of a headless Service gives the addresses of the Pods, whatever the
             // port.
-            breaks.push(if hop.headless && !self.from_ingress {
+            breaks.push(if hop.headless && !self.from_outside {
                 lead(what)
             } else {
                 found(what, gravity, hop.pods.live)
@@ -409,7 +463,7 @@ impl ServiceView {
     }
 }
 
-impl WorkloadFacts {
+impl SpaceWorkloads {
     /// The workload whose Pods the selector matches: one that wants Pods first.
     fn selected_by(&self, selector: &[(String, String)]) -> Option<WorkloadHop> {
         self.workloads
@@ -626,8 +680,8 @@ fn distance(a: &[char], b: &[char]) -> usize {
 }
 
 /// The NetworkPolicies that select one of `pods`.
-fn policies_hop(facts: &ReachFacts, pods: &[&Pod]) -> PoliciesHop {
-    let policies = match &facts.policies {
+fn policies_hop(space: &SpaceFacts, pods: &[&Pod]) -> PoliciesHop {
+    let policies = match &space.policies {
         Ok(policies) => policies,
         Err(read) => {
             return PoliciesHop {
