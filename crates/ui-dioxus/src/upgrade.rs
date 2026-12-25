@@ -1602,7 +1602,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
                 ..
             }) if !unfold => {
                 toggle(ui, parent);
-                return KeyOutcome::handled(vec![Effect::RevealRight(parent.clone())]);
+                return KeyOutcome::handled(vec![Effect::RevealIssue(parent.clone())]);
             }
             _ => {}
         }
@@ -1628,7 +1628,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(Vec::new());
     };
     ui.upgrade.selected = Some(stop.id.clone());
-    KeyOutcome::handled(vec![Effect::RevealRight(stop.id.clone())])
+    KeyOutcome::handled(vec![Effect::RevealIssue(stop.id.clone())])
 }
 
 #[cfg(test)]

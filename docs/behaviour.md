@@ -1728,7 +1728,9 @@ at launch and after each context pick (L2). The top bar: "Problèmes", the tabs
 "Ouverts n" (Critical and Needs attention), "En observation n" and "Résolus aujourd'hui
 n" (`1` to `3`, from the list, the pane or the sidebar), then the chips and the pill (L3).
 Under it, the filter row with the namespace token of every list (V3) and the search
-field ("Filtrer par nom, namespace, cause…", `/`, V8), on top while the list scrolls:
+field ("Filtrer par nom, namespace, cause…", `/`, V8), on top while the list scrolls (the row
+of the keyboard always stops below it; the same on "Ce qui a changé", "Droits d'accès"
+and "Avant une mise à jour"):
 the namespaces picked keep the issues whose cause, or an affected object they name, is
 in one of them, and their recent events; the search keeps the issues that hold its
 terms; the tabs count what stays; a search that leaves nothing says "Aucun résultat pour

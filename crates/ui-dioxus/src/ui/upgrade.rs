@@ -195,7 +195,7 @@ fn skeleton(view: &View) -> Element {
 
 /// The target, the copy, and when the cluster was read.
 fn filter_row(view: &View) -> Element {
-    let mut bar = view.handles.access_bar;
+    let mut bar = view.handles.filter_row;
     rsx! {
         div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
             {target_control(view)}

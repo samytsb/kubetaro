@@ -487,7 +487,7 @@ fn the_keys_move_unfold_and_open() {
     let mut ui = upgrade_ui();
     let moved = press(&mut ui, KeyInput::char("j"));
     let client = ui.upgrade.selected.clone().expect("a row");
-    assert_eq!(moved.effects, [Effect::RevealRight(client)]);
+    assert_eq!(moved.effects, [Effect::RevealIssue(client)]);
     // The client of an API has no object: Enter does nothing.
     assert!(press(&mut ui, named(KeyName::Enter)).effects.is_empty());
     assert!(ui.detail.is_none());
@@ -501,7 +501,7 @@ fn the_keys_move_unfold_and_open() {
     let folded = press(&mut ui, named(KeyName::ArrowLeft));
     assert!(ui.upgrade.unfolded.is_empty());
     let parent = ui.upgrade.selected.clone().expect("a row");
-    assert_eq!(folded.effects, [Effect::RevealRight(parent)]);
+    assert_eq!(folded.effects, [Effect::RevealIssue(parent)]);
     press(&mut ui, named(KeyName::Enter));
     press(&mut ui, KeyInput::char("j"));
     press(&mut ui, named(KeyName::Enter));

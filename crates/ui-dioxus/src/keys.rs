@@ -408,12 +408,11 @@ pub enum Effect {
     /// Scroll the current match of the log search into view, once the log buffer follows
     /// the level filter and the search of the tab (`⇧E` changes the filter).
     ShowLogMatch,
-    /// Scroll the row (or group header) of the Issues screen with this key into view,
-    /// at the nearest edge ([`crate::issues::stop_key`]).
+    /// Scroll the row (or group header) with this key into view, at the nearest edge below
+    /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
+    /// changed, on the one of the access rights ([`crate::access::stops`]) and on the one
+    /// before an upgrade ([`crate::upgrade::stops`]).
     RevealIssue(String),
-    /// Scroll the row of the page of the access rights, or of the page "Before an upgrade",
-    /// with this key into view ([`crate::access::stops`], [`crate::upgrade::stops`]).
-    RevealRight(String),
     /// Copy the page "Before an upgrade" in Markdown, then say so next to its button.
     CopyUpgrade,
     /// Open this context (Enter or a click in the picker, a context of the palette):
