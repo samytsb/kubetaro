@@ -2710,12 +2710,17 @@ name and whether it exists, read without its contents. The assistant does not re
 **Q1. The page.** "Droits d'accès" is the first entry of "Contrôle d'accès" in the sidebar, and
 is in the palette. It reads the RBAC of the cluster and answers two questions, one a tab (`1`,
 `2`): "Qui a ce droit" and "Les droits d'un compte". It changes nothing in the cluster.
-- "Ses droits", in the detail of a ServiceAccount and in the one of a Pod (for its
-  ServiceAccount), opens the second tab on that account. The entry of the sidebar opens the
-  first one.
+- "Ses droits" opens the second tab on a ServiceAccount: on top of its detail, and at the end of
+  its line among the related objects of a Pod. The entry of the sidebar and the one of the
+  palette open the first tab.
 - A click or Enter on an account of the first tab opens its rights; ⌘[ comes back to the
-  answer. The role and the binding of a row are links to their details (V4). `j` `k` move from
-  row to row, → unfolds a row or a folded line, ← folds it, `r` reads again.
+  answer, on the same row. The role and the binding of a row are links to their details (V4),
+  and Enter on a right opens its role. A row with more to say has a chevron at its end.
+- `j` `k` and the arrows move from row to row, → unfolds a row or a folded line, ← folds it. `n`
+  goes to the next question, `/` finds a resource (on "Autre…") or an account, `r` reads again.
+- Another question starts at the top of the page. The filter row stays in view, and in a small
+  window the two tokens of "Autre…" go to a second line of it.
+- The question asked is kept from one context to the next; the account is not.
 
 **Q2. The questions of "Qui a ce droit".** The filter row has the namespace token of every list
 (V3), then the questions. With no namespace picked, a right in any one namespace counts.
@@ -2745,8 +2750,10 @@ ClusterRoleBinding, a namespace, "12 namespaces"), the role and the binding.
   many are not shown.
 
 **Q4. "Les droits d'un compte".** The token picks the account, among those of the bindings or
-written by hand: a user, a group, or a ServiceAccount as `namespace/name`. The rights stand in
-sections: the sensitive ones, "Supprimer", "Modifier", "Lire", then the others (the verbs that
+written by hand: a user, a group, or a ServiceAccount as `namespace/name`. Until one is picked it
+is "Vous", the user of the app; when the API server does not say who that is, the page asks for an
+account. One sentence says the first three sensitive rights and where they hold. The rights stand
+in sections: the sensitive ones, "Supprimer", "Modifier", "Lire", then the others (the verbs that
 are none of these, the URLs of the API server). There is no namespace token here: it would hide
 rights. The column says where.
 - One row is what one role gives with the same verbs, the best known resources first, "et 41
@@ -2787,8 +2794,8 @@ and the rights of an account say it in one line under the sensitive ones.
 - Only RBAC is read: an access entry of EKS, the IAM of GKE, or an authorization webhook may give
   more.
 - The cluster does not know who is in a group, nor the groups of a user. The rights of a user are
-  those given to its name, until its groups are written in the second token; "Vous" has them from
-  the API server.
+  those given to its name, until its groups are picked or written in the second token, "Ses
+  groupes"; "Vous" has them from the API server.
 - The members of `system:masters` can do everything, whatever the RBAC says and even without a
   binding.
 - What the account may not list is said above the answer, with the `kubectl auth can-i` command

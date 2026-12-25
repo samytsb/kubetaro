@@ -90,6 +90,10 @@ changes/      what moved, for the page "What changed": the recorder (always on) 
               conditions, writes and deletions into one record per thing, kept for 7 days in
               its own tables of the store (names, kinds, codes, numbers, times, images);
               when the cluster was watched; the lines of one query, with the gaps
+access_rights/ who can do what, for the page "Access rights", worked out from the roles and the
+              bindings alone: `rules` (what one rule gives, as the API server reads it), `who`
+              (the accounts that hold a right), `account` (the rights of an account by role,
+              the sensitive ones first), `read` (their lists, in pages, up to a limit)
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -333,6 +337,12 @@ never the argument list, the environment or the stderr.
 `port_forward/saved.rs` keeps those used before in the context
 (`HostStatus::saved_forwards`): the order, the limits, the pins and their file. It starts
 nothing: a line sends the same `RequestPortForward` as any other entry point.
+
+Access rights: in kd-shell, `access.rs` (private) holds what was read of the roles and the
+bindings, for 5 minutes, and the question of the page; `live_runtime/access_io.rs` is the reading,
+which stops with the page or the context. The answer is worked out in kd-core and goes to the UI
+whole, as one `kd_api::access::AccessReport` with what could not be read. In the app, `access.rs`
+puts it in words and `ui/access.rs` draws it.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

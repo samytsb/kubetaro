@@ -49,7 +49,8 @@ A Service that answers nobody has its why too: Kubetaro follows a request from t
 the Pods and stops at the wrong label, the wrong port or the Pod that isn't ready.
 
 And when you wonder what moved just before it broke, **What changed** lists the new versions,
-the syncs and the failures in order of time.
+the syncs and the failures in order of time. **Access rights** tells you who can read the Secrets
+of a namespace, and which role lets them.
 
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
