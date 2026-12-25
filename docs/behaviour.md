@@ -5,8 +5,8 @@ and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
-Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M5 for the CPU
-and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
+Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
+frame, M1 to M5 for the CPU and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
 cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
 first.
 
@@ -1905,6 +1905,86 @@ deprecated since macOS 11: its successor is not in the dependency tree and wants
 app. On Linux and Windows the switch is not shown: both want the app registered first (a
 `.desktop` file named after its id, a shortcut in the Start menu). Nothing more is sent to
 the cluster, and no program is run.
+
+## J1 to J7: what changed
+
+**J1. The page.** "Ce qui a changé" is the third entry of the sidebar, after "Problèmes". It
+lists what moved in the cluster, the last first, by day, so that in an incident the trigger
+stands just under what it broke. One row is one thing that happened: its time, the object and
+what happened to it, one detail (the image, the revision, the reason, how long it lasted), its
+kind, its namespace. What somebody or something did (a version, a sync, a deletion) has the icon
+of its kind; what happened to the cluster (a failure, a recovery) has the dot of a row.
+- The tabs: "Tout", "Versions" (of the workloads, and those deleted), "Argo CD", "Pods" (what
+  fails and recovers), "Configuration" (ExternalSecrets, their stores, Secrets, ConfigMaps),
+  each with its count (`1` to `5`).
+- The filter row: the namespace token of every list (V3), then the period: 1 h, 24 h (at first)
+  or 7 days (`p` goes to the next one). An Application is in its own namespace and in the one it
+  deploys to; an object without a namespace is in all of them.
+- A click or Enter opens the object of the row (V4), `j` `k` move. A deleted object does not
+  open, and its row says that it is deleted.
+- At most 1 000 rows, the last ones; the end of the list says when older ones were left out.
+
+**J2. What makes a row.**
+
+| Row | When | Its time |
+|---|---|---|
+| "api passe à la version 12", "aws-node a une nouvelle version" | the first Pod of a new Pod template of a Deployment, a StatefulSet or a DaemonSet. The detail is the image that changed and the one before, or "mêmes images" (a restart, a setting). The number is the revision of the Deployment, there once its reading gave it (2 minutes at most); the two other kinds have none | the creation of that Pod |
+| "checkout synchronisée", "synchro en échec" | a new entry in the history of an Argo CD Application, or its last operation that failed; the revision, and whether it was automatic | the one Argo CD wrote |
+| "api : 3 Pods en échec" | Pods of one workload fail, for the reasons of I3 | the first of them |
+| "api est rétabli" | none of its Pods fails any more | the last of them |
+| "db n'est plus prêt", "db est de nouveau prêt" | the `Ready` condition of an ExternalSecret or of a store changed | the one of the condition |
+| "db a été modifié" | the metadata of a Secret the app follows says that it was written; the Secrets of Helm are left out | when the app saw it |
+| "legacy-cron supprimé" | a Deployment, an Application, an ExternalSecret, a store, a Secret or a ConfigMap the app follows is gone | when the app saw it; for the two that are read and not watched, up to 4 minutes late |
+
+A sync of an ExternalSecret that changed nothing is not a row: there are thousands of them a
+day, and the "24 h" column and the Overview count them. If it wrote another value, the Secret
+is a row. A Pod deleted, created, pending or not ready yet makes no row.
+
+**J3. One row per thing.**
+- The failures of the Pods of one workload are one row with the number of Pods, whatever each of
+  them does meanwhile: a crash loop does not recover each time the kubelet starts it again. They
+  are over when no Pod failed for 2 minutes; a failure that comes back later is another row.
+- A failure that lasted less than 5 minutes is one row that says how long, without a second one
+  for the recovery. Pods that no Node could take for less than 5 minutes make no row.
+- A rollout is one row, the one of its version, whatever the number of Pods it replaces. Its Pods
+  that fail are another one.
+- The deletions of one kind in one namespace, less than 1 minute apart, are one row with their
+  number and their names.
+- A Secret written again and again is one row per 10 minutes, with the number of times.
+
+**J4. What the app did not see.** The app records only while it is open on this cluster. A time
+without a record is a row of its own, hatched, with its two ends and why: "12:10 à 13:38 : rien
+n'a été vu, l'app était fermée ou sur un autre cluster", or "sans connexion au cluster". Under 2
+minutes it is not said: the lists read again give what changed. It is never drawn as calm, and
+"Rien n'a changé" is only said of a time that was watched to its end.
+- What is found again at the reopening is in the list, at the time the cluster gives (a version,
+  a sync, a condition), on the hatched part of the line. What has no time of its own reads "avant
+  13:38".
+- What failed and recovered while nobody watched is not known, and nothing says otherwise.
+- The end of the list says since when this cluster is followed, when that is inside the period.
+  An older app kept only the Pods and the ExternalSecrets: before the first launch of this one,
+  the page says so.
+- A source that the account may not read is a quiet line under the list, as in I2.
+
+**J5. Around a failure.** "Ce qui a changé juste avant", in the pane of a problem (I5) and in the
+Overview of an object that fails, opens the page around that failure: from 1 hour before to 5
+minutes after, in the namespace of the object, with the Applications that deploy to it and what
+has no namespace. The row of the failure is the current one. The token "Autour de api en échec à
+14:04" stands in the filter row in place of the namespace and the period; its cross, or Escape,
+shows the whole page again. The namespaces picked for the lists do not change. When nothing is
+found, the page says it with the two times, and with what it did not see between them.
+
+**J6. What is kept.** The changes go to the journal of the cluster, on this computer, for 7 days,
+as those of the Pods and the ExternalSecrets before them: names, kinds, codes, numbers, times and
+the names of images. Never a message of the cluster, a value, a label, an annotation, the hash of
+a Secret, or who started a sync. A journal of 0.4.0 is read as it is.
+
+**J7. What is sent.** Nothing for the page itself: opening it, its tabs, its period and its
+filters read the journal. The versions come from the Pods the app watches, their number from the
+reading of the Deployments it already makes. One request is new: one GET of an Argo CD Application
+when its reading shows that its sync or its revision changed, at most 10 at each reading
+(`docs/network.md`). An Application with several sources has no revision in that reading: its sync
+is found only when it was seen OutOfSync before.
 
 ## O1 to O10: the overview, its header and the frame
 
