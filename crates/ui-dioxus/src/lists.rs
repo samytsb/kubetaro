@@ -74,7 +74,11 @@ pub const NAMESPACED_TABLES: [TableId; 3] =
 /// the port-forwards have none.
 pub fn views(screen: Screen, kind_views: &[ListView]) -> Vec<ListView> {
     let more: &[ListView] = match screen {
-        Screen::Issues | Screen::Changes | Screen::Overview | Screen::PortForwards => {
+        Screen::Issues
+        | Screen::Changes
+        | Screen::Access
+        | Screen::Overview
+        | Screen::PortForwards => {
             return Vec::new();
         }
         Screen::Pods => &ListView::PODS,
@@ -439,7 +443,8 @@ pub fn filter_command(table: TableId, text: String, language: Locale) -> Command
 /// detail in its place (`covered`): the dashboard, the page of the port-forwards and a
 /// kind without namespaces have none. `namespaced` says whether a generic kind has
 /// namespaces (`None`: not known yet, the token shows), and whether the page of what
-/// changed is the whole one: around a failure it has another token.
+/// changed is the whole one (around a failure it has another token) and the one of the access
+/// rights asks who has a right (an account has its rights wherever they are).
 pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<bool>) -> bool {
     if covered {
         return false;
@@ -447,7 +452,7 @@ pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<b
     match screen {
         Screen::Overview | Screen::PortForwards => false,
         Screen::Issues | Screen::Pods | Screen::ExternalSecrets => true,
-        Screen::Changes | Screen::Kind(_) => namespaced.unwrap_or(true),
+        Screen::Changes | Screen::Access | Screen::Kind(_) => namespaced.unwrap_or(true),
     }
 }
 

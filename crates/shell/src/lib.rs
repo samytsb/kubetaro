@@ -150,6 +150,9 @@ mod exec_run;
 mod file_copies;
 // The popup, the requests and the report of a group action (part of `protected`).
 mod group;
+// The roles and the bindings behind the page of the access rights (uses kd-core
+// `access_rights`).
+mod access;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
 // The change of a release being prepared and those that run (uses kd-core `helm`);

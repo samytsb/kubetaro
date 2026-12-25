@@ -23,6 +23,7 @@ fn label_text(view: &View, label: Label) -> String {
             let name = match screen {
                 Screen::Issues => catalog.text(kd_catalog::issues::keys::TITLE),
                 Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
+                Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
                 Screen::Overview => catalog.text(ov_keys::NAV),
                 Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
                 _ => catalog.text(keys::NAV_PODS),

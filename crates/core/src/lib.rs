@@ -143,3 +143,5 @@ pub mod usage_history;
 // The issue list of the Issues screen: failing objects grouped by root cause, from the
 // state and the readings, merged on the certain causes of their chains.
 pub mod issues;
+// The rights the RBAC of the cluster gives: who can do something, and what an account can.
+pub mod access_rights;

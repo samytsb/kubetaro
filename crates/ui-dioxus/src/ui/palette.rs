@@ -197,6 +197,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
+                Screen::Access => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -396,6 +397,7 @@ fn list_title(view: &View) -> String {
     match view.ui.screen {
         Screen::Issues => catalog.text(kd_catalog::issues::keys::TITLE),
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
+        Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),

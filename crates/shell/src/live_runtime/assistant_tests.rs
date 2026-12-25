@@ -507,7 +507,13 @@ fn no_assistant_code_names_the_past_of_the_usage() {
         sources.push((file.to_string(), source.to_string()));
     }
     for (file, source) in &sources {
-        for needle in ["usage_history", "UsageHistory", "HistoryPoint"] {
+        for needle in [
+            "usage_history",
+            "UsageHistory",
+            "HistoryPoint",
+            "access_rights",
+            "AccessReport",
+        ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }
     }

@@ -8,9 +8,9 @@ views, their tokens, the detail, their search, their columns, the menu of a row 
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
 frame, M1 to M10 for the CPU and memory used, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
-"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), C1 to C6 for the cluster assistant,
-N1 for the newer versions of the app. A change to a rule is written here
-first.
+"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, C1 to
+C6 for the cluster assistant, N1 for the newer versions of the app. A change to a rule is written
+here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
@@ -2734,6 +2734,111 @@ tenth, and for the Gateways past the third.
 Without a break, the page lists what was checked and says so; it never says that the Service
 answers. A TLS Secret is a name and whether it exists, read without its contents. The assistant
 does not read this chain.
+
+## Q1 to Q8: the access rights
+
+**Q1. The page.** "Droits d'accès" is the first entry of "Contrôle d'accès" in the sidebar, and
+is in the palette. It reads the RBAC of the cluster and answers two questions, one a tab (`1`,
+`2`): "Qui a ce droit" and "Les droits d'un compte". It changes nothing in the cluster.
+- "Ses droits" opens the second tab on a ServiceAccount: on top of its detail, and at the end of
+  its line among the related objects of a Pod. The entry of the sidebar and the one of the
+  palette open the first tab.
+- A click or Enter on an account of the first tab opens its rights; ⌘[ comes back to the
+  answer, on the same row. The role and the binding of a row are links to their details (V4),
+  and Enter on a right opens its role. A row with more to say has a chevron at its end.
+- `j` `k` and the arrows move from row to row, → unfolds a row or a folded line, ← folds it. `n`
+  goes to the next question, `/` finds a resource (on "Autre…") or an account, `r` reads again.
+- Another question starts at the top of the page. The filter row stays in view, and in a small
+  window the two tokens of "Autre…" go to a second line of it.
+- The question asked is kept from one context to the next; the account is not.
+
+**Q2. The questions of "Qui a ce droit".** The filter row has the namespace token of every list
+(V3), then the questions. With no namespace picked, a right in any one namespace counts.
+
+| Question | Who is in the answer |
+|---|---|
+| "Lire les Secrets" | `get`, `list` or `watch` on `secrets`: the three of them give the values |
+| "Ouvrir un shell" | `create` or `get` on `pods/exec` (`get` is enough for a WebSocket), `update` or `patch` on `pods/ephemeralcontainers`, any of `create` and `get` on `nodes/proxy` (the kubelet runs commands too) |
+| "Supprimer" | `delete` or `deletecollection` on Pods, on the workloads that make them, on PersistentVolumeClaims and on the namespace itself. Not every kind: the Leases an operator deletes would hide the rest |
+| "Changer les droits" | a write on Roles, ClusterRoles and their bindings, `escalate`, `bind`, `impersonate` |
+| "Tout faire" | every verb on every resource of every group, in one rule |
+| "Autre…" | the verb and the resource of two more tokens, the resource written as for kubectl: `ingresses`, `applications.argoproj.io`, `deployments/scale`, `/metrics` |
+
+**Q3. The answer.** One sentence with the two numbers, then one row per account: people and
+groups, then ServiceAccounts. A row has the verbs held, where ("partout" for a
+ClusterRoleBinding, a namespace, "12 namespaces"), the role and the binding.
+- An account that has the right several times is one row, for the widest of its rights; it
+  unfolds into one line per right, each with its role and its binding.
+- A right on some names only says which: "seulement db et stripe-keys".
+- `system:authenticated`, `system:unauthenticated`, `system:anonymous`,
+  `system:serviceaccounts` and `system:serviceaccounts:<namespace>` stand for many accounts:
+  they come first, with who they are in words, and are never folded.
+- The accounts of Kubernetes are folded into one line with their number: the users and groups
+  whose name starts with `system:` or `eks:` (Amazon keeps this one for itself), and the
+  ServiceAccounts of `kube-system` that have the right by `system:` roles only.
+- At most 500 rows a group; the number in its title is the whole one, and the last line says how
+  many are not shown.
+
+**Q4. "Les droits d'un compte".** The token picks the account, among those of the bindings or
+written by hand: a user, a group, or a ServiceAccount as `namespace/name`. Until one is picked it
+is "Vous", the user of the app; when the API server does not say who that is, the page asks for an
+account. One sentence says the first three sensitive rights and where they hold. The rights stand
+in sections: the sensitive ones, "Supprimer", "Modifier", "Lire", then the others (the verbs that
+are none of these, the URLs of the API server). There is no namespace token here: it would hide
+rights. The column says where.
+- One row is what one role gives with the same verbs, the best known resources first, "et 41
+  autres" at the end; it unfolds into the whole list. The same role given in several namespaces
+  is one row.
+- The sensitive rights, in order: everything; read Secrets; open a shell; create Pods, by
+  themselves or by a workload; change the roles and their bindings; give more than one has
+  (`escalate`, `bind`); act as somebody else (`impersonate`); make the token of a ServiceAccount;
+  reach the kubelet (`nodes/proxy`); approve certificates; change the admission webhooks; create
+  PersistentVolumes (a folder of a Node can be one); change namespaces (their labels set the
+  security of Pods). One of them is not said a second time in the sections below it, but for the
+  workloads of "Créer des Pods".
+- What every signed-in account can do is one folded line, unless it is sensitive: then it is a
+  row as the others, "par le groupe system:authenticated".
+- A binding whose role does not exist gives nothing, and one folded line says so. A binding whose
+  role could not be read is another line: what it gives is not known.
+
+**Q5. How the rights are worked out.** As the API server does, from the same four kinds:
+- Rights only add up; nothing in RBAC takes one away.
+- `*` is every group, every verb, or every resource with its subresources. `pods` is not
+  `pods/log`; `*/scale` is the `scale` of every resource.
+- A ClusterRole given by a RoleBinding counts in the namespace of the binding only, and gives
+  nothing on what has no namespace, nor on URLs. One exception: `get`, `update`, `patch` and
+  `delete` on the namespace itself.
+- With `resourceNames`, `deletecollection` gives nothing. `list` and `watch` still give the
+  objects named, and `create` still makes them by an apply: they stay, with "seulement".
+- The rules of an aggregated ClusterRole are the ones Kubernetes wrote in it.
+- A ServiceAccount is also in `system:serviceaccounts`, `system:serviceaccounts:<namespace>` and
+  `system:authenticated`, and is the user `system:serviceaccount:<namespace>:<name>`. Every
+  user but `system:anonymous` is in `system:authenticated`.
+
+**Q6. Secrets by way of a Pod.** Who creates Pods in a namespace, or opens a shell in them, reaches
+its Secrets and its ServiceAccounts without any right on Secrets. "Lire les Secrets" says it apart
+from the direct rights, in one folded line with the number of accounts that reach more that way,
+and the rights of an account say it in one line under the sensitive ones.
+
+**Q7. What the page does not know, and says.**
+- Only RBAC is read: an access entry of EKS, the IAM of GKE, or an authorization webhook may give
+  more.
+- The cluster does not know who is in a group, nor the groups of a user. The rights of a user are
+  those given to its name, until its groups are picked or written in the second token, "Ses
+  groupes"; "Vous" has them from the API server.
+- The members of `system:masters` can do everything, whatever the RBAC says and even without a
+  binding.
+- What the account may not list is said above the answer, with the `kubectl auth can-i` command
+  to copy, and what is missing because of it. The sentence then starts with "Au moins", and never
+  says "personne".
+
+**Q8. What is read.** The ClusterRoles, the Roles and their two kinds of bindings, when the page
+opens and on "Actualiser", in pages of 500 and at most 10 000 of a kind: past that the answer says
+it is incomplete. Nothing is watched: the time of the reading is at the right of the filter row. An
+answer read less than 5 minutes ago is used again. When the Roles or the RoleBindings of the whole
+cluster are refused, those of the namespaces picked, of the context and of the account are asked
+for, 10 at most. No Secret is read, nothing is written, nothing is kept on this computer, and the
+assistant has nothing of this page.
 
 ## C1 to C6: the cluster assistant
 

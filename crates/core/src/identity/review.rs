@@ -96,20 +96,30 @@ pub async fn self_subject_review(
     }
 }
 
+/// The user name and the groups RBAC compares, as the server gives them: on EKS this name
+/// is not the one of a [`ConfirmedIdentity`]. For the page of the access rights; never kept.
+/// `None`: the server does not serve the review.
+pub async fn rbac_user(
+    transport: &dyn ApiTransport,
+) -> Result<Option<(String, Vec<String>)>, IdentityError> {
+    let body = serde_json::json!({
+        "apiVersion": "authentication.k8s.io/v1",
+        "kind": "SelfSubjectReview",
+    });
+    let request = post_json(SELF_SUBJECT_REVIEW_PATH, &body)?;
+    match exchange(transport, request).await? {
+        Reply::NotFound => Ok(None),
+        Reply::Body(body) => {
+            let user = user_info(&body)?;
+            let name = user.username.unwrap_or_default();
+            Ok((!name.is_empty()).then(|| (name, user.groups.unwrap_or_default())))
+        }
+    }
+}
+
 /// Parses and normalizes a SelfSubjectReview answer.
 pub fn parse_review(body: &[u8]) -> Result<ConfirmedIdentity, IdentityError> {
-    let review: ReviewWire = decode(body)?;
-    if review
-        .kind
-        .as_deref()
-        .is_some_and(|kind| kind != "SelfSubjectReview")
-    {
-        return Err(IdentityError::InvalidResponse);
-    }
-    let user = review
-        .status
-        .and_then(|status| status.user_info)
-        .ok_or(IdentityError::InvalidResponse)?;
+    let user = user_info(body)?;
     let username = user.username.unwrap_or_default();
     if username.is_empty() {
         return Err(IdentityError::InvalidResponse);
@@ -122,6 +132,22 @@ pub fn parse_review(body: &[u8]) -> Result<ConfirmedIdentity, IdentityError> {
         normalized,
         user.groups.unwrap_or_default(),
     ))
+}
+
+/// `status.userInfo` of a SelfSubjectReview answer.
+fn user_info(body: &[u8]) -> Result<UserInfoWire, IdentityError> {
+    let review: ReviewWire = decode(body)?;
+    if review
+        .kind
+        .as_deref()
+        .is_some_and(|kind| kind != "SelfSubjectReview")
+    {
+        return Err(IdentityError::InvalidResponse);
+    }
+    review
+        .status
+        .and_then(|status| status.user_info)
+        .ok_or(IdentityError::InvalidResponse)
 }
 
 /// `arn:aws:iam::<account>:role/<role>` for an STS assumed-role ARN

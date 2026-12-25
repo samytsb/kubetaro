@@ -99,7 +99,10 @@ the languages with the longest words. `tests/helm.rs` writes the Helm releases, 
 and limited lists, and each part of a release (`helm-list`, `helm-detail`, `helm-values`...),
 by day and by night. `tests/reach.rs` writes the "Pourquoi ?" of a Service, an Ingress and an
 HTTPRoute, broken at each place and whole (`reach-label`, `reach-not-ready`,
-`reach-route-refused`...), by day and by night. `tests/smoke.rs` writes the picker, the
+`reach-route-refused`...), by day and by night. `tests/access.rs` writes the access rights: who
+has a right, the rights of an account, an answer that misses something, the popovers
+(`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
+in every language. `tests/smoke.rs` writes the picker, the
 Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
 tables
 and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
@@ -195,6 +198,13 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   closed. Main bar tabs (keys 1 to 5), the namespace token of every list and the period (`p`);
   or, from a problem or an object that fails, the page around that failure. The host is asked
   only while the page shows (`changes::subscription`).
+- **Access rights** (`Screen::Access`, `src/access.rs` + `src/ui/access.rs` +
+  `assets/access.css`; Q1 to Q8 of `docs/behaviour.md`): two tabs (keys 1 and 2). "Who has
+  this right" has the namespace token of every list and the questions (`n`), with a verb and a
+  resource of one's own; "The rights of an account" has the account (`/`) and the groups of a
+  user. The answer is one sentence, then rows of 34 px with the role and the binding behind
+  each. The host is asked only while the page shows (`access::subscription`); `r` reads the
+  roles again.
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -389,6 +399,10 @@ src/
                the failure it is around), its keys, the subscription, the days and the gaps,
                the words of a row, the failure of an issue or of a detail
   changes/tests.rs  its tests
+  access.rs    the page of the access rights as plain data: AccessUi (tab, question, account,
+               current row, popover), the question sent, the answer in words, the rows of the
+               popovers, its keys, the subscription
+  access/tests.rs  its tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -509,6 +523,8 @@ src/
                  strip, recent events, the issue pane and "Check the permission"
     changes.rs   the page of what changed: tabs, filter row, rows, gaps, and the link "What
                  changed just before"
+    access.rs    the page of the access rights: tabs, filter row and its popovers, what could
+                 not be read, sentence, rows, and the links "Its rights"
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -569,6 +585,8 @@ assets/lists.css     the lists: saved views, filter row, table, and the place of
                      the issue pane; appended after it
 assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appended after it
 assets/changes.css   the page of what changed: rows, line of time, gaps; appended after it
+assets/access.css    the page of the access rights: tokens, answer, rows, folded lines; appended
+                     after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

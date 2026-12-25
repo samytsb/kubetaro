@@ -10,6 +10,7 @@
 //! - the only free text allowed is a raw message copied from the cluster (kubelet message,
 //!   condition message), already sanitized by the core.
 
+pub mod access;
 pub mod assistant;
 pub mod catalog;
 pub mod chain;

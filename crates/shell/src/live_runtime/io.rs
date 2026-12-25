@@ -68,6 +68,7 @@ use kd_core::transport::{AuthorizedTransport, HyperTransport, TransportOptions};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
+use super::access_io::AccessTasks;
 use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
 use super::assistant_io::{self, AssistantService, AssistantSession};
@@ -203,6 +204,8 @@ struct Io {
     reach: ReachTasks,
     /// The read of the Prometheus of the cluster.
     usage_history: UsageHistoryTasks,
+    /// The read of the roles and the bindings.
+    access: AccessTasks,
     /// The Applications that moved, read for what changed.
     applications: ApplicationReads,
     /// The connected session the actions of the user run in, while it runs.
@@ -236,6 +239,7 @@ impl Io {
         let rollout = RolloutTasks::new(context.inputs.clone());
         let reach = ReachTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
+        let access = AccessTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
@@ -274,6 +278,7 @@ impl Io {
             rollout,
             reach,
             usage_history,
+            access,
             applications,
             cluster_session: None,
             forwards,
@@ -698,6 +703,7 @@ impl Io {
         self.rollout.cancel();
         self.reach.cancel();
         self.usage_history.cancel();
+        self.access.cancel();
         self.applications.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
@@ -747,6 +753,9 @@ impl Io {
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
                     Some(IoCommand::Rollout(task)) => {
                         self.rollout.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Access(task)) => {
+                        self.access.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Reach(task)) => {
                         self.reach.execute(task, self.cluster_session.as_ref());

@@ -298,7 +298,7 @@ fn tab_cycles_through_the_open_regions() {
 
 /// The cursor of the sidebar walks the tree of Lens with j and k: each section title,
 /// then its entries ("Cluster": the dashboard, Issues; "Workloads": Pods; "Network":
-/// the port-forwards, before the discovery); j only moves the cursor, Enter shows the
+/// the port-forwards; "Access control": the access rights, before the discovery); j only moves the cursor, Enter shows the
 /// entry under it.
 #[test]
 fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
@@ -318,8 +318,13 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
     press(&mut ui, &view, KeyInput::char("j"));
     assert_eq!(ui.sidebar_cursor, Screen::PortForwards);
     assert_eq!(ui.screen, Screen::Pods, "j only moves the cursor");
-    press(&mut ui, &view, KeyInput::char("j"));
-    assert_eq!(ui.sidebar_cursor, Screen::PortForwards, "stops at the end");
+    for _ in 0..3 {
+        press(&mut ui, &view, KeyInput::char("j"));
+    }
+    assert_eq!(ui.sidebar_cursor, Screen::Access, "stops at the end");
+    for _ in 0..2 {
+        press(&mut ui, &view, KeyInput::char("k"));
+    }
     let outcome = press(&mut ui, &view, key(KeyName::Enter));
     assert_eq!(ui.screen, Screen::PortForwards);
     assert_eq!(ui.focus, Region::Table);

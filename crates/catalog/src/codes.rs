@@ -416,6 +416,10 @@ pub fn code_params(code: Code) -> ParamSpec {
         // `command` is `kubectl auth can-i list services --all-namespaces --context=…`.
         Code::UsageHistorySearchForbidden => (&[], &[USER, COMMAND]),
         Code::UsageHistorySearchFailed => (&[], &[]),
+        // `kind` is a plural as it is shown (`ClusterRoles`). `command` is `kubectl auth can-i
+        // list clusterroles.rbac.authorization.k8s.io --all-namespaces --context=…`.
+        Code::AccessForbidden => (&[KIND], &[USER, COMMAND]),
+        Code::AccessTooMany | Code::AccessTimeout | Code::AccessFailed => (&[KIND], &[]),
         Code::GenericSettingsInvalid | Code::GenericEngineRestarted => (&[], &[PATH]),
         Code::GenericEngineOffline => (&[], &[COUNT]),
         Code::Unknown => (&[], &[]),

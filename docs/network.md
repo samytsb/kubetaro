@@ -253,6 +253,17 @@ The app sends these requests for as long as a context is connected, on any scree
     leave the object. An answer has 20 s and 1 MiB at most. After a failure they wait 2
     minutes, after a refusal 10.
   - The numbers stay in memory. They are never written on disk nor given to the assistant.
+- **"Access rights".** The page LISTs the ClusterRoles, the Roles, the ClusterRoleBindings and
+  the RoleBindings of the cluster (`GET /apis/rbac.authorization.k8s.io/v1/…?limit=500`, then
+  the next pages: 20 at most for each, 60 s in all), and sends one `SelfSubjectReview`
+  (`POST`, which creates nothing) for your name as RBAC has it.
+  - It does so when the page asks its first question, when you press "Refresh", and for a
+    question more than 5 minutes after the last reading. The other questions are answered in the
+    app. Nothing is watched, and a reading stops when you leave the page.
+  - When the Roles or the RoleBindings of the whole cluster are refused (403), it LISTs them in
+    the namespaces picked, the one of the context and the one of the account, 10 at most.
+  - It never reads a Secret to say who can. What it read stays in memory: never on disk, in a
+    log, in the diagnostic report or for the assistant.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.

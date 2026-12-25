@@ -71,6 +71,9 @@ pub enum Screen {
     /// The page of what changed ("Ce qui a changé"), the entry after Issues
     /// ([`crate::changes`]).
     Changes,
+    /// The page of the access rights ("Droits d'accès"), the first entry of "Access control"
+    /// ([`crate::access`]).
+    Access,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -91,14 +94,15 @@ pub enum Screen {
 impl Screen {
     /// The screens whose sidebar entry is there before the discovery, in sidebar order:
     /// the dashboard and Issues ("Cluster"), Pods ("Workloads"), the port-forwards
-    /// ("Network"). The External Secrets view has the entry of its kind, a custom
+    /// ("Network"), the access rights ("Access control"). The External Secrets view has the entry of its kind, a custom
     /// resource, once the cluster serves it.
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 6] = [
         Screen::Overview,
         Screen::Issues,
         Screen::Changes,
         Screen::Pods,
         Screen::PortForwards,
+        Screen::Access,
     ];
 
     /// The table of this screen. The Issues screen, the dashboard and the port-forwards
@@ -108,6 +112,7 @@ impl Screen {
         match self {
             Screen::Issues
             | Screen::Changes
+            | Screen::Access
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -122,6 +127,7 @@ impl Screen {
             Screen::Kind(kind) => Some(kind),
             Screen::Issues
             | Screen::Changes
+            | Screen::Access
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -150,7 +156,11 @@ impl Screen {
     pub fn has_table(self) -> bool {
         !matches!(
             self,
-            Screen::Issues | Screen::Changes | Screen::Overview | Screen::PortForwards
+            Screen::Issues
+                | Screen::Changes
+                | Screen::Access
+                | Screen::Overview
+                | Screen::PortForwards
         )
     }
 }
@@ -618,6 +628,9 @@ pub struct Place {
     pub screen: Screen,
     /// The object whose detail is open, if any.
     pub detail: Option<ObjectKey>,
+    /// What the page of the access rights asked, when it is that screen: the rights of an
+    /// account are one place, the answer they were opened from another one.
+    pub access: Option<crate::access::Left>,
 }
 
 /// "Voir dans la liste" of the palette (⌘↵), waiting for the row of its object in the
@@ -766,6 +779,8 @@ pub struct UiState {
     pub issues: crate::issues::IssuesUi,
     /// The page of what changed ([`crate::changes`]).
     pub changes: crate::changes::ChangesUi,
+    /// The page of the access rights ([`crate::access`]).
+    pub access: crate::access::AccessUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -914,6 +929,8 @@ impl Default for KindsUi {
                 SidebarStop::Screen(Screen::Pods),
                 SidebarStop::Section(KindCategory::Network),
                 SidebarStop::Screen(Screen::PortForwards),
+                SidebarStop::Section(KindCategory::Access),
+                SidebarStop::Screen(Screen::Access),
             ],
         }
     }
@@ -991,6 +1008,7 @@ impl Default for UiState {
             palette: crate::palette::PaletteUi::default(),
             issues: crate::issues::IssuesUi::default(),
             changes: crate::changes::ChangesUi::default(),
+            access: crate::access::AccessUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1055,6 +1073,7 @@ impl UiState {
         // The popovers of the namespace token and of the columns, and the menu of a row,
         // belong to the screen they opened on.
         self.namespace_menu = None;
+        self.access.menu = None;
         self.columns.menu = None;
         self.row_menu = None;
         // A group action not asked for yet was about the list that is left.
@@ -1211,6 +1230,7 @@ impl UiState {
             ..crate::issues::IssuesUi::default()
         };
         self.changes = self.changes.for_new_context();
+        self.access = self.access.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();
@@ -1269,6 +1289,7 @@ impl UiState {
         Place {
             screen: self.screen,
             detail: self.detail.as_ref().map(|detail| detail.key.clone()),
+            access: (self.screen == Screen::Access).then(|| crate::access::Left::of(&self.access)),
         }
     }
 
