@@ -23,11 +23,13 @@
 //! - **An aggregated ClusterRole** has its rules written in it by its controller: they are
 //!   read as they are.
 //!
-//! Everything here is pure: no I/O, no clock. The names are cleaned for display when they
-//! are read, once, so that the account of a row asks for what the row says.
+//! The evaluation is pure: no I/O, no clock. [`read`] is the only part that asks the API
+//! server. The names are cleaned for display when they are read, once, so that the account of
+//! a row asks for what the row says.
 
 mod account;
 mod model;
+mod read;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -35,5 +37,6 @@ mod who;
 
 pub use self::account::account;
 pub use self::model::{Binding, Found, Page, Rbac, Role, Rule};
+pub use self::read::{MAX_NAMESPACES, Reading, read};
 pub use self::rules::Served;
 pub use self::who::who;

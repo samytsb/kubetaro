@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::access::{AccessQuery, AccessReport};
 use crate::assistant::{
     AssistantTurn, Proposal, TestResult, ToolCallId, ToolRead, ToolState, TurnEnd,
 };
@@ -437,6 +438,17 @@ pub enum Command {
     /// Lists the Services that look like a Prometheus, once
     /// ([`Event::PrometheusFound`]).
     FindPrometheus,
+    /// Asks who has a right, or what an account can do ([`crate::access`]); answered with
+    /// [`Event::AccessUpdated`]. Replaces the question before. The roles and the bindings are
+    /// read when there are none, or old ones.
+    AskAccess {
+        /// The question.
+        query: AccessQuery,
+    },
+    /// Reads the roles and the bindings again, then answers the last question.
+    RefreshAccess,
+    /// The page of the access rights is closed: a reading that runs stops. Never stale.
+    LeaveAccess,
 }
 
 /// Events from the core.
@@ -997,6 +1009,12 @@ pub enum Event {
     PrometheusFound {
         /// The Services.
         search: PrometheusSearch,
+    },
+    /// The answer to [`Command::AskAccess`]: sent at once with what is known, then when the
+    /// roles and the bindings are read.
+    AccessUpdated {
+        /// The question and its answer.
+        report: Box<AccessReport>,
     },
 }
 

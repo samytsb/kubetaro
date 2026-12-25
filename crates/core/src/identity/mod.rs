@@ -64,7 +64,7 @@ pub use self::rbac::{
     ObservedAccess, Refusal, TypeAccess, list_watch_hint, plan_namespaces, targeted_get_hint,
 };
 pub use self::review::{
-    ConfirmedIdentity, IdentityCheck, ServerVersion, self_subject_review, server_version,
+    ConfirmedIdentity, IdentityCheck, ServerVersion, rbac_user, self_subject_review, server_version,
 };
 pub use self::rules::{
     Allowance, ResourceRule, RulesIncomplete, RulesReview, self_subject_rules_review,

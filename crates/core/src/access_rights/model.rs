@@ -124,6 +124,19 @@ impl Rbac {
         }
     }
 
+    /// Adds what was read of other lists.
+    pub fn absorb(&mut self, other: Rbac) {
+        self.roles.extend(other.roles);
+        self.bindings.extend(other.bindings);
+        for (own, other) in [
+            (&mut self.cluster_roles, other.cluster_roles),
+            (&mut self.namespaced_roles, other.namespaced_roles),
+        ] {
+            own.whole |= other.whole;
+            own.namespaces.extend(other.namespaces);
+        }
+    }
+
     /// The bindings.
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
@@ -300,7 +313,8 @@ fn texts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::E
     Ok(texts.into_iter().map(clean).collect())
 }
 
-fn clean(text: String) -> String {
+/// `text` as it is shown and compared.
+pub(super) fn clean(text: String) -> String {
     match display_safe(&text) {
         std::borrow::Cow::Borrowed(_) => text,
         std::borrow::Cow::Owned(cleaned) => cleaned,

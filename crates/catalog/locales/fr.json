@@ -251,6 +251,29 @@
   "changes.written": "{name} a été modifié",
   "changes.yesterday": "Hier, {day}",
   "chart.legend.failure_window": "Fenêtre d'échec",
+  "code.access.failed.action": [
+    "Actualiser"
+  ],
+  "code.access.failed.message": [
+    "Les {kind} n'ont pas pu être lus"
+  ],
+  "code.access.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i"
+  ],
+  "code.access.forbidden.message": [
+    "{user} ne peut pas lister les {kind} (403)",
+    "Les {kind} ne peuvent pas être listés (403)"
+  ],
+  "code.access.timeout.action": [
+    "Actualiser"
+  ],
+  "code.access.timeout.message": [
+    "Les {kind} n'ont pas été lus à temps"
+  ],
+  "code.access.too_many.message": [
+    "Il y a plus de 10 000 {kind} : les suivants ne sont pas lus"
+  ],
   "code.assistant.absent.message": [
     "{kind} {name} n'existe pas dans ce contexte",
     "Cet objet n'existe pas dans ce contexte"

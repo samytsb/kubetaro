@@ -251,6 +251,29 @@
   "changes.written": "{name} wurde geändert",
   "changes.yesterday": "Gestern, {day}",
   "chart.legend.failure_window": "Fehlerfenster",
+  "code.access.failed.action": [
+    "Aktualisieren"
+  ],
+  "code.access.failed.message": [
+    "Die {kind} konnten nicht gelesen werden"
+  ],
+  "code.access.forbidden.action": [
+    "Berechtigung prüfen: {command}",
+    "Berechtigung mit kubectl auth can-i prüfen"
+  ],
+  "code.access.forbidden.message": [
+    "{user} darf die {kind} nicht auflisten (403)",
+    "Die {kind} können nicht aufgelistet werden (403)"
+  ],
+  "code.access.timeout.action": [
+    "Aktualisieren"
+  ],
+  "code.access.timeout.message": [
+    "Die {kind} wurden nicht rechtzeitig gelesen"
+  ],
+  "code.access.too_many.message": [
+    "Es gibt mehr als 10.000 {kind}: die weiteren werden nicht gelesen"
+  ],
   "code.assistant.absent.message": [
     "{kind} {name} existiert in diesem Kontext nicht",
     "Dieses Objekt existiert in diesem Kontext nicht"

@@ -251,6 +251,29 @@
   "changes.written": "{name} foi alterado",
   "changes.yesterday": "Ontem, {day}",
   "chart.legend.failure_window": "Janela de falha",
+  "code.access.failed.action": [
+    "Atualizar"
+  ],
+  "code.access.failed.message": [
+    "Não foi possível ler os {kind}"
+  ],
+  "code.access.forbidden.action": [
+    "Verificar as permissões: {command}",
+    "Verificar as permissões com kubectl auth can-i"
+  ],
+  "code.access.forbidden.message": [
+    "{user} não pode listar os {kind} (403)",
+    "Os {kind} não podem ser listados (403)"
+  ],
+  "code.access.timeout.action": [
+    "Atualizar"
+  ],
+  "code.access.timeout.message": [
+    "Os {kind} não foram lidos a tempo"
+  ],
+  "code.access.too_many.message": [
+    "Há mais de 10.000 {kind}: os seguintes não são lidos"
+  ],
   "code.assistant.absent.message": [
     "{kind} {name} não existe neste contexto",
     "Este objeto não existe neste contexto"

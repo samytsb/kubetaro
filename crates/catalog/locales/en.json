@@ -251,6 +251,29 @@
   "changes.written": "{name} was changed",
   "changes.yesterday": "Yesterday, {day}",
   "chart.legend.failure_window": "Failure window",
+  "code.access.failed.action": [
+    "Refresh"
+  ],
+  "code.access.failed.message": [
+    "The {kind} could not be read"
+  ],
+  "code.access.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i"
+  ],
+  "code.access.forbidden.message": [
+    "{user} cannot list the {kind} (403)",
+    "The {kind} cannot be listed (403)"
+  ],
+  "code.access.timeout.action": [
+    "Refresh"
+  ],
+  "code.access.timeout.message": [
+    "The {kind} were not read in time"
+  ],
+  "code.access.too_many.message": [
+    "There are more than 10,000 {kind}: the next ones are not read"
+  ],
   "code.assistant.absent.message": [
     "{kind} {name} does not exist in this context",
     "This object does not exist in this context"

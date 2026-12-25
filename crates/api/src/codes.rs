@@ -162,6 +162,8 @@ pub enum CodeFamily {
     Assistant,
     /// `usage_history.*`: the CPU and memory of the past, read from a Prometheus.
     UsageHistory,
+    /// `access.*`: the roles and the bindings read for the page of the access rights.
+    Access,
     /// `generic.*`: fallback codes.
     Generic,
 }
@@ -1044,6 +1046,21 @@ pub enum Code {
     #[serde(rename = "usage_history.search_failed")]
     UsageHistorySearchFailed,
 
+    // ---- access.*: the roles and the bindings of the page of the access rights ----
+    /// The account may not list this kind (403), named by `kind`; the parameters carry the
+    /// `kubectl auth can-i` command and the user.
+    #[serde(rename = "access.forbidden")]
+    AccessForbidden,
+    /// There are more objects of this kind than the app reads.
+    #[serde(rename = "access.too_many")]
+    AccessTooMany,
+    /// This kind was not read to its end in time.
+    #[serde(rename = "access.timeout")]
+    AccessTimeout,
+    /// This kind could not be read for another reason.
+    #[serde(rename = "access.failed")]
+    AccessFailed,
+
     // ---- generic.* ----
     /// The settings file cannot be read or parsed; defaults are used.
     #[serde(rename = "generic.settings_invalid")]
@@ -1085,7 +1102,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 249] = [
+    pub const ALL: [Code; 253] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1331,6 +1348,10 @@ impl Code {
         Code::UsageHistorySeveralClusters,
         Code::UsageHistorySearchForbidden,
         Code::UsageHistorySearchFailed,
+        Code::AccessForbidden,
+        Code::AccessTooMany,
+        Code::AccessTimeout,
+        Code::AccessFailed,
         Code::GenericSettingsInvalid,
         Code::GenericEngineRestarted,
         Code::GenericEngineOffline,
@@ -1585,6 +1606,10 @@ impl Code {
             Code::UsageHistorySeveralClusters => "usage_history.several_clusters",
             Code::UsageHistorySearchForbidden => "usage_history.search_forbidden",
             Code::UsageHistorySearchFailed => "usage_history.search_failed",
+            Code::AccessForbidden => "access.forbidden",
+            Code::AccessTooMany => "access.too_many",
+            Code::AccessTimeout => "access.timeout",
+            Code::AccessFailed => "access.failed",
             Code::GenericSettingsInvalid => "generic.settings_invalid",
             Code::GenericEngineRestarted => "generic.engine_restarted",
             Code::GenericEngineOffline => "generic.engine_offline",
@@ -1631,6 +1656,7 @@ impl Code {
             "trigger" => CodeFamily::Trigger,
             "write" => CodeFamily::Write,
             "usage_history" => CodeFamily::UsageHistory,
+            "access" => CodeFamily::Access,
             "create" => CodeFamily::Create,
             "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,

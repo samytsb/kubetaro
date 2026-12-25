@@ -116,7 +116,10 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::AssistantTest
         | Command::ShowUsageHistory { .. }
         | Command::HideUsageHistory
-        | Command::FindPrometheus => None,
+        | Command::FindPrometheus
+        | Command::AskAccess { .. }
+        | Command::RefreshAccess
+        | Command::LeaveAccess => None,
     }
 }
 
@@ -197,7 +200,10 @@ impl<R: TableRow> Table<R> {
             | Command::AssistantTest
             | Command::ShowUsageHistory { .. }
             | Command::HideUsageHistory
-            | Command::FindPrometheus => false,
+            | Command::FindPrometheus
+            | Command::AskAccess { .. }
+            | Command::RefreshAccess
+            | Command::LeaveAccess => false,
         };
         if changed {
             CommandOutcome::Applied

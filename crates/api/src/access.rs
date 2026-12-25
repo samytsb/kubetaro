@@ -391,6 +391,8 @@ pub struct RightRow {
 pub struct AccountAnswer {
     /// The groups it was looked for in.
     pub groups: Vec<String>,
+    /// For a ServiceAccount: how many Pods the app sees run as it.
+    pub pods: usize,
     /// It is in `system:masters`: RBAC does not limit it.
     pub unlimited: bool,
     /// Its rights, by section, the widest first in each.
@@ -438,6 +440,16 @@ impl RbacList {
         RbacList::RoleBindings,
     ];
 
+    /// Its kind as it is written for a person, never translated (`ClusterRoles`).
+    pub fn title(self) -> &'static str {
+        match self {
+            RbacList::ClusterRoles => "ClusterRoles",
+            RbacList::Roles => "Roles",
+            RbacList::ClusterRoleBindings => "ClusterRoleBindings",
+            RbacList::RoleBindings => "RoleBindings",
+        }
+    }
+
     /// Its plural in the API.
     pub fn plural(self) -> &'static str {
         match self {
@@ -467,6 +479,15 @@ pub struct AccessGap {
     pub read_in: Vec<String>,
 }
 
+/// Who the app is for the API server, as RBAC names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessYou {
+    /// The account.
+    pub account: Account,
+    /// Its groups.
+    pub groups: Vec<String>,
+}
+
 /// What the page shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccessReport {
@@ -482,6 +503,8 @@ pub struct AccessReport {
     pub answer: Option<AccessAnswer>,
     /// The accounts the bindings name, for the picker: cut at [`ACCESS_MAX_ACCOUNTS`].
     pub accounts: Vec<Account>,
+    /// Who the user is, when the API server said it.
+    pub you: Option<AccessYou>,
 }
 
 #[cfg(test)]
