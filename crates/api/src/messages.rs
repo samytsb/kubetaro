@@ -24,6 +24,7 @@ use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
 use crate::port_forward::{ForwardRequest, SavedTarget};
 use crate::protected::{ConfirmationRequest, ProtectedAction};
+use crate::reach::ReachState;
 use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
 use crate::search::ShownWords;
@@ -576,6 +577,15 @@ pub enum Event {
         deployment: ObjectKey,
         /// Where its versions stand.
         state: RolloutState,
+    },
+    /// The way of a request to the Service, or through the Ingress, open in the detail
+    /// ([`crate::reach`]): sent when it opens, once it is read, then each time it is read
+    /// again.
+    ReachUpdated {
+        /// The Service or the Ingress.
+        object: ObjectKey,
+        /// Where the reading stands.
+        state: ReachState,
     },
     /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
     /// values view only (never stored, logged or put in a tooltip). Drop them when the

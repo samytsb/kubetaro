@@ -32,6 +32,7 @@ pub mod pod_files;
 pub mod pod_shell;
 pub mod port_forward;
 pub mod protected;
+pub mod reach;
 pub mod resources;
 pub mod rollout;
 pub mod rows;

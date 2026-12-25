@@ -114,24 +114,28 @@ impl DetailTab {
     }
 
     /// The tabs an object of `kind` shows, in display order: those of
-    /// [`DetailTab::for_kind`], Why only while the object fails (`failing`).
+    /// [`DetailTab::for_kind`], Why only while the object fails (`failing`). A Service and
+    /// an Ingress always have it: only following the way of a request says whether it
+    /// stops ([`crate::reach`]).
     pub fn for_object(kind: Kind, failing: bool) -> Vec<DetailTab> {
         DetailTab::for_kind(kind)
             .into_iter()
-            .filter(|tab| failing || *tab != DetailTab::Why)
+            .filter(|tab| failing || *tab != DetailTab::Why || crate::reach::has_reach(kind))
             .collect()
     }
 
     /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
     /// Pod and an ExternalSecret (the chain of the core), an Argo CD Application and a
-    /// cert-manager Certificate (read from their detail). The other kinds show their
-    /// relations in "Related" only.
+    /// cert-manager Certificate (read from their detail), a Service and an Ingress (the way
+    /// of a request, [`crate::reach`]). The other kinds show their relations in "Related"
+    /// only.
     pub fn has_why(kind: Kind) -> bool {
         match kind {
             Kind::Pod | Kind::ExternalSecret => true,
             Kind::Resource(id) => {
                 id == crate::resources::argo::applications()
                     || id == crate::resources::cert_manager::certificates()
+                    || crate::reach::has_reach(kind)
             }
             _ => false,
         }
@@ -959,7 +963,8 @@ mod tests {
             [DetailTab::Overview, DetailTab::Events, DetailTab::Yaml]
         );
         assert!(DetailTab::for_kind(Kind::ExternalSecret).contains(&DetailTab::Why));
-        // Of the generic kinds, only Applications and Certificates have a Why tab.
+        // Of the generic kinds, only Applications, Certificates, Services and Ingresses
+        // have a Why tab.
         let resource = |group: &str, plural: &str| {
             Kind::Resource(crate::resources::ResourceId::of(group, plural))
         };
@@ -971,6 +976,12 @@ mod tests {
             DetailTab::for_kind(resource("cert-manager.io", "certificates"))
                 .contains(&DetailTab::Why)
         );
+        for way in [crate::reach::services(), crate::reach::ingresses()] {
+            assert!(
+                DetailTab::for_object(Kind::Resource(way), false).contains(&DetailTab::Why),
+                "the way of a request, broken or not"
+            );
+        }
         // The logs of a workload are those of its Pods.
         for (group, plural) in LOG_WORKLOADS {
             assert!(DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
