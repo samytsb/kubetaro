@@ -25,6 +25,10 @@ In scope:
   a Secret value, which uses the concealed pasteboard type and is cleared after 30 s on
   macOS, and the YAML tab's Copy of a Secret read in full, a plain copy of its data in
   base64 (see the known limits);
+- an archive or a name of a container that makes a copy of its files write, or lead a link,
+  outside the folder of the copy, or that changes what the app runs in the container;
+- a path, a name or a content of the files of a container that reaches the logs, the cache,
+  the diagnostic report or the assistant;
 - anything typed or shown in a shell of the app that reaches the logs, the disk, the
   diagnostic report or the assistant, or text of a container that makes the app do
   something else than draw it (set the clipboard, open a link, type in the shell);
@@ -35,7 +39,7 @@ In scope:
   the `extra_path` of `settings.toml`, or a plugin found there that runs without its
   approval;
 - a bypass of the protected actions (delete, edit, scale, restart, cordon, uncordon,
-  suspend, resume, trigger, drain and exec) or of their confirmation dialog, which the
+  suspend, resume, trigger, drain, exec and a file sent to a container) or of their confirmation dialog, which the
   host checks: an action that runs without a press on its action button, a press that
   runs on another request, context, identity or (for a delete, an edit, a scale, a
   restart, a cordon, a suspend or a trigger) object or uid than the dialog showed, an
@@ -85,7 +89,8 @@ object in its YAML tab, the draft lives in the webview (and, for a Secret, holds
 data in base64): the host keeps the object read for the edit in memory only, and no
 draft, patch or Secret value reaches a log, the store or the assistant, but the heap of
 the webview is not wiped; what a shell shows and what you type in it are not wiped from
-memory either once it is closed; what an exec plugin
+memory either once it is closed; a copy of the files of a container is a plain file in
+your Downloads folder, for your account only, that nothing removes; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`
 does; a hard kill of the app (SIGKILL, power loss) leaves kubectl running until you kill

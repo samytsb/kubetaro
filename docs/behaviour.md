@@ -6,8 +6,8 @@ for the live mode, P1 to P6 for the first launch, the context picker and the kub
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M5 for the CPU
-and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
-cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
+and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, F1 to F9 for the
+files of a container, C1 to C6 for the cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
 first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -433,12 +433,12 @@ neither touches a cluster), and the protected actions: "Créer depuis un YAML…
 "Supprimer…", "Éditer",
 "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
-"Resynchroniser…", "Renouveler…", and exec. Each one asks for a confirmation
+"Resynchroniser…", "Renouveler…", "Envoyer un fichier…" (F8), and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
 action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
 un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Cordonner",
 "Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
-"Resynchroniser", "Renouveler", "Ouvrir le shell"). Nothing is
+"Resynchroniser", "Renouveler", "Envoyer", "Ouvrir le shell"). Nothing is
 typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
@@ -454,7 +454,7 @@ same Job name), and the reasons that refuse the action are checked again. The po
 px wide, 560 px for the list of changes of an edit or of a rollback and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
-scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create and shell all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
+scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
@@ -1077,7 +1077,7 @@ port-forward of the same target when it is a Pod, Service, Deployment or Statefu
 assistant panel (C1) with the focus in its question field, and closes it again (the focus
 goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
-there otherwise, D3), `e` "Événements", `l` "Logs" and `v` "YAML"; the arrows move to
+there otherwise, D3), `e` "Événements", `l` "Logs", `f` "Fichiers" (a Pod) and `v` "YAML"; the arrows move to
 the next tab without asking for the chain (D3), or along a chain that stands from left to
 right (R3). In a list, `x` checks the selected row, ⇧↓ and
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
@@ -1160,7 +1160,7 @@ back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
 in a text field (the filter of a list, the search of the Issues screen, the search of
-the logs, the palette field, the picker search, the question field of the assistant):
+the logs, the path of the files, the palette field, the picker search, the question field of the assistant):
 they type. In the terminal of a shell no key at all is the app's, but `⇧Esc` and ⌘5 (T3).
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
@@ -1180,7 +1180,7 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 (its "Vérifier…" and the popup follow).
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
-columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet" and "Logs", and the note that the
+columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet", "Logs" and "Fichiers", and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
@@ -1190,7 +1190,8 @@ each with its key ("Pourquoi `w`" tagged "quand il échoue": the tab is there on
 then), then "Le graphique en tableau `t`" (M4), "Copier la chaîne `y`", "Retour ⌘[", the shell,
 "Redirection de port… `⇧F`" (not marked protected: the sheet's mark means the
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
-the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`).
+the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`); "Fichiers"
+has the keys of F4.
 "Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", then "Écrire dans le terminal
 ⌘5" (T3), and "Replier ou déplier la
 barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period `1` … `3`,
@@ -1208,7 +1209,8 @@ view, or keep it on a list with fewer; the Pods and ESO lists for
 `w`; the detail of a selected row for Escape; the Why tab of the detail of a Pod
 and of an ExternalSecret for `y`; the detail of a failing Pod for the "Objet"
 keys (and of a running one, where `w` does nothing and `y` asks for the chain) and
-its Logs tab for the "Logs" keys): it lists only keys that work. "Partout" has "Aller à
+its Logs tab for the "Logs" keys, its Files tab with a folder read for the "Fichiers"
+ones): it lists only keys that work. "Partout" has "Aller à
 Problèmes" (G then I) first.
 
 ## V1 to V10: lists, saved views, tokens, the detail, search, columns, the row menu and the checked rows
@@ -1496,7 +1498,7 @@ its key count; any kind: its namespace and its age). It is the same on every tab
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
-Pods), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
+Pods), "Fichiers" (a Pod, F1), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
@@ -1513,7 +1515,7 @@ time; Why asks for the chain of a Pod or an ExternalSecret (`RequestChain`), whi
 widens the Secret/ConfigMap watches to the namespaces of the chain. So Why asks only
 when the user picks it (`w`, a click, "Voir la chaîne", "Copier la chaîne" without a
 chain held): the arrows pass over it without asking, and the tab then offers "Voir la
-chaîne `w`" (Enter or `w` asks). "Copier la chaîne" on an object with no Why tab asks
+chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing. The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
@@ -2282,11 +2284,72 @@ would be another shell.
 
 **T6. What closes them.** A shell belongs to its context. While one runs, a switch of
 context asks first (L2) and names the shells that will close; so does quitting ("Quitter
-Kubetaro ?", "Rester", "Quitter"), by the close button of the window, ⌘W or ⌘Q. The Quit
+Kubetaro ?", "Rester", "Quitter"), by the close button of the window, ⌘W or ⌘Q. A copy of
+files that runs is asked about in the same way (F9). The Quit
 of the Dock and the end of the session of the user cannot wait: the shells close with
 the app. Nothing typed or shown is ever in a log, on disk, in the diagnostic report, in
 a command or an event of the host, or within reach of the assistant, which never opens a
 shell either.
+
+## F1 to F9: the files of a container
+
+**F1. The tab.** "Fichiers" is a tab of the detail of a Pod (D3), between "Logs" and
+"YAML", with the key `f`. It shows one folder of one container at a time and starts at `/`
+in the container `kubectl` would pick. It has no dialog and no tree: a folder takes the
+place of the one before.
+
+**F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the
+audit log of the cluster may keep its path. So the arrows that pass over the tab run
+nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
+Enter reads. Nothing is read again by itself, except the folder a file was just sent to.
+
+**F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
+group, its rights. The folders come first, and the links that lead to one with them. A link
+says where it leads, struck through when that is nowhere. A name is drawn on one line with
+nothing hidden: a new line, a control character or a change of direction is written as in a
+program (`\n`, `\u{202e}`); one that is too long is cut before its end, where its extension
+is. 5 000 entries at most, and the last line says when there are more. In a narrow window the
+owner and the rights go first.
+
+**F4. Moving.** A click on a folder opens it, a click on anything else selects it. The path
+is a row of buttons, one per folder; `/` or a click after the last one makes it a field, where
+a relative path and `..` work. `j` `k`, the arrows, the page keys, Home and End move the
+current row; Enter opens it; ⌫ goes to the parent, on the row one came from; `r` reads
+again; ⌘S downloads the current row. Escape closes the field first, then the detail. Another
+container starts at its own `/`. Leaving the tab forgets what was read and keeps the place.
+
+**F5. When it cannot.** One sentence in the place of the list, never an empty one, with
+"Réessayer": the image has no shell, or no `stat`; the account may not (403, with what the
+cluster said, or the rights of the folder); nothing is at that path, or it is not a folder;
+the container does not run; the connection is lost. Without `tar`, files are still copied one
+by one, and "Télécharger le dossier" is off and says why.
+
+**F6. To this computer.** The icon at the end of a row, ⌘S and "Télécharger le dossier" copy
+to `~/Downloads`, as D8 does: never over a file (`-1`, `-2`…), for its owner only (0600, 0700
+for a folder), never a program. Up to 5 GiB and 100 000 files, which the last line says before
+any copy; a file over it cannot be asked for. `/`, `/proc`, `/sys` and `/dev` are not copied
+whole: they have no end. Until it is whole a copy is named `….part`; stopped, refused or cut,
+it is removed.
+
+**F7. A folder is an archive nobody trusts.** A name that is absolute or has a `..` refuses the
+whole copy, and nothing of it is kept. No link exists while files are written; only the links
+that stay in the copy are made, at the end. Devices, sockets and pipes, the links that lead
+out and the names this computer cannot hold are left out, and the last message counts them.
+It also says when the account of the container could not read everything.
+
+**F8. To the container.** "Envoyer un fichier…" opens the panel of the system for one file,
+then the popup of L8: the context, the Pod, the container, the path, the local file and its
+size, whether it replaces a file, and that what is written in a container is lost when its Pod
+restarts, except in a volume. The file is written under a hidden name beside its place and
+takes its name once it is whole: a cut connection leaves the old file as it was. It never
+replaces a folder, nor a file the popup did not show. A replaced file keeps its rights.
+
+**F9. A copy that runs.** One at a time. Its line shows the name, how far it is and "Arrêter",
+then where the copy is with "Afficher dans le Finder", or why it failed. It goes on when the
+tab is left, as a toast on the other screens with the name of its Pod, which stays until it is
+closed. It belongs to its context: a switch (L2) and quitting (T6) ask first. No name, no path and no content is ever in
+a log, in the cache, in the diagnostic report, in a command or an event of the host, or within
+reach of the assistant, which can neither open this tab nor propose a copy.
 
 ## C1 to C6: the cluster assistant
 

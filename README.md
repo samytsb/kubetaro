@@ -66,7 +66,8 @@ turns red. The curves start when you open the app, because metrics-server keeps 
 Everything you can do to an object sits at the top of its details: edit, delete, scale,
 restart, open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same
 actions with a right-click on its row. A shell opens at the bottom of the window and stays
-while you look around. Roll a Deployment back to the version that worked, or press `⌘K`, type
+while you look around, and the Files tab of a Pod lets you look through a container and copy
+files in or out. Roll a Deployment back to the version that worked, or press `⌘K`, type
 "YAML" and paste a manifest. Custom resources are in the sidebar with everything else, and so
 are your Helm releases, with the values they were installed with.
 
