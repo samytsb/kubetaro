@@ -313,7 +313,7 @@ fn push(points: &mut Points, at: UnixMillis, used: Amount) {
 /// The workloads a Pod counts for: its controller, and the Deployment behind a ReplicaSet.
 /// The Deployment is told by the name of the ReplicaSet, which ends with the hash the Pod
 /// has in a label: no request, and never a guess.
-fn workloads_of(pod: &Pod) -> Vec<WorkloadKey> {
+pub(crate) fn workloads_of(pod: &Pod) -> Vec<WorkloadKey> {
     let (Some(owner), Some(namespace)) = (pod.meta.direct_owner(), &pod.meta.namespace) else {
         return Vec::new();
     };

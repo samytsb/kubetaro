@@ -148,6 +148,7 @@ pub mod saved_forwards;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
+pub mod sizing;
 pub mod source;
 pub mod state;
 pub mod table;

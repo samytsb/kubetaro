@@ -30,6 +30,7 @@ use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
+use crate::sizing::SizingReport;
 use crate::upgrade::{Minor, UpgradeReport};
 use crate::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
@@ -460,6 +461,26 @@ pub enum Command {
     RefreshAccess,
     /// The page of the access rights is closed: a reading that runs stops. Never stale.
     LeaveAccess,
+    /// Compares what the workloads ask for with what they used over 7 days
+    /// ([`crate::sizing`]); answered with [`Event::SizingUpdated`]. Replaces the question
+    /// before. Never sent without a Service the user picked.
+    AskSizing {
+        /// The Service to ask.
+        prometheus: PrometheusTarget,
+        /// The namespaces picked; empty: all of them.
+        namespaces: Vec<String>,
+    },
+    /// Reads the 7 days of the workloads again.
+    RefreshSizing,
+    /// Reads the namespaces that were not read: too many of them, or a failure.
+    ReadMoreSizing,
+    /// Reads the workload of the unfolded row, for its YAML; `None`: no row is unfolded.
+    UnfoldSizing {
+        /// The Deployment, the StatefulSet or the DaemonSet.
+        key: Option<ObjectKey>,
+    },
+    /// The page is closed: a reading that runs stops. Never stale.
+    LeaveSizing,
     /// Asks what to settle before an upgrade ([`crate::upgrade`]); answered with
     /// [`Event::UpgradeUpdated`]. The cluster is read when nothing is, or something old.
     AskUpgrade {
@@ -1053,6 +1074,12 @@ pub enum Event {
     AccessUpdated {
         /// The question and its answer.
         report: Box<AccessReport>,
+    },
+    /// What the workloads ask for beside what they used ([`Command::AskSizing`]): sent at once
+    /// with what is known, then after each group of namespaces read.
+    SizingUpdated {
+        /// What the page shows.
+        report: Box<SizingReport>,
     },
     /// The answer to [`Command::AskUpgrade`]: sent at once with what is known, then each time
     /// a part of the reading ends.

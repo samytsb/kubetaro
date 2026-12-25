@@ -76,6 +76,7 @@ pub mod release_changes;
 pub mod rights;
 pub mod rollout;
 pub mod room;
+pub mod sizing;
 pub mod strings;
 pub mod tables;
 pub mod template;

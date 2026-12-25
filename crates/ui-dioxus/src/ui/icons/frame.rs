@@ -22,6 +22,8 @@ pub enum FrameIcon {
     Changes,
     /// The access rights: a person, and what they may do.
     Rights,
+    /// What the workloads ask for and use: a ruler.
+    Sizing,
     /// Nodes.
     Nodes,
     /// Namespaces.
@@ -122,6 +124,7 @@ impl FrameIcon {
             Screen::Issues => FrameIcon::Issues,
             Screen::Changes => FrameIcon::Changes,
             Screen::Access => FrameIcon::Rights,
+            Screen::Sizing => FrameIcon::Sizing,
             Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
@@ -211,6 +214,10 @@ impl FrameIcon {
                 "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
                 "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
                 "m16 11 2 2 4-4",
+            ],
+            FrameIcon::Sizing => &[
+                "M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z",
+                "m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2",
             ],
             FrameIcon::Changes => &[
                 "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",

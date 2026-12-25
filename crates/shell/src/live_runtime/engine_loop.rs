@@ -50,6 +50,7 @@ use crate::secret_values::{
     is_secret_values_command,
 };
 use crate::settings::Settings;
+use crate::sizing::{SizingHost, is_sizing_command};
 use crate::status_parts::{cached_count, object_counts, scope_states};
 use crate::upgrade::{UpgradeHost, is_upgrade_command};
 use crate::usage_history::{UsageHistoryHost, is_usage_history_command};
@@ -181,6 +182,8 @@ pub(crate) struct EngineLoop {
     usage_history: UsageHistoryHost,
     /// The access rights.
     access: AccessHost,
+    /// What the workloads ask for beside what they used.
+    sizing: SizingHost,
     /// What to settle before an upgrade.
     upgrade: UpgradeHost,
     /// The port-forwards of this host.
@@ -265,6 +268,7 @@ impl EngineLoop {
             reach: ReachHost::new(),
             usage_history: UsageHistoryHost::new(),
             access: AccessHost::new(),
+            sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
@@ -409,6 +413,18 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Access(task));
         }
         let access_sent = self.access.flush(self.engine.generation(), &self.channels);
+        if self.sizing.is_open() {
+            let sees = crate::sizing::Sees {
+                state: self.engine.state(),
+                holds_pods: self.engine.holds_pods(),
+                kinds: &self.kinds,
+                offered: self.engine.offered(),
+            };
+            for task in self.sizing.tick(connected, sees, now) {
+                let _ = self.io.send(IoCommand::Sizing(task));
+            }
+        }
+        let sizing_sent = self.sizing.flush(self.engine.generation(), &self.channels);
         if let Some(task) = self.upgrade.tick(connected) {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
@@ -443,6 +459,7 @@ impl EngineLoop {
             || reach_sent
             || history_sent
             || access_sent
+            || sizing_sent
             || upgrade_sent
             || forwards_sent
             || assistant_sent
@@ -489,6 +506,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.access.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Access(task));
+            }
+            return;
+        }
+        if is_sizing_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.sizing.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Sizing(task));
             }
             return;
         }
@@ -936,6 +960,7 @@ impl EngineLoop {
                 self.reach.session_ended();
                 self.usage_history.session_ended();
                 self.access.session_ended();
+                self.sizing.session_ended();
                 self.upgrade.session_ended();
                 self.rebuild(store, now);
             }
@@ -1006,6 +1031,7 @@ impl EngineLoop {
             }
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::Access(input) => self.access.apply(input, now),
+            EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
@@ -1121,6 +1147,7 @@ impl EngineLoop {
                     self.reach.session_ended();
                     self.usage_history.session_ended();
                     self.access.session_ended();
+                    self.sizing.session_ended();
                     self.upgrade.session_ended();
                 }
                 if state == ConnectionState::Starting {

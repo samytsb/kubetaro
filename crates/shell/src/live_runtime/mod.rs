@@ -69,6 +69,7 @@ mod rollout_io;
 mod secret_values_io;
 mod setup;
 mod shells_io;
+mod sizing_io;
 mod store_check;
 mod upgrade_io;
 mod usage_history_io;
@@ -113,6 +114,8 @@ mod rollout_tests;
 mod secret_values_tests;
 #[cfg(all(test, unix))]
 mod shell_tests;
+#[cfg(all(test, unix))]
+mod sizing_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]
@@ -204,6 +207,8 @@ pub(crate) enum EngineInput {
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
     Access(crate::access::AccessInput),
+    /// What the workloads used over 7 days, or the workload of the unfolded row.
+    Sizing(crate::sizing::SizingInput),
     /// A part of what is read for the page of the upgrade.
     Upgrade(crate::upgrade::UpgradeInput),
     /// What a periodic reading of the overview gave.
@@ -306,6 +311,9 @@ pub(crate) enum IoCommand {
     /// The roles and the bindings to read, or the reading in flight to forget (dropped
     /// outside a session too).
     Access(crate::access::AccessTask),
+    /// What the workloads used over 7 days to read, or the workload of the unfolded row, or the
+    /// readings in flight to forget (dropped outside a session too).
+    Sizing(crate::sizing::SizingTask),
     /// What to read for the page of the upgrade, or to stop reading (dropped outside a
     /// session too).
     Upgrade(crate::upgrade::UpgradeTask),

@@ -222,6 +222,8 @@ pub enum Place {
     Changes,
     /// On the page of the access rights.
     Rights,
+    /// On the page of what the workloads ask for and use.
+    Sizing,
     /// On the page before an upgrade.
     Upgrade,
     /// The Overview, the mark on something that can be pinned and opened.
@@ -479,6 +481,26 @@ const RIGHTS: [Shortcut; 4] = [
         Label::Text(kd_catalog::rights::keys::SHORTCUT_REFRESH),
         Keys::One(Stroke::Char("r")),
         Place::Rights,
+    ),
+];
+
+/// "Dimensionnement": its tabs, its YAML and its refresh (j/k, Enter, ← and → work there as in
+/// the lists).
+const SIZING: [Shortcut; 3] = [
+    line(
+        Label::Text(kd_catalog::sizing::keys::SHORTCUT_TABS),
+        Keys::Span(&[Stroke::Char("1"), Stroke::Char("2"), Stroke::Char("3")]),
+        Place::Sizing,
+    ),
+    line(
+        Label::Text(kd_catalog::sizing::keys::SHORTCUT_COPY),
+        Keys::One(Stroke::Char("c")),
+        Place::Sizing,
+    ),
+    line(
+        Label::Text(kd_catalog::sizing::keys::SHORTCUT_REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Sizing,
     ),
 ];
 
@@ -751,9 +773,9 @@ const OVERVIEW: [Shortcut; 8] = [
     ),
 ];
 
-/// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi",
-/// "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour"; "Objet", "Logs",
-/// "Fichiers" and "Application Argo CD".
+/// The three columns of the sheet: "Partout", "Vue d'ensemble" and "Dimensionnement"; "Listes",
+/// "Pourquoi", "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour";
+/// "Objet", "Logs", "Fichiers" and "Application Argo CD".
 pub const COLUMNS: [&[Group]; 3] = [
     &[
         Group {
@@ -765,6 +787,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Text(kd_catalog::overview::keys::TITLE),
             hint: None,
             shortcuts: &OVERVIEW,
+        },
+        Group {
+            title: Label::Text(kd_catalog::sizing::keys::TITLE),
+            hint: None,
+            shortcuts: &SIZING,
         },
     ],
     &[
@@ -1029,6 +1056,13 @@ mod tests {
                 },
                 List::Pods,
             )],
+            Place::Sizing => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::sizing::sizing_ui()
+                },
+                List::Pods,
+            )],
             Place::Upgrade => {
                 let mut ui = UiState {
                     clock,
@@ -1281,14 +1315,16 @@ mod tests {
         assert!(ui.detail.is_none(), "{outcome:?}");
     }
 
-    /// `c` (the column chooser) is in the sheet once, for the lists; `G` then `I` (the
-    /// Issues screen) is, in the "Anywhere" group, and ⌘0 in the Issues group; the
+    /// `c` (the column chooser) is in the sheet once for the lists, and copies the YAML on the
+    /// right-sizing page; `G` then `I` (the Issues screen) is, in the "Anywhere" group, and ⌘0
+    /// in the Issues group; the
     /// saved views (`1` to `4`) are, on one line, the tabs of Issues (`1` to `3`) on
     /// another; `⇧E` (errors only) is in the Logs group.
     #[test]
     fn the_sheet_lists_the_column_chooser_and_both_keys_of_issues() {
         let columns: Vec<&Shortcut> = all()
             .filter(|shortcut| shortcut.keys == Keys::One(Stroke::Char("c")))
+            .filter(|shortcut| shortcut.place != Place::Sizing)
             .collect();
         assert_eq!(columns.len(), 1);
         assert_eq!(
@@ -1337,6 +1373,7 @@ mod tests {
             labels,
             [
                 Label::Text(kd_catalog::overview::keys::RANGE_LABEL),
+                Label::Text(kd_catalog::sizing::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),

@@ -92,6 +92,7 @@ pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
 pub mod sidebar;
+pub mod sizing;
 pub mod tables;
 pub mod upgrade;
 pub mod usage;
@@ -197,11 +198,15 @@ pub struct Handles {
     pub changes_scroll: CopyValue<f64>,
     /// The answer the page of the access rights showed last, and its scroll offset then.
     pub access_scroll: CopyValue<(String, f64)>,
+    /// The scroll offset of the page "Right-sizing", kept as the one of the Issues screen.
+    pub sizing_scroll: CopyValue<f64>,
+    /// The row of that page whose containers were brought into view: once, as it unfolds.
+    pub sizing_open: CopyValue<Option<String>>,
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
-    /// what changed, of the access rights or of the page "Before an upgrade", the last one
-    /// mounted.
+    /// what changed, of the access rights, of the right-sizing or of the page "Before an
+    /// upgrade", the last one mounted.
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
@@ -289,6 +294,8 @@ impl Handles {
             issues_scroll: CopyValue::new(0.0),
             changes_scroll: CopyValue::new(0.0),
             access_scroll: CopyValue::new((String::new(), 0.0)),
+            sizing_scroll: CopyValue::new(0.0),
+            sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
             filter_row: Signal::new(None),
             deck: Signal::new(None),
@@ -432,6 +439,12 @@ impl View {
             &self.frame,
         );
         subscribe_access(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
+        subscribe_sizing(
             &self.app.source,
             &self.state,
             &mut self.host_data.clone(),
@@ -738,6 +751,38 @@ pub fn subscribe_access(
     }
 }
 
+/// Asks the host for what the page "Right-sizing" shows while it is open, and says when it is
+/// left ([`crate::sizing::subscription`]).
+pub fn subscribe_sizing(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::sizing::wanted(&state.peek());
+    let context_gen = frame.context_gen();
+    let commands = crate::sizing::subscription(
+        data.peek().sizing_sent.as_ref(),
+        context_gen,
+        wanted.as_ref(),
+    );
+    if commands.is_empty() {
+        return;
+    }
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    let sent = commands.into_iter().all(|command| {
+        source
+            .send(frame.generation_for(TableId::Pods), command)
+            .is_ok()
+    });
+    if sent {
+        data.with_mut(|data| data.sizing_sent = wanted.map(|wanted| (context_gen, wanted)));
+    }
+}
+
 /// Asks the host for the answer of the page "Before an upgrade" while it is open, again when
 /// its target changes, and says when it is left ([`crate::upgrade::subscription`]).
 pub fn subscribe_upgrade(
@@ -990,6 +1035,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopyDetailChain => detail::copy_known_chain(view),
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
+            Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
@@ -1107,7 +1153,8 @@ async fn scroll_sidebar(
     Ok(())
 }
 
-/// Scrolls the page (Issues, what changed, the access rights, before an upgrade) so that its row (or group
+/// Scrolls the page (Issues, what changed, the access rights, right-sizing, before an upgrade) so
+/// that its row (or group
 /// header) `key` is visible, at the nearest edge below the filter row, without animation (best
 /// effort).
 fn reveal_issue(handles: Handles, key: &str) {
@@ -1757,6 +1804,7 @@ fn screen(view: &View) -> Element {
         Screen::Issues => issues::issues_screen(view),
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
+        Screen::Sizing => sizing::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
@@ -2075,6 +2123,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Access && next.focus == Region::Table {
         next.access.stops = access::stops(view);
     }
+    if next.screen == Screen::Sizing && next.focus == Region::Table {
+        next.sizing.stops = sizing::stops(view);
+    }
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
@@ -2084,6 +2135,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.overview.board = crate::overview::Board::default();
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
+    next.sizing.stops = Vec::new();
     next.upgrade.shown = None;
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
@@ -2139,6 +2191,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_access(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_sizing(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
@@ -2259,6 +2317,7 @@ impl Pump {
         show_usage_history(source, &self.state, &mut self.data, &frame);
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);
+        subscribe_sizing(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {

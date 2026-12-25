@@ -81,6 +81,7 @@ use super::reach_io::ReachTasks;
 use super::rollout_io::RolloutTasks;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
+use super::sizing_io::SizingTasks;
 use super::upgrade_io::UpgradeTasks;
 use super::usage_history_io::UsageHistoryTasks;
 use super::watches::{EsoApi, WatchSet, discover_eso};
@@ -207,6 +208,8 @@ struct Io {
     usage_history: UsageHistoryTasks,
     /// The read of the roles and the bindings.
     access: AccessTasks,
+    /// The readings of what the workloads used.
+    sizing: SizingTasks,
     /// The reads of the page of the upgrade.
     upgrade: UpgradeTasks,
     /// The Applications that moved, read for what changed.
@@ -243,6 +246,7 @@ impl Io {
         let reach = ReachTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
+        let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
@@ -283,6 +287,7 @@ impl Io {
             reach,
             usage_history,
             access,
+            sizing,
             upgrade,
             applications,
             cluster_session: None,
@@ -709,6 +714,7 @@ impl Io {
         self.reach.cancel();
         self.usage_history.cancel();
         self.access.cancel();
+        self.sizing.cancel();
         self.upgrade.cancel();
         self.applications.cancel();
         detail.end(Code::WatchUnreachable);
@@ -762,6 +768,9 @@ impl Io {
                     }
                     Some(IoCommand::Access(task)) => {
                         self.access.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Sizing(task)) => {
+                        self.sizing.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Upgrade(task)) => {
                         self.upgrade.execute(task, self.cluster_session.as_ref());

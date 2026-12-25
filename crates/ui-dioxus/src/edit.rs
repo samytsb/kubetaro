@@ -83,6 +83,9 @@ pub struct EditUi {
     /// values were shown, the end of the connection): the draft stays, and
     /// [`EditUi::problem`] said why once ([`reconcile`]).
     pub stale: bool,
+    /// The values the page "Right-sizing" proposes: the draft starts with them, once the
+    /// YAML is there ([`start_with`]).
+    pub proposal: Option<crate::sizing::Proposal>,
 }
 
 impl EditUi {
@@ -155,6 +158,21 @@ pub fn start(ui: &mut UiState, table: TableId, key: ObjectKey) -> Vec<Effect> {
         Some(edit) if edit.base.is_some() => effects.push(Effect::Focus(FocusTarget::Editor)),
         Some(_) => {}
         None => detail.edit = Some(EditUi::default()),
+    }
+    effects
+}
+
+/// "Éditer…" of the page "Right-sizing": [`start`], with the values proposed written into the
+/// draft of an editor that just opened. The user reads them before "Vérifier…".
+pub fn start_with(
+    ui: &mut UiState,
+    table: TableId,
+    key: ObjectKey,
+    proposal: crate::sizing::Proposal,
+) -> Vec<Effect> {
+    let effects = start(ui, table, key);
+    if let Some(edit) = editor_mut(ui).filter(|edit| edit.base.is_none()) {
+        edit.proposal = Some(proposal);
     }
     effects
 }
@@ -326,7 +344,13 @@ pub fn reconcile(
     let keep = match (&edit.base, read) {
         (None, Some(Ok((text, false)))) => {
             edit.base = Some(Arc::new(text.clone()));
-            edit.draft = Arc::new(EditDraft::new(text.as_str().to_string()));
+            let proposed = edit
+                .proposal
+                .take()
+                .and_then(|proposal| proposal.write(text.as_str()));
+            edit.draft = Arc::new(EditDraft::new(
+                proposed.unwrap_or_else(|| text.as_str().to_string()),
+            ));
             true
         }
         // A Secret the account may not read in full: its YAML holds the metadata only.

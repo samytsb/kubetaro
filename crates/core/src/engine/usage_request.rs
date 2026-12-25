@@ -61,6 +61,19 @@ impl Engine {
             .collect()
     }
 
+    /// The CPU (thousandths of a core) and the memory (MiB) all the Nodes offer together;
+    /// `None` until they are read.
+    pub fn offered(&self) -> Option<(u64, u64)> {
+        self.fleet
+            .tracker
+            .rooms()
+            .filter_map(|(_, room)| {
+                let whole = |limit: Option<u32>| limit.map(u64::from);
+                Some((whole(room.cpu.limit)?, whole(room.memory.limit)?))
+            })
+            .reduce(|sum, own| (sum.0 + own.0, sum.1 + own.1))
+    }
+
     /// The revision of the last reading: the host wakes the UI when it moved.
     pub fn usage_revision(&self) -> u32 {
         self.usage.tracker.revision()

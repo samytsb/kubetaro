@@ -414,9 +414,12 @@ pub enum Effect {
     ShowLogMatch,
     /// Scroll the row (or group header) with this key into view, at the nearest edge below
     /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
-    /// changed, on the one of the access rights ([`crate::access::stops`]) and on the one
-    /// before an upgrade ([`crate::upgrade::stops`]).
+    /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
+    /// page ([`crate::sizing::stops`]) and on the one before an upgrade
+    /// ([`crate::upgrade::stops`]).
     RevealIssue(String),
+    /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
+    CopySizing,
     /// Copy the page "Before an upgrade" in Markdown, then say so next to its button.
     CopyUpgrade,
     /// Open this context (Enter or a click in the picker, a context of the palette):
@@ -803,6 +806,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Issues => crate::issues::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
@@ -1173,6 +1177,13 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::access::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Sizing
+        && ui.detail.is_none()
+        && let Some(tab) = crate::sizing::tab_key(input)
+    {
+        crate::sizing::set_tab(ui, tab);
+        return KeyOutcome::handled(Vec::new());
+    }
     if ui.screen == Screen::Upgrade
         && ui.detail.is_none()
         && let Some(tab) = crate::upgrade::tab_key(input)
@@ -1316,6 +1327,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Issues
                     | Screen::Changes
                     | Screen::Access
+                    | Screen::Sizing
                     | Screen::Upgrade
                     | Screen::PortForwards
             ) =>
@@ -1349,6 +1361,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Issues
                 | Screen::Changes
                 | Screen::Access
+                | Screen::Sizing
                 | Screen::Upgrade
                 | Screen::PortForwards
         )
@@ -1382,6 +1395,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         Screen::Overview
         | Screen::Changes
         | Screen::Access
+        | Screen::Sizing
         | Screen::Upgrade
         | Screen::PortForwards => return None,
         Screen::Issues => {
@@ -1420,6 +1434,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                 Screen::Overview
                     | Screen::Changes
                     | Screen::Access
+                    | Screen::Sizing
                     | Screen::Upgrade
                     | Screen::PortForwards
             ) =>

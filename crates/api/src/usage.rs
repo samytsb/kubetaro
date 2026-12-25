@@ -23,7 +23,8 @@ pub const HISTORY_MS: DurationMillis = 60 * 60_000;
 pub const NEAR_LIMIT_PERCENT: u64 = 90;
 
 /// CPU or memory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Resource {
     /// Thousandths of a core.
     Cpu,

@@ -9,3 +9,5 @@ pub use self::read::{
     run_usage,
 };
 pub use self::tracker::UsageTracker;
+
+pub(crate) use self::tracker::workloads_of;

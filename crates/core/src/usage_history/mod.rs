@@ -36,6 +36,9 @@ use serde::Deserialize;
 pub use self::find::find_prometheus;
 pub use self::query::{Grid, Subject, cpu_query, memory_query};
 
+pub(crate) use self::answer::reason;
+pub(crate) use self::query::{CONTAINERS, INVENTED, literal, string};
+
 use self::answer::{Answer, Curve};
 use crate::live::{ApiRequest, ApiTransport, HasCode, TransportError, params_of};
 use crate::overview::probe::percent_encode;
@@ -59,7 +62,7 @@ pub struct Unreadable {
 }
 
 impl Unreadable {
-    fn of(target: &PrometheusTarget, code: Code) -> Self {
+    pub(crate) fn of(target: &PrometheusTarget, code: Code) -> Self {
         // The codes of a connection are about the API server, not about the Service.
         let named = code.family() == CodeFamily::UsageHistory;
         Unreadable {
@@ -125,7 +128,7 @@ async fn curve(
 
 /// What a failed answer means. `from_server`: the API server wrote it, not what answers
 /// behind the Service.
-fn code_of(status: StatusCode, from_server: bool) -> Code {
+pub(crate) fn code_of(status: StatusCode, from_server: bool) -> Code {
     match status {
         StatusCode::FORBIDDEN if from_server => Code::UsageHistoryForbidden,
         StatusCode::UNAUTHORIZED if from_server => Code::AuthUnauthorized,
@@ -142,7 +145,7 @@ fn code_of(status: StatusCode, from_server: bool) -> Code {
 }
 
 /// Whether `body` is the `Status` of an API server.
-fn is_status(body: &[u8]) -> bool {
+pub(crate) fn is_status(body: &[u8]) -> bool {
     #[derive(Deserialize)]
     struct Kind {
         kind: String,
@@ -152,20 +155,10 @@ fn is_status(body: &[u8]) -> bool {
 
 /// The request for one curve. `None` when the Service cannot be in a path.
 fn range_request(target: &PrometheusTarget, query: &str, grid: Grid) -> Option<ApiRequest> {
-    if !target.is_valid() {
-        return None;
-    }
-    let prefix = match target.path.as_str() {
-        "" => String::new(),
-        path => format!("/{path}"),
-    };
+    let root = proxy_path(target)?;
     get(
         &format!(
-            "/api/v1/namespaces/{}/services/{}:{}/proxy{prefix}/api/v1/query_range?query={}\
-             &start={}&end={}&step={}&timeout={QUERY_TIMEOUT}",
-            target.namespace,
-            target.service,
-            target.port,
+            "{root}/api/v1/query_range?query={}&start={}&end={}&step={}&timeout={QUERY_TIMEOUT}",
             percent_encode(query),
             grid.start.div_euclid(1_000),
             grid.end.div_euclid(1_000),
@@ -173,6 +166,38 @@ fn range_request(target: &PrometheusTarget, query: &str, grid: Grid) -> Option<A
         ),
         "application/json",
     )
+}
+
+/// The request for the numbers of one instant. `None` when the Service cannot be in a path.
+pub(crate) fn instant_request(
+    target: &PrometheusTarget,
+    query: &str,
+    at: UnixMillis,
+) -> Option<ApiRequest> {
+    let root = proxy_path(target)?;
+    get(
+        &format!(
+            "{root}/api/v1/query?query={}&time={}&timeout={QUERY_TIMEOUT}",
+            percent_encode(query),
+            at.div_euclid(1_000),
+        ),
+        "application/json",
+    )
+}
+
+/// The path of the Prometheus behind the API server.
+fn proxy_path(target: &PrometheusTarget) -> Option<String> {
+    if !target.is_valid() {
+        return None;
+    }
+    let prefix = match target.path.as_str() {
+        "" => String::new(),
+        path => format!("/{path}"),
+    };
+    Some(format!(
+        "/api/v1/namespaces/{}/services/{}:{}/proxy{prefix}",
+        target.namespace, target.service, target.port,
+    ))
 }
 
 fn get(path: &str, accept: &'static str) -> Option<ApiRequest> {
@@ -185,7 +210,7 @@ fn get(path: &str, accept: &'static str) -> Option<ApiRequest> {
 
 /// Sends `request` once and reads its answer, whatever its status, up to `limit` bytes and
 /// within `deadline`. `failed` names what was asked.
-async fn send(
+pub(crate) async fn send(
     transport: &dyn ApiTransport,
     request: ApiRequest,
     limit: usize,
