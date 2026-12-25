@@ -1,9 +1,11 @@
-//! Fixture data of the way of a request: an Ingress, its Services, their EndpointSlices and
-//! their Pods, whole or broken at one place. Every name, host and address is invented.
+//! Fixture data of the way of a request: an Ingress or an HTTPRoute with its Gateways, its
+//! Services, their EndpointSlices and their Pods, whole or broken at one place. Every name, host
+//! and address is invented.
 
 use kd_api::reach::{
-    Backing, BreakGravity, BreakKind, IngressHop, NearHop, PodHop, PodsHop, PoliciesHop, PortHop,
-    Reach, ReachBreak, ReachState, Route, ServiceHop, SlicesHop, TlsHop, WorkloadHop, ingresses,
+    Backing, BreakGravity, BreakKind, GATEWAY_GROUP, GatewayHop, IngressHop, NearHop, PodHop,
+    PodsHop, PoliciesHop, PortHop, Reach, ReachBreak, ReachState, Route, RouteHop, RouteTo,
+    ServiceHop, SlicesHop, TlsHop, Verdict, WorkloadHop, gateways, http_routes, ingresses,
     services,
 };
 use kd_api::resources::cert_manager::ChainRead;
@@ -26,6 +28,39 @@ pub fn service(name: &str) -> ObjectKey {
 /// The Ingress.
 pub fn ingress() -> ObjectKey {
     ObjectKey::namespaced(Kind::Resource(ingresses()), NAMESPACE, "shop")
+}
+
+/// The HTTPRoute.
+pub fn http_route() -> ObjectKey {
+    ObjectKey::namespaced(Kind::Resource(http_routes()), NAMESPACE, "shop")
+}
+
+/// A Gateway of the namespace `infra`, that is ready and took the HTTPRoute.
+pub fn gateway(name: &str) -> GatewayHop {
+    GatewayHop {
+        key: ObjectKey::namespaced(Kind::Resource(gateways()), "infra", name),
+        read: ChainRead::Listed,
+        exists: true,
+        class: "envoy".to_string(),
+        class_read: None,
+        programmed: true,
+        addresses: "203.0.113.10".to_string(),
+        asked: Vec::new(),
+        listeners: vec![
+            "http 80/HTTP".to_string(),
+            "https 443/HTTPS *.example.com".to_string(),
+        ],
+        accepted: true,
+    }
+}
+
+/// What a controller says.
+pub fn verdict(condition: &str, reason: &str, message: &str) -> Verdict {
+    Verdict {
+        condition: condition.to_string(),
+        reason: reason.to_string(),
+        message: message.to_string(),
+    }
 }
 
 /// A Pod.
@@ -142,6 +177,28 @@ pub fn not_ready(name: &str) -> ServiceHop {
     hop
 }
 
+/// One route to a Service of the namespace.
+pub fn route(from: &str, service: &str, port: &str, weight: Option<u32>) -> Route {
+    Route {
+        from: from.to_string(),
+        to: RouteTo::Service {
+            namespace: NAMESPACE.to_string(),
+            name: service.to_string(),
+            port: Some(port.to_string()),
+            weight,
+        },
+    }
+}
+
+/// The HTTPRoute with these Gateways and these routes.
+pub fn route_hop(gateways: Vec<GatewayHop>, routes: Vec<Route>) -> RouteHop {
+    RouteHop {
+        gateways,
+        routes,
+        ..RouteHop::default()
+    }
+}
+
 /// The Ingress with these routes: host and path, Service, port.
 pub fn ingress_hop(routes: &[(&str, &str, &str)]) -> IngressHop {
     IngressHop {
@@ -150,11 +207,7 @@ pub fn ingress_hop(routes: &[(&str, &str, &str)]) -> IngressHop {
         addresses: "203.0.113.10".to_string(),
         routes: routes
             .iter()
-            .map(|(from, service, port)| Route {
-                from: from.to_string(),
-                service: Some(service.to_string()),
-                port: Some(port.to_string()),
-            })
+            .map(|(from, service, port)| route(from, service, port, None))
             .collect(),
         tls: vec![TlsHop {
             secret: "shop-tls".to_string(),
@@ -177,6 +230,20 @@ pub fn found(
         gravity,
         certain,
         service,
+        gateway: None,
+    }
+}
+
+/// A break of the Gateway at this index.
+pub fn at_gateway(
+    what: BreakKind,
+    gravity: BreakGravity,
+    certain: bool,
+    gateway: usize,
+) -> ReachBreak {
+    ReachBreak {
+        gateway: Some(gateway),
+        ..found(what, gravity, certain, None)
     }
 }
 
@@ -191,6 +258,7 @@ pub fn to_service(hop: ServiceHop, breaks: Vec<ReachBreak>) -> Reach {
         start: hop.key.clone(),
         read_at: NOW,
         ingress: None,
+        route: None,
         services: vec![hop],
         more_services: 0,
         breaks,
@@ -203,14 +271,28 @@ pub fn from_ingress(hop: IngressHop, services: Vec<ServiceHop>, breaks: Vec<Reac
         start: ingress(),
         read_at: NOW,
         ingress: Some(hop),
+        route: None,
         services,
         more_services: 0,
         breaks,
     }
 }
 
-/// Serves the Services and the Ingresses in `fixture`, listable and watchable: their sidebar
-/// entries and the name of their kind show.
+/// The way from the HTTPRoute.
+pub fn from_route(hop: RouteHop, services: Vec<ServiceHop>, breaks: Vec<ReachBreak>) -> Reach {
+    Reach {
+        start: http_route(),
+        read_at: NOW,
+        ingress: None,
+        route: Some(hop),
+        services,
+        more_services: 0,
+        breaks,
+    }
+}
+
+/// Serves the Services, the Ingresses and the kinds of the Gateway API in `fixture`, listable and
+/// watchable: their sidebar entries and the name of their kind show.
 pub fn serve(fixture: &mut Fixture) {
     let kind = |id, name: &str, group: &str, plural: &str| ResourceKind {
         id,
@@ -230,6 +312,8 @@ pub fn serve(fixture: &mut Fixture) {
     kinds.kinds.extend([
         kind(services(), "Service", "", "services"),
         kind(ingresses(), "Ingress", group, "ingresses"),
+        kind(http_routes(), "HTTPRoute", GATEWAY_GROUP, "httproutes"),
+        kind(gateways(), "Gateway", GATEWAY_GROUP, "gateways"),
     ]);
     fixture.kinds = std::sync::Arc::new(kinds);
 }

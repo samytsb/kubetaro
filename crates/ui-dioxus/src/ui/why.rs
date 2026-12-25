@@ -1,7 +1,8 @@
 //! The shared "Why?" component: one look for the issue pane of the Issues screen and the
 //! Why tab of a detail, whatever the object. It draws the model of [`crate::why_chain`], filled by one of
 //! its four adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
-//! Application, a cert-manager Certificate, the way of a request (a Service, an Ingress).
+//! Application, a cert-manager Certificate, the way of a request (a Service, an Ingress, an
+//! HTTPRoute).
 //!
 //! Top to bottom: the header (an eyebrow with the severity and "since HH:MM", the cause
 //! as a 17 px sentence, "Root cause" and "Affected"), a "Why" rule with the live
@@ -109,7 +110,7 @@ enum Source {
     Argo(ObjectKey),
     /// A cert-manager Certificate, from its detail.
     Cert(ObjectKey),
-    /// A Service or an Ingress, from the way of a request the host followed.
+    /// A Service, an Ingress or an HTTPRoute, from the way of a request the host followed.
     Reach(ObjectKey),
     /// The issue highlighted on the Issues screen.
     Issue,
@@ -126,7 +127,7 @@ fn summary_source(key: ObjectKey) -> Option<Source> {
 }
 
 /// Whether the "Why?" of `key` comes with its detail (an Application, a Certificate, a
-/// Service, an Ingress): the Why tab of its detail draws it, with nothing asked for.
+/// Service, an Ingress, an HTTPRoute): the Why tab of its detail draws it, with nothing asked for.
 pub fn has_summary_why(key: &ObjectKey) -> bool {
     summary_source(key.clone()).is_some()
 }
@@ -363,9 +364,9 @@ fn cursor(view: &View) -> Option<ChainFocus> {
     }
 }
 
-/// Whether the Why tab of an Application, a Certificate, a Service or an Ingress gets its
-/// red dot: its "Why?" has a cause (a proven one for a Service or an Ingress). `None` for
-/// any other object.
+/// Whether the Why tab of an Application, a Certificate, a Service, an Ingress or an
+/// HTTPRoute gets its red dot: its "Why?" has a cause (a proven one for the last three).
+/// `None` for any other object.
 pub fn summary_has_cause(view: &View) -> Option<bool> {
     let detail = view.ui.detail.as_ref()?;
     if let Source::Reach(key) = summary_source(detail.key.clone())? {
@@ -625,8 +626,9 @@ fn shown_with(
                     i { class: "ln" }
                 }
                 dl { class: "why-kv",
-                    for (label , value , mono) in facts.rows.iter() {
-                        div { key: "{label}", class: "why-kv-row",
+                    // Two rows may have the same label: a path that goes to two Services.
+                    for (index , (label , value , mono)) in facts.rows.iter().enumerate() {
+                        div { key: "{index}", class: "why-kv-row",
                             dt { "{label}" }
                             dd { class: if *mono { "mono" } else { "" }, "{value}" }
                         }

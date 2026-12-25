@@ -8,8 +8,8 @@ views, their tokens, the detail, their search, their columns, the menu of a row 
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
 frame, M1 to M10 for the CPU and memory used, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
-"Pourquoi ?" of a Service and of an Ingress), C1 to C6 for the cluster assistant, N1 for
-the newer versions of the app. A change to a rule is written here
+"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), C1 to C6 for the cluster assistant,
+N1 for the newer versions of the app. A change to a rule is written here
 first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -153,7 +153,7 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   from its expiry and whose renewal is not overdue has one quiet line. Its key/value
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision;
-- the way of a request, for a Service and an Ingress: rules W1 to W7.
+- the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7.
 
 The cause comes first and the start last. A step is what stands between two named edges:
 one object, or siblings (the resources of an Application, a group and its members). In the
@@ -1508,8 +1508,8 @@ Pods), "Fichiers" (a Pod, F1), "YAML". "Pourquoi" is there only while the object
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
-Service and an Ingress always have it, since only following a request says whether it
-stops; its dot is lit by a proven problem only (W4). A
+Service, an Ingress and an HTTPRoute always have it, since only following a request says
+whether it stops; its dot is lit by a proven problem only (W4). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
 relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
@@ -1526,7 +1526,7 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing; the one of a
-Service or an Ingress is read when the detail opens (W2). The tab
+Service, an Ingress or an HTTPRoute is read when the detail opens (W2). The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
 most, so that its lines stay readable.
 
@@ -1621,8 +1621,8 @@ that list first (V4), which lists its kind as its page does when it was not show
 already; a Secret opens over the screen shown instead, so opening it never starts the
 list of the Secrets of every namespace: only its metadata GET is sent.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
-(the YAML tab once more after such a hide). Opening a Service or an Ingress also reads what
-stands on the way of a request (W2).
+(the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
+also reads what stands on the way of a request (W2).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
@@ -2638,21 +2638,22 @@ reach of the assistant, which can neither open this tab nor propose a copy.
 
 ## W1 to W7: the way of a request
 
-**W1. What is followed.** The "Pourquoi ?" of a Service and of an Ingress follows a request
-from the Ingress to its Service, to the EndpointSlices of the Service, to its Pods, and shows
-the first place where it stops, with the fact that proves it. Read only: nothing on the tab
-changes the cluster. `w` opens it from the lists of the Services and of the Ingresses, the
-tab is always there (D3), and `y` copies it as every other chain (R9). An `HTTPRoute` of the
-Gateway API is not followed.
+**W1. What is followed.** The "Pourquoi ?" of a Service, of an Ingress and of an HTTPRoute
+follows a request from the Ingress, or from the Gateway to the HTTPRoute of the Gateway API, to
+its Service, to the EndpointSlices of the Service, to its Pods, and shows the first place where
+it stops, with the fact that proves it. Read only: nothing on the tab changes the cluster. `w`
+opens it from the lists of these three kinds, the tab is always there (D3), and `y` copies it
+as every other chain (R9). The other routes of the Gateway API (`GRPCRoute`, `TLSRoute`…) are
+not followed; a Gateway has no "Pourquoi ?" of its own, it is a step of the one of its routes.
 
 **W2. What is read, and when.** Opening the detail of the object reads the way once; nothing
 is read in a list. The Pods are those the app already follows, without a request. The rest is
-a few requests on that one namespace, with the limits written in [network.md](network.md),
-and no new watch. The way is read again when its Pods change, when its object changes in its
-list, after a confirmed action, and every 30 s while something is wrong or could not be read
-(what fixes it is often another object), never twice in 3 s. A whole way is not read again on
-its own. Leaving the detail stops everything. "lu à HH:MM" says when it was read. Offline,
-what was read stays.
+a few requests on that one namespace, and on those an HTTPRoute sends to, with the limits
+written in [network.md](network.md), and no new watch. The way is read again when its Pods
+change, when its object changes in its list, after a confirmed action, and every 30 s while
+something is wrong or could not be read (what fixes it is often another object), never twice
+in 3 s. A whole way is not read again on its own. Leaving the detail stops everything. "lu à
+HH:MM" says when it was read. Offline, what was read stays.
 
 **W3. Where it stops.** A break is certain when the cluster proves it:
 - the Ingress names a class that does not exist (its older annotation needs none), sends to a
@@ -2668,7 +2669,26 @@ what was read stays.
 - a port of the Service goes to a port name that no selected Pod declares;
 - the EndpointSlices hold no ready address;
 - a LoadBalancer has no external address: "À surveiller", with the newest Warning Event of the
-  Service. From an Ingress, which does not need that address, it is not said.
+  Service. From an Ingress or an HTTPRoute, which do not need that address, it is not said.
+
+For an HTTPRoute, before its Services:
+- it names no parent, or a Gateway that does not exist, or one whose GatewayClass does not
+  exist (looked for only when no controller answered for the Gateway);
+- the controller of the Gateway says that the Gateway, or a listener the route comes in
+  through, is not ready. A Gateway that waits for its address (`AddressNotAssigned`) is "À
+  surveiller";
+- the Gateway does not accept the route (condition `Accepted`). The page explains the three
+  common reasons: the `allowedRoutes` of the listeners, their host names, a listener that does
+  not exist; for any other it gives the reason of the cluster;
+- no ReferenceGrant of the namespace of a Service lets the route send to it from its own;
+- the controller could not use a backend (condition `ResolvedRefs`) and nothing that was read
+  says which one. When what was read says the opposite, that answer is a lead: it is late;
+- the controller ignores some rules (condition `PartiallyInvalid`): "À surveiller".
+
+What a controller says is shown in its own words, its condition, its reason and its message.
+It is certain only when it is about the object as it is now (`observedGeneration`). A controller
+that has not answered for the route is a "Cause probable": it may be late, or not run. A break
+of one Gateway of several is "À surveiller", since requests still come in by another.
 
 The first one is the cause, in this order: what stops every request, then what bothers it.
 The others are in "Autres pistes". What rests on a list of Pods that is not live is a "Cause
@@ -2680,7 +2700,9 @@ offered.
 headline says that nothing blocks, and the lead is in "Autres pistes": a port number that no
 Pod declares while they declare others (a container can listen without declaring it), an
 Ingress without a class in a cluster that has no default one, an Ingress without an address (some
-controllers never write it), a Service without a selector and without an address. These are not
+controllers never write it), a Service without a selector and without an address, a rule of an
+HTTPRoute with neither a backend nor a redirect (a "Cause probable" when no rule has one), and
+all that is wrong behind a Service whose weight is 0, since nothing is sent to it. These are not
 problems, and the page says why: a Service without a selector, a headless one, an
 `ExternalName`, and a workload scaled to 0, named as a choice, without red nor dot. A NetworkPolicy that limits
 what comes in to the Pods is a line under the chain, "À vérifier", never a cause. None of this
@@ -2692,18 +2714,26 @@ Service it names stands right before it; Pods are 3 at most, those that are not 
 then a folded "+n Pods". An Ingress with several Services shows them side by side, each with
 its ready Pods, or only the one that breaks. Under it, "Routes" lists where each host and path
 goes, and the header says how many routes the cause concerns. The raw box is the proof: the
-selector, or the ports of the Service.
+selector, the ports of the Service, or the words of the controller.
+
+The Gateways of an HTTPRoute, 3 at most, stand after it, since the requests come from them
+("envoie par le listener https"); the one that keeps the requests out is the cause, so it comes
+first, and the route is "rattachée à" it. The weights and the several backends of a rule are
+shown in "Routes" and never judged. A backend that is not a Service, and a parent that is not a
+Gateway (a Service, for a mesh), are named and not followed. A rule that matches a header or a
+query parameter shows its name, never the value it must have.
 
 **W6. What could not be read.** A refused step (403) names the right that is missing and its
 `kubectl auth can-i` command, once, even when several Services miss it; it proves nothing, and
 the other steps are still shown. It is not asked again while the same detail stays open. The
 headline then says "rien ne bloque dans ce qui a pu être lu", never more. The same goes for a
-read that failed, for the Pods of a namespace the app does not follow, and for the Services past
-the tenth.
+read that failed, for the Pods of a namespace the app does not follow, for the Services past the
+tenth, and for the Gateways past the third.
 
-**W7. What it never says.** The app sends no request to the Service. Without a break, the page
-lists what was checked and says so; it never says that the Service answers. A TLS Secret is a
-name and whether it exists, read without its contents. The assistant does not read this chain.
+**W7. What it never says.** The app sends no request to the Service, nor to the Gateway.
+Without a break, the page lists what was checked and says so; it never says that the Service
+answers. A TLS Secret is a name and whether it exists, read without its contents. The assistant
+does not read this chain.
 
 ## C1 to C6: the cluster assistant
 
@@ -2859,8 +2889,8 @@ request), `latest` and `dismissed`. No table until the switch is used.
   its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
   an Application or a Certificate is the Why tab of its detail (from the palette,
   "Pourquoi ça échoue ?"); `w` in their table does nothing.
-- `w` works on the selected row of the Pods, ESO, Services and Ingresses lists, and in
-  their detail.
+- `w` works on the selected row of the Pods, ESO, Services, Ingresses and HTTPRoutes lists,
+  and in their detail.
   Switching screens closes the detail; the chain of the External Secrets list stays
   with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de

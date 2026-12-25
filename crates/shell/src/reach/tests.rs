@@ -4,11 +4,12 @@
 use std::cell::RefCell;
 
 use kd_api::freshness::Freshness;
-use kd_api::reach::{BreakKind, ingresses, services};
+use kd_api::reach::{BreakKind, http_routes, ingresses, services};
+use kd_api::resources::{KindCategory, ResourceKind};
 use kd_api::{Kind, Scope};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::model::{Condition, ConditionStatus, Meta, Pairs, Pod, Sym};
-use kd_core::reach::{read, read_workloads};
+use kd_core::reach::{GatewayVersions, read, read_workloads};
 use serde_json::{Value, json};
 
 use super::*;
@@ -139,7 +140,7 @@ impl Desk {
     }
 
     fn tick(&mut self, now: UnixMillis) -> Option<ReachTask> {
-        self.host.tick(now, true, &self.state)
+        self.host.tick(now, true, &self.state, &KindList::default())
     }
 
     /// The answer of the cluster to `task`.
@@ -150,17 +151,22 @@ impl Desk {
             .expect("a runtime");
         runtime.block_on(async {
             match task {
-                ReachTask::Read { id, start, refused } => ReachInput::Read {
+                ReachTask::Read {
                     id,
-                    outcome: read(&self.server, &start, &refused).await,
+                    start,
+                    versions,
+                    refused,
+                } => ReachInput::Read {
+                    id,
+                    outcome: read(&self.server, &start, &versions, &refused).await,
                 },
                 ReachTask::Workloads {
                     id,
-                    namespace,
+                    namespaces,
                     refused,
                 } => ReachInput::Workloads {
                     id,
-                    workloads: read_workloads(&self.server, &namespace, &refused).await,
+                    workloads: read_workloads(&self.server, &namespaces, &refused).await,
                 },
                 ReachTask::Cancel => panic!("nothing to answer"),
             }
@@ -185,7 +191,10 @@ fn the_way_is_read_once_when_a_service_opens_and_not_again_when_it_is_whole() {
     let mut other = ReachHost::new();
     let secret = ObjectKey::namespaced(Kind::Secret, "shop", "token");
     assert_eq!(other.navigated(Some(&secret)), None);
-    assert_eq!(other.tick(NOW, true, &state(&[])), None);
+    assert_eq!(
+        other.tick(NOW, true, &state(&[]), &KindList::default()),
+        None
+    );
 
     let mut desk = Desk::new(&[true]);
     let slice = json!([{"metadata": {"name": "web-1",
@@ -212,6 +221,47 @@ fn the_way_is_read_once_when_a_service_opens_and_not_again_when_it_is_whole() {
     let ingress = ObjectKey::namespaced(Kind::Resource(ingresses()), "shop", "shop");
     assert_eq!(desk.host.navigated(Some(&ingress)), None);
     assert!(desk.tick(NOW + 20 * AGAIN_MS).is_some());
+}
+
+/// The Gateway API is asked in the version of the kinds the cluster serves, and the workloads
+/// in the namespace of the Service an HTTPRoute sends to.
+#[test]
+fn an_http_route_is_read_in_its_version_and_its_services_where_they_are() {
+    const ROUTE: &str = "/apis/gateway.networking.k8s.io/v1beta1/namespaces/web/httproutes/shop";
+    let id = http_routes();
+    let kinds = KindList {
+        kinds: vec![ResourceKind {
+            id,
+            kind: Kind::Resource(id),
+            name: "HTTPRoute".to_string(),
+            group: "gateway.networking.k8s.io".to_string(),
+            version: "v1beta1".to_string(),
+            plural: "httproutes".to_string(),
+            namespaced: true,
+            can_list: true,
+            can_watch: true,
+            category: KindCategory::Network,
+            dedicated_page: false,
+        }],
+        ..KindList::default()
+    };
+    assert_ne!(GatewayVersions::served(&kinds), GatewayVersions::default());
+
+    let mut desk = Desk::new(&[]);
+    let route = json!({"kind": "HTTPRoute", "metadata": {"name": "shop"}, "spec": {"rules": [
+        {"backendRefs": [{"name": "web", "namespace": "shop", "port": 80}]}]}});
+    let route = FakeResponse::json(200, &route.to_string());
+    desk.server.always(RouteMatch::get(ROUTE), route);
+    let start = ObjectKey::namespaced(Kind::Resource(id), "web", "shop");
+    desk.host.navigated(Some(&start));
+    let task = desk.host.tick(NOW, true, &desk.state, &kinds);
+    let input = desk.answer(task.expect("a read"));
+    let next = desk.host.apply(input, &desk.state, NOW);
+    assert!(desk.server.requests().iter().any(|sent| sent.path == ROUTE));
+    match next {
+        Some(ReachTask::Workloads { namespaces, .. }) => assert_eq!(namespaces, ["shop"]),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -319,7 +369,9 @@ fn leaving_cancels_the_read_and_a_new_session_reads_again() {
     assert!(said(&mut desk.host).is_empty());
 
     let mut desk = Desk::new(&[false]);
-    assert_eq!(desk.host.tick(NOW, false, &desk.state), None, "offline");
+    let kinds = KindList::default();
+    let offline = desk.host.tick(NOW, false, &desk.state, &kinds);
+    assert_eq!(offline, None);
     let read = desk.tick(NOW).expect("a read");
     let lost = desk.answer(read);
     desk.host.session_ended();

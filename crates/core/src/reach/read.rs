@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use futures_util::future::{join, join_all, join4};
+use futures_util::future::{join, join_all, join3};
 use http::{HeaderValue, header};
 use kd_api::codes::Code;
 use kd_api::reach::{
-    IngressHop, MAX_ROUTES, MAX_SERVICES, MAX_TLS_SECRETS, PortHop, Route, TlsHop, WorkloadHop,
-    ingress_classes, ingresses, services,
+    IngressHop, MAX_ROUTES, MAX_SERVICES, MAX_TLS_SECRETS, PortHop, Route, RouteTo, TlsHop,
+    WorkloadHop, http_routes, ingress_classes, ingresses, services,
 };
 use kd_api::resources::ResourceId;
 use kd_api::resources::cert_manager::ChainRead;
@@ -20,6 +20,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::gateway::{Grant, RouteFacts};
+use super::versions::GatewayVersions;
 use crate::kinds::{SERVICE_NAME_LABEL, Selector};
 use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status};
 use crate::watch::{GetOutcome, get_metadata, get_object};
@@ -54,23 +56,36 @@ const DEFAULT_CLASS_ANNOTATION: &str = "ingressclass.kubernetes.io/is-default-cl
 /// The answer of one step: what it says, or why it could not be read.
 pub(super) type Step<T> = Result<T, ChainRead>;
 
-/// The reads the cluster refused (403) since the detail opened: each is asked once.
+/// The reads the cluster refused (403) since the detail opened, each with its namespace
+/// (`None` for a kind without one): each is asked once.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Refusals(BTreeSet<(&'static str, String)>);
+pub struct Refusals(BTreeSet<(&'static str, String, Option<String>)>);
 
 impl Refusals {
     /// The refusal to say again instead of asking.
-    fn known(&self, verb: &'static str, resource: &str) -> Option<ChainRead> {
-        self.0
-            .contains(&(verb, resource.to_string()))
-            .then(|| forbidden(verb, resource))
+    fn known(
+        &self,
+        verb: &'static str,
+        resource: &str,
+        namespace: Option<&str>,
+    ) -> Option<ChainRead> {
+        let asked = (verb, resource.to_string(), namespace.map(str::to_string));
+        self.0.contains(&asked).then(|| forbidden(verb, resource))
     }
 
-    /// Notes a refusal of `step`.
-    fn note<T>(&mut self, step: &Step<T>) {
-        if let Err(ChainRead::Forbidden { verb, resource }) = step {
+    /// Notes a refusal of `step`, asked in `namespace`.
+    pub(super) fn note<T>(&mut self, step: &Step<T>, namespace: Option<&str>) {
+        if let Err(read) = step {
+            self.note_read(read, namespace);
+        }
+    }
+
+    /// Notes `read` when it is a refusal.
+    pub(super) fn note_read(&mut self, read: &ChainRead, namespace: Option<&str>) {
+        if let ChainRead::Forbidden { verb, resource } = read {
             let verb = if verb == "list" { "list" } else { "get" };
-            self.0.insert((verb, resource.clone()));
+            let asked = (verb, resource.clone(), namespace.map(str::to_string));
+            self.0.insert(asked);
         }
     }
 }
@@ -80,14 +95,79 @@ impl Refusals {
 pub struct ReachFacts {
     pub(super) start: ObjectKey,
     pub(super) ingress: Option<IngressFacts>,
+    pub(super) route: Option<RouteFacts>,
     pub(super) services: Vec<ServiceRead>,
     pub(super) more_services: u32,
+    /// What was read in each namespace a Service is in.
+    pub(super) spaces: BTreeMap<String, SpaceFacts>,
+    /// What was refused, for the next read.
+    pub refused: Refusals,
+}
+
+/// What was read once in one namespace, for all its Services.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SpaceFacts {
     /// The addresses of each Service, by name; and whether the list was cut.
     pub(super) slices: Step<(BTreeMap<String, SliceFacts>, bool)>,
     /// The NetworkPolicies that limit what comes in, with what they select.
     pub(super) policies: Step<Vec<(String, Selector)>>,
-    /// What was refused, for the next read.
-    pub refused: Refusals,
+    /// The ReferenceGrants, and whether the list was cut; `None`: none is needed.
+    pub(super) grants: Option<Step<(Vec<Grant>, bool)>>,
+}
+
+/// What stands behind the start: its Services, and what was read in their namespaces.
+pub(super) struct Behind {
+    pub(super) services: Vec<ServiceRead>,
+    pub(super) more_services: u32,
+    pub(super) spaces: BTreeMap<String, SpaceFacts>,
+}
+
+/// One Service an Ingress or an HTTPRoute sends to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Wanted {
+    namespace: String,
+    name: String,
+    /// The ports asked for, once each.
+    asked: Vec<String>,
+    /// Nothing is sent to it: its weight is 0 everywhere.
+    idle: bool,
+}
+
+/// Adds one backend to the Services `wanted`: a Service is followed once, whatever the
+/// number of routes to it. What a backend of weight 0 asks for counts only while nothing
+/// else is sent to its Service.
+pub(super) fn want(
+    wanted: &mut Vec<Wanted>,
+    namespace: &str,
+    name: &str,
+    port: Option<String>,
+    idle: bool,
+) {
+    let at = wanted
+        .iter()
+        .position(|known| known.namespace == namespace && known.name == name);
+    let Some(known) = at.and_then(|at| wanted.get_mut(at)) else {
+        wanted.push(Wanted {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            asked: port.into_iter().collect(),
+            idle,
+        });
+        return;
+    };
+    match (known.idle, idle) {
+        (false, true) => return,
+        (true, false) => {
+            known.idle = false;
+            known.asked.clear();
+        }
+        _ => {}
+    }
+    if let Some(port) = port
+        && !known.asked.contains(&port)
+    {
+        known.asked.push(port);
+    }
 }
 
 /// An Ingress as read.
@@ -102,8 +182,10 @@ pub(super) struct IngressFacts {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ServiceRead {
     pub(super) key: ObjectKey,
-    /// The ports the Ingress asks for.
+    /// The ports the Ingress or the HTTPRoute asks for.
     pub(super) asked: Vec<String>,
+    /// Nothing is sent to it: its weight is 0 everywhere.
+    pub(super) idle: bool,
     /// `None`: it does not exist.
     pub(super) step: Step<Option<ServiceFacts>>,
 }
@@ -129,15 +211,28 @@ pub(super) struct SliceFacts {
     pub(super) targets: BTreeMap<String, bool>,
 }
 
-/// The workloads of a namespace, as read.
+/// The workloads of some namespaces, as read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkloadFacts {
+    pub(super) spaces: BTreeMap<String, SpaceWorkloads>,
+    /// What was refused, for the next read.
+    pub refused: Refusals,
+}
+
+impl WorkloadFacts {
+    /// Whether the workloads of `namespace` were asked for.
+    pub fn holds(&self, namespace: &str) -> bool {
+        self.spaces.contains_key(namespace)
+    }
+}
+
+/// The workloads of one namespace.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SpaceWorkloads {
     /// Each with the labels of its Pod template.
     pub(super) workloads: Vec<(WorkloadHop, BTreeMap<String, String>)>,
     /// Why one of the two lists could not be read.
     pub(super) read: ChainRead,
-    /// What was refused, for the next read.
-    pub refused: Refusals,
 }
 
 /// How a read ended.
@@ -151,11 +246,12 @@ pub enum ReadOutcome {
     Unread(ChainRead),
 }
 
-/// Reads the way of a request from `start`, a Service or an Ingress. What `refused` holds is
-/// not asked again.
+/// Reads the way of a request from `start`, a Service, an Ingress or an HTTPRoute, whose
+/// kinds the cluster serves in `versions`. What `refused` holds is not asked again.
 pub async fn read(
     transport: &dyn ApiTransport,
     start: &ObjectKey,
+    versions: &GatewayVersions,
     refused: &Refusals,
 ) -> ReadOutcome {
     let reader = Reader { transport, refused };
@@ -165,34 +261,45 @@ pub async fn read(
     match start.kind {
         Kind::Resource(id) if id == services() => reader.way_of_service(start, namespace).await,
         Kind::Resource(id) if id == ingresses() => reader.way_of_ingress(start, namespace).await,
+        Kind::Resource(id) if id == http_routes() => {
+            reader.way_of_route(start, namespace, versions).await
+        }
         _ => ReadOutcome::Gone,
     }
 }
 
-/// Reads the Deployments and the StatefulSets of `namespace`: their replicas and the labels
+/// Reads the Deployments and the StatefulSets of `namespaces`: their replicas and the labels
 /// of their Pods, and nothing else of them is kept.
 pub async fn read_workloads(
     transport: &dyn ApiTransport,
-    namespace: &str,
+    namespaces: &[String],
     refused: &Refusals,
 ) -> WorkloadFacts {
     let reader = Reader { transport, refused };
-    let (deployments, stateful_sets) = join(
-        reader.workloads(namespace, "deployments", "Deployment"),
-        reader.workloads(namespace, "statefulsets", "StatefulSet"),
-    )
+    let found = join_all(namespaces.iter().map(|namespace| {
+        join(
+            reader.workloads(namespace, "deployments", "Deployment"),
+            reader.workloads(namespace, "statefulsets", "StatefulSet"),
+        )
+    }))
     .await;
     let mut facts = WorkloadFacts {
-        workloads: Vec::new(),
-        read: ChainRead::Listed,
+        spaces: BTreeMap::new(),
         refused: refused.clone(),
     };
-    for step in [stateful_sets, deployments] {
-        facts.refused.note(&step);
-        match step {
-            Ok(found) => facts.workloads.extend(found),
-            Err(read) => facts.read = read,
+    for (namespace, (deployments, stateful_sets)) in namespaces.iter().zip(found) {
+        let mut space = SpaceWorkloads {
+            workloads: Vec::new(),
+            read: ChainRead::Listed,
+        };
+        for step in [stateful_sets, deployments] {
+            facts.refused.note(&step, Some(namespace));
+            match step {
+                Ok(found) => space.workloads.extend(found),
+                Err(read) => space.read = read,
+            }
         }
+        facts.spaces.insert(namespace.clone(), space);
     }
     facts
 }
@@ -204,7 +311,7 @@ fn forbidden(verb: &str, resource: &str) -> ChainRead {
     }
 }
 
-fn spec(kind: Kind, group: &str, plural: &str, namespaced: bool) -> ResourceSpec {
+pub(super) fn spec(kind: Kind, group: &str, plural: &str, namespaced: bool) -> ResourceSpec {
     ResourceSpec {
         kind,
         group: group.to_string(),
@@ -224,9 +331,9 @@ fn resource_name(spec: &ResourceSpec) -> String {
     }
 }
 
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     transport: &'a dyn ApiTransport,
-    refused: &'a Refusals,
+    pub(super) refused: &'a Refusals,
 }
 
 impl Reader<'_> {
@@ -240,25 +347,21 @@ impl Reader<'_> {
         let alias = service.external_name.is_some();
         let names: &[&str] = if alias { &[] } else { &[&start.name] };
         let selects = !alias && !service.selector.is_empty();
-        let (slices, policies) = join(
-            self.slices(namespace, names),
-            self.policies(namespace, selects),
-        )
-        .await;
+        let space = self.space(namespace, names, selects, None).await;
         let mut refused = self.refused.clone();
-        refused.note(&slices);
-        refused.note(&policies);
+        space.note(&mut refused, namespace);
         ReadOutcome::Read(Box::new(ReachFacts {
             start: start.clone(),
             ingress: None,
+            route: None,
             services: vec![ServiceRead {
                 key: start.clone(),
                 asked: Vec::new(),
+                idle: false,
                 step: Ok(Some(service)),
             }],
             more_services: 0,
-            slices,
-            policies,
+            spaces: BTreeMap::from([(namespace.to_string(), space)]),
             refused,
         }))
     }
@@ -270,46 +373,26 @@ impl Reader<'_> {
             Ok(None) => return ReadOutcome::Gone,
             Err(read) => return ReadOutcome::Unread(read),
         };
-        let mut hop = ingress_hop(&object);
-        let mut wanted: Vec<(String, Vec<String>)> = Vec::new();
-        for route in all_routes(&object) {
-            let Some(name) = route.service else {
-                continue;
-            };
-            let at = match wanted.iter().position(|(known, _)| *known == name) {
-                Some(at) => at,
-                None => {
-                    wanted.push((name, Vec::new()));
-                    wanted.len() - 1
-                }
-            };
-            if let (Some((_, asked)), Some(port)) = (wanted.get_mut(at), route.port)
-                && !asked.contains(&port)
-            {
-                asked.push(port);
+        let mut hop = ingress_hop(&object, namespace);
+        let mut wanted: Vec<Wanted> = Vec::new();
+        for route in all_routes(&object, namespace) {
+            if let RouteTo::Service { name, port, .. } = route.to {
+                want(&mut wanted, namespace, &name, port, false);
             }
         }
-        let more_services = count(wanted.len().saturating_sub(MAX_SERVICES));
-        wanted.truncate(MAX_SERVICES);
-        let names: Vec<&str> = wanted.iter().map(|(name, _)| name.as_str()).collect();
         let secrets: Vec<String> = hop.tls.iter().map(|tls| tls.secret.clone()).collect();
-        let (((class_read, class_missing, default_class), tls), found, slices, policies) = join4(
-            join(
-                self.class(&hop),
-                join_all(secrets.iter().map(|name| self.secret(namespace, name))),
-            ),
-            join_all(names.iter().map(|name| self.service(namespace, name))),
-            self.slices(namespace, &names),
-            self.policies(namespace, !names.is_empty()),
+        let mut refused = self.refused.clone();
+        let ((class_read, class_missing, default_class), tls, behind) = join3(
+            self.class(&hop),
+            join_all(secrets.iter().map(|name| self.secret(namespace, name))),
+            self.behind(wanted, None),
         )
         .await;
-        let mut refused = self.refused.clone();
-        refused.note(&slices);
-        refused.note(&policies);
-        found.iter().for_each(|step| refused.note(step));
-        tls.iter().for_each(|step| refused.note(step));
+        behind.note(&mut refused);
+        tls.iter()
+            .for_each(|step| refused.note(step, Some(namespace)));
         if let Some(read) = &class_read {
-            refused.note::<()>(&Err(read.clone()));
+            refused.note_read(read, None);
         }
         hop.class_read = class_read;
         hop.default_class = default_class;
@@ -322,35 +405,107 @@ impl Reader<'_> {
                 Err(read) => hop.read = read,
             }
         }
-        let services = wanted
-            .iter()
-            .zip(found)
-            .map(|((name, asked), step)| ServiceRead {
-                key: ObjectKey::namespaced(Kind::Resource(services()), namespace, name),
-                asked: asked.clone(),
-                step,
-            })
-            .collect();
         ReadOutcome::Read(Box::new(ReachFacts {
             start: start.clone(),
             ingress: Some(IngressFacts { hop, class_missing }),
-            services,
-            more_services,
-            slices,
-            policies,
+            route: None,
+            services: behind.services,
+            more_services: behind.more_services,
+            spaces: behind.spaces,
             refused,
         }))
     }
 
+    /// The Services `wanted`, [`MAX_SERVICES`] at most, and what stands in their namespaces.
+    /// `route`: the namespace of the HTTPRoute that sends to them, whose ReferenceGrants are
+    /// read in every other one, and the version they are served in.
+    pub(super) async fn behind(
+        &self,
+        mut wanted: Vec<Wanted>,
+        route: Option<(&str, &str)>,
+    ) -> Behind {
+        let more_services = count(wanted.len().saturating_sub(MAX_SERVICES));
+        wanted.truncate(MAX_SERVICES);
+        let mut names: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for service in &wanted {
+            let known = names.entry(&service.namespace).or_default();
+            known.push(&service.name);
+        }
+        let (found, spaces) = join(
+            join_all(
+                wanted
+                    .iter()
+                    .map(|service| self.service(&service.namespace, &service.name)),
+            ),
+            join_all(names.iter().map(|(namespace, names)| {
+                let grants = route.filter(|(own, _)| own != namespace);
+                self.space(namespace, names, true, grants.map(|(_, version)| version))
+            })),
+        )
+        .await;
+        let spaces = names
+            .keys()
+            .map(|namespace| namespace.to_string())
+            .zip(spaces)
+            .collect();
+        let services = wanted
+            .into_iter()
+            .zip(found)
+            .map(|(service, step)| ServiceRead {
+                key: ObjectKey::namespaced(
+                    Kind::Resource(services()),
+                    &service.namespace,
+                    &service.name,
+                ),
+                asked: service.asked,
+                idle: service.idle,
+                step,
+            })
+            .collect();
+        Behind {
+            services,
+            more_services,
+            spaces,
+        }
+    }
+
+    /// What is read once in `namespace` for its Services `names`. `grants`: the version of
+    /// the ReferenceGrants, when they matter.
+    async fn space(
+        &self,
+        namespace: &str,
+        names: &[&str],
+        selects: bool,
+        grants: Option<&str>,
+    ) -> SpaceFacts {
+        let read_grants = async {
+            match grants {
+                Some(version) => Some(self.grants(namespace, version).await),
+                None => None,
+            }
+        };
+        let (slices, policies, grants) = join3(
+            self.slices(namespace, names),
+            self.policies(namespace, selects),
+            read_grants,
+        )
+        .await;
+        SpaceFacts {
+            slices,
+            policies,
+            grants,
+        }
+    }
+
     /// GETs one object: `None` when it does not exist.
-    async fn object(
+    pub(super) async fn object(
         &self,
         spec: &ResourceSpec,
         namespace: Option<&str>,
         name: &str,
     ) -> Step<Option<Value>> {
         let resource = resource_name(spec);
-        if let Some(read) = self.refused.known("get", &resource) {
+        if let Some(read) = self.refused.known("get", &resource, namespace) {
             return Err(read);
         }
         match get_object(self.transport, spec, namespace, name, MAX_OBJECT_BYTES).await {
@@ -375,7 +530,7 @@ impl Reader<'_> {
 
     /// Whether a Secret exists: its metadata is asked for, and dropped at once.
     async fn secret(&self, namespace: &str, name: &str) -> Step<bool> {
-        if let Some(read) = self.refused.known("get", "secrets") {
+        if let Some(read) = self.refused.known("get", "secrets", Some(namespace)) {
             return Err(read);
         }
         let spec = ResourceSpec::secrets_metadata();
@@ -517,14 +672,14 @@ impl Reader<'_> {
     }
 
     /// One page of a list, and whether the cluster holds more.
-    async fn list<T: DeserializeOwned>(
+    pub(super) async fn list<T: DeserializeOwned>(
         &self,
         spec: &ResourceSpec,
         namespace: Option<&str>,
         params: ListParams,
     ) -> Step<(Vec<T>, bool)> {
         let resource = resource_name(spec);
-        if let Some(read) = self.refused.known("list", &resource) {
+        if let Some(read) = self.refused.known("list", &resource, namespace) {
             return Err(read);
         }
         let failed = |code: Code| ChainRead::Failed { code };
@@ -574,12 +729,35 @@ impl Reader<'_> {
     }
 }
 
-fn count(len: usize) -> u32 {
+impl SpaceFacts {
+    /// Notes what was refused in `namespace`.
+    fn note(&self, refused: &mut Refusals, namespace: &str) {
+        refused.note(&self.slices, Some(namespace));
+        refused.note(&self.policies, Some(namespace));
+        if let Some(grants) = &self.grants {
+            refused.note(grants, Some(namespace));
+        }
+    }
+}
+
+impl Behind {
+    /// Notes what was refused behind the start.
+    pub(super) fn note(&self, refused: &mut Refusals) {
+        for (namespace, space) in &self.spaces {
+            space.note(refused, namespace);
+        }
+        for service in &self.services {
+            refused.note(&service.step, service.key.namespace.as_deref());
+        }
+    }
+}
+
+pub(super) fn count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
 /// The text at a JSON pointer, safe to show.
-fn text(object: &Value, pointer: &str) -> Option<String> {
+pub(super) fn text(object: &Value, pointer: &str) -> Option<String> {
     object
         .pointer(pointer)
         .and_then(Value::as_str)
@@ -588,7 +766,7 @@ fn text(object: &Value, pointer: &str) -> Option<String> {
 }
 
 /// A port of a spec: a name or a number.
-fn port_text(value: Option<&Value>) -> Option<(String, bool)> {
+pub(super) fn port_text(value: Option<&Value>) -> Option<(String, bool)> {
     match value? {
         Value::Number(number) => Some((number.to_string(), false)),
         Value::String(name) if !name.is_empty() => {
@@ -661,16 +839,26 @@ fn addresses(object: &Value) -> String {
 }
 
 /// Every route of an Ingress, in the order of its spec, the default backend last.
-fn all_routes(object: &Value) -> Vec<Route> {
+fn all_routes(object: &Value, namespace: &str) -> Vec<Route> {
+    let port_of = |backend: &Value| {
+        let port = backend.pointer("/service/port")?;
+        port_text(port.get("name"))
+            .or_else(|| port_text(port.get("number")))
+            .map(|(port, _)| port)
+    };
+    let service = |backend: &Value| {
+        Some(RouteTo::Service {
+            namespace: namespace.to_string(),
+            name: text(backend, "/service/name")?,
+            port: port_of(backend),
+            weight: None,
+        })
+    };
     let route = |from: String, backend: Option<&Value>| Route {
         from,
-        service: backend.and_then(|backend| text(backend, "/service/name")),
-        port: backend.and_then(|backend| {
-            let port = backend.pointer("/service/port")?;
-            port_text(port.get("name"))
-                .or_else(|| port_text(port.get("number")))
-                .map(|(port, _)| port)
-        }),
+        to: backend
+            .and_then(service)
+            .unwrap_or(RouteTo::Other { name: None }),
     };
     let mut routes = Vec::new();
     for rule in object
@@ -696,14 +884,14 @@ fn all_routes(object: &Value) -> Vec<Route> {
     routes
 }
 
-fn ingress_hop(object: &Value) -> IngressHop {
+fn ingress_hop(object: &Value, namespace: &str) -> IngressHop {
     let annotation = object
         .pointer("/metadata/annotations")
         .and_then(|annotations| annotations.get(CLASS_ANNOTATION))
         .and_then(Value::as_str)
         .map(|class| display_safe(class).into_owned());
     let class = text(object, "/spec/ingressClassName");
-    let mut routes = all_routes(object);
+    let mut routes = all_routes(object, namespace);
     let more_routes = count(routes.len().saturating_sub(MAX_ROUTES));
     routes.truncate(MAX_ROUTES);
     let mut tls: Vec<TlsHop> = Vec::new();

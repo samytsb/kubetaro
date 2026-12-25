@@ -7,6 +7,8 @@ use crate::fixture::reach::{
     stopped, to_service, without_pods, wrong_label,
 };
 
+mod route;
+
 fn draw(reach: Reach) -> WhyChain {
     draw_with(reach, &[], false)
 }
@@ -376,7 +378,7 @@ fn what_an_ingress_misses_stands_at_the_head_of_the_way() {
     assert_eq!(title(&chain), "Le Service web n'existe pas");
     assert_eq!(
         sentence(cause(&chain)),
-        "L'Ingress envoie vers un Service absent du namespace shop"
+        "Une règle envoie vers un Service absent du namespace shop"
     );
 
     let port = BreakKind::PortMissing {

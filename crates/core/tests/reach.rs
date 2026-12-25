@@ -12,9 +12,13 @@ use kd_core::decode_pod::decode_pod;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::model::{Interner, State};
 use kd_core::reach::{
-    ReachFacts, ReadOutcome, Refusals, explain, needs_workloads, pods_mark, read, read_workloads,
+    GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
+    pods_mark, read_workloads,
 };
 use serde_json::{Value, json};
+
+#[path = "reach/route.rs"]
+mod route;
 
 const SERVICE: &str = "/api/v1/namespaces/shop/services/web";
 const API_SERVICE: &str = "/api/v1/namespaces/shop/services/api";
@@ -166,6 +170,11 @@ fn cluster(other: Vec<(&str, FakeResponse)>) -> FakeApiServer {
     server
 }
 
+/// Reads from a cluster that has a recent Gateway API.
+async fn read(server: &FakeApiServer, start: &ObjectKey, refused: &Refusals) -> ReadOutcome {
+    kd_core::reach::read(server, start, &GatewayVersions::default(), refused).await
+}
+
 async fn facts(server: &FakeApiServer, start: &ObjectKey) -> ReachFacts {
     match read(server, start, &Refusals::default()).await {
         ReadOutcome::Read(facts) => *facts,
@@ -176,10 +185,11 @@ async fn facts(server: &FakeApiServer, start: &ObjectKey) -> ReachFacts {
 /// The way from `start`, the workloads read when they are needed.
 async fn way(server: &FakeApiServer, start: &ObjectKey, state: &State) -> Reach {
     let facts = facts(server, start).await;
-    let workloads = if needs_workloads(&facts, state) {
-        Some(read_workloads(server, "shop", &facts.refused).await)
-    } else {
+    let namespaces = needs_workloads(&facts, state);
+    let workloads: Option<WorkloadFacts> = if namespaces.is_empty() {
         None
+    } else {
+        Some(read_workloads(server, &namespaces, &facts.refused).await)
     };
     explain(&facts, workloads.as_ref(), state, 1_000)
 }
@@ -745,7 +755,8 @@ async fn a_refused_step_says_so_keeps_the_rest_and_is_asked_once() {
     let start = key(ingresses(), "shop");
     let state = state(&[]);
     let first_read = facts(&server, &start).await;
-    let workloads = read_workloads(&server, "shop", &first_read.refused).await;
+    let shop = ["shop".to_string()];
+    let workloads = read_workloads(&server, &shop, &first_read.refused).await;
     let reach = explain(&first_read, Some(&workloads), &state, 1_000);
     let denied = |verb: &str, resource: &str| ChainRead::Forbidden {
         verb: verb.to_string(),
@@ -775,7 +786,7 @@ async fn a_refused_step_says_so_keeps_the_rest_and_is_asked_once() {
     let ReadOutcome::Read(again) = read(&server, &start, &workloads.refused).await else {
         panic!("not read");
     };
-    read_workloads(&server, "shop", &workloads.refused).await;
+    read_workloads(&server, &shop, &workloads.refused).await;
     let paths: Vec<String> = server.requests()[before..]
         .iter()
         .map(|sent| sent.path.clone())

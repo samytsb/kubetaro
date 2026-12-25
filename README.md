@@ -45,8 +45,9 @@ that went away, volumes nobody provides, Argo CD Applications out of sync, certi
 won't renew. If one broken SecretStore takes six objects down with it, you get one issue marked
 "6 affected" instead of six alerts to connect yourself.
 
-A Service that answers nobody has its why too: Kubetaro follows a request from the Ingress to
-the Pods and stops at the wrong label, the wrong port or the Pod that isn't ready.
+A Service that answers nobody has its why too: Kubetaro follows a request from the Ingress
+or the Gateway to the Pods and stops at the wrong label, the wrong port or the Pod that isn't
+ready.
 
 And when you wonder what moved just before it broke, **What changed** lists the new versions,
 the syncs and the failures in order of time.
