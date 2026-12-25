@@ -4,6 +4,31 @@ Every release of Kubetaro, newest first. Versions follow
 [Semantic Versioning](https://semver.org/), and commits follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## 0.6.0 - 2026-12-25
+
+### Features
+
+- **core:** Work out who the RBAC of a cluster gives a right to ([a4e88bc](https://github.com/samytsb/kubetaro/commit/a4e88bc326e3ff57fd4456f5a64fcf38780ac296))
+- **core:** Read the roles and the bindings of the cluster ([5206716](https://github.com/samytsb/kubetaro/commit/52067162fbbf1d552e232c139257e02b33e4428d))
+- **shell:** Answer the questions of the page of the access rights ([4287802](https://github.com/samytsb/kubetaro/commit/42878026929d726083ac8e79146b85e8c055668d))
+- Follow a request through a Gateway and its HTTPRoute ([823b397](https://github.com/samytsb/kubetaro/commit/823b3976598745fd50e96742f5118143ee0e78d6))
+- **catalog:** Write the texts of the page of the access rights ([ac62bf8](https://github.com/samytsb/kubetaro/commit/ac62bf81e27f12e08148f6e4aed050b989af7afb))
+- **ui:** Show who has a right, and the rights of an account ([6be4c39](https://github.com/samytsb/kubetaro/commit/6be4c39dde593c3313dc11613baf611a0d624e3e))
+- Compare what the workloads ask for with what they used ([0f16379](https://github.com/samytsb/kubetaro/commit/0f16379be6d93850c5d10ad9fbb3f7de1cc3b007))
+- Read what an Argo CD Application deploys and take it back ([4c2c499](https://github.com/samytsb/kubetaro/commit/4c2c499c308ae02d3884e79ba9fbae2aab1a6515))
+- **ui:** Show what an Argo CD Application deploys and deployed ([0c049e2](https://github.com/samytsb/kubetaro/commit/0c049e210c0f59531a8cf9015fbb5df0ce3f9535))
+- **core:** Read what stands before an upgrade of Kubernetes ([1993571](https://github.com/samytsb/kubetaro/commit/1993571a6f94edcc3e1defd45d8b4c7176d3bc9a))
+- **ui:** Open a page before an upgrade from the Nodes and the palette ([d62ead7](https://github.com/samytsb/kubetaro/commit/d62ead7be60e5ae3f0d78613f5d278d808fa4206))
+- **ui:** Add the page "Right-sizing" ([ba14964](https://github.com/samytsb/kubetaro/commit/ba1496477096c1b3fdf8428f4dd6e21a8f761220))
+
+### Bug fixes
+
+- **ui:** Keep the row of the keyboard below the filter row ([dca789f](https://github.com/samytsb/kubetaro/commit/dca789fdb0a442ef6cef45bc100dcc8c39569649))
+- **assistant:** Take the parameters of Argo CD sources out of what it reads ([041a562](https://github.com/samytsb/kubetaro/commit/041a56274efc384063b0b3055294252621ab2c5a))
+- **ui:** Place the line of the versions without a style attribute ([94d9dfe](https://github.com/samytsb/kubetaro/commit/94d9dfeed6a1ed352239b10e19ee22c4acdc5d63))
+
+[Full diff](https://github.com/samytsb/kubetaro/compare/v0.5.0...v0.6.0)
+
 ## 0.5.0 - 2026-12-25
 
 ### Features
