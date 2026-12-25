@@ -197,6 +197,7 @@ fn status_of<'p>(pod: &'p Pod, container: &str) -> Option<&'p ContainerStatus> {
     pod.container_statuses
         .iter()
         .chain(&pod.init_container_statuses)
+        .chain(&pod.ephemeral_container_statuses)
         .find(|status| status.name.as_str() == container)
 }
 
@@ -209,7 +210,7 @@ fn has_previous(status: &ContainerStatus) -> bool {
 pub fn sources(pods: &[&Pod], container: &str) -> Vec<LogSource> {
     pods.iter()
         .filter_map(|pod| {
-            let (_, role) = containers_of(pod).find(|(name, _)| *name == container)?;
+            containers_of(pod).find(|(name, _)| *name == container)?;
             let status = status_of(pod, container);
             let mut source = LogSource {
                 pod: pod.meta.name.to_string(),
@@ -232,11 +233,8 @@ pub fn sources(pods: &[&Pod], container: &str) -> Vec<LogSource> {
                     source.started = source.has_previous;
                     source.waiting = reason.as_ref().map(|reason| reason.to_string());
                 }
-                // The state of an ephemeral container is not watched, and a finished Pod
-                // may have lost its statuses: the server answers.
-                Some(ContainerState::Unknown) | None => {
-                    source.started = role == ContainerRole::Ephemeral || source.finished;
-                }
+                // A finished Pod may have lost its statuses: the server answers.
+                Some(ContainerState::Unknown) | None => source.started = source.finished,
             }
             Some(source)
         })
@@ -385,5 +383,31 @@ mod tests {
         let proxy = sources(&pods, "proxy");
         assert!(proxy[1].started && !proxy[1].running && proxy[1].has_previous);
         assert!(sources(&pods, "unknown").is_empty());
+    }
+
+    #[test]
+    fn a_debug_container_has_the_state_the_node_gives() {
+        let debugged = |state: Value| {
+            let mut pod = pod("db-0", ("StatefulSet", "db"), None, 1);
+            pod["spec"]["ephemeralContainers"] = json!([{"name": "debugger-ab12c"}]);
+            pod["status"]["ephemeralContainerStatuses"] = state;
+            pod
+        };
+        let source = |pod: Value| {
+            let state = state(&[pod]);
+            let pods = pods_of(&state, &workload("apps", "statefulsets", "db"));
+            sources(&pods, "debugger-ab12c").remove(0)
+        };
+        let runs = source(debugged(json!([
+            {"name": "debugger-ab12c", "state": {"running": {}}}
+        ])));
+        assert!(runs.started && runs.running);
+        let ended = source(debugged(json!([
+            {"name": "debugger-ab12c", "state": {"terminated": {"exitCode": 0}}}
+        ])));
+        assert!(ended.started && !ended.running);
+        // Just added: the Node said nothing yet.
+        let added = source(debugged(json!([])));
+        assert!(!added.started && !added.running);
     }
 }

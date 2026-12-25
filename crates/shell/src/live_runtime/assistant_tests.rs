@@ -291,6 +291,11 @@ fn no_assistant_code_asks_for_or_confirms_an_action() {
             "RequestProtectedAction",
             "ConfirmProtectedAction",
             "OpenShell",
+            // A container added to a Pod, to open a shell in it.
+            "OpenDebugShell",
+            "debug_container",
+            "debug_shell",
+            "Lifeline",
             "ReviewEdit",
             "ReviewCreate",
             "ConfirmCreate",

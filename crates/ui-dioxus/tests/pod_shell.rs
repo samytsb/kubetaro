@@ -204,7 +204,7 @@ fn a_shell_that_ended_says_why_and_offers_what_can_help() {
             "Ouvrir dans mon terminal…",
             true,
         ),
-        ("no-shell", ShellEnd::NoProgram, "kubectl debug…", true),
+        ("no-shell", ShellEnd::NoProgram, "Conteneur de debug…", true),
         ("done", ShellEnd::Exited { code: 0 }, "Rouvrir…", false),
     ];
     for (name, end, offer, failed) in ends {
@@ -234,6 +234,7 @@ fn data(facts: ExecFacts) -> ProtectedData {
 fn facts(connected: bool, kubectl: bool) -> ExecFacts {
     ExecFacts {
         program: Some(String::from("sh")),
+        debug: None,
         connected,
         kubectl,
     }

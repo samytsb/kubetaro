@@ -190,6 +190,21 @@ status:
       image: "istio/proxyv2:1.24"
       state:
         running: {startedAt: "2026-11-14T08:00:30Z"}
+  ephemeralContainerStatuses:
+    - name: debugger
+      ready: false
+      restartCount: 0
+      image: "docker.io/library/busybox:1.36"
+      imageID: "docker.io/library/busybox@sha256:0000"
+      containerID: "containerd://kd-witness"
+      state:
+        terminated:
+          reason: Error
+          exitCode: 137
+          message: "kd-witness"
+          startedAt: "2026-11-14T08:01:00Z"
+          finishedAt: "2026-11-14T08:02:00Z"
+      lastState: {}
   containerStatuses:
     - name: api
       ready: false

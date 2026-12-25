@@ -325,6 +325,43 @@ fn the_notifications_are_off_until_they_are_turned_on() {
     }
 }
 
+/// The image of the debug containers is the one a debug shell started with last; the file holds
+/// it only when it is not the usual one, and a value that names no image is ignored.
+#[test]
+fn the_last_image_of_a_debug_container_is_kept() {
+    let dir = scratch("preferences-debug-image");
+    let path = dir.join("preferences.toml");
+    let writer = PreferencesWriter::new(path.clone());
+    assert_eq!(writer.current().debug_image(), "busybox:1.36");
+    let keep = |image: &str| {
+        if let Some(write) = writer.set_debug_image(image) {
+            write.join().expect("the writer thread");
+        }
+        assert_eq!(writer.current().debug_image(), image);
+        std::fs::read_to_string(&path).unwrap_or_default()
+    };
+    let text = keep("registry.example.com:5000/ops/netshoot:v0.13");
+    assert!(
+        text.contains("\ndebug_image = \"registry.example.com:5000/ops/netshoot:v0.13\"\n"),
+        "{text}"
+    );
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(
+        loaded.debug_image(),
+        "registry.example.com:5000/ops/netshoot:v0.13"
+    );
+    let text = keep("busybox:1.36");
+    assert!(!text.contains("\ndebug_image ="), "{text}");
+
+    for value in ["\"busybox --privileged\"", "\"\"", "3"] {
+        let text = format!("language = \"fr\"\ndebug_image = {value}\n");
+        std::fs::write(&path, &text).expect("write");
+        let loaded = settings::load_preferences(&path);
+        assert_eq!(loaded.debug_image(), "busybox:1.36", "{text}");
+        assert_eq!(loaded.language, Locale::Fr, "{text}");
+    }
+}
+
 /// `[new_version]` is absent until the switch is used, then reads back as written, value by
 /// value, and two windows merge it the same way.
 #[test]

@@ -315,6 +315,8 @@ impl FilesEnd {
                 ShellEnd::Forbidden { .. } => "forbidden",
                 ShellEnd::NotRunning => "not_running",
                 ShellEnd::Unreachable => "unreachable",
+                // A copy adds no debug container.
+                ShellEnd::Debug(end) => end.name(),
                 ShellEnd::Refused { .. } => "refused",
             },
             FilesEnd::NoTool { .. } => "no_tool",

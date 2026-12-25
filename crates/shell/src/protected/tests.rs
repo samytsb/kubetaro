@@ -1430,11 +1430,24 @@ fn each_place_of_a_shell_needs_its_own_things() {
         Some(Code::ProtectedOffline)
     );
 
-    // `kubectl debug` adds a container to the Pod: only kubectl does it.
-    let gate = live(&identity, CONTEXT);
-    let (_, facts) = exec_popup(&mut host, ExecShellChoice::KubectlDebug, &gate);
-    assert_eq!(facts.program, None);
-    assert!(!facts.in_app() && facts.in_terminal());
+    // A `kubectl debug` with the template of the settings: only kubectl knows it. So for one
+    // the app would add itself, without a connection.
+    let settings = Settings {
+        exec_shell: crate::settings::ExecShell::KubectlDebug("kubectl debug {pod}".to_string()),
+        ..Settings::default()
+    };
+    let mut template = live(&identity, CONTEXT);
+    template.exec.settings = Some(&settings);
+    for gate in [&template, &offline] {
+        for shell in [
+            ExecShellChoice::KubectlDebug,
+            ExecShellChoice::DebugRestricted,
+        ] {
+            let (_, facts) = exec_popup(&mut host, shell, gate);
+            assert_eq!((facts.program.as_deref(), &facts.debug), (None, &None));
+            assert!(!facts.in_app() && facts.in_terminal());
+        }
+    }
 }
 
 #[test]
@@ -1462,3 +1475,5 @@ fn the_button_of_a_shell_confirms_nothing_else() {
         "the drain still waits for its own button"
     );
 }
+
+mod debug_shell;

@@ -11,6 +11,7 @@ fn tab(id: ShellId, pod: &str, state: ShellState) -> ShellSummary {
         pod: ObjectKey::namespaced(Kind::Pod, "shop", pod),
         container: String::from("app"),
         program: String::from("sh"),
+        debug: None,
         state,
     }
 }

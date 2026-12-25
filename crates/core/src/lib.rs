@@ -125,6 +125,9 @@ pub mod exec_stream;
 // The files of a container: their listing and their copies, over the same stream.
 pub mod pod_files;
 
+// The container added to a Pod for a shell beside an image that has none.
+pub mod debug_container;
+
 pub mod terminal;
 
 // The cluster overview: the dashboard summary, the periodic readings of the live host

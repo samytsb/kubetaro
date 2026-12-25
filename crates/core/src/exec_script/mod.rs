@@ -87,7 +87,7 @@ pub const APPIMAGE_ONLY_VARS: [&str; 4] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD"]
 pub const APPRUN_SAVED_PREFIX: &str = "KD_APPRUN_ORIG_";
 
 /// The image of the default `kubectl debug` command.
-pub const DEBUG_IMAGE: &str = "busybox:1.36";
+pub const DEBUG_IMAGE: &str = kd_api::debug_shell::DEFAULT_IMAGE;
 
 /// The message of kubectl when the shell does not exist in the container.
 pub const NOT_FOUND_MESSAGE: &str = "executable file not found";

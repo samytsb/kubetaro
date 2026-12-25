@@ -86,6 +86,13 @@ impl ShellPanelUi {
 /// Takes the shells the host has now. A new one is shown and takes the keyboard: the user
 /// just asked for it.
 pub fn take_list(ui: &mut UiState, tabs: Vec<ShellSummary>) -> Vec<Effect> {
+    let mut effects = crate::debug_shell::remember(ui, &tabs);
+    effects.extend(place_tabs(ui, tabs));
+    effects
+}
+
+/// Puts `tabs` in the panel, and chooses the one shown.
+fn place_tabs(ui: &mut UiState, tabs: Vec<ShellSummary>) -> Vec<Effect> {
     if ui.shells.tabs == tabs {
         return Vec::new();
     }
@@ -239,11 +246,16 @@ pub fn stay(ui: &mut UiState) -> Vec<Effect> {
 
 /// The name of a tab: the Pod and the container.
 pub fn tab_name(tab: &ShellSummary) -> String {
-    format!(
-        "{} · {}",
-        display_safe(&tab.pod.name),
-        display_safe(&tab.container)
-    )
+    format!("{} · {}", display_safe(&tab.pod.name), tab_container(tab))
+}
+
+/// The container in the name of a tab. A debug container has a name nobody chose: the one it is
+/// beside says more.
+pub fn tab_container(tab: &ShellSummary) -> String {
+    match &tab.debug {
+        Some(debug) => format!("{} · debug", display_safe(&debug.target)),
+        None => display_safe(&tab.container).into_owned(),
+    }
 }
 
 /// The shells that run, for a question that would close them: "api-0 · app, worker-2 · sh",
@@ -292,7 +304,7 @@ impl Mark {
     /// The mark of `state`.
     pub fn of(state: &ShellState) -> Mark {
         match state {
-            ShellState::Connecting => Mark::Waiting,
+            ShellState::Starting(_) | ShellState::Connecting => Mark::Waiting,
             ShellState::Open => Mark::Runs,
             ShellState::Ended(ShellEnd::Exited { .. }) => Mark::Over,
             ShellState::Ended(_) => Mark::Failed,
@@ -317,6 +329,8 @@ pub struct EndLine {
     pub text: String,
     /// What the cluster answered, as it said it.
     pub detail: Option<String>,
+    /// The command that checks the right the account lacks.
+    pub command: Option<String>,
     /// Why it ended is something to read, not the end the user asked for.
     pub failed: bool,
 }
@@ -332,6 +346,7 @@ pub fn end_line(catalog: &Catalog, tab: &ShellSummary) -> Option<EndLine> {
         let message = display_safe(message).into_owned();
         (!message.is_empty()).then_some(message)
     };
+    let mut command = None;
     let (text, detail) = match end {
         ShellEnd::Exited { code: 0 } => (catalog.text(texts::END_EXITED), None),
         ShellEnd::Exited { code } => (
@@ -342,6 +357,9 @@ pub fn end_line(catalog: &Catalog, tab: &ShellSummary) -> Option<EndLine> {
             catalog.text_with(texts::END_KILLED, &[("container", &container)]),
             None,
         ),
+        ShellEnd::ConnectionLost if tab.debug.as_ref().is_some_and(|debug| debug.ours) => {
+            (catalog.text(kd_catalog::debug_shell::keys::END_LOST), None)
+        }
         ShellEnd::ConnectionLost => (catalog.text(texts::END_LOST), None),
         ShellEnd::NoProgram => (
             catalog.text_with(texts::END_NO_PROGRAM, &[("program", &program)]),
@@ -354,10 +372,16 @@ pub fn end_line(catalog: &Catalog, tab: &ShellSummary) -> Option<EndLine> {
         ),
         ShellEnd::Unreachable => (catalog.text(texts::END_UNREACHABLE), None),
         ShellEnd::Refused { message } => (catalog.text(texts::END_REFUSED), said(message)),
+        ShellEnd::Debug(end) => {
+            let said = crate::debug_shell::end_said(catalog, end);
+            command = said.command;
+            (said.text, said.detail)
+        }
     };
     Some(EndLine {
         text,
         detail,
+        command,
         failed: Mark::of(&tab.state) == Mark::Failed,
     })
 }

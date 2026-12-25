@@ -1015,7 +1015,8 @@ fn container_state(view: &View, container: &ContainerView) -> ContainerState {
             state,
             reason: None,
             message: None,
-            tone: if container.ready {
+            // The kubelet never says a debug container is ready.
+            tone: if container.ready || container.role == ContainerRole::Ephemeral {
                 StatusTone::Good
             } else {
                 StatusTone::Warning
@@ -1030,7 +1031,8 @@ fn container_state(view: &View, container: &ContainerView) -> ContainerState {
                 None => format!("({exit_code})"),
             }),
             message: None,
-            tone: if *exit_code == 0 {
+            // A debug container ends as its shell is closed, whatever its code.
+            tone: if *exit_code == 0 || container.role == ContainerRole::Ephemeral {
                 StatusTone::Done
             } else {
                 StatusTone::Critical

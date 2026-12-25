@@ -779,6 +779,9 @@ pub struct UiState {
     /// The panel of the shells: its tabs, the one shown, who has the keyboard. Never what a
     /// terminal shows.
     pub shells: crate::shell_panel::ShellPanelUi,
+    /// The image the last debug container started with, whatever the context; `None`: the
+    /// default one ([`crate::debug_shell::image`]).
+    pub debug_image: Option<String>,
 }
 
 /// What the last download of the logs did.
@@ -930,6 +933,7 @@ impl Default for UiState {
             window: WindowSize::default(),
             live: LiveUi::default(),
             protected: crate::protected::ProtectedUi::default(),
+            debug_image: None,
             secret_values: crate::secret_values::SecretValuesUi::default(),
             release: crate::helm::ReleaseUi::default(),
             rollout: crate::rollout::RolloutUi::default(),

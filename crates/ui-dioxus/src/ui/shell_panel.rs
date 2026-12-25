@@ -18,17 +18,19 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use kd_api::Command;
 use kd_api::pod_shell::{
-    ShellEnd, ShellId, ShellState, ShellSummary, TerminalLine, TerminalPoint, TerminalRun,
-    TerminalSize, TerminalView,
+    ShellId, ShellState, ShellSummary, TerminalLine, TerminalPoint, TerminalRun, TerminalSize,
+    TerminalView,
 };
-use kd_api::protected::{ExecFacts, ExecShellChoice, ProtectedAction};
+use kd_api::protected::{ExecFacts, ProtectedAction};
 use kd_catalog::keys as text;
 use kd_catalog::pod_shell::keys;
 use kd_shell::pod_shell::PodShells;
 use kd_tokens::room::Light;
 use tokio::sync::Notify;
 
+use super::debug_shell::check_command;
 use super::{View, icons};
+use crate::debug_shell::{next, step_line};
 use crate::keys::{KeyInput, KeyName};
 use crate::shell_panel::screen::{
     PROBE_CELLS, ROW_PX, Scroll, Selection, fits, look, notch_pixels, point_at, scrolled,
@@ -41,6 +43,9 @@ use crate::text::{display_safe, middle_truncate};
 
 /// The element the selected text is copied from, where the webview copies it.
 const COPY_ELEMENT_ID: &str = "shell-selection";
+
+/// The command that checks the right a debug shell lacks (the webview copies it).
+const COMMAND_ID: &str = "shell-check-command";
 
 /// The longest name of a Pod in a tab, in characters.
 const TAB_NAME_CHARS: usize = 28;
@@ -207,9 +212,14 @@ fn tab_element(view: &View, tab: &ShellSummary) -> Element {
     let name = tab_name(tab);
     let pod = display_safe(&tab.pod.name).into_owned();
     let pod = middle_truncate(&pod, TAB_NAME_CHARS).into_owned();
-    let container = display_safe(&tab.container).into_owned();
+    let container = panel::tab_container(tab);
+    let runs = tab
+        .debug
+        .as_ref()
+        .map_or(&tab.program, |debug| &debug.image);
+    let runs = display_safe(runs);
     let place = match tab.pod.namespace.as_deref() {
-        Some(namespace) => format!("{}/{name} · {}", display_safe(namespace), tab.program),
+        Some(namespace) => format!("{}/{name} · {runs}", display_safe(namespace)),
         None => name.clone(),
     };
     let close_label = catalog.text_with(keys::CLOSE, &[("shell", &name)]);
@@ -275,9 +285,14 @@ fn body(view: &View, shown: &ShellSummary) -> Element {
     let id = shown.id;
     let name = tab_name(shown);
     let label = catalog.text_with(keys::TERMINAL, &[("shell", &name)]);
-    let container = display_safe(&shown.container).into_owned();
-    let waiting = (shown.state == ShellState::Connecting)
-        .then(|| catalog.text_with(keys::CONNECTING, &[("container", &container)]));
+    let waiting = match shown.state {
+        ShellState::Starting(step) => Some(step_line(catalog, shown, step)),
+        ShellState::Connecting => {
+            let container = panel::tab_container(shown);
+            Some(catalog.text_with(keys::CONNECTING, &[("container", &container)]))
+        }
+        ShellState::Open | ShellState::Ended(_) => None,
+    };
     let ask_view = view.clone();
     let ask = move |ask: Ask| match ask {
         Ask::Focused(focused) => {
@@ -313,17 +328,6 @@ fn body(view: &View, shown: &ShellSummary) -> Element {
     }
 }
 
-/// The shell to ask for again after `shown` ended: the same program, or `kubectl debug`
-/// when the image does not have it.
-fn again(shown: &ShellSummary) -> ExecShellChoice {
-    match (&shown.state, shown.program.as_str()) {
-        (ShellState::Ended(ShellEnd::NoProgram), _) => ExecShellChoice::KubectlDebug,
-        (_, "sh") => ExecShellChoice::Sh,
-        (_, "bash") => ExecShellChoice::Bash,
-        _ => ExecShellChoice::Settings,
-    }
-}
-
 /// Why the shell ended, what the cluster said, and what to do then: the same popup as `s`,
 /// which asks again. Nothing while it runs.
 fn ending(view: &View, shown: &ShellSummary) -> Element {
@@ -336,39 +340,55 @@ fn ending(view: &View, shown: &ShellSummary) -> Element {
     } else {
         "sh-end"
     };
-    let again_label = match &shown.state {
-        ShellState::Ended(ShellEnd::Forbidden { .. }) => catalog.text(keys::OTHER_WAY),
-        // The name of a command: the same in every language.
-        ShellState::Ended(ShellEnd::NoProgram) => String::from("kubectl debug…"),
-        _ => catalog.text(keys::REOPEN),
-    };
     let close_label = catalog.text(text::ACTION_CLOSE);
-    let action = ProtectedAction::Exec {
-        pod: shown.pod.clone(),
-        container: shown.container.clone(),
-        shell: again(shown),
-        language: view.ui.language.code().to_string(),
-    };
+    let debug = shown.debug.as_ref();
+    let container = debug.map_or(&shown.container, |debug| &debug.target);
+    let again = next(shown).map(|(shell, label)| {
+        let action = ProtectedAction::Exec {
+            pod: shown.pod.clone(),
+            container: container.clone(),
+            shell,
+            language: view.ui.language.code().to_string(),
+        };
+        (catalog.text(label), action)
+    });
+    // The image the user asked for, to correct it or to try it again.
+    let image = debug
+        .filter(|debug| debug.ours)
+        .map(|debug| debug.image.clone());
+    let command = line
+        .command
+        .as_ref()
+        .map(|command| check_command(view, COMMAND_ID, command));
     let id = shown.id;
     let (again_view, close_view) = (view.clone(), view.clone());
     rsx! {
         div { class: class, role: "status",
             div { class: "sh-why",
                 p { "{line.text}" }
+                {command}
                 if let Some(detail) = line.detail {
                     p { class: "sh-said selectable", "{detail}" }
                 }
             }
-            button {
-                class: "btn small",
-                r#type: "button",
-                onclick: move |_| {
-                    let command = Command::RequestProtectedAction {
-                        action: action.clone(),
-                    };
-                    super::protected::send(&again_view.app.source, &again_view.frame, command);
-                },
-                "{again_label}"
+            if let Some((label, action)) = again {
+                button {
+                    class: "btn small",
+                    r#type: "button",
+                    onclick: move |_| {
+                        let command = Command::RequestProtectedAction {
+                            action: action.clone(),
+                        };
+                        let image = image.clone();
+                        again_view
+                            .update(move |ui| {
+                                ui.protected.debug_retry = image;
+                                Vec::new()
+                            });
+                        super::protected::send(&again_view.app.source, &again_view.frame, command);
+                    },
+                    "{label}"
+                }
             }
             button {
                 class: "btn small",

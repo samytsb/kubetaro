@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use kd_api::ObjectKey;
+use kd_api::debug_shell::{DebugShell, DebugStep};
 use kd_api::pod_shell::{
     ShellEnd, ShellId, ShellState, ShellSummary, TerminalPoint, TerminalSize, TerminalView,
 };
@@ -126,9 +127,13 @@ impl Sessions {
         pod: ObjectKey,
         container: String,
         program: String,
+        debug: Option<DebugShell>,
     ) -> Opened {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (sender, input) = mpsc::unbounded_channel();
+        let beside = debug
+            .as_ref()
+            .map(|debug| log_safe(&debug.target).to_string());
         tracing::info!(
             id,
             context = %log_safe(context),
@@ -136,6 +141,7 @@ impl Sessions {
             pod = %log_safe(&pod.name),
             container = %log_safe(&container),
             program = %log_safe(&program),
+            beside = beside.as_deref(),
             "shell opening in the app"
         );
         let size = {
@@ -147,6 +153,7 @@ impl Sessions {
                     pod,
                     container,
                     program,
+                    debug,
                     state: ShellState::Connecting,
                 },
                 context: context.to_string(),
@@ -157,6 +164,15 @@ impl Sessions {
         };
         self.tell_list();
         Opened { id, size, input }
+    }
+
+    /// The debug container of the shell `id` is at `step`; `None`: it runs, and the app
+    /// connects.
+    pub(crate) fn starting(&self, id: ShellId, step: Option<DebugStep>) {
+        self.with_session(id, |session| {
+            session.summary.state = step.map_or(ShellState::Connecting, ShellState::Starting);
+        });
+        self.tell_list();
     }
 
     /// The program of the shell `id` runs.
@@ -326,5 +342,6 @@ fn end_name(end: &ShellEnd) -> &'static str {
         ShellEnd::NotRunning => "not_running",
         ShellEnd::Unreachable => "unreachable",
         ShellEnd::Refused { .. } => "refused",
+        ShellEnd::Debug(end) => end.name(),
     }
 }

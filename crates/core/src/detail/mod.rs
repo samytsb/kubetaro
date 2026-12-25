@@ -317,11 +317,13 @@ pub fn container_views(pod: &Pod) -> Vec<ContainerView> {
             find_status(&pod.container_statuses, spec),
         )
     });
-    // The statuses of ephemeral containers are not decoded: their state is unknown.
-    let ephemeral = pod
-        .ephemeral_containers
-        .iter()
-        .map(|spec| container_view(spec, ContainerRole::Ephemeral, None));
+    let ephemeral = pod.ephemeral_containers.iter().map(|spec| {
+        container_view(
+            spec,
+            ContainerRole::Ephemeral,
+            find_status(&pod.ephemeral_container_statuses, spec),
+        )
+    });
     init.chain(regular).chain(ephemeral).collect()
 }
 
@@ -586,6 +588,8 @@ mod tests {
             status("app", true, 0, ContainerState::Running),
             status("proxy", false, 4, waiting("CrashLoopBackOff")),
         ];
+        pod.ephemeral_container_statuses =
+            vec![status("debugger", false, 0, ContainerState::Running)];
         let views = container_views(&pod);
         let roles: Vec<(&str, ContainerRole)> = views
             .iter()
@@ -607,7 +611,10 @@ mod tests {
         assert!(proxy.previous_by_default);
         assert_eq!(proxy.restart_count, 4);
         assert!(!views[2].previous_by_default);
-        assert_eq!(views[4].state, ContainerStateView::Unknown);
+        assert_eq!(views[4].state, ContainerStateView::Running);
+        // One just added has no status yet.
+        pod.ephemeral_container_statuses.clear();
+        assert_eq!(container_views(&pod)[4].state, ContainerStateView::Unknown);
     }
 
     #[test]
