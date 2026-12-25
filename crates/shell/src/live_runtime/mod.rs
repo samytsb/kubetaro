@@ -24,6 +24,7 @@
 //! credential source (its plugin is killed with its process group).
 
 mod access_io;
+mod application_io;
 mod applications_io;
 mod approvals;
 mod assistant_io;
@@ -77,6 +78,8 @@ pub(crate) mod write_target;
 // The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
 #[cfg(all(test, unix))]
 mod access_tests;
+#[cfg(all(test, unix))]
+mod application_tests;
 #[cfg(all(test, unix))]
 mod assistant_tests;
 #[cfg(all(test, unix))]

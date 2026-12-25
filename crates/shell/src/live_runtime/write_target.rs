@@ -27,6 +27,7 @@
 //!   host when the popup opens ([`manual_job_name`]): the popup shows that name and the
 //!   `POST` sends it.
 
+use kd_api::application::ApplicationRollback;
 use kd_api::codes::param;
 use kd_api::protected::{
     ProtectedAction, SyncFacts, WriteFacts, WriteNote, is_cron_job, is_deployment, is_node,
@@ -75,6 +76,8 @@ pub(crate) struct WriteTarget {
     pub(crate) sync: Option<SyncFacts>,
     /// What a rollback changes, once the ReplicaSets are read.
     pub(crate) rollback: Option<Box<RollbackFacts>>,
+    /// The version an Application goes back to, once it is read.
+    pub(crate) application: Option<Box<ApplicationRollback>>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -127,6 +130,7 @@ impl WriteTarget {
             job: self.job.clone(),
             sync: self.sync.clone(),
             rollback: self.rollback.clone(),
+            application: self.application.clone(),
             notes: self.notes.clone(),
         }
     }
@@ -185,6 +189,7 @@ pub(super) fn resolve_in(
             .then(|| manual_job_name(&object.name, now)),
         sync: None,
         rollback: None,
+        application: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

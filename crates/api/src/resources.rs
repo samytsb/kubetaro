@@ -517,6 +517,10 @@ pub struct ResourceSummary {
     /// kind (and before it is read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<Box<crate::helm::ReleaseSummary>>,
+    /// An Argo CD Application: what it deploys, and what it deployed; `None` for any other
+    /// kind (and before it is read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<Box<crate::application::ApplicationDepth>>,
 }
 
 // ------------------------------------------------------------------ Argo CD

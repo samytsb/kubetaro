@@ -3,8 +3,8 @@
 //! drain of one Node, and the suspend (or resume) and the trigger of one CronJob; and
 //! the requests an operator carries out: the refresh and the sync of one Argo CD
 //! Application, the resync of one ExternalSecret, the renewal of one cert-manager
-//! Certificate; the rollback of one Deployment; and the upgrade and the roll back of one
-//! Helm release, which `helm` does.
+//! Certificate; the rollback of one Deployment, and of one Argo CD Application; and the
+//! upgrade and the roll back of one Helm release, which `helm` does.
 //!
 //! # What the UI sends and receives
 //!
@@ -97,7 +97,8 @@
 //! once with [`WriteFacts::sync`] empty (its button cannot be pressed), then a second
 //! [`crate::Event::ConfirmationRequired`], with a new number, carries the facts. The
 //! popup of a rollback does the same with [`WriteFacts::rollback`]: the version, and what
-//! changes in the Pod template ([`crate::rollout`]). The hard
+//! changes in the Pod template ([`crate::rollout`]). The popup of an Application that goes
+//! back to a version too, with [`WriteFacts::application`]. The hard
 //! refresh and the prune are off when the popup opens; the user turns them on in it with
 //! [`crate::Command::ChangeProtectedOption`], answered the same way.
 //!
@@ -105,6 +106,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::application::ApplicationRollback;
 use crate::debug_shell::DebugFacts;
 use crate::edit::EditFacts;
 use crate::helm::releases;
@@ -316,6 +318,21 @@ pub enum ProtectedAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revision: Option<u64>,
     },
+    /// Take one Argo CD Application back to a version of its history ("Revenir à cette
+    /// version…"), as `argocd app rollback` does: once confirmed in the popup, one read of
+    /// the Application (the uid, the version in place and the one that comes back must still
+    /// be the ones shown, no operation may run, Argo CD must not sync it by itself), then
+    /// one JSON `PATCH` setting its `operation` field, carrying the uid and the
+    /// resourceVersion read. Argo CD then deploys that version, with its settings of then.
+    RollBackApplication {
+        /// The Application.
+        object: ObjectKey,
+        /// The number of the version in the history ([`crate::application`]).
+        version: u64,
+        /// Whether Argo CD also deletes what is not in that version. False unless the user
+        /// turned it on in the popup.
+        prune: bool,
+    },
     /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
     /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
     /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
@@ -404,6 +421,7 @@ impl ProtectedAction {
             | ProtectedAction::Resync { object }
             | ProtectedAction::Renew { object }
             | ProtectedAction::Rollback { object, .. }
+            | ProtectedAction::RollBackApplication { object, .. }
             | ProtectedAction::Drain { object, .. } => object,
         }
     }
@@ -452,7 +470,9 @@ impl ProtectedAction {
             ProtectedAction::Suspend { object, .. } | ProtectedAction::Trigger { object } => {
                 is_cron_job(object.kind) && object.namespace.is_some() && !object.name.is_empty()
             }
-            ProtectedAction::Refresh { object, .. } | ProtectedAction::Sync { object, .. } => {
+            ProtectedAction::Refresh { object, .. }
+            | ProtectedAction::Sync { object, .. }
+            | ProtectedAction::RollBackApplication { object, .. } => {
                 is_application(object.kind) && object.namespace.is_some() && !object.name.is_empty()
             }
             ProtectedAction::Resync { object } => {
@@ -470,12 +490,13 @@ impl ProtectedAction {
     }
 
     /// The option the popup of the action offers, and whether it is on: the hard refresh
-    /// of a refresh, the prune of a sync, the way back of an upgrade that fails. `None` for
-    /// the other actions.
+    /// of a refresh, the prune of a sync and of an Application that goes back, the way back
+    /// of an upgrade that fails. `None` for the other actions.
     pub fn option(&self) -> Option<bool> {
         match self {
             ProtectedAction::Refresh { hard, .. } => Some(*hard),
-            ProtectedAction::Sync { prune, .. } => Some(*prune),
+            ProtectedAction::Sync { prune, .. }
+            | ProtectedAction::RollBackApplication { prune, .. } => Some(*prune),
             ProtectedAction::UpgradeRelease { revert, .. } => Some(*revert),
             _ => None,
         }
@@ -490,6 +511,13 @@ impl ProtectedAction {
                 ProtectedAction::Refresh { object, hard: on }
             }
             ProtectedAction::Sync { object, .. } => ProtectedAction::Sync { object, prune: on },
+            ProtectedAction::RollBackApplication {
+                object, version, ..
+            } => ProtectedAction::RollBackApplication {
+                object,
+                version,
+                prune: on,
+            },
             ProtectedAction::UpgradeRelease {
                 release, change, ..
             } => ProtectedAction::UpgradeRelease {
@@ -519,6 +547,7 @@ impl ProtectedAction {
                 | ProtectedAction::Resync { .. }
                 | ProtectedAction::Renew { .. }
                 | ProtectedAction::Rollback { .. }
+                | ProtectedAction::RollBackApplication { .. }
         )
     }
 }
@@ -647,6 +676,11 @@ pub struct WriteFacts {
     /// yet), and for the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<Box<RollbackFacts>>,
+    /// The version an Application goes back to, and the one in place, read from it when the
+    /// popup opens. `None` while that read is awaited (nothing can be confirmed yet), and for
+    /// the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<Box<ApplicationRollback>>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,

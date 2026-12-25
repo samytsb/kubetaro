@@ -64,7 +64,7 @@ pub const MAX_LOG_LINE_BYTES: usize = 16 * 1024;
 // ------------------------------------------------------------------ detail view
 
 /// The tabs of the detail view (Triage, frame A3), in display order: Overview, Why,
-/// Events, Logs, Files, YAML.
+/// Resources, History, Events, Logs, Files, YAML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetailTab {
@@ -75,6 +75,10 @@ pub enum DetailTab {
     /// ExternalSecret, the "Why?" of an Argo CD Application or a cert-manager
     /// Certificate. Only while the object fails ([`DetailTab::for_object`]).
     Why,
+    /// "Resources": what an Argo CD Application deploys ([`crate::application`]).
+    Resources,
+    /// "History": what an Argo CD Application deployed ([`crate::application`]).
+    History,
     /// "Events".
     Events,
     /// "Logs": a Pod, or the Pods of a workload ([`has_logs`]).
@@ -87,9 +91,11 @@ pub enum DetailTab {
 
 impl DetailTab {
     /// Every tab, in display order.
-    pub const ALL: [DetailTab; 6] = [
+    pub const ALL: [DetailTab; 8] = [
         DetailTab::Overview,
         DetailTab::Why,
+        DetailTab::Resources,
+        DetailTab::History,
         DetailTab::Events,
         DetailTab::Logs,
         DetailTab::Files,
@@ -98,7 +104,8 @@ impl DetailTab {
 
     /// Every tab an object of `kind` can show, in display order: Why only for the
     /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for a Pod and the
-    /// workloads whose Pods are read together ([`has_logs`]), Files only for a Pod.
+    /// workloads whose Pods are read together ([`has_logs`]), Files only for a Pod,
+    /// Resources and History only for an Argo CD Application.
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
@@ -106,6 +113,7 @@ impl DetailTab {
                 DetailTab::Why => DetailTab::has_why(kind),
                 DetailTab::Logs => has_logs(kind),
                 DetailTab::Files => kind == Kind::Pod,
+                DetailTab::Resources | DetailTab::History => crate::protected::is_application(kind),
                 // Not an object of the cluster: no Event names it, and it has no YAML.
                 DetailTab::Events | DetailTab::Yaml => !crate::helm::is_release(kind),
                 _ => true,
@@ -946,9 +954,8 @@ mod tests {
 
     #[test]
     fn tabs_follow_the_kind() {
-        assert_eq!(DetailTab::for_kind(Kind::Pod), DetailTab::ALL.to_vec());
         assert_eq!(
-            DetailTab::ALL,
+            DetailTab::for_kind(Kind::Pod),
             [
                 DetailTab::Overview,
                 DetailTab::Why,
@@ -971,6 +978,21 @@ mod tests {
         assert!(!DetailTab::for_kind(resource("apps", "deployments")).contains(&DetailTab::Why));
         assert!(
             DetailTab::for_kind(resource("argoproj.io", "applications")).contains(&DetailTab::Why)
+        );
+        // What it deploys and what it deployed: an Application only.
+        assert_eq!(
+            DetailTab::for_object(resource("argoproj.io", "applications"), false),
+            [
+                DetailTab::Overview,
+                DetailTab::Resources,
+                DetailTab::History,
+                DetailTab::Events,
+                DetailTab::Yaml
+            ]
+        );
+        assert!(
+            !DetailTab::for_kind(resource("argoproj.io", "applicationsets"))
+                .contains(&DetailTab::Resources)
         );
         assert!(
             DetailTab::for_kind(resource("cert-manager.io", "certificates"))
@@ -1006,7 +1028,7 @@ mod tests {
         );
         assert_eq!(
             DetailTab::for_object(Kind::Pod, true),
-            DetailTab::ALL.to_vec()
+            DetailTab::for_kind(Kind::Pod)
         );
         assert_eq!(
             DetailTab::for_object(Kind::Secret, true),

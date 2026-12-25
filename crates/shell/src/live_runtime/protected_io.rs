@@ -41,7 +41,9 @@
 //!   ([`ProtectedTask::ReadFacts`]): that read is aborted at the end of the session and
 //!   answered with `protected.offline` (it changes nothing).
 //! - A rollback goes the same way with `kd_core::rollout::send_rollback` (see
-//!   [`super::rollout_io`]); its popup reads the Deployment and its ReplicaSets.
+//!   [`super::rollout_io`]); its popup reads the Deployment and its ReplicaSets. The one of
+//!   an Application with `kd_core::application::send_rollback` (see
+//!   [`super::application_io`]); its popup reads the Application.
 //! - An exec runs on the blocking pool (`crate::exec_run::run_exec`: it writes a file
 //!   and starts a process); it does not need the session, only the resolved
 //!   environment. A drain too (`crate::exec_run::run_drain`): the app sends nothing to
@@ -51,6 +53,7 @@
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
+use kd_api::application::ApplicationRollback;
 use kd_api::codes::param;
 use kd_api::debug_shell::{DebugEnd, DebugRead};
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
@@ -74,7 +77,9 @@ use super::delete_target::DeleteTarget;
 use super::edit_target::EditTarget;
 use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
-use super::{ClusterSession, EngineInput, create_io, debug_io, operator_io, rollout_io};
+use super::{
+    ClusterSession, EngineInput, application_io, create_io, debug_io, operator_io, rollout_io,
+};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
 use crate::file_copies::Copies;
@@ -545,6 +550,18 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Application { shown, prune, user } => application_io::rollback_answer(
+                    kd_core::application::send_rollback(
+                        &*session.transport,
+                        &target.object(),
+                        &shown,
+                        prune,
+                        &user,
+                    )
+                    .await,
+                    &target,
+                    &session,
+                ),
             };
             let code = match &result {
                 EditResult::Accepted => "ok",
@@ -603,6 +620,11 @@ impl ProtectedTasks {
                     let (status, facts) =
                         rollout_io::rollback_read(&target, revision, &session).await;
                     (status, facts.map(ReadFacts::Rollback))
+                }
+                ProtectedAction::RollBackApplication { version, .. } => {
+                    let (status, facts) =
+                        application_io::rollback_read(&target, version, &session).await;
+                    (status, facts.map(ReadFacts::Application))
                 }
                 _ => {
                     let (status, facts) = operator_io::sync_read(&target, &session).await;
@@ -670,11 +692,20 @@ enum Sent {
     Operation(OperatorChange),
     /// The rollback of a Deployment, as its popup showed it.
     Rollback(Box<RollbackFacts>),
+    /// The rollback of an Application, as its popup showed it.
+    Application {
+        /// The version that comes back, and the one in place.
+        shown: Box<ApplicationRollback>,
+        /// Whether Argo CD also deletes what is not in that version.
+        prune: bool,
+        /// Whom Argo CD writes as the one who asked.
+        user: String,
+    },
 }
 
 /// The verb of the log line of `action`, the `*.no_answer` code of its end of session,
 /// and what it sends to `target`; `None` for an action that is not a write (or a
-/// restart whose time is out of range). A sync names `user`.
+/// restart whose time is out of range). A sync and the rollback of an Application name `user`.
 fn write_of(
     action: &ProtectedAction,
     target: &WriteTarget,
@@ -725,6 +756,19 @@ fn write_of(
             "rollback",
             Code::WriteNoAnswer,
             Sent::Rollback(target.rollback.clone()?),
+        ),
+        ProtectedAction::RollBackApplication { prune, .. } => (
+            if *prune {
+                "application rollback with prune"
+            } else {
+                "application rollback"
+            },
+            Code::WriteNoAnswer,
+            Sent::Application {
+                shown: target.application.clone()?,
+                prune: *prune,
+                user: user.unwrap_or_default().to_string(),
+            },
         ),
         ProtectedAction::Exec { .. }
         | ProtectedAction::SendFile { .. }

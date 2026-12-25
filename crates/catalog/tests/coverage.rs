@@ -592,6 +592,8 @@ fn every_detail_key_has_a_well_formed_entry() {
         [
             "Vue d'ensemble",
             "Pourquoi",
+            "Ressources",
+            "Historique",
             "Événements",
             "Logs",
             "Fichiers",
@@ -843,10 +845,26 @@ fn protected_actions_read_as_the_plan() {
         ),
         (
             ProtectedAction::Sync {
-                object: application,
+                object: application.clone(),
                 prune: true,
             },
             "Lancer une synchronisation avec prune (argocd app sync --prune)",
+        ),
+        (
+            ProtectedAction::RollBackApplication {
+                object: application.clone(),
+                version: 12,
+                prune: false,
+            },
+            "Revenir à une version de l'historique sans prune (argocd app rollback)",
+        ),
+        (
+            ProtectedAction::RollBackApplication {
+                object: application,
+                version: 12,
+                prune: true,
+            },
+            "Revenir à une version de l'historique avec prune (argocd app rollback --prune)",
         ),
         (
             ProtectedAction::Rollback {
