@@ -10,9 +10,10 @@ use std::any::Any;
 use std::rc::Rc;
 
 use dioxus::core::{ElementId, Event, Template, WriteMutations};
+use dioxus::html::geometry::euclid::Size2D;
 use dioxus::html::{
     Code as KeyCode, Location, PlatformEventData, SerializedFormData, SerializedHtmlEventConverter,
-    SerializedKeyboardData, set_event_converter,
+    SerializedKeyboardData, SerializedResizeData, set_event_converter,
 };
 use dioxus::prelude::*;
 
@@ -363,6 +364,7 @@ impl WriteMutations for Listeners {
 /// A page whose terminal gets real events.
 struct Page {
     dom: VirtualDom,
+    listeners: Listeners,
     field: ElementId,
     /// The text of the field: it keeps what was typed.
     text: String,
@@ -383,17 +385,22 @@ impl Page {
             .expect("the field of the terminal");
         Page {
             dom,
+            listeners,
             field,
             text: String::new(),
         }
     }
 
     fn event(&mut self, name: &str, data: impl Any) -> Event<dyn Any> {
+        self.event_on(self.field, name, data)
+    }
+
+    fn event_on(&mut self, element: ElementId, name: &str, data: impl Any) -> Event<dyn Any> {
         let data: Rc<dyn Any> = Rc::new(PlatformEventData::new(Box::new(data)));
         let event = Event::new(data, true);
         self.dom
             .runtime()
-            .handle_event(name, event.clone(), self.field);
+            .handle_event(name, event.clone(), element);
         self.dom.process_events();
         self.dom.render_immediate_to_vec();
         event
@@ -482,4 +489,43 @@ fn enter_closes_a_shell_that_ended() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, stage.first.id);
     assert!(stage.shown.typed().is_empty());
+}
+
+/// The webview hands the new size of an element to the elements around it too. The window
+/// alone may take one for its own: with the size of the terminal it folded the sidebar, which
+/// widened the terminal, which unfolded the sidebar, without end.
+#[test]
+fn the_size_of_the_terminal_is_never_the_size_of_the_window() {
+    let sized = |width: f64, height: f64| {
+        let size = Size2D::new(width, height);
+        SerializedResizeData::new(size, size)
+    };
+    let folded = |page: &Page| page.html().contains("class=\"app rail");
+    let new_page = || {
+        let stage = stage();
+        Page::new(stage.fixture, stage.ui)
+    };
+    let heard: Vec<ElementId> = new_page()
+        .listeners
+        .0
+        .iter()
+        .filter(|(name, _)| *name == "resize")
+        .map(|(_, id)| *id)
+        .collect();
+    assert!(
+        heard.len() >= 4,
+        "the window, the list, the terminal: {heard:?}"
+    );
+    let mut windows = 0;
+    for element in heard {
+        let mut page = new_page();
+        assert!(!folded(&page));
+        let event = page.event_on(element, "resize", sized(1224.0, 300.0));
+        if event.propagates() {
+            windows += 1;
+        } else {
+            assert!(!folded(&page), "{element:?} is not the window");
+        }
+    }
+    assert_eq!(windows, 1, "an element lets its size reach the window");
 }

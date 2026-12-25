@@ -558,6 +558,9 @@ fn Screen(
             div {
                 class: "sh-view",
                 onresize: move |event| {
+                    // The window root hears it too otherwise, and takes the size of the
+                    // terminal for its own: the sidebar folds and unfolds without end.
+                    event.stop_propagation();
                     if let Ok(size) = event.get_content_box_size() {
                         measure_view(&|local: &mut Local| local.space = (size.width, size.height));
                     }
@@ -566,6 +569,7 @@ fn Screen(
                     class: "sh-probe",
                     "aria-hidden": "true",
                     onresize: move |event| {
+                        event.stop_propagation();
                         if let Ok(size) = event.get_content_box_size() {
                             measure_cell(
                                 &|local: &mut Local| local.cell = size.width / PROBE_CELLS as f64,
