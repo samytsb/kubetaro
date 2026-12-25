@@ -495,41 +495,47 @@ fn axis(view: &View, index: usize, axis: &Axis) -> Element {
             "api to"
         };
         rsx! {
-            span { key: "at-{index}", class: "cell", style: "--r:2;--c:{column(index)}",
+            span { key: "at-{index}", class: "cell", grid_area: "2 / {column(index)}",
                 i { class }
             }
         }
     });
     rsx! {
-        div { key: "axis-{index}", class: "upg-axis", role: "listitem", style: "--n:{count}",
+        div {
+            key: "axis-{index}",
+            class: "upg-axis",
+            role: "listitem",
+            grid_template_columns: "var(--upg-name) repeat({count}, minmax(0, 132px))",
             for (index , version) in axis.versions.iter().enumerate() {
                 span {
                     key: "v-{index}",
                     class: if index == axis.current || index == axis.target { "v at" } else { "v" },
-                    style: "--r:1;--c:{column(index)}",
+                    grid_area: "1 / {column(index)}",
                     "{version}"
                 }
             }
-            span { class: "l", style: "--r:2;--c:1", title: "{axis.version}", "{server}" }
+            span { class: "l", grid_area: "2 / 1", title: "{axis.version}", "{server}" }
             span {
                 class: "go",
-                style: "--r:2;--c:{column(axis.current)};--e:{end};--k:{steps}",
+                grid_area: "2 / {column(axis.current)} / auto / {end}",
+                // From the middle of its first column to the middle of the last one.
+                margin: "0 calc({50.0 / steps as f64:.3}% + 9px)",
             }
             {marks}
-            span { class: "l", style: "--r:3;--c:1", "{kubelets}" }
-            span { class: "upg-win", style: "--r:3;--c:{column(from)};--e:{accepted_end}" }
+            span { class: "l", grid_area: "3 / 1", "{kubelets}" }
+            span { class: "upg-win", grid_area: "3 / {column(from)} / auto / {accepted_end}" }
             for own in axis.nodes.iter().flatten() {
                 span {
                     key: "n-{own.at}",
                     class: if own.accepted { "cell" } else { "cell bad" },
-                    style: "--r:3;--c:{column(own.at)}",
+                    grid_area: "3 / {column(own.at)}",
                     if !own.accepted {
                         i {}
                     }
                     b { "{own.text}" }
                 }
             }
-            span { class: "k", style: "--r:4;--c:{column(from)}", "{axis.accepted_text}" }
+            span { class: "k", grid_area: "4 / {column(from)} / auto / -1", "{axis.accepted_text}" }
         }
     }
 }

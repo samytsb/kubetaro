@@ -41,10 +41,9 @@
 
 /* ---------- The versions ---------- */
 .upg-axis {
-  position: relative; margin: 4px 18px 6px; display: grid; grid-template-columns: 138px repeat(var(--n), minmax(0, 132px)); align-items: center;
+  --upg-name: 138px; position: relative; margin: 4px 18px 6px; display: grid; align-items: center;
   font-size: 12.5px; font-stretch: 89%; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.upg-axis > * { grid-row: var(--r); grid-column: var(--c); }
 .upg-axis .v { height: 24px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--text-3); }
 .upg-axis .v.at { font-weight: 540; color: var(--text); }
 .upg-axis .l { height: 36px; display: flex; align-items: center; font-weight: 540; color: var(--text); }
@@ -52,11 +51,11 @@
 .upg-axis .cell b { font-weight: 540; }
 .upg-axis .cell.bad { color: var(--critical-text); }
 .upg-axis .cell.bad i { width: 9px; height: 9px; border-radius: 50%; background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
-.upg-axis .upg-win { grid-column: var(--c) / var(--e); align-self: stretch; margin: 2px 6px; border-radius: var(--r-radius-control); background: var(--r-slab-wash-2); }
+.upg-axis .upg-win { align-self: stretch; margin: 2px 6px; border-radius: var(--r-radius-control); background: var(--r-slab-wash-2); }
 .upg-axis .api { z-index: 1; width: 11px; height: 11px; border-radius: 50%; background: var(--text); }
 .upg-axis .api.to { background: var(--app); box-shadow: inset 0 0 0 1.75px var(--text); }
-.upg-axis .go { grid-column: var(--c) / var(--e); justify-self: stretch; height: 0; margin: 0 calc(100% / var(--k) / 2 + 9px); border-top: 1.5px dashed var(--r-chart-axis); }
-.upg-axis .k { grid-column: var(--c) / -1; height: 24px; display: flex; align-items: center; padding-left: 6px; font-size: 12px; color: var(--text-3); }
+.upg-axis .go { justify-self: stretch; height: 0; border-top: 1.5px dashed var(--r-chart-axis); }
+.upg-axis .k { height: 24px; display: flex; align-items: center; padding-left: 6px; font-size: 12px; color: var(--text-3); }
 
 /* ---------- The rows ---------- */
 .upg-row, .upg-fold, .upg-ok { height: 34px; margin: 0 6px; padding: 0 12px; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -113,7 +112,11 @@
 /* A narrow window: the reason of a row keeps the room, its kind gives up some. */
 @container (max-width: 1080px) {
   .upg-row { --upg-cols: 17px minmax(0, 0.8fr) minmax(0, 1.8fr) 118px 78px 72px; column-gap: 10px; }
+  .upg-row::after { left: 39px; }
+  .upg-fold, .upg-ok { gap: 10px; }
+  .upg-api, .upg-more { padding-left: 45px; }
+  .upg-ask { padding-left: 27px; }
 }
 @container (max-width: 860px) {
-  .upg-axis { grid-template-columns: 96px repeat(var(--n), minmax(0, 132px)); }
+  .upg-axis { --upg-name: 96px; }
 }
