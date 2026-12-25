@@ -42,6 +42,7 @@ use crate::protected::{
     ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, is_protected_command,
     is_protected_stop_command,
 };
+use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
@@ -171,6 +172,8 @@ pub(crate) struct EngineLoop {
     release: ReleaseHost,
     /// The versions of the Deployment of the open detail.
     rollout: RolloutHost,
+    /// The way of a request from the Service or the Ingress of the open detail.
+    reach: ReachHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
     /// The port-forwards of this host.
@@ -252,6 +255,7 @@ impl EngineLoop {
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
+            reach: ReachHost::new(),
             usage_history: UsageHistoryHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
@@ -376,6 +380,10 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.reach.tick(now, connected, self.engine.state()) {
+            let _ = self.io.send(IoCommand::Reach(task));
+        }
+        let reach_sent = self.reach.flush(self.engine.generation(), &self.channels);
         if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::UsageHistory(task));
         }
@@ -409,6 +417,7 @@ impl EngineLoop {
             || values_sent
             || release_sent
             || rollout_sent
+            || reach_sent
             || history_sent
             || forwards_sent
             || assistant_sent
@@ -620,6 +629,9 @@ impl EngineLoop {
                 self.dispatch_release(actions);
                 if let Some(task) = self.rollout.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Rollout(task));
+                }
+                if let Some(task) = self.reach.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Reach(task));
                 }
             }
         }
@@ -882,6 +894,7 @@ impl EngineLoop {
                 let actions = self.release.session_ended();
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
+                self.reach.session_ended();
                 self.usage_history.session_ended();
                 self.rebuild(store, now);
             }
@@ -893,6 +906,7 @@ impl EngineLoop {
                     let tasks = self.secret_values.kind_feed(feed);
                     self.dispatch_secret_values(tasks);
                     self.rollout.kind_feed(feed);
+                    self.reach.kind_feed(feed, now);
                 }
                 self.kinds.apply(input);
                 if self.kinds.take_release_changed() {
@@ -939,10 +953,16 @@ impl EngineLoop {
                     ProtectedInput::Write { .. } | ProtectedInput::Edit { .. }
                 ) {
                     self.rollout.acted(now);
+                    self.reach.acted(now);
                 }
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
+            EngineInput::Reach(input) => {
+                if let Some(task) = self.reach.apply(input, self.engine.state(), now) {
+                    let _ = self.io.send(IoCommand::Reach(task));
+                }
+            }
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
@@ -1055,6 +1075,7 @@ impl EngineLoop {
                     let actions = self.release.session_ended();
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
+                    self.reach.session_ended();
                     self.usage_history.session_ended();
                 }
                 if state == ConnectionState::Starting {

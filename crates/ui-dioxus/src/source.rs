@@ -994,6 +994,9 @@ pub struct HostData {
     pub release: Option<crate::helm::ReleaseData>,
     /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
     pub rollout: Option<crate::rollout::RolloutData>,
+    /// The way of a request to the Service or from the Ingress open in the detail (see
+    /// [`crate::reach`]).
+    pub reach: Option<crate::reach::ReachData>,
     /// The past of the CPU and memory of the object open in the detail (see
     /// [`crate::usage_history`]).
     pub usage_history: Option<crate::usage_history::HistoryData>,
@@ -1133,6 +1136,7 @@ impl HostData {
             event @ Event::RolloutUpdated { .. } => {
                 crate::rollout::apply(&mut self.rollout, event);
             }
+            event @ Event::ReachUpdated { .. } => crate::reach::apply(&mut self.reach, event),
             event @ Event::UsageHistoryUpdated { .. } => {
                 crate::usage_history::apply(&mut self.usage_history, event);
             }

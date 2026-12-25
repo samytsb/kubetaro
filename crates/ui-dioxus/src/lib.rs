@@ -47,9 +47,9 @@
 //! - [`linkify`]: object names in raw messages as links, when the app holds them.
 //! - [`chain`]: the layout of the "Why?" chain of the core (items, tones, tags, reveal
 //!   key), the cause of a known chain, and the text of "Copier la chaîne".
-//! - [`why_chain`]: the one model of the shared "Why?" and its three adapters (the
-//!   chain of the core, an Argo CD Application, a cert-manager Certificate), its
-//!   keyboard order and its copy.
+//! - [`why_chain`]: the one model of the shared "Why?" and its four adapters (the
+//!   chain of the core, an Argo CD Application, a cert-manager Certificate, the way of a
+//!   request to a Service), its keyboard order and its copy.
 //! - [`text`]: middle truncation, line wrapping estimate and other small text helpers.
 //! - [`actions`]: the actions of an object, one model for the action bar of the detail
 //!   drawer, the menu of a row, the palette and the keys: what each kind has (Edit and
@@ -135,6 +135,7 @@ pub mod pod_files;
 pub mod port_forward;
 pub mod prometheus_setting;
 pub mod protected;
+pub mod reach;
 pub mod restart;
 pub mod rollout;
 pub mod row_menu;

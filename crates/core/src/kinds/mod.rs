@@ -76,6 +76,7 @@ pub use self::cluster::ClusterKinds;
 pub use self::config::ConfigKinds;
 pub use self::helm::HelmKinds;
 pub use self::network::NetworkKinds;
+pub(crate) use self::network::{SERVICE_NAME_LABEL, Selector};
 pub use self::storage::StorageKinds;
 pub use self::workloads::WorkloadKinds;
 

@@ -2,7 +2,7 @@
 //! ([`crate::ui::why`]) draws in the Why tab of the detail drawer and in the issue pane,
 //! whatever the object.
 //!
-//! Three adapters fill the same [`WhyChain`]:
+//! Four adapters fill the same [`WhyChain`]:
 //! - [`document_chain`]: the chain the core computed ([`ChainDocument`]: a Pod, an
 //!   ExternalSecret), every behaviour of the chain panel kept (sibling groups that
 //!   expand, "Autres pistes (n)", the live indicator, the reveal keyed by conclusion);
@@ -15,9 +15,12 @@
 //!   [`IssuanceChain`]: the Certificate at the bottom, above it its CertificateRequest,
 //!   the ACME Order and the Challenges; a Certificate that is its own cause (it expires
 //!   soon, its renewal is overdue) keeps the steps of its issuance under way in an
-//!   [`Aside`] under the chain.
+//!   [`Aside`] under the chain;
+//! - [`reach_chain`]: a Service or an Ingress, from the way of a request the host followed
+//!   ([`kd_api::reach`]): the Service or the Ingress at the bottom, above it the steps up to
+//!   the first place where a request stops.
 //!
-//! Rules shared by the three:
+//! Rules shared by the four:
 //! - the cause is on top and the start at the bottom; a node is the cause, a link or
 //!   the start ([`Place`]); only the cause draws its raw message in a box, every other
 //!   node keeps its raw message for its tooltip and for the copy;
@@ -56,6 +59,10 @@ use crate::chain::{
     node_tags, node_tone, other_tracks, qualified_name, start_node,
 };
 use crate::text::display_safe;
+
+mod reach;
+
+pub use self::reach::{ReachInput, reach_chain};
 
 /// How many resources (Argo CD) or Challenges (cert-manager) are drawn before the
 /// folded "+n more" group.
@@ -1375,6 +1382,20 @@ enum BlockKind {
     Request,
     /// The Certificate.
     Certificate,
+    /// The class of an Ingress.
+    IngressClass,
+    /// The TLS Secret of an Ingress.
+    TlsSecret,
+    /// A Pod a Service selects.
+    Pod,
+    /// The EndpointSlice of a Service.
+    EndpointSlice,
+    /// The workload whose Pods a Service selects.
+    Workload,
+    /// A Service.
+    Service,
+    /// An Ingress.
+    Ingress,
 }
 
 /// A block of an adapter: one node, or the folded group of siblings.

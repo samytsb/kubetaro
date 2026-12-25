@@ -70,6 +70,7 @@ pub mod operate;
 pub mod overview;
 pub mod pod_files;
 pub mod pod_shell;
+pub mod reach;
 pub mod rollout;
 pub mod room;
 pub mod strings;
