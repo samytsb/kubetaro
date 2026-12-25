@@ -31,6 +31,9 @@ pub(crate) mod edit_target;
 mod engine_loop;
 mod eso_release;
 mod eviction;
+mod files_io;
+#[cfg(all(test, unix))]
+mod files_tests;
 mod forward_io;
 pub(crate) mod group_target;
 mod held_index;
@@ -443,6 +446,8 @@ pub(crate) fn start(
     let (assistant_sender, assistant_receiver) = mpsc::unbounded_channel();
     let palette = crate::palette::PaletteCell::new();
     let shells = Arc::new(crate::shell_sessions::Sessions::new(waker.clone()));
+    let (files_sender, files_receiver) = mpsc::unbounded_channel();
+    let copies = Arc::new(crate::file_copies::Copies::new(waker.clone(), files_sender));
 
     let engine_loop = engine_loop::EngineLoop::new(engine_loop::LoopParts {
         engine,
@@ -503,6 +508,10 @@ pub(crate) fn start(
         seq: Arc::new(AtomicU64::new(0)),
         assistant_jobs: assistant_receiver,
         shells: Arc::clone(&shells),
+        files: files_io::FilesService {
+            copies: Arc::clone(&copies),
+            tasks: files_receiver,
+        },
     };
     let io_thread = std::thread::Builder::new()
         .name("kd-io".to_string())
@@ -539,6 +548,7 @@ pub(crate) fn start(
         fleet: handles.fleet,
         usage: handles.usage,
         shells: crate::pod_shell::PodShells(shells),
+        files: crate::pod_files::PodFiles(copies),
         events: EventReceiver {
             events: handles.events,
         },

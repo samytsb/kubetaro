@@ -171,6 +171,8 @@ fn confirm_switch(view: &View, name: &str) -> Element {
         .then(|| catalog.text(kd_catalog::group::keys::SWITCH_NOTE));
     // A shell belongs to the context: it closes with it.
     let shells = crate::shell_panel::closing_note(catalog, &view.ui.shells);
+    // So does a copy of the files of a container.
+    let copy = crate::pod_files::closing_note(catalog, &view.app.source);
     // The text of a creation, or its objects not sent yet, go with the context too.
     let create = super::create::switch_note(view);
     let cancel_view = view.clone();
@@ -198,6 +200,9 @@ fn confirm_switch(view: &View, name: &str) -> Element {
             }
             if let Some(shells) = shells {
                 p { class: "note", "{shells}" }
+            }
+            if let Some(copy) = copy {
+                p { class: "note", "{copy}" }
             }
             if let Some(create) = create {
                 p { class: "note", "{create}" }

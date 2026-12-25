@@ -1,0 +1,112 @@
+/* ---------- The files of a container (src/ui/files_tab.rs) ---------- */
+/* The bar of the logs, the rows of a list, the line of the copy, the line of the limits. */
+.files { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.fl-bar {
+  flex: none; display: flex; align-items: center; gap: var(--space-2) 6px; min-height: var(--fbar-h); padding: 7px var(--space-6);
+  border-bottom: var(--border) solid var(--line); font-size: 12.5px; font-stretch: 91%;
+}
+.fl-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+
+/* The path: the shape of the filter field, each folder a way back. */
+.fl-path {
+  flex: 1; min-width: 0; display: flex; align-items: center; height: var(--r-size-control); padding: 0 3px; border-radius: var(--r-radius-control);
+  background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line); font-family: var(--mono); font-size: 12px; font-stretch: 100%; white-space: pre;
+}
+.fl-path > i { flex: none; font-style: normal; color: var(--text-3); }
+.fl-path > .more { flex: none; padding: 0 5px; color: var(--text-3); }
+.fl-path .crumb {
+  flex: 0 1 auto; min-width: 2ch; height: 22px; padding: 0 5px; border: 0; border-radius: var(--r-radius-key); background: transparent;
+  color: var(--text-2); font: inherit; white-space: pre; overflow: hidden; text-overflow: ellipsis;
+}
+.fl-path .crumb.root { flex: none; padding: 0 7px; }
+.fl-path .crumb.here { flex-shrink: 0; max-width: 60%; color: var(--text); font-weight: 540; }
+.fl-path .crumb:hover { background: var(--r-slab-wash-2); color: var(--text); }
+/* The rest of the bar opens the field. */
+.fl-path .type { flex: 1; min-width: 28px; height: 100%; padding: 0 3px; display: flex; align-items: center; justify-content: flex-end; border: 0; background: transparent; cursor: text; }
+.fl-path.typing { padding: 0 var(--space-2); box-shadow: inset 0 0 0 1px var(--line), 0 0 0 var(--focus-ring-width) var(--r-focus); }
+.fl-path.typing.wrong { box-shadow: 0 0 0 var(--focus-ring-width) var(--critical-text); }
+.fl-path input {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent);
+  -webkit-user-select: text; user-select: text;
+}
+.fl-path input:focus-visible { outline: none; box-shadow: none; }
+
+/* The rows. */
+.fl-table { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fl-grid { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 84px 138px 148px 96px 44px; }
+.fl-grid > span { min-width: 0; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-grid > .num { text-align: right; }
+.fl-head {
+  flex: none; height: var(--header-row-h); padding: 0 6px; border-bottom: var(--border) solid var(--line); box-sizing: content-box;
+  font-size: 12px; font-stretch: 89%; color: var(--text-3);
+}
+.fl-head > span:first-child { padding-left: 41px; }
+.fl-rows { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.fl-grid > .who { color: var(--text-3); }
+.row.fl-grid > .who.mono { font-size: 11.5px; font-stretch: 100%; }
+.row.fl-grid { cursor: default; }
+.row.fl-grid.dir { cursor: pointer; }
+.fl-name { min-width: 0; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 17px; overflow: hidden; white-space: pre; }
+.fl-name > .icon { flex: none; color: var(--text-3); }
+.dir > .fl-name > .icon { color: var(--text-2); }
+/* A name too long is cut before its end, where its extension is. */
+.fl-name > .n { flex: 0 1 auto; min-width: 0; display: flex; font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); }
+.dir > .fl-name > .n { font-weight: 540; }
+.fl-name .start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fl-name .end { flex: none; }
+.fl-name > .to { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text-3); }
+.fl-name > .to.lost { color: var(--warning-text); text-decoration: line-through; }
+.fl-grid > .fl-get { padding: 0 8px; }
+.fl-get > .icon-btn { opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
+.row:hover > .fl-get > .icon-btn, .row.sel > .fl-get > .icon-btn, .fl-get > .icon-btn:focus-visible { opacity: 1; }
+.row:hover > .fl-get > .icon-btn:disabled, .row.sel > .fl-get > .icon-btn:disabled { opacity: 0.4; }
+
+/* Nothing to list yet, or why not: one sentence. */
+.fl-state {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+  padding: var(--space-8) var(--space-6); text-align: center; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere;
+}
+.fl-state p { margin: 0; max-width: 60ch; text-wrap: pretty; }
+.fl-state .why { font-size: 14px; color: var(--text); }
+.fl-state .said { font-size: 12px; color: var(--text-2); }
+/* Most folders are read before this is seen. */
+.fl-state.waits { color: var(--text-3); animation: fl-in 200ms 250ms both; }
+@keyframes fl-in { from { opacity: 0; } }
+
+/* The copy that runs, or how it ended. */
+.fl-copy {
+  flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 6px 6px; padding: 6px 8px 6px 14px;
+  border-radius: var(--r-radius-table); background: var(--r-slab-wash); font-size: 12.5px; color: var(--text);
+}
+.fl-copy > .icon { flex: none; color: var(--text-2); }
+.fl-copy > .what { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-copy > .what:has(.more) { white-space: normal; overflow-wrap: anywhere; }
+.fl-copy .more, .fl-copy .of { color: var(--text-2); }
+.fl-copy.bad { background: var(--critical-wash); }
+.fl-copy.bad > .icon { color: var(--critical-text); }
+.fl-copy > .far { flex: none; margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.fl-copy > .fl-track + .far { margin-left: 0; }
+.fl-copy > .what + .btn, .fl-copy > .what + .icon-btn { margin-left: auto; }
+.fl-copy > .btn { flex: none; }
+.fl-copy > .icon-btn { flex: none; }
+.fl-track { flex: 1; min-width: 60px; height: 4px; overflow: hidden; border-radius: var(--r-radius-full); background: var(--r-slab-wash-3); }
+.fl-track > i { display: block; height: 100%; border-radius: inherit; background: var(--r-slab-ink); }
+/* On the other screens: the same line, as a toast. */
+.toast.copying { padding: 0; }
+.toast.copying > .fl-copy { min-width: min(440px, 80vw); margin: 0; border-radius: inherit; background: transparent; }
+.toast.copying .fl-track { min-width: 110px; }
+
+/* How much the folder holds, how much a copy takes. */
+.fl-foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 32px; padding: 0 var(--space-6);
+  border-top: var(--border) solid var(--line); font-size: 12px; font-stretch: 95%; color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+.fl-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-foot .wrong { color: var(--critical-text); }
+.dialog .note.fl-replaces { color: var(--warning-text); }
+
+@container (max-width: 900px) { .fl-tools .t { display: none; } }
+@container (max-width: 770px) {
+  .fl-grid { grid-template-columns: minmax(0, 1fr) 84px 130px 44px; }
+  .fl-grid > .who { display: none; }
+}

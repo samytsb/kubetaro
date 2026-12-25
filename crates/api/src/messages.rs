@@ -613,6 +613,12 @@ pub enum Event {
         /// The Pod.
         pod: ObjectKey,
     },
+    /// The file confirmed for a container is on its way, or could not go: the handle of the
+    /// files says which ([`crate::pod_files`]).
+    FileSending {
+        /// The Pod.
+        pod: ObjectKey,
+    },
     /// The exec script runs in a terminal.
     ExecLaunched {
         /// The Pod (a drain: the Node).

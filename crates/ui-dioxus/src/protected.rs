@@ -437,6 +437,8 @@ impl ProtectedData {
             } => self.refused(action, code, params),
             // Its tab in the panel says the rest ([`crate::shell_panel`]).
             Event::ShellOpened { pod } => self.close_dialog_of(&pod),
+            // The Files tab shows how it goes ([`crate::pod_files`]).
+            Event::FileSending { pod } => self.close_dialog_of(&pod),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
                 // A drain answers with the exec events: its "pod" is the Node.

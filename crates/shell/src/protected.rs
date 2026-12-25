@@ -160,6 +160,18 @@ pub(crate) enum ProtectedTask {
         /// The program.
         program: String,
     },
+    /// Send a confirmed file into a container; answer [`ProtectedInput::FileSent`] with
+    /// `id`.
+    SendFile {
+        /// Number of the request.
+        id: u64,
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The number of the file prepared.
+        file: kd_api::pod_files::CopyId,
+    },
     /// Send the one `DELETE` of an object; answer [`ProtectedInput::Delete`] with `id`.
     Delete {
         /// Number of the delete.
@@ -241,6 +253,16 @@ pub(crate) enum ProtectedInput {
     Shell {
         /// Number of the shell.
         id: u64,
+    },
+    /// A confirmed file is with the copies of the app (`sent`), or is no longer the one the
+    /// popup showed.
+    FileSent {
+        /// Number of the request.
+        id: u64,
+        /// The number of the file prepared.
+        file: kd_api::pod_files::CopyId,
+        /// Whether it goes.
+        sent: bool,
     },
     /// The answer of a delete.
     Delete {
@@ -573,6 +595,10 @@ impl ProtectedHost {
             ProtectedAction::Delete { .. } if !gate.connected => {
                 Some((Code::ProtectedOffline, context_params()))
             }
+            ProtectedAction::SendFile { .. } if !gate.connected => {
+                Some((Code::ProtectedOffline, context_params()))
+            }
+            ProtectedAction::SendFile { .. } => None,
             // Resolved only for a request: a confirm sends the target its popup showed.
             ProtectedAction::Delete { .. } => match gate.delete {
                 Some(Err((code, params))) => Some((*code, params.clone())),
@@ -939,6 +965,20 @@ impl ProtectedHost {
                     language: Locale::from_code(&language).unwrap_or_default(),
                 }]
             }
+            ProtectedAction::SendFile {
+                pod,
+                container,
+                file,
+            } => {
+                let id = self.next_id();
+                self.execs.insert(id, (pod.clone(), container.clone()));
+                vec![ProtectedTask::SendFile {
+                    id,
+                    pod,
+                    container,
+                    file,
+                }]
+            }
             ProtectedAction::Delete { object } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = target.filter(|target| {
@@ -1061,6 +1101,23 @@ impl ProtectedHost {
             ProtectedInput::Shell { id } => {
                 if let Some((pod, _)) = self.execs.remove(&id) {
                     self.outbox.push_back(Event::ShellOpened { pod });
+                }
+            }
+            ProtectedInput::FileSent { id, file, sent } => {
+                if let Some((pod, container)) = self.execs.remove(&id) {
+                    self.outbox.push_back(if sent {
+                        Event::FileSending { pod }
+                    } else {
+                        Event::ActionUnavailable {
+                            action: ProtectedAction::SendFile {
+                                pod,
+                                container,
+                                file,
+                            },
+                            code: Code::ProtectedRequestStale,
+                            params: Params::new(),
+                        }
+                    });
                 }
             }
             ProtectedInput::Delete { id, result } => {
@@ -1350,7 +1407,13 @@ fn still_as_shown(
             }
             _ => false,
         },
-        (ProtectedAction::Exec { .. } | ProtectedAction::Drain { .. }, _) => true,
+        // The file is still the one prepared under this number: checked when it goes.
+        (
+            ProtectedAction::Exec { .. }
+            | ProtectedAction::SendFile { .. }
+            | ProtectedAction::Drain { .. },
+            _,
+        ) => true,
     };
     same_context && same_identity && same_object
 }

@@ -1,9 +1,10 @@
-//! Quitting while a shell runs: the app asks first ([`crate::shell_panel::ask_quit`]).
+//! Quitting while a shell or a copy of files runs: the app asks first
+//! ([`crate::shell_panel::ask_quit`]).
 //!
 //! Two ways out are asked about: the close button of the window (⌘W too), and ⌘Q, whose
 //! menu item is ours ([`menu`]) because the one of the system stops the app at once. The
 //! Quit of the Dock and the end of the session of the user cannot wait for an answer: the
-//! shells close with the app.
+//! shells close with the app, and what a copy had written is removed.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -72,9 +73,14 @@ pub fn menu() -> Option<dioxus::desktop::muda::Menu> {
     Some(menu)
 }
 
-/// Whether closing the window asks first: a shell runs.
+/// Whether closing the window asks first: a shell or a copy runs.
 pub fn asks(source: &Source) -> bool {
-    source.shells().running() > 0
+    running(source) > 0
+}
+
+/// How many shells and copies would stop with the app.
+fn running(source: &Source) -> usize {
+    source.shells().running() + usize::from(source.files().copies())
 }
 
 /// Watches what closes the window (desktop only: a headless render has no window, for its
@@ -90,7 +96,7 @@ pub fn use_quit(source: &Source, mut state: Signal<UiState>) {
         spawn(async move {
             loop {
                 asked.notified().await;
-                let running = source.shells().running();
+                let running = running(&source);
                 if state.with_mut(|ui| ask_quit(ui, running)) {
                     // The last one ended in between.
                     leave(&source);
@@ -119,6 +125,9 @@ fn watch_close(desktop: &DesktopContext, source: Source, question: Rc<Notify>) {
     let hidden = Cell::new(false);
     // Kept for the whole life of the window.
     let _handler = desktop.create_wry_event_handler(move |event, _target| {
+        if matches!(event, WindowLoopEvent::LoopDestroyed) {
+            source.files().stop_to_quit();
+        }
         let Some(window) = window.upgrade() else {
             return;
         };
@@ -142,9 +151,10 @@ fn watch_close(desktop: &DesktopContext, source: Source, question: Rc<Notify>) {
     });
 }
 
-/// Quits: the shells close, then what every way out cleans up, then the window.
+/// Quits: the shells close, the copy stops, then what every way out cleans up, then the window.
 fn leave(source: &Source) {
     source.shells().close_all();
+    source.files().stop_to_quit();
     super::protected::clean_up();
     if let Some(desktop) = try_consume_context::<DesktopContext>() {
         desktop.set_close_behavior(WindowCloseBehaviour::WindowCloses);
@@ -152,11 +162,13 @@ fn leave(source: &Source) {
     }
 }
 
-/// "Quitter Kubetaro ?": the shells that will close, "Rester" and "Quitter".
+/// "Quitter Kubetaro ?": the shells that will close, the copy that will stop, "Rester" and
+/// "Quitter".
 pub fn dialog(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::QUIT_TITLE);
     let note = closing_note(catalog, &view.ui.shells);
+    let copy = crate::pod_files::closing_note(catalog, &view.app.source);
     let stay_label = catalog.text(keys::STAY);
     let quit_label = catalog.text(keys::QUIT);
     let stay_view = view.clone();
@@ -171,6 +183,9 @@ pub fn dialog(view: &View) -> Element {
             h2 { "{title}" }
             if let Some(note) = note {
                 p { "{note}" }
+            }
+            if let Some(copy) = copy {
+                p { "{copy}" }
             }
             div { class: "dialog-actions",
                 button {

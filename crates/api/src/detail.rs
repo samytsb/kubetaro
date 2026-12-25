@@ -64,7 +64,7 @@ pub const MAX_LOG_LINE_BYTES: usize = 16 * 1024;
 // ------------------------------------------------------------------ detail view
 
 /// The tabs of the detail view (Triage, frame A3), in display order: Overview, Why,
-/// Events, Logs, YAML.
+/// Events, Logs, Files, YAML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetailTab {
@@ -79,29 +79,33 @@ pub enum DetailTab {
     Events,
     /// "Logs": a Pod, or the Pods of a workload ([`has_logs`]).
     Logs,
+    /// "Files": the files of a container of a Pod ([`crate::pod_files`]).
+    Files,
     /// "YAML" (read only).
     Yaml,
 }
 
 impl DetailTab {
     /// Every tab, in display order.
-    pub const ALL: [DetailTab; 5] = [
+    pub const ALL: [DetailTab; 6] = [
         DetailTab::Overview,
         DetailTab::Why,
         DetailTab::Events,
         DetailTab::Logs,
+        DetailTab::Files,
         DetailTab::Yaml,
     ];
 
     /// Every tab an object of `kind` can show, in display order: Why only for the
     /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for a Pod and the
-    /// workloads whose Pods are read together ([`has_logs`]).
+    /// workloads whose Pods are read together ([`has_logs`]), Files only for a Pod.
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
             .filter(|tab| match tab {
                 DetailTab::Why => DetailTab::has_why(kind),
                 DetailTab::Logs => has_logs(kind),
+                DetailTab::Files => kind == Kind::Pod,
                 // Not an object of the cluster: no Event names it, and it has no YAML.
                 DetailTab::Events | DetailTab::Yaml => !crate::helm::is_release(kind),
                 _ => true,
@@ -946,6 +950,7 @@ mod tests {
                 DetailTab::Why,
                 DetailTab::Events,
                 DetailTab::Logs,
+                DetailTab::Files,
                 DetailTab::Yaml
             ]
         );
@@ -980,6 +985,7 @@ mod tests {
                 DetailTab::Overview,
                 DetailTab::Events,
                 DetailTab::Logs,
+                DetailTab::Files,
                 DetailTab::Yaml
             ]
         );

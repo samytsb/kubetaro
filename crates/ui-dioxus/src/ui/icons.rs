@@ -395,6 +395,38 @@ pub fn activity(size: u32) -> Element {
     )
 }
 
+/// An arrow out of a tray: a file to send.
+pub fn upload(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M12 3v12M7 8l5-5 5 5" }
+            path { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }
+        },
+    )
+}
+
+/// A folder of a container.
+pub fn folder(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
+        },
+    )
+}
+
+/// A file of a container.
+pub fn file(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
+            path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
+        },
+    )
+}
+
 /// Lines of text: the logs.
 pub fn file_text(size: u32) -> Element {
     icon24(

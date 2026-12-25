@@ -42,6 +42,7 @@ use kd_api::{
     Code, Command, ConnectionCommand, Event, EventMessage, Generation, ObjectKey, Params,
     UnixMillis,
 };
+use kd_shell::pod_files::PodFiles;
 use kd_shell::pod_shell::PodShells;
 use kd_shell::{ContextEntry, Host, HostChoice, HostError, HostStatus, LiveConfig};
 use tokio::sync::Notify;
@@ -236,6 +237,9 @@ pub struct Fixture {
     pub key_store: Arc<dyn kd_shell::ApiKeyStore>,
     /// The shells of the panel (none by default; `PodShells::draw` adds some).
     pub shells: PodShells,
+    /// The files of the containers (none by default; `PodFiles::draw_folder` and
+    /// `PodFiles::draw_copy` show some).
+    pub files: PodFiles,
 }
 
 impl Fixture {
@@ -267,6 +271,7 @@ impl Fixture {
             usage: Arc::default(),
             key_store: Arc::new(kd_shell::MemoryKeyStore::default()),
             shells: PodShells::default(),
+            files: PodFiles::default(),
         }
     }
 
@@ -455,6 +460,14 @@ impl Source {
         match self {
             Source::Host(running) => running.read().host.shells(),
             Source::Fixture(fixture) => fixture.shells.clone(),
+        }
+    }
+
+    /// The files of the containers ([`crate::pod_files`]).
+    pub fn files(&self) -> PodFiles {
+        match self {
+            Source::Host(running) => running.read().host.files(),
+            Source::Fixture(fixture) => fixture.files.clone(),
         }
     }
 
@@ -1071,6 +1084,7 @@ impl HostData {
             | Event::ConfirmationRejected { .. }
             | Event::ActionUnavailable { .. }
             | Event::ShellOpened { .. }
+            | Event::FileSending { .. }
             | Event::ExecLaunched { .. }
             | Event::ExecCopied { .. }
             | Event::ExecUnavailable { .. }

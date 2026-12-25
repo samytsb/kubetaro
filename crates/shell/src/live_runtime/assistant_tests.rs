@@ -307,6 +307,13 @@ fn no_assistant_code_asks_for_or_confirms_an_action() {
             "ConfirmPortForward",
             "ProtectedHost",
             "PortForwardHost",
+            // The files of a container: a mounted Secret can be one of them.
+            "SendFile",
+            "FileSending",
+            "PodFiles",
+            "FilesTask",
+            "pod_files",
+            "file_copies",
         ] {
             assert!(!source.contains(command), "{file} names {command}");
         }
@@ -658,6 +665,7 @@ fn a_question_reads_proposes_and_answers_without_leaking() {
                 | Event::ExecLaunched { .. }
                 | Event::ExecCopied { .. }
                 | Event::ExecFailed { .. }
+                | Event::FileSending { .. }
                 | Event::PortForwardConfirmation { .. }
                 | Event::PortForwardStarted { .. }
         )),

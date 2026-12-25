@@ -105,6 +105,8 @@ pub(crate) struct IoContext {
     pub(crate) assistant_jobs: UnboundedReceiver<crate::assistant_host::AssistantJob>,
     /// The shells of the panel.
     pub(crate) shells: Arc<crate::shell_sessions::Sessions>,
+    /// The files of the containers.
+    pub(crate) files: super::files_io::FilesService,
 }
 
 /// Runs the I/O side on a current-thread runtime of its own until shutdown.
@@ -199,6 +201,9 @@ struct Io {
     assistant: Option<AssistantService>,
     /// The session the reads of the assistant run in, and the proxy of the environment.
     assistant_session: watch::Sender<AssistantSession>,
+    /// The service of the files, until `run` spawns it, and the session it reads in.
+    files: Option<super::files_io::FilesService>,
+    files_session: watch::Sender<Option<ClusterSession>>,
 }
 
 impl Io {
@@ -209,6 +214,7 @@ impl Io {
             context.inputs.clone(),
             context.config.exec.launcher.clone(),
             super::shells_io::ShellTasks::new(context.shells),
+            Arc::clone(&context.files.copies),
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
@@ -251,6 +257,8 @@ impl Io {
             forwards,
             assistant: Some(assistant),
             assistant_session,
+            files: Some(context.files),
+            files_session: watch::Sender::new(None),
         }
     }
 
@@ -319,6 +327,10 @@ impl Io {
         if let Some(assistant) = self.assistant.take() {
             tokio::spawn(assistant_io::serve(assistant));
         }
+        if let Some(files) = self.files.take() {
+            let session = self.files_session.subscribe();
+            tokio::spawn(super::files_io::serve(files, session));
+        }
         loop {
             let (failure, automatic) = match self.attempt().await {
                 Attempt::Shutdown => break,
@@ -336,6 +348,7 @@ impl Io {
                 break;
             }
         }
+        self.protected.files.stop();
         self.protected.shells.shutdown().await;
         self.forwards.shutdown();
     }
@@ -630,6 +643,8 @@ impl Io {
                 .and_then(|decided| decided.identity.as_ref())
                 .map(|identity| identity.username.clone()),
         });
+        self.files_session
+            .send_replace(self.cluster_session.clone());
         let ended = self
             .session(&mut watches, &mut detail, &mut kinds, &source)
             .await;
@@ -638,6 +653,7 @@ impl Io {
         }
         drop(kinds);
         self.cluster_session = None;
+        self.files_session.send_replace(None);
         self.assistant_session
             .send_modify(|session| session.transport = None);
         self.protected.end_session();

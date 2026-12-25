@@ -651,6 +651,7 @@ pub struct LiveHost {
     pub(crate) fleet: kd_api::fleet::FleetCell,
     pub(crate) usage: kd_api::usage::UsageCell,
     pub(crate) shells: crate::pod_shell::PodShells,
+    pub(crate) files: crate::pod_files::PodFiles,
     pub(crate) events: EventReceiver,
     pub(crate) commands: CommandSender,
     pub(crate) contexts: Vec<ContextEntry>,
@@ -730,6 +731,11 @@ impl LiveHost {
     /// The shells open in the panel of the app.
     pub fn shells(&self) -> crate::pod_shell::PodShells {
         self.shells.clone()
+    }
+
+    /// The files of the containers: the folder on screen, the copy that runs.
+    pub fn files(&self) -> crate::pod_files::PodFiles {
+        self.files.clone()
     }
 
     /// The event receiver (keep a single reader).
@@ -1104,6 +1110,14 @@ impl Host {
         match self {
             Host::Live(host) => host.shells(),
             Host::NoContext(_) => crate::pod_shell::PodShells::default(),
+        }
+    }
+
+    /// The files of the containers (none before the first pick).
+    pub fn files(&self) -> crate::pod_files::PodFiles {
+        match self {
+            Host::Live(host) => host.files(),
+            Host::NoContext(_) => crate::pod_files::PodFiles::default(),
         }
     }
 

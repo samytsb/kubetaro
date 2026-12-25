@@ -718,6 +718,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let (action_label, action_class) = match &request.action {
         ProtectedAction::Delete { .. } => (catalog.text(keys::CONFIRM_DELETE_SUBMIT), "btn danger"),
         ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
+        ProtectedAction::SendFile { .. } => (
+            catalog.text(kd_catalog::pod_files::keys::SEND_SUBMIT),
+            "btn primary",
+        ),
         ProtectedAction::Edit { .. } => (catalog.text(keys::CONFIRM_EDIT_SUBMIT), "btn primary"),
         ProtectedAction::Scale { .. } => (catalog.text(keys::CONFIRM_SCALE_SUBMIT), "btn primary"),
         ProtectedAction::Restart { .. } => {
@@ -831,6 +835,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                         dd { code { class: "selectable", "{command}" } }
                     }
                 }
+                {super::files_tab::recap_rows(view, &request.action)}
                 {sync_rows}
                 {rollback_rows}
                 div { class: "recap-row",
@@ -847,6 +852,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {rollback_changes}
             {notes}
             {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
+            {super::files_tab::popup_note(view, &request.action)}
             {option}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }

@@ -76,6 +76,7 @@ use super::write_target::WriteTarget;
 use super::{ClusterSession, EngineInput, create_io, operator_io, rollout_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
+use crate::file_copies::Copies;
 use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask, ReadFacts};
 use crate::terminal::LauncherHandle;
 
@@ -95,6 +96,8 @@ pub(super) struct ProtectedTasks {
     writes: Vec<(u64, Code, JoinHandle<()>)>,
     /// The shells of the panel.
     pub(super) shells: ShellTasks,
+    /// The files of the containers: a confirmed one goes with the other copies.
+    pub(super) files: Arc<Copies>,
     /// The reads of the popups of a sync and of a rollback: their numbers and tasks
     /// (aborted at the end of the session).
     facts_reads: Vec<(u64, JoinHandle<()>)>,
@@ -106,6 +109,7 @@ impl ProtectedTasks {
         inputs: Sender<EngineInput>,
         launcher: LauncherHandle,
         shells: ShellTasks,
+        files: Arc<Copies>,
     ) -> Self {
         ProtectedTasks {
             inputs,
@@ -115,6 +119,7 @@ impl ProtectedTasks {
             edits: Vec::new(),
             writes: Vec::new(),
             shells,
+            files,
             facts_reads: Vec::new(),
         }
     }
@@ -168,6 +173,22 @@ impl ProtectedTasks {
                     },
                 ),
             },
+            // The copy says the rest, that the app is offline too.
+            ProtectedTask::SendFile {
+                id,
+                pod,
+                container,
+                file,
+            } => {
+                let sent = self.files.send(file, &pod, &container);
+                let _ = self
+                    .inputs
+                    .send(EngineInput::Protected(ProtectedInput::FileSent {
+                        id,
+                        file,
+                        sent,
+                    }));
+            }
             ProtectedTask::Delete { id, target } => match session {
                 Some(session) => self.delete(id, target, session.clone()),
                 None => refuse(&self.inputs, ProtectedTask::Delete { id, target }),
@@ -642,6 +663,7 @@ fn write_of(
             Sent::Rollback(target.rollback.clone()?),
         ),
         ProtectedAction::Exec { .. }
+        | ProtectedAction::SendFile { .. }
         | ProtectedAction::Delete { .. }
         | ProtectedAction::Edit { .. }
         | ProtectedAction::Drain { .. } => return None,
@@ -781,6 +803,11 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
                 code: Code::ProtectedOffline,
                 params: Params::new(),
             },
+        },
+        ProtectedTask::SendFile { id, file, .. } => ProtectedInput::FileSent {
+            id,
+            file,
+            sent: false,
         },
         ProtectedTask::Delete { id, .. } => ProtectedInput::Delete {
             id,
