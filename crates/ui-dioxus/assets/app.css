@@ -166,6 +166,20 @@ button:disabled { cursor: default; }
 .use-chart .legend i { width: 14px; height: 0; border-top: 1.25px solid var(--text-3); }
 .use-chart .legend .k-request { border-top-style: dashed; }
 .sec .lnk .kbd { margin-left: 4px; }
+/* With a Prometheus: the period, the word that says where the curves come from, a time axis. */
+.sec .use-source { padding: 0; border: 0; background: none; font-size: 12px; font-weight: 440; font-stretch: 95%; letter-spacing: 0; color: var(--text-3); cursor: pointer; }
+.sec .use-source:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.sec .use-range { display: flex; gap: 1px; margin: -3px 6px -3px 2px; font-size: 12.5px; font-weight: 440; font-stretch: 91%; letter-spacing: 0; color: var(--text-2); }
+.use-range button { height: 26px; padding: 0 9px; border: 0; border-radius: var(--r-radius-row); background: transparent; color: inherit; font: inherit; font-stretch: inherit; }
+.use-range button:hover { background: var(--r-slab-wash); }
+.use-range button.on { background: var(--r-slab-wash-2); color: var(--text); font-weight: 560; }
+.use-chart.past .plot { height: 108px; }
+.use-chart .legend .above { color: var(--text-3); }
+.use-chart .grid { stroke: var(--r-chart-grid); stroke-width: 1; }
+.use-chart .times.axis { position: relative; height: 16px; }
+.use-chart .axis .mark { position: absolute; translate: -50% 0; white-space: nowrap; }
+.use-chart .axis .mark.edge { translate: 0 0; }
+.use-chart .axis .now { margin-left: auto; font-weight: 540; color: var(--text-2); }
 .use-table { max-height: 236px; overflow: auto; overscroll-behavior: contain; font-size: var(--fs-sm); }
 .use-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .use-table th, .use-table td { height: 24px; padding: 0 0 0 16px; border-bottom: 1px solid var(--line); text-align: right; font-weight: var(--fw-regular); color: var(--text-2); white-space: nowrap; }

@@ -73,6 +73,7 @@ pub mod strings;
 pub mod tables;
 pub mod template;
 pub mod usage;
+pub mod usage_history;
 pub mod why;
 
 use jiff::tz::TimeZone;

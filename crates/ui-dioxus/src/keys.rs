@@ -382,6 +382,9 @@ pub enum Effect {
     /// Save the namespaces picked for every list, for the context open (off the UI
     /// thread, in `preferences.toml` only; a failure is only logged).
     SaveNamespaces(kd_api::view::NamespaceFilter),
+    /// Save the Prometheus of the context open, `None` when it is turned off (off the UI
+    /// thread, in `preferences.toml` only; a failure is only logged).
+    SavePrometheus(Option<kd_api::usage_history::PrometheusTarget>),
     /// Scroll the popover of the namespace token so that its row `index` is visible
     /// (nearest edge).
     RevealNamespaceRow(usize),
@@ -861,6 +864,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui.port_forward.open.is_some()
         || ui.diagnostic.is_some()
         || ui.assistant.settings.is_some()
+        || ui.prometheus_setting.is_some()
         || ui.language_menu.open
         || ui.namespace_menu.is_some()
         || ui.columns.menu.is_some()
@@ -2157,6 +2161,13 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         DetailTab::Overview if input.is_char("t") || input.is_char("T") => {
             if let Some(detail) = ui.detail.as_mut() {
                 detail.usage.table = !detail.usage.table;
+            }
+            KeyOutcome::handled(Vec::new())
+        }
+        // The period of these charts, once they go back in time.
+        DetailTab::Overview if crate::usage_history::range_of(ui, input).is_some() => {
+            if let Some(range) = crate::usage_history::range_of(ui, input) {
+                crate::usage_history::set_range(ui, range);
             }
             KeyOutcome::handled(Vec::new())
         }

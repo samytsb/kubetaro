@@ -289,6 +289,15 @@ fn action_items(view: &View) -> Vec<ActionView> {
         },
         ActionView {
             item: ActionItem {
+                action: RowAction::PrometheusHistory,
+                label: catalog.text(kd_catalog::usage_history::keys::SETTING),
+            },
+            icon: icons::gear,
+            sub: None,
+            keys: &[],
+        },
+        ActionView {
+            item: ActionItem {
                 action: RowAction::Diagnostic,
                 label: catalog.text(keys::SIDEBAR_DIAGNOSTIC),
             },
@@ -328,6 +337,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                         | RowAction::Diagnostic
                         | RowAction::Assistant
                         | RowAction::AssistantSettings
+                        | RowAction::PrometheusHistory
                 )
         })
         .collect()
@@ -488,6 +498,7 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::Shortcuts) => "shortcuts".to_string(),
         (_, RowAction::Assistant) => "assistant".to_string(),
         (_, RowAction::AssistantSettings) => "assistant-settings".to_string(),
+        (_, RowAction::PrometheusHistory) => "prometheus-history".to_string(),
         (_, RowAction::Namespace(None)) => "ns-*".to_string(),
         (_, RowAction::Namespace(Some(namespace))) => format!("ns-{namespace}"),
     }

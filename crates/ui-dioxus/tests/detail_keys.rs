@@ -891,3 +891,29 @@ fn with_wrap_on_the_matches_land_in_their_rows_whatever_the_rows_before() {
     assert_eq!(effects, vec![Effect::ScrollLogs(logs.scroll_top)]);
     assert_eq!(read as f64 * LINE_HEIGHT - logs.scroll_top, offset);
 }
+
+/// `1` `2` `3` pick the period of the charts of the CPU and memory once they go back in
+/// time, by the physical key too; without a Prometheus they do nothing (M6).
+#[test]
+fn the_digits_pick_the_period_of_the_charts_with_a_prometheus() {
+    use kd_api::OverviewRange;
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    assert!(!press(&mut ui, KeyInput::char("2")).handled);
+    assert_eq!(ui.usage_range, OverviewRange::Hour);
+
+    ui.prometheus = Some(fixture::usage_history::prometheus());
+    assert!(press(&mut ui, KeyInput::char("3")).handled);
+    assert_eq!(ui.usage_range, OverviewRange::Week);
+    // AZERTY without Shift.
+    let azerty = KeyInput {
+        digit: Some(2),
+        ..KeyInput::char("é")
+    };
+    assert!(press(&mut ui, azerty).handled);
+    assert_eq!(ui.usage_range, OverviewRange::Day);
+
+    // The other tabs have no charts.
+    ui.detail.as_mut().expect("a detail").tab = DetailTab::Events;
+    assert!(!press(&mut ui, KeyInput::char("1")).handled);
+    assert_eq!(ui.usage_range, OverviewRange::Day);
+}

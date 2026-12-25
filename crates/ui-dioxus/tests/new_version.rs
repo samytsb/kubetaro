@@ -101,7 +101,7 @@ fn the_switch_says_what_it_does_and_follows_the_one_of_the_notifications() {
         with_menu(Some(true), Some(false), Locale::Fr),
     );
     let off = menu(&off);
-    assert_eq!(off.matches("<button").count(), 5);
+    assert_eq!(off.matches("<button").count(), 6);
     let at = |needle: &str| off.find(needle).expect("an item");
     assert!(at("Notifier les nouveaux problèmes") < at("Signaler les nouvelles versions"));
     assert!(off.contains("Demande la dernière à GitHub, une fois par jour au plus"));
@@ -127,10 +127,10 @@ fn the_switch_does_not_need_the_notifications_but_a_file_to_write() {
         "new-version-alone",
         with_menu(None, Some(false), Locale::En),
     );
-    assert_eq!(menu(&html).matches("<button").count(), 4);
+    assert_eq!(menu(&html).matches("<button").count(), 5);
     assert!(menu(&html).contains("Tell me about new versions"));
     let html = render("new-version-none", with_menu(None, None, Locale::En));
-    assert_eq!(menu(&html).matches("<button").count(), 3);
+    assert_eq!(menu(&html).matches("<button").count(), 4);
 }
 
 /// One line, one button to the page of that version, one cross.

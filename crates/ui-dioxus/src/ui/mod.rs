@@ -76,6 +76,7 @@ pub mod palette;
 pub mod picker;
 pub mod port_forward;
 pub mod ports;
+pub mod prometheus_setting;
 pub mod protected;
 pub mod quit;
 pub mod rollout;
@@ -87,6 +88,7 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod tables;
 pub mod usage;
+pub mod usage_history;
 pub mod why;
 
 use std::cell::RefCell;
@@ -370,6 +372,12 @@ impl View {
             &self.frame,
         );
         subscribe_issues(&self.app.source, &mut self.host_data.clone(), &self.frame);
+        show_usage_history(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
@@ -386,7 +394,7 @@ impl View {
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
 /// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 19] {
+fn overlays(ui: &UiState) -> [bool; 20] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -409,6 +417,7 @@ fn overlays(ui: &UiState) -> [bool; 19] {
         ui.row_menu.is_some(),
         ui.assistant.open,
         ui.assistant.settings.is_some(),
+        ui.prometheus_setting.is_some(),
     ]
 }
 
@@ -420,10 +429,12 @@ pub fn refocus_after_overlay(before: &UiState, after: &UiState, effects: &mut Ve
         .iter()
         .zip(overlays(after))
         .any(|(was, is)| *was && !is);
-    // The settings dialog of the assistant gives the focus to its first empty field.
-    let moves = effects
-        .iter()
-        .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
+    // The settings dialog of the assistant gives the focus to its first empty field, the
+    // setting of Prometheus to its field.
+    let moves = after.prometheus_setting.is_some()
+        || effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));
     if closed && !moves {
         // Under an overlay, the open context picker holds the focus in its field.
         let target = if after.picker.open {
@@ -546,6 +557,34 @@ pub fn subscribe_overview(
         .is_ok()
     {
         data.with_mut(|data| data.overview_sent = Some((context_gen, range)));
+    }
+}
+
+/// Tells the host which past the charts of the CPU and memory show, and when they are gone
+/// ([`crate::usage_history::due`]). Without a Prometheus picked it is told nothing.
+pub fn show_usage_history(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::usage_history::shown(&state.peek());
+    let context_gen = frame.context_gen();
+    let sent = data.peek().usage_history_sent.clone();
+    let Some(command) = crate::usage_history::due(sent.as_ref(), context_gen, wanted.as_ref())
+    else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        let sent = wanted.map(|wanted| (context_gen, wanted));
+        data.with_mut(|data| data.usage_history_sent = sent);
     }
 }
 
@@ -733,6 +772,20 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::DismissVersion(version) => crate::new_version::save_dismissed(version),
             Effect::SaveNamespaces(namespaces) => {
                 save_namespaces(view.app.preferences.as_ref(), &view.frame, &namespaces);
+            }
+            Effect::SavePrometheus(target) => {
+                // The curves of another Prometheus are not those of this one.
+                let mut data = view.host_data;
+                let asked = data.peek().usage_history_sent.clone();
+                if asked.map(|(_, asked)| asked.prometheus) != target {
+                    data.with_mut(|data| data.usage_history = None);
+                }
+                if let (Some(writer), Some(context)) =
+                    (&view.app.preferences, view.frame.context_name())
+                {
+                    // On a thread of its own, the other preferences stay.
+                    let _ = writer.set_prometheus(context, target.as_ref());
+                }
             }
             Effect::RevealNamespaceRow(index) => reveal_namespace_row(view, index),
             Effect::PaletteIndex(wanted) => {
@@ -1250,6 +1303,7 @@ pub fn App() -> Element {
                 {diagnostic::render(&view)}
             }
             {assistant_settings::dialog(&view)}
+            {prometheus_setting::dialog(&view)}
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
         }
@@ -1339,6 +1393,7 @@ pub fn behind_inert(view: &View) -> Option<&'static str> {
         || protected::dialog_open(view)
         || diagnostic_shown(view)
         || assistant_settings::shown(view)
+        || prometheus_setting::shown(view)
         || view.ui.palette.open
         || view.ui.shortcuts_open)
         .then_some("true")
@@ -1421,6 +1476,7 @@ pub fn open_context(view: &View, name: &str) {
             // those picked the last time this context was open.
             let frame = view.app.source.frame();
             let saved = crate::lists::saved_namespaces(view.app.preferences.as_ref(), name);
+            let prometheus = crate::prometheus_setting::saved(view.app.preferences.as_ref(), name);
             let mut commands = Vec::new();
             // The draft of the editor belonged to the previous context (the switch
             // confirmation said it would be lost).
@@ -1429,6 +1485,7 @@ pub fn open_context(view: &View, name: &str) {
             view.update(|ui| {
                 ui.reset_for_new_context();
                 ui.namespace = saved;
+                ui.prometheus = prometheus;
                 crate::assistant::context_switched(ui, conversation, name);
                 commands = ui.commands_for_new_context();
                 Vec::new()
@@ -1564,6 +1621,9 @@ fn on_key(view: &View, event: &KeyboardEvent) {
         return;
     }
     if assistant_settings::on_modal_key(view, event, &input) {
+        return;
+    }
+    if prometheus_setting::on_modal_key(view, event, &input) {
         return;
     }
     // The composer of the assistant types its keys; Enter sends, Escape closes.
@@ -1817,6 +1877,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_issues(&view.app.source, &mut view.host_data.clone(), &view.frame);
+    show_usage_history(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let shown = resolve_show_pending(&mut state, &view.frame);
     run_effects(shown, view);
@@ -1918,6 +1984,7 @@ impl Pump {
         }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
         subscribe_issues(source, &mut self.data, &frame);
+        show_usage_history(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.

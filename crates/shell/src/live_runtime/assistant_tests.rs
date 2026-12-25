@@ -462,6 +462,33 @@ fn no_assistant_code_names_a_secret_value_path() {
     assert_eq!(fields, ["engine", "kinds", "context", "connected", "now"]);
 }
 
+/// Nor what the Prometheus of the cluster kept of the CPU and memory (M1): the numbers are
+/// for the charts only.
+#[test]
+fn no_assistant_code_names_the_past_of_the_usage() {
+    let mut sources = sources_of("core/src/assistant");
+    for folder in [
+        "shell/src/kinds",
+        "core/src/engine",
+        "core/src/model",
+        "core/src/store",
+    ] {
+        sources.extend(sources_of(folder));
+    }
+    for (file, source) in [
+        ("assistant.rs", include_str!("../assistant.rs")),
+        ("assistant_host.rs", include_str!("../assistant_host.rs")),
+        ("assistant_io.rs", include_str!("assistant_io.rs")),
+    ] {
+        sources.push((file.to_string(), source.to_string()));
+    }
+    for (file, source) in &sources {
+        for needle in ["usage_history", "UsageHistory", "HistoryPoint"] {
+            assert!(!source.contains(needle), "{file} names {needle}");
+        }
+    }
+}
+
 #[test]
 fn a_question_reads_proposes_and_answers_without_leaking() {
     let _turn = capture_turn();

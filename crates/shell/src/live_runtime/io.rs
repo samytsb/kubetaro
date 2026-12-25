@@ -77,6 +77,7 @@ use super::protected_io::{self, ProtectedTasks};
 use super::rollout_io::RolloutTasks;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
+use super::usage_history_io::UsageHistoryTasks;
 use super::watches::{EsoApi, WatchSet, discover_eso};
 use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, Interest, IoCommand};
 use crate::exec_run::{ExecEnvironment, find_kubectl, run_login};
@@ -191,6 +192,8 @@ struct Io {
     secret_values: SecretValuesTasks,
     /// The read of the versions of a Deployment.
     rollout: RolloutTasks,
+    /// The read of the Prometheus of the cluster.
+    usage_history: UsageHistoryTasks,
     /// The connected session the actions of the user run in, while it runs.
     cluster_session: Option<ClusterSession>,
     /// The port-forwards (they outlive a session).
@@ -212,6 +215,7 @@ impl Io {
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
+        let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
         let assistant = AssistantService {
@@ -247,6 +251,7 @@ impl Io {
             protected,
             secret_values,
             rollout,
+            usage_history,
             cluster_session: None,
             forwards,
             assistant: Some(assistant),
@@ -643,6 +648,7 @@ impl Io {
         self.protected.end_session();
         self.secret_values.end_session();
         self.rollout.cancel();
+        self.usage_history.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
         ended
@@ -691,6 +697,10 @@ impl Io {
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
                     Some(IoCommand::Rollout(task)) => {
                         self.rollout.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::UsageHistory(task)) => {
+                        self.usage_history
+                            .execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Protected(task)) => self.protected_task(*task),
                     Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),

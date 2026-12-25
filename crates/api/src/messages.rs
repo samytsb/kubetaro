@@ -27,6 +27,7 @@ use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
+use crate::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
 
 /// The generations a message refers to.
@@ -408,6 +409,22 @@ pub enum Command {
     /// "Save and test": one tiny request to the assistant server, answered with
     /// [`Event::AssistantTested`]. Never stale.
     AssistantTest,
+    /// The charts of the CPU and memory of `key`, the object of the open detail, show the
+    /// last `range` ([`crate::usage_history`]): the host reads it from `prometheus`, then again at
+    /// a slow pace. Replaces the one before. Never sent without a Service the user picked.
+    ShowUsageHistory {
+        /// The Pod, the Node or the workload.
+        key: ObjectKey,
+        /// The period.
+        range: OverviewRange,
+        /// The Service to ask.
+        prometheus: PrometheusTarget,
+    },
+    /// The charts are gone: nothing more is read.
+    HideUsageHistory,
+    /// Lists the Services that look like a Prometheus, once
+    /// ([`Event::PrometheusFound`]).
+    FindPrometheus,
 }
 
 /// Events from the core.
@@ -940,6 +957,21 @@ pub enum Event {
     AssistantTested {
         /// The result.
         result: TestResult,
+    },
+    /// The past asked for with [`Command::ShowUsageHistory`]: sent at once, then each time
+    /// it is read.
+    UsageHistoryUpdated {
+        /// The object.
+        key: ObjectKey,
+        /// The period.
+        range: OverviewRange,
+        /// Where it stands.
+        history: HistoryState,
+    },
+    /// The answer to [`Command::FindPrometheus`]: that it is searching, then what it found.
+    PrometheusFound {
+        /// The Services.
+        search: PrometheusSearch,
     },
 }
 

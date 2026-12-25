@@ -13,6 +13,9 @@
 //! A chart takes the keyboard: the arrows, Home and End mark a reading on both charts, `t`
 //! shows the readings as a table ([`crate::state::UsageUi`]).
 //!
+//! Once the user picked the Prometheus of the context, the charts have a period and go back
+//! in time ([`crate::usage_history`], the parts of [`super::usage_history`]).
+//!
 //! The charts are drawn in a frame of 1000 by 100 stretched to its place, so they need no
 //! width: the lines keep their thickness (`vector-effect` in `assets/app.css`), and
 //! everything that must not stretch is HTML over them.
@@ -20,15 +23,19 @@
 use std::fmt::Write as _;
 
 use dioxus::prelude::*;
+use kd_api::overview::OverviewRange;
 use kd_api::time::{DurationMillis, UnixMillis};
-use kd_api::usage::{HISTORY_MS, Meter, Meters, Resource, Usage, UsagePoint, UsageState};
+use kd_api::usage::{HISTORY_MS, Meter, Meters, Resource, Usage, UsageState};
+use kd_api::usage_history::{HistoryPoint, step_ms};
 use kd_api::view::SortColumn;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::usage::keys;
 use kd_catalog::{Catalog, room};
 
 use super::View;
+use super::usage_history::{self as past, Past};
 use crate::keys::{KeyInput, KeyName};
+use crate::usage_history::Series;
 
 /// The width of a bar in a list, and the gap before it (`.use-bar` in `assets/app.css`).
 const BAR_WIDTH: f64 = 40.0;
@@ -40,6 +47,10 @@ const FRAME: (f64, f64) = (1_000.0, 100.0);
 /// The times a chart can cover: the shortest that holds every reading, so that the curve of
 /// an app just opened is not a stain at the end of an hour.
 const SPANS: [DurationMillis; 4] = [5 * 60_000, 15 * 60_000, 30 * 60_000, HISTORY_MS];
+
+/// A line is drawn in the frame of a chart that goes back in time up to this many times the
+/// top of its curve.
+const OVER_THE_CURVE: u32 = 3;
 
 /// What the end of a bar is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +103,7 @@ fn cores(catalog: &Catalog, milli: u32) -> String {
 }
 
 /// An amount in a sentence: "120m", "1,5 cœur", "812 Mi".
-fn full(catalog: &Catalog, resource: Resource, amount: u32) -> String {
+pub(super) fn full(catalog: &Catalog, resource: Resource, amount: u32) -> String {
     match resource {
         Resource::Cpu if amount >= 1_000 => catalog.text_count(
             room::keys::CORES,
@@ -331,15 +342,19 @@ pub fn section(view: &View, subject: Subject<'_>) -> Element {
         ),
     };
     let usage = usage.filter(|usage| !usage.points.is_empty());
+    let past = past::of(view);
+    let drawn = Drawn::of(view, usage.as_deref(), past.as_ref());
+    // The past says enough: what metrics-server does not know is only the present then.
+    let covered = past.as_ref().is_some_and(Past::shows);
     let note = match state {
-        UsageState::Waiting => Some(catalog.text(keys::WAITING)),
-        UsageState::NotServed => Some(catalog.text(keys::NOT_SERVED)),
+        UsageState::Waiting if !covered => Some(catalog.text(keys::WAITING)),
+        UsageState::NotServed if !covered => Some(catalog.text(keys::NOT_SERVED)),
         UsageState::Forbidden => Some(catalog.text(keys::FORBIDDEN)),
         UsageState::Failed(code) => {
             Some(catalog.text_with(keys::FAILED, &[("code", code.as_str())]))
         }
-        UsageState::Ready if usage.is_none() => Some(catalog.text(keys::NOTHING)),
-        UsageState::Ready => None,
+        UsageState::Ready if usage.is_none() && !covered => Some(catalog.text(keys::NOTHING)),
+        _ => None,
     };
     let sum = usage
         .as_ref()
@@ -347,31 +362,39 @@ pub fn section(view: &View, subject: Subject<'_>) -> Element {
         .map(|usage| catalog.text_count(keys::SUM, u64::from(usage.pods), &[]));
     let chosen = view.ui.detail.as_ref().map(|detail| detail.usage);
     let chosen = chosen.unwrap_or_default();
-    let link = usage.is_some().then(|| table_link(view, chosen.table));
-    let charts = usage.map(|usage| {
+    let link = drawn.is_some().then(|| table_link(view, chosen.table));
+    let link = match (&past, link) {
+        (Some(past), link) => Some(past::heading(view, past, link)),
+        (None, link) => link,
+    };
+    let charts = drawn.map(|drawn| {
         if chosen.table {
-            return table(view, &usage, top);
+            return table(view, &drawn, top);
         }
-        let window = Window::of(&usage.points, view.frame.now);
         let charts = Resource::ALL
             .into_iter()
-            .map(|resource| chart(view, &usage, resource, top, window, chosen.mark));
-        let marked = usage
+            .map(|resource| chart(view, &drawn, resource, top, chosen.mark));
+        let marked = drawn
+            .series
             .points
             .iter()
             .find(|point| Some(point.at) == chosen.mark)
-            .map(|point| say_reading(catalog, point));
+            .map(|point| say_reading(view, &drawn, point));
         rsx! {
             div { class: "use-charts", {charts} }
             p { class: "vh", role: "status", "aria-live": "polite", {marked} }
         }
     });
+    let past_notes = past.as_ref().map(|past| past::notes(view, past));
     super::detail::section(
         catalog.text(keys::TITLE),
         link,
         rsx! {
             if let Some(charts) = charts {
                 {charts}
+            }
+            if let Some(notes) = past_notes {
+                {notes}
             }
             if let Some(note) = note {
                 p { class: "muted use-note", role: "status", "{note}" }
@@ -383,14 +406,71 @@ pub fn section(view: &View, subject: Subject<'_>) -> Element {
     )
 }
 
+/// What the two charts draw.
+struct Drawn {
+    /// What the object uses now, asks for and may take. `None`: metrics-server said nothing
+    /// of it, so neither its request nor its limit is known here.
+    meters: Option<Meters>,
+    /// The points.
+    series: Series,
+    /// The time they cover.
+    window: Window,
+    /// The period picked, when the charts go back in time.
+    range: Option<OverviewRange>,
+}
+
+impl Drawn {
+    /// The readings of `usage`, after what Prometheus kept when it is there or on its way.
+    /// `None`: there is nothing to draw.
+    fn of(view: &View, usage: Option<&Usage>, past: Option<&Past>) -> Option<Drawn> {
+        let snapshot = &view.frame.usage;
+        let now = view.frame.now;
+        let readings = usage.map_or(&[][..], |usage| &usage.points);
+        let meters = usage.map(|usage| usage.meters);
+        if let Some(past) = past.filter(|past| past.shows() || past.is_reading()) {
+            let range = past.asked.range;
+            let window = Window::over(range, readings.last().map(|last| last.at), now);
+            let step = step_ms(range);
+            return Some(Drawn {
+                meters,
+                series: Series::joined(past.history(), window.from, step, readings, snapshot),
+                window,
+                range: Some(range),
+            });
+        }
+        let first = readings.first()?;
+        let last = readings.last().unwrap_or(first);
+        Some(Drawn {
+            meters,
+            series: Series::live(readings, snapshot),
+            window: Window::of(first.at, last.at, now),
+            range: None,
+        })
+    }
+
+    /// When a point was measured: with its day over a long period.
+    fn time(&self, view: &View, at: UnixMillis) -> String {
+        match self.range {
+            Some(OverviewRange::Day | OverviewRange::Week) => {
+                view.catalog().date_time(at, view.frame.now)
+            }
+            _ => view.catalog().time(at),
+        }
+    }
+}
+
 /// "08:46, CPU : 230m, Mémoire : 512 Mi".
-fn say_reading(catalog: &Catalog, point: &UsagePoint) -> String {
+fn say_reading(view: &View, drawn: &Drawn, point: &HistoryPoint) -> String {
+    let catalog = view.catalog();
     let parts = Resource::ALL.map(|resource| {
-        let used = full(catalog, resource, point.used.of(resource));
+        let used = point.of(resource).map_or_else(
+            || catalog.text(keys::NOT_MEASURED),
+            |used| full(catalog, resource, used),
+        );
         let name = name(catalog, resource);
         catalog.text_with(keys::PART, &[("name", &name), ("value", &used)])
     });
-    format!("{}, {}", catalog.time(point.at), parts.join(", "))
+    format!("{}, {}", drawn.time(view, point.at), parts.join(", "))
 }
 
 /// "En tableau `T`", at the end of the title of the section.
@@ -420,15 +500,16 @@ fn table_link(view: &View, open: bool) -> Element {
 }
 
 /// The readings as a table, the last one first, under what is asked for and the limit.
-fn table(view: &View, usage: &Usage, top: Top) -> Element {
+fn table(view: &View, drawn: &Drawn, top: Top) -> Element {
     let catalog = view.catalog();
-    let line = |name: String, amount: &dyn Fn(Resource) -> Option<u32>| {
+    let meters = drawn.meters.unwrap_or_default();
+    let line = |key: UnixMillis, name: String, amount: &dyn Fn(Resource) -> Option<u32>| {
         let cells = Resource::ALL.map(|resource| {
             amount(resource)
                 .map_or_else(|| "–".to_string(), |amount| full(catalog, resource, amount))
         });
         rsx! {
-            tr { key: "{name}",
+            tr { key: "{key}",
                 th { scope: "row", "{name}" }
                 for (index , cell) in cells.iter().enumerate() {
                     td { key: "{index}", "{cell}" }
@@ -441,17 +522,17 @@ fn table(view: &View, usage: &Usage, top: Top) -> Element {
         Top::Allocatable => keys::ALLOCATABLE,
     };
     let asked = [
-        line(catalog.text(end), &|resource| {
-            usage.meters.of(resource).limit
-        }),
-        line(catalog.text(keys::REQUESTED), &|resource| {
-            usage.meters.of(resource).request
+        line(-1, catalog.text(end), &|resource| meters.of(resource).limit),
+        line(-2, catalog.text(keys::REQUESTED), &|resource| {
+            meters.of(resource).request
         }),
     ];
-    let readings = usage.points.iter().rev().map(|point| {
-        line(catalog.time_seconds(point.at), &|resource| {
-            Some(point.used.of(resource))
-        })
+    let readings = drawn.series.points.iter().rev().map(|point| {
+        let time = match drawn.range {
+            Some(_) => drawn.time(view, point.at),
+            None => catalog.time_seconds(point.at),
+        };
+        line(point.at, time, &|resource| point.of(resource))
     });
     let time = catalog.text(room::keys::COL_TIME);
     let names = Resource::ALL.map(|resource| name(catalog, resource));
@@ -532,10 +613,10 @@ struct Window {
 }
 
 impl Window {
-    fn of(points: &[UsagePoint], now: UnixMillis) -> Window {
-        let since = points.first().map_or(now, |point| point.at);
+    /// The shortest of [`SPANS`] that holds the readings from `since` to `last`.
+    fn of(since: UnixMillis, last: UnixMillis, now: UnixMillis) -> Window {
         // A reading can be a moment ahead of the clock of the frame.
-        let to = points.last().map_or(now, |point| point.at.max(now));
+        let to = last.max(now);
         let span = SPANS
             .into_iter()
             .find(|span| to - since <= *span)
@@ -544,6 +625,20 @@ impl Window {
             from: to - span,
             to,
             since,
+        }
+    }
+
+    /// The whole of `range`, up to now. It moves by a tenth of the step of its points, not
+    /// at each second: that would not be seen, and every point would be drawn again.
+    fn over(range: OverviewRange, last: Option<UnixMillis>, now: UnixMillis) -> Window {
+        let beat = step_ms(range) / 10;
+        let now = now - now.rem_euclid(beat);
+        let to = last.map_or(now, |last| last.max(now));
+        let from = to - range.span_ms();
+        Window {
+            from,
+            to,
+            since: from,
         }
     }
 
@@ -671,26 +766,35 @@ fn slices(
 /// for and the limit, then these two and what the use is of them.
 fn chart(
     view: &View,
-    usage: &Usage,
+    drawn: &Drawn,
     resource: Resource,
     top: Top,
-    window: Window,
     mark: Option<UnixMillis>,
 ) -> Element {
     let catalog = view.catalog();
-    let meter = usage.meters.of(resource);
-    let values: Vec<(UnixMillis, u32)> = usage
-        .points
-        .iter()
-        .filter(|point| point.at >= window.from)
-        .map(|point| (point.at, point.used.of(resource)))
-        .collect();
+    let window = drawn.window;
+    let meters = drawn.meters.unwrap_or_default();
+    let meter = meters.of(resource);
+    let mut values = drawn.series.values(resource);
+    values.retain(|(at, _)| *at >= window.from);
     let peak = values.iter().copied().max_by_key(|(_, value)| *value);
-    let highest = [meter.limit, meter.request, peak.map(|(_, value)| value)]
-        .into_iter()
-        .flatten()
-        .max()
-        .unwrap_or(0);
+    // Back in time the shape comes first: a limit far over the curve stays out of the
+    // frame, and the legend says so.
+    let held = |amount: Option<u32>| match (drawn.range, amount, peak) {
+        (Some(_), Some(amount), Some((_, peak))) => amount <= peak.saturating_mul(OVER_THE_CURVE),
+        _ => true,
+    };
+    let limit_held = held(meter.limit);
+    let request_held = held(meter.request);
+    let highest = [
+        meter.limit.filter(|_| limit_held),
+        meter.request.filter(|_| request_held),
+        peak.map(|(_, value)| value),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+    .unwrap_or(0);
     // Some air over the highest line.
     let max = f64::from(highest.max(1)) * 1.08;
     let hot = is_hot(meter, top);
@@ -698,16 +802,17 @@ fn chart(
         .limit
         .filter(|limit| *limit > 0 && top == Top::Limit)
         .map(|limit| f64::from(limit) * kd_api::usage::NEAR_LIMIT_PERCENT as f64 / 100.0);
-    let snapshot = &view.frame.usage;
     let curve = curve(&values, window, max, near, |first, second| {
-        snapshot.is_hole(first, second)
+        drawn.series.is_hole(first, second)
     });
     let level = |amount: Option<u32>| {
         amount
             .filter(|amount| *amount > 0)
             .map(|amount| (1.0 - f64::from(amount) / max) * FRAME.1)
     };
-    let (limit_y, request_y) = (level(meter.limit), level(meter.request));
+    let limit_y = level(meter.limit.filter(|_| limit_held));
+    let request_y = level(meter.request.filter(|_| request_held));
+    let above = catalog.text(kd_catalog::usage_history::keys::ABOVE);
     let text = |amount: u32| full(catalog, resource, amount);
     let title = name(catalog, resource);
     let used = meter
@@ -717,7 +822,7 @@ fn chart(
     if let Some((at, value)) = peak {
         spoken.push(catalog.text_with(
             keys::PEAK,
-            &[("value", &text(value)), ("time", &catalog.time(at))],
+            &[("value", &text(value)), ("time", &drawn.time(view, at))],
         ));
     }
     let spoken = catalog.text_with(
@@ -744,13 +849,26 @@ fn chart(
         (name, text(request))
     });
     let limit = match (meter.limit, top) {
-        (Some(limit), Top::Limit) => (catalog.text(keys::LIMIT), text(limit)),
-        (Some(limit), Top::Allocatable) => (catalog.text(keys::ALLOCATABLE), text(limit)),
-        (None, _) => (catalog.text(keys::NO_LIMIT), String::new()),
+        (Some(limit), Top::Limit) => Some((catalog.text(keys::LIMIT), text(limit))),
+        (Some(limit), Top::Allocatable) => Some((catalog.text(keys::ALLOCATABLE), text(limit))),
+        // Not known is not "no limit".
+        (None, _) if drawn.meters.is_none() => None,
+        (None, _) => Some((catalog.text(keys::NO_LIMIT), String::new())),
     };
     let has_limit = meter.limit.is_some();
-    let since = catalog.text_with(keys::SINCE, &[("time", &catalog.time(window.since))]);
-    let now = catalog.time(window.to);
+    let axis = drawn
+        .range
+        .map(|range| past::axis(view, range, window.from, window.to));
+    let grid: String = axis.iter().flatten().fold(String::new(), |mut grid, tick| {
+        let _ = write!(grid, "M{:.1} 0V100", tick.share * FRAME.0);
+        grid
+    });
+    let times = times(view, window, axis.as_deref());
+    // Over a long time, how high it went is what sets a request and a limit.
+    let highest = drawn.range.and(peak).map(|(at, value)| {
+        let name = catalog.text(kd_catalog::usage_history::keys::PEAK);
+        (name, format!("{} · {}", text(value), drawn.time(view, at)))
+    });
     // Where the readings begin, when it is not the edge.
     let begins = Some(window.share(window.since) * 100.0).filter(|begins| *begins > 3.0);
     let near = curve.near.into_iter().map(|(x, y)| {
@@ -760,7 +878,7 @@ fn chart(
         }
     });
     let slices = slices(&values, window, max, |at, value| {
-        format!("{} · {}", catalog.time(at), text(value))
+        format!("{} · {}", drawn.time(view, at), text(value))
     })
     .into_iter()
     .map(|slice| {
@@ -781,8 +899,14 @@ fn chart(
     });
     let readings: Vec<UnixMillis> = values.iter().map(|(at, _)| *at).collect();
     let key_view = view.clone();
+    let class = match (drawn.range.is_some(), hot) {
+        (true, true) => "use-chart past hot",
+        (true, false) => "use-chart past",
+        (false, true) => "use-chart hot",
+        (false, false) => "use-chart",
+    };
     rsx! {
-        div { key: "{resource:?}", class: if hot { "use-chart hot" } else { "use-chart" },
+        div { key: "{resource:?}", class: class,
             div { class: "head",
                 span { class: "nm", "{title}" }
                 b { "{used}" }
@@ -803,6 +927,9 @@ fn chart(
                     if let Some(begins) = begins {
                         path { class: "begin", d: "M{begins * 10.0:.1} 0V100" }
                     }
+                    if !grid.is_empty() {
+                        path { class: "grid", d: "{grid}" }
+                    }
                     path { class: "area", d: "{curve.area}" }
                     if let Some(y) = limit_y {
                         path { class: "limit", d: "M0 {y:.1}H1000" }
@@ -815,26 +942,71 @@ fn chart(
                 {near}
                 {slices}
             }
-            div { class: "times",
-                span { "{since}" }
-                span { "{now}" }
-            }
+            {times}
             div { class: "legend",
                 if let Some((name, value)) = request {
                     span {
                         i { class: "k-request" }
                         "{name} "
                         b { "{value}" }
+                        if !request_held {
+                            span { class: "above", title: "{above}", "↑" }
+                        }
                     }
                 }
-                span {
-                    if has_limit {
-                        i { class: "k-limit" }
+                if let Some((name, value)) = limit {
+                    span {
+                        if has_limit {
+                            i { class: "k-limit" }
+                        }
+                        "{name} "
+                        b { "{value}" }
+                        if !limit_held {
+                            span { class: "above", title: "{above}", "↑" }
+                        }
                     }
-                    "{limit.0} "
-                    b { "{limit.1}" }
+                }
+                if let Some((name, value)) = highest {
+                    span {
+                        "{name} "
+                        b { "{value}" }
+                    }
                 }
             }
+        }
+    }
+}
+
+/// The line under a chart: the marks of its `axis`, or when the readings began; then now.
+fn times(view: &View, window: Window, axis: Option<&[past::Tick]>) -> Element {
+    let catalog = view.catalog();
+    let now = catalog.time(window.to);
+    let Some(axis) = axis else {
+        let since = catalog.text_with(keys::SINCE, &[("time", &catalog.time(window.since))]);
+        return rsx! {
+            div { class: "times",
+                span { "{since}" }
+                span { "{now}" }
+            }
+        };
+    };
+    let marks = axis.iter().filter_map(|tick| {
+        let label = tick.label.as_ref()?;
+        let left = tick.share * 100.0;
+        // The first ones would leave the chart on the left.
+        let class = if tick.share < 0.04 {
+            "mark edge"
+        } else {
+            "mark"
+        };
+        Some(rsx! {
+            span { key: "{left:.2}", class: class, left: "{left:.2}%", "{label}" }
+        })
+    });
+    rsx! {
+        div { class: "times axis",
+            {marks}
+            span { class: "now", "{now}" }
         }
     }
 }
@@ -906,11 +1078,7 @@ mod tests {
 
     #[test]
     fn a_chart_covers_the_shortest_time_that_holds_the_readings() {
-        let point = |at| UsagePoint {
-            at,
-            used: Default::default(),
-        };
-        let window = Window::of(&[point(0), point(6 * 60_000)], 6 * 60_000);
+        let window = Window::of(0, 6 * 60_000, 6 * 60_000);
         assert_eq!(window.to - window.from, 15 * 60_000);
         assert_eq!(window.since, 0);
     }

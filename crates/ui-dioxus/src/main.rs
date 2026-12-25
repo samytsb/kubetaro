@@ -198,6 +198,7 @@ fn open_window(
     if let Some(context) = opened {
         // The namespaces picked for every list the last time this context was open.
         initial.namespace = kd_ui_dioxus::lists::saved_namespaces(preferences.as_ref(), context);
+        initial.prometheus = kd_ui_dioxus::prometheus_setting::saved(preferences.as_ref(), context);
         if !initial.namespace.is_all() {
             let frame = source.frame();
             for (table, command) in kd_ui_dioxus::lists::namespace_commands(&initial.namespace) {

@@ -1087,8 +1087,8 @@ fn list_request(
     Some(request)
 }
 
-/// Percent-encodes a query value (a continue token is opaque base64).
-fn percent_encode(value: &str) -> String {
+/// Percent-encodes a query value (a continue token is opaque base64, a query of a Prometheus).
+pub(crate) fn percent_encode(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

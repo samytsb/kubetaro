@@ -694,6 +694,13 @@ pub struct UiState {
     /// The popover of the namespace token, while it is open
     /// ([`crate::lists::open_namespace_menu`]).
     pub namespace_menu: Option<crate::lists::NamespaceMenu>,
+    /// The Prometheus of the context, once the user picked its Service: the charts of the
+    /// CPU and memory then go back in time ([`crate::usage_history`]).
+    pub prometheus: Option<kd_api::usage_history::PrometheusTarget>,
+    /// "Prometheus history…", while it is open ([`crate::prometheus_setting`]).
+    pub prometheus_setting: Option<crate::prometheus_setting::PrometheusDraft>,
+    /// The period of these charts, the same for every object.
+    pub usage_range: kd_api::OverviewRange,
     /// The menu of a row ("⋮", a right-click, ⇧F10), while it is open
     /// ([`crate::row_menu`]): one at a time in the app.
     pub row_menu: Option<crate::row_menu::RowMenu>,
@@ -916,6 +923,9 @@ impl Default for UiState {
             check_serial: 0,
             namespace: kd_api::view::NamespaceFilter::all(),
             namespace_menu: None,
+            prometheus: None,
+            prometheus_setting: None,
+            usage_range: kd_api::OverviewRange::Hour,
             row_menu: None,
             kinds: KindsUi::default(),
             columns: crate::columns::ColumnsUi::default(),
@@ -1136,6 +1146,9 @@ impl UiState {
         // new one.
         self.namespace = kd_api::view::NamespaceFilter::all();
         self.namespace_menu = None;
+        // So does the Prometheus.
+        self.prometheus = None;
+        self.prometheus_setting = None;
         // The columns chosen stay (they belong to the lists, not to the context).
         self.columns.menu = None;
         self.row_menu = None;

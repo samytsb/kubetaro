@@ -1,25 +1,30 @@
 //! The CPU and memory used on screen, rendered headless with dioxus-ssr: the two columns of
 //! the Pods and of the Nodes, the line of a container, the section "Consommation" of a
 //! detail and the thin bar of the free room; and what is said when metrics-server gives
-//! nothing (M1 to M5 of `docs/behaviour.md`).
+//! nothing (M1 to M5 of `docs/behaviour.md`); the same charts back in time with the Prometheus
+//! of the cluster, and the setting that picks it (M6 to M10).
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
 use dioxus::prelude::*;
 
+use kd_api::codes::{Params, param};
 use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::resources::ResourceId;
 use kd_api::usage::UsageState;
-use kd_api::{Code, Kind, ObjectKey};
+use kd_api::usage_history::{PrometheusSearch, PrometheusTarget, UsageHistory};
+use kd_api::{Code, Kind, ObjectKey, OverviewRange};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::{self, dump_page_at};
 use kd_ui_dioxus::fixture::group::{deployments, nodes};
 use kd_ui_dioxus::fixture::usage::{measure, node_key, unmeasured};
+use kd_ui_dioxus::fixture::usage_history::remember;
 use kd_ui_dioxus::fixture::{self, detail_pod, detail_ui, pod_detail, resource_detail, screen_two};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::usage_history::HistoryData;
 
 const WINDOW: WindowSize = WindowSize {
     width: 1440.0,
@@ -251,4 +256,205 @@ fn the_free_room_shows_what_is_really_used() {
     );
     assert!(html.contains("utilisé"));
     assert_eq!(count(&page(false), "class=\"used\""), 0);
+}
+
+/// The past of the Deployment of [`deployment`], over `range`.
+fn remembered(range: OverviewRange) -> (Fixture, UiState) {
+    let (mut fixture, mut ui) = deployment();
+    let usage = fixture
+        .usage
+        .workload("checkout", "Deployment", "checkout-api")
+        .cloned()
+        .expect("a measured workload");
+    remember(&mut fixture, &mut ui, range, &usage, 0);
+    (fixture, ui)
+}
+
+#[test]
+fn with_a_prometheus_the_charts_go_back_in_time() {
+    for (range, name) in [
+        (OverviewRange::Hour, "hour"),
+        (OverviewRange::Day, "day"),
+        (OverviewRange::Week, "week"),
+    ] {
+        let (fixture, ui) = remembered(range);
+        let html = render(&format!("usage-past-{name}"), fixture, ui.clone());
+        assert!(html.contains(">Prometheus<"), "{name}: where it comes from");
+        assert_eq!(count(&html, "class=\"use-range\""), 1);
+        assert_eq!(count(&html, "aria-checked=\"true\""), 1);
+        assert!(!html.contains("Mesuré depuis"), "{name}: a time axis");
+        let line = html.split("class=\"line\" d=\"").nth(1).expect("a curve");
+        assert_eq!(
+            count(line.split('"').next().unwrap_or(""), "M"),
+            2,
+            "{name}: the hole of the data stays a hole"
+        );
+        let (fixture, mut dark) = remembered(range);
+        dark.light.system = Light::Night;
+        render(&format!("usage-past-{name}-night"), fixture, dark);
+    }
+}
+
+/// The Deployment over 24 hours, after `change` on what Prometheus answered.
+fn answered(change: impl FnOnce(&mut HistoryData)) -> (Fixture, UiState) {
+    let (mut fixture, ui) = remembered(OverviewRange::Day);
+    change(fixture.data.usage_history.as_mut().expect("an answer"));
+    (fixture, ui)
+}
+
+/// `code` with the parameters the host gives it.
+fn refused(code: Code) -> (Code, Params) {
+    let mut params = Params::new();
+    for (name, value) in [
+        (param::NAME, "monitoring/prometheus-operated:9090"),
+        (param::USER, "oncall@example.internal"),
+        (param::COMMAND, COMMAND),
+    ] {
+        params.insert(name.to_string(), value.to_string());
+    }
+    (code, params)
+}
+
+const COMMAND: &str = "kubectl auth can-i get services/prometheus-operated:9090 --subresource=proxy --namespace=monitoring --context=prod-eu-west";
+
+#[test]
+fn what_prometheus_does_not_give_is_said_and_the_present_stays() {
+    // On its way: the present shows already.
+    let (fixture, ui) = answered(|data| data.read = None);
+    let html = render("usage-past-reading", fixture, ui);
+    assert!(html.contains("Lecture de Prometheus"), "{html}");
+    assert_eq!(count(&html, "class=\"plot\" role=\"img\""), 2);
+
+    // Refused: why, and the command to copy.
+    let (fixture, ui) = answered(|data| {
+        data.read = None;
+        data.failed = Some(refused(Code::UsageHistoryForbidden));
+    });
+    let html = render("usage-past-refused", fixture, ui);
+    assert!(html.contains("refusé (403)"));
+    assert_eq!(count(&html, COMMAND), 1);
+    assert!(html.contains(">metrics-server<"), "where the curve is from");
+    assert_eq!(count(&html, "class=\"plot\" role=\"img\""), 2);
+
+    // A read that fails after another keeps the curves.
+    let (fixture, ui) = answered(|data| {
+        let (code, mut params) = refused(Code::UsageHistoryUnreachable);
+        params.remove(param::COMMAND);
+        data.failed = Some((code, params));
+    });
+    let html = render("usage-past-lost", fixture, ui);
+    assert!(html.contains("ne répond pas"));
+    assert!(html.contains("Vérifier les Pods de ce Service"));
+    assert!(html.contains(">Prometheus<"));
+
+    // It knows nothing of the object.
+    let (fixture, ui) = answered(|data| data.read = Some(UsageHistory::default()));
+    let html = render("usage-past-empty", fixture, ui);
+    assert!(html.contains("rien gardé"));
+    assert!(html.contains(">metrics-server<"));
+
+    // The sum of the containers of a Node is not what metrics-server measures.
+    let (fixture, ui) = answered(|data| {
+        data.read.as_mut().expect("curves").containers_only = true;
+    });
+    let html = render("usage-past-containers", fixture, ui);
+    assert!(html.contains("Somme des conteneurs"));
+}
+
+#[test]
+fn the_table_reads_the_same_past() {
+    let (fixture, mut ui) = remembered(OverviewRange::Week);
+    ui.detail.as_mut().expect("a detail").usage.table = true;
+    let html = render("usage-past-table", fixture, ui);
+    assert_eq!(count(&html, "class=\"plot\""), 0);
+    assert!(count(&html, "scope=\"row\"") > 100, "an hour a line");
+    assert_eq!(count(&html, "class=\"use-range\""), 1);
+}
+
+#[test]
+fn a_small_window_in_german_keeps_the_periods_and_the_charts() {
+    let (fixture, ui) = remembered(OverviewRange::Week);
+    let html = render_in("usage-past-small", fixture, ui, Locale::De, SMALL);
+    assert_eq!(count(&html, "class=\"use-range\""), 1);
+}
+
+/// "Historique Prometheus…" open over the Pods, with what the list of the Services gave.
+fn setting(search: Option<PrometheusSearch>) -> (Fixture, UiState) {
+    let mut fixture = pods();
+    fixture.data.prometheus_search = search;
+    let mut ui = UiState::default();
+    kd_ui_dioxus::prometheus_setting::open(&mut ui);
+    (fixture, ui)
+}
+
+fn found() -> PrometheusSearch {
+    PrometheusSearch::Found {
+        targets: [
+            "monitoring/prometheus-operated:9090",
+            "monitoring/kube-prometheus-stack-prometheus:9090",
+            "observability/vmselect-long-term:8481/select/0/prometheus",
+        ]
+        .iter()
+        .map(|text| PrometheusTarget::parse(text).expect("a Service"))
+        .collect(),
+    }
+}
+
+#[test]
+fn the_setting_proposes_the_services_found_and_takes_another() {
+    let (fixture, ui) = setting(Some(found()));
+    let html = render("prometheus-found", fixture, ui.clone());
+    assert_eq!(count(&html, "role=\"radio\""), 3);
+    assert_eq!(count(&html, "aria-checked=\"true\""), 1, "the most likely");
+    assert!(html.contains("value=\"monitoring/prometheus-operated:9090\""));
+    assert!(!html.contains("Désactiver"), "nothing to turn off yet");
+
+    let (fixture, mut dark) = setting(Some(found()));
+    dark.light.system = Light::Night;
+    dark.prometheus = PrometheusTarget::parse("monitoring/prometheus-operated:9090");
+    let html = render("prometheus-found-night", fixture, dark);
+    assert!(html.contains("Désactiver"));
+
+    // Another one, badly written.
+    let (fixture, mut ui) = setting(Some(found()));
+    kd_ui_dioxus::prometheus_setting::write(&mut ui, "http://prometheus:9090".to_string());
+    assert_eq!(kd_ui_dioxus::prometheus_setting::save(&mut ui, None), []);
+    let html = render("prometheus-invalid", fixture, ui);
+    assert_eq!(count(&html, "aria-checked=\"true\""), 0);
+    assert!(html.contains("as-help bad"));
+
+    let (fixture, ui) = setting(Some(found()));
+    render_in("prometheus-small", fixture, ui, Locale::De, SMALL);
+}
+
+#[test]
+fn the_setting_says_why_it_proposes_nothing() {
+    let (fixture, ui) = setting(None);
+    assert!(render("prometheus-searching", fixture, ui).contains("Recherche dans les Services"));
+
+    let (fixture, ui) = setting(Some(PrometheusSearch::Found {
+        targets: Vec::new(),
+    }));
+    let html = render("prometheus-none", fixture, ui);
+    assert!(html.contains("Aucun Service du cluster"));
+    assert!(html.contains("disabled"), "nothing to use");
+
+    let (code, mut params) = refused(Code::UsageHistorySearchForbidden);
+    let command = "kubectl auth can-i list services --all-namespaces --context=prod-eu-west";
+    params.insert(param::COMMAND.to_string(), command.to_string());
+    let (fixture, ui) = setting(Some(PrometheusSearch::Failed { code, params }));
+    let html = render("prometheus-refused", fixture, ui);
+    assert!(html.contains("refusé (403)"));
+    assert_eq!(count(&html, command), 1);
+    assert!(
+        html.contains("id=\"kd-prom-service\""),
+        "one can be written"
+    );
+}
+
+#[test]
+fn without_a_prometheus_nothing_speaks_of_one() {
+    let (fixture, ui) = deployment();
+    let html = render("usage-deployment-alone", fixture, ui);
+    assert!(!html.contains("Prometheus") && !html.contains("use-range"));
 }

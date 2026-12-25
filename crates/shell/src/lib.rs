@@ -155,6 +155,9 @@ mod port_forward;
 mod protected;
 // The versions of the Deployment open in the detail (uses kd-core `rollout`).
 mod rollout;
+// The CPU and memory of the past, read from the Prometheus of the cluster (uses kd-core
+// `usage_history`).
+mod usage_history;
 // "Afficher les valeurs": the values of the Secret open in the detail (uses kd-core
 // `secret_values`).
 mod secret_values;

@@ -8,8 +8,8 @@ use kd_catalog::notify::keys;
 
 use super::{View, icons};
 
-/// The place of the switch in the "⋯" menu: after the three items that open something.
-pub const MORE_INDEX: usize = 3;
+/// The place of the switch in the "⋯" menu: after the four items that open something.
+pub const MORE_INDEX: usize = 4;
 
 /// Follows whether the window is in front, for as long as it lives. The events of the
 /// window come even while it draws nothing.

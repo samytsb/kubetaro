@@ -185,6 +185,8 @@ pub enum RowAction {
     Assistant,
     /// "Réglages de l'assistant…": its settings dialog.
     AssistantSettings,
+    /// "Historique Prometheus…" ([`crate::prometheus_setting`]).
+    PrometheusHistory,
     /// A namespace of the list shown (`None`: every namespace).
     Namespace(Option<String>),
 }
@@ -852,13 +854,14 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         RowAction::Diagnostic => vec![Effect::OpenDiagnostic],
         RowAction::Assistant => crate::assistant::open(ui),
         RowAction::AssistantSettings => vec![Effect::OpenAssistantSettings],
+        RowAction::PrometheusHistory => crate::prometheus_setting::open(ui),
         // The focus the palette came from stays where the sheet gives it back.
         RowAction::Shortcuts => crate::shortcuts::show_sheet(ui),
         RowAction::Namespace(namespace) => set_namespace(ui, namespace),
     };
     // The settings dialog of the assistant gives the focus to its first empty field, the
-    // editor of a creation to its text.
-    let moves_focus = row.action == RowAction::Create
+    // editor of a creation to its text, the setting of Prometheus to its field.
+    let moves_focus = matches!(row.action, RowAction::Create | RowAction::PrometheusHistory)
         || acted
             .iter()
             .any(|effect| matches!(effect, Effect::Focus(_) | Effect::OpenAssistantSettings));

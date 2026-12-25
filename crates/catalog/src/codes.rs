@@ -401,6 +401,21 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::AssistantTimeout => (&[], &[SECONDS]),
         // `name` is `namespace/name` (or `name` for a cluster-scoped kind).
         Code::AssistantAbsent => (&[], &[KIND, NAME]),
+        // `name` is `namespace/service:port`, as the user picked it. `command` is `kubectl auth
+        // can-i get services/<service>:<port> --subresource=proxy --namespace=… --context=…`,
+        // `message` the error of the Prometheus, display-safe and cut at 200 characters.
+        Code::UsageHistoryForbidden => (&[NAME], &[USER, COMMAND]),
+        Code::UsageHistoryNotFound
+        | Code::UsageHistoryUnreachable
+        | Code::UsageHistoryTimeout
+        | Code::UsageHistoryRefused
+        | Code::UsageHistoryNotPrometheus
+        | Code::UsageHistoryTooLarge
+        | Code::UsageHistorySeveralClusters => (&[NAME], &[]),
+        Code::UsageHistoryQueryFailed => (&[NAME], &[MESSAGE]),
+        // `command` is `kubectl auth can-i list services --all-namespaces --context=…`.
+        Code::UsageHistorySearchForbidden => (&[], &[USER, COMMAND]),
+        Code::UsageHistorySearchFailed => (&[], &[]),
         Code::GenericSettingsInvalid | Code::GenericEngineRestarted => (&[], &[PATH]),
         Code::GenericEngineOffline => (&[], &[COUNT]),
         Code::Unknown => (&[], &[]),

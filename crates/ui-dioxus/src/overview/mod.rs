@@ -346,21 +346,7 @@ fn can_pin(mark: &Mark) -> bool {
 
 /// Keys while the page has the focus (see the module documentation).
 pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
-    // The digit keys by physical key too: AZERTY gives `&`, `é`, `"` without Shift.
-    let digit = match &input.key {
-        _ if input.command || input.alt => None,
-        KeyName::Char(text) if text == "1" => Some(1),
-        KeyName::Char(text) if text == "2" => Some(2),
-        KeyName::Char(text) if text == "3" => Some(3),
-        _ => input.digit,
-    };
-    let range = match digit {
-        Some(1) => Some(OverviewRange::Hour),
-        Some(2) => Some(OverviewRange::Day),
-        Some(3) => Some(OverviewRange::Week),
-        _ => None,
-    };
-    if let Some(range) = range {
+    if let Some(range) = range_of(input) {
         set_range(ui, range);
         return KeyOutcome::handled(Vec::new());
     }
@@ -498,6 +484,25 @@ fn move_mark(ui: &mut UiState, forward: bool) {
     let mark = shelf.entries[index].mark.clone();
     ui.overview.mark = Some(index);
     ui.marks.point(mark);
+}
+
+/// The period of `1`, `2` and `3`, here and over the charts of a detail
+/// ([`crate::usage_history`]).
+pub fn range_of(input: &KeyInput) -> Option<OverviewRange> {
+    // The digit keys by physical key too: AZERTY gives `&`, `é`, `"` without Shift.
+    let digit = match &input.key {
+        _ if input.command || input.alt => None,
+        KeyName::Char(text) if text == "1" => Some(1),
+        KeyName::Char(text) if text == "2" => Some(2),
+        KeyName::Char(text) if text == "3" => Some(3),
+        _ => input.digit,
+    };
+    match digit {
+        Some(1) => Some(OverviewRange::Hour),
+        Some(2) => Some(OverviewRange::Day),
+        Some(3) => Some(OverviewRange::Week),
+        _ => None,
+    }
 }
 
 /// Picks the range of the charts (a click on the switch, or `1` `2` `3`); the moments of
