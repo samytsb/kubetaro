@@ -19,8 +19,9 @@ was tried.
   enter a base URL, a model and an API key (⌘J, then "Set up…"). Then each question
   sends the following to `<base URL>/chat/completions`:
   - the question and the conversation of this context;
-  - what the assistant read: lists the app holds, objects as YAML without Secret data
-    or literal env values, events, log lines, the "Why?" chain and the issues.
+  - what the assistant read: lists the app holds, objects as YAML without Secret data,
+    literal env values or the parameters of Argo CD sources, events, log lines, the "Why?"
+    chain and the issues.
 
   "Save and test" in its settings sends one short request without cluster data. Secret
   values are never read for the assistant, and the values the app shows you are never

@@ -15,6 +15,7 @@ use std::fmt;
 use serde_json::Value;
 
 use super::Caps;
+use crate::application::hide_source_settings;
 use crate::auth::sanitize::{OpaqueRule, REDACTED, StderrScanner};
 
 /// What every redaction marker starts with (`[REDACTED]`, `[REDACTED PEM BLOCK]`).
@@ -92,7 +93,7 @@ impl Sealed {
     }
 
     /// The same text, counting `extra` values hidden before it was sealed (literal env
-    /// values of an object, see [`hide_env_values`]).
+    /// values of an object, see [`hide_typed_values`]).
     pub fn with_extra_hidden(mut self, extra: u32) -> Sealed {
         self.hidden = self.hidden.saturating_add(extra);
         self
@@ -193,9 +194,16 @@ fn seal_within(text: &str, cap: ResultCap, max_chars: usize) -> Sealed {
     Sealed { text, hidden }
 }
 
-/// Replaces the literal `value` of every item of every `env` array of `object` (Pods and
-/// every pod template) with `[REDACTED]`; `valueFrom` stays. Returns the values hidden.
-pub fn hide_env_values(object: &mut Value) -> u32 {
+/// Replaces what someone typed in `object` and that can be a password with `[REDACTED]`:
+/// the literal `value` of every item of every `env` array (Pods and every pod template;
+/// `valueFrom` stays), and the settings of every source of Argo CD (the Helm values of an
+/// Application, in its history too). Returns the values hidden.
+pub fn hide_typed_values(object: &mut Value) -> u32 {
+    let settings = hide_source_settings(object);
+    settings.saturating_add(hide_env_values(object))
+}
+
+fn hide_env_values(object: &mut Value) -> u32 {
     match object {
         Value::Object(map) => {
             let mut hidden = 0u32;
@@ -314,13 +322,43 @@ mod tests {
                 }]
             }
         });
-        assert_eq!(hide_env_values(&mut pod), 2);
+        assert_eq!(hide_typed_values(&mut pod), 2);
         let text = pod.to_string();
         assert!(!text.contains("kd-witness-env"), "{text}");
         assert!(
             text.contains(r#""secretKeyRef":{"key":"password","name":"db"}"#),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_settings_of_an_argo_cd_source_are_hidden_everywhere() {
+        let source = serde_json::json!({
+            "repoURL": "https://git.example.com/shop.git",
+            "path": "deploy",
+            "helm": {
+                "releaseName": "shop",
+                "parameters": [{"name": "db.login", "value": "kd-witness-parameter"}],
+                "values": "login: kd-witness-values",
+                "valuesObject": {"login": "kd-witness-object"}
+            },
+            "plugin": {"env": [{"name": "LOGIN", "value": "kd-witness-plugin"}]}
+        });
+        let mut application = serde_json::json!({
+            "kind": "Application",
+            "spec": {"sources": [source]},
+            "operation": {"sync": {"source": source}},
+            "status": {
+                "history": [{"id": 3, "revision": "4f1c2a4", "source": source}],
+                "operationState": {"operation": {"sync": {"sources": [source]}}}
+            }
+        });
+        assert_eq!(hide_typed_values(&mut application), 4 * 4);
+        let text = application.to_string();
+        assert!(!text.contains("kd-witness"), "{text}");
+        for kept in ["https://git.example.com/shop.git", "releaseName", "4f1c2a4"] {
+            assert!(text.contains(kept), "{kept}");
+        }
     }
 
     #[test]

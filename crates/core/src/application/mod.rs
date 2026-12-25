@@ -33,7 +33,8 @@
 //!   (`status.resourceHealthSource: appTree`): it is then not known, never healthy.
 //! - **The settings of a source** (the Helm parameters and values, the variables of a
 //!   plugin or of Jsonnet) can hold a password: only the name of their tool leaves this
-//!   module. The rollback copies them into its request, which goes to the cluster only.
+//!   module. The rollback copies them into its request, which goes to the cluster only, and
+//!   [`hide_source_settings`] takes them out of the object the assistant reads.
 //! - **The rollback** is what the server of Argo CD does (`Rollback`, then
 //!   `SetAppOperation`): one `GET` of the Application, then one JSON `PATCH`
 //!   (`application/json-patch+json`) that sets its `operation` field ([`rollback_body`]):
@@ -64,6 +65,7 @@ use kd_api::rows::Severity;
 use kd_api::{Code, ObjectKey, UnixMillis};
 use serde_json::{Map, Value, json};
 
+use crate::auth::sanitize::REDACTED;
 use crate::confirmed::{
     JSON_PATCH_MEDIA_TYPE, Refused, WriteObject, WriteStep, json_request, read_object, send_change,
 };
@@ -293,6 +295,29 @@ fn version_source(source: &Value, revision: Option<&Value>) -> Option<VersionSou
             .find(|(pointer, _)| source.pointer(pointer).is_some_and(|value| !blank(value)))
             .map(|(_, tool)| (*tool).to_string()),
     })
+}
+
+/// Replaces the settings of every source in `object` with `[REDACTED]`: how many there were.
+/// A source is what has a `repoURL`, wherever it is: the spec, the history, an operation.
+pub fn hide_source_settings(object: &mut Value) -> u32 {
+    let mut hidden = 0u32;
+    if object.get("repoURL").is_some() {
+        for (pointer, _) in SETTINGS {
+            if let Some(value) = object.pointer_mut(pointer).filter(|value| !blank(value)) {
+                *value = json!(REDACTED);
+                hidden = hidden.saturating_add(1);
+            }
+        }
+    }
+    let inside: Vec<&mut Value> = match object {
+        Value::Object(fields) => fields.values_mut().collect(),
+        Value::Array(items) => items.iter_mut().collect(),
+        _ => Vec::new(),
+    };
+    inside
+        .into_iter()
+        .map(hide_source_settings)
+        .fold(hidden, u32::saturating_add)
 }
 
 /// Whether `value` says nothing: `null`, or an empty text, list or object.

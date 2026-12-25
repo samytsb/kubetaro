@@ -2890,7 +2890,7 @@ as another one: only a Secret of Argo CD says they are the same, and the app doe
   and what it asked for, for each source.
 - The Helm parameters and values of a source, the variables of a plugin or of Jsonnet, can hold a
   password: the app says "Paramètres Helm enregistrés, non affichés", and never draws, logs or
-  gives them to the assistant. The YAML tab shows the object as the cluster holds it.
+  gives them to the assistant (C3). The YAML tab shows the object as the cluster holds it.
 - Argo CD keeps the full syncs that succeeded, 10 by default (`spec.revisionHistoryLimit`): the
   foot of the list says so. The app shows 100 at most.
 
@@ -2988,8 +2988,8 @@ Secrets." No cluster data is sent before the first question ("Enregistrer et tes
 sends one short request without cluster data, C2). A question sends to
 `<base URL>/chat/completions` the question, the conversation of this context so far and
 what the assistant read for it: lists the app already holds, objects as YAML (a Secret is
-its metadata and key names only; managed fields, most annotations and literal env values
-are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
+its metadata and key names only; managed fields, most annotations, literal env values and
+the parameters of the sources of an Argo CD Application, G5, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
 text that looks like a token, a password, a private key or a credential in a URL is
 replaced with `[REDACTED]` (a heuristic: a credential that does not look like one can
 pass); a question that lost values says "N valeurs masquées avant l'envoi" under it, a
