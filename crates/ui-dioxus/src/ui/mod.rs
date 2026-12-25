@@ -107,7 +107,7 @@ use kd_api::Params;
 use kd_api::view::TableId;
 use kd_catalog::Catalog;
 
-use crate::chain::{ChainFocus, nearest_scroll_top, why_clear_area};
+use crate::chain::{ChainFocus, below_filter_row, nearest_scroll_top, why_clear_area};
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, close_picker, handle_key};
 use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
@@ -191,8 +191,9 @@ pub struct Handles {
     pub changes_scroll: CopyValue<f64>,
     /// The answer the page of the access rights showed last, and its scroll offset then.
     pub access_scroll: CopyValue<(String, f64)>,
-    /// The filter row of that page, which stays over its rows.
-    pub access_bar: Signal<Option<Rc<MountedData>>>,
+    /// The filter row that stays over the rows of the page: the one of the Issues screen, of
+    /// what changed or of the access rights, the last one mounted.
+    pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -277,7 +278,7 @@ impl Handles {
             issues_scroll: CopyValue::new(0.0),
             changes_scroll: CopyValue::new(0.0),
             access_scroll: CopyValue::new((String::new(), 0.0)),
-            access_bar: Signal::new(None),
+            filter_row: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -940,7 +941,6 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopyDetailChain => detail::copy_known_chain(view),
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
-            Effect::RevealRight(key) => access::reveal(view.handles, &key),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
@@ -1057,16 +1057,18 @@ async fn scroll_sidebar(
     Ok(())
 }
 
-/// Scrolls the list of the Issues screen so that its row (or group header) `key` is
-/// visible, at the nearest edge, without animation (best effort).
+/// Scrolls the page (Issues, what changed, the access rights) so that its row (or group
+/// header) `key` is visible, at the nearest edge below the filter row, without animation (best
+/// effort).
 fn reveal_issue(handles: Handles, key: &str) {
     let item = handles.issue_rows.read().get(key).cloned();
     let scroller = handles.table.peek().clone();
+    let bar = handles.filter_row.peek().clone();
     let (Some(item), Some(scroller)) = (item, scroller) else {
         return;
     };
     spawn(async move {
-        let _ = scroll_into_view(&item, &scroller).await;
+        let _ = scroll_below(&item, &scroller, bar.as_ref()).await;
     });
 }
 
@@ -1154,12 +1156,26 @@ async fn scroll_into_view(
     item: &Rc<MountedData>,
     scroller: &Rc<MountedData>,
 ) -> Result<(), dioxus::html::MountedError> {
+    scroll_below(item, scroller, None).await
+}
+
+/// [`scroll_into_view`], with the filter row `bar` that stays over the top of the scroller
+/// ([`below_filter_row`]).
+async fn scroll_below(
+    item: &Rc<MountedData>,
+    scroller: &Rc<MountedData>,
+    bar: Option<&Rc<MountedData>>,
+) -> Result<(), dioxus::html::MountedError> {
     let line = item.get_client_rect().await?;
     let area = scroller.get_client_rect().await?;
+    let covered = match bar {
+        Some(bar) => bar.get_client_rect().await.map_or(0.0, |bar| bar.height()),
+        None => 0.0,
+    };
     let offset = scroller.get_scroll_offset().await?;
     if let Some(top) = nearest_scroll_top(
         (line.min_y(), line.max_y()),
-        (area.min_y(), area.max_y()),
+        below_filter_row((area.min_y(), area.max_y()), covered),
         offset.y,
     ) {
         scroller
