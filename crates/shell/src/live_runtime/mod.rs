@@ -58,6 +58,7 @@ mod news;
 mod operator_io;
 pub(crate) mod operator_target;
 mod protected_io;
+mod reach_io;
 mod rollout_io;
 mod secret_values_io;
 mod setup;
@@ -91,6 +92,8 @@ mod operator_tests;
 mod plugin_folder_tests;
 #[cfg(all(test, unix))]
 mod protected_tests;
+#[cfg(all(test, unix))]
+mod reach_tests;
 #[cfg(all(test, unix))]
 mod rollout_tests;
 #[cfg(all(test, unix))]
@@ -180,6 +183,8 @@ pub(crate) enum EngineInput {
     ReleaseContent(crate::helm_content::ReleaseInput),
     /// What the read of the versions of a Deployment gave.
     Rollout(crate::rollout::RolloutInput),
+    /// What the read of the way of a request gave.
+    Reach(crate::reach::ReachInput),
     /// What the Prometheus of the cluster gave, or the Services that look like one.
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// What a periodic reading of the overview gave.
@@ -273,6 +278,9 @@ pub(crate) enum IoCommand {
     /// The versions of a Deployment to read, or the read in flight to forget (dropped
     /// outside a session: they are asked again once connected).
     Rollout(crate::rollout::RolloutTask),
+    /// The way of a request to read, its workloads, or the read in flight to forget (dropped
+    /// outside a session too).
+    Reach(crate::reach::ReachTask),
     /// The past of an object to read from the Prometheus of the cluster, the read in flight to
     /// forget, or the Services to search (dropped outside a session too).
     UsageHistory(crate::usage_history::UsageHistoryTask),

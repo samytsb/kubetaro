@@ -1470,7 +1470,7 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
     }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
-    // ExternalSecret: the lists with a chain).
+    // ExternalSecret, a Service, an Ingress).
     // `l`: the logs of a Pod, or of the Pods of a workload.
     let detail_tab = if input.is(&KeyName::Enter) || input.is_char("d") {
         Some(DetailTab::Overview)
@@ -1481,7 +1481,7 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
             .is_some_and(|key| crate::actions::has_logs(&key))
     {
         Some(DetailTab::Logs)
-    } else if input.is_char("w") && ui.screen.has_chain() {
+    } else if input.is_char("w") && ui.screen.has_why() {
         Some(DetailTab::Why)
     } else {
         None
@@ -1759,6 +1759,26 @@ pub fn set_chain_cursor(ui: &mut UiState, focus: ChainFocus) {
     }
 }
 
+/// Unfolds or folds "Autres pistes" of the chain of a detail, or of the full "Why?" of the
+/// issue pane.
+pub(crate) fn toggle_other_leads(ui: &mut UiState) {
+    match summary_target(ui) {
+        Some(key) => ui.why.toggle_leads(&key),
+        None => ui.chain.other_leads_open = !ui.chain.other_leads_open,
+    }
+}
+
+/// The tab "Open <kind> ↵" of a "Why?" shows: the Why tab of a Pod that keeps a Service from
+/// answering, where the explanation goes on; the Overview of any other object.
+pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
+    let from_a_way = summary_target(ui).is_some_and(|start| kd_api::reach::has_reach(start.kind));
+    if from_a_way && target.kind == Kind::Pod {
+        DetailTab::Why
+    } else {
+        DetailTab::Overview
+    }
+}
+
 /// Where ← or → goes in a chain that stands from left to right: the first stop of the step
 /// beside. `None` past its ends, on "Autres pistes" and on a rail: there the arrows are
 /// those of the tabs.
@@ -1828,9 +1848,7 @@ pub(crate) fn chain_move_key(
             Some(ChainFocus::OtherLeads) if issue_chain(ui) => {
                 ui.issues.other_leads_open = !ui.issues.other_leads_open;
             }
-            Some(ChainFocus::OtherLeads) if summary.is_none() => {
-                ui.chain.other_leads_open = !ui.chain.other_leads_open;
-            }
+            Some(ChainFocus::OtherLeads) => toggle_other_leads(ui),
             Some(ChainFocus::Group(group)) if issue_chain(ui) => {
                 crate::chain::flip_group(&mut ui.issues.expanded_groups, group);
             }
@@ -1850,7 +1868,8 @@ pub(crate) fn chain_move_key(
                     .filter(|key| Some(key) != shown);
                 if let Some(key) = object {
                     let list = crate::palette::list_screen(&key, cx.kinds);
-                    effects = crate::drawer::open_object(ui, list, key, DetailTab::Overview);
+                    let tab = opened_tab(ui, &key);
+                    effects = crate::drawer::open_object(ui, list, key, tab);
                 }
             }
             _ => {}
