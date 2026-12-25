@@ -110,8 +110,12 @@ fn short_commit(value: &str) -> Option<String> {
 /// The box to tick of the popup on screen, with `label`. A button with the role of a
 /// checkbox: Space ticks it, Enter does nothing ([`crate::protected::modal_key`]).
 pub(super) fn option_box(view: &View, label: &str, on: bool) -> Element {
+    option_button(view, view.catalog().text(label), on)
+}
+
+/// The same box, its label already written.
+pub(super) fn option_button(view: &View, label: String, on: bool) -> Element {
     let sent = view.ui.protected.popup.sent;
-    let label = view.catalog().text(label);
     let handles = view.handles;
     let state = view.state;
     let tick_view = view.clone();

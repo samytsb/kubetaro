@@ -7,8 +7,8 @@
 //!
 //! Every object the app lists has "Éditer" (⌘E: its YAML tab in edit mode,
 //! [`crate::edit`]) and "Supprimer…" (⌘⌫); an owner of the chain (a name-only
-//! reference, no API path) and a Helm release (read only) have neither. Some kinds add their own actions, which the bar
-//! draws left of "Éditer":
+//! reference, no API path) and a Helm release (its Secrets are Helm's) have neither. Some
+//! kinds add their own actions, which the bar draws left of "Éditer":
 //! - a Pod: "Logs" (`l`), "Shell" (`s`) and "Redirection de port…" (`⇧F`);
 //! - a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: "Logs" (`l`), the
 //!   lines of its Pods in one list;
@@ -23,6 +23,8 @@
 //!   then "Drainer…" (the popup of the host, then `kubectl drain` in a terminal);
 //! - a CronJob: "Déclencher…" (a Job now, from its template), then "Suspendre…" or
 //!   "Reprendre…" (the one that applies);
+//! - a Helm release: "Mettre à jour…" and "Revenir en arrière…", once `helm` was found on this
+//!   computer ([`crate::release_changes`]);
 //! - an Argo CD Application, an ExternalSecret, a Certificate: what their operator carries
 //!   out ([`crate::operate`]).
 //!
@@ -58,6 +60,8 @@
 //! cluster before a confirmation popup.
 
 use kd_api::detail::{DetailSummary, DetailTab, DetailView};
+use kd_api::helm::is_release;
+use kd_api::helm_change::HelmProgram;
 use kd_api::protected::{is_cron_job, is_node};
 use kd_api::resources::CellValue;
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
@@ -68,6 +72,7 @@ use crate::protected::{
     ActionKind, ProtectedData, block_reason, delete_block, drain_block, edit_block, exec_block,
     write_block,
 };
+use crate::release_changes::{Wanted, start};
 use crate::source::Frame;
 use crate::state::{Region, UiState};
 
@@ -86,8 +91,12 @@ pub enum ObjectAction {
     /// "Redémarrer…": the confirmation popup of the host (protected).
     Restart,
     /// "Revenir en arrière…" of a Deployment, to the version before: the confirmation popup
-    /// of the host (protected, [`crate::rollout`]).
+    /// of the host (protected, [`crate::rollout`]). Of a Helm release, the page that compares
+    /// its revisions ([`crate::release_changes`]).
     Rollback,
+    /// "Mettre à jour…" of a Helm release: the editor of its values and of its chart, in the
+    /// detail ([`crate::release_changes`]).
+    Upgrade,
     /// "Cordonner…" of a schedulable Node: the confirmation popup of the host
     /// (protected).
     Cordon,
@@ -149,6 +158,7 @@ impl ObjectAction {
             | ObjectAction::Scale
             | ObjectAction::Restart
             | ObjectAction::Rollback
+            | ObjectAction::Upgrade
             | ObjectAction::Cordon
             | ObjectAction::Uncordon
             | ObjectAction::Drain
@@ -174,6 +184,7 @@ impl ObjectAction {
             ObjectAction::Scale => Some(ActionKind::Scale),
             ObjectAction::Restart => Some(ActionKind::Restart),
             ObjectAction::Rollback => Some(ActionKind::Rollback),
+            ObjectAction::Upgrade => Some(ActionKind::Upgrade),
             ObjectAction::Cordon | ObjectAction::Uncordon => Some(ActionKind::Cordon),
             ObjectAction::Drain => Some(ActionKind::Drain),
             ObjectAction::Trigger => Some(ActionKind::Trigger),
@@ -203,6 +214,7 @@ impl ObjectAction {
             ObjectAction::Scale
             | ObjectAction::Restart
             | ObjectAction::Rollback
+            | ObjectAction::Upgrade
             | ObjectAction::Cordon
             | ObjectAction::Uncordon
             | ObjectAction::Drain
@@ -220,14 +232,16 @@ impl ObjectAction {
 }
 
 /// What the app holds about an object that picks between two actions: "Cordonner…" or
-/// "Décordonner…", "Suspendre…" or "Reprendre…". Unknown is the default: a Node
-/// schedulable, a CronJob running.
+/// "Décordonner…", "Suspendre…" or "Reprendre…"; and whether a Helm release has its own.
+/// Unknown is the default: a Node schedulable, a CronJob running, no `helm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ObjectState {
     /// The Node is cordoned (`spec.unschedulable`).
     pub cordoned: bool,
     /// The CronJob is suspended (`spec.suspend`).
     pub suspended: bool,
+    /// `helm` is on this computer, for a Helm release.
+    pub helm: bool,
 }
 
 /// The label of the field of the summary of a Node that says it is cordoned (the hook
@@ -245,6 +259,12 @@ const SCHEDULING_DISABLED: &str = "SchedulingDisabled";
 /// CronJob), else its row of the generic list shown (the `Status` of a Node, the
 /// `Suspend` of a CronJob). No request is made for it.
 pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> ObjectState {
+    if is_release(key.kind) {
+        return ObjectState {
+            helm: frame.helm == HelmProgram::Found,
+            ..ObjectState::default()
+        };
+    }
     let node = is_node(key.kind);
     let cron_job = is_cron_job(key.kind);
     if !node && !cron_job {
@@ -262,6 +282,7 @@ pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> 
             cordoned: node && field(NODE_CORDONED_FIELD).is_some(),
             suspended: cron_job
                 && field(SUSPEND_FIELD).is_some_and(|field| field.value.trim() == "true"),
+            helm: false,
         };
     }
     let view = &frame.kind_view;
@@ -279,6 +300,7 @@ pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> 
                 Some(CellValue::Text(text)) => text.trim().eq_ignore_ascii_case("true"),
                 _ => false,
             },
+        helm: false,
     }
 }
 
@@ -333,14 +355,17 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
             ObjectAction::Suspend
         });
     }
+    if is_release(key.kind) && state.helm {
+        actions.extend([ObjectAction::Upgrade, ObjectAction::Rollback]);
+    }
     actions.extend(crate::operate::actions(key));
     if key.kind == Kind::Secret {
         actions.push(ObjectAction::ShowValues);
     }
     // Every object the app lists has a YAML tab, and can be edited and deleted (the
     // API server decides what is mutable); an owner has no API path, and a Helm release
-    // is read from its Secrets: the app only shows it.
-    if key.kind != Kind::Owner && !kd_api::helm::is_release(key.kind) {
+    // is read from its Secrets: only `helm` changes it.
+    if key.kind != Kind::Owner && !is_release(key.kind) {
         actions.extend([ObjectAction::Edit, ObjectAction::Delete]);
     }
     actions.push(ObjectAction::CopyName);
@@ -369,6 +394,7 @@ pub fn has(key: &ObjectKey, action: ObjectAction) -> bool {
     let changed = ObjectState {
         cordoned: true,
         suspended: true,
+        helm: true,
     };
     of(key).contains(&action) || of_in(key, changed).contains(&action)
 }
@@ -383,7 +409,12 @@ pub fn block(
     key: &ObjectKey,
     action: ObjectAction,
 ) -> Option<(Code, Params)> {
-    match action.gate()? {
+    let gate = action.gate()?;
+    if frame.changing.contains(key) {
+        return Some((Code::ProtectedReleaseBusy, Params::new()));
+    }
+    match gate {
+        ActionKind::Upgrade => block_reason(frame, ActionKind::Upgrade),
         ActionKind::Exec => exec_block(frame, data, key),
         ActionKind::Delete => delete_block(frame, data, key),
         ActionKind::Edit => edit_block(frame, data, key),
@@ -415,6 +446,8 @@ pub fn command(key: &ObjectKey, action: ObjectAction, language: Locale) -> Optio
     match action {
         ObjectAction::PortForward => Some(crate::port_forward::request(key, None, None)),
         ObjectAction::Restart => Some(restart_request(key)),
+        // The page of the release prepares it first.
+        ObjectAction::Rollback if is_release(key.kind) => None,
         ObjectAction::Rollback => Some(crate::rollout::request(key, None)),
         ObjectAction::Cordon => Some(cordon_request(key, true)),
         ObjectAction::Uncordon => Some(cordon_request(key, false)),
@@ -482,6 +515,10 @@ pub fn click(
         },
         ObjectAction::Edit => crate::edit::start(ui, table, key.clone()),
         ObjectAction::Scale => crate::protected::open_scale(ui, key),
+        ObjectAction::Upgrade => start(ui, table, key.clone(), Wanted::Upgrade),
+        ObjectAction::Rollback if is_release(key.kind) => {
+            start(ui, table, key.clone(), Wanted::Rollback { to: None })
+        }
         _ => command(key, action, ui.language)
             .map(|command| vec![Effect::Send { table, command }])
             .unwrap_or_default(),
@@ -721,10 +758,12 @@ mod tests {
         let cordoned = ObjectState {
             cordoned: true,
             suspended: false,
+            helm: false,
         };
         let suspended = ObjectState {
             cordoned: false,
             suspended: true,
+            helm: false,
         };
         assert_eq!(
             placed(&node(), Place::Bar),

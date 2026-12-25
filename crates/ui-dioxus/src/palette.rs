@@ -66,6 +66,7 @@ use crate::keys::{
     open_picker, select_row, start_exec,
 };
 use crate::matcher::{self, Found};
+use crate::release_changes::Wanted;
 use crate::state::{Region, Screen, ShowPending, UiState};
 
 /// How many objects the "Ressources" group shows at most.
@@ -521,7 +522,8 @@ pub fn object_actions_in(
             | ObjectAction::Sync
             | ObjectAction::Resync
             | ObjectAction::Renew
-            | ObjectAction::Rollback => RowAction::Ask(key.clone(), *action),
+            | ObjectAction::Rollback
+            | ObjectAction::Upgrade => RowAction::Ask(key.clone(), *action),
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
             ObjectAction::Edit => RowAction::Edit(key.clone()),
             ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),
@@ -809,6 +811,16 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
             crate::actions::ObjectAction::Restart,
             ui.language,
         ),
+        // The drawer over its list, with the change to prepare.
+        RowAction::Ask(key, action) if kd_api::helm::is_release(key.kind) => {
+            let mut acted = open_object(ui, row.list, key.clone(), DetailTab::Overview);
+            let wanted = match action {
+                crate::actions::ObjectAction::Upgrade => Wanted::Upgrade,
+                _ => Wanted::Rollback { to: None },
+            };
+            acted.extend(crate::release_changes::start(ui, table, key, wanted));
+            acted
+        }
         RowAction::Ask(key, action) => shared(table, &key, action, ui.language),
         RowAction::Delete(key) => shared(
             table,
@@ -1365,6 +1377,7 @@ mod tests {
         let cordoned = ObjectState {
             cordoned: true,
             suspended: false,
+            helm: false,
         };
         assert_eq!(
             object_actions(&node, None, false),
@@ -1383,6 +1396,7 @@ mod tests {
         let suspended = ObjectState {
             cordoned: false,
             suspended: true,
+            helm: false,
         };
         assert_eq!(
             object_actions_in(&cron_job, None, false, suspended),

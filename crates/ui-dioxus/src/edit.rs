@@ -131,9 +131,10 @@ fn editor_mut(ui: &mut UiState) -> Option<&mut EditUi> {
         .and_then(|detail| detail.edit.as_mut())
 }
 
-/// Whether the open detail edits a draft that differs from the YAML read.
+/// Whether the open detail edits a draft that differs from the YAML read, or the upgrade of a
+/// Helm release ([`crate::release_changes`]).
 pub fn changed(ui: &UiState) -> bool {
-    editor(ui).is_some_and(EditUi::changed)
+    editor(ui).is_some_and(EditUi::changed) || crate::release_changes::changed(ui)
 }
 
 /// "Éditer" of `key` (the action bar, the menu of a row, the palette, ⌘E, the button of
@@ -404,13 +405,16 @@ pub fn hold_leave(before: &UiState, next: &mut UiState, effects: &mut Vec<Effect
     let stays = next
         .detail
         .as_ref()
-        .is_some_and(|after| after.key == detail.key && after.tab == DetailTab::Yaml);
+        .is_some_and(|after| after.key == detail.key && after.tab == detail.tab);
     if stays {
         return false;
     }
     let mut target = std::mem::replace(next, before.clone());
     if let Some(after) = target.detail.as_mut() {
         after.edit = None;
+        if after.key == detail.key {
+            after.release.change = None;
+        }
     }
     // Its effects are held: the palette index follows the drawer anyway.
     let _ = crate::palette::close_quietly(next);
@@ -421,24 +425,34 @@ pub fn hold_leave(before: &UiState, next: &mut UiState, effects: &mut Vec<Effect
         next: target,
         effects: std::mem::take(effects),
     };
-    if let Some(edit) = editor_mut(next) {
-        edit.leaving = Some(Box::new(leave));
+    if let Some(held) = held_mut(next) {
+        *held = Some(Box::new(leave));
     }
     true
+}
+
+/// Where the editor on screen holds a change that would leave it: the one of the YAML tab, or
+/// of the upgrade of a release.
+fn held_mut(ui: &mut UiState) -> Option<&mut Option<Box<Leave>>> {
+    if editor(ui).is_some() {
+        return editor_mut(ui).map(|edit| &mut edit.leaving);
+    }
+    crate::release_changes::change_mut(ui).map(|change| &mut change.leaving)
 }
 
 /// The object of the editor whose dialog "Abandonner les modifications ?" is open.
 pub fn leaving(ui: &UiState) -> Option<&ObjectKey> {
     let detail = ui.detail.as_ref()?;
-    editor(ui)
+    let held = editor(ui)
         .and_then(|edit| edit.leaving.as_ref())
-        .map(|_| &detail.key)
+        .or_else(|| crate::release_changes::change(ui)?.leaving.as_ref());
+    held.map(|_| &detail.key)
 }
 
 /// "Continuer l'édition" or Escape in the dialog: the change held is dropped, the draft
 /// stays and the text field gets the focus back.
 pub fn keep_editing(ui: &mut UiState) -> Vec<Effect> {
-    let held = editor_mut(ui).and_then(|edit| edit.leaving.take());
+    let held = held_mut(ui).and_then(Option::take);
     if held.is_none() {
         return Vec::new();
     }
@@ -450,11 +464,12 @@ pub fn keep_editing(ui: &mut UiState) -> Vec<Effect> {
 /// change held is returned to run. `None` when no change is held.
 pub fn discard(ui: &mut UiState) -> Option<(Leave, Vec<Effect>)> {
     let table = ui.active_table();
+    let leave = held_mut(ui)?.take()?;
     let detail = ui.detail.as_mut()?;
-    let leave = detail.edit.as_mut()?.leaving.take()?;
-    let edit = detail.edit.take()?;
+    detail.release.change = None;
+    let edit = detail.edit.take();
     let cancel = edit
-        .checking
+        .and_then(|edit| edit.checking)
         .map(|_| Effect::Send {
             table,
             command: Command::CancelProtectedAction,
@@ -469,6 +484,7 @@ pub fn discard(ui: &mut UiState) -> Option<(Leave, Vec<Effect>)> {
 pub fn drop_for_switch(ui: &mut UiState) {
     if let Some(detail) = ui.detail.as_mut() {
         detail.edit = None;
+        detail.release.change = None;
     }
 }
 

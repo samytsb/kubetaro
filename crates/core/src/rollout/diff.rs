@@ -23,14 +23,48 @@ const LIST_KEYS: [&str; 6] = [
 /// members of `before` sorted by name, then the new ones; at most [`MAX_EDIT_CHANGES`],
 /// and how many more there are.
 pub fn template_changes(before: &Value, after: &Value) -> (Vec<EditChange>, u32) {
-    let mut changes = Vec::new();
-    compare("", before, after, &mut changes);
+    let mut changes = differences(before, after);
     let more = changes.len().saturating_sub(MAX_EDIT_CHANGES);
     changes.truncate(MAX_EDIT_CHANGES);
-    (changes, u32::try_from(more).unwrap_or(u32::MAX))
+    let shown = changes.iter().map(Difference::shown).collect();
+    (shown, u32::try_from(more).unwrap_or(u32::MAX))
 }
 
-fn compare(path: &str, before: &Value, after: &Value, changes: &mut Vec<EditChange>) {
+/// One path that changes, with its whole values: not for the screen as they are.
+pub(crate) struct Difference {
+    /// The path, display-safe.
+    pub(crate) path: String,
+    /// The value before (`None`: the path is new).
+    pub(crate) before: Option<Value>,
+    /// The value after (`None`: the path goes).
+    pub(crate) after: Option<Value>,
+}
+
+impl Difference {
+    /// The change as a popup shows it, its values cut.
+    pub(crate) fn shown(&self) -> EditChange {
+        EditChange {
+            path: self.path.clone(),
+            kind: match (&self.before, &self.after) {
+                (None, _) => EditChangeKind::Added,
+                (_, None) => EditChangeKind::Removed,
+                _ => EditChangeKind::Changed,
+            },
+            before: self.before.as_ref().map(change_value),
+            after: self.after.as_ref().map(change_value),
+            masked: false,
+        }
+    }
+}
+
+/// Every path that changes from `before` to `after`, as [`template_changes`] orders them.
+pub(crate) fn differences(before: &Value, after: &Value) -> Vec<Difference> {
+    let mut changes = Vec::new();
+    compare("", before, after, &mut changes);
+    changes
+}
+
+fn compare(path: &str, before: &Value, after: &Value, changes: &mut Vec<Difference>) {
     if before == after {
         return;
     }
@@ -61,7 +95,7 @@ fn compare_maps(
     old: &Map<String, Value>,
     new: &Map<String, Value>,
     path_of: impl Fn(&str) -> String,
-    changes: &mut Vec<EditChange>,
+    changes: &mut Vec<Difference>,
 ) {
     for (key, before) in old {
         match new.get(key) {
@@ -106,17 +140,11 @@ fn record(
     path: &str,
     before: Option<&Value>,
     after: Option<&Value>,
-    changes: &mut Vec<EditChange>,
+    changes: &mut Vec<Difference>,
 ) {
-    changes.push(EditChange {
+    changes.push(Difference {
         path: path.to_string(),
-        kind: match (before, after) {
-            (None, _) => EditChangeKind::Added,
-            (_, None) => EditChangeKind::Removed,
-            _ => EditChangeKind::Changed,
-        },
-        before: before.map(change_value),
-        after: after.map(change_value),
-        masked: false,
+        before: before.cloned(),
+        after: after.cloned(),
     });
 }

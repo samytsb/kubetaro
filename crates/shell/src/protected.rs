@@ -172,6 +172,14 @@ pub(crate) enum ProtectedTask {
         /// The number of the file prepared.
         file: kd_api::pod_files::CopyId,
     },
+    /// Let the confirmed change of a Helm release go; answer
+    /// [`ProtectedInput::ReleaseSent`] with `id`.
+    ChangeRelease {
+        /// Number of the request.
+        id: u64,
+        /// The action confirmed.
+        action: ProtectedAction,
+    },
     /// Send the one `DELETE` of an object; answer [`ProtectedInput::Delete`] with `id`.
     Delete {
         /// Number of the delete.
@@ -261,6 +269,16 @@ pub(crate) enum ProtectedInput {
         id: u64,
         /// The number of the file prepared.
         file: kd_api::pod_files::CopyId,
+        /// Whether it goes.
+        sent: bool,
+    },
+    /// A confirmed change of a Helm release goes (`sent`), or is no longer the one the popup
+    /// showed.
+    ReleaseSent {
+        /// Number of the request.
+        id: u64,
+        /// The action confirmed.
+        action: ProtectedAction,
         /// Whether it goes.
         sent: bool,
     },
@@ -595,10 +613,16 @@ impl ProtectedHost {
             ProtectedAction::Delete { .. } if !gate.connected => {
                 Some((Code::ProtectedOffline, context_params()))
             }
-            ProtectedAction::SendFile { .. } if !gate.connected => {
+            ProtectedAction::SendFile { .. }
+            | ProtectedAction::UpgradeRelease { .. }
+            | ProtectedAction::RollBackRelease { .. }
+                if !gate.connected =>
+            {
                 Some((Code::ProtectedOffline, context_params()))
             }
-            ProtectedAction::SendFile { .. } => None,
+            ProtectedAction::SendFile { .. }
+            | ProtectedAction::UpgradeRelease { .. }
+            | ProtectedAction::RollBackRelease { .. } => None,
             // Resolved only for a request: a confirm sends the target its popup showed.
             ProtectedAction::Delete { .. } => match gate.delete {
                 Some(Err((code, params))) => Some((*code, params.clone())),
@@ -979,6 +1003,11 @@ impl ProtectedHost {
                     file,
                 }]
             }
+            action @ (ProtectedAction::UpgradeRelease { .. }
+            | ProtectedAction::RollBackRelease { .. }) => {
+                let id = self.next_id();
+                vec![ProtectedTask::ChangeRelease { id, action }]
+            }
             ProtectedAction::Delete { object } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = target.filter(|target| {
@@ -1119,6 +1148,19 @@ impl ProtectedHost {
                         }
                     });
                 }
+            }
+            ProtectedInput::ReleaseSent { action, sent, .. } => {
+                self.outbox.push_back(if sent {
+                    Event::ReleaseChanging {
+                        release: action.object().clone(),
+                    }
+                } else {
+                    Event::ActionUnavailable {
+                        action,
+                        code: Code::ProtectedRequestStale,
+                        params: Params::new(),
+                    }
+                });
             }
             ProtectedInput::Delete { id, result } => {
                 let Some((object, kind_name)) = self.deletes.remove(&id) else {
@@ -1407,10 +1449,13 @@ fn still_as_shown(
             }
             _ => false,
         },
-        // The file is still the one prepared under this number: checked when it goes.
+        // The file or the change is still the one prepared under this number: checked when
+        // it goes.
         (
             ProtectedAction::Exec { .. }
             | ProtectedAction::SendFile { .. }
+            | ProtectedAction::UpgradeRelease { .. }
+            | ProtectedAction::RollBackRelease { .. }
             | ProtectedAction::Drain { .. },
             _,
         ) => true,

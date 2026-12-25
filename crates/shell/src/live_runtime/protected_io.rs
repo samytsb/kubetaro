@@ -77,6 +77,7 @@ use super::{ClusterSession, EngineInput, create_io, operator_io, rollout_io};
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
 use crate::file_copies::Copies;
+use crate::helm_changes::Changes;
 use crate::protected::{DeleteResult, EditResult, ProtectedInput, ProtectedTask, ReadFacts};
 use crate::terminal::LauncherHandle;
 
@@ -98,6 +99,8 @@ pub(super) struct ProtectedTasks {
     pub(super) shells: ShellTasks,
     /// The files of the containers: a confirmed one goes with the other copies.
     pub(super) files: Arc<Copies>,
+    /// The changes of the releases: a confirmed one is checked, then `helm` runs it.
+    releases: Arc<Changes>,
     /// The reads of the popups of a sync and of a rollback: their numbers and tasks
     /// (aborted at the end of the session).
     facts_reads: Vec<(u64, JoinHandle<()>)>,
@@ -110,6 +113,7 @@ impl ProtectedTasks {
         launcher: LauncherHandle,
         shells: ShellTasks,
         files: Arc<Copies>,
+        releases: Arc<Changes>,
     ) -> Self {
         ProtectedTasks {
             inputs,
@@ -120,6 +124,7 @@ impl ProtectedTasks {
             writes: Vec::new(),
             shells,
             files,
+            releases,
             facts_reads: Vec::new(),
         }
     }
@@ -186,6 +191,27 @@ impl ProtectedTasks {
                     .send(EngineInput::Protected(ProtectedInput::FileSent {
                         id,
                         file,
+                        sent,
+                    }));
+            }
+            // The page of the release says the rest, that the app is offline too.
+            ProtectedTask::ChangeRelease { id, action } => {
+                let sent = match &action {
+                    ProtectedAction::UpgradeRelease {
+                        release,
+                        change,
+                        revert,
+                    } => self.releases.confirm(*change, release, *revert),
+                    ProtectedAction::RollBackRelease {
+                        release, change, ..
+                    } => self.releases.confirm(*change, release, false),
+                    _ => false,
+                };
+                let _ = self
+                    .inputs
+                    .send(EngineInput::Protected(ProtectedInput::ReleaseSent {
+                        id,
+                        action,
                         sent,
                     }));
             }
@@ -664,6 +690,8 @@ fn write_of(
         ),
         ProtectedAction::Exec { .. }
         | ProtectedAction::SendFile { .. }
+        | ProtectedAction::UpgradeRelease { .. }
+        | ProtectedAction::RollBackRelease { .. }
         | ProtectedAction::Delete { .. }
         | ProtectedAction::Edit { .. }
         | ProtectedAction::Drain { .. } => return None,
@@ -807,6 +835,11 @@ pub(super) fn refuse(inputs: &Sender<EngineInput>, task: ProtectedTask) {
         ProtectedTask::SendFile { id, file, .. } => ProtectedInput::FileSent {
             id,
             file,
+            sent: false,
+        },
+        ProtectedTask::ChangeRelease { id, action } => ProtectedInput::ReleaseSent {
+            id,
+            action,
             sent: false,
         },
         ProtectedTask::Delete { id, .. } => ProtectedInput::Delete {

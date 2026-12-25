@@ -42,6 +42,8 @@ const SHELL_TYPED: &str = "witness-shell-typed-2b8e";
 const SHELL_SHOWN: &str = "witness-shell-shown-c07d";
 const FILE_NAME: &str = "witness-file-name-90ab";
 const FILE_CONTENT: &str = "witness-file-content-d1e2";
+const HELM_VALUE: &str = "witness-helm-value-58fe";
+const HELM_SAID: &str = "witness-helm-said-3a10";
 
 /// Allowed in the logs: names (context, namespace, object, user).
 const CONTEXT_NAME: &str = "prod-eu-witness-context";
@@ -147,6 +149,68 @@ fn copy_a_file() {
         state: kd_api::pod_files::FolderState::Reading,
     };
     tracing::trace!(?folder, "folder on screen");
+}
+
+/// The change of a Helm release, as it goes from the host to the page: the values it starts
+/// from, what changes in them, and what `helm` said.
+fn change_a_release() {
+    use kd_api::edit::{EditChange, EditChangeKind};
+    use kd_api::helm_change::{
+        ChangeGoal, ChangeProblem, ChangeReview, ChangeStep, ChangeView, ChartSource, KeptChart,
+        OperationState, ReleaseOperation, UpgradeBase,
+    };
+
+    let said = || RevealedValue::new(RevealedEncoding::Text, HELM_SAID.to_string().into());
+    let release = kd_api::helm::release_key("payments", "ledger");
+    let field = EditChange {
+        path: "database.host".to_string(),
+        kind: EditChangeKind::Changed,
+        before: Some(HELM_VALUE.to_string()),
+        after: Some(HELM_VALUE.to_string()),
+        masked: false,
+    };
+    let review = ChangeReview {
+        chart_before: Default::default(),
+        chart_after: Default::default(),
+        objects: Vec::new(),
+        more_objects: 0,
+        same_objects: 0,
+        values: vec![field],
+        more_values: 0,
+        hooks: Vec::new(),
+        flux: false,
+    };
+    let view = ChangeView {
+        id: 1,
+        release: release.clone(),
+        from: 3,
+        goal: ChangeGoal::Upgrade,
+        base: Some(std::sync::Arc::new(UpgradeBase {
+            chart: Default::default(),
+            kept: KeptChart::Whole,
+            values: RevealedValue::new(RevealedEncoding::Text, HELM_VALUE.to_string().into()),
+        })),
+        step: ChangeStep::Reviewed(std::sync::Arc::new(review)),
+    };
+    tracing::trace!(?view, "helm change reviewed");
+    let operation = ReleaseOperation {
+        id: 1,
+        release: release.clone(),
+        goal: ChangeGoal::Upgrade,
+        from: 3,
+        to: 4,
+        started_at: 0,
+        state: OperationState::Failed {
+            problem: ChangeProblem::Said(Some(said())),
+            reverted: false,
+        },
+    };
+    tracing::trace!(?operation, "helm change ended");
+    // The host, which no thread answers here: what it is given is not in its `Debug`.
+    let host = kd_shell::release_changes::ReleaseChanges::default();
+    host.edit(&release, 3);
+    host.check(HELM_VALUE.to_string(), ChartSource::Kept);
+    tracing::trace!(?host, "helm host");
 }
 
 /// Standard base64 (the scan also looks for the encoded forms).
@@ -287,6 +351,7 @@ fn log_everything() {
         }),
     };
     tracing::trace!(event = ?release, "helm release shown");
+    change_a_release();
     run_a_shell();
     copy_a_file();
     // The edit of a Secret: its draft, as the UI sends it, prints its length only.
@@ -393,6 +458,8 @@ fn no_item_of_the_canonical_list_reaches_the_log_files() {
         SHELL_SHOWN,
         FILE_NAME,
         FILE_CONTENT,
+        HELM_VALUE,
+        HELM_SAID,
     ];
     for witness in witnesses {
         assert!(!text.contains(witness), "{witness} logged:\n{text}");

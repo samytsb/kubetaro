@@ -38,6 +38,9 @@ mod files_tests;
 mod forward_io;
 pub(crate) mod group_target;
 mod held_index;
+#[cfg(all(test, unix))]
+mod helm_change_tests;
+mod helm_io;
 mod io;
 mod kinds_io;
 #[cfg(any(test, feature = "testkit"))]
@@ -469,6 +472,12 @@ pub(crate) fn start(
     let shells = Arc::new(crate::shell_sessions::Sessions::new(waker.clone()));
     let (files_sender, files_receiver) = mpsc::unbounded_channel();
     let copies = Arc::new(crate::file_copies::Copies::new(waker.clone(), files_sender));
+    let (helm_sender, helm_receiver) = mpsc::unbounded_channel();
+    let changes = Arc::new(crate::helm_changes::Changes::new(
+        waker.clone(),
+        helm_sender,
+    ));
+    let charts = config.dirs.cache.join("helm");
 
     let engine_loop = engine_loop::EngineLoop::new(engine_loop::LoopParts {
         engine,
@@ -533,6 +542,11 @@ pub(crate) fn start(
             copies: Arc::clone(&copies),
             tasks: files_receiver,
         },
+        helm: helm_io::HelmService {
+            changes: Arc::clone(&changes),
+            tasks: helm_receiver,
+            charts,
+        },
     };
     let io_thread = std::thread::Builder::new()
         .name("kd-io".to_string())
@@ -570,6 +584,7 @@ pub(crate) fn start(
         usage: handles.usage,
         shells: crate::pod_shell::PodShells(shells),
         files: crate::pod_files::PodFiles(copies),
+        releases: crate::release_changes::ReleaseChanges(changes),
         events: EventReceiver {
             events: handles.events,
         },

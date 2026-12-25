@@ -31,6 +31,7 @@ use kd_core::exec_script::{
     drain_args, drain_copy_line, drain_script, identity_vars, kubeconfig_value, kubectl_args,
     login_script, pre_apprun_changes, script,
 };
+use kd_core::helm::Helm;
 use kd_core::live::ResolvedEnv;
 use kd_core::port_forward::ForwardCommand;
 
@@ -738,6 +739,24 @@ pub(crate) fn forward_command(
     Some(ForwardCommand::new(
         kubectl, args, &restored, path, kubeconfig,
     ))
+}
+
+/// `helm`, found and started as kubectl is: every variable of the resolved environment (from
+/// before AppRun), the `PATH` of exec plugins and the `KUBECONFIG` of the files the app
+/// loaded. `None` when it is not found.
+pub(crate) fn find_helm(environment: &ExecEnvironment) -> Option<Helm> {
+    let name = match environment.platform {
+        Platform::Windows => "helm.exe",
+        Platform::MacOs | Platform::Linux => "helm",
+    };
+    let changes =
+        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
+    let restored = restored_env(&environment.env, &changes);
+    let extra_path = &environment.settings.extra_path;
+    let program = resolve_program(name, &restored, extra_path)?;
+    let path = plugin_path_value(&restored, extra_path);
+    let kubeconfig = kubeconfig_value(&environment.kubeconfig);
+    Some(Helm::new(program, &restored, path, kubeconfig))
 }
 
 /// `env` with `changes` applied (the environment from before AppRun).

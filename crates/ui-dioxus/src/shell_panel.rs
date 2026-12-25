@@ -50,6 +50,8 @@ pub struct ShellPanelUi {
 pub struct QuitAsked {
     /// The terminal had the keyboard: it gets it back if the app stays.
     pub from_terminal: bool,
+    /// "Quit" was clicked: the app waits for `helm` to stop, then goes.
+    pub leaves: bool,
 }
 
 impl ShellPanelUi {
@@ -220,6 +222,7 @@ pub fn ask_quit(ui: &mut UiState, running: usize) -> bool {
     if ui.shells.quitting.is_none() {
         ui.shells.quitting = Some(QuitAsked {
             from_terminal: ui.shells.focused,
+            leaves: false,
         });
         ui.shells.focused = false;
     }

@@ -143,6 +143,17 @@ pub fn undo(size: u32) -> Element {
     )
 }
 
+/// An arrow going up in a circle (the upgrade of a Helm release).
+pub fn upgrade(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            circle { cx: "8", cy: "8", r: "6.2" }
+            path { d: "M8 11V5.2M5.5 7.6 8 5.1l2.5 2.5" }
+        },
+    )
+}
+
 /// An arrow pointing up (an edge read from the lower object to the upper one).
 pub fn arrow_up(size: u32) -> Element {
     icon(size, rsx! { path { d: "M8 13V3m-4 4 4-4 4 4" } })

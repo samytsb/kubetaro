@@ -81,7 +81,10 @@ pub fn kind_of(action: &ProtectedAction) -> Option<ActionKind> {
         ProtectedAction::Sync { .. } => Some(ActionKind::Sync),
         ProtectedAction::Resync { .. } => Some(ActionKind::Resync),
         ProtectedAction::Renew { .. } => Some(ActionKind::Renew),
-        ProtectedAction::Rollback { .. } => Some(ActionKind::Rollback),
+        ProtectedAction::Rollback { .. } | ProtectedAction::RollBackRelease { .. } => {
+            Some(ActionKind::Rollback)
+        }
+        ProtectedAction::UpgradeRelease { .. } => Some(ActionKind::Upgrade),
         _ => None,
     }
 }

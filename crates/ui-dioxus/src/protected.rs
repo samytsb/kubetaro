@@ -215,6 +215,17 @@ pub enum Toast {
         /// Its parameters.
         params: Params,
     },
+    /// How the change of a Helm release ended ([`crate::release_changes::tell`]).
+    Release {
+        /// The key of its text.
+        text: &'static str,
+        /// The name of the release.
+        name: String,
+        /// The number of the revision it made.
+        revision: u32,
+        /// The revision that came back, for a roll back.
+        to: u32,
+    },
     /// "Suppression demandée : Pod api-0".
     DeleteRequested {
         /// The Kubernetes kind.
@@ -439,6 +450,8 @@ impl ProtectedData {
             Event::ShellOpened { pod } => self.close_dialog_of(&pod),
             // The Files tab shows how it goes ([`crate::pod_files`]).
             Event::FileSending { pod } => self.close_dialog_of(&pod),
+            // The page of the release shows how it goes ([`crate::release_changes`]).
+            Event::ReleaseChanging { release } => self.close_dialog_of(&release),
             Event::ExecLaunched { pod, terminal, .. } => {
                 self.close_dialog_of(&pod);
                 // A drain answers with the exec events: its "pod" is the Node.
@@ -701,7 +714,7 @@ impl ProtectedData {
         }
     }
 
-    fn toast(&mut self, toast: Toast) {
+    pub(crate) fn toast(&mut self, toast: Toast) {
         self.notice = Some(ProtectedNotice::Toast {
             toast,
             shown_at: None,
@@ -850,6 +863,8 @@ pub enum ActionKind {
     Renew,
     /// "Revenir en arrière…": the popup of the host.
     Rollback,
+    /// "Mettre à jour…" of a Helm release: its page, then the popup of the host.
+    Upgrade,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,

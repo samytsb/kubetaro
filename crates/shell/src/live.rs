@@ -652,6 +652,7 @@ pub struct LiveHost {
     pub(crate) usage: kd_api::usage::UsageCell,
     pub(crate) shells: crate::pod_shell::PodShells,
     pub(crate) files: crate::pod_files::PodFiles,
+    pub(crate) releases: crate::release_changes::ReleaseChanges,
     pub(crate) events: EventReceiver,
     pub(crate) commands: CommandSender,
     pub(crate) contexts: Vec<ContextEntry>,
@@ -736,6 +737,11 @@ impl LiveHost {
     /// The files of the containers: the folder on screen, the copy that runs.
     pub fn files(&self) -> crate::pod_files::PodFiles {
         self.files.clone()
+    }
+
+    /// The changes of the Helm releases: the one being prepared, those that run.
+    pub fn releases(&self) -> crate::release_changes::ReleaseChanges {
+        self.releases.clone()
     }
 
     /// The event receiver (keep a single reader).
@@ -1118,6 +1124,14 @@ impl Host {
         match self {
             Host::Live(host) => host.files(),
             Host::NoContext(_) => crate::pod_files::PodFiles::default(),
+        }
+    }
+
+    /// The changes of the Helm releases (none before the first pick).
+    pub fn releases(&self) -> crate::release_changes::ReleaseChanges {
+        match self {
+            Host::Live(host) => host.releases(),
+            Host::NoContext(_) => crate::release_changes::ReleaseChanges::default(),
         }
     }
 
