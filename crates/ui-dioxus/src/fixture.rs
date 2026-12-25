@@ -46,6 +46,7 @@ pub mod fleet;
 pub mod group;
 pub mod helm;
 pub mod overview;
+pub mod reach;
 pub mod usage;
 pub mod usage_history;
 

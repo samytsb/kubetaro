@@ -110,6 +110,9 @@ pub mod operate;
 
 pub mod rollout;
 
+// The way of a request to a Service or through an Ingress, and where it stops.
+pub mod reach;
+
 pub mod create;
 
 pub mod exec_script;

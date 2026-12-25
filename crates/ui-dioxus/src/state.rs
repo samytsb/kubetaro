@@ -136,6 +136,14 @@ impl Screen {
         matches!(self, Screen::Pods | Screen::ExternalSecrets)
     }
 
+    /// Whether `w` on a row of this screen opens the Why tab of its detail: a screen with a
+    /// chain, and the lists of the Services and of the Ingresses, whose "Why?" is the way of
+    /// a request.
+    pub fn has_why(self) -> bool {
+        self.has_chain()
+            || matches!(self, Screen::Kind(id) if kd_api::reach::has_reach(kd_api::Kind::Resource(id)))
+    }
+
     /// Whether this screen shows rows of a table (the keys of a list move through
     /// them): not the dashboard, the Issues screen (its own list) or the page of the
     /// port-forwards.
@@ -803,8 +811,8 @@ pub struct DiagnosticUi {
     pub copied: bool,
 }
 
-/// What the UI owns about the "Why?" of an Application or a Certificate (the Why tab
-/// of its detail, the pane of the Issues screen).
+/// What the UI owns about the "Why?" of an Application, a Certificate, a Service or an
+/// Ingress (the Why tab of its detail, the pane of the Issues screen).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WhyUi {
     /// The object the keyboard cursor and the unfolded group below belong to: they
@@ -812,8 +820,11 @@ pub struct WhyUi {
     pub of: Option<ObjectKey>,
     /// The node or group header with the keyboard focus; `None` means the start.
     pub cursor: Option<ChainFocus>,
-    /// The folded resources (Argo CD) or Challenges (cert-manager) are unfolded.
+    /// The folded resources (Argo CD), Challenges (cert-manager), or Pods of a Service are
+    /// unfolded.
     pub expanded: bool,
+    /// "Autres pistes" of a Service or an Ingress is unfolded.
+    pub leads: bool,
 }
 
 impl WhyUi {
@@ -839,12 +850,24 @@ impl WhyUi {
         self.expanded = !self.expanded;
     }
 
+    /// Whether "Autres pistes" of the "Why?" of `key` is unfolded.
+    pub fn leads_for(&self, key: &ObjectKey) -> bool {
+        self.leads && self.of.as_ref() == Some(key)
+    }
+
+    /// Unfolds or folds "Autres pistes" of the "Why?" of `key`.
+    pub fn toggle_leads(&mut self, key: &ObjectKey) {
+        self.adopt(key);
+        self.leads = !self.leads;
+    }
+
     /// Makes `key` the object of the cursor and of the group (both start over).
     fn adopt(&mut self, key: &ObjectKey) {
         if self.of.as_ref() != Some(key) {
             self.of = Some(key.clone());
             self.cursor = None;
             self.expanded = false;
+            self.leads = false;
         }
     }
 }

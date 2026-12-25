@@ -1,0 +1,396 @@
+//! The "Pourquoi ?" of a Service and of an Ingress on screen, rendered headless with
+//! dioxus-ssr in French: the way of a request, whole and broken at each place, its tab and
+//! its dot, and its keys. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
+
+use dioxus::prelude::*;
+use kd_api::detail::{DetailEvent, DetailEventType, DetailSummary, DetailTab};
+use kd_api::reach::{BreakGravity, BreakKind, IngressHop, Reach, ReachBreak, ServiceHop};
+use kd_api::view::TableId;
+use kd_api::{Command, Kind, ObjectKey};
+use kd_catalog::Catalog;
+use kd_tokens::room::Light;
+use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_ui_dioxus::fixture::reach::{
+    data, deployment, found, from_ingress, hop, ingress, ingress_hop, not_ready, pod, refused,
+    serve, service, stopped, to_service, without_pods, wrong_label,
+};
+use kd_ui_dioxus::fixture::{NOW, detail_ui, resource_detail};
+use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
+use kd_ui_dioxus::protected::fixture::live_fixture;
+use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
+use kd_ui_dioxus::ui::{App, AppContext};
+
+const WINDOW: WindowSize = WindowSize {
+    width: 1440.0,
+    height: 900.0,
+};
+
+/// The page `name`, drawn twice as the clock does. Written in both modes for a look at it
+/// when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces before the French colons.
+fn page(name: &str, fixture: Fixture, mut ui: UiState) -> String {
+    // Over the list the object belongs to.
+    if let Some(Kind::Resource(id)) = ui.detail.as_ref().map(|detail| detail.key.kind) {
+        ui.screen = Screen::Kind(id);
+    }
+    let source = Source::fixture(fixture);
+    let draw = |name: &str, light: Light| {
+        let catalog = Catalog::french_utc();
+        let mut ui = ui.clone();
+        ui.window = WINDOW;
+        ui.light.system = light;
+        let context = AppContext {
+            source: source.clone(),
+            catalog: catalog.clone(),
+            preferences: None,
+            initial: ui,
+            downloads: None,
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(context);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        dom.mark_all_dirty();
+        dom.render_immediate_to_vec();
+        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
+        dump_page_at(name, &html, &catalog, WINDOW);
+        html
+    };
+    draw(&format!("{name}-night"), Light::Night);
+    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
+}
+
+/// `text` as the renderer escapes it in a text node.
+fn esc(text: &str) -> String {
+    text.replace('&', "&#38;").replace('\'', "&#39;")
+}
+
+fn in_order(text: &str, parts: &[&str]) {
+    let mut last = 0;
+    for part in parts {
+        let part = esc(part);
+        let at = text[last..]
+            .find(&part)
+            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
+        last += at + part.len();
+    }
+}
+
+/// The detail of `start`; `way` is what the host said of its way, if anything yet.
+fn detail(start: ObjectKey, way: Option<Reach>, events: Vec<DetailEvent>) -> Fixture {
+    let mut detail = resource_detail(start, Vec::new(), None);
+    detail.events = events;
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        let ingress = detail.key == ingress();
+        summary.kind_name = if ingress { "Ingress" } else { "Service" }.to_string();
+        summary.api_version = if ingress {
+            "networking.k8s.io/v1"
+        } else {
+            "v1"
+        }
+        .to_string();
+    }
+    let mut fixture = live_fixture(detail);
+    serve(&mut fixture);
+    fixture.data.reach = way.map(data);
+    fixture
+}
+
+/// The Why tab of the way.
+fn draw(name: &str, way: Reach) -> String {
+    let mut ui = detail_ui(way.start.clone(), DetailTab::Why);
+    ui.why.toggle_leads(&way.start);
+    chain(&page(
+        name,
+        detail(way.start.clone(), Some(way), Vec::new()),
+        ui,
+    ))
+}
+
+/// The chain, from its first class to the end of the page.
+fn chain(html: &str) -> String {
+    html[html.find("chain inline").expect("the chain")..].to_string()
+}
+
+fn shop() -> IngressHop {
+    ingress_hop(&[
+        ("shop.example.com/", "web", "80"),
+        ("shop.example.com/api", "api", "8080"),
+        ("shop.example.com/cart", "web", "80"),
+    ])
+}
+
+fn asked(mut hop: ServiceHop, port: &str) -> ServiceHop {
+    hop.asked = vec![port.to_string()];
+    hop
+}
+
+#[test]
+fn a_service_whose_selector_is_wrong() {
+    let html = draw(
+        "reach-label",
+        to_service(wrong_label("web"), vec![stopped(BreakKind::NoPodSelected)]),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "ne correspond à aucun Pod",
+            "Cause racine",
+            "Service shop/web",
+            "lu à",
+            "2 Pods ont tous les autres labels, mais tier=back au lieu de front",
+            "spec.selector",
+            "app=web,tier=front",
+            "Copier la chaîne",
+        ],
+    );
+    assert!(!html.contains("Ouvrir le Service"), "it is already open");
+    assert!(!html.contains("n'a envoyé aucune"), "only when it is whole");
+}
+
+#[test]
+fn an_ingress_whose_pods_are_not_ready_stands_from_left_to_right() {
+    let web = asked(not_ready("web"), "80");
+    let html = draw(
+        "reach-not-ready",
+        from_ingress(
+            shop(),
+            vec![web, asked(hop("api"), "8080")],
+            vec![stopped(BreakKind::NoPodReady)],
+        ),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "Pod shop/web-7d9f6b5c4-2xkqp",
+            "2 routes",
+            "CrashLoopBackOff",
+            "shop/web-7d9f6b5c4-9wz4t",
+            "pointe vers",
+            "EndpointSlice",
+            "Adresses prêtes : 0. Pas prêtes : 2",
+            "adresses",
+            "0/2 Pods prêts",
+            "envoie vers le port 80",
+            "Ingress",
+            "Départ",
+            "Classe nginx",
+            "Routes",
+            "shop.example.com/api",
+            "api:8080",
+            "Ouvrir le Pod",
+        ],
+    );
+    assert!(html.contains("across s4"), "four steps side by side");
+}
+
+#[test]
+fn an_ingress_that_sends_to_a_service_that_does_not_exist() {
+    let mut absent = asked(hop("api"), "8080");
+    absent.exists = false;
+    let secret = BreakKind::TlsSecretMissing {
+        secret: "shop-tls".to_string(),
+    };
+    let html = draw(
+        "reach-no-service",
+        from_ingress(
+            shop(),
+            vec![asked(hop("web"), "80"), absent],
+            vec![
+                found(
+                    BreakKind::ServiceMissing,
+                    BreakGravity::Critical,
+                    true,
+                    Some(1),
+                ),
+                found(secret, BreakGravity::Attention, true, None),
+            ],
+        ),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "n'existe pas",
+            "Service shop/api",
+            "1 route",
+            "Introuvable",
+            "L'Ingress envoie vers un Service absent du namespace shop",
+            "envoie vers le port 8080",
+            "Autres pistes (1)",
+            "Le Secret TLS shop-tls n'existe pas",
+        ],
+    );
+}
+
+#[test]
+fn a_port_name_no_pod_declares() {
+    let mut wrong = hop("web");
+    wrong.ports[0].target = "web".to_string();
+    wrong.ports[0].declared_by = 0;
+    let what = BreakKind::TargetPortUnknown {
+        port: 80,
+        target: "web".to_string(),
+    };
+    let html = draw("reach-port", to_service(wrong, vec![stopped(what)]));
+    in_order(
+        &html,
+        &[
+            "ne déclare de port nommé",
+            "Ses Pods déclarent : http 8080/TCP",
+            "spec.ports",
+            "web 80 → web/TCP",
+        ],
+    );
+}
+
+#[test]
+fn a_whole_way_never_says_that_it_works() {
+    let lead = BreakKind::TargetPortUndeclared {
+        port: 80,
+        target: "9090".to_string(),
+    };
+    let html = draw(
+        "reach-whole",
+        to_service(
+            hop("web"),
+            vec![found(lead, BreakGravity::Attention, false, Some(0))],
+        ),
+    );
+    in_order(
+        &html,
+        &[
+            "rien ne bloque sur le chemin vérifié",
+            "Vérifié : Service, EndpointSlice, Pod, NetworkPolicy. L'app n'a envoyé aucune",
+            "Prêt",
+            "2/2 Pods prêts",
+            "Autres pistes (1)",
+            "Un conteneur peut écouter sans le déclarer",
+        ],
+    );
+    assert!(!html.contains("Cause racine") && !html.contains("Critique"));
+}
+
+#[test]
+fn a_workload_at_0_and_a_refused_step() {
+    let what = BreakKind::ScaledToZero {
+        workload: deployment("web", 0),
+    };
+    let chosen = found(what, BreakGravity::Expected, true, Some(0));
+    let html = draw("reach-zero", to_service(without_pods("web"), vec![chosen]));
+    in_order(
+        &html,
+        &[
+            "est à 0 réplica",
+            "Deployment",
+            "0 réplica",
+            "Ce n'est pas une panne",
+            "sélectionne les Pods de",
+            "Ouvrir le Deployment",
+        ],
+    );
+    assert!(!html.contains("Cause racine") && !html.contains("Critique"));
+
+    let mut partly = hop("web");
+    partly.slices.read = refused("list", "endpointslices.discovery.k8s.io");
+    partly.slices.names.clear();
+    partly.policies.names = vec!["deny-all".to_string()];
+    let html = draw("reach-refused", to_service(partly, Vec::new()));
+    in_order(
+        &html,
+        &[
+            "rien ne bloque dans ce qui a pu être lu",
+            "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (deny-all)",
+            "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop",
+        ],
+    );
+}
+
+#[test]
+fn a_load_balancer_that_waits_shows_its_event() {
+    let event = DetailEvent {
+        event_type: DetailEventType::Warning,
+        reason: Some("SyncLoadBalancerFailed".to_string()),
+        message: Some("no available addresses in the pool".to_string()),
+        count: 4,
+        first_at: Some(NOW),
+        last_at: Some(NOW),
+    };
+    let pending = found(
+        BreakKind::NoExternalAddress,
+        BreakGravity::Attention,
+        true,
+        Some(0),
+    );
+    let way = to_service(hop("web"), vec![pending]);
+    let html = page(
+        "reach-balancer",
+        detail(service("web"), Some(way), vec![event]),
+        detail_ui(service("web"), DetailTab::Why),
+    );
+    in_order(
+        &chain(&html),
+        &[
+            "À surveiller",
+            "n'a pas encore d'adresse externe",
+            "SyncLoadBalancerFailed",
+            "no available addresses in the pool",
+        ],
+    );
+}
+
+/// The tab is there before anything is known, without its dot; the dot is for a proven
+/// problem.
+#[test]
+fn the_tab_is_always_there_and_its_dot_only_for_a_problem() {
+    let overview = |breaks: Vec<ReachBreak>| {
+        let way = to_service(hop("web"), breaks);
+        let mut ui = detail_ui(service("web"), DetailTab::Overview);
+        ui.detail.as_mut().expect("a detail").failing = false;
+        let html = page(
+            "reach-tab",
+            detail(service("web"), Some(way), Vec::new()),
+            ui,
+        );
+        html[html.find("role=\"tablist\"").expect("the tabs")..].to_string()
+    };
+    let fine = overview(Vec::new());
+    assert!(
+        fine.contains("Pourquoi") && !fine.contains("En échec"),
+        "{fine}"
+    );
+    let broken = overview(vec![stopped(BreakKind::NoPodReady)]);
+    assert!(!broken.contains("juste avant"), "nobody knows since when");
+    assert!(broken.contains("En échec"), "{broken}");
+
+    let html = page(
+        "reach-reading",
+        detail(service("web"), None, Vec::new()),
+        detail_ui(service("web"), DetailTab::Why),
+    );
+    in_order(
+        &chain(&html),
+        &["Le chemin vers", "Suivi d'une requête jusqu'à ses Pods…"],
+    );
+}
+
+/// A Pod that keeps the Service from answering opens on its own "Pourquoi ?".
+#[test]
+fn the_pod_opens_on_its_own_why() {
+    let mut ui = detail_ui(service("web"), DetailTab::Why);
+    let target = pod("web-7d9f6b5c4-2xkqp");
+    let tab = opened_tab(&ui, &target);
+    assert_eq!(tab, DetailTab::Why);
+    assert_eq!(
+        opened_tab(&ui, &deployment("web", 3).key),
+        DetailTab::Overview
+    );
+    let effects = open_drawer(&mut ui, TableId::Pods, target.clone(), tab, true);
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| (&detail.key, detail.tab)),
+        Some((&target, DetailTab::Why))
+    );
+    let asks = |effect: &Effect| matches!(effect, Effect::Send { command: Command::RequestChain { start }, .. } if *start == target);
+    assert!(effects.iter().any(asks), "{effects:?}");
+}

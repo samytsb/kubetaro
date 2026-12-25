@@ -1,7 +1,7 @@
 //! The shared "Why?" component: one look for the issue pane of the Issues screen and the
 //! Why tab of a detail, whatever the object. It draws the model of [`crate::why_chain`], filled by one of
-//! its three adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
-//! Application, a cert-manager Certificate.
+//! its four adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
+//! Application, a cert-manager Certificate, the way of a request (a Service, an Ingress).
 //!
 //! Top to bottom: the header (an eyebrow with the severity and "since HH:MM", the cause
 //! as a 17 px sentence, "Root cause" and "Affected"), a "Why" rule with the live
@@ -54,13 +54,16 @@ use crate::chain::{
     tone_class,
 };
 use crate::clipboard;
-use crate::keys::{Effect, chain_click, focus_region, set_chain_cursor, summary_target};
+use crate::keys::{
+    Effect, chain_click, focus_region, opened_tab, set_chain_cursor, summary_target,
+    toggle_other_leads,
+};
 use crate::state::{Region, Screen};
 use crate::why_chain::{
     ArgoInput, CertInput, DocumentView, Gravity, NodeIcon, NodeInput, OtherLeads, OtherRow, Place,
-    STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode, WhyState, WhyStep, argo_chain,
-    cert_chain, document_chain, double_click_object, focus_order, gravity_text, node_chain,
-    node_objects, steps, waiting_heading,
+    ReachInput, STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode, WhyState, WhyStep,
+    argo_chain, cert_chain, document_chain, double_click_object, focus_order, gravity_text,
+    node_chain, node_objects, reach_chain, steps, waiting_heading,
 };
 
 /// Where the component is drawn.
@@ -106,21 +109,24 @@ enum Source {
     Argo(ObjectKey),
     /// A cert-manager Certificate, from its detail.
     Cert(ObjectKey),
+    /// A Service or an Ingress, from the way of a request the host followed.
+    Reach(ObjectKey),
     /// The issue highlighted on the Issues screen.
     Issue,
 }
 
-/// The adapter of an object read from its summary, by kind; `None` for any other.
+/// The adapter of an object read from its detail, by kind; `None` for any other.
 fn summary_source(key: ObjectKey) -> Option<Source> {
     match key.kind {
         Kind::Resource(id) if id == argo::applications() => Some(Source::Argo(key)),
         Kind::Resource(id) if id == cert_manager::certificates() => Some(Source::Cert(key)),
+        kind if kd_api::reach::has_reach(kind) => Some(Source::Reach(key)),
         _ => None,
     }
 }
 
-/// Whether the "Why?" of `key` is read from its summary (an Application, a
-/// Certificate): the Why tab of its detail draws it, with nothing asked for.
+/// Whether the "Why?" of `key` comes with its detail (an Application, a Certificate, a
+/// Service, an Ingress): the Why tab of its detail draws it, with nothing asked for.
 pub fn has_summary_why(key: &ObjectKey) -> bool {
     summary_source(key.clone()).is_some()
 }
@@ -218,6 +224,24 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
             )
         }
         Source::Issue => issue_model(view)?,
+        Source::Reach(key) => {
+            let detail = view.data.detail.as_deref();
+            let events = detail
+                .filter(|detail| detail.key == key)
+                .map_or(&[][..], |detail| detail.events.as_slice());
+            reach_chain(
+                catalog,
+                ReachInput {
+                    key: &key,
+                    state: crate::reach::state_of(&view.data.reach, &key),
+                    events,
+                },
+                view.ui.why.expanded_for(&key),
+                view.ui.why.leads_for(&key),
+                context,
+                now,
+            )
+        }
         Source::Cert(key) => {
             let kind_view = &view.frame.kind_view;
             let columns = crate::cert_manager::Columns::of(kind_view);
@@ -339,11 +363,14 @@ fn cursor(view: &View) -> Option<ChainFocus> {
     }
 }
 
-/// Whether the Why tab of an Application or a Certificate gets its red dot: its
-/// "Why?" has a cause. `None` for any other object.
+/// Whether the Why tab of an Application, a Certificate, a Service or an Ingress gets its
+/// red dot: its "Why?" has a cause (a proven one for a Service or an Ingress). `None` for
+/// any other object.
 pub fn summary_has_cause(view: &View) -> Option<bool> {
     let detail = view.ui.detail.as_ref()?;
-    summary_source(detail.key.clone())?;
+    if let Source::Reach(key) = summary_source(detail.key.clone())? {
+        return Some(crate::reach::fails(&view.data.reach, &key));
+    }
     Some(
         shown_chain(view)
             .is_some_and(|(_, chain)| chain.header.gravity.is_some() && chain.cause().is_some()),
@@ -1121,7 +1148,7 @@ fn other_leads(view: &View, others: &OtherLeads, focused: Option<ChainFocus>) ->
                                 if issue_document(ui) {
                                     ui.issues.other_leads_open = !ui.issues.other_leads_open;
                                 } else {
-                                    ui.chain.other_leads_open = !ui.chain.other_leads_open;
+                                    toggle_other_leads(ui);
                                 }
                                 focus_item(ui, ChainFocus::OtherLeads)
                             },
@@ -1265,7 +1292,8 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                                         } else {
                                             ui.active_table()
                                         };
-                                        crate::keys::open_detail(ui, table, target, DetailTab::Overview)
+                                        let tab = opened_tab(ui, &target);
+                                        crate::keys::open_detail(ui, table, target, tab)
                                     },
                                 )
                             })

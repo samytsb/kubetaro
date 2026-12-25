@@ -446,8 +446,8 @@ const CHANGES: [Shortcut; 2] = [
     ),
 ];
 
-/// "Pourquoi" (Pods and External Secrets: the generic lists have no chain; the Why of
-/// an Application or a Certificate is in its detail, `w` there).
+/// "Pourquoi" (Pods, External Secrets, Services and Ingresses: the other generic lists have
+/// no chain; the Why of an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
     line(
         Label::Text(text::SHORTCUTS_SHOW_CHAIN),
@@ -877,6 +877,8 @@ mod tests {
             Place::WhyList => vec![
                 (table, List::Pods),
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),
+                (on(services()), List::Kind(services())),
+                (on(ingresses()), List::Kind(ingresses())),
             ],
             Place::Chain => vec![
                 (eso_why, List::ExternalSecrets),
@@ -1005,6 +1007,14 @@ mod tests {
     /// The screen of the Applications of Argo CD (their generic table).
     fn applications() -> Screen {
         Screen::Kind(kd_api::resources::argo::applications())
+    }
+
+    fn services() -> Screen {
+        Screen::Kind(kd_api::reach::services())
+    }
+
+    fn ingresses() -> Screen {
+        Screen::Kind(kd_api::reach::ingresses())
     }
 
     /// The views the core announces for the generic table of `list` (as kd-core's
