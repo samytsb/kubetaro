@@ -386,6 +386,15 @@ impl Fixture {
             .collect()
     }
 
+    pub(crate) fn serve(&self, path: &str, media_type: Option<&str>, body: &str) {
+        let answer = FakeResponse::json(200, body);
+        let answer = match media_type {
+            Some(media_type) => answer.content_type(media_type),
+            None => answer,
+        };
+        self.server.always(RouteMatch::get(path), answer);
+    }
+
     pub(crate) fn unmatched_requests(&self) -> Vec<String> {
         self.server
             .unmatched()

@@ -2161,6 +2161,10 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         crate::edit::focused(ui, false);
         return KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Detail)]);
     }
+    // The change of a release has the place of the Overview: its own keys, no tab.
+    if tab == DetailTab::Overview && detail.release.change.is_some() {
+        return crate::release_changes::key(ui, input);
+    }
     if tab == DetailTab::Logs && detail.logs.search.focused {
         return log_search_key(ui, input, cx.logs);
     }

@@ -638,7 +638,13 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ),
         // A drain targets a Node only (the host checks it).
         None if drain => (NODE.to_string(), super::detail::qualified(&request.object)),
-        None => object_text(&request.object),
+        None => match super::release_changes::popup_kind(&request.action) {
+            Some(_) => (
+                String::new(),
+                display_safe(&request.object.name).into_owned(),
+            ),
+            None => object_text(&request.object),
+        },
     };
     let object_name = display_safe(&request.object.name).into_owned();
     let named_line = |key: &str| catalog.text_with(key, &[("kind", &kind), ("name", &object_name)]);
@@ -669,7 +675,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             named_line(keys::CONFIRM_TRIGGER_OBJECT)
         }
         (ProtectedAction::Drain { .. }, ..) => named_line(keys::CONFIRM_DRAIN_OBJECT),
-        _ => operated.map_or_else(|| action.clone(), |texts| named_line(texts.title)),
+        _ => super::release_changes::popup_title(view, &request.action).unwrap_or_else(|| {
+            operated.map_or_else(|| action.clone(), |texts| named_line(texts.title))
+        }),
     };
     // A trigger: the name of the Job it creates.
     let job = write
@@ -747,7 +755,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let labels = [
         catalog.text(keys::CONFIRM_CONTEXT),
         catalog.text(keys::CONFIRM_NAMESPACE),
-        catalog.text(keys::CONFIRM_OBJECT),
+        super::release_changes::popup_kind(&request.action)
+            .map_or_else(|| catalog.text(keys::CONFIRM_OBJECT), str::to_string),
         catalog.text(keys::CONFIRM_ACTION),
         catalog.text(keys::CONFIRM_IDENTITY),
         catalog.text(keys::CONFIRM_UID),
@@ -761,6 +770,14 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
         ProtectedAction::SendFile { .. } => (
             catalog.text(kd_catalog::pod_files::keys::SEND_SUBMIT),
+            "btn primary",
+        ),
+        ProtectedAction::UpgradeRelease { .. } => (
+            catalog.text(kd_catalog::release_changes::keys::POPUP_SUBMIT_UPGRADE),
+            "btn primary",
+        ),
+        ProtectedAction::RollBackRelease { .. } => (
+            catalog.text(kd_catalog::release_changes::keys::POPUP_SUBMIT_ROLLBACK),
             "btn primary",
         ),
         ProtectedAction::Edit { .. } => (catalog.text(keys::CONFIRM_EDIT_SUBMIT), "btn primary"),
@@ -826,7 +843,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         // host.
         can_cancel: !(sent && named.is_some()),
         // A sync and a rollback say what they do before their button takes a press.
-        sent: sent || !ready || crate::operate::reads(&view.data.protected),
+        sent: sent
+            || !ready
+            || crate::operate::reads(&view.data.protected)
+            || super::release_changes::gone(view, &request.action),
     };
     // The box ticked, or the Application read: another request, the same popup.
     let shown = popup.first.map_or(request.request, |(first, _)| first);
@@ -853,7 +873,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 div { class: "recap-row",
                     dt { "{labels[2]}" }
                     dd {
-                        "{kind} "
+                        if !kind.is_empty() {
+                            "{kind} "
+                        }
                         code { "{object}" }
                     }
                 }
@@ -893,6 +915,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 }
                 {super::files_tab::recap_rows(view, &request.action)}
                 {debug_rows}
+                {super::release_changes::recap_rows(view, &request.action)}
                 {sync_rows}
                 {rollback_rows}
                 div { class: "recap-row",
@@ -911,6 +934,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
             {debug_notes}
             {super::files_tab::popup_note(view, &request.action)}
+            {super::release_changes::popup_note(view, &request.action)}
+            {super::release_changes::popup_option(view, &request.action)}
             {option}
             if let Some(waiting) = waiting {
                 p { class: "note", role: "status", "{waiting}" }
@@ -1267,8 +1292,18 @@ pub(super) fn change_list(
     changes: &[EditChange],
     more: u32,
 ) -> Element {
+    let heading = heading.unwrap_or_else(|| view.catalog().text(keys::CONFIRM_CHANGES));
+    rsx! {
+        div { class: "edit-changes",
+            p { class: "edit-changes-title", "{heading}" }
+            {change_items(view, changes, more)}
+        }
+    }
+}
+
+/// The paths of [`change_list`], without a heading nor a box of their own.
+pub(super) fn change_items(view: &View, changes: &[EditChange], more: u32) -> Element {
     let catalog = view.catalog();
-    let heading = heading.unwrap_or_else(|| catalog.text(keys::CONFIRM_CHANGES));
     let masked = catalog.text(keys::CONFIRM_MASKED);
     let empty = catalog.text(keys::TABLE_CELL_EMPTY);
     // A value that is not there (the "before" of an added path, the "after" of a
@@ -1303,23 +1338,20 @@ pub(super) fn change_list(
     let more =
         (more > 0).then(|| catalog.text_count(keys::CONFIRM_MORE_CHANGES, u64::from(more), &[]));
     rsx! {
-        div { class: "edit-changes",
-            p { class: "edit-changes-title", "{heading}" }
-            ul {
-                for row in rows {
-                    li { key: "{row.index}", class: "edit-change",
-                        code { class: "path", "{row.path}" }
-                        span { class: if row.masked { "values masked" } else { "values" },
-                            span { class: "before", "{row.before}" }
-                            span { class: "arrow", "aria-hidden": "true", "→" }
-                            span { class: "after", "{row.after}" }
-                        }
+        ul {
+            for row in rows {
+                li { key: "{row.index}", class: "edit-change",
+                    code { class: "path", "{row.path}" }
+                    span { class: if row.masked { "values masked" } else { "values" },
+                        span { class: "before", "{row.before}" }
+                        span { class: "arrow", "aria-hidden": "true", "→" }
+                        span { class: "after", "{row.after}" }
                     }
                 }
             }
-            if let Some(more) = more {
-                p { class: "note", "{more}" }
-            }
+        }
+        if let Some(more) = more {
+            p { class: "note", "{more}" }
         }
     }
 }
@@ -1707,6 +1739,21 @@ pub fn toast(view: &View) -> Element {
         }
         Toast::Copied => catalog.text(keys::EXEC_COPIED),
         Toast::Reason { code, params } => reason_text(view, *code, params),
+        Toast::Release {
+            text,
+            name,
+            revision,
+            to,
+        } => {
+            let name = display_safe(name).into_owned();
+            let (revision, to) = (revision.to_string(), to.to_string());
+            let values = [
+                ("name", name.as_str()),
+                ("revision", revision.as_str()),
+                ("to", to.as_str()),
+            ];
+            catalog.text_with(text, &values)
+        }
         Toast::DeleteRequested { kind, name } => {
             let kind = display_safe(kind).into_owned();
             let name = display_safe(name).into_owned();

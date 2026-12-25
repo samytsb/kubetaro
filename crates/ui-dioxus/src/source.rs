@@ -34,6 +34,7 @@ use kd_api::charts::{EsoKpis, EsoSegments};
 use kd_api::connection::{ConnectionEvent, ConnectionState, LoginTerminalOutcome};
 use kd_api::detail::{DetailView, YamlText};
 use kd_api::fleet::{FleetCell, FleetSnapshot};
+use kd_api::helm_change::HelmProgram;
 use kd_api::resources::{KindList, KindView};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::usage::UsageSnapshot;
@@ -44,6 +45,7 @@ use kd_api::{
 };
 use kd_shell::pod_files::PodFiles;
 use kd_shell::pod_shell::PodShells;
+use kd_shell::release_changes::ReleaseChanges;
 use kd_shell::{ContextEntry, Host, HostChoice, HostError, HostStatus, LiveConfig};
 use tokio::sync::Notify;
 
@@ -240,6 +242,9 @@ pub struct Fixture {
     /// The files of the containers (none by default; `PodFiles::draw_folder` and
     /// `PodFiles::draw_copy` show some).
     pub files: PodFiles,
+    /// The changes of the releases (none by default; `ReleaseChanges::draw_view` and
+    /// `ReleaseChanges::draw_operation` show some).
+    pub releases: ReleaseChanges,
 }
 
 impl Fixture {
@@ -272,6 +277,7 @@ impl Fixture {
             key_store: Arc::new(kd_shell::MemoryKeyStore::default()),
             shells: PodShells::default(),
             files: PodFiles::default(),
+            releases: ReleaseChanges::default(),
         }
     }
 
@@ -471,6 +477,14 @@ impl Source {
         }
     }
 
+    /// The changes of the Helm releases ([`crate::release_changes`]).
+    pub fn releases(&self) -> ReleaseChanges {
+        match self {
+            Source::Host(running) => running.read().host.releases(),
+            Source::Fixture(fixture) => fixture.releases.clone(),
+        }
+    }
+
     /// The data of one render. Never blocks for long: views are loaded lock-free, the
     /// status is a copy taken under a short lock.
     pub fn frame(&self) -> Frame {
@@ -488,6 +502,8 @@ impl Source {
                     now: slot.host.now(),
                     contexts: Arc::clone(&slot.contexts),
                     kubeconfig: Arc::clone(&slot.kubeconfig),
+                    helm: slot.host.releases().program(),
+                    changing: changing(&slot.host.releases()),
                 }
             }
             Source::Fixture(fixture) => Frame {
@@ -501,6 +517,8 @@ impl Source {
                 now: fixture.now,
                 contexts: fixture.contexts.clone().into(),
                 kubeconfig: Arc::new(fixture.kubeconfig.clone()),
+                helm: fixture.releases.program(),
+                changing: changing(&fixture.releases),
             },
         }
     }
@@ -822,6 +840,16 @@ pub struct Frame {
     pub contexts: Arc<[ContextEntry]>,
     /// Where they come from: the kubeconfig files, the reason of an empty list.
     pub kubeconfig: Arc<KubeconfigSource>,
+    /// Whether `helm` is on this computer: a release can then be changed.
+    pub helm: HelmProgram,
+    /// The releases `helm` changes now: one change at a time for each.
+    pub changing: Vec<ObjectKey>,
+}
+
+/// The releases that `helm` changes now.
+fn changing(releases: &ReleaseChanges) -> Vec<ObjectKey> {
+    let running = releases.running().into_iter();
+    running.map(|operation| operation.release).collect()
 }
 
 impl Frame {
@@ -1103,6 +1131,7 @@ impl HostData {
             | Event::ActionUnavailable { .. }
             | Event::ShellOpened { .. }
             | Event::FileSending { .. }
+            | Event::ReleaseChanging { .. }
             | Event::ExecLaunched { .. }
             | Event::ExecCopied { .. }
             | Event::ExecUnavailable { .. }

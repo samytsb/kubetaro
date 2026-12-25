@@ -136,6 +136,7 @@ pub mod port_forward;
 pub mod prometheus_setting;
 pub mod protected;
 pub mod reach;
+pub mod release_changes;
 pub mod restart;
 pub mod rollout;
 pub mod row_menu;

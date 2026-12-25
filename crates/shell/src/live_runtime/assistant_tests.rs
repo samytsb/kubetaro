@@ -319,6 +319,18 @@ fn no_assistant_code_asks_for_or_confirms_an_action() {
             "FilesTask",
             "pod_files",
             "file_copies",
+            // The change of a Helm release: its values hold passwords, and so can what
+            // `helm` says of them.
+            "UpgradeRelease",
+            "RollBackRelease",
+            "ReleaseChanging",
+            "ReleaseChanges",
+            "ReleaseOperation",
+            "ChangeReview",
+            "HelmTask",
+            "helm_change",
+            "helm_io",
+            "release_changes",
         ] {
             assert!(!source.contains(command), "{file} names {command}");
         }
@@ -698,6 +710,7 @@ fn a_question_reads_proposes_and_answers_without_leaking() {
                 | Event::ExecCopied { .. }
                 | Event::ExecFailed { .. }
                 | Event::FileSending { .. }
+                | Event::ReleaseChanging { .. }
                 | Event::PortForwardConfirmation { .. }
                 | Event::PortForwardStarted { .. }
         )),

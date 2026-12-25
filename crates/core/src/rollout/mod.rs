@@ -62,6 +62,7 @@ use kd_api::text::display_safe;
 use serde_json::{Map, Value, json};
 
 pub use self::diff::template_changes;
+pub(crate) use self::diff::{Difference, differences};
 use crate::confirmed::{
     JSON_PATCH_MEDIA_TYPE, Refused, WriteObject, WriteStep, json_request, read_json, read_object,
     send_change,

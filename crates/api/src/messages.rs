@@ -667,6 +667,12 @@ pub enum Event {
         /// The Pod.
         pod: ObjectKey,
     },
+    /// The change confirmed for a Helm release is checked once more, then runs: the handle of
+    /// the releases says how it goes ([`crate::helm_change`]).
+    ReleaseChanging {
+        /// The release.
+        release: ObjectKey,
+    },
     /// The exec script runs in a terminal.
     ExecLaunched {
         /// The Pod (a drain: the Node).

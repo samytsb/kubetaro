@@ -6,7 +6,7 @@ for the live mode, P1 to P6 for the first launch, the context picker and the kub
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
-frame, M1 to M10 for the CPU and memory used, H1 to H4 for the Helm releases, T1 to T12 for
+frame, M1 to M10 for the CPU and memory used, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service and of an Ingress), C1 to C6 for the cluster assistant, N1 for
 the newer versions of the app. A change to a rule is written here
@@ -435,12 +435,12 @@ YAML of the detail, the diagnostic report, a Secret value), opening the login UR
 L5, opening the login command of L6 in a terminal and adding a plugin folder (L6;
 neither touches a cluster), and the protected actions: "Créer depuis un YAML…",
 "Supprimer…", "Éditer",
-"Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Cordonner…" or "Décordonner…", "Drainer…",
+"Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Mettre à jour…" (a Helm release, H5), "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
 "Resynchroniser…", "Renouveler…", "Envoyer un fichier…" (F8), and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
 action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
-un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Cordonner",
+un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Mettre à jour", "Cordonner",
 "Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
 "Resynchroniser", "Renouveler", "Envoyer", "Ouvrir le shell"). Nothing is
 typed in the popup.
@@ -458,7 +458,7 @@ same Job name), and the reasons that refuse the action are checked again. The po
 px wide, 560 px for the list of changes of an edit or of a rollback and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
-scale, restart, rollback, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
+scale, restart, rollback, upgrade, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
@@ -2339,7 +2339,7 @@ kube-prometheus-stack does, gives the sum of its containers instead: the chart s
 ("Somme des conteneurs du Node, sans le système…") and does not mix it with the readings of
 the app.
 
-## H1 to H4: the Helm releases
+## H1 to H9: the Helm releases
 
 **H1. The list.** "Helm" is a section of the sidebar, after "Storage", with one entry,
 "Releases": there when the cluster lets the account list Secrets, as any entry. Helm keeps
@@ -2360,8 +2360,10 @@ that serves the Applications of Argo CD, "Cherchez-la dans Applications." follow
 
 **H3. A release.** A detail (V4) with its Overview only: no Events, no YAML. Its status in
 the header; its history, the last revision first, each with its number, its status and its
-date (100 at most, then how many are older); then its content. No Edit, no Delete, no
-install, no upgrade, no rollback: the app reads the releases and never runs `helm`.
+date (100 at most, then how many are older); then its content. No Edit and no Delete: the
+objects of a release are Helm's. Its two actions are "Mettre à jour…" and "Revenir en
+arrière…" (H5). The app does not install a release, does not uninstall one, and does not add
+a repository to `helm`.
 
 **H4. Its content.** The chart and its version, the version of the application, the
 description, the values, the notes and the objects are in the Secret of a revision. The
@@ -2379,6 +2381,86 @@ the connection ends, and when the release changes ("La release a changé : conte
 masqué"). A 403 is the banner of D4, with its command. A content of more than 32 MiB once unpacked is
 not read, and the section says so. The content is never given to the assistant, a log, the
 disk or the diagnostic report: the assistant reads what the list shows.
+
+**H5. Changing a release.** Both actions run the `helm` of the user, found and started as
+`kubectl` is, on the context of the app (`--kube-context`, the same kubeconfig files). It is
+looked for each time a release is opened. Without it, neither action is there and the
+Overview says "Pour mettre à jour cette release ou revenir en arrière, installez helm sur
+cet ordinateur." An upgrade needs Helm 3.13 or later (`--dry-run=server`); a roll back takes
+any Helm 3 or 4. The two actions are in the bar of the detail, the menu of a row and the
+palette. Each opens a page in the place of the Overview, without tabs: nothing is sent to the
+cluster before the popup of L8 is confirmed.
+
+A change is prepared from the last revision. When another one comes meanwhile, the page
+starts again from it, unless something was typed: then the next step says so, and
+"Recharger" starts again. The last check is made after the popup: the last revision must
+still be the one shown, and no operation of Helm pending. Otherwise nothing is sent, and the
+page comes back with what was typed and the reason.
+
+**H6. Preparing an upgrade.** At the left, the values the user gave to the last revision, as
+text; not the defaults of the chart. What is on screen is what is applied, whole
+(`--reset-values`): a line that is removed goes back to the default of the chart. "Rétablir"
+puts the values of the revision back. A second YAML document is refused, since Helm would
+read the first one only. At the right, where the chart comes from:
+
+- "Garder <chart> <version>": the same chart, made again from the Secret of the release. Helm
+  does not keep the charts it depends on: when there are any, this choice is off and names
+  them, and another version is looked for at once;
+- "Une autre version": the versions of a chart of that name in the repositories `helm`
+  already knows, from the list it keeps on this computer. "Actualiser" is the only thing that
+  runs `helm repo update`;
+- "Une adresse": an `oci://` reference or the URL of a repository, and a version (the last one
+  when it is empty). An address with a password in it is refused: `helm registry login` and
+  `helm repo add` are where one goes;
+- "Un fichier de cet ordinateur": a folder or a `.tgz`.
+
+A chart that lacks one of its dependencies is refused, with their names. One case cannot be
+seen: a chart without `Chart.lock` whose dependencies were all turned off by the values of
+that revision. Helm keeps no trace of them; "Garder" then gives a chart that cannot turn them
+back on.
+
+"Voir ce qui change" has `helm` simulate the upgrade on the cluster (a dry run). A refusal
+comes over the editor with what `helm` said, and the text stays. "Annuler" goes back to the
+Overview without a question. Any other way out of a changed editor asks "Abandonner les
+modifications ?", as the editor of the YAML tab does; Escape leaves the field first.
+
+**H7. What changes.** The objects, each "modifié", "ajouté" or "supprimé" (in red), with the
+fields of a changed one before and after; the first one is unfolded. Then the version of the
+chart and of its application, the values, and what the chart runs around the change (its
+hooks). 500 objects at most, then how many more. **A value of a Secret is never shown**, nor
+any text that repeats one, in the values, a ConfigMap or the environment of a container:
+"valeur masquée". The editor shows the values as they are: it is where they are typed.
+"Modifier" or Escape goes back to the editor.
+
+The popup of L8 then says the release, the revision ("14 → 15"), the chart, how many objects
+change, and what the chart runs before and after. It has one box, not ticked: "Revenir à la
+révision 14 si la mise à jour échoue" (`--atomic`, `--rollback-on-failure` with Helm 4), with
+which Helm waits for the objects to be ready. Without it Helm does not wait. When the objects
+say that Flux deploys the release, the page and the popup warn that Flux will put its own
+version back.
+
+**H8. Rolling back.** "Vers quelle révision ?" lists the history: the last revision that
+worked is chosen, the one in place cannot be. The page shows what changes as H7 does, read
+from the two Secrets: nothing is simulated. Helm writes the revision that comes back as a new
+one. Its popup has no box.
+
+**H9. While `helm` runs.** The page of the change closes. A band over the Overview says what
+runs and for how long; both actions of that release are off until it ends, and those of the
+other releases are not. The user may leave: a toast says how it ended. A failure or a stop
+stays over the Overview until "Fermer", with what `helm` said, and "Revenir à la révision
+14…" when Helm wrote the revision that failed.
+
+"Arrêter…" is there for an upgrade, on macOS and Linux. It asks in the band, then sends the
+signal that Helm handles, and waits: the revision is marked as failed, and the objects already
+changed stay as they are. A roll back cannot be stopped, since Helm does not handle it. The
+app never kills a `helm` that changes a release: it would leave it locked. Quitting asks
+first, then asks `helm` to stop and waits for 10 s at most. Another context can be opened:
+`helm` goes on, and the app no longer says how it ends.
+
+The values go to `helm` by its standard input, never in an argument or a file. They, what the
+dry run gives and what `helm` says are on the screen only: never in a log, the cache,
+`preferences.toml`, the diagnostic report or what the assistant reads. The assistant can
+neither open these pages nor propose any of this.
 
 ## T1 to T12: the shells
 

@@ -1,6 +1,6 @@
-//! Helm releases, read only: the list and the history from the labels of the Secrets of
-//! Helm, the content of one revision on request. Nothing here writes, and no `helm`
-//! program is run.
+//! Helm releases: the list and the history from the labels of the Secrets of Helm, the
+//! content of one revision on request, and what an upgrade or a roll back does. Nothing here
+//! writes in the cluster: a change is made by the `helm` of the user ([`Helm`]).
 //!
 //! # Use
 //!
@@ -27,20 +27,38 @@
 //! - **The content** (`content`): [`read_content`] sends the one full `GET` of
 //!   [`crate::secret_values`], for the Secret of one revision, then unpacks it with a
 //!   limit ([`MAX_CONTENT_BYTES`]).
+//! - **A change** starts from the same read, whole this time (`revision`). `program` says
+//!   how `helm` is run and stopped, `chart` keeps the chart in one private file, `versions`
+//!   reads the repositories of the user, and `review` compares two revisions without showing
+//!   the text of a Secret.
 //!
-//! Depends on `kinds`, `live`, `watch`, `resources` (the feed of a table),
-//! `secret_values`, `yaml` and `kd-api`.
+//! Depends on `auth` (how a program is run), `edit` (reading YAML), `kinds`, `live`, `watch`,
+//! `resources` (the feed of a table), `rollout` (the path diff), `secret_values`, `yaml` and
+//! `kd-api`.
 
+mod chart;
 mod content;
 mod list;
+mod program;
+mod review;
+mod revision;
+mod versions;
 
 use kd_api::helm::{GROUP, KIND_NAME, RELEASES, VERSION, releases};
 use kd_api::resources::{KindCategory, ResourceKind};
 
 use crate::kinds::{KindRef, resource_kind};
 
+pub use self::chart::{PrivateFolder, sweep};
 pub use self::content::{ContentOutcome, MAX_CONTENT_BYTES, read_content};
 pub use self::list::{fetch_release, run_releases, summary_of};
+pub use self::program::{Call, Helm, HelmEnd, HelmVersion, Output, Place, Refused, Remote, Stop};
+pub use self::review::review;
+pub use self::revision::{
+    ChartArchive, Revision, Upgradable, made, read_revision, read_upgradable, second_document,
+    simulated,
+};
+pub use self::versions::chart_versions;
 
 /// The kind of the releases, as a group file writes a kind.
 pub(crate) const KIND: KindRef = KindRef::namespaced(GROUP, VERSION, RELEASES, KIND_NAME);
@@ -75,5 +93,7 @@ pub fn add_releases(kinds: &mut Vec<ResourceKind>) {
     });
 }
 
+#[cfg(test)]
+mod change_tests;
 #[cfg(test)]
 mod tests;

@@ -125,7 +125,11 @@ resources/    the generic browser: `Table` lists, watches and details of any kin
 helm/         the Helm releases, read from the Secrets Helm keeps: the list and the
               history from their labels (metadata LIST and WATCH, `owner=helm`), the
               content of one revision from one full GET when asked, unpacked with a
-              limit, its texts in `RevealedValue`
+              limit, its texts in `RevealedValue`. Their changes: `program` (the `helm` of
+              the user as a child: arguments, stdin, the signal that stops it), `chart` (the
+              chart in its private folder, made again from the Secret when it can be),
+              `versions` (`helm search repo`), `revision` and `review` (what changes from
+              one to another, the values of the Secrets hidden)
 secret_values/ "Show values" and the YAML tab of a Secret: one full GET, every data
                key decoded into SecretString (zeroizing buffers), UTF-8 text or
                labelled base64; the YAML keeps data in base64
@@ -330,6 +334,16 @@ never the argument list, the environment or the stderr.
 (`HostStatus::saved_forwards`): the order, the limits, the pins and their file. It starts
 nothing: a line sends the same `RequestPortForward` as any other entry point.
 
+Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
+and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one
+at a time for each release; `live_runtime/helm_io.rs` holds the kd-io side. The values never go
+through a `Command` or an `Event`: the UI gives them to the handle, and the protected action
+carries the number of the change alone, checked against the one prepared. A change that starts
+has a thread of its own, since it goes on when the host stops. A quit asks
+`release_changes::any_runs`, then `stop_to_quit`. In the app, `release_changes.rs` is the state
+of the page and `ui/release_changes.rs` its drawing. One log line per start and end: the
+context, the release and the numbers of the revisions.
+
 Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
 settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a
 `SecretString`) and its store (`ApiKeyStore`: the one of the system from `main.rs` only,
@@ -372,7 +386,7 @@ template body and no env literal value is ever stored in a core type, a store pa
 log, a `Debug` output or the chain JSON, except the values the user asks to see, which go
 only from `kd_core::secret_values` and `kd_core::helm` to the UI's events, never to a core
 state, the store, a log or the assistant. Wire structs declare only kept fields; the core never asks for full
-Secrets on its own: only "Show values", the YAML tab and the content of a Helm release do
+Secrets on its own: only "Show values", the YAML tab, the content of a Helm release and its changes do
 (a full object on a metadata watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
 

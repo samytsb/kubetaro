@@ -80,7 +80,8 @@ was tried.
 - **Helm releases.** Helm keeps a release in Secrets, one per revision. The list and the
   history come from the labels of those Secrets, in metadata form. "Show content", or a
   click on a revision, sends one `GET` of the Secret of that revision in full, under the
-  same rules as "Show values". The app never runs `helm`.
+  same rules as "Show values". Upgrading a release and rolling it back are done by your own
+  `helm` ([below](#what-you-start-yourself)).
 - **Where Secrets are watched.** Only in these namespaces:
   - the namespaces that contain ExternalSecrets;
   - the namespace of the selected Pod, or of the last "Why?" chain you asked for;
@@ -252,10 +253,19 @@ The app sends these requests for as long as a context is connected, on any scree
   Opening a release sends one more metadata LIST, `labelSelector=owner=helm,name=<release>`
   in its namespace, again each time the release changes. All of them show as `list` and
   `watch` on Secrets in the audit logs.
+- **Upgrading and rolling back a Helm release.** The page of either one reads the Secrets of
+  the revisions it compares, with one full `GET` each: the last one, and the one to go back
+  to. Then:
+  - **"See what changes"** runs `helm upgrade --dry-run=server`, which asks the API server but
+    changes nothing;
+  - after you confirm, the app sends one more metadata LIST of the revisions of that release,
+    to check that nothing moved, then runs `helm upgrade` or `helm rollback`. What follows is
+    asked by Helm, not by the app: it reads and writes the objects of the chart and the
+    Secrets of the release, with the rights of your account.
 - **"Show values", the YAML tab of a Secret and the content of a Helm release.** Each
-  sends one `GET` of that one Secret in full. These are the only full Secret reads, and
-  nothing asks for them but you. There is no confirmation dialog: your account's rights
-  decide.
+  sends one `GET` of that one Secret in full. With the two pages above, these are the only
+  full Secret reads, and nothing asks for them but you. There is no confirmation dialog:
+  your account's rights decide.
 - **Exec.** `s` on a Pod asks where to open a shell, then:
   - **"Open the shell"** opens it in the app, which sends one
     `GET …/pods/<pod>/exec?container=…&command=…&stdin=true&stdout=true&tty=true` that
@@ -435,8 +445,8 @@ The app sends these requests for as long as a context is connected, on any scree
   follow. It never writes:
   - a delete or a port-forward it proposes is a card that opens the usual dialog;
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
-    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal or a
-    creation;
+    cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal, a
+    creation, or the upgrade or the roll back of a Helm release;
   - it never opens a shell nor adds a debug container, and cannot read the ones you open;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
@@ -463,6 +473,19 @@ The app sends these requests for as long as a context is connected, on any scree
     its arguments or its environment change.
 - **kubectl,** for a shell in your terminal and for port-forward, after their dialogs. A
   shell of the app runs no program on your machine.
+- **helm,** the one you installed, to upgrade a Helm release or roll it back. The app looks for
+  it when you open a release, and runs it from these pages only:
+  - `helm version`, `helm search repo` (the list Helm keeps on this machine),
+    `helm upgrade --dry-run=server`, then `helm upgrade` or `helm rollback` after the dialog;
+  - `helm repo update` when you click "Refresh", and `helm pull` for a chart of a repository
+    or of an address: these two contact the servers of your repositories, with the
+    credentials Helm keeps;
+  - `helm package` for a chart in a folder;
+  - your values go through its standard input. They are never in an argument or a file, and
+    neither they nor what `helm` answers reach a log;
+  - the chart is copied in a private folder of the cache of the app, removed after use. It
+    never holds your values;
+  - on quit the app asks a running upgrade to stop and waits 10 s at most. It never kills it.
 - **The login command of a failed connection,** in your system terminal, on a click on
   "Run in terminal" only.
   - The command is one of `aws sso login [--profile <name>]`, `gcloud auth login` or

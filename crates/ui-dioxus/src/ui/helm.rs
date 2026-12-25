@@ -61,8 +61,11 @@ pub(super) fn overview(view: &View, detail: &DetailView) -> Element {
     let history = history(view, &detail.key, release);
     let content = content_part(view, &detail.key, release);
     let labels = labels_part(view, &detail.metadata);
+    let latest = release.latest().map_or(0, |latest| latest.revision);
+    let band = super::release_changes::band(view, &detail.key, latest);
     if two_columns(view) {
         return rsx! {
+            {band}
             div { class: "ov",
                 div { class: "ov-main", {content} }
                 div { class: "ov-side",
@@ -73,6 +76,7 @@ pub(super) fn overview(view: &View, detail: &DetailView) -> Element {
         };
     }
     rsx! {
+        {band}
         div { class: "ov one",
             div { class: "ov-main",
                 {history}
@@ -126,15 +130,21 @@ fn history(view: &View, key: &ObjectKey, release: &ReleaseSummary) -> Element {
             if let Some(more) = more {
                 p { class: "rel-more", "{more}" }
             }
+            {super::release_changes::no_helm(view)}
         },
     )
+}
+
+/// The class of the status of `revision`.
+pub(super) fn revision_tone(revision: &ReleaseRevision) -> &'static str {
+    tone_of(revision_severity(revision)).css_class()
 }
 
 fn revision_row(view: &View, key: &ObjectKey, revision: &ReleaseRevision) -> Element {
     let catalog = view.catalog();
     let now = view.frame.now;
     let number = revision.revision;
-    let tone = tone_of(revision_severity(revision)).css_class();
+    let tone = revision_tone(revision);
     let status = display_safe(&revision.status).into_owned();
     let (age, at) = match revision.updated_at {
         Some(at) => (catalog.date_cell(at, now), catalog.date_time(at, now)),
