@@ -134,11 +134,16 @@ fn asked(resources: &ContainerResources) -> PodRequests {
     }
 }
 
+/// A workload being gathered, with the birth and the name of the newest of its Pods seen so far.
+struct Gathered {
+    held: Held,
+    newest: (UnixMillis, String),
+}
+
 /// The Deployments, StatefulSets and DaemonSets behind the Pods of `state`, in the order of
 /// their namespaces and names.
 pub fn inventory(state: &State, now: UnixMillis) -> Vec<Held> {
-    let mut found: BTreeMap<(String, SizedKind, String), (Held, (UnixMillis, String))> =
-        BTreeMap::new();
+    let mut found: BTreeMap<(String, SizedKind, String), Gathered> = BTreeMap::new();
     for pod in state.pods.values() {
         if pod.has_ended() {
             continue;
@@ -154,10 +159,10 @@ pub fn inventory(state: &State, now: UnixMillis) -> Vec<Held> {
             continue;
         };
         let born = (pod.meta.created_at, pod.meta.name.to_string());
-        let (held, newest) = found
+        let Gathered { held, newest } = found
             .entry((namespace.clone(), kind, name.clone()))
-            .or_insert_with(|| {
-                let held = Held {
+            .or_insert_with(|| Gathered {
+                held: Held {
                     owners: BTreeSet::from([usual_owner(kind, &name)]),
                     namespace,
                     kind,
@@ -165,8 +170,8 @@ pub fn inventory(state: &State, now: UnixMillis) -> Vec<Held> {
                     pods: 0,
                     containers: Vec::new(),
                     killed: HashMap::new(),
-                };
-                (held, (UnixMillis::MIN, String::new()))
+                },
+                newest: (UnixMillis::MIN, String::new()),
             });
         held.pods = held.pods.saturating_add(1);
         held.owners.extend(owner_of(pod.meta.name.as_str()));
@@ -176,7 +181,7 @@ pub fn inventory(state: &State, now: UnixMillis) -> Vec<Held> {
             *newest = born;
         }
     }
-    found.into_values().map(|(held, _)| held).collect()
+    found.into_values().map(|gathered| gathered.held).collect()
 }
 
 /// The label of the Pods of a workload whose name is not too long for them.

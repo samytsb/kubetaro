@@ -343,7 +343,7 @@ fn to_change() -> Vec<WorkloadSizing> {
                 container: None,
                 percent: 70,
                 from: Some(560),
-                after: Some(210),
+                after: Some(280),
             }];
         }
     }

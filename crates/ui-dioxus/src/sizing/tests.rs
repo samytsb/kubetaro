@@ -548,7 +548,7 @@ fn an_unfolded_row_has_its_containers_its_notes_and_its_yaml() {
 fn the_notes_say_what_an_autoscaler_and_an_added_container_change() {
     let page = french(&opened("storefront"), &opened_ui("storefront"));
     assert!(notes(&page, "storefront").starts_with(
-        "storefront vise 70 % de ce qui est demandé (CPU). Il ajoutera des Pods dès 210m, \
+        "storefront vise 70 % de ce qui est demandé (CPU). Il ajoutera des Pods dès 280m, \
          contre 560m aujourd'hui. La valeur proposée en tient compte."
     ));
     let page = french(&opened("catalog-api"), &opened_ui("catalog-api"));

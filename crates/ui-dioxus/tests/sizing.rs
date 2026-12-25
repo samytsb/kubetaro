@@ -188,7 +188,7 @@ fn an_unfolded_row_shows_its_containers_and_its_yaml() {
     let html = page_of("sizing-hpa", "storefront");
     in_order(
         &text(center(&html)),
-        &["storefront vise 70 % de ce qui est demandé (CPU). Il ajoutera des Pods dès 210m"],
+        &["storefront vise 70 % de ce qui est demandé (CPU). Il ajoutera des Pods dès 280m"],
     );
 }
 

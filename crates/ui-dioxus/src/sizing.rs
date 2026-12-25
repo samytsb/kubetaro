@@ -1119,9 +1119,9 @@ pub fn amount(catalog: &Catalog, resource: Resource, value: u64) -> String {
 /// the two of a quarter, as people write requests.
 fn decimal(catalog: &Catalog, value: u64, size: u64) -> (String, u64) {
     let exact = value as f64 / size as f64;
-    let digits = if value >= size * 10 || value % size == 0 {
+    let digits = if value >= size * 10 || value.is_multiple_of(size) {
         0
-    } else if value * 4 % size == 0 && value * 2 % size != 0 {
+    } else if (value * 4).is_multiple_of(size) && !(value * 2).is_multiple_of(size) {
         2
     } else {
         1
