@@ -44,7 +44,7 @@ mod helm_change_tests;
 mod helm_io;
 mod io;
 mod kinds_io;
-#[cfg(any(test, feature = "testkit"))]
+#[cfg(any(all(test, unix), feature = "testkit"))]
 pub(crate) use self::eso_release::serve_eso_release;
 #[cfg(feature = "testkit")]
 pub(crate) use self::kinds_io::serve_discovery;
@@ -76,11 +76,11 @@ pub(crate) mod write_target;
 // The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
 #[cfg(all(test, unix))]
 mod assistant_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod changes_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod create_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod debug_tests;
 #[cfg(all(test, unix))]
 mod detail_tests;

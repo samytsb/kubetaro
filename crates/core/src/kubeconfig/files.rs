@@ -102,6 +102,7 @@ mod tests {
 
     /// `read_capped` on a thread, with its error kind: `None` when it still runs after
     /// 5 s.
+    #[cfg(unix)]
     fn read_in_time(path: &Path) -> Option<Result<Vec<u8>, io::ErrorKind>> {
         let (done, wait) = std::sync::mpsc::channel();
         let path = path.to_path_buf();

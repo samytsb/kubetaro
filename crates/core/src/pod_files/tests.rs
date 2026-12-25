@@ -259,7 +259,9 @@ async fn a_folder_is_copied_with_what_its_account_can_read() {
     let pieces: Vec<&[u8]> = content.chunks(300).collect();
     let (into, done) = copy(&writing(&pieces, 0), CopyKind::Folder).await;
     let done = done.expect("a copy");
-    assert_eq!((done.files, done.left_out.links), (1, 1));
+    // Windows keeps the links for administrators: none is made there.
+    let links = if cfg!(unix) { 1 } else { 2 };
+    assert_eq!((done.files, done.left_out.links), (1, links));
     let yaml = std::fs::read(into.path().join("data/app.yaml")).expect("the file");
     assert_eq!(yaml, b"port: 80");
     // `tar` ends with an error when it could not read everything, and the archive is whole.
@@ -268,7 +270,7 @@ async fn a_folder_is_copied_with_what_its_account_can_read() {
     assert_eq!(
         left_out,
         LeftOut {
-            links: 1,
+            links,
             unread: true,
             ..LeftOut::default()
         }

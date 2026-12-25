@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -12,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use flate2::read::GzDecoder;
 use kd_api::edit::EditChangeKind;
 use kd_api::helm_change::{ChangeGoal, ChangeReview, KeptChart};
+#[cfg(unix)]
 use secrecy::SecretString;
 use serde_json::{Value, json};
 
