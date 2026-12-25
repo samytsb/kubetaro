@@ -1946,7 +1946,8 @@ the first launch on a cluster, makes no row. The versions are those that come af
 
 A sync of an ExternalSecret that changed nothing is not a row: there are thousands of them a
 day, and the "24 h" column and the Overview count them. If it wrote another value, the Secret
-is a row. A Pod deleted, created, pending or not ready yet makes no row.
+is a row. A Pod deleted, created, pending or not ready yet makes no row. Nor does a Node that is
+no longer ready: "Problèmes" and the Overview say it.
 
 **J3. One row per thing.**
 - The failures of the Pods of one workload are one row with the number of Pods, whatever each of
