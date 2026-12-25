@@ -253,6 +253,20 @@ The app sends these requests for as long as a context is connected, on any scree
     leave the object. An answer has 20 s and 1 MiB at most. After a failure they wait 2
     minutes, after a refusal 10.
   - The numbers stay in memory. They are never written on disk nor given to the assistant.
+- **"Right-sizing".** Nothing before you open the page, and nothing at all without a Prometheus
+  picked above. As it opens:
+  - one LIST of the HorizontalPodAutoscalers, and one of the VerticalPodAutoscalers when the
+    cluster serves them (`limit=500`, 20 pages at most each);
+  - three GETs for a group of namespaces, one after the other, to
+    `/api/v1/namespaces/<ns>/services/<service>:<port>/proxy/api/v1/query`, through the API
+    server as above. A group is about 300 running containers and 40 namespaces at most. After 10
+    groups it waits for you to press "Read the rest". The Prometheus works out the 7 days itself
+    and answers one number per container, 4 MiB and 20 s at most;
+  - the queries hold the names of the namespaces, never those of the workloads.
+  - Unfolding a row sends one `GET` of that workload, to write its YAML.
+  - Nothing is watched nor sent again by itself: only "Refresh", "Retry", "Read the rest" or a
+    page opened more than an hour later. Leaving the page stops the reading. What it read stays in
+    memory: never on disk, in a log, in the diagnostic report or for the assistant.
 - **"Access rights".** The page LISTs the ClusterRoles, the Roles, the ClusterRoleBindings and
   the RoleBindings of the cluster (`GET /apis/rbac.authorization.k8s.io/v1/…?limit=500`, then
   the next pages: 20 at most for each, 60 s in all), and sends one `SelfSubjectReview`

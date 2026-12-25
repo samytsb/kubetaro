@@ -153,6 +153,8 @@ mod group;
 // The roles and the bindings behind the page of the access rights (uses kd-core
 // `access_rights`).
 mod access;
+// What the workloads ask for beside what they used over 7 days (uses kd-core `sizing`).
+mod sizing;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
 // The change of a release being prepared and those that run (uses kd-core `helm`);

@@ -41,6 +41,7 @@ pub mod rollout;
 pub mod rows;
 pub mod search;
 pub mod secret_values;
+pub mod sizing;
 pub mod text;
 pub mod time;
 pub mod usage;

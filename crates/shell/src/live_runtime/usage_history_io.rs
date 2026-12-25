@@ -106,7 +106,7 @@ fn log(what: &str, outcome: Result<usize, &(Code, Params)>) {
 
 /// The code and the parameters of `refused`, with the command and the user of a 403:
 /// `target` is the Service asked, `None` for the list of the Services.
-fn refusal(
+pub(super) fn refusal(
     refused: Unreadable,
     target: Option<&PrometheusTarget>,
     session: &ClusterSession,

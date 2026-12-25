@@ -6,7 +6,7 @@ for the live mode, P1 to P6 for the first launch, the context picker and the kub
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
-frame, M1 to M10 for the CPU and memory used, H1 to H9 for the Helm releases, T1 to T12 for
+frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, C1 to
 C6 for the cluster assistant, N1 for the newer versions of the app. A change to a rule is written
@@ -2235,7 +2235,7 @@ whether the window is visible and where the pointer is. It is sent no message, s
 asks for no address but its own file, which the app holds in memory. It makes no code and no
 markup, and stores nothing.
 
-## M1 to M10: the CPU and memory used
+## M1 to M18: the CPU and memory used and asked for
 
 **M1. Where the numbers come from.** metrics-server, read by the app every 30 s, every
 minute above 1 000 Pods (`docs/network.md`): it only knows the present. The app keeps the
@@ -2338,6 +2338,93 @@ owned them. A Node is what the whole machine used; a Prometheus that dropped tha
 kube-prometheus-stack does, gives the sum of its containers instead: the chart says so
 ("Somme des conteneurs du Node, sans le système…") and does not mix it with the readings of
 the app.
+
+**M11. "Dimensionnement".** The first entry of "Workloads" in the sidebar, and in the palette:
+what the Deployments, the StatefulSets and the DaemonSets ask for, beside what they used over 7
+days. It changes nothing in the cluster. Its numbers come from the Prometheus of the context
+(M7) and from nothing else: without one the page says that it needs one and opens the setting.
+It never proposes a value from the readings of metrics-server, which know the present only.
+- One row per workload, one Pod of it: the CPU and the memory used, what is asked for, a bar as
+  in M2 (it ends at the limit, else at twice the request). The numbers of its containers are
+  added up, sidecars included; init containers are not in them.
+- Two groups, one after the other, each a tab (`1` all, `2` "À relever", `3` "À baisser"). "À
+  relever" says why, the worst first (M13). "À baisser" says what is reserved for nothing, for
+  all its Pods, the largest share of the cluster first.
+- Then three folded lines: what needs no change, what was not seen long enough (M14), what a
+  VerticalPodAutoscaler looks after (M14).
+- One sentence on top: what the rows of "À baisser" add up to, and how many workloads may run
+  short. Under it, the share of what the Nodes offer.
+- `j` `k` and the arrows move from row to row; Enter, a click, → and ← unfold a row and fold it;
+  `c` copies the YAML of the unfolded row, `r` reads again. The namespace token of every list
+  (V3) narrows the page. In a narrow window the bars go first, then the kind and the namespace.
+- The page says what it read and when. What a workload asks for is read at the same time as what
+  it used, and again when the page opens.
+
+**M12. What is compared.** The CPU is the one its busiest Pod goes over 5 % of the time only: at
+each time the highest of its Pods, by means of 5 minutes, then the 95th percentile of 7 days. The
+memory is the highest any of its Pods reached in 7 days (`container_memory_working_set_bytes`),
+never a mean: what goes over a limit is killed. The Pods that are gone count, by their names (M10).
+Two workloads whose Pods cannot be told apart by their names have no numbers.
+"En trop" is what the values proposed give back: what the scheduler reserves for a Pod now (the
+sidecars with the containers, an init container when it asks for more than they do together), less
+what it would reserve, for every Pod that did not end. A DaemonSet has one Pod per Node, so it
+counts them all. No price: the app does not know any.
+
+**M13. The value proposed**, for each container and for each of the two:
+- **CPU**: what M12 says. **Memory**: the peak and 20 % more. Always rounded up, to a value a
+  person would write: 10, 15, 20, 25, 30, 40, 50, 60, 80 thousandths of a core and the same ten,
+  a hundred, a thousand times larger; 32, 40, 48, 64, 80, 96, 128 Mi and so on. 10m and 32 Mi at
+  the least.
+- **Under a HorizontalPodAutoscaler on a percentage of the request** the value is what is used
+  divided by that percentage (for the memory, when that is more than 20 %), else it would add Pods
+  for nothing. The row has the tag "HPA", and unfolded it says from what use on Pods are added now
+  and after. One that targets anything else changes nothing here.
+- **A request is lowered** only when the value proposed is three quarters of it or less, and a
+  workload is in "À baisser" only when it gives back 50m or 64 Mi over all its Pods.
+- **A request is raised** when the use is over it, or when there is none.
+- **A limit is never lowered**: it reserves nothing. It is raised by half when the use reached 90 %
+  of it, or when the container was killed for lack of memory (`OOMKilled`) in the last 7 days. What
+  it needed then is not known, as the limit cut it: the page says so.
+- The reasons to raise, the worst first: killed for lack of memory; memory at 90 % of its limit;
+  peak over the request; no request of memory; CPU at 90 % of its limit; CPU over the request; no
+  request of CPU. The first two have the colour of a problem, the others the one of a warning.
+- When every request equals its limit (the class Guaranteed) and the values proposed change that,
+  the page says it: such Pods are the last ones to be evicted.
+
+**M14. When nothing is proposed.** A container seen for less than 5 days out of 7 (120 hours: that
+always holds three working days) has its numbers, how much was seen, and no value. A workload
+whose containers are all in that case is in the folded line "Pas assez de mesures", unless it was
+killed for lack of memory or is near its limit: then it is in "À relever", without a value. One
+that a VerticalPodAutoscaler targets is in another line, whatever its mode: it is the one that
+chooses, or advises. Jobs, CronJobs, and Pods that no Deployment, StatefulSet or DaemonSet made are
+not on the page, and it says so.
+
+**M15. The way out.** Unfolded, a row has the containers with what each used, asks for, would ask
+for and its limit, then the YAML to copy: the `resources` of the containers that change, whole,
+with what the workload asks for beside the CPU and the memory (a GPU, `ephemeral-storage`). For
+that the app reads the workload once, as it unfolds. A container that is in the Pods and not in the
+workload was added as they were made (Istio): it has its line and its values, "ajouté au Pod", and
+is not in the YAML. "Éditer…" opens the editor of the workload (D1) with the same values already
+written; nothing is sent before "Vérifier…" and its popup (L8). When Argo CD manages the workload
+the row says that a sync can undo an edit: the YAML belongs in Git.
+
+**M16. What the Prometheus is asked.** Three queries for a group of namespaces, one after the
+other, the lightest first: the peak of the memory, the hours seen, the CPU. The Prometheus works
+the 7 days out itself and answers one number per container. Reading the curves instead would make
+it read as many samples and answer 300 times more. A group is at most 300 running containers and 40
+namespaces (a larger namespace is alone in its group), those that reserve the most first. At most
+10 groups by themselves, then "Lire la suite". Nothing is asked again by itself: what was read
+answers for an hour, and `r` reads again. The page closed, the reading stops.
+
+**M17. When it cannot be read.** An answer has 20 s and 4 MiB at most. A group that is too slow, too
+large or that the Prometheus refuses is left aside and the next one is asked; the second in a row
+stops the reading. Anything else (a refusal, no Pod ready, not a Prometheus, several clusters)
+stops it at once, for the reasons of M9. What was read before stays on the page, with why it is not
+whole and "Réessayer". When the HorizontalPodAutoscalers or the VerticalPodAutoscalers cannot be
+listed, the page says it: a value could then fight one of them.
+
+**M18. What stays in the app.** The numbers stay in memory: never on the disk, in a log, in the
+diagnostic report or given to the assistant.
 
 ## H1 to H9: the Helm releases
 

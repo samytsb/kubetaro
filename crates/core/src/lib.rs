@@ -145,3 +145,5 @@ pub mod usage_history;
 pub mod issues;
 // The rights the RBAC of the cluster gives: who can do something, and what an account can.
 pub mod access_rights;
+// What the workloads ask for beside what they used over 7 days, and the values proposed.
+pub mod sizing;

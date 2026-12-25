@@ -83,6 +83,11 @@ impl Engine {
         }
     }
 
+    /// Whether the engine holds Pods it can speak of: listed, or from the cache.
+    pub fn holds_pods(&self) -> bool {
+        self.pods_seen().1 != PodList::Missing
+    }
+
     /// The host has no connection (or has one again): without the Nodes, the seats are then
     /// given from the Pods of the cache.
     pub fn note_offline(&mut self, offline: bool) {

@@ -68,6 +68,7 @@ mod rollout_io;
 mod secret_values_io;
 mod setup;
 mod shells_io;
+mod sizing_io;
 mod store_check;
 mod usage_history_io;
 pub(crate) mod version_io;
@@ -109,6 +110,8 @@ mod rollout_tests;
 mod secret_values_tests;
 #[cfg(all(test, unix))]
 mod shell_tests;
+#[cfg(all(test, unix))]
+mod sizing_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]
@@ -198,6 +201,8 @@ pub(crate) enum EngineInput {
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
     Access(crate::access::AccessInput),
+    /// What the workloads used over 7 days, or the workload of the unfolded row.
+    Sizing(crate::sizing::SizingInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -298,6 +303,9 @@ pub(crate) enum IoCommand {
     /// The roles and the bindings to read, or the reading in flight to forget (dropped
     /// outside a session too).
     Access(crate::access::AccessTask),
+    /// What the workloads used over 7 days to read, or the workload of the unfolded row, or the
+    /// readings in flight to forget (dropped outside a session too).
+    Sizing(crate::sizing::SizingTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),

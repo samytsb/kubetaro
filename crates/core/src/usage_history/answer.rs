@@ -118,7 +118,7 @@ fn points(values: &[(f64, String)]) -> Curve {
 }
 
 /// The reason a Prometheus gives, on one line, ready to be shown.
-fn reason(text: &str) -> String {
+pub(crate) fn reason(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = display_safe(&line);
     match clean.char_indices().nth(MAX_REASON_CHARS) {

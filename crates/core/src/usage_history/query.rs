@@ -11,7 +11,7 @@ use kd_api::{ObjectKey, UnixMillis};
 
 /// The letters of the ends Kubernetes invents for the name of a Pod or a ReplicaSet
 /// (`k8s.io/apimachinery/pkg/util/rand`): no vowel, and nothing that looks like one.
-const INVENTED: &str = "[bcdfghjklmnpqrstvwxz2456789]";
+pub(crate) const INVENTED: &str = "[bcdfghjklmnpqrstvwxz2456789]";
 
 /// The longest start of a Pod name that Kubernetes completes: it cuts a longer one before it
 /// adds five letters.
@@ -111,7 +111,7 @@ fn cut(start: &str) -> &str {
 }
 
 /// `text` as a string of PromQL, quotes included.
-fn string(text: &str) -> String {
+pub(crate) fn string(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for letter in text.chars() {
@@ -133,7 +133,7 @@ fn string(text: &str) -> String {
 
 /// `text` in a regular expression, where every letter means itself (RE2, as Go's
 /// `regexp.QuoteMeta`).
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len());
     for letter in text.chars() {
         if r"\.+*?()|[]{}^$".contains(letter) {
@@ -212,7 +212,7 @@ pub fn memory_query(subject: &Subject, range: OverviewRange) -> String {
 }
 
 /// The containers, without the one that only holds the network of a Pod.
-const CONTAINERS: &str = r#"container!="", container!="POD""#;
+pub(crate) const CONTAINERS: &str = r#"container!="", container!="POD""#;
 
 /// The sum of the containers of `subject`, by cluster. `measure` gives what one measures
 /// from its labels, `once` the labels that tell two measures apart.
