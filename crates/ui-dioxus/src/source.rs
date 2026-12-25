@@ -1078,6 +1078,11 @@ pub struct HostData {
     /// The question of that page in force, with its context generation
     /// ([`crate::access::subscription`]).
     pub access_sent: Option<(u64, kd_api::access::AccessQuery)>,
+    /// The last answer of the page "Before an upgrade" (`UpgradeUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub upgrade: Option<Box<kd_api::upgrade::UpgradeReport>>,
+    /// The question of that page in force ([`crate::upgrade::subscription`]).
+    pub upgrade_sent: Option<crate::upgrade::Sent>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1106,6 +1111,7 @@ impl HostData {
             }
             Event::ChangesUpdated { changes } => self.changes = Some(changes),
             Event::AccessUpdated { report } => self.access = Some(report),
+            Event::UpgradeUpdated { report } => self.upgrade = Some(report),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

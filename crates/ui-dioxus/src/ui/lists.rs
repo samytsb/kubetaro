@@ -24,6 +24,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
         Screen::Issues
         | Screen::Changes
         | Screen::Access
+        | Screen::Upgrade
         | Screen::Overview
         | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),
@@ -482,6 +483,9 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
             {search_field(view, table, draft, placeholder, set_table_filter)}
             {columns_button(view)}
             div { class: "fbar-right",
+                if view.ui.screen == Screen::Kind(crate::overview::kinds::nodes()) {
+                    {super::upgrade::nodes_button(view)}
+                }
                 if let Some(pending) = row.pending {
                     span {
                         class: "frozen",

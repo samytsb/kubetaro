@@ -411,9 +411,11 @@ pub enum Effect {
     /// Scroll the row (or group header) of the Issues screen with this key into view,
     /// at the nearest edge ([`crate::issues::stop_key`]).
     RevealIssue(String),
-    /// Scroll the row of the page of the access rights with this key into view
-    /// ([`crate::access::stops`]).
+    /// Scroll the row of the page of the access rights, or of the page "Before an upgrade",
+    /// with this key into view ([`crate::access::stops`], [`crate::upgrade::stops`]).
     RevealRight(String),
+    /// Copy the page "Before an upgrade" in Markdown, then say so next to its button.
+    CopyUpgrade,
     /// Open this context (Enter or a click in the picker, a context of the palette):
     /// the pick path of rule L2 ([`crate::live::choose_context`]), which starts the
     /// host of a launch with `--context`, or asks first when a dialog or a chain is
@@ -798,6 +800,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Issues => crate::issues::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
         }
@@ -972,7 +975,7 @@ pub fn go_to(ui: &mut UiState, screen: Screen) -> Vec<Effect> {
     if screen == Screen::Access {
         crate::access::set_tab(ui, crate::access::AccessTab::Who);
     }
-    ui.sidebar_cursor = screen.into();
+    ui.sidebar_cursor = screen.entry().into();
     effects.extend(focus_region(ui, Region::Table));
     effects
 }
@@ -1053,7 +1056,7 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     let table = ui.active_table();
     ui.table_mut(table).filter_focused = false;
     if region == Region::Sidebar {
-        ui.sidebar_cursor = ui.screen.into();
+        ui.sidebar_cursor = ui.screen.entry().into();
     }
     vec![Effect::Focus(FocusTarget::of_region(region))]
 }
@@ -1165,6 +1168,13 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         && let Some(tab) = crate::access::tab_key(input)
     {
         crate::access::set_tab(ui, tab);
+        return KeyOutcome::handled(Vec::new());
+    }
+    if ui.screen == Screen::Upgrade
+        && ui.detail.is_none()
+        && let Some(tab) = crate::upgrade::tab_key(input)
+    {
+        crate::upgrade::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
     if ui.screen != Screen::Overview
@@ -1303,6 +1313,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Issues
                     | Screen::Changes
                     | Screen::Access
+                    | Screen::Upgrade
                     | Screen::PortForwards
             ) =>
         {
@@ -1335,6 +1346,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Issues
                 | Screen::Changes
                 | Screen::Access
+                | Screen::Upgrade
                 | Screen::PortForwards
         )
 }
@@ -1364,7 +1376,11 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         return None;
     }
     let mut menu = match ui.screen {
-        Screen::Overview | Screen::Changes | Screen::Access | Screen::PortForwards => return None,
+        Screen::Overview
+        | Screen::Changes
+        | Screen::Access
+        | Screen::Upgrade
+        | Screen::PortForwards => return None,
         Screen::Issues => {
             if ui.issues.header.is_some() {
                 return None;
@@ -1398,7 +1414,11 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
         Region::Table
             if matches!(
                 ui.screen,
-                Screen::Overview | Screen::Changes | Screen::Access | Screen::PortForwards
+                Screen::Overview
+                    | Screen::Changes
+                    | Screen::Access
+                    | Screen::Upgrade
+                    | Screen::PortForwards
             ) =>
         {
             None
