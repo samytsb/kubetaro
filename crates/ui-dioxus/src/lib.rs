@@ -91,6 +91,7 @@
 //! - [`ui`]: the root component [`ui::App`] and one module per part of the window.
 //! - [`launch`]: the desktop window configuration and the launch of the app.
 
+pub mod access;
 pub mod actions;
 pub mod argo;
 pub mod assistant;

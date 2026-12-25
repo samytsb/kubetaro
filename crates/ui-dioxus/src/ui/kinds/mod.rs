@@ -99,7 +99,8 @@ pub struct Section<'a> {
 ///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
 /// - "Workloads": Pods first (its entry is there before the discovery), then the
 ///   workload kinds;
-/// - "Config", "Storage", "Access control": their kinds;
+/// - "Config", "Storage": their kinds;
+/// - "Access control": the page of the access rights, then its kinds;
 /// - "Network": its kinds, then the port-forwards;
 /// - "Helm": the releases, when the user can list the Secrets they are read from;
 /// - "Custom resources": the CRDs, then the kinds of the CRDs by API group (the
@@ -123,6 +124,7 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                     screen: Screen::Pods,
                     kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
                 }],
+                KindCategory::Access => vec![fixed(Screen::Access)],
                 _ => Vec::new(),
             };
             let listed = |kind: &&ResourceKind| {
@@ -610,6 +612,7 @@ mod tests {
                     KindCategory::Network,
                     vec![Screen::Kind(services.id), Screen::PortForwards]
                 ),
+                (KindCategory::Access, vec![Screen::Access]),
                 (
                     KindCategory::Custom,
                     vec![
@@ -646,6 +649,7 @@ mod tests {
                 ),
                 (KindCategory::Workloads, vec![Screen::Pods]),
                 (KindCategory::Network, vec![Screen::PortForwards]),
+                (KindCategory::Access, vec![Screen::Access]),
             ]
         );
     }
@@ -680,6 +684,8 @@ mod tests {
                 Screen::Pods.into(),
                 SidebarStop::Section(KindCategory::Network),
                 Screen::PortForwards.into(),
+                SidebarStop::Section(KindCategory::Access),
+                Screen::Access.into(),
                 SidebarStop::Section(KindCategory::Custom),
                 SidebarStop::Group("cert-manager.io".to_string()),
                 SidebarStop::Group("external-secrets.io".to_string()),

@@ -213,6 +213,8 @@ pub enum Place {
     Issues,
     /// The page of what changed, its first row current.
     Changes,
+    /// On the page of the access rights.
+    Rights,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -443,6 +445,31 @@ const CHANGES: [Shortcut; 2] = [
         Label::Text(kd_catalog::changes::keys::SHORTCUT_RANGE),
         Keys::One(Stroke::Char("p")),
         Place::Changes,
+    ),
+];
+
+/// "Droits d'accès": its tabs, its rights, its popovers and its refresh (j/k, Enter, ← and →
+/// work there as in the lists and on Issues).
+const RIGHTS: [Shortcut; 4] = [
+    line(
+        Label::Text(kd_catalog::rights::keys::SHORTCUT_TABS),
+        Keys::Span(&[Stroke::Char("1"), Stroke::Char("2")]),
+        Place::Rights,
+    ),
+    line(
+        Label::Text(kd_catalog::rights::keys::SHORTCUT_NEXT),
+        Keys::One(Stroke::Char("n")),
+        Place::Rights,
+    ),
+    line(
+        Label::Text(kd_catalog::rights::keys::SHORTCUT_FIND),
+        Keys::One(Stroke::Char("/")),
+        Place::Rights,
+    ),
+    line(
+        Label::Text(kd_catalog::rights::keys::SHORTCUT_REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Rights,
     ),
 ];
 
@@ -694,6 +721,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &CHANGES,
         },
+        Group {
+            title: Label::Text(kd_catalog::rights::keys::TITLE),
+            hint: None,
+            shortcuts: &RIGHTS,
+        },
     ],
     &[
         Group {
@@ -909,6 +941,13 @@ mod tests {
                 ui.changes.stops = crate::changes::stops(Some(&list), &ui.changes);
                 vec![(ui, List::Pods)]
             }
+            Place::Rights => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::access::access_ui()
+                },
+                List::Pods,
+            )],
             Place::Overview => vec![(overview(clock), List::Pods)],
         }
     }
@@ -1195,6 +1234,7 @@ mod tests {
                 Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
+                Label::Text(kd_catalog::rights::keys::SHORTCUT_TABS),
             ]
         );
         assert_eq!(COLUMNS.len(), 3);
@@ -1256,6 +1296,7 @@ mod tests {
         ui.history.push(crate::state::Place {
             screen: Screen::Pods,
             detail: None,
+            access: None,
         });
         press(&mut ui, list, &[Stroke::Command("[")]);
         assert!(ui.detail.is_none(), "⌘[ goes back to the list");

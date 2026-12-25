@@ -1075,6 +1075,9 @@ pub struct HostData {
     /// The last answer of the page of the access rights (`AccessUpdated`), kept once the page
     /// is closed: coming back shows it at once.
     pub access: Option<Box<kd_api::access::AccessReport>>,
+    /// The question of that page in force, with its context generation
+    /// ([`crate::access::subscription`]).
+    pub access_sent: Option<(u64, kd_api::access::AccessQuery)>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,

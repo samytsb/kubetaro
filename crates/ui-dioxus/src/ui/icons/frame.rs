@@ -20,6 +20,8 @@ pub enum FrameIcon {
     Issues,
     /// What changed: a clock that goes back.
     Changes,
+    /// The access rights: a person, and what they may do.
+    Rights,
     /// Nodes.
     Nodes,
     /// Namespaces.
@@ -117,6 +119,7 @@ impl FrameIcon {
             Screen::Overview => FrameIcon::Overview,
             Screen::Issues => FrameIcon::Issues,
             Screen::Changes => FrameIcon::Changes,
+            Screen::Access => FrameIcon::Rights,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -200,6 +203,11 @@ impl FrameIcon {
                 "m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3",
                 "M12 9v4",
                 "M12 17h.01",
+            ],
+            FrameIcon::Rights => &[
+                "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+                "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+                "m16 11 2 2 4-4",
             ],
             FrameIcon::Changes => &[
                 "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",

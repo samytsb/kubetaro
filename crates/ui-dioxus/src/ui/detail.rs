@@ -978,12 +978,16 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         view.data.issues.as_deref(),
     );
     let before = failure.map(|failure| super::changes::before_link(view, failure));
+    let rights = super::access::rights_link(view, &detail.key);
     rsx! {
         if let Some(banner) = banner {
             {banner}
         }
         if let Some(before) = before {
             {before}
+        }
+        if let Some(rights) = rights {
+            {rights}
         }
         if let Some(lead) = lead {
             {lead}
@@ -1856,7 +1860,16 @@ fn related_row(
     };
     // The name is the link: its distinctive end is kept when it is cut, and the state
     // goes under it rather than being cut.
-    let fit = fit_related(room, &line.name, state_text.as_deref());
+    // What a ServiceAccount can do is one click away, in the place of a state it never has.
+    let (rights_text, rights) = match &line.key {
+        Some(key) if state_text.is_none() => super::access::related_rights(view, key).unzip(),
+        _ => (None, None),
+    };
+    let fit = fit_related(
+        room,
+        &line.name,
+        state_text.as_deref().or(rights_text.as_deref()),
+    );
     let shown = fit.name;
     let class = if fit.state_below { "rel two" } else { "rel" };
     // The kind is whole in its tooltip, with how it is related (a generic kind).
@@ -1897,6 +1910,9 @@ fn related_row(
                     title: "{text}",
                     span { "{text}" }
                 }
+            }
+            if let Some(rights) = rights {
+                {rights}
             }
         }
     }

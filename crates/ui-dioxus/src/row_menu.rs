@@ -206,6 +206,7 @@ pub(crate) fn close_other_menus(ui: &mut UiState) {
         detail.why_menu = false;
     }
     ui.namespace_menu = None;
+    ui.access.menu = None;
     ui.columns.menu = None;
     ui.more_menu = false;
     ui.language_menu.open = false;

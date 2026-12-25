@@ -1,0 +1,124 @@
+/* The page "Access rights" (Q1 to Q8 of docs/behaviour.md): the answer in one sentence, then
+   one row per account or per right, with the role and the binding that give it. */
+.center.rgt {
+  --rgt-cols: 17px minmax(0, 1.5fr) 124px 104px minmax(0, 1.2fr) minmax(0, 1fr);
+  display: block; padding: 0 0 var(--space-6); overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: var(--fbar-h);
+}
+/* The free question goes to a second line in a small window, rather than under the others. */
+.center.rgt > .fbar { position: sticky; top: 0; z-index: 2; height: auto; min-height: var(--fbar-h); padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; box-sizing: border-box; background: var(--app); }
+
+/* ---------- The filter row ---------- */
+.rgt-read { flex: none; margin-left: auto; display: flex; align-items: center; gap: 2px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rgt-again {
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.rgt-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.rgt-again:disabled { opacity: 0.45; cursor: default; }
+.rgt-pick { min-width: 0; max-width: 100%; }
+.rgt-pick .tok, .rgt-pick .tok-open { min-width: 0; }
+.rgt-pick .tok { max-width: 420px; }
+.rgt-pick .tok .k, .rgt-pick .tok .x { flex: none; }
+.rgt-pick .tok .v { display: block; align-self: center; }
+/* As wide as the popover of the resource, which starts and ends inside of it. */
+.rgt-free { position: relative; min-width: 340px; max-width: 100%; display: flex; align-items: center; gap: 6px; }
+.rgt-free > .rgt-pick:last-child { position: static; }
+.rgt-menu { width: 340px; }
+.rgt-menu.wide { width: 440px; }
+.rgt-menu.verbs { width: 260px; }
+.rgt-menu.end { left: auto; right: 0; }
+.rgt-menu .ns-list .option { flex: none; }
+.rgt-menu .ns-list .option .name { flex: 0 1 auto; white-space: nowrap; }
+.rgt-check { flex: none; width: 14px; display: flex; color: var(--text); }
+.rgt-hint { flex: none; max-width: 55%; margin-left: auto; padding-left: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-stretch: 91%; color: var(--text-3); }
+
+/* ---------- The answer ---------- */
+.rgt-top { padding: 14px 18px 0; }
+.rgt-lede { margin: 0; max-width: 78ch; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
+.rgt-facts { margin: 5px 0 0; display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+.rgt-facts b { font-weight: 540; color: var(--text); }
+
+/* What could not be read: the answer may be longer. */
+.rgt-gaps { margin: 10px 18px 0; padding: 9px 12px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+.rgt-gaps b { margin-right: 8px; font-weight: 540; color: var(--warning-text); }
+.rgt-gap { display: flex; align-items: center; gap: 14px; }
+.rgt-gap + .rgt-gap { margin-top: 7px; }
+.rgt-gap > div { flex: 1; min-width: 0; }
+.rgt-gap p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.rgt-gap code { font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); overflow-wrap: anywhere; }
+.rgt-gap .btn, .rgt-gap .copied { flex: none; }
+
+/* ---------- The table ---------- */
+.rgt-head {
+  height: 27px; margin: 12px 0 0; padding: 0 18px; display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--rgt-cols);
+  border-bottom: var(--border) solid var(--line); font-size: 12px; font-stretch: 89%; color: var(--text-3);
+}
+.rgt-sec { height: 34px; display: flex; align-items: flex-end; gap: var(--space-2); margin: 14px 0 0; padding: 0 18px 7px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
+.rgt-sec .c { font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rgt-list > .rgt-sec:first-child { margin-top: 6px; }
+.rgt-row, .rgt-fold {
+  position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
+  font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
+}
+.rgt-row { display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--rgt-cols); }
+.rgt-row::after { content: ""; position: absolute; left: 43px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rgt-row:hover, .rgt-fold:hover { background: var(--hover-wash); }
+.rgt-row.on, .rgt-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.rgt-row.on::after, .rgt-row:has(+ .rgt-row.on)::after, .rgt-row:not(:has(+ .rgt-row))::after { display: none; }
+.rgt-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rgt-row > .rgt-ic { display: flex; overflow: visible; color: var(--text-2); }
+.rgt-row .rgt-name b { font-weight: 540; color: var(--text); }
+.rgt-row .rgt-name .mono { font-family: var(--mono); font-size: 0.93em; font-weight: 500; font-stretch: 100%; color: var(--text); }
+.rgt-row .rgt-name .muted, .rgt-row .rgt-by .k { color: var(--text-3); }
+.rgt-row .rgt-name span { white-space: pre; }
+.rgt-row .rgt-verbs { font-family: var(--mono); font-size: 11.6px; font-stretch: 100%; }
+.rgt-row .rgt-where.all { font-weight: 540; color: var(--text); }
+.rgt-row .rgt-by { display: flex; align-items: center; gap: 5px; }
+.rgt-row .rgt-by .k { flex: none; }
+.rgt-link {
+  min-width: 0; padding: 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--text);
+  text-align: left; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; cursor: pointer;
+}
+.rgt-link:hover { text-decoration-color: currentColor; }
+.rgt-gone { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+.rgt-more {
+  flex: none; height: 24px; margin-left: auto; padding: 0 4px 0 6px; display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: var(--r-radius-key);
+  background: none; font: inherit; color: var(--text-3); cursor: pointer;
+}
+.rgt-more:hover { background: var(--r-slab-wash-2); color: var(--text); }
+.rgt-more .chev-r { color: inherit; }
+.rgt-fold.open .chev-r { transform: rotate(90deg); }
+/* What is under a row. */
+.rgt-row.in { height: 30px; }
+.rgt-text { margin: 0; padding: 7px 18px 8px 49px; font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.rgt-note { margin: 6px 18px 0 49px; max-width: 96ch; font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+
+/* ---------- The folded lines ---------- */
+.rgt-fold { width: calc(100% - 12px); display: flex; align-items: center; gap: 14px; border: 0; background: none; font-family: inherit; text-align: left; }
+.rgt-fold .rgt-ic { flex: none; width: 17px; display: flex; justify-content: center; color: var(--text-3); }
+.rgt-fold .rgt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rgt-fold b { font-weight: 540; color: var(--text); }
+.rgt-row + .rgt-fold, .rgt-note + .rgt-fold, .rgt-text + .rgt-fold { margin-top: 16px; }
+.rgt-row.in + .rgt-fold { margin-top: 6px; }
+
+/* ---------- What the page does not know ---------- */
+.rgt-limits { margin: 26px 18px 0; padding: 12px 0 0; border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.rgt-limits p { margin: 0 0 3px; max-width: 120ch; }
+
+/* ---------- Before the first answer ---------- */
+.rgt-wait { padding-top: var(--space-6); }
+.rgt-row.wait { cursor: default; }
+.rgt-row.wait::after { display: none; }
+.rgt-row.wait:hover { background: none; }
+
+/* A narrow window: the verbs and the place keep what they need, the names share the rest. */
+@container (max-width: 860px) {
+  .rgt-head, .rgt-row { --rgt-cols: 17px minmax(0, 1.4fr) 104px 88px minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 10px; }
+  .rgt-row .rgt-by .k { display: none; }
+}
+
+/* The link of a detail: on top of the one of a ServiceAccount, at the end of its line in the
+   one of a Pod. */
+.full-why.rgt-its { flex: none; width: fit-content; max-width: 100%; align-self: flex-start; }
+.rel .rgt-its { color: var(--text-2); }
+.rel .rgt-its:hover { color: var(--text); }
