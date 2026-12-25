@@ -42,6 +42,7 @@ use crate::source::{Fixture, HostData, KubeconfigSource};
 use crate::state::{DetailUi, Region, Screen, UiState};
 
 pub mod access;
+pub mod argo;
 pub mod changes;
 pub mod fleet;
 pub mod group;
@@ -1970,6 +1971,7 @@ pub fn resource_detail(
             issuance: issuance.map(Box::new),
             pods: None,
             release: None,
+            application: None,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(key.kind),

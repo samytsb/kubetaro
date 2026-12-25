@@ -30,7 +30,7 @@ use kd_api::codes::{Code, Params};
 pub use self::client::{Endpoint, LlmClient, RoundOutcome, RoundReport};
 pub use self::prompt::{PromptFacts, system_prompt};
 pub use self::redact::{
-    Redacted, ResultCap, Sealed, hide_env_values, redact, seal, seal_at_most, seal_question,
+    Redacted, ResultCap, Sealed, hide_typed_values, redact, seal, seal_at_most, seal_question,
 };
 pub use self::wire::{History, ToolCall, WireMessage, kept_calls};
 

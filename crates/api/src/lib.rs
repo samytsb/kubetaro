@@ -11,6 +11,7 @@
 //!   condition message), already sanitized by the core.
 
 pub mod access;
+pub mod application;
 pub mod assistant;
 pub mod catalog;
 pub mod chain;

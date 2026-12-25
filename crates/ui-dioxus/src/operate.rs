@@ -81,9 +81,9 @@ pub fn kind_of(action: &ProtectedAction) -> Option<ActionKind> {
         ProtectedAction::Sync { .. } => Some(ActionKind::Sync),
         ProtectedAction::Resync { .. } => Some(ActionKind::Resync),
         ProtectedAction::Renew { .. } => Some(ActionKind::Renew),
-        ProtectedAction::Rollback { .. } | ProtectedAction::RollBackRelease { .. } => {
-            Some(ActionKind::Rollback)
-        }
+        ProtectedAction::Rollback { .. }
+        | ProtectedAction::RollBackRelease { .. }
+        | ProtectedAction::RollBackApplication { .. } => Some(ActionKind::Rollback),
         ProtectedAction::UpgradeRelease { .. } => Some(ActionKind::Upgrade),
         _ => None,
     }
@@ -124,6 +124,9 @@ pub fn reads(data: &ProtectedData) -> bool {
         match pending.action {
             ProtectedAction::Sync { .. } => facts.is_none_or(|facts| facts.sync.is_none()),
             ProtectedAction::Rollback { .. } => facts.is_none_or(|facts| facts.rollback.is_none()),
+            ProtectedAction::RollBackApplication { .. } => {
+                facts.is_none_or(|facts| facts.application.is_none())
+            }
             ProtectedAction::Exec { .. } => {
                 crate::debug_shell::facts(pending).is_some_and(|debug| debug.ready().is_none())
             }

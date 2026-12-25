@@ -43,6 +43,7 @@
 
 pub mod access;
 pub mod actions;
+pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_settings;
 pub mod badges;
@@ -181,6 +182,10 @@ pub struct Handles {
     pub files_scroll: Signal<Option<Rc<MountedData>>>,
     /// The field of the Files tab a path is typed in.
     pub files_path: Signal<Option<Rc<MountedData>>>,
+    /// The scrolled rows of the tab of an Application on screen.
+    pub argo_scroll: Signal<Option<Rc<MountedData>>>,
+    /// The filter field of what an Application deploys.
+    pub argo_filter: Signal<Option<Rc<MountedData>>>,
     /// The mounted rows and group headers of the Issues screen, and the rows of the page of
     /// what changed, by their key, to scroll
     /// the keyboard cursor into view. A row mounted again replaces its entry.
@@ -278,6 +283,8 @@ impl Handles {
             log_search: Signal::new(None),
             files_scroll: Signal::new(None),
             files_path: Signal::new(None),
+            argo_scroll: Signal::new(None),
+            argo_filter: Signal::new(None),
             issue_rows: CopyValue::new(HashMap::new()),
             issues_scroll: CopyValue::new(0.0),
             changes_scroll: CopyValue::new(0.0),
@@ -318,6 +325,7 @@ impl Handles {
             FocusTarget::Detail => self.detail,
             FocusTarget::LogSearch => self.log_search,
             FocusTarget::FilesPath => self.files_path,
+            FocusTarget::ArgoFilter => self.argo_filter,
             FocusTarget::LanguageButton => self.language_button,
             FocusTarget::MoreButton => self.more_button,
             FocusTarget::PaletteInput => self.palette_input,
@@ -900,6 +908,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 scroll_logs_to(view.handles, top)
             }
             Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
+            Effect::ScrollArgo(top) => scroll_to(view.handles.argo_scroll, top),
             Effect::CopyYaml => detail::copy_yaml(),
             Effect::ReloadYaml(key) => {
                 let mut data = view.host_data;
@@ -2069,11 +2078,16 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
+    // And those of the two tabs of an Application.
+    argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
     next.upgrade.shown = None;
+    if let Some(detail) = next.detail.as_mut() {
+        detail.argo.drawn = crate::argo_tabs::Drawn::default();
+    }
     // A key that would leave a changed draft of the editor waits for "Abandonner les
     // modifications ?".
     crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);

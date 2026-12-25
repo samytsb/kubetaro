@@ -63,6 +63,8 @@
 //!   host checks it, then opens its popup), the answers shown in the editor, and the
 //!   question before a changed draft is left.
 //! - [`helm`]: the content of the Helm release open in the detail, read on request;
+//! - [`argo_tabs`]: what the Argo CD Application open in the detail deploys, what it deployed,
+//!   and the way back to one of its versions;
 //! - [`rollout`]: the versions of the Deployment open in the detail, and the rollback to
 //!   one of them;
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
@@ -94,6 +96,7 @@
 pub mod access;
 pub mod actions;
 pub mod argo;
+pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_text;
 pub mod cert_manager;

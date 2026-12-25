@@ -124,6 +124,8 @@ pub fn detail_tab_key(tab: DetailTab) -> &'static str {
         DetailTab::Yaml => "detail.tab.yaml",
         DetailTab::Logs => "detail.tab.logs",
         DetailTab::Files => "detail.tab.files",
+        DetailTab::Resources => "detail.tab.resources",
+        DetailTab::History => "detail.tab.history",
     }
 }
 
@@ -198,6 +200,8 @@ pub const DETAIL_KEYS: &[&str] = &[
     "detail.tab.yaml",
     "detail.tab.logs",
     "detail.tab.files",
+    "detail.tab.resources",
+    "detail.tab.history",
     "logs.state.connecting",
     "logs.state.waiting_reason",
     "logs.state.waiting",
@@ -258,6 +262,12 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
         ProtectedAction::Renew { .. } => "protected.action.renew",
         ProtectedAction::Rollback { revision: None, .. } => "protected.action.rollback",
         ProtectedAction::Rollback { .. } => "protected.action.rollback_to",
+        ProtectedAction::RollBackApplication { prune: false, .. } => {
+            "protected.action.roll_back_application"
+        }
+        ProtectedAction::RollBackApplication { prune: true, .. } => {
+            "protected.action.roll_back_application_prune"
+        }
         ProtectedAction::Drain { .. } => "protected.action.drain",
     }
 }
@@ -298,6 +308,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.renew",
     "protected.action.rollback",
     "protected.action.rollback_to",
+    "protected.action.roll_back_application",
+    "protected.action.roll_back_application_prune",
     "protected.action.drain",
     "exec.shell.settings",
     "exec.shell.sh",
@@ -474,6 +486,16 @@ mod tests {
             ProtectedAction::Rollback {
                 object: pod.clone(),
                 revision: Some(3),
+            },
+            ProtectedAction::RollBackApplication {
+                object: pod.clone(),
+                version: 12,
+                prune: false,
+            },
+            ProtectedAction::RollBackApplication {
+                object: pod.clone(),
+                version: 12,
+                prune: true,
             },
             ProtectedAction::Drain {
                 object: pod,

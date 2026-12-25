@@ -35,7 +35,11 @@ pub(super) fn submit(
     texts: &Texts,
     action: &ProtectedAction,
 ) -> (String, &'static str) {
-    let deletes = matches!(action, ProtectedAction::Sync { prune: true, .. });
+    let deletes = matches!(
+        action,
+        ProtectedAction::Sync { prune: true, .. }
+            | ProtectedAction::RollBackApplication { prune: true, .. }
+    );
     let class = if deletes { "btn danger" } else { "btn primary" };
     (view.catalog().text(texts.submit), class)
 }
@@ -102,7 +106,7 @@ pub(super) fn sync_rows(view: &View, request: &ConfirmationRequest) -> Element {
 }
 
 /// The start of `value` when it is a commit (40 hexadecimal digits or more).
-fn short_commit(value: &str) -> Option<String> {
+pub(super) fn short_commit(value: &str) -> Option<String> {
     let commit = value.len() >= 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
     commit.then(|| value.chars().take(COMMIT_CHARS).collect())
 }
@@ -158,8 +162,9 @@ fn ticked(view: &View) {
     }
 }
 
-/// The box to tick of the popup of one object, and what a sync says under it: that the
-/// Application is being read, what stays on the cluster, or what a prune deletes from it.
+/// The box to tick of the popup of one object, and what a sync or the way back of an
+/// Application says under it: that the Application is being read, what stays on the
+/// cluster, or what a prune deletes from it.
 pub(super) fn option(view: &View, request: &ConfirmationRequest, texts: &Texts) -> Element {
     let (Some(label), Some(on)) = (texts.option, request.action.option()) else {
         return rsx! {};
@@ -168,11 +173,16 @@ pub(super) fn option(view: &View, request: &ConfirmationRequest, texts: &Texts) 
     let facts = request.write.as_ref().and_then(|facts| facts.sync.as_ref());
     let said = match (&request.action, facts) {
         (ProtectedAction::Sync { prune, .. }, Some(facts)) => prune_note(view, facts, *prune),
-        (ProtectedAction::Sync { .. }, None) if reads(&view.data.protected) => {
+        (ProtectedAction::Sync { .. } | ProtectedAction::RollBackApplication { .. }, _)
+            if reads(&view.data.protected) =>
+        {
             let reading = view.catalog().text(words::SYNC_READING);
             rsx! {
                 p { class: "note", role: "status", "{reading}" }
             }
+        }
+        (ProtectedAction::RollBackApplication { prune, .. }, _) => {
+            super::argo_tabs::prune_note(view, *prune)
         }
         _ => rsx! {},
     };

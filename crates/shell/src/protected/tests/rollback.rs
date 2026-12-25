@@ -26,6 +26,7 @@ fn target() -> WriteTarget {
         job: None,
         sync: None,
         rollback: None,
+        application: None,
         notes: Vec::new(),
     }
 }

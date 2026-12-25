@@ -203,7 +203,7 @@ fn annotate(object: &WriteObject, name: &str, value: &str) -> Option<ApiRequest>
 }
 
 /// Whether Argo CD has an operation to run on `application`, or runs one.
-fn operation_runs(application: &Value) -> bool {
+pub(crate) fn operation_runs(application: &Value) -> bool {
     let asked = application
         .get("operation")
         .is_some_and(|operation| !operation.is_null());
@@ -322,7 +322,7 @@ pub fn sync_facts(application: &Value) -> SyncFacts {
 
 /// A text of the cluster as the popup shows it: display-safe, trimmed and cut; `None`
 /// when it is empty or no text.
-fn shown(value: Option<&Value>) -> Option<String> {
+pub(crate) fn shown(value: Option<&Value>) -> Option<String> {
     let text = display_safe(value?.as_str()?.trim());
     let cut: String = text.chars().take(MAX_SHOWN_CHARS).collect();
     (!cut.is_empty()).then_some(cut)
@@ -330,7 +330,7 @@ fn shown(value: Option<&Value>) -> Option<String> {
 
 /// `url` without the user name and the password it can carry
 /// (`https://user:token@git.example.com/apps.git`).
-fn without_credentials(url: &str) -> String {
+pub(crate) fn without_credentials(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };

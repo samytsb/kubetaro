@@ -10,6 +10,7 @@
 //! goes back where it was; the command shortcuts of the system (⌘Q, ⌘C) go on.
 
 use kd_api::detail::DetailTab;
+use kd_catalog::application::keys as application;
 use kd_catalog::group::keys as group;
 use kd_catalog::keys as text;
 use kd_catalog::pod_files::keys as files;
@@ -209,6 +210,12 @@ pub enum Place {
     Logs,
     /// The Files tab of the detail of a Pod, its folder read.
     Files,
+    /// The detail of an Argo CD Application.
+    Application,
+    /// The tab of what an Application deploys.
+    Resources,
+    /// The tab of what it deployed, on a version it can go back to.
+    History,
     /// The list of the Issues screen, an issue highlighted.
     Issues,
     /// The page of what changed, its first row current.
@@ -662,6 +669,38 @@ const FILES: [Shortcut; 5] = [
     ),
 ];
 
+/// "Application Argo CD": its two tabs, and what their rows do.
+const APPLICATION: [Shortcut; 5] = [
+    line(
+        Label::Tab(DetailTab::Resources),
+        Keys::One(Stroke::Char("r")),
+        Place::Application,
+    ),
+    line(
+        Label::Text(application::WATCH),
+        Keys::One(Stroke::Char("2")),
+        Place::Resources,
+    ),
+    line(
+        Label::Text(text::SHORTCUTS_FILTER),
+        Keys::One(Stroke::Char("/")),
+        Place::Resources,
+    ),
+    line(
+        Label::Tab(DetailTab::History),
+        Keys::One(Stroke::Char("h")),
+        Place::Application,
+    ),
+    // Enter only asks: the confirmation popup opens, "Annuler" focused.
+    Shortcut {
+        label: Label::Text(kd_catalog::rollout::keys::TO_VERSION),
+        keys: Keys::One(Stroke::Enter),
+        protected: true,
+        tag: None,
+        place: Place::History,
+    },
+];
+
 /// The keys of the Overview (O6), in the order one meets them.
 const OVERVIEW: [Shortcut; 8] = [
     line(
@@ -713,8 +752,8 @@ const OVERVIEW: [Shortcut; 8] = [
 ];
 
 /// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi",
-/// "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour"; "Objet", "Logs"
-/// and "Fichiers".
+/// "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour"; "Objet", "Logs",
+/// "Fichiers" and "Application Argo CD".
 pub const COLUMNS: [&[Group]; 3] = [
     &[
         Group {
@@ -775,6 +814,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Tab(DetailTab::Files),
             hint: None,
             shortcuts: &FILES,
+        },
+        Group {
+            title: Label::Text(application::SHORTCUTS),
+            hint: None,
+            shortcuts: &APPLICATION,
         },
     ],
 ];
@@ -959,6 +1003,9 @@ mod tests {
                 },
                 List::Pods,
             )],
+            Place::Application => vec![(argo(clock, DetailTab::Overview), List::Pods)],
+            Place::Resources => vec![(argo(clock, DetailTab::Resources), List::Pods)],
+            Place::History => vec![(argo(clock, DetailTab::History), List::Pods)],
             Place::Issues => vec![(
                 UiState {
                     clock,
@@ -992,6 +1039,19 @@ mod tests {
             }
             Place::Overview => vec![(overview(clock), List::Pods)],
         }
+    }
+
+    /// The detail of an Application on `tab`, with the rows the tab draws.
+    fn argo(clock: Clock, tab: DetailTab) -> UiState {
+        let mut ui = UiState {
+            clock,
+            ..crate::fixture::detail_ui(crate::fixture::argo_app("shop"), tab)
+        };
+        if tab == DetailTab::History {
+            let argo = &mut ui.detail.as_mut().expect("a detail").argo;
+            argo.drawn = crate::argo_tabs::Drawn::Versions(vec![(12, None)]);
+        }
+        ui
     }
 
     /// The Overview with the mark on a namespace, which can be pinned and opened.
@@ -1353,6 +1413,33 @@ mod tests {
             ui.detail.as_ref().map(|detail| detail.logs.level),
             Some(crate::logs::LevelFilter::Error)
         );
+    }
+
+    /// The two tabs of an Application open on their letters, `2` keeps the resources to look
+    /// at, and Enter on a version asks for its popup.
+    #[test]
+    fn the_application_keys_do_what_the_sheet_says() {
+        let detail = |ui: &UiState| ui.detail.clone().expect("a detail");
+        for (letter, tab) in [("r", DetailTab::Resources), ("h", DetailTab::History)] {
+            let (mut ui, list) = states(Place::Application).remove(0);
+            press(&mut ui, list, &[Stroke::Char(letter)]);
+            assert_eq!(detail(&ui).tab, tab);
+        }
+        let (mut ui, list) = states(Place::Resources).remove(0);
+        press(&mut ui, list, &[Stroke::Char("2")]);
+        assert!(detail(&ui).argo.watch);
+        let (mut ui, list) = states(Place::Resources).remove(0);
+        press(&mut ui, list, &[Stroke::Char("/")]);
+        assert!(detail(&ui).argo.filter_focused);
+        let (mut ui, list) = states(Place::History).remove(0);
+        let outcome = &press(&mut ui, list, &[Stroke::Enter])[0];
+        assert!(matches!(
+            outcome.effects.as_slice(),
+            [Effect::Send {
+                command: kd_api::Command::RequestProtectedAction { .. },
+                ..
+            }]
+        ));
     }
 
     /// The Issues group does what it says on the Issues screen (`2` shows Watching, ←

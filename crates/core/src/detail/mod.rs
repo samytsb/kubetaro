@@ -706,7 +706,7 @@ mod tests {
         let view = detail_view(&state, &key, 9_000);
         assert_eq!(view.presence, DetailPresence::Present);
         assert_eq!(view.header.freshness, Freshness::Live);
-        assert_eq!(view.tabs, DetailTab::ALL.to_vec());
+        assert_eq!(view.tabs, DetailTab::for_kind(Kind::Pod));
         let DetailStatus::Pod {
             status, restarts, ..
         } = &view.header.status
