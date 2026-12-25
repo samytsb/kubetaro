@@ -251,11 +251,31 @@ The app sends these requests for as long as a context is connected, on any scree
     Kubernetes 1.35. There is no retry and no reconnection. The connection closes when you
     close the tab, on a context switch and at quit.
   - **"In my terminal"** opens `kubectl exec` in your system terminal. That request is
-    kubectl's, not the app's. So is the one of `kubectl debug`, which always opens there.
+    kubectl's, not the app's.
   - What a shell of the app shows and what you type stay in memory, 5 000 lines at most:
     never in a log, a file, the diagnostic report or the assistant. The log has one line
     when a shell opens and one when it ends: the context, the Pod, the container, the
     program, why it ended.
+- **A debug container.** "Debug container…", for a container whose image has no shell, opens a
+  dialog, which sends one `GET` of the Pod. Its button then sends, in this order:
+  - one `PATCH …/pods/<pod>/ephemeralcontainers` (strategic merge) with the uid of the Pod and
+    the new container only: its image, its rights, the container it is beside, and a fixed
+    script that waits for signs of the app. No retry. **The audit log of your cluster keeps it.
+    Your Node downloads the image, from the registry its name says;** the app contacts no
+    registry;
+  - a `GET` of the Pod every second, then every two, until the container runs or cannot: five
+    minutes at most, and closing the tab stops it;
+  - one `GET …/pods/<pod>/attach?container=…&stdin=true&stdout=true` that becomes a WebSocket:
+    one empty line every 15 s keeps the container alive. It closes with the last shell of the app
+    in it, and the container ends;
+  - the `exec` of a shell, as above.
+
+  The API server checks `get` on `pods`, `patch` on `pods/ephemeralcontainers`, then `get` on
+  `pods/attach` and `pods/exec` (and `create` on both since Kubernetes 1.35). When a debug
+  container runs in the Pod already, the dialog offers a shell in it: only the `exec` is sent.
+  With a `kubectl debug` template in `settings.toml`, or while the app is not connected,
+  `kubectl debug` opens in your system terminal instead, and its requests are kubectl's. The log
+  has one line: the context, the Pod, the container and how it went, never the image.
 - **The files of a container.** The Files tab of a Pod (`f`) sends one
   `GET …/pods/<pod>/exec?container=…&command=…&stdout=true&stderr=true` for each folder you
   open, each copy and each "Read again", on a WebSocket of its own as for a shell, without a
@@ -402,7 +422,7 @@ The app sends these requests for as long as a context is connected, on any scree
   - it never proposes, prepares, checks or sends an edit, a scale, a restart, a rollback, a
     cordon, a suspend, a trigger, a drain, a refresh, a sync, a resync, a renewal or a
     creation;
-  - it never opens a shell, and cannot read the ones you open;
+  - it never opens a shell nor adds a debug container, and cannot read the ones you open;
   - the conversation stays in memory, and is cleared on a context switch and at quit.
 
 ## What the app runs on your machine

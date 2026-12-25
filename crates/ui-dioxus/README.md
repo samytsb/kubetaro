@@ -943,7 +943,10 @@ and sends its action button once. Plain data in `protected.rs`, components in
   popup. "Ouvrir le shell" sends `OpenShell`: the shell opens in the panel at the bottom
   (T1 to T6 of `docs/behaviour.md`, `tests/pod_shell.rs`), and the text of a terminal goes
   through `PodShells`, never through a command, an event or a frame. "Dans mon terminal"
-  sends the usual confirmation. Its answers: a toast ("Shell ouvert dans Terminal",
+  sends the usual confirmation. "Conteneur de debug…" (`d` in the chooser, or the button of a
+  shell that found no program) asks for `KubectlDebug`; when the host answers with
+  `ExecFacts.debug`, the popup has the forms of `debug_shell::Stage` and its button sends
+  `OpenDebugShell` (T7 to T12, `src/debug_shell.rs`, `tests/debug_shell.rs`). Its answers: a toast ("Shell ouvert dans Terminal",
   "Commande copiée"), or the exec banner in the banner slot (no terminal: the command to copy; kubectl not
   found: the command and how the PATH was read; the script failed).
 - **Delete.** "Supprimer…" last of the buttons of the action bar of the drawer (the

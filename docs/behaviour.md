@@ -6,7 +6,7 @@ for the live mode, P1 to P6 for the first launch, the context picker and the kub
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
-frame, M1 to M10 for the CPU and memory used, H1 to H4 for the Helm releases, T1 to T6 for
+frame, M1 to M10 for the CPU and memory used, H1 to H4 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, C1 to C6 for the cluster assistant, N1 for
 the newer versions of the app. A change to a rule is written here
 first.
@@ -2374,15 +2374,15 @@ masqué"). A 403 is the banner of D4, with its command. A content of more than 3
 not read, and the section says so. The content is never given to the assistant, a log, the
 disk or the diagnostic report: the assistant reads what the list shows.
 
-## T1 to T6: the shells
+## T1 to T12: the shells
 
 **T1. Opening one.** `s` on a Pod, and every "Shell" button, start the same flow (L8):
 the container, then the popup. "Ouvrir le shell" opens the shell in the app; "Dans mon
 terminal", beside it, opens `kubectl exec` in the terminal of the system, and is there
 only when kubectl was found. Tab goes round the three buttons. When the app cannot open
 it itself, "Ouvrir le shell" opens the terminal and one line says why: the app is not
-connected, or it is a `kubectl debug`. The popup closes as the shell opens, which has
-the keyboard.
+connected, or `settings.toml` has a `kubectl debug` template. The popup closes as the shell
+opens, which has the keyboard.
 
 **T2. The panel.** At the bottom of the main panel, under the screen shown, whatever it
 is: it stays when the screen changes. It exists only while there is a shell. Its line
@@ -2423,8 +2423,8 @@ the shell is closed (with the code when it is not 0), the program was killed, th
 connection is lost (what ran may still run), the image has no such program, the account
 may not (403, with what the cluster said), the container does not run, the cluster does
 not answer or refuses. The line has "Rouvrir…", which asks again with the same popup
-("kubectl debug…" when the image has no shell, "Ouvrir dans mon terminal…" after a 403:
-kubectl may do with less), and "Fermer", as Enter does. Nothing reconnects by itself: it
+("Conteneur de debug…" when the image has no shell (T7), "Ouvrir dans mon terminal…" after a
+403: kubectl may do with less), and "Fermer", as Enter does. Nothing reconnects by itself: it
 would be another shell.
 
 **T6. What closes them.** A shell belongs to its context. While one runs, a switch of
@@ -2435,6 +2435,58 @@ of the Dock and the end of the session of the user cannot wait: the shells close
 the app. Nothing typed or shown is ever in a log, on disk, in the diagnostic report, in
 a command or an event of the host, or within reach of the assistant, which never opens a
 shell either.
+
+**T7. A shell beside an image that has none.** A debug container is a container added to the
+Pod, with an image that has a shell, next to the one aimed at: it sees its processes. The app
+opens one by itself, without kubectl, from two places: "Conteneur de debug…" under a shell that
+ended because its image has none (T5), and the same button on a row of the list of containers
+that `s` opens (`d` on the current row). An init container and a debug container cannot be aimed
+at. Someone with a `kubectl debug` template in `settings.toml` keeps it: the same buttons then
+open it in the terminal of the system, as does an app that is not connected.
+
+**T8. Its popup.** The one of L8, which first reads the Pod: its button waits for that. It says
+the context, the namespace, the Pod, the container aimed at, the image, the rights of the new
+container and the account; that the Node downloads the image; that nothing keeps running once
+the shell is closed; and that the container stays listed in the Pod, stopped, until the Pod is
+replaced, since Kubernetes cannot remove one. The image is a field: `busybox:1.36` at first,
+then the last one a debug shell started with, kept in `preferences.toml`. What is typed must be
+the name of an image and nothing else, or the button is off and a line says so. The rights are
+the ones `kubectl debug` gives (`SYS_PTRACE`, to read the processes). When the container aimed
+at does not run, a line says that its processes will not be seen. When a debug container of this
+Pod still runs, the popup says which one and its button opens a shell in it, which adds nothing;
+"En ajouter un autre" turns the popup into the first form, whose button waits for its guard
+again. In the field, Enter goes to that button and never presses it. When the Pod cannot take
+one, the popup says why and has no button but "Fermer".
+
+**T9. While it starts.** Its tab is there at once, named after the container aimed at with
+"debug", and its terminal says what is going on: the container is being added, the Node
+downloads the image and starts it, the app connects. Five minutes at most. Closing the tab stops
+waiting.
+
+**T10. Nothing is left running.** The main program of the debug container is not the shell: it
+only waits for a sign of the app, every 15 s, on a connection of its own. The shell runs beside
+it. When the last shell of the app in it ends or its tab is closed, on a switch of context, when
+the app quits, crashes or loses the cluster, that sign stops: the container ends at once, or
+after 90 s without a sign, and the cluster ends all that ran in it. So a computer that sleeps
+loses its debug shell. A container added by a request whose answer was lost ends the same way.
+The app never keeps alive, nor ends, a debug container it did not start.
+
+**T11. When it cannot.** One sentence says which of these it is, with what the cluster said, and
+the button that can help. The image cannot be downloaded, or has no `sh`: "Changer d'image…",
+the same popup with that image in its field. The account may not: the command that checks it
+(`kubectl auth can-i patch pods --subresource=ephemeralcontainers`). A security policy of the
+cluster refuses it: "Avec des droits restreints…", the same popup with the rights the
+`restricted` profile of `kubectl debug` gives (no capability, no root) and the user of the
+container aimed at, 65532 when the Pod does not say. The cluster is older than Kubernetes 1.23;
+the Pod is static; it ended, is gone, or another one took its name; the Node cannot start the
+container; five minutes went by; the cluster did not answer. Nothing is tried again by itself. A
+connection lost once the shell runs says that the container ends by itself, and not that
+something may still run (T5).
+
+**T12. The debug containers of a Pod.** The detail and the lists of containers show them with
+their real state, whoever added them. The list that `s` opens leaves out the ones that ended:
+they never run again. All of T6 holds for a debug shell, one that still starts included: a
+switch of context and quitting ask first, and the assistant can neither open nor propose one.
 
 ## F1 to F9: the files of a container
 

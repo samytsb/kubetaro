@@ -39,7 +39,8 @@ In scope:
   the `extra_path` of `settings.toml`, or a plugin found there that runs without its
   approval;
 - a bypass of the protected actions (delete, edit, scale, restart, cordon, uncordon,
-  suspend, resume, trigger, drain, exec and a file sent to a container) or of their confirmation dialog, which the
+  suspend, resume, trigger, drain, exec, a debug container and a file sent to a container) or
+  of their confirmation dialog, which the
   host checks: an action that runs without a press on its action button, a press that
   runs on another request, context, identity or (for a delete, an edit, a scale, a
   restart, a cordon, a suspend or a trigger) object or uid than the dialog showed, an
@@ -60,8 +61,12 @@ In scope:
   `spec.suspend` only; the `POST` of one Job of a confirmed trigger, after one `GET` of
   its CronJob whose uid must be the one shown, with the Job template of that CronJob,
   the `cronjob.kubernetes.io/instantiate: manual` annotation and its ownerReference
-  only), or one sent without the confirmation. A drain sends nothing itself: kubectl
-  does, in your terminal;
+  only; the `PATCH` of `pods/ephemeralcontainers` of one confirmed debug container, with the
+  uid of its Pod and that one container only), or one sent without the confirmation. A drain
+  sends nothing itself: kubectl does, in your terminal;
+- a debug container with another image, other rights or beside another container than its
+  dialog showed, one added or proposed by the assistant, or one that keeps running once the
+  app closed its shell, quit or lost the cluster;
 - a port-forward that listens on anything but 127.0.0.1, starts without the dialog's
   Start, or outlives a Stop, a context switch, a quit or a relaunch;
 - a login command opened in a terminal without a click on "Run in terminal", a
@@ -89,7 +94,12 @@ object in its YAML tab, the draft lives in the webview (and, for a Secret, holds
 data in base64): the host keeps the object read for the edit in memory only, and no
 draft, patch or Secret value reaches a log, the store or the assistant, but the heap of
 the webview is not wiped; what a shell shows and what you type in it are not wiped from
-memory either once it is closed; a copy of the files of a container is a plain file in
+memory either once it is closed; a debug container has one more right than the others
+(`SYS_PTRACE`, unless you take the restricted rights), can read the processes of the container
+it is beside, runs the image you name, and stays listed in its Pod, stopped, until the Pod is
+replaced; with an image whose `sh` cannot wait for a limited time (dash without bash), one the
+app added and never reached, because it quit at that moment, is not ended after 90 s; a copy of
+the files of a container is a plain file in
 your Downloads folder, for your account only, that nothing removes; what an exec plugin
 contacts to get a token is the plugin's own traffic; a running port-forward accepts any
 connection from this machine (any local process or user), as `kubectl port-forward`

@@ -164,7 +164,12 @@ exec_script/  the exec script: sh quoting of any byte (NUL and newline refused),
 exec_stream/  the shell of the app: one GET that becomes a WebSocket
               (`live/upgrade.rs`: HTTP/1.1, a connection of its own), the channels of
               `v5.channel.k8s.io` and v4, resize, ping, and how it ended (`ShellEnd`);
-              tungstenite over buffers in memory, no byte in a log or an error
+              tungstenite over buffers in memory, no byte in a log or an error;
+              `lifeline.rs`: the attach that keeps a debug container alive
+debug_container/ the debug container: the read of its Pod for the popup, one PATCH of
+              `pods/ephemeralcontainers` (the uid shown, no retry), the wait until it runs or
+              why it cannot (`DebugEnd`), and its main program, a script that ends without a
+              sign of the app; the module text says why the shell is not that program
 pod_files/    the files of a container, over `exec_stream/command.rs` (a program without a
               terminal): the fixed scripts, whose paths are arguments, the reader of the
               list, the reader of an archive, and what is saved on this computer (nothing
@@ -385,7 +390,8 @@ resourceVersion, the JSON merge `PATCH` of one scaled or restarted workload with
 its uid (`spec.replicas`, or the restart annotation of its Pod template), of one
 cordoned or uncordoned Node (`spec.unschedulable`) and of one suspended or resumed
 CronJob (`spec.suspend`), each with its uid, and the `POST` of the Job of one
-triggered CronJob (after one `GET` of that CronJob, whose uid must be the one shown).
+triggered CronJob (after one `GET` of that CronJob, whose uid must be the one shown), and the
+`PATCH` of `pods/ephemeralcontainers` that adds one debug container to the Pod shown.
 An edit sends one dry run (`dryRun=All`) before its dialog opens. The target of a
 scale, a restart, a cordon, a suspend or a trigger (its kind, uid, replica count, the
 name of the Job of a trigger, and the notes of its popup: an HPA that targets it, the
