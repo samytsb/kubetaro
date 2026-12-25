@@ -12,6 +12,7 @@
 use kd_api::detail::DetailTab;
 use kd_catalog::group::keys as group;
 use kd_catalog::keys as text;
+use kd_catalog::pod_files::keys as files;
 use kd_catalog::room::keys as room;
 
 use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, KeyOutcome};
@@ -53,6 +54,8 @@ pub enum Stroke {
     End,
     /// Escape (`esc`).
     Escape,
+    /// Backspace (`⌫`).
+    Backspace,
     /// The command key and Backspace (`⌘ ⌫`): Ctrl outside macOS.
     CommandBackspace,
     /// Shift and F10 (`⇧ F10`).
@@ -86,6 +89,7 @@ impl Stroke {
             Stroke::Right => vec!["→".to_string()],
             Stroke::End => vec!["End".to_string()],
             Stroke::Escape => vec!["esc".to_string()],
+            Stroke::Backspace => vec!["⌫".to_string()],
             Stroke::CommandBackspace => vec!["⌘".to_string(), "⌫".to_string()],
             Stroke::ShiftF10 => vec!["⇧".to_string(), "F10".to_string()],
             Stroke::Menu => vec!["≣".to_string()],
@@ -129,6 +133,7 @@ impl Stroke {
             Stroke::Right => named(KeyName::ArrowRight, false),
             Stroke::End => named(KeyName::End, false),
             Stroke::Escape => named(KeyName::Escape, false),
+            Stroke::Backspace => named(KeyName::Backspace, false),
             Stroke::CommandBackspace => KeyInput {
                 command: true,
                 ..named(KeyName::Backspace, false)
@@ -202,6 +207,8 @@ pub enum Place {
     Object,
     /// The Logs tab of the detail of a Pod or of a workload.
     Logs,
+    /// The Files tab of the detail of a Pod, its folder read.
+    Files,
     /// The list of the Issues screen, an issue highlighted.
     Issues,
     /// The Overview, the mark on something that can be pinned and opened.
@@ -434,7 +441,7 @@ const WHY: [Shortcut; 2] = [
 /// "Objet": one line per tab, each with its own key (Why tagged "quand il échoue": the
 /// tab shows only then); the chain of the object, the way back, the shell, the
 /// port-forward, the edit and the delete.
-const OBJECT: [Shortcut; 13] = [
+const OBJECT: [Shortcut; 14] = [
     line(
         Label::Tab(DetailTab::Overview),
         Keys::One(Stroke::Char("d")),
@@ -455,6 +462,11 @@ const OBJECT: [Shortcut; 13] = [
     line(
         Label::Tab(DetailTab::Logs),
         Keys::One(Stroke::Char("l")),
+        Place::Object,
+    ),
+    line(
+        Label::Tab(DetailTab::Files),
+        Keys::One(Stroke::Char("f")),
         Place::Object,
     ),
     line(
@@ -540,6 +552,35 @@ const LOGS: [Shortcut; 3] = [
     ),
 ];
 
+/// "Files".
+const FILES: [Shortcut; 5] = [
+    line(
+        Label::Text(files::KEYS_OPEN),
+        Keys::One(Stroke::Enter),
+        Place::Files,
+    ),
+    line(
+        Label::Text(files::PARENT),
+        Keys::One(Stroke::Backspace),
+        Place::Files,
+    ),
+    line(
+        Label::Text(files::TYPE_PATH),
+        Keys::One(Stroke::Char("/")),
+        Place::Files,
+    ),
+    line(
+        Label::Text(files::AGAIN),
+        Keys::One(Stroke::Char("r")),
+        Place::Files,
+    ),
+    line(
+        Label::Text(files::KEYS_GET),
+        Keys::One(Stroke::Command("s")),
+        Place::Files,
+    ),
+];
+
 /// The keys of the Overview (O6), in the order one meets them.
 const OVERVIEW: [Shortcut; 8] = [
     line(
@@ -591,7 +632,7 @@ const OVERVIEW: [Shortcut; 8] = [
 ];
 
 /// The three columns of the sheet: "Partout" and "Vue d'ensemble"; "Listes", "Pourquoi"
-/// and "Problèmes"; "Objet" and "Logs".
+/// and "Problèmes"; "Objet", "Logs" and "Fichiers".
 pub const COLUMNS: [&[Group]; 3] = [
     &[
         Group {
@@ -632,6 +673,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Tab(DetailTab::Logs),
             hint: None,
             shortcuts: &LOGS,
+        },
+        Group {
+            title: Label::Tab(DetailTab::Files),
+            hint: None,
+            shortcuts: &FILES,
         },
     ],
 ];
@@ -806,6 +852,13 @@ mod tests {
             ],
             Place::Object => vec![(detail(DetailTab::Overview), List::Pods)],
             Place::Logs => vec![(detail(DetailTab::Logs), List::Pods)],
+            Place::Files => vec![(
+                UiState {
+                    clock,
+                    ..crate::pod_files::tests::reading("/srv")
+                },
+                List::Pods,
+            )],
             Place::Issues => vec![(
                 UiState {
                     clock,
@@ -1108,6 +1161,7 @@ mod tests {
             (DetailTab::Why, "w"),
             (DetailTab::Events, "e"),
             (DetailTab::Logs, "l"),
+            (DetailTab::Files, "f"),
             (DetailTab::Yaml, "v"),
         ] {
             let (mut ui, list) = states(Place::Object).remove(0);

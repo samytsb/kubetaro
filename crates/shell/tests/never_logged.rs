@@ -40,6 +40,8 @@ const HTTP_BODY: &str = "witness-http-body-d00d";
 const OPENSHIFT_TOKEN: &str = "sha256~witness-openshift-token-7c1a";
 const SHELL_TYPED: &str = "witness-shell-typed-2b8e";
 const SHELL_SHOWN: &str = "witness-shell-shown-c07d";
+const FILE_NAME: &str = "witness-file-name-90ab";
+const FILE_CONTENT: &str = "witness-file-content-d1e2";
 
 /// Allowed in the logs: names (context, namespace, object, user).
 const CONTEXT_NAME: &str = "prod-eu-witness-context";
@@ -96,6 +98,55 @@ fn run_a_shell() {
             assert_eq!(end, Some(ShellEnd::Exited { code: 0 }));
             assert_eq!(shown, SHELL_SHOWN.as_bytes());
         });
+}
+
+/// A file of a container copied here: its path and what it holds go through the same
+/// connection.
+fn copy_a_file() {
+    use kd_api::pod_files::CopyKind;
+    use kd_core::pod_files::{Place, download};
+
+    let server = FakeApiServer::new();
+    server.on(
+        RouteMatch::get("/api/v1/namespaces/payments/pods/api-0/exec"),
+        FakeResponse::exec(FakeProgram::new(|mut container| async move {
+            let written = format!("{}\n{FILE_CONTENT}", FILE_CONTENT.len());
+            container.write(written.as_bytes()).await;
+            container.exit(0).await;
+        })),
+    );
+    let place = Place {
+        namespace: "payments".to_string(),
+        pod: "api-0".to_string(),
+        container: "app".to_string(),
+    };
+    let into = scratch("copies");
+    std::fs::create_dir_all(&into).expect("a folder");
+    let path = format!("/run/secrets/{FILE_NAME}");
+    let told: kd_core::pod_files::Told =
+        std::sync::Arc::new(|progress| tracing::trace!(?progress, "copied"));
+    let done = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime")
+        .block_on(download(
+            &server,
+            &place,
+            &path,
+            CopyKind::File,
+            into.clone(),
+            told,
+        ));
+    tracing::trace!(?done, "copy ended");
+    let copied = std::fs::read(into.join(FILE_NAME)).expect("the copy");
+    assert_eq!(copied, FILE_CONTENT.as_bytes());
+    let folder = kd_api::pod_files::FolderView {
+        pod: ObjectKey::namespaced(Kind::Pod, "payments", "api-0"),
+        container: "app".to_string(),
+        path,
+        state: kd_api::pod_files::FolderState::Reading,
+    };
+    tracing::trace!(?folder, "folder on screen");
 }
 
 /// Standard base64 (the scan also looks for the encoded forms).
@@ -237,6 +288,7 @@ fn log_everything() {
     };
     tracing::trace!(event = ?release, "helm release shown");
     run_a_shell();
+    copy_a_file();
     // The edit of a Secret: its draft, as the UI sends it, prints its length only.
     let review = kd_api::Command::ReviewEdit {
         object: ObjectKey::namespaced(Kind::Secret, "payments", "db"),
@@ -339,6 +391,8 @@ fn no_item_of_the_canonical_list_reaches_the_log_files() {
         OPENSHIFT_TOKEN,
         SHELL_TYPED,
         SHELL_SHOWN,
+        FILE_NAME,
+        FILE_CONTENT,
     ];
     for witness in witnesses {
         assert!(!text.contains(witness), "{witness} logged:\n{text}");

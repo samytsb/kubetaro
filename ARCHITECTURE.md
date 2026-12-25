@@ -160,6 +160,10 @@ exec_stream/  the shell of the app: one GET that becomes a WebSocket
               (`live/upgrade.rs`: HTTP/1.1, a connection of its own), the channels of
               `v5.channel.k8s.io` and v4, resize, ping, and how it ended (`ShellEnd`);
               tungstenite over buffers in memory, no byte in a log or an error
+pod_files/    the files of a container, over `exec_stream/command.rs` (a program without a
+              terminal): the fixed scripts, whose paths are arguments, the reader of the
+              list, the reader of an archive, and what is saved on this computer (nothing
+              outside its folder, `.part` until it is whole)
 terminal/     the screen of a shell (`vt100`) and its 5 000 lines of history, drawn as
               runs of one style (`TerminalView`); what a program may ask of a terminal is
               filtered first (`scan`)

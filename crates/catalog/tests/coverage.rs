@@ -589,7 +589,15 @@ fn every_detail_key_has_a_well_formed_entry() {
         .collect();
     assert_eq!(
         tabs,
-        ["Vue d'ensemble", "Pourquoi", "Événements", "Logs", "YAML"].map(str::to_string)
+        [
+            "Vue d'ensemble",
+            "Pourquoi",
+            "Événements",
+            "Logs",
+            "Fichiers",
+            "YAML"
+        ]
+        .map(str::to_string)
     );
 }
 

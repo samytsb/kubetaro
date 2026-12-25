@@ -57,6 +57,7 @@ pub mod dialogs;
 pub mod edit;
 pub mod eso;
 pub mod eso_history;
+pub mod files_tab;
 pub mod foot;
 pub mod group;
 pub mod header;
@@ -171,6 +172,10 @@ pub struct Handles {
     pub log_scroll: Signal<Option<Rc<MountedData>>>,
     /// The search field of the logs.
     pub log_search: Signal<Option<Rc<MountedData>>>,
+    /// The scrolled rows of the Files tab.
+    pub files_scroll: Signal<Option<Rc<MountedData>>>,
+    /// The field of the Files tab a path is typed in.
+    pub files_path: Signal<Option<Rc<MountedData>>>,
     /// The mounted rows and group headers of the Issues screen by their key, to scroll
     /// the keyboard cursor into view. A row mounted again replaces its entry.
     pub issue_rows: CopyValue<HashMap<String, Rc<MountedData>>>,
@@ -255,6 +260,8 @@ impl Handles {
             detail: Signal::new(None),
             log_scroll: Signal::new(None),
             log_search: Signal::new(None),
+            files_scroll: Signal::new(None),
+            files_path: Signal::new(None),
             issue_rows: CopyValue::new(HashMap::new()),
             issues_scroll: CopyValue::new(0.0),
             deck: Signal::new(None),
@@ -290,6 +297,7 @@ impl Handles {
             FocusTarget::Chain => self.chain,
             FocusTarget::Detail => self.detail,
             FocusTarget::LogSearch => self.log_search,
+            FocusTarget::FilesPath => self.files_path,
             FocusTarget::LanguageButton => self.language_button,
             FocusTarget::MoreButton => self.more_button,
             FocusTarget::PaletteInput => self.palette_input,
@@ -356,6 +364,12 @@ impl View {
             &mut self.state.clone(),
             &self.host_data,
             &self.frame,
+        );
+        sync_files(
+            &self.app.source,
+            self.app.downloads.as_deref(),
+            &mut self.state.clone(),
+            &self.host_data,
         );
         if let Some(target) = protected::after_change(
             &self.app.source,
@@ -675,6 +689,17 @@ pub fn send_pending_logs(
     }
 }
 
+/// Makes the host hold the folder the Files tab shows ([`crate::pod_files::sync`]).
+fn sync_files(
+    source: &Source,
+    downloads: Option<&std::path::Path>,
+    state: &mut Signal<UiState>,
+    data: &Signal<HostData>,
+) {
+    let detail = data.peek().detail.clone();
+    crate::pod_files::sync(source, state, detail.as_deref(), downloads);
+}
+
 /// Runs effects: sends commands with the generation of the view this render shows,
 /// moves the DOM focus, scrolls a row into view.
 pub fn run_effects(effects: Vec<Effect>, view: &View) {
@@ -723,6 +748,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 };
                 scroll_logs_to(view.handles, top)
             }
+            Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
             Effect::CopyYaml => detail::copy_yaml(),
             Effect::ReloadYaml(key) => {
                 let mut data = view.host_data;
@@ -1093,7 +1119,12 @@ fn reveal_row(
 
 /// Scrolls the log lines to `top` pixels, without animation.
 pub fn scroll_logs_to(handles: Handles, top: f64) {
-    if let Some(scroller) = handles.log_scroll.peek().clone() {
+    scroll_to(handles.log_scroll, top);
+}
+
+/// Scrolls an area to `top`, at once.
+fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
+    if let Some(scroller) = area.peek().clone() {
         spawn(async move {
             // The element may be gone by now; the scroll is best effort.
             let _ = scroller
@@ -1306,6 +1337,7 @@ pub fn App() -> Element {
             {prometheus_setting::dialog(&view)}
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
+            {files_tab::copy_toast(&view)}
         }
     }
 }
@@ -1862,6 +1894,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     run_effects(outcome.effects, view);
     after_drawer(&view.app.source, &mut state, &view.frame, view.handles);
     send_pending_logs(&view.app.source, &mut state, &view.host_data, &view.frame);
+    sync_files(
+        &view.app.source,
+        view.app.downloads.as_deref(),
+        &mut state,
+        &view.host_data,
+    );
     if let Some(target) = protected::after_change(
         &view.app.source,
         &mut state,
@@ -1977,6 +2015,7 @@ impl Pump {
         request_pending_chain(source, &mut self.state, &frame);
         after_drawer(source, &mut self.state, &frame, self.handles);
         send_pending_logs(source, &mut self.state, &self.data, &frame);
+        sync_files(source, None, &mut self.state, &self.data);
         if let Some(target) =
             protected::after_change(source, &mut self.state, &mut self.data, &frame)
         {

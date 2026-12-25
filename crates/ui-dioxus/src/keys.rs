@@ -293,6 +293,8 @@ pub enum FocusTarget {
     Detail,
     /// The search field of the logs.
     LogSearch,
+    /// The field of the Files tab a path is typed in.
+    FilesPath,
     /// The language button of the sidebar foot (when its menu closes).
     LanguageButton,
     /// The "⋯" button of the sidebar foot (when its menu closes).
@@ -345,6 +347,8 @@ pub enum Effect {
     RevealChainItem(ChainFocus),
     /// Scroll the log lines to this offset, in pixels.
     ScrollLogs(f64),
+    /// Scroll the rows of the Files tab to this offset, in pixels.
+    ScrollFiles(f64),
     /// Copy the text of the YAML tab (the element of its own id).
     CopyYaml,
     /// Read the YAML of this object again ("Recharger" of the editor): the text shown
@@ -746,6 +750,18 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             };
             return KeyOutcome::handled(effects);
         }
+    }
+    // ⌘S on the Files tab: the row of the keyboard goes to this computer.
+    if input.command
+        && !input.shift
+        && !input.alt
+        && input.key == KeyName::Char("s".to_string())
+        && ui.focus == Region::Detail
+        && !in_text_field(ui)
+        && !shortcuts_locked(ui, cx)
+        && crate::pod_files::get_current(ui)
+    {
+        return KeyOutcome::handled(Vec::new());
     }
     // ⇧F10 or the context-menu key: the menu of the selected row (on the Issues screen,
     // of the cause of the issue highlighted), as "⋮" and a right-click open it.
@@ -1986,8 +2002,13 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
     detail.tab = tab;
     detail.logs.search.focused = false;
     detail.logs.container_focused = false;
+    if tab != DetailTab::Files {
+        detail.files.leave();
+    }
     let mut effects = Vec::new();
     match tab {
+        // Reading a folder runs a program in the container: never as the arrows pass by.
+        DetailTab::Files => detail.files.open |= ask_chain,
         DetailTab::Yaml if !detail.yaml_requested => {
             detail.yaml_requested = true;
             effects.push(Effect::Send {
@@ -2095,6 +2116,21 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     if tab == DetailTab::Logs && detail.logs.search.focused {
         return log_search_key(ui, input, cx.logs);
     }
+    // The path being typed, then the keys of the rows; the selector of the container takes
+    // every key but Escape (its type-ahead), as the one of the logs.
+    if tab == DetailTab::Files {
+        if detail.files.container_focused && !input.is(&KeyName::Escape) {
+            return KeyOutcome::ignored();
+        }
+        let typing = detail.files.path_focused;
+        let own = crate::pod_files::key(ui, input);
+        if own.handled || typing {
+            return own;
+        }
+    }
+    let Some(detail) = ui.detail.as_ref() else {
+        return KeyOutcome::ignored();
+    };
     // The container selector takes every key but Escape (its type-ahead).
     if tab == DetailTab::Logs && detail.logs.container_focused && !input.is(&KeyName::Escape) {
         return KeyOutcome::ignored();
@@ -2136,6 +2172,8 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         Some(DetailTab::Logs)
     } else if input.is_char("w") && detail.tabs().contains(&DetailTab::Why) {
         Some(DetailTab::Why)
+    } else if input.is_char("f") && detail.tabs().contains(&DetailTab::Files) {
+        Some(DetailTab::Files)
     } else if input.is_char("e") {
         Some(DetailTab::Events)
     } else if input.is_char("v") {

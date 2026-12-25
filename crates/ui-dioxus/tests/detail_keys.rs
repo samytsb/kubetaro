@@ -297,6 +297,12 @@ fn the_arrows_and_letters_move_between_the_tabs() {
     assert!(ui.detail.as_ref().unwrap().logs.start_pending);
     assert_eq!(ui.chain.copied, None);
 
+    // ArrowRight: Files, which the arrows pass over without reading a folder.
+    let outcome = press(&mut ui, key(KeyName::ArrowRight));
+    assert_eq!(tab(&ui), DetailTab::Files);
+    assert_eq!(outcome.effects, Vec::new());
+    assert!(!ui.detail.as_ref().unwrap().files.open);
+
     // ArrowRight: YAML (the last tab) asks for the YAML; leaving it forgets it was
     // asked.
     let outcome = press(&mut ui, key(KeyName::ArrowRight));

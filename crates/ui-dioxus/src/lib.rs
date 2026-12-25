@@ -127,6 +127,7 @@ pub mod overview;
 pub mod page;
 pub mod palette;
 pub mod picker;
+pub mod pod_files;
 pub mod port_forward;
 pub mod prometheus_setting;
 pub mod protected;

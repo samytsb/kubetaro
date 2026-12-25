@@ -202,7 +202,7 @@ fn restarted_in(pods: &WorkloadPods, pod: Option<&str>, name: &str) -> bool {
 }
 
 /// The label of a container in the selector: its name, and its role unless regular.
-fn container_label(view: &View, name: &str, role: ContainerRole) -> String {
+pub(super) fn container_label(view: &View, name: &str, role: ContainerRole) -> String {
     let name = display_safe(name).into_owned();
     if role == ContainerRole::Regular {
         return name;
@@ -215,7 +215,7 @@ fn container_label(view: &View, name: &str, role: ContainerRole) -> String {
 
 /// The width of a selector for the label it shows (a native select takes the width of
 /// its longest option): its chevron and padding added.
-fn select_width(label: &str, max: f64) -> f64 {
+pub(super) fn select_width(label: &str, max: f64) -> f64 {
     (crate::text::face_width(label, 12.5, crate::text::Face::Strong) + 40.0)
         .clamp(56.0, max)
         .round()
@@ -836,6 +836,14 @@ pub fn download(view: &View) {
     });
 }
 
+/// Whether the last download is recent enough for its toast ([`download_toast`]).
+pub(super) fn shows_toast(view: &View) -> bool {
+    view.ui
+        .download
+        .as_ref()
+        .is_some_and(|notice| wall_clock().saturating_sub(notice.at) <= DOWNLOAD_TOAST_MS)
+}
+
 /// The toast of the last download: where the file went with "Show in Finder", or why
 /// it was not written; it goes after a while or with its ×.
 pub fn download_toast(view: &View) -> Element {
@@ -846,7 +854,7 @@ pub fn download_toast(view: &View) -> Element {
     if super::protected::shows_toast(view) {
         return rsx! {};
     }
-    if wall_clock().saturating_sub(notice.at) > DOWNLOAD_TOAST_MS {
+    if !shows_toast(view) {
         return rsx! {};
     }
     let catalog = view.catalog();

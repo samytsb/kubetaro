@@ -66,6 +66,7 @@ pub mod new_version;
 pub mod notify;
 pub mod operate;
 pub mod overview;
+pub mod pod_files;
 pub mod pod_shell;
 pub mod rollout;
 pub mod room;
@@ -744,6 +745,9 @@ impl Catalog {
             } => {
                 let shell = self.text(kd_api::catalog::exec_shell_key(*shell));
                 self.text_with(key, &[("container", container), ("shell", &shell)])
+            }
+            kd_api::ProtectedAction::SendFile { container, .. } => {
+                self.text_with(key, &[("container", container)])
             }
             kd_api::ProtectedAction::Scale { replicas, .. } => {
                 self.text_with(key, &[("replicas", &replicas.to_string())])

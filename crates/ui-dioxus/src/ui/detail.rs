@@ -391,7 +391,7 @@ pub fn render(view: &View) -> Element {
         "drawer on-slab"
     };
     let double_view = view.clone();
-    let body_class = if state.tab == DetailTab::Logs {
+    let body_class = if matches!(state.tab, DetailTab::Logs | DetailTab::Files) {
         "detail-body logs-body"
     } else {
         "detail-body"
@@ -724,7 +724,7 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
 }
 
 /// The tabs of the object: Overview, Why (only while it fails, with its red dot),
-/// Events (their count), Logs, YAML.
+/// Events (their count), Logs, Files, YAML.
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
@@ -816,6 +816,7 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         DetailTab::Why => super::why::tab(view),
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
+        DetailTab::Files => super::files_tab::render(view, state, detail),
     }
 }
 

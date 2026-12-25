@@ -731,6 +731,7 @@ mod tests {
                 DetailTab::Overview,
                 DetailTab::Events,
                 DetailTab::Logs,
+                DetailTab::Files,
                 DetailTab::Yaml
             ]
         );

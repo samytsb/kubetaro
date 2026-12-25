@@ -57,6 +57,8 @@
 //!      [`crate::Event::ExecUnavailable`] (`exec.kubectl_not_found`,
 //!      `exec.invalid_argument`) or [`crate::Event::ExecFailed`] (`exec.script_failed`,
 //!      `exec.launch_failed`);
+//!    - send a file: [`crate::Event::FileSending`] (the popup closes); how it goes and how it
+//!      ends are in the handle of the files, with the other copies ([`crate::pod_files`]);
 //!    - delete: [`crate::Event::DeleteRequested`] (the API server accepted the one
 //!      `DELETE`; the object then goes away through the watch, after its finalizers),
 //!      or [`crate::Event::DeleteFailed`] (`delete.forbidden` with the `kubectl auth
@@ -320,6 +322,19 @@ pub enum ProtectedAction {
         #[serde(default)]
         language: String,
     },
+    /// Send one file of this computer into a container ("Envoyer un fichier…"): once
+    /// confirmed in the popup, one `pods/exec` that writes it. The path, the name and the
+    /// size are not here: a command and an event are read in more than one place, and a
+    /// path of a container is for the screen only. The popup reads them under
+    /// `file` from the handle of the files ([`crate::pod_files::SendFacts`]).
+    SendFile {
+        /// The Pod.
+        pod: ObjectKey,
+        /// The container.
+        container: String,
+        /// The number of the file prepared.
+        file: crate::pod_files::CopyId,
+    },
     /// Open a shell in a container, in the system terminal (`s`).
     Exec {
         /// The Pod.
@@ -344,7 +359,7 @@ impl ProtectedAction {
     /// restart, cordon, drain, suspend or trigger).
     pub fn object(&self) -> &ObjectKey {
         match self {
-            ProtectedAction::Exec { pod, .. } => pod,
+            ProtectedAction::Exec { pod, .. } | ProtectedAction::SendFile { pod, .. } => pod,
             ProtectedAction::Delete { object }
             | ProtectedAction::Edit { object }
             | ProtectedAction::Scale { object, .. }
@@ -377,7 +392,8 @@ impl ProtectedAction {
     /// [`MAX_REPLICAS`].
     pub fn has_valid_target(&self) -> bool {
         match self {
-            ProtectedAction::Exec { pod, container, .. } => {
+            ProtectedAction::Exec { pod, container, .. }
+            | ProtectedAction::SendFile { pod, container, .. } => {
                 pod.kind == Kind::Pod && pod.namespace.is_some() && !container.is_empty()
             }
             ProtectedAction::Delete { object } | ProtectedAction::Edit { object } => {

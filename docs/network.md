@@ -247,6 +247,27 @@ The app sends these requests for as long as a context is connected, on any scree
     never in a log, a file, the diagnostic report or the assistant. The log has one line
     when a shell opens and one when it ends: the context, the Pod, the container, the
     program, why it ended.
+- **The files of a container.** The Files tab of a Pod (`f`) sends one
+  `GET …/pods/<pod>/exec?container=…&command=…&stdout=true&stderr=true` for each folder you
+  open, each copy and each "Read again", on a WebSocket of its own as for a shell, without a
+  terminal, closed when it ends. The API server checks the same rights. Moving to the tab with
+  the arrows sends nothing.
+  - The command is `sh -c <script of the app> sh <path> …`. The script is the same for
+    everybody (`crates/core/src/pod_files/scripts.rs`), and the path is a separate argument. **So
+    the path is in the request: the audit log of your cluster may keep it, as it does for
+    `kubectl cp`.**
+  - A folder is listed with `stat` and `readlink`, 5 000 entries and 30 s at most. A file comes
+    through `cat`, a folder through `du` (10 s at most) then `tar`, 5 GiB and 100 000 files at
+    most.
+  - Sending a file adds `stdin=true`, and happens only after you press "Send" in the
+    confirmation dialog: `head` writes it under a hidden name in its folder, then `chmod` and
+    `mv` put it in place. The app writes nothing else in a container.
+  - There is no retry. Stopping a copy, leaving the tab while a folder is read, a context
+    switch and quitting close the connection.
+  - What was listed stays in memory until you leave the tab. A copy is only in the file you
+    asked for. Paths, names and contents are never in a log, the cache, the diagnostic report
+    or the assistant. The log has one line when a copy starts and one when it ends: the
+    context, the Pod, the container, whether it is a file or a folder, why it ended.
 - **Delete.** After you press "Delete" in its confirmation dialog, the app sends one
   `DELETE` of that object, with `propagationPolicy: Background` and its `uid` as
   precondition. Never on a collection. The answer to the `DELETE` of a Secret holds its

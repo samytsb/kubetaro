@@ -96,6 +96,8 @@ pub mod launch;
 pub mod new_version;
 // The flat index of the command palette (plain data, built on the engine thread).
 pub mod palette;
+// The files of a container: list, copy, prepare (plain data; `file_copies` holds them).
+pub mod pod_files;
 // The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).
 pub mod pod_shell;
 // The names of the stories of the dataset the testkit serves (tests only).
@@ -141,6 +143,9 @@ mod detail;
 mod diagnostic_report;
 mod env;
 mod exec_run;
+// The folder on screen and the copy that runs (uses kd-core `pod_files`); `pod_files` is
+// their public face.
+mod file_copies;
 // The popup, the requests and the report of a group action (part of `protected`).
 mod group;
 // "Afficher le contenu": the content of the Helm release open in the detail.

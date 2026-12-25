@@ -123,6 +123,7 @@ pub fn detail_tab_key(tab: DetailTab) -> &'static str {
         DetailTab::Why => "detail.tab.why",
         DetailTab::Yaml => "detail.tab.yaml",
         DetailTab::Logs => "detail.tab.logs",
+        DetailTab::Files => "detail.tab.files",
     }
 }
 
@@ -196,6 +197,7 @@ pub const DETAIL_KEYS: &[&str] = &[
     "detail.tab.why",
     "detail.tab.yaml",
     "detail.tab.logs",
+    "detail.tab.files",
     "logs.state.connecting",
     "logs.state.waiting_reason",
     "logs.state.waiting",
@@ -230,6 +232,7 @@ pub const DETAIL_KEYS: &[&str] = &[
 pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
     match action {
         ProtectedAction::Exec { .. } => "protected.action.exec",
+        ProtectedAction::SendFile { .. } => "protected.action.send_file",
         ProtectedAction::Delete { .. } => "protected.action.delete",
         ProtectedAction::Edit { .. } => "protected.action.edit",
         ProtectedAction::Scale { .. } => "protected.action.scale",
@@ -272,6 +275,7 @@ pub fn exec_shell_key(shell: ExecShellChoice) -> &'static str {
 /// tests).
 pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.exec",
+    "protected.action.send_file",
     "protected.action.delete",
     "protected.action.edit",
     "protected.action.scale",
@@ -386,6 +390,11 @@ mod tests {
                 container: "app".to_string(),
                 shell: ExecShellChoice::Sh,
                 language: String::new(),
+            },
+            ProtectedAction::SendFile {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                file: 1,
             },
             ProtectedAction::Delete {
                 object: pod.clone(),
