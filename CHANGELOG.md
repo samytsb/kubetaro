@@ -4,6 +4,41 @@ Every release of Kubetaro, newest first. Versions follow
 [Semantic Versioning](https://semver.org/), and commits follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## 0.5.0 - 2026-12-25
+
+### Features
+
+- Refresh and sync Argo CD, resync External Secrets, renew certificates ([9fb2c3f](https://github.com/samytsb/kubetaro/commit/9fb2c3fc267c17495fd1f707381db45dc4c1fac0))
+- Roll a Deployment back to a version it keeps ([df6f457](https://github.com/samytsb/kubetaro/commit/df6f457cd932e97b95e8c5501902b57225d82d61))
+- Say when a newer version is out ([d61761a](https://github.com/samytsb/kubetaro/commit/d61761a714da2ac656fc6c719d570f75abdb7cd1))
+- List the port-forwards used before, after a restart too ([c129535](https://github.com/samytsb/kubetaro/commit/c129535b25894f1d770cc7a400fddc56b2a84f5d))
+- Create objects from YAML manifests ([b9eaa55](https://github.com/samytsb/kubetaro/commit/b9eaa55885971b95550bfb34bc8c5a0f147f5b9f))
+- Let the assistant save its key on Linux and Windows ([df80492](https://github.com/samytsb/kubetaro/commit/df80492cee5e39c26e79ef91fed2942277a5316b))
+- **ui:** Draw the lists in the look of the overview ([4f785aa](https://github.com/samytsb/kubetaro/commit/4f785aa785e1f8e7d2685a56d3129dc15cf7ebe9))
+- **ui:** Open a detail in the place of its list ([428adb4](https://github.com/samytsb/kubetaro/commit/428adb46760503880463450e0ee806a46aa8ffc2))
+- **ui:** Draw the logs in the shapes of the lists ([b58633d](https://github.com/samytsb/kubetaro/commit/b58633de09f0a47cd6f70edf2e20e865cca8b6fe))
+- **ui:** Draw the chain of a "Why" from left to right ([843d33d](https://github.com/samytsb/kubetaro/commit/843d33d2625a4007b3e59fc3cde614793b0a6c16))
+- **ui:** Draw Issues in the shapes of the lists ([258f963](https://github.com/samytsb/kubetaro/commit/258f963dab02cf59c7838aae2db12cddd7476e14))
+- **ui:** Draw the port-forwards in the shapes of the lists ([9edb1ce](https://github.com/samytsb/kubetaro/commit/9edb1cece7ea6c936e11bbe910c32bc23c58a62e))
+- **ui:** Draw the banners as one box on the colour of their severity ([0fa804b](https://github.com/samytsb/kubetaro/commit/0fa804bf3945b18539b0e5df984e3bb1391d28a1))
+- **ui:** Draw the context picker and the first launch in the new look ([15b5a5e](https://github.com/samytsb/kubetaro/commit/15b5a5e77dca937555503404769265cd02a9a4e5))
+- **ui:** Draw the assistant in the look of the other screens ([4be1546](https://github.com/samytsb/kubetaro/commit/4be15465cf63310fe4f378949ecc8017b6c6b897))
+- **ui:** Draw the revisions of a release and the messages of the editor like the lists ([02f3f3e](https://github.com/samytsb/kubetaro/commit/02f3f3eff29a19e549a6a145edad56d4aa358644))
+- Show the past of the CPU and memory from the Prometheus of the cluster ([77c5712](https://github.com/samytsb/kubetaro/commit/77c5712cf965540237b24b243ddfc80a57a4c308))
+- **core:** Read and copy the files of a container ([bbdd52d](https://github.com/samytsb/kubetaro/commit/bbdd52d1a39a82218af6e77b969ad953a1884f46))
+- Look at the files of a container and copy them in or out ([62afcd5](https://github.com/samytsb/kubetaro/commit/62afcd54a78fe33f60913ce6ad17154b8d5b8737))
+- Show what changed in the cluster, in order of time ([7a6d270](https://github.com/samytsb/kubetaro/commit/7a6d270cc8b772daa0db7c3fb5293573fc2d1036))
+- Say why a Service or an Ingress does not answer ([ff4df62](https://github.com/samytsb/kubetaro/commit/ff4df62e5b1e01a5227f0d6356deadc2102f64ac))
+- Open a debug shell in the app beside a container without a shell ([d4b8c2c](https://github.com/samytsb/kubetaro/commit/d4b8c2c9e0cc4f6270f2489486b564b14c9fca58))
+- Upgrade a Helm release and roll it back ([1c863e7](https://github.com/samytsb/kubetaro/commit/1c863e79fe8438f18934849bd1e12eead7c2ae29))
+
+### Bug fixes
+
+- **shell:** Keep the sidebar still while a shell is open ([67d4d88](https://github.com/samytsb/kubetaro/commit/67d4d887ec2dafef524975a340c6070345164d4b))
+- **ui:** Say a failed download in red text, without a bar on its side ([366d0bf](https://github.com/samytsb/kubetaro/commit/366d0bff95c4e2cc02270a22c473acb497c1bb24))
+
+[Full diff](https://github.com/samytsb/kubetaro/compare/v0.4.0...v0.5.0)
+
 ## 0.4.0 - 2026-12-24
 
 ### Features

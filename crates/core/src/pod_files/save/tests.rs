@@ -52,7 +52,9 @@ fn a_folder_is_saved_with_its_files_for_their_owner_only() {
     assert_eq!((done.files, done.left_out.special), (3, 1));
     assert_eq!(done.place, Some(place.path().join("data")));
     assert_eq!(text(&place, "data/-rf"), "one");
-    assert_eq!(text(&place, "data/sub/a 'b'\n\"c\""), "two");
+    // Windows holds neither the line end nor the quotes.
+    let odd = disk_name("a 'b'\n\"c\"", cfg!(windows));
+    assert_eq!(text(&place, &format!("data/sub/{odd}")), "two");
     assert_eq!(text(&place, "data/deep/er/x"), "three");
     #[cfg(unix)]
     {
