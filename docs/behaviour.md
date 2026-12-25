@@ -5,7 +5,7 @@ and tests cite them by id: R1 to R9 for the chain, the tables and the flags, L1 
 for the live mode, P1 to P6 for the first launch, the context picker and the kubeconfig
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
-Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M5 for the CPU
+Issues screen, O1 to O10 for the overview, its header and the frame, M1 to M10 for the CPU
 and memory used, H1 to H4 for the Helm releases, T1 to T6 for the shells, C1 to C6 for the
 cluster assistant, N1 for the newer versions of the app. A change to a rule is written here
 first.
@@ -318,7 +318,8 @@ the sidebar never counts them.
 At the top of the sidebar foot, once a context is open, an "Assistant" entry with its
 ⌘J keycap: a click opens or closes the assistant panel (C1), and the entry is marked
 while the panel is open. The "⋯" menu of the foot lists "Créer depuis un YAML…" (L8),
-"Réglages de l'assistant…" (C2) and "Rapport de diagnostic…", then, where the system shows
+"Réglages de l'assistant…" (C2), "Historique Prometheus…" (M7) and "Rapport de
+diagnostic…", then, where the system shows
 notifications, the switch "Notifier les nouveaux problèmes" (I8), and the switch "Signaler les
 nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Over the connection,
 the foot shows a newer version of the app once that switch is on (N1).
@@ -2133,11 +2134,14 @@ whether the window is visible and where the pointer is. It is sent no message, s
 asks for no address but its own file, which the app holds in memory. It makes no code and no
 markup, and stores nothing.
 
-## M1 to M5: the CPU and memory used
+## M1 to M10: the CPU and memory used
 
 **M1. Where the numbers come from.** metrics-server, read by the app every 30 s, every
 minute above 1 000 Pods (`docs/network.md`): it only knows the present. The app keeps the
 readings it made, an hour at most, in memory: never on disk, never sent to the assistant.
+It stays the source of the present and of the columns of the lists, whatever the cluster
+runs beside it. The past before the app was opened comes from the Prometheus of the cluster,
+once the user picked one (M6 to M10).
 A new connection to another cluster starts again from nothing. What an object asks for and
 its limit are in the object itself, and need no metrics-server. A Pod whose containers do
 not all have a limit has none; neither has a workload with such a Pod. A reading that
@@ -2185,6 +2189,54 @@ that did not start, a Node that is down).
 have a thin bar inside: what the Nodes really use, "utilisé" in the legend, in the tooltip
 and in the table. It does not change what is free: the scheduler counts what is asked for.
 It is not drawn when a Node that is ready was not measured.
+
+**M6. The past.** Once the context has its Prometheus (M7), "Consommation" of a Pod, a Node
+or a workload (M4) has a period, "1 h", "24 h" or "7 j", the same for every object: a click,
+or `1` `2` `3`. The curves are asked as the object opens, and are full at once. A point is a
+minute, ten minutes or an hour: the mean of the CPU and the highest of the memory since the
+point before, so that a peak of memory is never lost. The end of the curve is the present,
+from the readings of the app (M1), put together the same way. Under the chart, a time axis
+and "Pic", the highest point with its time. Where Prometheus kept nothing the curve has a
+hole, never a zero nor a line across. A limit or a request more than three times over the
+top of the curve would flatten it: it leaves the frame, and the legend says so ("Limite
+6 cœurs ↑"). The marks and the table (M4) read the same points.
+
+One word before the period says where the curves come from: "Prometheus" or
+"metrics-server". It opens the setting (M7). Without a Prometheus picked there is no word, no
+period and no request: the charts are those of M4.
+
+**M7. "Historique Prometheus…".** In the "⋯" menu of the sidebar foot, after the settings of
+the assistant, in the palette, and under the word over the charts. Off until the user picks
+a Service, for each context on its own; kept in `preferences.toml`, never in
+`settings.toml`. As it opens, the app lists the Services of the cluster once and proposes
+those that look like a Prometheus, by the labels and the names of kube-prometheus-stack, the
+Prometheus Operator, VictoriaMetrics and Thanos Query, the most likely first and already in
+the field. Nothing is asked of it before "Utiliser". Another can be written:
+`namespace/service:port`, with a path after it for a server that has one. "Désactiver" goes
+back to M4. Escape and "Annuler" change nothing.
+
+**M8. Through the API server only.** The app reaches the Prometheus through the proxy of the
+Services, with the account of the context: no other address, no password, no port-forward.
+The account needs `get` on `services/proxy` for that Service. A Prometheus behind a password
+or a certificate of its own cannot be read this way, and the app says so. The names of the
+objects are escaped before they go into a query, and a Service whose name could leave its
+path is refused.
+
+**M9. When it cannot be read.** One sentence under the charts, with what to do: a refusal
+(403) with its `kubectl auth can-i` command to copy, a Service that is not there or has no
+Pod ready, no answer in 20 s, an answer over 1 MiB, something that is not a Prometheus, one
+that holds several clusters (their numbers would be added up). The charts then show the last
+curves read, else the readings of the app. It is tried again after 2 minutes, a refusal after
+10, or when the setting opens. "Prometheus n'a rien gardé de cet objet…" is said when it
+answers and knows nothing of the object.
+
+**M10. What it counts.** The metrics of cAdvisor, which every such stack keeps:
+`container_cpu_usage_seconds_total` and `container_memory_working_set_bytes`. A workload is
+the sum of the Pods it had at each time, found by their names: Prometheus does not keep who
+owned them. A Node is what the whole machine used; a Prometheus that dropped that total, as
+kube-prometheus-stack does, gives the sum of its containers instead: the chart says so
+("Somme des conteneurs du Node, sans le système…") and does not mix it with the readings of
+the app.
 
 ## H1 to H4: the Helm releases
 

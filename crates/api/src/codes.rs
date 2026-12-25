@@ -160,6 +160,8 @@ pub enum CodeFamily {
     PortForward,
     /// `assistant.*`: the cluster assistant (settings, its server, its tools).
     Assistant,
+    /// `usage_history.*`: the CPU and memory of the past, read from a Prometheus.
+    UsageHistory,
     /// `generic.*`: fallback codes.
     Generic,
 }
@@ -1004,6 +1006,44 @@ pub enum Code {
     #[serde(rename = "assistant.invalid_call")]
     AssistantInvalidCall,
 
+    // ---- usage_history.*: the CPU and memory of the past, read from a Prometheus ----
+    /// The API server refuses the request to the Service (403); the parameters carry the
+    /// `kubectl auth can-i` command and the user.
+    #[serde(rename = "usage_history.forbidden")]
+    UsageHistoryForbidden,
+    /// The cluster has no such Service (404).
+    #[serde(rename = "usage_history.not_found")]
+    UsageHistoryNotFound,
+    /// No Pod answers behind the Service, or not on this port (502, 503, 504).
+    #[serde(rename = "usage_history.unreachable")]
+    UsageHistoryUnreachable,
+    /// No whole answer in time.
+    #[serde(rename = "usage_history.timeout")]
+    UsageHistoryTimeout,
+    /// What answers behind the Service wants credentials of its own (401, 403), which the app
+    /// does not have.
+    #[serde(rename = "usage_history.refused")]
+    UsageHistoryRefused,
+    /// What answers behind the Service does not answer like a Prometheus.
+    #[serde(rename = "usage_history.not_prometheus")]
+    UsageHistoryNotPrometheus,
+    /// The Prometheus could not compute the curves (`message` says why).
+    #[serde(rename = "usage_history.query_failed")]
+    UsageHistoryQueryFailed,
+    /// The answer is larger than the app reads.
+    #[serde(rename = "usage_history.too_large")]
+    UsageHistoryTooLarge,
+    /// The Prometheus holds several clusters: their numbers would be mixed up.
+    #[serde(rename = "usage_history.several_clusters")]
+    UsageHistorySeveralClusters,
+    /// The Services of the cluster cannot be listed (403); the parameters carry the `kubectl
+    /// auth can-i` command and the user.
+    #[serde(rename = "usage_history.search_forbidden")]
+    UsageHistorySearchForbidden,
+    /// The Services of the cluster cannot be listed for another reason.
+    #[serde(rename = "usage_history.search_failed")]
+    UsageHistorySearchFailed,
+
     // ---- generic.* ----
     /// The settings file cannot be read or parsed; defaults are used.
     #[serde(rename = "generic.settings_invalid")]
@@ -1045,7 +1085,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 238] = [
+    pub const ALL: [Code; 249] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1280,6 +1320,17 @@ impl Code {
         Code::AssistantOffline,
         Code::AssistantAbsent,
         Code::AssistantInvalidCall,
+        Code::UsageHistoryForbidden,
+        Code::UsageHistoryNotFound,
+        Code::UsageHistoryUnreachable,
+        Code::UsageHistoryTimeout,
+        Code::UsageHistoryRefused,
+        Code::UsageHistoryNotPrometheus,
+        Code::UsageHistoryQueryFailed,
+        Code::UsageHistoryTooLarge,
+        Code::UsageHistorySeveralClusters,
+        Code::UsageHistorySearchForbidden,
+        Code::UsageHistorySearchFailed,
         Code::GenericSettingsInvalid,
         Code::GenericEngineRestarted,
         Code::GenericEngineOffline,
@@ -1523,6 +1574,17 @@ impl Code {
             Code::AssistantOffline => "assistant.offline",
             Code::AssistantAbsent => "assistant.absent",
             Code::AssistantInvalidCall => "assistant.invalid_call",
+            Code::UsageHistoryForbidden => "usage_history.forbidden",
+            Code::UsageHistoryNotFound => "usage_history.not_found",
+            Code::UsageHistoryUnreachable => "usage_history.unreachable",
+            Code::UsageHistoryTimeout => "usage_history.timeout",
+            Code::UsageHistoryRefused => "usage_history.refused",
+            Code::UsageHistoryNotPrometheus => "usage_history.not_prometheus",
+            Code::UsageHistoryQueryFailed => "usage_history.query_failed",
+            Code::UsageHistoryTooLarge => "usage_history.too_large",
+            Code::UsageHistorySeveralClusters => "usage_history.several_clusters",
+            Code::UsageHistorySearchForbidden => "usage_history.search_forbidden",
+            Code::UsageHistorySearchFailed => "usage_history.search_failed",
             Code::GenericSettingsInvalid => "generic.settings_invalid",
             Code::GenericEngineRestarted => "generic.engine_restarted",
             Code::GenericEngineOffline => "generic.engine_offline",
@@ -1568,6 +1630,7 @@ impl Code {
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
             "write" => CodeFamily::Write,
+            "usage_history" => CodeFamily::UsageHistory,
             "create" => CodeFamily::Create,
             "group" => CodeFamily::Group,
             "port_forward" => CodeFamily::PortForward,

@@ -233,6 +233,7 @@ fn the_entries_are_in_the_palette_and_in_the_foot_menu() {
         &[
             "Créer depuis un YAML…",
             "Réglages de l'assistant…",
+            "Historique Prometheus…",
             "Rapport de diagnostic…",
         ],
     );

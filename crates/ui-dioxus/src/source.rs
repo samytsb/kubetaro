@@ -981,6 +981,15 @@ pub struct HostData {
     pub release: Option<crate::helm::ReleaseData>,
     /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
     pub rollout: Option<crate::rollout::RolloutData>,
+    /// The past of the CPU and memory of the object open in the detail (see
+    /// [`crate::usage_history`]).
+    pub usage_history: Option<crate::usage_history::HistoryData>,
+    /// The last charts the host was asked for: context generation and what they show
+    /// ([`crate::usage_history::due`]).
+    pub usage_history_sent: Option<(u64, crate::usage_history::Asked)>,
+    /// The Services that look like a Prometheus, as last listed (see
+    /// [`crate::prometheus_setting`]).
+    pub prometheus_search: Option<kd_api::usage_history::PrometheusSearch>,
     /// The Secret whose full YAML was dropped because it changed or the connection
     /// ended: its YAML tab, if still open, asks again
     /// ([`crate::secret_values::yaml_again`]).
@@ -1104,6 +1113,10 @@ impl HostData {
             event @ Event::RolloutUpdated { .. } => {
                 crate::rollout::apply(&mut self.rollout, event);
             }
+            event @ Event::UsageHistoryUpdated { .. } => {
+                crate::usage_history::apply(&mut self.usage_history, event);
+            }
+            Event::PrometheusFound { search } => self.prometheus_search = Some(search),
             event @ (Event::PortForwardConfirmation { .. }
             | Event::PortForwardRejected { .. }
             | Event::PortForwardStarted { .. }) => {

@@ -49,6 +49,7 @@ use crate::secret_values::{
 };
 use crate::settings::Settings;
 use crate::status_parts::{cached_count, object_counts, scope_states};
+use crate::usage_history::{UsageHistoryHost, is_usage_history_command};
 
 /// Deltas applied between two ticks at most, so that a burst never starves the UI of
 /// published views.
@@ -168,6 +169,8 @@ pub(crate) struct EngineLoop {
     release: ReleaseHost,
     /// The versions of the Deployment of the open detail.
     rollout: RolloutHost,
+    /// The CPU and memory of the past.
+    usage_history: UsageHistoryHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -246,6 +249,7 @@ impl EngineLoop {
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
+            usage_history: UsageHistoryHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -369,6 +373,12 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
+            let _ = self.io.send(IoCommand::UsageHistory(task));
+        }
+        let history_sent = self
+            .usage_history
+            .flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -396,6 +406,7 @@ impl EngineLoop {
             || values_sent
             || release_sent
             || rollout_sent
+            || history_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -424,6 +435,17 @@ impl EngineLoop {
                 now: system_now(),
             };
             self.assistant.handle(&message.body, stale, &held);
+            return;
+        }
+        if is_usage_history_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            let connected = self.connection.state == ConnectionState::Connected;
+            let task = self
+                .usage_history
+                .handle(&message.body, stale, connected, system_now());
+            if let Some(task) = task {
+                let _ = self.io.send(IoCommand::UsageHistory(task));
+            }
             return;
         }
         if is_release_command(&message.body) {
@@ -855,6 +877,7 @@ impl EngineLoop {
                 let actions = self.release.session_ended();
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
+                self.usage_history.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -915,6 +938,7 @@ impl EngineLoop {
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
+            EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1014,6 +1038,7 @@ impl EngineLoop {
                     let actions = self.release.session_ended();
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
+                    self.usage_history.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the

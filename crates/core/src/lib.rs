@@ -127,6 +127,8 @@ pub mod terminal;
 pub mod overview;
 // What Pods and Nodes use: the reading of metrics-server and its last hour.
 pub mod usage;
+// The same over the past, as the Prometheus of the cluster kept it.
+pub mod usage_history;
 // The issue list of the Issues screen: failing objects grouped by root cause, from the
 // state and the readings, merged on the certain causes of their chains.
 pub mod issues;

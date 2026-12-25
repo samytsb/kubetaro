@@ -17,7 +17,8 @@
 //!   its listbox of the five languages opens upward ([`crate::language`]). It is
 //!   locked while a protected action is under way, and stays usable over the dialogs.
 //! - "⋯": a small menu with "Réglages de l'assistant…" (its settings dialog,
-//!   [`super::assistant_settings`]) and "Rapport de diagnostic…", which opens the
+//!   [`super::assistant_settings`]), "Historique Prometheus…"
+//!   ([`super::prometheus_setting`]) and "Rapport de diagnostic…", which opens the
 //!   preview of the report ([`super::diagnostic`]), then the switch of the notifications
 //!   where the system has them ([`super::notify`]) and the one of the newer versions
 //!   ([`super::new_version`]); ↑ and ↓ move between them.
@@ -371,8 +372,8 @@ fn language_row_class(keyboard: bool, current: bool) -> &'static str {
 }
 
 /// The "⋯" button and its menu: "Créer depuis un YAML…", "Réglages de l'assistant…",
-/// "Rapport de diagnostic…", the switch of the notifications where the system has them, and
-/// the one of the newer versions.
+/// "Historique Prometheus…", "Rapport de diagnostic…", the switch of the notifications where
+/// the system has them, and the one of the newer versions.
 fn more_button(view: &View, inert: Option<&'static str>) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SIDEBAR_MORE);
@@ -465,15 +466,16 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
                             "{settings}"
                         }
                     }
+                    {super::prometheus_setting::menu_item(view, 2)}
                     li { role: "none",
                         button {
                             class: "option diagnostic-open",
                             r#type: "button",
                             role: "menuitem",
                             onmounted: move |event| {
-                                items.write().insert(2, event.data());
+                                items.write().insert(3, event.data());
                             },
-                            onfocus: move |_| index.set(2),
+                            onfocus: move |_| index.set(3),
                             onclick: move |_| {
                                 open_view
                                     .update(|ui| {
@@ -591,13 +593,13 @@ mod tests {
     fn the_keys_of_the_more_menu_know_the_switches() {
         use crate::ui::new_version::more_index;
         let mut ui = UiState::default();
-        assert_eq!(super::more_items(&ui), 3);
-        ui.new_version.on = Some(false);
-        assert_eq!((more_index(&ui), super::more_items(&ui)), (3, 4));
-        ui.notifications = Some(false);
-        assert_eq!((more_index(&ui), super::more_items(&ui)), (4, 5));
-        ui.new_version.on = None;
         assert_eq!(super::more_items(&ui), 4);
+        ui.new_version.on = Some(false);
+        assert_eq!((more_index(&ui), super::more_items(&ui)), (4, 5));
+        ui.notifications = Some(false);
+        assert_eq!((more_index(&ui), super::more_items(&ui)), (5, 6));
+        ui.new_version.on = None;
+        assert_eq!(super::more_items(&ui), 5);
     }
 
     /// A login waits: the rail says so in the tooltip of its mark, and "Annuler" is a button

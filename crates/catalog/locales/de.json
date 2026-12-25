@@ -1519,6 +1519,71 @@
     "{kind} {name} oder sein Namespace existiert nicht mehr (404): nichts wurde erstellt",
     "Das Objekt existiert nicht mehr (404): nichts wurde erstellt"
   ],
+  "code.usage_history.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i prüfen"
+  ],
+  "code.usage_history.forbidden.message": [
+    "Zugriff auf {name} für {user} verweigert (403)",
+    "Zugriff auf {name} verweigert (403)"
+  ],
+  "code.usage_history.not_found.action": [
+    "Einen anderen Service wählen"
+  ],
+  "code.usage_history.not_found.message": [
+    "Den Service {name} gibt es nicht (404)"
+  ],
+  "code.usage_history.not_prometheus.action": [
+    "Service, Port und Pfad prüfen"
+  ],
+  "code.usage_history.not_prometheus.message": [
+    "{name} antwortet nicht wie ein Prometheus"
+  ],
+  "code.usage_history.query_failed.action": [
+    "Neuer Versuch automatisch"
+  ],
+  "code.usage_history.query_failed.message": [
+    "{name} konnte die Kurven nicht berechnen: {message}",
+    "{name} konnte die Kurven nicht berechnen"
+  ],
+  "code.usage_history.refused.action": [
+    "Einen Service wählen, der ohne Passwort antwortet"
+  ],
+  "code.usage_history.refused.message": [
+    "{name} verlangt ein eigenes Konto: Die App nutzt nur das des Clusters"
+  ],
+  "code.usage_history.search_failed.message": [
+    "Die Services des Clusters lassen sich nicht auflisten"
+  ],
+  "code.usage_history.search_forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i prüfen"
+  ],
+  "code.usage_history.search_forbidden.message": [
+    "Zugriff auf die Services des ganzen Clusters für {user} verweigert (403)",
+    "Zugriff auf die Services des ganzen Clusters verweigert (403)"
+  ],
+  "code.usage_history.several_clusters.action": [
+    "Den Prometheus dieses Clusters wählen"
+  ],
+  "code.usage_history.several_clusters.message": [
+    "{name} enthält mehrere Cluster: Ihre Zahlen würden vermischt"
+  ],
+  "code.usage_history.timeout.action": [
+    "Neuer Versuch automatisch"
+  ],
+  "code.usage_history.timeout.message": [
+    "{name} hat nicht rechtzeitig geantwortet"
+  ],
+  "code.usage_history.too_large.message": [
+    "Die Antwort von {name} ist zu groß: Es wird nichts angezeigt"
+  ],
+  "code.usage_history.unreachable.action": [
+    "Pods und Port dieses Service prüfen"
+  ],
+  "code.usage_history.unreachable.message": [
+    "{name} antwortet nicht: kein bereiter Pod hinter diesem Service oder nicht auf diesem Port"
+  ],
   "code.watch.clock_jump.message": [
     "Zeitsprung oder Aufwachen aus dem Ruhezustand erkannt: Daten möglicherweise veraltet"
   ],
@@ -3142,6 +3207,25 @@
   "usage.title": "Verbrauch",
   "usage.used": "Genutzt",
   "usage.waiting": "Erste Messung läuft…",
+  "usage_history.above": "Oberhalb des Diagramms: weit über der Kurve",
+  "usage_history.containers_only": "Summe der Container des Node, ohne das System: Dieser Prometheus speichert die Gesamtmenge nicht.",
+  "usage_history.empty": "Prometheus hat für dieses Objekt in diesem Zeitraum nichts gespeichert: Die Kurve stammt von metrics-server.",
+  "usage_history.peak": "Spitze",
+  "usage_history.reading": "Prometheus wird gelesen…",
+  "usage_history.setting_asks": "Kubetaro geht über den API-Server, mit Ihrem Konto, und nur solange diese Kurven zu sehen sind. Die Zahlen werden nie gespeichert und nie an den Assistenten gegeben.",
+  "usage_history.setting_found": "Gefunden",
+  "usage_history.setting_hint": "Namespace, Name und Port, danach ein Pfad, falls nötig.",
+  "usage_history.setting_intro": "Die Kurven von CPU und Speicher reichen 24 Stunden und 7 Tage zurück, wenn der Cluster einen Prometheus hat. Wählen Sie seinen Service.",
+  "usage_history.setting_invalid": "Schreibweise: monitoring/prometheus-operated:9090",
+  "usage_history.setting_needs_context": "Öffnen Sie zuerst einen Kontext: Diese Wahl gilt nur für einen.",
+  "usage_history.setting_none": "Kein Service des Clusters sieht wie ein Prometheus aus.",
+  "usage_history.setting_open": "Prometheus-Verlauf…",
+  "usage_history.setting_searching": "Services des Clusters werden durchsucht…",
+  "usage_history.setting_service": "Service",
+  "usage_history.setting_title": "Prometheus-Verlauf",
+  "usage_history.setting_turn_off": "Ausschalten",
+  "usage_history.setting_use": "Verwenden",
+  "usage_history.source_hint": "Gelesen aus {service}. Jeder Punkt ist der CPU-Mittelwert und der höchste Speicherwert seit dem vorigen.",
   "why.affected": "Betroffen",
   "why.argo.also_reports": "Argo CD meldet außerdem {condition}",
   "why.argo.app.one": "{count} verwaltete Ressource ist nicht synchron oder nicht gesund",

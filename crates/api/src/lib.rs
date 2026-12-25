@@ -38,6 +38,7 @@ pub mod secret_values;
 pub mod text;
 pub mod time;
 pub mod usage;
+pub mod usage_history;
 pub mod view;
 
 pub use chain::ChainDocument;

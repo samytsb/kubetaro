@@ -111,7 +111,10 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::AssistantAsk { .. }
         | Command::AssistantStop { .. }
         | Command::AssistantClear
-        | Command::AssistantTest => None,
+        | Command::AssistantTest
+        | Command::ShowUsageHistory { .. }
+        | Command::HideUsageHistory
+        | Command::FindPrometheus => None,
     }
 }
 
@@ -187,7 +190,10 @@ impl<R: TableRow> Table<R> {
             | Command::AssistantAsk { .. }
             | Command::AssistantStop { .. }
             | Command::AssistantClear
-            | Command::AssistantTest => false,
+            | Command::AssistantTest
+            | Command::ShowUsageHistory { .. }
+            | Command::HideUsageHistory
+            | Command::FindPrometheus => false,
         };
         if changed {
             CommandOutcome::Applied

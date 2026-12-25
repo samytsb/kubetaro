@@ -657,6 +657,61 @@ fn namespaces_per_context_round_trip_and_merge_context_by_context() {
     );
 }
 
+/// The Prometheus of each context: written as people write a Service, merged context by
+/// context, gone with its entry. What is not a Service and its port is skipped at load.
+#[test]
+fn the_prometheus_of_a_context_round_trips_and_merges_context_by_context() {
+    use kd_api::usage_history::PrometheusTarget;
+    let dir = scratch("preferences-prometheus");
+    let path = dir.join("preferences.toml");
+    let target = |text: &str| PrometheusTarget::parse(text).expect("a Service and its port");
+    let operated = target("monitoring/prometheus-operated:9090");
+    let vm = target("vm/vmselect:8481/select/0/prometheus");
+    let join = |write: Option<std::thread::JoinHandle<()>>| {
+        write.expect("a write").join().expect("the writer thread");
+    };
+
+    let mine = PreferencesWriter::new(path.clone());
+    let theirs = PreferencesWriter::new(path.clone());
+    assert_eq!(
+        mine.prometheus("prod"),
+        None,
+        "none until the user picks one"
+    );
+    join(mine.set_prometheus("prod", Some(&operated)));
+    join(theirs.set_prometheus("a \"b\" = ]", Some(&vm)));
+    assert!(mine.set_prometheus("prod", Some(&operated)).is_none());
+    assert!(mine.set_prometheus("", Some(&operated)).is_none());
+    let text = std::fs::read_to_string(&path).expect("read back");
+    assert!(
+        text.contains("prod = \"monitoring/prometheus-operated:9090\"\n"),
+        "{text}"
+    );
+    let loaded = settings::load_preferences(&path).prometheus;
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded.get("prod"), Some(&operated));
+    assert_eq!(loaded.get("a \"b\" = ]"), Some(&vm));
+    assert!(!dir.join("settings.toml").exists(), "never settings.toml");
+
+    join(mine.set_prometheus("prod", None));
+    assert_eq!(mine.prometheus("prod"), None);
+    let loaded = settings::load_preferences(&path).prometheus;
+    assert_eq!(loaded.into_values().collect::<Vec<_>>(), [vm]);
+
+    std::fs::write(
+        &path,
+        "language = \"fr\"\n[prometheus]\nprod = \"monitoring/p:9090\"\nurl = \"http://p:9090\"\n\
+         climbs = \"a/b:1/../../secrets\"\nnumber = 3\n",
+    )
+    .expect("write");
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(loaded.language, Locale::Fr);
+    assert_eq!(
+        loaded.prometheus.into_iter().collect::<Vec<_>>(),
+        [("prod".to_string(), target("monitoring/p:9090"))]
+    );
+}
+
 /// Older versions wrote context labels in an `[environments]` table. Such a file still
 /// loads (the table is ignored, every other key is kept), and the next write leaves the
 /// table out.

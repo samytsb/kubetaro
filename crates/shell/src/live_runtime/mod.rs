@@ -59,6 +59,7 @@ mod secret_values_io;
 mod setup;
 mod shells_io;
 mod store_check;
+mod usage_history_io;
 pub(crate) mod version_io;
 mod watches;
 pub(crate) mod write_target;
@@ -92,6 +93,8 @@ mod secret_values_tests;
 mod shell_tests;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod usage_history_tests;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -171,6 +174,8 @@ pub(crate) enum EngineInput {
     ReleaseContent(crate::helm_content::ReleaseInput),
     /// What the read of the versions of a Deployment gave.
     Rollout(crate::rollout::RolloutInput),
+    /// What the Prometheus of the cluster gave, or the Services that look like one.
+    UsageHistory(crate::usage_history::UsageHistoryInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What a reading of metrics-server gave.
@@ -255,6 +260,9 @@ pub(crate) enum IoCommand {
     /// The versions of a Deployment to read, or the read in flight to forget (dropped
     /// outside a session: they are asked again once connected).
     Rollout(crate::rollout::RolloutTask),
+    /// The past of an object to read from the Prometheus of the cluster, the read in flight to
+    /// forget, or the Services to search (dropped outside a session too).
+    UsageHistory(crate::usage_history::UsageHistoryTask),
     /// The read of a port-forward object, a forward to start or one to stop.
     PortForward(crate::port_forward::ForwardTask),
     /// Stop.

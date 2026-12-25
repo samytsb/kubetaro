@@ -158,7 +158,8 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   sync sign while one reconnects); a folded section or group adds up what it hides. The foot: the "Assistant" entry ⌘J (opens and closes the
   assistant panel, marked while it is open), the connection with the identity (or
   "Cancel") on the line under it, the language button (its menu opens upward), "⋯" with
-  "Assistant settings…", "Diagnostic report…", on macOS the switch "Notify me of new
+  "Assistant settings…", "Prometheus history…" (`src/prometheus_setting.rs`, M7),
+  "Diagnostic report…", on macOS the switch "Notify me of new
   issues" (`src/notify.rs`) and the switch "Tell me about new versions" (`src/new_version.rs`;
   ↑ ↓ between them), and above them the last notice and a newer version of the app (N1). Folded (`b`, or under 1 350 px of width until the user chose), it is a rail
   of icons (`ui/icons/frame.rs`: one icon, one meaning): a name is a tooltip, a count a
@@ -417,6 +418,9 @@ src/
                them; when is the rule of kd-shell (issue_news)
   new_version.rs  the newer versions of the app (N1): the switch, what the foot shows, and
                the watch of kd-shell (new_version) behind them
+  usage_history.rs  the past of the CPU and memory in the charts of a detail (M6): what the
+               host is asked for, its answer, the points joined to the present
+  prometheus_setting.rs  "Prometheus history…" (M7): the Service picked for the context
   table.rs     virtual window math, reveal scroll, sort toggling, status tones,
                stale scopes, list progress
   chain.rs     chain layout: track items (nodes, edges, groups), tones, tags,

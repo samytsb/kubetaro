@@ -76,6 +76,10 @@
 //! # The namespaces picked for every list, per context.
 //! [namespaces]
 //! "prod-eu-west" = ["payments", "web"]
+//!
+//! # The Prometheus the charts of the CPU and memory go back in time with, per context.
+//! [prometheus]
+//! "prod-eu-west" = "monitoring/prometheus-operated:9090"
 //! ```
 //!
 //! - `language`: the language of the sidebar foot menu.
@@ -122,6 +126,9 @@
 //!   [`MAX_SAVED_NAMESPACES`] namespaces per context; a context name longer than
 //!   [`MAX_SAVED_NAME_BYTES`] holds for the run only. An entry that is not a namespace
 //!   name is skipped.
+//! - `[prometheus]`: the Service that answers like a Prometheus, per context where the user
+//!   picked one in "Prometheus history…" ([`PreferencesWriter::set_prometheus`]). A context
+//!   without an entry asks none. The same limits as `[namespaces]`.
 //!
 //! Reading it never fails, and each key is read on its own: a missing file gives the
 //! defaults; a file that cannot be read or is not valid TOML gives the defaults; a
@@ -138,6 +145,8 @@
 //! Writing serializes with the `toml` crate: a context name or a path is always a TOML
 //! string, whatever it holds (quotes, newlines, `]`, `=`, unicode), and can never add
 //! or change another key.
+
+mod prometheus;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -706,6 +715,8 @@ pub struct Preferences {
     /// The namespaces picked for every list, per context name (`[namespaces]`): each
     /// set sorted and never empty (a context with every namespace has no entry).
     pub namespaces: BTreeMap<String, BTreeSet<String>>,
+    /// The Prometheus of each context where the user picked one (`[prometheus]`).
+    pub prometheus: BTreeMap<String, kd_api::usage_history::PrometheusTarget>,
 }
 
 /// Reads the preferences at `path`. Never fails: a missing file gives the defaults
@@ -801,6 +812,7 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         Some(_) => ignored("assistant is not a table"),
     }
     preferences.namespaces = read_namespaces(table.get("namespaces"), &ignored);
+    preferences.prometheus = prometheus::read(table.get("prometheus"), &ignored);
     Some(preferences)
 }
 
@@ -988,6 +1000,8 @@ struct WrittenPreferences<'a> {
     assistant: Option<WrittenAssistant<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     namespaces: BTreeMap<&'a str, Vec<&'a str>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    prometheus: BTreeMap<&'a str, String>,
 }
 
 /// The `[assistant]` table as written (never the key).
@@ -1019,6 +1033,8 @@ const PREFERENCES_HEADER: &str = "\
 # never in this file).
 # [namespaces]: the namespaces picked for every list, per context (restored when
 # the context is opened again).
+# [prometheus]: the Service whose Prometheus gives the past of the CPU and memory, per
+# context (namespace/service:port; without it, none is asked).
 ";
 
 /// The text of `preferences`, as [`save_preferences`] writes it. A `last_context` longer
@@ -1071,6 +1087,7 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         new_version: preferences.new_version.written(),
         assistant,
         namespaces,
+        prometheus: prometheus::written(&preferences.prometheus),
     };
     let body = toml::to_string(&written).map_err(io::Error::other)?;
     let mut text = String::from(PREFERENCES_HEADER);
@@ -1198,6 +1215,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         new_version,
         assistant,
         namespaces,
+        prometheus: prometheus::merged(&base.prometheus, &mine.prometheus, &theirs.prometheus),
     }
 }
 

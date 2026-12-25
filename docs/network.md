@@ -173,6 +173,7 @@ The app sends these requests for as long as a context is connected, on any scree
     of its turns.
   - A server that pushes back gets the same pauses as for the overview readings.
   - The numbers stay in memory, for an hour at most.
+  - The past before that comes from your Prometheus, only if you pick one ([below](#what-you-start-yourself)).
 - **Discovery and identity.** GETs for discovery and the server version, and one `POST`
   of a `SelfSubjectReview` per connection attempt to learn who you are. The API server
   stores nothing for it.
@@ -205,6 +206,22 @@ The app sends these requests for as long as a context is connected, on any scree
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
   Deployment changes, 3 s apart at least, and stop when you leave it.
+- **"Prometheus history…", off until you pick a Service.** For each context on its own:
+  - Opening the setting LISTs the Services of the cluster once, names and labels with their
+    ports, in pages of 500, 10 pages at most, to propose those that look like a Prometheus.
+  - Once you picked one, the charts of a Pod, a Node or a workload send two GETs, one for the
+    CPU and one for the memory, to
+    `/api/v1/namespaces/<ns>/services/<service>:<port>/proxy/api/v1/query_range` (with the
+    path of your server before `/api/v1/query_range` when it has one). They go through the API
+    server with your account, which needs `get` on `services/proxy`. The app never contacts
+    the Prometheus itself, and has no address nor password for it.
+  - The query holds the names of the object and its namespace. The API server writes it in its
+    audit logs, and Prometheus may in its own.
+  - They are sent when the charts show and when you pick a period, then again every 2 minutes
+    for one hour, every 10 minutes for 24 hours and every hour for 7 days, and stop when you
+    leave the object. An answer has 20 s and 1 MiB at most. After a failure they wait 2
+    minutes, after a refusal 10.
+  - The numbers stay in memory. They are never written on disk nor given to the assistant.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.

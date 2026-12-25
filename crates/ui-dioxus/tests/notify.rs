@@ -72,7 +72,7 @@ fn the_switch_is_the_last_item_and_says_whether_it_is_on() {
     let open = SidebarFold::Open;
     let off = render("notify-off", Some(false), Locale::Fr, open);
     let off = menu(&off);
-    assert_eq!(off.matches("<button").count(), 4);
+    assert_eq!(off.matches("<button").count(), 5);
     let at = |needle: &str| off.find(needle).expect("an item");
     assert!(at("Créer depuis un YAML…") < at("Rapport de diagnostic…"));
     assert!(at("Rapport de diagnostic…") < at("Notifier les nouveaux problèmes"));
@@ -94,12 +94,12 @@ fn the_switch_is_the_last_item_and_says_whether_it_is_on() {
     assert!(menu(&night).contains("class=\"box on\""));
 }
 
-/// A system without notifications has the three items that open something, and nothing about
+/// A system without notifications has the four items that open something, and nothing about
 /// them.
 #[test]
 fn there_is_no_switch_where_the_system_shows_no_notification() {
     let html = render("notify-none", None, Locale::Fr, SidebarFold::Open);
-    assert_eq!(menu(&html).matches("<button").count(), 3);
+    assert_eq!(menu(&html).matches("<button").count(), 4);
     assert!(!html.contains("menuitemcheckbox"));
 }
 
