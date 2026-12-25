@@ -72,6 +72,7 @@ pub mod pod_files;
 pub mod pod_shell;
 pub mod reach;
 pub mod release_changes;
+pub mod rights;
 pub mod rollout;
 pub mod room;
 pub mod strings;
