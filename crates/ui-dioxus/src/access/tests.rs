@@ -829,7 +829,7 @@ fn enter_goes_from_an_account_to_its_role_and_back_again() {
 /// A click on a row does what Enter does, but a right only unfolds: its names are the links.
 #[test]
 fn a_click_opens_an_account_and_unfolds_a_right() {
-    let rows = |report: &AccessReport, ui: &UiState| -> Vec<Row> {
+    let rows = |report: &AccessReport, ui: &UiState| -> Vec<Box<Row>> {
         french(report, &ui.access)
             .lines
             .into_iter()

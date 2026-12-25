@@ -578,7 +578,7 @@ pub enum Line {
     /// The title of a section, and how many rows it has.
     Section(String, u64),
     /// A row.
-    Row(Row),
+    Row(Box<Row>),
     /// A folded line.
     Fold(Fold),
     /// Text under a row: all its resources, or how many rows are not shown.
@@ -1148,7 +1148,7 @@ impl Words<'_> {
                     Tone::Muted,
                 ));
             }
-            lines.push(Line::Row(Row {
+            lines.push(Line::Row(Box::new(Row {
                 parent: parent.map(str::to_string),
                 icon: Some(Icon::Account(account.kind)),
                 name,
@@ -1160,7 +1160,7 @@ impl Words<'_> {
                 open,
                 enter: Enter::Rights(account.clone()),
                 id: id.clone(),
-            }));
+            })));
             if open == Some(true) {
                 self.grants(lines, &id, holder);
             }
@@ -1199,8 +1199,8 @@ impl Words<'_> {
         held: &[Held],
         place: &AccessPlace,
         source: &AccessSource,
-    ) -> Row {
-        Row {
+    ) -> Box<Row> {
+        Box::new(Row {
             id,
             parent: Some(parent.to_string()),
             icon: None,
@@ -1219,7 +1219,7 @@ impl Words<'_> {
                 },
                 &source.role,
             )),
-        }
+        })
     }
 
     /// "Pods, Deployments, Services, ConfigMaps and 41 others".
@@ -1546,7 +1546,7 @@ impl Words<'_> {
         }
         let all_resources = texts.len() > MAX_RESOURCES;
         let open = (all_resources || row.sources.len() > 1).then(|| self.is_open(&id));
-        lines.push(Line::Row(Row {
+        lines.push(Line::Row(Box::new(Row {
             parent: parent.map(str::to_string),
             icon: Some(Icon::Right(row.group)),
             name,
@@ -1560,7 +1560,7 @@ impl Words<'_> {
                 .opens
                 .map_or(Enter::Toggle, Enter::Open),
             id: id.clone(),
-        }));
+        })));
         if open != Some(true) {
             return;
         }
@@ -1589,7 +1589,7 @@ impl Words<'_> {
     fn ways(&self, right: SensitiveRight, held: &[Held]) -> Option<String> {
         let texts = |held: &[Held]| {
             let texts = resource_texts(self.catalog, self.kinds, held);
-            (!texts.is_empty()).then(|| texts)
+            (!texts.is_empty()).then_some(texts)
         };
         match right {
             SensitiveRight::CreatePods => {
@@ -1608,7 +1608,8 @@ impl Words<'_> {
                 Some(self.catalog.text_with(keys::WITH, &[("kinds", &said)]))
             }
             SensitiveRight::ChangeRights | SensitiveRight::PassLimits => {
-                Some(self.some_resources(held)).filter(|_| held.iter().all(|h| h.resource != "*"))
+                let named = held.iter().all(|held| held.resource != "*");
+                named.then(|| self.some_resources(held))
             }
             _ => None,
         }

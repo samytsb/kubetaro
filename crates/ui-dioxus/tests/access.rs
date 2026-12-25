@@ -503,7 +503,7 @@ fn it_holds_in_a_small_window_in_every_language_and_with_many_rows() {
     answer.people.rows = (0..500)
         .map(|index| {
             holder(
-                Account::user(&format!("person-{index}@example.com")),
+                Account::user(format!("person-{index}@example.com")),
                 &[held("secrets", &["get", "list", "watch"])],
                 "payments",
                 &[],
