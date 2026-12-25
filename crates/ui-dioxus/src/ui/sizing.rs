@@ -22,9 +22,6 @@ const SKELETON_ROWS: usize = 6;
 /// The DOM id of the YAML to copy.
 const YAML_ID: &str = "rsz-yaml";
 
-/// The height of a row, in pixels: the panel under it brings it into view too.
-const ROW_HEIGHT: f64 = 38.0;
-
 /// The page as it is now, from the state of the last render or of a key.
 fn page_of(view: &View, ui: &crate::state::UiState) -> Option<Page> {
     let report = crate::sizing::shown(view.data.sizing.as_deref(), ui.prometheus.as_ref())?;
@@ -181,37 +178,32 @@ pub fn screen(view: &View) -> Element {
     }
 }
 
-/// Brings the row `key`, or what is under it, into view at the nearest edge, below the filter
-/// row, which stays over the page (best effort).
-pub fn reveal(handles: Handles, key: &str) {
-    reveal_from(handles, key, 0.0);
-}
-
-/// [`reveal`], with `above` pixels over the element kept in view first.
-fn reveal_from(handles: Handles, key: &str, above: f64) {
-    let item = handles.issue_rows.read().get(key).cloned();
+/// Brings the containers of the row `key` into view as it unfolds, and the row with them: it
+/// goes first when there is no place for both (best effort).
+fn reveal_panel(handles: Handles, key: &str) {
+    let mut open = handles.sizing_open;
+    // Back on the page, its scroll offset is the one that counts.
+    if open.peek().as_deref() == Some(key) {
+        return;
+    }
+    open.set(Some(key.to_string()));
+    let rows = handles.issue_rows.read();
+    let items = [rows.get(&panel_key(key)).cloned(), rows.get(key).cloned()];
     let scroller = handles.table.peek().clone();
-    let bar = handles.sizing_bar.peek().clone();
-    let (Some(item), Some(scroller), Some(bar)) = (item, scroller, bar) else {
+    let bar = handles.filter_row.peek().clone();
+    let Some(scroller) = scroller else {
         return;
     };
     spawn(async move {
-        let (Ok(row), Ok(area), Ok(bar), Ok(offset)) = (
-            item.get_client_rect().await,
-            scroller.get_client_rect().await,
-            bar.get_client_rect().await,
-            scroller.get_scroll_offset().await,
-        ) else {
-            return;
-        };
-        let clear = (area.min_y() + bar.height(), area.max_y());
-        let item = (row.min_y() - above, row.max_y());
-        if let Some(top) = crate::chain::nearest_scroll_top(item, clear, offset.y) {
-            let _ = scroller
-                .scroll(PixelsVector2D::new(offset.x, top), ScrollBehavior::Instant)
-                .await;
+        for item in items.into_iter().flatten() {
+            let _ = super::scroll_below(&item, &scroller, bar.as_ref()).await;
         }
     });
+}
+
+/// The DOM key of what is under the row `key`.
+fn panel_key(key: &str) -> String {
+    format!("{key}/panel")
 }
 
 /// Grey bars where the rows will be, before the first answer.
@@ -253,7 +245,7 @@ fn no_prometheus(view: &View) -> Element {
 // ---------------------------------------------------------------- the filter row
 
 fn filter_row(view: &View) -> Element {
-    let mut bar = view.handles.sizing_bar;
+    let mut bar = view.handles.filter_row;
     let read = view.ui.prometheus.is_some().then(|| read_at(view));
     rsx! {
         div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
@@ -321,6 +313,12 @@ fn answer(view: &View, page: &Page) -> Element {
     let catalog = view.catalog();
     let current = crate::sizing::current_id(page, &view.ui.sizing);
     let has_rows = page.lines.iter().any(|line| matches!(line, Line::Row(_)));
+    let unfolded = |line: &Line| matches!(line, Line::Row(row) if row.panel.is_some());
+    if !page.lines.iter().any(unfolded) {
+        // Not reactive: the next row to unfold is brought into view.
+        let mut open = view.handles.sizing_open;
+        open.set(None);
+    }
     let lines: Vec<Element> = page
         .lines
         .iter()
@@ -636,8 +634,9 @@ fn fold(view: &View, group: Group, title: &str, text: &str, open: bool, on: bool
 
 fn draw_panel(view: &View, row: &Row, panel: &Panel) -> Element {
     let catalog = view.catalog();
-    let key = format!("{}/panel", row.id);
+    let key = panel_key(&row.id);
     let mount_key = key.clone();
+    let row_key = row.id.clone();
     let handles = view.handles;
     let mut mounted_rows = handles.issue_rows;
     let head = [
@@ -681,8 +680,7 @@ fn draw_panel(view: &View, row: &Row, panel: &Panel) -> Element {
             role: "listitem",
             onmounted: move |event| {
                 mounted_rows.write().insert(mount_key.clone(), event.data());
-                // What unfolds under the last row on screen is brought into view with it.
-                reveal_from(handles, &mount_key, ROW_HEIGHT);
+                reveal_panel(handles, &row_key);
             },
             div { class: "rsz-what",
                 table { class: "rsz-t",

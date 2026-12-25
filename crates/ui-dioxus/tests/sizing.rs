@@ -246,6 +246,7 @@ fn a_page_that_misses_something_says_so() {
 
     let mut nothing = report();
     nothing.workloads.clear();
+    nothing.read_at = None;
     nothing.failed = incomplete_report().failed;
     let html = page("sizing-failed", nothing, &sizing_ui());
     let text = text(center(&html));
@@ -257,6 +258,8 @@ fn a_page_that_misses_something_says_so() {
         ],
     );
     assert!(!text.contains("réservés"), "{text}");
+    assert!(!text.contains("lus à"), "{text}");
+    assert!(!self::text(&html).contains("Tout 0"), "nothing was counted");
 }
 
 #[test]

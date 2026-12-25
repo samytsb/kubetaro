@@ -673,7 +673,7 @@ fn the_keys_walk_unfold_and_copy() {
     assert_eq!(selected(&ui), "StatefulSet/cache/redis");
     assert_eq!(
         down.effects,
-        [Effect::RevealSizing("StatefulSet/cache/redis".to_string())]
+        [Effect::RevealIssue("StatefulSet/cache/redis".to_string())]
     );
     press(&mut ui, &report, KeyInput::plain(KeyName::Enter));
     let redis = key(SizedKind::StatefulSet, "cache", "redis");

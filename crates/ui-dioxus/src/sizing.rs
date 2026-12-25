@@ -1323,7 +1323,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
         && toggles(stop.open)
     {
         toggle(ui, stop);
-        return KeyOutcome::handled(vec![Effect::RevealSizing(stop.id.clone())]);
+        return KeyOutcome::handled(vec![Effect::RevealIssue(stop.id.clone())]);
     }
     let last = stops.len().saturating_sub(1);
     let target = if input.is_char("j") || input.is(&KeyName::ArrowDown) {
@@ -1347,7 +1347,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
         return KeyOutcome::handled(Vec::new());
     };
     ui.sizing.selected = Some(stop.id.clone());
-    KeyOutcome::handled(vec![Effect::RevealSizing(stop.id.clone())])
+    KeyOutcome::handled(vec![Effect::RevealIssue(stop.id.clone())])
 }
 
 #[cfg(test)]

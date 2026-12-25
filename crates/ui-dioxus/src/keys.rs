@@ -408,15 +408,11 @@ pub enum Effect {
     /// Scroll the current match of the log search into view, once the log buffer follows
     /// the level filter and the search of the tab (`⇧E` changes the filter).
     ShowLogMatch,
-    /// Scroll the row (or group header) of the Issues screen with this key into view,
-    /// at the nearest edge ([`crate::issues::stop_key`]).
+    /// Scroll the row (or group header) with this key into view, at the nearest edge below
+    /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
+    /// changed, on the one of the access rights ([`crate::access::stops`]) and on the
+    /// right-sizing page ([`crate::sizing::stops`]).
     RevealIssue(String),
-    /// Scroll the row of the page of the access rights with this key into view
-    /// ([`crate::access::stops`]).
-    RevealRight(String),
-    /// Scroll the row of the page "Right-sizing" with this key into view
-    /// ([`crate::sizing::stops`]).
-    RevealSizing(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
     CopySizing,
     /// Open this context (Enter or a click in the picker, a context of the palette):
