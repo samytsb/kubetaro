@@ -43,8 +43,8 @@ use kd_core::assistant::tools::{
 use kd_core::assistant::wire::STOPPED_BEFORE_ANSWERING;
 use kd_core::assistant::{
     AssistantFailure, Caps, Endpoint, History, LlmClient, PromptFacts, ResultCap, RoundOutcome,
-    Sealed, ToolCall, WireMessage, hide_env_values, kept_calls, seal, seal_at_most, seal_question,
-    system_prompt,
+    Sealed, ToolCall, WireMessage, hide_typed_values, kept_calls, seal, seal_at_most,
+    seal_question, system_prompt,
 };
 use kd_core::live::{ApiTransport, ProxyEnv};
 use kd_core::pod_logs::{LogOpen, LogRequest, LogStart, open_logs};
@@ -826,7 +826,7 @@ impl Question<'_> {
         let result = match fetched {
             Err(refusal) => Err(refusal),
             Ok(ObjectOutcome::Found(mut object)) => {
-                let hidden = hide_env_values(&mut object);
+                let hidden = hide_typed_values(&mut object);
                 let mut text = object_yaml(resolved.key.kind, &object).as_str().to_string();
                 if let Some(line) = &resolved.keys_line {
                     if !text.is_empty() && !text.ends_with('\n') {

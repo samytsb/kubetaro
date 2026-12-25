@@ -1873,6 +1873,7 @@ mod tests {
                 job: None,
                 sync: None,
                 rollback: None,
+                application: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

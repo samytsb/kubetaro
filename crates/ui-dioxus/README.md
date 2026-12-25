@@ -104,10 +104,12 @@ has a right, the rights of an account, an answer that misses something, the popo
 (`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
 in every language. `tests/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
 raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-raise`,
-`sizing-lower`, `sizing-incomplete`, `sizing-empty`...), by day and by night, and in small windows. `tests/smoke.rs` writes the picker, the
-Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
-tables
-and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
+`sizing-lower`, `sizing-incomplete`, `sizing-empty`...), by day and by night, and in small windows.
+`tests/application.rs` writes what an Argo CD Application deploys and deployed,
+and the popup that takes it back (`application-resources`, `application-history`,
+`application-popup`...), by day and by night, and at 1100 x 760 in every language.
+`tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
+Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
 of a real `LiveHost` (`live-approval`, `live-device-code`, `live-expired`...). The
 fixture pages render as the live host does: a fixture is connected as `kind-admin`
@@ -501,6 +503,10 @@ src/
   restart.rs   startup guard of live mode, relaunch after a core panic
   diagnostic.rs  what the UI adds to the diagnostic report (UI stack, locale, restarts)
   argo.rs      the Applications as plain data: the counts of their sidebar entry, tones
+  argo_tabs.rs what an Application deploys and deployed, as plain data (G1 to G7 of
+               `docs/behaviour.md`): ArgoTabs (filter, rows chosen, scrolls), the rows and their
+               order, what is refused, the keys
+  argo_tabs/tests.rs  its tests
   cert_manager.rs  the Certificates as plain data: the counts of their sidebar entry,
                expiry windows, tones
   why_chain.rs the one model of the shared "Why?" and its adapters (the chain of
@@ -511,6 +517,7 @@ src/
                renders: a Pods table resyncing from the cache, the ESO view, the S1
                chain, the multi-track chain and S4, the twelve contexts of the picker
   fixture/helm.rs      invented Helm releases
+  fixture/argo.rs      an invented Application: its resources, its versions, its popup
   fixture/overview.rs  the Overview data of the fixtures (summary and series)
   fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
@@ -540,6 +547,8 @@ src/
                  not be read, sentence, rows, and the links "Its rights"
     sizing.rs    the right-sizing page: tabs, filter row, what could not be read, sentence, rows
                  with their bars, the containers and the YAML of the unfolded one
+    argo_tabs.rs the tabs "Resources" and "History" of an Application, their short form in its
+                 Overview, and the rows of the popup that takes it back
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -603,6 +612,7 @@ assets/changes.css   the page of what changed: rows, line of time, gaps; appende
 assets/access.css    the page of the access rights: tokens, answer, rows, folded lines; appended
                      after it
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
+assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

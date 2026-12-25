@@ -108,6 +108,8 @@ pub mod confirmed;
 
 pub mod operate;
 
+pub mod application;
+
 pub mod rollout;
 
 // The way of a request to a Service or through an Ingress, and where it stops.

@@ -99,6 +99,9 @@ sizing/       what the workloads ask for beside what they used over 7 days, for 
               `query` and `answer` (the three questions to the Prometheus and what it says),
               `rule` (the values proposed), `scalers` (the autoscalers that change them),
               `template` (the YAML to copy)
+application/  what an Argo CD Application deploys and deployed, from the object the detail already
+              reads, and the way back to a version of its history (a read, then one JSON patch of
+              its `operation` field); the settings of a source never leave it
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -354,6 +357,12 @@ namespaces into groups and says which one is asked next; `live_runtime/sizing_io
 reading, one group at a time, which stops with the page or the context. kd-core works the values
 out, and the UI gets one `kd_api::sizing::SizingReport`. In the app, `sizing.rs` puts it in words,
 `ui/sizing.rs` draws it, and `sizing/draft.rs` writes the values into the YAML of the editor.
+
+Argo CD Applications: `kd_api::application::ApplicationDepth` travels in the summary of the
+detail, so its two tabs ask for nothing. Going back to a version is one more protected action
+(`ProtectedAction::RollBackApplication`): in kd-shell, `live_runtime/application_io.rs` reads the
+Application for the popup and again at the button. In the app, `argo_tabs.rs` holds the rows, the
+filter and the keys, and `ui/argo_tabs.rs` draws them.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

@@ -290,7 +290,8 @@ const KINDS_WITHOUT_CONDITIONS: [&str; 20] = [
 
 /// Whether a summary field repeats what another part of the page already shows: the
 /// sync and the health of an Application in the header badges (when the list holds its
-/// row), its conditions in the Conditions section, the `Ready` of a Certificate or an
+/// row), its conditions in the Conditions section, its resources that drift in the section
+/// of their own, the `Ready` of a Certificate or an
 /// issuer (the header badge and the Conditions section) and its message when it is the
 /// message of that condition.
 fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: bool) -> bool {
@@ -302,6 +303,8 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
     match label {
         argo::SYNC | argo::HEALTH => badges,
         argo::CONDITION => !summary.conditions.is_empty(),
+        // "Ressources à regarder", under these lines.
+        argo::RESOURCE | argo::MORE_RESOURCES => summary.application.is_some(),
         cert::READY => ready.is_some() || badges,
         cert::READY_MESSAGE => ready
             .and_then(|ready| ready.message.as_deref())
@@ -360,6 +363,11 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         .as_ref()
         .filter(|_| !summary.ports.is_empty())
         .map(|key| super::ports::section(view, key, &summary.ports));
+    // The first resources to look at of an Application.
+    let watched = summary
+        .application
+        .as_deref()
+        .and_then(|depth| super::argo_tabs::watch_section(view, depth));
     // The versions of a Deployment, each with the way back to it.
     let versions = key
         .as_ref()
@@ -383,6 +391,9 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         }
         if let Some(ports) = ports {
             {ports}
+        }
+        if let Some(watched) = watched {
+            {watched}
         }
         if show_conditions {
             section { class: "dsec",

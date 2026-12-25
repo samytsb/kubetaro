@@ -223,7 +223,10 @@ fn on_dash(lines: &[String], block: Block, name: &str) -> Option<Block> {
 mod tests {
     use super::*;
 
-    fn proposal(containers: &[(&str, &[(&'static str, &'static str, &str)])]) -> Proposal {
+    /// The section, the key and the quantity of a value.
+    type Line<'a> = (&'static str, &'static str, &'a str);
+
+    fn proposal(containers: &[(&str, &[Line<'_>])]) -> Proposal {
         Proposal {
             containers: containers
                 .iter()

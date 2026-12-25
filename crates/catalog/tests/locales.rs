@@ -292,6 +292,7 @@ fn registry_keys() -> Vec<&'static str> {
     let mut keys: Vec<&'static str> = Vec::new();
     keys.extend_from_slice(kd_catalog::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::overview::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::application::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::lists::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::group::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::pod_files::ALL_KEYS);

@@ -51,6 +51,7 @@
 //!   guillemets) is applied to the templates by the catalog, never to a value; raw
 //!   cluster messages are never passed through it.
 
+pub mod application;
 pub mod chain_copy;
 pub mod chain_look;
 pub mod changes;
@@ -777,6 +778,7 @@ impl Catalog {
             | kd_api::ProtectedAction::Resync { .. }
             | kd_api::ProtectedAction::Renew { .. }
             | kd_api::ProtectedAction::Rollback { .. }
+            | kd_api::ProtectedAction::RollBackApplication { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }
