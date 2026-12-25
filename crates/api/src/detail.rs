@@ -114,9 +114,9 @@ impl DetailTab {
     }
 
     /// The tabs an object of `kind` shows, in display order: those of
-    /// [`DetailTab::for_kind`], Why only while the object fails (`failing`). A Service and
-    /// an Ingress always have it: only following the way of a request says whether it
-    /// stops ([`crate::reach`]).
+    /// [`DetailTab::for_kind`], Why only while the object fails (`failing`). A Service,
+    /// an Ingress and an HTTPRoute always have it: only following the way of a request says
+    /// whether it stops ([`crate::reach`]).
     pub fn for_object(kind: Kind, failing: bool) -> Vec<DetailTab> {
         DetailTab::for_kind(kind)
             .into_iter()
@@ -126,9 +126,9 @@ impl DetailTab {
 
     /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
     /// Pod and an ExternalSecret (the chain of the core), an Argo CD Application and a
-    /// cert-manager Certificate (read from their detail), a Service and an Ingress (the way
-    /// of a request, [`crate::reach`]). The other kinds show their relations in "Related"
-    /// only.
+    /// cert-manager Certificate (read from their detail), a Service, an Ingress and an
+    /// HTTPRoute (the way of a request, [`crate::reach`]). The other kinds show their
+    /// relations in "Related" only.
     pub fn has_why(kind: Kind) -> bool {
         match kind {
             Kind::Pod | Kind::ExternalSecret => true,
@@ -963,8 +963,8 @@ mod tests {
             [DetailTab::Overview, DetailTab::Events, DetailTab::Yaml]
         );
         assert!(DetailTab::for_kind(Kind::ExternalSecret).contains(&DetailTab::Why));
-        // Of the generic kinds, only Applications, Certificates, Services and Ingresses
-        // have a Why tab.
+        // Of the generic kinds, only Applications, Certificates, Services, Ingresses and
+        // HTTPRoutes have a Why tab.
         let resource = |group: &str, plural: &str| {
             Kind::Resource(crate::resources::ResourceId::of(group, plural))
         };
@@ -976,7 +976,11 @@ mod tests {
             DetailTab::for_kind(resource("cert-manager.io", "certificates"))
                 .contains(&DetailTab::Why)
         );
-        for way in [crate::reach::services(), crate::reach::ingresses()] {
+        for way in [
+            crate::reach::services(),
+            crate::reach::ingresses(),
+            crate::reach::http_routes(),
+        ] {
             assert!(
                 DetailTab::for_object(Kind::Resource(way), false).contains(&DetailTab::Why),
                 "the way of a request, broken or not"

@@ -599,11 +599,11 @@ pub enum Event {
         /// Where its versions stand.
         state: RolloutState,
     },
-    /// The way of a request to the Service, or through the Ingress, open in the detail
-    /// ([`crate::reach`]): sent when it opens, once it is read, then each time it is read
-    /// again.
+    /// The way of a request to the Service, or through the Ingress or the HTTPRoute, open in the
+    /// detail ([`crate::reach`]): sent when it opens, once it is read, then each time it is
+    /// read again.
     ReachUpdated {
-        /// The Service or the Ingress.
+        /// The Service, the Ingress or the HTTPRoute.
         object: ObjectKey,
         /// Where the reading stands.
         state: ReachState,

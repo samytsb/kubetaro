@@ -473,8 +473,8 @@ const RIGHTS: [Shortcut; 4] = [
     ),
 ];
 
-/// "Pourquoi" (Pods, External Secrets, Services and Ingresses: the other generic lists have
-/// no chain; the Why of an Application or a Certificate is in its detail, `w` there).
+/// "Pourquoi" (Pods, External Secrets, Services, Ingresses and HTTPRoutes: the other generic
+/// lists have no chain; the Why of an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
     line(
         Label::Text(text::SHORTCUTS_SHOW_CHAIN),
@@ -911,6 +911,7 @@ mod tests {
                 (on(Screen::ExternalSecrets), List::ExternalSecrets),
                 (on(services()), List::Kind(services())),
                 (on(ingresses()), List::Kind(ingresses())),
+                (on(http_routes()), List::Kind(http_routes())),
             ],
             Place::Chain => vec![
                 (eso_why, List::ExternalSecrets),
@@ -1054,6 +1055,10 @@ mod tests {
 
     fn ingresses() -> Screen {
         Screen::Kind(kd_api::reach::ingresses())
+    }
+
+    fn http_routes() -> Screen {
+        Screen::Kind(kd_api::reach::http_routes())
     }
 
     /// The views the core announces for the generic table of `list` (as kd-core's

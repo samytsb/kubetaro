@@ -97,12 +97,12 @@ rows of a list, their bar and menu, and the popup of a group action at each step
 (`group-pods`, `group-asking`, `group-result`...), each also by night, at 1100 x 700, and in
 the languages with the longest words. `tests/helm.rs` writes the Helm releases, their empty
 and limited lists, and each part of a release (`helm-list`, `helm-detail`, `helm-values`...),
-by day and by night. `tests/reach.rs` writes the "Pourquoi ?" of a Service and of an Ingress,
-broken at each place and whole (`reach-label`, `reach-not-ready`, `reach-whole`...), by day and
-by night. `tests/access.rs` writes the access rights: who has a right, the rights of an account,
-an answer that misses something, the popovers (`access-who`, `access-account`,
-`access-incomplete`...), by day and by night, and at 1100 x 700 in every language.
-`tests/smoke.rs` writes the picker, the
+by day and by night. `tests/reach.rs` writes the "Pourquoi ?" of a Service, an Ingress and an
+HTTPRoute, broken at each place and whole (`reach-label`, `reach-not-ready`,
+`reach-route-refused`...), by day and by night. `tests/access.rs` writes the access rights: who
+has a right, the rights of an account, an answer that misses something, the popovers
+(`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
+in every language. `tests/smoke.rs` writes the picker, the
 Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
 tables
 and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,

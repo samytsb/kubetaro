@@ -1,20 +1,22 @@
-//! The adapter of the way of a request ([`kd_api::reach`]): the "Pourquoi ?" of a Service and
-//! of an Ingress. Rules W1 to W7 of `docs/behaviour.md`.
+//! The adapter of the way of a request ([`kd_api::reach`]): the "Pourquoi ?" of a Service, of
+//! an Ingress and of an HTTPRoute. Rules W1 to W7 of `docs/behaviour.md`.
 //!
 //! The way is drawn as every other chain, what stops a request first: the Pods, their
-//! EndpointSlice, the Service, the Ingress. A proven problem is the cause; a serious one the
-//! app is not sure of is a probable cause; a weaker one stays in "Autres pistes". Without a
-//! cause the whole way is drawn, with what was checked, and that the app sent nothing to the
-//! Service.
+//! EndpointSlice, the Service, the Ingress, or the HTTPRoute then its Gateways
+//! ([`gateway`]). A proven problem is the cause; a serious one the app is not sure of is a
+//! probable cause; a weaker one stays in "Autres pistes". Without a cause the whole way is
+//! drawn, with what was checked, and that the app sent nothing to the Service.
 
 use kd_api::detail::{DetailEvent, DetailEventType};
 use kd_api::reach::{
     Backing, BreakGravity, BreakKind, IngressHop, NearHop, PodHop, Reach, ReachBreak, ReachState,
-    ServiceHop, WorkloadHop, endpoint_slices,
+    RouteTo, ServiceHop, WorkloadHop, endpoint_slices, http_routes, ingresses,
 };
 use kd_catalog::reach::keys as reach_keys;
 
 use super::*;
+
+mod gateway;
 
 /// The ids of the steps that stand alone; those of the Pods and of the Services of an
 /// Ingress come from their names ([`stable_id`]).
@@ -24,6 +26,8 @@ const SLICE_ID: u32 = 2;
 const WORKLOAD_ID: u32 = 3;
 const CLASS_ID: u32 = 4;
 const TLS_ID: u32 = 5;
+const ROUTE_ID: u32 = 6;
+const GATEWAY_CLASS_ID: u32 = 7;
 const NAMED_ID: u32 = 100;
 
 /// How many Pods a sentence names.
@@ -33,7 +37,7 @@ const NAMED_PODS: usize = 3;
 /// a LoadBalancer has no address is in one of them).
 #[derive(Debug, Clone, Copy)]
 pub struct ReachInput<'a> {
-    /// The Service or the Ingress.
+    /// The Service, the Ingress or the HTTPRoute.
     pub key: &'a ObjectKey,
     /// Where the reading stands.
     pub state: &'a ReachState,
@@ -41,8 +45,8 @@ pub struct ReachInput<'a> {
     pub events: &'a [DetailEvent],
 }
 
-/// The "Why?" of a Service or an Ingress. `expanded` says whether the folded Pods or Services
-/// are unfolded, `others_open` whether "Autres pistes" is.
+/// The "Why?" of a Service, an Ingress or an HTTPRoute. `expanded` says whether the folded
+/// Pods or Services are unfolded, `others_open` whether "Autres pistes" is.
 pub fn reach_chain(
     catalog: &Catalog,
     input: ReachInput<'_>,
@@ -61,11 +65,7 @@ pub fn reach_chain(
         ReachState::Gone => WhyState::Empty(catalog.text(reach_keys::GONE)),
         ReachState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
-            let kind = if input.key.kind == Kind::Resource(kd_api::reach::ingresses()) {
-                "Ingress"
-            } else {
-                "Service"
-            };
+            let kind = start_kind(input.key);
             let namespace = input.key.namespace.as_deref();
             whole
                 .notes
@@ -83,6 +83,15 @@ pub fn reach_chain(
             };
             WhyState::Shown(Box::new(way.chain(expanded, others_open, context)))
         }
+    }
+}
+
+/// The kind of the object a way starts from.
+fn start_kind(start: &ObjectKey) -> &'static str {
+    match start.kind {
+        Kind::Resource(id) if id == ingresses() => "Ingress",
+        Kind::Resource(id) if id == http_routes() => "HTTPRoute",
+        _ => "Service",
     }
 }
 
@@ -385,6 +394,24 @@ impl Way<'_> {
             BreakKind::TlsSecretMissing { secret } => {
                 (reach_keys::TLS_MISSING, vec![("secret", safe(secret))])
             }
+            BreakKind::NoGateway
+            | BreakKind::GatewayMissing
+            | BreakKind::GatewayClassMissing { .. }
+            | BreakKind::GatewayNotReady { .. }
+            | BreakKind::ListenerNotReady { .. }
+            | BreakKind::RouteNotAccepted { .. }
+            | BreakKind::RouteUnanswered
+            | BreakKind::BackendRefused { .. }
+            | BreakKind::RulesLeftOut { .. }
+            | BreakKind::NoBackend => self.gateway_sentence(found),
+            BreakKind::NotGranted => {
+                let namespace = hop.and_then(|hop| hop.key.namespace.as_deref());
+                let namespace = safe(namespace.unwrap_or_default());
+                (
+                    reach_keys::NOT_GRANTED,
+                    vec![("namespace", namespace), name(), service()],
+                )
+            }
             BreakKind::ServiceMissing => (reach_keys::SERVICE_MISSING, vec![service()]),
             BreakKind::PortMissing { port } => (
                 reach_keys::PORT_MISSING,
@@ -416,20 +443,25 @@ impl Way<'_> {
         }
     }
 
-    /// How many routes of the Ingress the break concerns.
+    /// How many routes of the Ingress or of the HTTPRoute the break concerns.
     fn affected(&self, found: &ReachBreak) -> Option<String> {
-        let ingress = self.reach.ingress.as_ref()?;
-        let routes = u32::try_from(ingress.routes.len()).unwrap_or(u32::MAX);
+        let (routes, more) = self.reach.routes()?;
+        let to = |test: &dyn Fn(&RouteTo) -> bool| {
+            let concerned = routes.iter().filter(|route| test(&route.to)).count();
+            u32::try_from(concerned).unwrap_or(u32::MAX)
+        };
+        // The routes that are not listed may be about it too: no number is better than a
+        // wrong one.
         let count = match (&found.what, self.service(found)) {
-            (BreakKind::ClassMissing { .. }, _) => routes.saturating_add(ingress.more_routes),
-            // The routes that are not listed may be about it too: no number is better than
-            // a wrong one.
-            (_, Some(hop)) if ingress.more_routes == 0 => {
-                let to_it = ingress
-                    .routes
-                    .iter()
-                    .filter(|route| route.service.as_deref() == Some(hop.key.name.as_str()));
-                u32::try_from(to_it.count()).unwrap_or(u32::MAX)
+            (BreakKind::NoBackend, _) if more == 0 => to(&|to| *to == RouteTo::Nothing),
+            (_, Some(hop)) if more == 0 => to(&|to| is_to(to, &hop.key)),
+            (BreakKind::ClassMissing { .. }, _) => to(&|_| true).saturating_add(more),
+            (_, None)
+                if self.reach.route.is_some()
+                    && found.what != BreakKind::NoBackend
+                    && found.gravity == BreakGravity::Critical =>
+            {
+                to(&|_| true).saturating_add(more)
             }
             _ => 0,
         };
@@ -453,9 +485,10 @@ impl Way<'_> {
                     .iter()
                     .map(|(name, value)| (*name, value.as_str()))
                     .collect();
-                let who = match self.service(found) {
-                    Some(hop) => ("Service", &hop.key),
-                    None => ("Ingress", &self.reach.start),
+                let who = match (self.service(found), self.gateway(found)) {
+                    (Some(hop), _) => ("Service", &hop.key),
+                    (None, Some(hop)) => ("Gateway", &hop.key),
+                    (None, None) => (start_kind(&self.reach.start), &self.reach.start),
                 };
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
@@ -487,7 +520,18 @@ impl Way<'_> {
         let read = |read: &ChainRead| *read == ChainRead::Listed;
         let any = |test: &dyn Fn(&ServiceHop) -> bool| self.reach.services.iter().any(test);
         let ingress = self.reach.ingress.as_ref();
+        let gateways = || self.reach.route.iter().flat_map(|route| &route.gateways);
         let steps = [
+            ("HTTPRoute", self.reach.route.is_some()),
+            ("Gateway", gateways().any(|hop| read(&hop.read))),
+            (
+                "GatewayClass",
+                gateways().any(|hop| hop.class_read.as_ref().is_some_and(read)),
+            ),
+            (
+                "ReferenceGrant",
+                any(&|hop| hop.grants_read.as_ref().is_some_and(read)),
+            ),
             ("Ingress", ingress.is_some()),
             (
                 "IngressClass",
@@ -521,30 +565,23 @@ impl Way<'_> {
     /// The steps from the cause to the start.
     fn broken(&self, found: &ReachBreak) -> Vec<Block> {
         let catalog = self.catalog;
-        let namespace = self.reach.start.namespace.as_deref().unwrap_or_default();
-        let one = |kind: BlockKind, mut node: WhyNode, said: Said| {
-            node = node.with_sentence(said);
-            self.blame(&mut node, found);
-            vec![Block::Node(kind, Box::new(node))]
-        };
-        let missing = |id: u32, kind: &str, name: String| {
-            let mut node = link(id, kind, name, Tone::Critical).with_state(vec![part(
-                catalog.text(reach_keys::MISSING),
-                Tone::Critical,
-            )]);
-            node.absent = true;
-            node
+        let one = |kind: BlockKind, node: WhyNode, said: Said| {
+            vec![self.blamed(kind, node.with_sentence(said), found)]
         };
         let Some(hop) = self.service(found) else {
+            if let Some(route) = &self.reach.route {
+                return self.broken_at_the_gateway(found, route);
+            }
+            let namespace = self.reach.start.namespace.as_deref().unwrap_or_default();
             let mut blocks = match &found.what {
                 BreakKind::ClassMissing { class } => one(
                     BlockKind::IngressClass,
-                    missing(CLASS_ID, "IngressClass", safe(class)),
+                    self.missing(CLASS_ID, "IngressClass", safe(class)),
                     say(catalog, reach_keys::CLASS_MISSING_WHY, &[]),
                 ),
                 BreakKind::TlsSecretMissing { secret } => one(
                     BlockKind::TlsSecret,
-                    missing(TLS_ID, "Secret", safe(&format!("{namespace}/{secret}"))),
+                    self.missing(TLS_ID, "Secret", safe(&format!("{namespace}/{secret}"))),
                     say(catalog, reach_keys::TLS_MISSING_WHY, &[]),
                 ),
                 _ => return self.whole(),
@@ -552,12 +589,24 @@ impl Way<'_> {
             blocks.extend(self.ingress());
             return blocks;
         };
+        let namespace = safe(hop.key.namespace.as_deref().unwrap_or_default());
         let mut blocks = match &found.what {
+            BreakKind::NotGranted => {
+                let said = say(
+                    catalog,
+                    reach_keys::NOT_GRANTED_WHY,
+                    &[("namespace", &namespace)],
+                );
+                // Its ports prove nothing here.
+                let mut node = self.bare_service(hop);
+                node.raw = None;
+                one(BlockKind::Service, node, said)
+            }
             BreakKind::ServiceMissing => {
                 let said = say(
                     catalog,
                     reach_keys::SERVICE_MISSING_WHY,
-                    &[("namespace", &safe(namespace))],
+                    &[("namespace", &namespace)],
                 );
                 one(BlockKind::Service, self.service_node(hop, SERVICE_ID), said)
             }
@@ -642,12 +691,33 @@ impl Way<'_> {
             // A lead about a port number, or a break of the Ingress itself.
             _ => return self.whole(),
         };
-        blocks.extend(self.ingress());
+        blocks.extend(self.entry());
         blocks
     }
 
-    /// The whole way: the Pods, the EndpointSlice and the Service, then the Ingress; the
-    /// Services of an Ingress that has several stand side by side, without what is behind.
+    /// What a request comes in through: the Ingress, or the HTTPRoute and its Gateways.
+    fn entry(&self) -> Vec<Block> {
+        let ingress = self.ingress();
+        ingress.into_iter().chain(self.through_gateways()).collect()
+    }
+
+    /// An object that does not exist.
+    fn missing(&self, id: u32, kind: &str, name: String) -> WhyNode {
+        let state = self.catalog.text(reach_keys::MISSING);
+        let mut node =
+            link(id, kind, name, Tone::Critical).with_state(vec![part(state, Tone::Critical)]);
+        node.absent = true;
+        node
+    }
+
+    /// `node` as the cause.
+    fn blamed(&self, kind: BlockKind, mut node: WhyNode, found: &ReachBreak) -> Block {
+        self.blame(&mut node, found);
+        Block::Node(kind, Box::new(node))
+    }
+
+    /// The whole way: the Pods, the EndpointSlice and the Service, then the Ingress or the
+    /// HTTPRoute; several Services stand side by side, without what is behind.
     fn whole(&self) -> Vec<Block> {
         let mut blocks = match self.reach.services.as_slice() {
             [hop] => {
@@ -665,7 +735,8 @@ impl Way<'_> {
                 let mut nodes: Vec<WhyNode> = services
                     .iter()
                     .map(|hop| {
-                        self.service_node(hop, stable_id(NAMED_ID, &["Service", &hop.key.name]))
+                        let name = qualified_key(&hop.key);
+                        self.service_node(hop, stable_id(NAMED_ID, &["Service", &name]))
                     })
                     .collect();
                 unique_ids(&mut nodes, &[]);
@@ -682,7 +753,7 @@ impl Way<'_> {
                 )
             }
         };
-        blocks.extend(self.ingress());
+        blocks.extend(self.entry());
         blocks
     }
 
@@ -722,7 +793,7 @@ impl Way<'_> {
         match (upper, lower) {
             (BlockKind::IngressClass, BlockKind::Ingress) => text(reach_keys::EDGE_CLASS),
             (BlockKind::TlsSecret, BlockKind::Ingress) => Some(("TLS".to_string(), true)),
-            (BlockKind::Service, BlockKind::Ingress) => {
+            (BlockKind::Service, BlockKind::Ingress | BlockKind::HttpRoute) => {
                 let hop = match (main, self.reach.services.as_slice()) {
                     (Some(found), _) => self.service(found),
                     (None, [hop]) => Some(hop),
@@ -749,7 +820,7 @@ impl Way<'_> {
             (BlockKind::Pod, BlockKind::EndpointSlice) => text(reach_keys::EDGE_POINTS),
             (BlockKind::Pod, BlockKind::Service) => text(reach_keys::EDGE_SELECTS),
             (BlockKind::Workload, BlockKind::Service) => text(reach_keys::EDGE_SELECTS_OF),
-            _ => None,
+            _ => self.gateway_edge(main, upper, lower),
         }
     }
 
@@ -811,20 +882,14 @@ impl Way<'_> {
             node.tags = vec![start_tag(catalog)];
         }
         if !hop.exists {
-            let (key, tone) = match hop.read {
-                ChainRead::Listed => (reach_keys::MISSING, Tone::Critical),
-                ChainRead::Forbidden { .. } => (why_keys::READ_FORBIDDEN, Tone::Probable),
-                ChainRead::Unavailable { .. } => (why_keys::READ_UNAVAILABLE, Tone::Probable),
-                ChainRead::Loading => (why_keys::READ_LOADING, Tone::Probable),
-                ChainRead::Failed { .. } => (why_keys::READ_FAILED, Tone::Probable),
-            };
-            node.absent = true;
-            node.tone = tone;
-            return node.with_state(vec![part(catalog.text(key), tone)]);
+            return self.not_there(node, &hop.read);
         }
         node.object = Some(hop.key.clone());
         let pods = &hop.pods;
-        if selects(hop) && pods.read == ChainRead::Listed {
+        if hop.idle {
+            // Nothing is sent to it: whatever its Pods do, nothing is wrong.
+            node = node.with_state(vec![part(catalog.text(reach_keys::IDLE), Tone::Neutral)]);
+        } else if selects(hop) && pods.read == ChainRead::Listed {
             node.tone = match pods.ready {
                 // The EndpointSlices, which were just read, say otherwise.
                 0 if hop.slices.ready > 0 || self.at_zero(hop) => Tone::Neutral,
@@ -858,6 +923,20 @@ impl Way<'_> {
         };
         node.with_sentence(said)
             .with_raw("spec.ports", ports_text(hop))
+    }
+
+    /// `node` for an object that does not exist, or that could not be read.
+    fn not_there(&self, mut node: WhyNode, read: &ChainRead) -> WhyNode {
+        let (key, tone) = match read {
+            ChainRead::Listed => (reach_keys::MISSING, Tone::Critical),
+            ChainRead::Forbidden { .. } => (why_keys::READ_FORBIDDEN, Tone::Probable),
+            ChainRead::Unavailable { .. } => (why_keys::READ_UNAVAILABLE, Tone::Probable),
+            ChainRead::Loading => (why_keys::READ_LOADING, Tone::Probable),
+            ChainRead::Failed { .. } => (why_keys::READ_FAILED, Tone::Probable),
+        };
+        node.absent = true;
+        node.tone = tone;
+        node.with_state(vec![part(self.catalog.text(key), tone)])
     }
 
     /// The workload behind `hop` is at 0: a choice, nothing red about it.
@@ -1072,10 +1151,10 @@ impl Way<'_> {
             let more = self.reach.more_services;
             notes.push(say_count(catalog, reach_keys::NOT_FOLLOWED, more, &[]).into());
         }
-        if let Some(ingress) = self.reach.ingress.as_ref()
-            && ingress.more_routes > 0
+        notes.extend(self.gateway_notes());
+        if let Some((_, more)) = self.reach.routes()
+            && more > 0
         {
-            let more = ingress.more_routes;
             notes.push(say_count(catalog, reach_keys::MORE_ROUTES, more, &[]).into());
         }
         notes
@@ -1117,7 +1196,7 @@ impl Way<'_> {
     fn unread(&self) -> Vec<WhyNote> {
         let catalog = self.catalog;
         let namespace = self.reach.start.namespace.as_deref();
-        let mut notes: Vec<Option<WhyNote>> = Vec::new();
+        let mut notes: Vec<Option<WhyNote>> = self.unread_gateways();
         if let Some(ingress) = &self.reach.ingress {
             if let Some(read) = &ingress.class_read {
                 notes.push(unread_note(catalog, "IngressClass", read, None));
@@ -1127,6 +1206,10 @@ impl Way<'_> {
             }
         }
         for hop in &self.reach.services {
+            let namespace = hop.key.namespace.as_deref();
+            if let Some(read) = &hop.grants_read {
+                notes.push(unread_note(catalog, "ReferenceGrant", read, namespace));
+            }
             notes.push(unread_note(catalog, "Service", &hop.read, namespace));
             if !hop.exists {
                 continue;
@@ -1158,23 +1241,14 @@ impl Way<'_> {
         notes.into_iter().flatten().collect()
     }
 
-    /// The routes of the Ingress: what comes in, and where it goes.
+    /// The routes of the Ingress or of the HTTPRoute: what comes in, and where it goes.
     fn routes(&self) -> Option<Facts> {
-        let ingress = self.reach.ingress.as_ref()?;
-        let rows: Vec<(String, String, bool)> = ingress
-            .routes
+        let (routes, _) = self.reach.routes()?;
+        let rows: Vec<(String, String, bool)> = routes
             .iter()
-            .map(|route| match &route.service {
-                Some(service) => {
-                    let port = route.port.as_deref().map(|port| format!(":{port}"));
-                    let to = format!("{service}{}", port.unwrap_or_default());
-                    (safe(&route.from), safe(&to), true)
-                }
-                None => (
-                    safe(&route.from),
-                    self.catalog.text(reach_keys::RESOURCE_BACKEND),
-                    false,
-                ),
+            .map(|route| {
+                let (to, mono) = self.route_to(&route.to);
+                (safe(&route.from), to, mono)
             })
             .collect();
         (!rows.is_empty()).then(|| Facts {
@@ -1183,8 +1257,46 @@ impl Way<'_> {
         })
     }
 
+    /// Where a route goes, and whether that is only a name of the cluster.
+    fn route_to(&self, to: &RouteTo) -> (String, bool) {
+        let catalog = self.catalog;
+        match to {
+            RouteTo::Service {
+                namespace,
+                name,
+                port,
+                weight,
+            } => {
+                let mut text = String::new();
+                if self.reach.start.namespace.as_deref() != Some(namespace.as_str()) {
+                    text.push_str(&format!("{namespace}/"));
+                }
+                text.push_str(name);
+                if let Some(port) = port {
+                    text.push_str(&format!(":{port}"));
+                }
+                let text = safe(&text);
+                match weight {
+                    Some(weight) => {
+                        let values = [("to", text.as_str()), ("weight", &weight.to_string())];
+                        (catalog.text_with(reach_keys::WEIGHT, &values), true)
+                    }
+                    None => (text, true),
+                }
+            }
+            RouteTo::Other { name: Some(name) } => {
+                let name = safe(name);
+                let text = catalog.text_with(reach_keys::OTHER_BACKEND, &[("name", &name)]);
+                (text, true)
+            }
+            RouteTo::Other { name: None } => (catalog.text(reach_keys::RESOURCE_BACKEND), false),
+            RouteTo::Redirect => (catalog.text(reach_keys::REDIRECT), false),
+            RouteTo::Nothing => (catalog.text(reach_keys::WITHOUT_BACKEND), false),
+        }
+    }
+
     /// "Open <kind> ↵": the cause when it exists, the workload somebody scaled to 0, else the
-    /// next step of an Ingress.
+    /// next step of an Ingress or of an HTTPRoute.
     fn open(&self, main: Option<&ReachBreak>, cause: Option<&WhyNode>) -> Option<OpenAction> {
         let (kind, target) = match (main.map(|found| &found.what), cause) {
             (Some(BreakKind::ScaledToZero { workload }), _) => {
@@ -1192,17 +1304,24 @@ impl Way<'_> {
             }
             (Some(BreakKind::ClassMissing { .. }), _) => return None,
             (Some(_), Some(cause)) => (cause.kind.as_str(), cause.object.clone()?),
-            _ if self.reach.ingress.is_some() => {
+            _ if self.reach.routes().is_some() => {
                 let hop = self.reach.services.iter().find(|hop| hop.exists)?;
                 ("Service", hop.key.clone())
             }
             _ => return None,
         };
-        Some(OpenAction {
-            label: self.catalog.open_kind(&safe(kind)),
-            target,
-        })
+        let label = match kind {
+            "Gateway" => self.catalog.text(reach_keys::OPEN_GATEWAY),
+            kind => self.catalog.open_kind(&safe(kind)),
+        };
+        Some(OpenAction { label, target })
     }
+}
+
+/// Whether a route goes to `service`.
+fn is_to(to: &RouteTo, service: &ObjectKey) -> bool {
+    matches!(to, RouteTo::Service { namespace, name, .. }
+        if *name == service.name && service.namespace.as_deref() == Some(namespace.as_str()))
 }
 
 fn pod_node(key: &ObjectKey, tone: Tone) -> WhyNode {

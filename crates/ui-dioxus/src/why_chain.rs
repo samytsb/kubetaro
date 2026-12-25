@@ -16,9 +16,9 @@
 //!   the ACME Order and the Challenges; a Certificate that is its own cause (it expires
 //!   soon, its renewal is overdue) keeps the steps of its issuance under way in an
 //!   [`Aside`] under the chain;
-//! - [`reach_chain`]: a Service or an Ingress, from the way of a request the host followed
-//!   ([`kd_api::reach`]): the Service or the Ingress at the bottom, above it the steps up to
-//!   the first place where a request stops.
+//! - [`reach_chain`]: a Service, an Ingress or an HTTPRoute, from the way of a request the host
+//!   followed ([`kd_api::reach`]): that object at the bottom, above it the steps up to the
+//!   first place where a request stops, below an HTTPRoute the Gateways it is attached to.
 //!
 //! Rules shared by the four:
 //! - the cause is on top and the start at the bottom; a node is the cause, a link or
@@ -1396,6 +1396,12 @@ enum BlockKind {
     Service,
     /// An Ingress.
     Ingress,
+    /// The class of a Gateway.
+    GatewayClass,
+    /// A Gateway.
+    Gateway,
+    /// An HTTPRoute.
+    HttpRoute,
 }
 
 /// A block of an adapter: one node, or the folded group of siblings.

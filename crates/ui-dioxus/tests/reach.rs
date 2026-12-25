@@ -1,18 +1,22 @@
-//! The "Pourquoi ?" of a Service and of an Ingress on screen, rendered headless with
+//! The "Pourquoi ?" of a Service, an Ingress and an HTTPRoute on screen, rendered headless with
 //! dioxus-ssr in French: the way of a request, whole and broken at each place, its tab and
 //! its dot, and its keys. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
 use dioxus::prelude::*;
 use kd_api::detail::{DetailEvent, DetailEventType, DetailSummary, DetailTab};
-use kd_api::reach::{BreakGravity, BreakKind, IngressHop, Reach, ReachBreak, ServiceHop};
+use kd_api::reach::{
+    BreakGravity, BreakKind, GatewayHop, IngressHop, Reach, ReachBreak, Route, RouteHop, RouteTo,
+    ServiceHop,
+};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::reach::{
-    data, deployment, found, from_ingress, hop, ingress, ingress_hop, not_ready, pod, refused,
-    serve, service, stopped, to_service, without_pods, wrong_label,
+    at_gateway, data, deployment, found, from_ingress, from_route, gateway, hop, http_route,
+    ingress, ingress_hop, not_ready, pod, refused, route, route_hop, serve, service, stopped,
+    to_service, verdict, without_pods, wrong_label,
 };
 use kd_ui_dioxus::fixture::{NOW, detail_ui, resource_detail};
 use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
@@ -80,14 +84,15 @@ fn detail(start: ObjectKey, way: Option<Reach>, events: Vec<DetailEvent>) -> Fix
     let mut detail = resource_detail(start, Vec::new(), None);
     detail.events = events;
     if let DetailSummary::Resource(summary) = &mut detail.summary {
-        let ingress = detail.key == ingress();
-        summary.kind_name = if ingress { "Ingress" } else { "Service" }.to_string();
-        summary.api_version = if ingress {
-            "networking.k8s.io/v1"
+        let (kind, version) = if detail.key == ingress() {
+            ("Ingress", "networking.k8s.io/v1")
+        } else if detail.key == http_route() {
+            ("HTTPRoute", "gateway.networking.k8s.io/v1")
         } else {
-            "v1"
-        }
-        .to_string();
+            ("Service", "v1")
+        };
+        summary.kind_name = kind.to_string();
+        summary.api_version = version.to_string();
     }
     let mut fixture = live_fixture(detail);
     serve(&mut fixture);
@@ -216,7 +221,7 @@ fn an_ingress_that_sends_to_a_service_that_does_not_exist() {
             "Service shop/api",
             "1 route",
             "Introuvable",
-            "L'Ingress envoie vers un Service absent du namespace shop",
+            "Une règle envoie vers un Service absent du namespace shop",
             "envoie vers le port 8080",
             "Autres pistes (1)",
             "Le Secret TLS shop-tls n'existe pas",
@@ -336,6 +341,196 @@ fn a_load_balancer_that_waits_shows_its_event() {
             "n'a pas encore d'adresse externe",
             "SyncLoadBalancerFailed",
             "no available addresses in the pool",
+        ],
+    );
+}
+
+/// Two versions of the Service behind the Gateways `gateways`.
+fn canary(gateways: Vec<GatewayHop>) -> RouteHop {
+    let from = "shop.example.com/";
+    route_hop(
+        gateways,
+        vec![
+            route(from, "web", "80", Some(90)),
+            route(from, "web-next", "80", Some(10)),
+            Route {
+                from: "shop.example.com/old".to_string(),
+                to: RouteTo::Redirect,
+            },
+        ],
+    )
+}
+
+fn both() -> Vec<ServiceHop> {
+    vec![asked(hop("web"), "80"), asked(hop("web-next"), "80")]
+}
+
+fn closed() -> GatewayHop {
+    GatewayHop {
+        accepted: false,
+        ..gateway("public")
+    }
+}
+
+#[test]
+fn a_whole_way_from_the_gateway() {
+    let html = draw(
+        "reach-route-whole",
+        from_route(canary(vec![gateway("public")]), both(), Vec::new()),
+    );
+    in_order(
+        &html,
+        &[
+            "rien ne bloque sur le chemin vérifié",
+            "Vérifié : HTTPRoute, Gateway, Service, EndpointSlice, Pod, NetworkPolicy.",
+            "Service",
+            "envoie vers",
+            "HTTPRoute",
+            "Départ",
+            "Accepted",
+            "envoie vers",
+            "Gateway",
+            "Programmed",
+            "infra/public",
+            "Classe envoy",
+            "203.0.113.10",
+            "Routes",
+            "web:80, poids 90",
+            "web-next:80, poids 10",
+            "redirection",
+        ],
+    );
+    assert!(!html.contains("Cause racine") && !html.contains("Critique"));
+}
+
+#[test]
+fn a_gateway_that_refuses_the_route() {
+    let message = "No listener of the Gateway allows routes from the namespace shop";
+    let what = BreakKind::RouteNotAccepted {
+        verdict: verdict("Accepted", "NotAllowedByListeners", message),
+    };
+    let shut = at_gateway(what, BreakGravity::Critical, true, 0);
+    let html = draw(
+        "reach-route-refused",
+        from_route(canary(vec![closed()]), both(), vec![shut]),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "La Gateway",
+            "infra/public",
+            "n'accepte pas",
+            "Cause racine",
+            "HTTPRoute",
+            "shop/shop",
+            "3 routes",
+            "leurs allowedRoutes filtrent les namespaces",
+            "Accepted · NotAllowedByListeners",
+            message,
+            "n'accepte pas",
+            "Gateway",
+            "Routes",
+        ],
+    );
+    assert!(!html.contains("Ouvrir le HTTPRoute"), "it is already open");
+}
+
+#[test]
+fn a_listener_without_its_certificate_opens_the_gateway() {
+    let what = BreakKind::ListenerNotReady {
+        listener: "https".to_string(),
+        verdict: verdict(
+            "ResolvedRefs",
+            "InvalidCertificateRef",
+            "Secret infra/shop-tls does not exist",
+        ),
+    };
+    let found = at_gateway(what, BreakGravity::Attention, true, 0);
+    let html = draw(
+        "reach-route-listener",
+        from_route(canary(vec![gateway("public")]), both(), vec![found]),
+    );
+    in_order(
+        &html,
+        &[
+            "À surveiller",
+            "Le listener",
+            "n'est pas prêt",
+            "Gateway",
+            "infra/public",
+            "donne la raison : InvalidCertificateRef",
+            "ResolvedRefs · InvalidCertificateRef",
+            "Secret infra/shop-tls does not exist",
+            "rattachée à",
+            "HTTPRoute",
+            "Départ",
+            "Ouvrir la Gateway",
+        ],
+    );
+}
+
+#[test]
+fn a_route_to_a_pod_that_is_not_ready_is_read_from_top_to_bottom() {
+    let services = vec![asked(not_ready("web"), "80"), asked(hop("web-next"), "80")];
+    let html = draw(
+        "reach-route-not-ready",
+        from_route(
+            canary(vec![gateway("public"), gateway("internal")]),
+            services,
+            vec![stopped(BreakKind::NoPodReady)],
+        ),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "Pod shop/web-7d9f6b5c4-2xkqp",
+            "1 route",
+            "EndpointSlice",
+            "0/2 Pods prêts",
+            "envoie vers le port 80",
+            "HTTPRoute",
+            "Départ",
+            "infra/public",
+            "infra/internal",
+            "Ouvrir le Pod",
+        ],
+    );
+    assert!(
+        !html.contains("chain inline across"),
+        "more than four steps"
+    );
+}
+
+#[test]
+fn a_service_of_another_namespace_that_gives_no_right() {
+    let mut pay = asked(hop("web"), "80");
+    pay.key.namespace = Some("pay".to_string());
+    let to = RouteTo::Service {
+        namespace: "pay".to_string(),
+        name: "web".to_string(),
+        port: Some("80".to_string()),
+        weight: None,
+    };
+    let from = "shop.example.com/pay".to_string();
+    let hop = route_hop(vec![gateway("public")], vec![Route { from, to }]);
+    let html = draw(
+        "reach-route-grant",
+        from_route(hop, vec![pay], vec![stopped(BreakKind::NotGranted)]),
+    );
+    in_order(
+        &html,
+        &[
+            "Critique",
+            "Le namespace",
+            "n'autorise pas",
+            "Service",
+            "pay/web",
+            "ReferenceGrant",
+            "HTTPRoute",
+            "pay/web:80",
+            "Ouvrir le Service",
         ],
     );
 }

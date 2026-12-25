@@ -216,8 +216,8 @@ The app sends these requests for as long as a context is connected, on any scree
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
   Deployment changes, 3 s apart at least, and stop when you leave it.
-- **Opening a Service or an Ingress** follows the way of a request, to say where it stops. The
-  app sends nothing to the Service itself.
+- **Opening a Service, an Ingress or an HTTPRoute** follows the way of a request, to say where
+  it stops. The app sends nothing to the Service itself, nor to the Gateway.
   - A Service: one `GET` of it, one `LIST` of its EndpointSlices
     (`labelSelector=kubernetes.io/service-name=<service>&limit=500`), one `LIST` of the
     NetworkPolicies of its namespace (`limit=200`, only when it has a selector). An
@@ -226,8 +226,14 @@ The app sends these requests for as long as a context is connected, on any scree
     `limit=100`, when it names none), one per Service it sends to (10 at most), one of the
     metadata of each TLS Secret (10 at most: its name, never its contents), then the two
     `LIST`s above once for all its Services.
+  - An HTTPRoute: one `GET` of it, one per Gateway it is attached to (3 at most), one of the
+    GatewayClass of a Gateway only when no controller answered for that Gateway, one per
+    Service it sends to (10 at most), then the two `LIST`s above once for each namespace of
+    these Services. For each of these namespaces that is not its own, one `LIST` of the
+    ReferenceGrants (`limit=200`). They are asked in the version of the Gateway API the
+    cluster serves.
   - When a selector matches no Pod: one `LIST` of the Deployments and one of the StatefulSets
-    of the namespace (`limit=500`), to know whether they are scaled to 0.
+    of its namespace (`limit=500`), to know whether they are scaled to 0.
   - They are sent again when the Pods or the object change, 3 s apart at least, and every 30 s
     while something is wrong. They stop when you leave it, and what was refused is not asked
     again while it stays open.

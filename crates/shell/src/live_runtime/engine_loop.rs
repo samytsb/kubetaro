@@ -173,7 +173,8 @@ pub(crate) struct EngineLoop {
     release: ReleaseHost,
     /// The versions of the Deployment of the open detail.
     rollout: RolloutHost,
-    /// The way of a request from the Service or the Ingress of the open detail.
+    /// The way of a request from the Service, the Ingress or the HTTPRoute of the open
+    /// detail.
     reach: ReachHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
@@ -384,7 +385,8 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
-        if let Some(task) = self.reach.tick(now, connected, self.engine.state()) {
+        let kinds = self.kinds.kinds();
+        if let Some(task) = self.reach.tick(now, connected, self.engine.state(), kinds) {
             let _ = self.io.send(IoCommand::Reach(task));
         }
         let reach_sent = self.reach.flush(self.engine.generation(), &self.channels);

@@ -1501,7 +1501,7 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
         return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
     }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
-    // ExternalSecret, a Service, an Ingress).
+    // ExternalSecret, a Service, an Ingress, an HTTPRoute).
     // `l`: the logs of a Pod, or of the Pods of a workload.
     let detail_tab = if input.is(&KeyName::Enter) || input.is_char("d") {
         Some(DetailTab::Overview)
