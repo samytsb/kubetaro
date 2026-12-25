@@ -102,7 +102,9 @@ HTTPRoute, broken at each place and whole (`reach-label`, `reach-not-ready`,
 `reach-route-refused`...), by day and by night. `tests/access.rs` writes the access rights: who
 has a right, the rights of an account, an answer that misses something, the popovers
 (`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
-in every language. `tests/smoke.rs` writes the picker, the
+in every language. `tests/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
+raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-raise`,
+`sizing-lower`, `sizing-incomplete`, `sizing-empty`...), by day and by night, and in small windows. `tests/smoke.rs` writes the picker, the
 Pods list, the ESO view and its drawer, the chains, the Applications and Certificates
 tables
 and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
@@ -205,6 +207,13 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   user. The answer is one sentence, then rows of 34 px with the role and the binding behind
   each. The host is asked only while the page shows (`access::subscription`); `r` reads the
   roles again.
+- **Right-sizing** (`Screen::Sizing`, `src/sizing.rs` + `src/ui/sizing.rs` +
+  `assets/sizing.css`; M11 to M18 of `docs/behaviour.md`): what the workloads ask for beside what
+  they used over 7 days. Three tabs (keys 1 to 3), the namespace token of every list; a sentence,
+  then rows of 34 px to raise and to lower, and three folded lines. An unfolded row has its
+  containers and the YAML to copy (`c`); "Edit…" opens the editor with the values written
+  (`sizing::Proposal`). The host is asked only while the page shows and once the context has a
+  Prometheus (`sizing::subscription`).
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -403,6 +412,10 @@ src/
                current row, popover), the question sent, the answer in words, the rows of the
                popovers, its keys, the subscription
   access/tests.rs  its tests
+  sizing.rs    the right-sizing page as plain data: SizingUi (tab, current row, unfolded one), what
+               is asked, the sentence, the rows, the containers and the notes in words, its keys
+  sizing/draft.rs  the values proposed, written into the YAML of the editor
+  sizing/tests.rs  its tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -525,6 +538,8 @@ src/
                  changed just before"
     access.rs    the page of the access rights: tabs, filter row and its popovers, what could
                  not be read, sentence, rows, and the links "Its rights"
+    sizing.rs    the right-sizing page: tabs, filter row, what could not be read, sentence, rows
+                 with their bars, the containers and the YAML of the unfolded one
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -587,6 +602,7 @@ assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appen
 assets/changes.css   the page of what changed: rows, line of time, gaps; appended after it
 assets/access.css    the page of the access rights: tokens, answer, rows, folded lines; appended
                      after it
+assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

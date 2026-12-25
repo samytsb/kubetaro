@@ -97,8 +97,8 @@ pub struct Section<'a> {
 ///
 /// - "Cluster": the dashboard (the landing view), Issues, what changed, then Nodes,
 ///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
-/// - "Workloads": Pods first (its entry is there before the discovery), then the
-///   workload kinds;
+/// - "Workloads": the page "Right-sizing", then Pods (both are there before the discovery),
+///   then the workload kinds;
 /// - "Config", "Storage": their kinds;
 /// - "Access control": the page of the access rights, then its kinds;
 /// - "Network": its kinds, then the port-forwards;
@@ -120,10 +120,13 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                     fixed(Screen::Issues),
                     fixed(Screen::Changes),
                 ],
-                KindCategory::Workloads => vec![Entry {
-                    screen: Screen::Pods,
-                    kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
-                }],
+                KindCategory::Workloads => vec![
+                    fixed(Screen::Sizing),
+                    Entry {
+                        screen: Screen::Pods,
+                        kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
+                    },
+                ],
                 KindCategory::Access => vec![fixed(Screen::Access)],
                 _ => Vec::new(),
             };
@@ -603,6 +606,7 @@ mod tests {
                 (
                     KindCategory::Workloads,
                     vec![
+                        Screen::Sizing,
                         Screen::Pods,
                         Screen::Kind(deployments.id),
                         Screen::Kind(jobs.id),
@@ -647,7 +651,7 @@ mod tests {
                     KindCategory::Cluster,
                     vec![Screen::Overview, Screen::Issues, Screen::Changes]
                 ),
-                (KindCategory::Workloads, vec![Screen::Pods]),
+                (KindCategory::Workloads, vec![Screen::Sizing, Screen::Pods]),
                 (KindCategory::Network, vec![Screen::PortForwards]),
                 (KindCategory::Access, vec![Screen::Access]),
             ]
@@ -681,6 +685,7 @@ mod tests {
                 Screen::Issues.into(),
                 Screen::Changes.into(),
                 SidebarStop::Section(KindCategory::Workloads),
+                Screen::Sizing.into(),
                 Screen::Pods.into(),
                 SidebarStop::Section(KindCategory::Network),
                 Screen::PortForwards.into(),

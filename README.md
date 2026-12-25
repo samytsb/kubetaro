@@ -71,6 +71,7 @@ If your cluster runs metrics-server, Pods and Nodes show the CPU and memory they
 what they asked for and their limit. In the list, the memory of a Pod about to hit its limit
 turns red. The curves start when you open the app, because metrics-server keeps no history. If
 your cluster has a Prometheus, pick it once in the `⋯` menu and they go back 24 hours or 7 days.
+**Right-sizing** then tells you which workloads reserve too much and which may run short.
 
 Everything you can do to an object sits at the top of its details: edit, delete, scale, restart,
 open a shell, forward a port, drain a Node, trigger a CronJob. You'll find the same actions with

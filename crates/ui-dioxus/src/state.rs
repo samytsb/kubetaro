@@ -74,6 +74,9 @@ pub enum Screen {
     /// The page of the access rights ("Droits d'accès"), the first entry of "Access control"
     /// ([`crate::access`]).
     Access,
+    /// The page of what the workloads ask for and use ("Dimensionnement"), the first entry of
+    /// "Workloads" ([`crate::sizing`]).
+    Sizing,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -93,13 +96,14 @@ pub enum Screen {
 
 impl Screen {
     /// The screens whose sidebar entry is there before the discovery, in sidebar order:
-    /// the dashboard and Issues ("Cluster"), Pods ("Workloads"), the port-forwards
+    /// the dashboard and Issues ("Cluster"), right-sizing and Pods ("Workloads"), the port-forwards
     /// ("Network"), the access rights ("Access control"). The External Secrets view has the entry of its kind, a custom
     /// resource, once the cluster serves it.
-    pub const ALL: [Screen; 6] = [
+    pub const ALL: [Screen; 7] = [
         Screen::Overview,
         Screen::Issues,
         Screen::Changes,
+        Screen::Sizing,
         Screen::Pods,
         Screen::PortForwards,
         Screen::Access,
@@ -113,6 +117,7 @@ impl Screen {
             Screen::Issues
             | Screen::Changes
             | Screen::Access
+            | Screen::Sizing
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -128,6 +133,7 @@ impl Screen {
             Screen::Issues
             | Screen::Changes
             | Screen::Access
+            | Screen::Sizing
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -159,6 +165,7 @@ impl Screen {
             Screen::Issues
                 | Screen::Changes
                 | Screen::Access
+                | Screen::Sizing
                 | Screen::Overview
                 | Screen::PortForwards
         )
@@ -781,6 +788,8 @@ pub struct UiState {
     pub changes: crate::changes::ChangesUi,
     /// The page of the access rights ([`crate::access`]).
     pub access: crate::access::AccessUi,
+    /// The page of what the workloads ask for and use ([`crate::sizing`]).
+    pub sizing: crate::sizing::SizingUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -926,6 +935,7 @@ impl Default for KindsUi {
                 SidebarStop::Screen(Screen::Issues),
                 SidebarStop::Screen(Screen::Changes),
                 SidebarStop::Section(KindCategory::Workloads),
+                SidebarStop::Screen(Screen::Sizing),
                 SidebarStop::Screen(Screen::Pods),
                 SidebarStop::Section(KindCategory::Network),
                 SidebarStop::Screen(Screen::PortForwards),
@@ -1009,6 +1019,7 @@ impl Default for UiState {
             issues: crate::issues::IssuesUi::default(),
             changes: crate::changes::ChangesUi::default(),
             access: crate::access::AccessUi::default(),
+            sizing: crate::sizing::SizingUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1231,6 +1242,7 @@ impl UiState {
         };
         self.changes = self.changes.for_new_context();
         self.access = self.access.for_new_context();
+        self.sizing = crate::sizing::SizingUi::default();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();

@@ -297,7 +297,7 @@ fn tab_cycles_through_the_open_regions() {
 }
 
 /// The cursor of the sidebar walks the tree of Lens with j and k: each section title,
-/// then its entries ("Cluster": the dashboard, Issues; "Workloads": Pods; "Network":
+/// then its entries ("Cluster": the dashboard, Issues; "Workloads": the sizing, Pods; "Network":
 /// the port-forwards; "Access control": the access rights, before the discovery); j only moves the cursor, Enter shows the
 /// entry under it.
 #[test]
@@ -332,7 +332,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
 
     press(&mut ui, &view, KeyInput::command_digit(1));
     let mut walked = vec![ui.sidebar_cursor.clone()];
-    for _ in 0..9 {
+    for _ in 0..10 {
         press(&mut ui, &view, KeyInput::char("k"));
         walked.push(ui.sidebar_cursor.clone());
     }
@@ -342,6 +342,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
             Screen::PortForwards.into(),
             SidebarStop::Section(KindCategory::Network),
             Screen::Pods.into(),
+            Screen::Sizing.into(),
             SidebarStop::Section(KindCategory::Workloads),
             Screen::Changes.into(),
             Screen::Issues.into(),

@@ -2352,6 +2352,8 @@ It never proposes a value from the readings of metrics-server, which know the pr
   all its Pods, the largest share of the cluster first.
 - Then three folded lines: what needs no change, what was not seen long enough (M14), what a
   VerticalPodAutoscaler looks after (M14).
+- A group shows 200 rows at most and says how many are left: a namespace narrows it. The sentence
+  and the counts know them all.
 - One sentence on top: what the rows of "À baisser" add up to, and how many workloads may run
   short. Under it, the share of what the Nodes offer.
 - `j` `k` and the arrows move from row to row; Enter, a click, → and ← unfold a row and fold it;

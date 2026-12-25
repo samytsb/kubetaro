@@ -1078,6 +1078,11 @@ pub struct HostData {
     /// The question of that page in force, with its context generation
     /// ([`crate::access::subscription`]).
     pub access_sent: Option<(u64, kd_api::access::AccessQuery)>,
+    /// What the page "Right-sizing" shows (`SizingUpdated`), kept once the page is closed.
+    pub sizing: Option<Box<kd_api::sizing::SizingReport>>,
+    /// What that page asked last, with its context generation
+    /// ([`crate::sizing::subscription`]).
+    pub sizing_sent: Option<(u64, crate::sizing::Asked)>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1106,6 +1111,7 @@ impl HostData {
             }
             Event::ChangesUpdated { changes } => self.changes = Some(changes),
             Event::AccessUpdated { report } => self.access = Some(report),
+            Event::SizingUpdated { report } => self.sizing = Some(report),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

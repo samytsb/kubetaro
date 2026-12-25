@@ -24,6 +24,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
         Screen::Issues
         | Screen::Changes
         | Screen::Access
+        | Screen::Sizing
         | Screen::Overview
         | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),

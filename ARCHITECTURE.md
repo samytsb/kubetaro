@@ -94,6 +94,11 @@ access_rights/ who can do what, for the page "Access rights", worked out from th
               bindings alone: `rules` (what one rule gives, as the API server reads it), `who`
               (the accounts that hold a right), `account` (the rights of an account by role,
               the sensitive ones first), `read` (their lists, in pages, up to a limit)
+sizing/       what the workloads ask for beside what they used over 7 days, for the page
+              "Right-sizing": `workloads` (the workloads and their Pods, from the state),
+              `query` and `answer` (the three questions to the Prometheus and what it says),
+              `rule` (the values proposed), `scalers` (the autoscalers that change them),
+              `template` (the YAML to copy)
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -343,6 +348,12 @@ bindings, for 5 minutes, and the question of the page; `live_runtime/access_io.r
 which stops with the page or the context. The answer is worked out in kd-core and goes to the UI
 whole, as one `kd_api::access::AccessReport` with what could not be read. In the app, `access.rs`
 puts it in words and `ui/access.rs` draws it.
+
+Right-sizing: in kd-shell, `sizing.rs` (private) holds what was read for an hour, cuts the
+namespaces into groups and says which one is asked next; `live_runtime/sizing_io.rs` is the
+reading, one group at a time, which stops with the page or the context. kd-core works the values
+out, and the UI gets one `kd_api::sizing::SizingReport`. In the app, `sizing.rs` puts it in words,
+`ui/sizing.rs` draws it, and `sizing/draft.rs` writes the values into the YAML of the editor.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

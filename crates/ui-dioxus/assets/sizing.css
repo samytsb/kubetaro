@@ -1,0 +1,130 @@
+/* The page "Right-sizing" (M11 to M18 of docs/behaviour.md): one row per workload, what one of
+   its Pods used beside what it asks for, then what to do about it. */
+.center.rsz {
+  --rsz-cols: 13px minmax(0, 1fr) 104px 36px 196px 206px 214px;
+  display: block; padding: 0 0 28px; overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: var(--fbar-h);
+}
+.center.rsz > .fbar { position: sticky; top: 0; z-index: 2; background: var(--app); }
+
+/* ---------- The filter row ---------- */
+.rsz-read { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rsz-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 4px; cursor: pointer; }
+.rsz-link:hover { color: var(--text); }
+.rsz-again {
+  width: 28px; height: 28px; margin-left: -4px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.rsz-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.rsz-again:disabled { opacity: 0.45; cursor: default; }
+
+/* ---------- The answer ---------- */
+.rsz-top { padding: 12px 18px 0; }
+.rsz-lede { margin: 0; max-width: 90ch; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }
+.rsz-facts { margin: 3px 0 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+
+/* Why the page is not whole, and the way out. */
+.rsz-gaps { margin: 10px 18px 0; padding: 9px 12px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+.rsz-gaps b { margin-right: 4px; font-weight: 540; color: var(--warning-text); }
+.rsz-gap { display: flex; align-items: center; gap: 14px; }
+.rsz-gap + .rsz-gap { margin-top: 7px; }
+.rsz-gap > div { flex: 1; min-width: 0; }
+.rsz-gap p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.rsz-gap code { font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); overflow-wrap: anywhere; }
+.rsz-gap .btn, .rsz-gap .copied { flex: none; }
+.rsz-rest { margin: 18px 18px 0; display: flex; align-items: center; gap: 14px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+
+/* ---------- The table ---------- */
+.rsz-grid { display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--rsz-cols); }
+.rsz-head { height: 27px; margin: 12px 0 0; padding: 0 18px; border-bottom: var(--border) solid var(--line); font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
+.rsz-head > span, .rsz-sec > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rsz-sec { height: 32px; margin: 10px 0 0; padding: 0 18px 7px; align-items: end; font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
+.rsz-sec h2 { grid-column: 1 / -2; margin: 0; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
+.rsz-sec h2 .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rsz-row, .rsz-fold {
+  position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
+  font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
+}
+.rsz-row { font-variant-numeric: tabular-nums; }
+.rsz-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rsz-row:hover, .rsz-fold:hover { background: var(--hover-wash); }
+.rsz-row.on, .rsz-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.rsz-row.on::after, .rsz-row.open::after, .rsz-row:has(+ .rsz-row.on)::after, .rsz-row:not(:has(+ .rsz-row))::after { display: none; }
+.rsz-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rsz-row > .rsz-chev, .rsz-fold > .rsz-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
+.rsz-row.open > .rsz-chev, .rsz-fold.open > .rsz-chev { transform: rotate(90deg); }
+.rsz-name b { font-weight: 540; color: var(--text); }
+.rsz-name .k { margin-left: 8px; color: var(--text-3); }
+.rsz-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
+.rsz-row .rsz-ns { color: var(--text-3); }
+.rsz-num { text-align: right; }
+/* The numbers keep their place from row to row; a long unit takes from the bar. */
+.rsz-use { display: flex; align-items: center; gap: 5px; }
+.rsz-use .u { flex: none; min-width: 52px; text-align: right; font-weight: 540; color: var(--text); }
+.rsz-use .of { flex: none; min-width: 62px; color: var(--text-3); }
+.rsz-use .hot { color: var(--critical-text); }
+.rsz-use .watch { color: var(--warning-text); }
+.use-bar.rsz-bar { flex: 0 1 60px; width: 60px; min-width: 0; }
+.use-bar.rsz-bar.watch i { background: var(--r-amber); }
+.rsz-over { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; text-align: right; font-weight: 540; color: var(--text); }
+.rsz-over .z { font-weight: 440; color: var(--text-3); }
+.rsz-why.hot { font-weight: 540; color: var(--critical-text); }
+.rsz-why.watch { font-weight: 540; color: var(--warning-text); }
+.rsz-text { margin: 0; padding: 10px 18px 0; font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); }
+
+/* ---------- The folded lines ---------- */
+.rsz-fold { width: calc(100% - 12px); display: flex; align-items: center; gap: 14px; border: 0; background: none; font-family: inherit; text-align: left; }
+.rsz-fold .rsz-title { min-width: 0; display: flex; gap: 14px; overflow: hidden; }
+.rsz-fold .rsz-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+.rsz-fold b { flex: none; font-weight: 540; color: var(--text); }
+.rsz-row + .rsz-fold, .rsz-open + .rsz-fold, .rsz-text + .rsz-fold { margin-top: 14px; }
+
+/* ---------- The unfolded row ---------- */
+.rsz-open { margin: 4px 18px 12px 39px; padding: 14px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 28px; row-gap: 16px; border-radius: var(--r-radius-table); background: var(--r-slab-wash); }
+.rsz-open.whole { grid-template-columns: minmax(0, 1fr); }
+.rsz-what { min-width: 0; }
+.rsz-t { width: 100%; border-collapse: collapse; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rsz-t thead th { height: 24px; padding: 0 0 4px 14px; border-bottom: 1px solid var(--line); font-weight: 440; font-size: 12px; text-align: right; color: var(--text-3); }
+.rsz-t td { height: 27px; padding: 0 0 0 14px; text-align: right; }
+.rsz-t thead th:first-child { padding-left: 0; text-align: left; }
+.rsz-t tbody th { max-width: 190px; padding: 5px 0 0; vertical-align: top; text-align: left; font-weight: 540; color: var(--text); }
+.rsz-t tbody th > span:first-child { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.rsz-t tbody th > .rsz-tag { margin: 0 0 0 8px; }
+.rsz-t .k { text-align: left; color: var(--text-3); }
+.rsz-t tbody + tbody { border-top: 1px solid var(--r-slab-line-soft); }
+.rsz-t .now { font-weight: 600; color: var(--text); }
+.rsz-t .same { color: var(--text-3); }
+.rsz-t .hot { font-weight: 540; color: var(--critical-text); }
+.rsz-t .watch { font-weight: 540; color: var(--warning-text); }
+.rsz-notes { margin: 12px 0 0; display: grid; gap: 6px; max-width: 78ch; font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+.rsz-notes p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
+.rsz-notes b { font-weight: 540; color: var(--text); }
+.rsz-side { min-width: 0; display: flex; flex-direction: column; }
+.rsz-yaml { margin: 0; padding: 11px 13px; border-radius: var(--r-radius-row); background: var(--r-well); font: 400 12px/1.62 var(--mono); font-stretch: 100%; color: var(--text-3); white-space: pre; overflow: auto; }
+.rsz-yaml b { font-weight: 500; color: var(--text); }
+.rsz-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rsz-none { margin: 0; font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+
+/* ---------- What the page does not count ---------- */
+.rsz-limits { margin: 18px 18px 0; padding: 12px 0 0; border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.rsz-limits p { margin: 0; max-width: 130ch; text-wrap: pretty; }
+
+/* ---------- Before the first answer ---------- */
+.rsz-wait { padding-top: var(--space-6); }
+.rsz-row.wait { display: flex; align-items: center; gap: 14px; cursor: default; }
+.rsz-row.wait::after { display: none; }
+.rsz-row.wait:hover { background: none; }
+
+/* A narrow window: the bars go first, then the kind and the namespace, then the Pods. */
+@container (max-width: 1040px) {
+  .rsz-grid { --rsz-cols: 13px minmax(0, 1fr) 104px 36px 128px 134px 200px; }
+  .rsz-row .rsz-bar { display: none; }
+}
+@container (max-width: 900px) {
+  .rsz-grid { --rsz-cols: 13px minmax(0, 1fr) 36px 128px 134px 200px; }
+  .rsz-grid > .rsz-ns, .rsz-name .k { display: none; }
+  .rsz-open { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 700px) {
+  .rsz-grid { --rsz-cols: 13px minmax(0, 1fr) 122px 126px minmax(0, 150px); column-gap: 10px; }
+  .rsz-grid > .rsz-num:nth-child(4) { display: none; }
+}

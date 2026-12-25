@@ -91,6 +91,7 @@ pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
 pub mod sidebar;
+pub mod sizing;
 pub mod tables;
 pub mod usage;
 pub mod usage_history;
@@ -193,6 +194,10 @@ pub struct Handles {
     pub access_scroll: CopyValue<(String, f64)>,
     /// The filter row of that page, which stays over its rows.
     pub access_bar: Signal<Option<Rc<MountedData>>>,
+    /// The scroll offset of the page "Right-sizing", kept as the one of the Issues screen.
+    pub sizing_scroll: CopyValue<f64>,
+    /// The filter row of that page, which stays over its rows.
+    pub sizing_bar: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -278,6 +283,8 @@ impl Handles {
             changes_scroll: CopyValue::new(0.0),
             access_scroll: CopyValue::new((String::new(), 0.0)),
             access_bar: Signal::new(None),
+            sizing_scroll: CopyValue::new(0.0),
+            sizing_bar: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -418,6 +425,12 @@ impl View {
             &self.frame,
         );
         subscribe_access(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
+        subscribe_sizing(
             &self.app.source,
             &self.state,
             &mut self.host_data.clone(),
@@ -718,6 +731,38 @@ pub fn subscribe_access(
     }
 }
 
+/// Asks the host for what the page "Right-sizing" shows while it is open, and says when it is
+/// left ([`crate::sizing::subscription`]).
+pub fn subscribe_sizing(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::sizing::wanted(&state.peek());
+    let context_gen = frame.context_gen();
+    let commands = crate::sizing::subscription(
+        data.peek().sizing_sent.as_ref(),
+        context_gen,
+        wanted.as_ref(),
+    );
+    if commands.is_empty() {
+        return;
+    }
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    let sent = commands.into_iter().all(|command| {
+        source
+            .send(frame.generation_for(TableId::Pods), command)
+            .is_ok()
+    });
+    if sent {
+        data.with_mut(|data| data.sizing_sent = wanted.map(|wanted| (context_gen, wanted)));
+    }
+}
+
 /// Narrows the issue list to the namespaces picked for every list and to the search of
 /// the Issues screen (its titles in the language of the UI, from `catalog`), when they
 /// changed ([`HostData::narrow_issues`]), then keeps the highlight of the Issues screen
@@ -941,6 +986,8 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
             Effect::RevealRight(key) => access::reveal(view.handles, &key),
+            Effect::RevealSizing(key) => sizing::reveal(view.handles, &key),
+            Effect::CopySizing => sizing::copy(view),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
@@ -1691,6 +1738,7 @@ fn screen(view: &View) -> Element {
         Screen::Issues => issues::issues_screen(view),
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
+        Screen::Sizing => sizing::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -2008,10 +2056,14 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Access && next.focus == Region::Table {
         next.access.stops = access::stops(view);
     }
+    if next.screen == Screen::Sizing && next.focus == Region::Table {
+        next.sizing.stops = sizing::stops(view);
+    }
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
+    next.sizing.stops = Vec::new();
     // A key that would leave a changed draft of the editor waits for "Abandonner les
     // modifications ?".
     crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);
@@ -2063,6 +2115,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_access(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_sizing(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
@@ -2177,6 +2235,7 @@ impl Pump {
         show_usage_history(source, &self.state, &mut self.data, &frame);
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);
+        subscribe_sizing(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.
