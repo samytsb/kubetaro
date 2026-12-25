@@ -391,10 +391,11 @@ pub fn render(view: &View) -> Element {
         "drawer on-slab"
     };
     let double_view = view.clone();
-    let body_class = if matches!(state.tab, DetailTab::Logs | DetailTab::Files) {
-        "detail-body logs-body"
-    } else {
-        "detail-body"
+    let body_class = match state.tab {
+        DetailTab::Logs | DetailTab::Files | DetailTab::Resources | DetailTab::History => {
+            "detail-body logs-body"
+        }
+        _ => "detail-body",
     };
     // The change of a release has the place of the tabs.
     let changes = shown_change(&state).is_some();
@@ -729,8 +730,8 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     }
 }
 
-/// The tabs of the object: Overview, Why (only while it fails, with its red dot),
-/// Events (their count), Logs, Files, YAML.
+/// The tabs of the object: Overview, Why (only while it fails, with its red dot), what an
+/// Application deploys and deployed, Events (each with its count), Logs, Files, YAML.
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
@@ -742,8 +743,13 @@ fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elemen
         .map(|tab| {
             let label = catalog.detail_tab(tab);
             let selected = tab == state.tab;
-            let count =
-                (tab == DetailTab::Events && events > 0).then(|| catalog.count(events as u64));
+            let items = match tab {
+                DetailTab::Events => events,
+                _ => detail
+                    .and_then(|detail| super::argo_tabs::count(detail, tab))
+                    .unwrap_or(0),
+            };
+            let count = (items > 0).then(|| catalog.count(items as u64));
             let show_dot = tab == DetailTab::Why && dot;
             tab_button(
                 view,
@@ -832,6 +838,14 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
         DetailTab::Files => super::files_tab::render(view, state, detail),
+        DetailTab::Resources => match detail {
+            Some(detail) => super::argo_tabs::resources(view, state, detail),
+            None => rsx! {},
+        },
+        DetailTab::History => match detail {
+            Some(detail) => super::argo_tabs::history(view, state, detail),
+            None => rsx! {},
+        },
     }
 }
 
@@ -969,6 +983,8 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
             div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
         },
     };
+    // The last versions of an Application.
+    let versions = super::argo_tabs::versions_section(view, detail);
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
     let failure = crate::changes::failure_of_detail(
@@ -998,6 +1014,9 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
                 {events}
             }
             div { class: "ov-side",
+                if let Some(versions) = versions {
+                    {versions}
+                }
                 {related_part(view, detail)}
                 {properties_part(view, detail)}
                 {labels_part(view, &detail.metadata)}

@@ -525,6 +525,8 @@ pub struct DetailUi {
     pub logs: LogsUi,
     /// The files tab of a Pod.
     pub files: crate::pod_files::FilesUi,
+    /// The two tabs of an Argo CD Application.
+    pub argo: crate::argo_tabs::ArgoTabs,
     /// The chain of the list as it was before the Why tab asked for the chain of this
     /// object: put back, and asked for again, when the detail closes.
     pub saved_chain: Option<ChainUi>,
@@ -576,6 +578,7 @@ impl DetailUi {
             yaml_requested: false,
             logs: LogsUi::default(),
             files: crate::pod_files::FilesUi::default(),
+            argo: crate::argo_tabs::ArgoTabs::default(),
             saved_chain: None,
             opened_at: None,
             menu: false,
@@ -591,12 +594,13 @@ impl DetailUi {
 
     /// Whether a text field of the drawer has the focus and types the keys: the search
     /// or the container selector of the Logs tab, the editor of the YAML tab, the path or
-    /// the container selector of the Files tab.
+    /// the container selector of the Files tab, the filter of what an Application deploys.
     pub fn typing(&self) -> bool {
         match self.tab {
             DetailTab::Logs => self.logs.search.focused || self.logs.container_focused,
             DetailTab::Yaml => self.edit.as_ref().is_some_and(|edit| edit.focused),
             DetailTab::Files => self.files.typing(),
+            DetailTab::Resources => self.argo.filter_focused,
             DetailTab::Overview => crate::release_changes::typing(self),
             _ => false,
         }

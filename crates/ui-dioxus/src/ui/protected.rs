@@ -709,6 +709,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let changes = edit.map(|edit| change_list(view, None, &edit.changes, edit.more));
     let rollback_rows = super::rollout::recap_rows(view, request);
     let rollback_changes = super::rollout::changes(view, request);
+    let application_rows = super::argo_tabs::recap_rows(view, request);
     let identity = display_safe(&request.identity).into_owned();
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
@@ -806,7 +807,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         | ProtectedAction::Sync { .. }
         | ProtectedAction::Resync { .. }
         | ProtectedAction::Renew { .. }
-        | ProtectedAction::Rollback { .. }) => operated
+        | ProtectedAction::Rollback { .. }
+        | ProtectedAction::RollBackApplication { .. }) => operated
             .map(|texts| super::operate::submit(view, &texts, action))
             .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
@@ -918,6 +920,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 {super::release_changes::recap_rows(view, &request.action)}
                 {sync_rows}
                 {rollback_rows}
+                {application_rows}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -1061,9 +1064,16 @@ const NODE: &str = "Node";
 
 /// One plain line under the recap: what the action does.
 fn effect_note(line: String) -> Element {
+    effect_notes(vec![line])
+}
+
+/// The plain lines under the recap: what the action does.
+fn effect_notes(lines: Vec<String>) -> Element {
     rsx! {
         div { class: "write-notes plain",
-            p { "{line}" }
+            for (index , line) in lines.into_iter().enumerate() {
+                p { key: "{index}", "{line}" }
+            }
         }
     }
 }
@@ -1090,7 +1100,14 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
         ProtectedAction::Trigger { .. } => Some(keys::TRIGGER_EFFECT),
         _ => kd_catalog::operate::texts(action).map(|texts| texts.effect),
     }
-    .map(|key| effect_note(catalog.text(key)));
+    .map(|key| {
+        let mut lines = vec![catalog.text(key)];
+        // The way back of an Application: its source does not change.
+        if matches!(action, ProtectedAction::RollBackApplication { .. }) {
+            lines.push(catalog.text(kd_catalog::application::keys::EFFECT_SOURCE));
+        }
+        effect_notes(lines)
+    });
     let lines: Vec<(usize, String)> = write
         .notes
         .iter()

@@ -1215,6 +1215,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
             issuance: issuance.map(Box::new),
             pods: None,
             release: None,
+            application: None,
         })
     };
     let detail = |issuance| DetailView {
