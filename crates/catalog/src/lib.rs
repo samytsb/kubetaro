@@ -78,6 +78,7 @@ pub mod room;
 pub mod strings;
 pub mod tables;
 pub mod template;
+pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 pub mod why;
