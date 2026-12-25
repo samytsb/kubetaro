@@ -1058,13 +1058,14 @@ opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context pi
 (P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
 popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
 (V2), from the list or the sidebar (not in a text field, not under a detail); on
+"Ce qui a changé" `1` to `5` show its tabs and `p` its next period (J1); on
 the Overview `1` to `3` set the period of the charts, and `T` and `w` show a chart as a
 table and open the main issue (O6); `b` folds and unfolds the sidebar on every screen, but
 in a text field (O9);
-G then I, P, E or O within one second shows "Problèmes" (the Issues screen, I1), Pods,
-the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
+G then I, C, P, E or O within one second shows "Problèmes" (the Issues screen, I1), "Ce qui a
+changé" (J1), Pods, the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
-of a capital included, does not; after one second, I, P, E and O are just themselves
+of a capital included, does not; after one second, I, C, P, E and O are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list, or the checked rows when there are two or more and the selected row
@@ -1089,7 +1090,7 @@ Shift (⌥⇧( on a French Mac) or the physical key right of P (the `[` of a US 
 **K2. Command palette.** 560 px wide, 24 px right of the sidebar and 58 px from the top
 of the window, without a scrim: the page stays readable beside it, but it is inert, and a
 click outside the palette closes it, as Escape does. With an empty
-query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Pods,
+query it lists "Aller à" (the suggested screens: Vue d'ensemble, Problèmes, Ce qui a changé, Pods,
 Deployments, External Secrets, Applications and Certificates when served, Redirections
 de port while one exists or was used before in this context, with their counts and G keys) and "Actions" (Changer de
 contexte… ⌘O, Changer de namespace… ⌘⇧N, Créer depuis un YAML… (protected, L8), Ouvrir un
@@ -1180,7 +1181,8 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 (its "Vérifier…" and the popup follow).
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
-columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet" and "Logs", and the note that the
+columns, "Partout", "Listes", "Pourquoi" and "Problèmes", "Objet", "Logs" and "Ce qui a changé" (its
+tabs `1` … `5` and its next period `p`), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
@@ -1522,7 +1524,8 @@ most, so that its lines stay readable.
 **D4. Overview.** Two columns, the right one 330 px (`--detail-side-w`), on a page of
 900 px or more; one below. First, across the page: the cause banner (the sentence of the cause as its title, the chain in one line ending with
 "ce Pod", "Voir la chaîne `w`", "Copier la chaîne `y`"), drawn only from a chain the
-app already holds for the object (V6), then "Consommation" (M4) of a Pod, a Node or a
+app already holds for the object (V6), then, when the object fails, "Ce qui a changé juste
+avant" (J5), then "Consommation" (M4) of a Pod, a Node or a
 workload. Then "Conteneurs" (name, image in mono, the state at
 the right in its tone, "en attente · CreateContainerConfigError", the last termination,
 the raw message with the names of the objects the app holds as links, V7, its CPU and
@@ -1830,7 +1833,7 @@ Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir
 pourquoi complet `w`", which asks for its detail as their views do, then its full
 "Pourquoi ?" replaces it; for a Deployment, a Node or a claim, a one-node "Pourquoi ?"
 (the object, its state, its message). A resolved issue is drawn as last seen, without
-its tone. Then "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
+its tone. Then "Ce qui a changé juste avant" (J5), "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
 ↵", "Copier la chaîne y", and "⋯" ("Copier en JSON" for a chain of the core, "Ouvrir un
 shell s" when a Pod is in the chain: the protected flow, unchanged, disabled with its
 reason).
@@ -1920,8 +1923,10 @@ of its kind; what happened to the cluster (a failure, a recovery) has the dot of
 - The filter row: the namespace token of every list (V3), then the period: 1 h, 24 h (at first)
   or 7 days (`p` goes to the next one). An Application is in its own namespace and in the one it
   deploys to; an object without a namespace is in all of them.
-- A click or Enter opens the object of the row (V4), `j` `k` move. A deleted object does not
-  open, and its row says that it is deleted.
+- A click or Enter opens the object of the row (V4), `j` `k` move from change to change. A
+  deleted object does not open, and its row says that it is deleted.
+- An image is told apart with as little as it takes: the two tags when only the tag changed, else
+  the name and the tag, the first 12 characters of a digest. The tooltip has the whole images.
 - At most 1 000 rows, the last ones; the end of the list says when older ones were left out.
 
 **J2. What makes a row.**
@@ -1935,6 +1940,9 @@ of its kind; what happened to the cluster (a failure, a recovery) has the dot of
 | "db n'est plus prêt", "db est de nouveau prêt" | the `Ready` condition of an ExternalSecret or of a store changed | the one of the condition |
 | "db a été modifié" | the metadata of a Secret the app follows says that it was written; the Secrets of Helm are left out | when the app saw it |
 | "legacy-cron supprimé" | a Deployment, an Application, an ExternalSecret, a store, a Secret or a ConfigMap the app follows is gone | when the app saw it; for the two that are read and not watched, up to 4 minutes late |
+
+What the app sees for the first time is the starting point, not a change: a new Deployment, or
+the first launch on a cluster, makes no row. The versions are those that come after.
 
 A sync of an ExternalSecret that changed nothing is not a row: there are thousands of them a
 day, and the "24 h" column and the Overview count them. If it wrote another value, the Secret
@@ -1958,20 +1966,21 @@ n'a été vu, l'app était fermée ou sur un autre cluster", or "sans connexion 
 minutes it is not said: the lists read again give what changed. It is never drawn as calm, and
 "Rien n'a changé" is only said of a time that was watched to its end.
 - What is found again at the reopening is in the list, at the time the cluster gives (a version,
-  a sync, a condition), on the hatched part of the line. What has no time of its own reads "avant
-  13:38".
+  a sync, a condition), on the hatched part of the line. What has no time of its own has none in
+  its row, and reads "avant 13:38".
 - What failed and recovered while nobody watched is not known, and nothing says otherwise.
 - The end of the list says since when this cluster is followed, when that is inside the period.
-  An older app kept only the Pods and the ExternalSecrets: before the first launch of this one,
-  the page says so.
+  Of what an older app recorded, the page can use the ExternalSecrets only: it says so for the
+  time before the first launch of this one.
 - A source that the account may not read is a quiet line under the list, as in I2.
 
 **J5. Around a failure.** "Ce qui a changé juste avant", in the pane of a problem (I5) and in the
 Overview of an object that fails, opens the page around that failure: from 1 hour before to 5
 minutes after, in the namespace of the object, with the Applications that deploy to it and what
 has no namespace. The row of the failure is the current one. The token "Autour de api en échec à
-14:04" stands in the filter row in place of the namespace and the period; its cross, or Escape,
-shows the whole page again. The namespaces picked for the lists do not change. When nothing is
+14:04" stands in the filter row in place of the namespace and the period, and there are no tabs;
+its cross, Escape, "Voir tout ce qui a changé" or the entry of the sidebar shows the whole page
+again, and ⌘[ goes back to the problem or the object. The namespaces picked for the lists do not change. When nothing is
 found, the page says it with the two times, and with what it did not see between them.
 
 **J6. What is kept.** The changes go to the journal of the cluster, on this computer, for 7 days,
@@ -1983,8 +1992,10 @@ a Secret, or who started a sync. A journal of 0.4.0 is read as it is.
 filters read the journal. The versions come from the Pods the app watches, their number from the
 reading of the Deployments it already makes. One request is new: one GET of an Argo CD Application
 when its reading shows that its sync or its revision changed, at most 10 at each reading
-(`docs/network.md`). An Application with several sources has no revision in that reading: its sync
-is found only when it was seen OutOfSync before.
+(`docs/network.md`). So two syncs are not seen: the one of the same revision when the Application
+was never seen OutOfSync, which is also the one of any Application with several sources, whose
+revision that reading does not give; and one that failed without changing the sync nor the
+revision.
 
 ## O1 to O10: the overview, its header and the frame
 
@@ -2582,7 +2593,7 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   dialog is open. The folded sidebar (56 px, O9) is narrower than the traffic lights: the
   top bar then starts 28 px further right, and the strip still drags the window.
 - The page of a screen has no head: its title and its object count are in the top bar.
-- The sidebar is one tree, as in Lens: "Cluster" (Vue d'ensemble, Problèmes (I1),
+- The sidebar is one tree, as in Lens: "Cluster" (Vue d'ensemble, Problèmes (I1), Ce qui a changé (J1),
   Nodes, Namespaces, Events), "Workloads" (Pods first), "Config", "Network" (its kinds,
   then "Redirections de port", L3), "Storage", "Helm" (H1), "Contrôle d'accès" and
   "Ressources personnalisées" (the CustomResourceDefinitions, then one caption per API group, folded
