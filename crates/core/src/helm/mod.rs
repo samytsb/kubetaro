@@ -27,6 +27,8 @@
 //! - **The content** (`content`): [`read_content`] sends the one full `GET` of
 //!   [`crate::secret_values`], for the Secret of one revision, then unpacks it with a
 //!   limit ([`MAX_CONTENT_BYTES`]).
+//! - **The APIs a revision names** (`apis`): [`read_apis`] sends the same `GET` and keeps the
+//!   `apiVersion` and the `kind` of the objects of its manifest, for the page of the upgrade.
 //! - **A change** starts from the same read, whole this time (`revision`). `program` says
 //!   how `helm` is run and stopped, `chart` keeps the chart in one private file, `versions`
 //!   reads the repositories of the user, and `review` compares two revisions without showing
@@ -36,6 +38,7 @@
 //! `resources` (the feed of a table), `rollout` (the path diff), `secret_values`, `yaml` and
 //! `kd-api`.
 
+mod apis;
 mod chart;
 mod content;
 mod list;
@@ -49,6 +52,7 @@ use kd_api::resources::{KindCategory, ResourceKind};
 
 use crate::kinds::{KindRef, resource_kind};
 
+pub use self::apis::read_apis;
 pub use self::chart::{PrivateFolder, sweep};
 pub use self::content::{ContentOutcome, MAX_CONTENT_BYTES, read_content};
 pub use self::list::{fetch_release, run_releases, summary_of};

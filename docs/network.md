@@ -265,6 +265,25 @@ The app sends these requests for as long as a context is connected, on any scree
     the namespaces picked, the one of the context and the one of the account, 10 at most.
   - It never reads a Secret to say who can. What it read stays in memory: never on disk, in a
     log, in the diagnostic report or for the assistant.
+- **"Before an upgrade".** Opening the page sends GETs only, in pages of 500, 40 at most and 60 s
+  for each list:
+  - `/version`, the discovery (`/apis`), the Nodes, the Pods, the PodDisruptionBudgets, the
+    Deployments, the StatefulSets, the PersistentVolumes, the two kinds of admission webhook
+    configurations, then the EndpointSlices of the Services behind those that refuse what they
+    cannot check (50 Services at most).
+  - The metadata alone of the objects of each API version that is about to go away, asked for in
+    a version that stays. The metadata alone of the Secrets with `labelSelector=owner=helm`, to count
+    the releases: it shows as `list` on Secrets in the audit logs.
+  - `/metrics` of the API server, read line by line, to its counter of the calls to the deprecated
+    APIs and no further, within 128 MiB and 60 s. Nothing else of it is kept.
+  - It does so when the page opens, when you press "Read the cluster again" and when you open it or
+    pick a target more than 5 minutes after the last reading. Nothing is watched, and a reading stops
+    when you leave the page.
+  - "Read the manifests" sends one full `GET` of the Secret of the last revision of each release, 4
+    at a time, 500 at most. The app keeps the `apiVersion` and the `kind` of the objects of the
+    manifest, and drops the rest, values included.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. The names leave the app when you copy the page.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.

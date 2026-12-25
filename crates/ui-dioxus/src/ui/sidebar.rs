@@ -390,7 +390,7 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             })
         }
         Screen::Kind(id) => kind_count(view, id),
-        Screen::Overview | Screen::Changes | Screen::Access => None,
+        Screen::Overview | Screen::Changes | Screen::Access | Screen::Upgrade => None,
     }
 }
 
@@ -556,7 +556,7 @@ fn cursor_ring(view: &View, here: bool) -> Element {
 /// when the sidebar has the focus.
 fn entry_class(view: &View, screen: Screen, base: &str) -> String {
     let mut class = String::from(base);
-    if view.ui.screen == screen {
+    if view.ui.screen.entry() == screen {
         class.push_str(" active");
     }
     if view.ui.sidebar_cursor == screen {
@@ -592,6 +592,7 @@ pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
         (Screen::Issues, _) => catalog.text(kd_catalog::issues::keys::TITLE),
         (Screen::Changes, _) => catalog.text(kd_catalog::changes::keys::TITLE),
         (Screen::Access, _) => catalog.text(kd_catalog::rights::keys::TITLE),
+        (Screen::Upgrade, _) => catalog.text(kd_catalog::upgrade::keys::TITLE),
         (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
         (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
         (Screen::ExternalSecrets, _) => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -607,6 +608,7 @@ fn entry_key(screen: Screen) -> String {
         Screen::Issues => "issues".to_string(),
         Screen::Changes => "changes".to_string(),
         Screen::Access => "access-rights".to_string(),
+        Screen::Upgrade => "upgrade".to_string(),
         Screen::Pods => "pods".to_string(),
         Screen::ExternalSecrets => "eso".to_string(),
         Screen::PortForwards => "port-forwards".to_string(),
@@ -683,7 +685,13 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
     }
     let folded = view.ui.kinds.folded.contains(&category);
     let shown = |entry: &Entry<'_>| {
-        super::kinds::entry_shown(kinds, &view.ui.kinds, category, entry, view.ui.screen)
+        super::kinds::entry_shown(
+            kinds,
+            &view.ui.kinds,
+            category,
+            entry,
+            view.ui.screen.entry(),
+        )
     };
     let hidden = tree_section
         .entries
@@ -704,7 +712,12 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
             && last_group != Some(kind.group.as_str())
         {
             last_group = Some(kind.group.as_str());
-            let open = super::kinds::group_open(kinds, &view.ui.kinds, &kind.group, view.ui.screen);
+            let open = super::kinds::group_open(
+                kinds,
+                &view.ui.kinds,
+                &kind.group,
+                view.ui.screen.entry(),
+            );
             let group_count = (!open).then(|| {
                 let screens: Vec<Screen> = tree_section
                     .entries
@@ -808,7 +821,7 @@ fn custom_icon(view: &View, tree_section: &super::kinds::Section<'_>) -> Element
             .map(|entry| entry_label(view, entry)),
     };
     let mut class = String::from("nav custom");
-    if screens().any(|screen| *screen == view.ui.screen) {
+    if screens().any(|screen| *screen == view.ui.screen.entry()) {
         class.push_str(" active");
     }
     if stop.is_some() {

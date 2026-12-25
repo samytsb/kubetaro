@@ -70,6 +70,7 @@ mod secret_values_io;
 mod setup;
 mod shells_io;
 mod store_check;
+mod upgrade_io;
 mod usage_history_io;
 pub(crate) mod version_io;
 mod watches;
@@ -114,6 +115,8 @@ mod secret_values_tests;
 mod shell_tests;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod upgrade_tests;
 #[cfg(all(test, unix))]
 mod usage_history_tests;
 
@@ -201,6 +204,8 @@ pub(crate) enum EngineInput {
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
     Access(crate::access::AccessInput),
+    /// A part of what is read for the page of the upgrade.
+    Upgrade(crate::upgrade::UpgradeInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -301,6 +306,9 @@ pub(crate) enum IoCommand {
     /// The roles and the bindings to read, or the reading in flight to forget (dropped
     /// outside a session too).
     Access(crate::access::AccessTask),
+    /// What to read for the page of the upgrade, or to stop reading (dropped outside a
+    /// session too).
+    Upgrade(crate::upgrade::UpgradeTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),

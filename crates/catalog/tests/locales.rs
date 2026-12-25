@@ -303,6 +303,7 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend_from_slice(kd_catalog::reach::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::rights::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::rollout::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::upgrade::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::create::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::room::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::usage::ALL_KEYS);

@@ -120,7 +120,11 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::FindPrometheus
         | Command::AskAccess { .. }
         | Command::RefreshAccess
-        | Command::LeaveAccess => None,
+        | Command::LeaveAccess
+        | Command::AskUpgrade { .. }
+        | Command::RefreshUpgrade
+        | Command::ReadUpgradeManifests
+        | Command::LeaveUpgrade => None,
     }
 }
 
@@ -205,7 +209,11 @@ impl<R: TableRow> Table<R> {
             | Command::FindPrometheus
             | Command::AskAccess { .. }
             | Command::RefreshAccess
-            | Command::LeaveAccess => false,
+            | Command::LeaveAccess
+            | Command::AskUpgrade { .. }
+            | Command::RefreshUpgrade
+            | Command::ReadUpgradeManifests
+            | Command::LeaveUpgrade => false,
         };
         if changed {
             CommandOutcome::Applied
