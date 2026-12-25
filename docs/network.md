@@ -432,6 +432,19 @@ The app sends these requests for as long as a context is connected, on any scree
     uid and the resourceVersion read, `prune` (`false` unless you ticked it), the sync
     options and the retry of its own spec, and `initiatedBy.username`, the identity the
     dialog showed, which Argo CD keeps in the history of the Application.
+- **Rollback of an Argo CD Application.** The "Resources" and "History" tabs send nothing:
+  they show the Application the detail already read. "Roll back to this version…" sends one
+  `GET` of that Application as its dialog opens. Only after you press "Roll back" does the
+  app send two requests:
+  - the same `GET` again: nothing more is sent when Argo CD syncs the Application by itself,
+    already runs an operation on it, or no longer keeps the version as the dialog showed it;
+  - one JSON `PATCH` (`application/json-patch+json`) that sets its `operation` field, as an
+    Argo CD server writes it for `argocd app rollback`: the uid and the resourceVersion
+    read, the revision and the source of that version, `prune` (`false` unless you ticked
+    it), the sync options of its spec, the `apply` strategy, and `initiatedBy.username`,
+    the identity the dialog showed. The source is copied word for word from the history of
+    the Application, with its Helm values if it has some: it goes back to the cluster it
+    came from, and is never shown nor logged.
 - **Resync of an ExternalSecret.** "Resync…" sends, after you press "Resync now" in its
   confirmation dialog, one JSON merge `PATCH` of that ExternalSecret, the command External
   Secrets documents: `{"metadata":{"annotations":{"force-sync":"1766568800"},"uid":"…"}}`.
