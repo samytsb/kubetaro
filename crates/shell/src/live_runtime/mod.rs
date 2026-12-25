@@ -23,6 +23,7 @@
 //! dropping the tokio runtime drops the watches (their connections close) and the exec
 //! credential source (its plugin is killed with its process group).
 
+mod applications_io;
 mod approvals;
 mod assistant_io;
 pub(crate) mod delete_target;
@@ -66,6 +67,8 @@ pub(crate) mod write_target;
 // The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
 #[cfg(all(test, unix))]
 mod assistant_tests;
+#[cfg(test)]
+mod changes_tests;
 #[cfg(test)]
 mod create_tests;
 #[cfg(all(test, unix))]
@@ -173,6 +176,13 @@ pub(crate) enum EngineInput {
     Rollout(crate::rollout::RolloutInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
+    /// What the read of an Application that moved gave (what changed).
+    Application {
+        /// The Application.
+        key: kd_api::ObjectKey,
+        /// Its syncs, or why it could not be read.
+        result: Result<kd_core::changes::ApplicationHistory, Code>,
+    },
     /// What a reading of metrics-server gave.
     Usage(kd_core::usage::UsageReading),
     /// What the read of a port-forward object or a running forward gave.
@@ -255,6 +265,9 @@ pub(crate) enum IoCommand {
     /// The versions of a Deployment to read, or the read in flight to forget (dropped
     /// outside a session: they are asked again once connected).
     Rollout(crate::rollout::RolloutTask),
+    /// The Applications that moved, to read once each (dropped outside a session: they are
+    /// named again after the next reading).
+    Applications(Vec<kd_api::ObjectKey>),
     /// The read of a port-forward object, a forward to start or one to stop.
     PortForward(crate::port_forward::ForwardTask),
     /// Stop.

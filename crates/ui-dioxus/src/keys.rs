@@ -771,6 +771,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Sidebar => sidebar_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Overview => crate::overview::overview_key(ui, input),
         Region::Table if ui.screen == Screen::Issues => crate::issues::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
         }
@@ -888,8 +889,8 @@ pub fn in_text_field(ui: &UiState) -> bool {
     ui.focus == Region::Detail && ui.detail.as_ref().is_some_and(DetailUi::typing)
 }
 
-/// G then I, P, E or O within [`crate::state::GO_WINDOW`]: Issues, Pods, External
-/// Secrets or the dashboard. G starts the sequence (`started`: when the G before this
+/// G then I, C, P, E or O within [`crate::state::GO_WINDOW`]: Issues, what changed, Pods,
+/// External Secrets or the dashboard. G starts the sequence (`started`: when the G before this
 /// key was pressed); any other key ends it (and then does what it does alone). `None`:
 /// not a key of the sequence.
 fn go_key(
@@ -910,6 +911,8 @@ fn go_key(
             Some(Screen::Overview)
         } else if input.is_char("i") || input.is_char("I") {
             Some(Screen::Issues)
+        } else if input.is_char("c") || input.is_char("C") {
+            Some(Screen::Changes)
         } else {
             None
         };
@@ -933,6 +936,10 @@ fn go_key(
 /// follows, the list takes the focus.
 pub fn go_to(ui: &mut UiState, screen: Screen) -> Vec<Effect> {
     let mut effects = show_screen(ui, screen);
+    // The entry of the page of what changed shows the whole page.
+    if screen == Screen::Changes {
+        crate::changes::leave_failure(ui);
+    }
     ui.sidebar_cursor = screen.into();
     effects.extend(focus_region(ui, Region::Table));
     effects
@@ -956,7 +963,10 @@ pub fn go_back(ui: &mut UiState) -> Vec<Effect> {
     };
     let mut effects = Vec::new();
     if ui.screen != target.screen {
+        let changes = ui.changes.clone();
         effects.extend(go_to(ui, target.screen));
+        // Back to the page of what changed as it was, around a failure too.
+        ui.changes = changes;
     }
     match target.detail {
         Some(key) => {
@@ -1105,6 +1115,15 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         }
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Changes
+        && ui.detail.is_none()
+        && let Some(tab) = crate::changes::tab_key(input)
+    {
+        if ui.changes.focus.is_none() {
+            crate::changes::set_tab(ui, tab);
+        }
+        return KeyOutcome::handled(Vec::new());
+    }
     if ui.screen != Screen::Overview
         && !ui.list_covered()
         && let Some(index) = crate::lists::digit(input)
@@ -1237,7 +1256,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
         Region::Table | Region::Chain
             if matches!(
                 ui.screen,
-                Screen::Overview | Screen::Issues | Screen::PortForwards
+                Screen::Overview | Screen::Issues | Screen::Changes | Screen::PortForwards
             ) =>
         {
             None
@@ -1265,7 +1284,7 @@ fn rows_shown(ui: &UiState) -> bool {
     !ui.list_covered()
         && !matches!(
             ui.screen,
-            Screen::Overview | Screen::Issues | Screen::PortForwards
+            Screen::Overview | Screen::Issues | Screen::Changes | Screen::PortForwards
         )
 }
 
@@ -1294,7 +1313,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         return None;
     }
     let mut menu = match ui.screen {
-        Screen::Overview | Screen::PortForwards => return None,
+        Screen::Overview | Screen::Changes | Screen::PortForwards => return None,
         Screen::Issues => {
             if ui.issues.header.is_some() {
                 return None;
@@ -1325,7 +1344,14 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
     let pod = match ui.focus {
         Region::Sidebar => None,
         // The dashboard and the page of the port-forwards have no row.
-        Region::Table if matches!(ui.screen, Screen::Overview | Screen::PortForwards) => None,
+        Region::Table
+            if matches!(
+                ui.screen,
+                Screen::Overview | Screen::Changes | Screen::PortForwards
+            ) =>
+        {
+            None
+        }
         // The Issues screen: the Pod of the chain of the issue highlighted (its start).
         Region::Table if ui.screen == Screen::Issues => chain_exec_target(
             None,

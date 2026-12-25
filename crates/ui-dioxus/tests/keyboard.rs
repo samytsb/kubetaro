@@ -327,7 +327,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
 
     press(&mut ui, &view, KeyInput::command_digit(1));
     let mut walked = vec![ui.sidebar_cursor.clone()];
-    for _ in 0..8 {
+    for _ in 0..9 {
         press(&mut ui, &view, KeyInput::char("k"));
         walked.push(ui.sidebar_cursor.clone());
     }
@@ -338,6 +338,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
             SidebarStop::Section(KindCategory::Network),
             Screen::Pods.into(),
             SidebarStop::Section(KindCategory::Workloads),
+            Screen::Changes.into(),
             Screen::Issues.into(),
             Screen::Overview.into(),
             SidebarStop::Section(KindCategory::Cluster),

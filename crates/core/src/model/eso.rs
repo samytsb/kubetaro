@@ -263,6 +263,11 @@ pub struct SecretStore {
 }
 
 impl SecretStore {
+    /// The `Ready` condition, if any.
+    pub fn ready_condition(&self) -> Option<&Condition> {
+        find_condition(&self.conditions, "Ready")
+    }
+
     /// Whether the `Ready` condition is `False`.
     pub fn is_failing(&self) -> bool {
         find_condition(&self.conditions, "Ready")

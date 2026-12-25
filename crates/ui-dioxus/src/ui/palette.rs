@@ -173,7 +173,7 @@ pub fn model(view: &View) -> Model {
 /// The screens of "Aller à": every entry of the sidebar ([`super::kinds::tree`]), in
 /// its order, with its count and its G keys: the dashboard, Issues, every kind the user
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
-/// dashboard, Issues, Pods, Deployments, External Secrets, Applications and
+/// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
 /// before. None before the first pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
@@ -196,6 +196,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
             let (keys, suggested): (&'static [&'static str], bool) = match screen {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
+                Screen::Changes => (&["G", "C"], true),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -384,6 +385,7 @@ fn list_title(view: &View) -> String {
     let catalog = view.catalog();
     match view.ui.screen {
         Screen::Issues => catalog.text(kd_catalog::issues::keys::TITLE),
+        Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),

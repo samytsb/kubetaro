@@ -1,16 +1,17 @@
 //! The periodic readings of the live host (the kinds the engine does not watch):
 //! light LISTs, one at a time, through the transport and the LIST scheduler of the
-//! session, never a GET per object.
+//! session, never a GET per object ([`crate::changes`] asks for a few Applications after
+//! their reading, when they moved).
 //!
 //! | Probe | Request | Read |
 //! |---|---|---|
 //! | Nodes | `Table`, pages of 500, `includeObject=None`, sometimes `Object` (below) | `Status`: Ready, NotReady, SchedulingDisabled; from the full object the zone, the creation time and `status.allocatable` |
-//! | Deployments | `Table`, pages of 500, `includeObject=Metadata` | `Ready` (desired) and `Available`, by namespace |
+//! | Deployments | `Table`, pages of 500, `includeObject=Metadata` | `Ready` (desired) and `Available`, by namespace; the annotation `deployment.kubernetes.io/revision` |
 //! | PersistentVolumeClaims | `Table`, pages of 500, `includeObject=Metadata` | `Status`, names of pending claims |
 //! | Services | `Table`, pages of 500, `includeObject=None` | `Type` |
 //! | Endpoints | `Table`, pages of 500, `includeObject=None` | `Endpoints` (ready addresses only) |
 //! | Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles, ClusterRoleBindings | metadata list, `limit=1` | `remainingItemCount` + 1 |
-//! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, names of those not synced and healthy |
+//! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, `Revision`, names of those not synced and healthy |
 //! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, names of those not ready or ending within 30 days |
 //!
 //! The two CRD readings ([`Probe::CRDS`]) are asked only when discovery found their
@@ -82,6 +83,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
+use crate::changes::{ApplicationReading, DeploymentReading};
 use crate::decode_meta::METADATA_MEDIA_TYPE;
 use crate::kinds::StatusColumn;
 use crate::kinds::cert_manager::CERTIFICATE_STATUS_COLUMNS;
@@ -314,7 +316,12 @@ pub enum ProbeValue {
         rows: Vec<NodeRow>,
     },
     /// Deployments.
-    Deployments(DeploymentCounts),
+    Deployments {
+        /// What the readings and the store keep.
+        counts: DeploymentCounts,
+        /// One by one, for what changed ([`crate::changes`]).
+        rows: Vec<DeploymentReading>,
+    },
     /// Claims by phase.
     Claims(PvcCounts),
     /// Services by type.
@@ -324,7 +331,12 @@ pub enum ProbeValue {
     /// A count.
     Count(u32),
     /// Argo CD Applications.
-    Applications(ApplicationCounts),
+    Applications {
+        /// What the readings and the store keep.
+        counts: ApplicationCounts,
+        /// One by one, for what changed ([`crate::changes`]).
+        rows: Vec<ApplicationReading>,
+    },
     /// cert-manager Certificates.
     Certificates(CertificateCounts),
 }
@@ -444,8 +456,8 @@ pub fn apply_outcome(readings: &mut KindReadings, outcome: &ProbeOutcome) -> boo
                 (Probe::Nodes, ProbeValue::Nodes { counts, .. }) => {
                     readings.nodes = ready(counts.clone(), at, truncated);
                 }
-                (Probe::Deployments, ProbeValue::Deployments(value)) => {
-                    readings.deployments = ready(value.clone(), at, truncated);
+                (Probe::Deployments, ProbeValue::Deployments { counts, .. }) => {
+                    readings.deployments = ready(counts.clone(), at, truncated);
                 }
                 (Probe::PersistentVolumeClaims, ProbeValue::Claims(value)) => {
                     readings.persistent_volume_claims = ready(value.clone(), at, truncated);
@@ -456,8 +468,8 @@ pub fn apply_outcome(readings: &mut KindReadings, outcome: &ProbeOutcome) -> boo
                 (Probe::Endpoints, ProbeValue::Endpoints(value)) => {
                     readings.endpoints = ready(*value, at, truncated);
                 }
-                (Probe::Applications, ProbeValue::Applications(value)) => {
-                    readings.applications = ready(value.clone(), at, truncated);
+                (Probe::Applications, ProbeValue::Applications { counts, .. }) => {
+                    readings.applications = ready(counts.clone(), at, truncated);
                 }
                 (Probe::Certificates, ProbeValue::Certificates(value)) => {
                     readings.certificates = ready(value.clone(), at, truncated);
@@ -1192,11 +1204,13 @@ struct TableTally {
     nodes: NodeCounts,
     node_rows: Vec<NodeRow>,
     deployments: DeploymentCounts,
+    deployment_rows: Vec<DeploymentReading>,
     unavailable_by_namespace: BTreeMap<String, u32>,
     claims: PvcCounts,
     services: ServiceCounts,
     endpoints: EndpointCounts,
     applications: ApplicationCounts,
+    application_rows: Vec<ApplicationReading>,
     certificates: CertificateCounts,
 }
 
@@ -1210,11 +1224,13 @@ impl TableTally {
             nodes: NodeCounts::default(),
             node_rows: Vec::new(),
             deployments: DeploymentCounts::default(),
+            deployment_rows: Vec::new(),
             unavailable_by_namespace: BTreeMap::new(),
             claims: PvcCounts::default(),
             services: ServiceCounts::default(),
             endpoints: EndpointCounts::default(),
             applications: ApplicationCounts::default(),
+            application_rows: Vec::new(),
             certificates: CertificateCounts::default(),
         }
     }
@@ -1250,6 +1266,16 @@ impl TableTally {
                 let available = self.integer(row, "Available").or(ready).unwrap_or(0);
                 let unavailable = desired.unwrap_or(0).saturating_sub(available);
                 self.deployments.total += 1;
+                if !row.meta.name.is_empty() {
+                    self.deployment_rows.push(DeploymentReading {
+                        key: ObjectKey {
+                            kind: Kind::Resource(ResourceId::of("apps", "deployments")),
+                            namespace: row.meta.namespace.clone(),
+                            name: row.meta.name.clone(),
+                        },
+                        revision: row.meta.revision,
+                    });
+                }
                 if unavailable > 0 {
                     self.deployments.degraded += 1;
                     self.deployments.unavailable_replicas += unavailable;
@@ -1361,6 +1387,18 @@ impl TableTally {
     fn add_application(&mut self, row: &RawRow) {
         let sync = self.word(row, argo::columns::SYNC);
         let health = self.word(row, argo::columns::HEALTH);
+        if !row.meta.name.is_empty() {
+            let reading = ApplicationReading {
+                key: ObjectKey {
+                    kind: Kind::Resource(argo::applications()),
+                    namespace: row.meta.namespace.clone(),
+                    name: row.meta.name.clone(),
+                },
+                sync: sync.clone(),
+                revision: self.word(row, argo::columns::REVISION),
+            };
+            self.application_rows.push(reading);
+        }
         let counts = &mut self.applications;
         counts.total += 1;
         match health.as_deref() {
@@ -1500,7 +1538,10 @@ impl TableTally {
                 self.deployments
                     .unavailable
                     .truncate(OVERVIEW_MAX_UNAVAILABLE_DEPLOYMENTS);
-                ProbeValue::Deployments(self.deployments)
+                ProbeValue::Deployments {
+                    counts: self.deployments,
+                    rows: self.deployment_rows,
+                }
             }
             Probe::PersistentVolumeClaims => {
                 self.claims.pending_claims.sort();
@@ -1523,7 +1564,10 @@ impl TableTally {
                 self.applications
                     .attention
                     .truncate(OVERVIEW_MAX_APPLICATIONS);
-                ProbeValue::Applications(self.applications)
+                ProbeValue::Applications {
+                    counts: self.applications,
+                    rows: self.application_rows,
+                }
             }
             Probe::Certificates => {
                 let now = self.now;
@@ -1626,6 +1670,60 @@ mod tests {
     }
 
     #[test]
+    fn the_rows_say_the_revision_of_each_deployment_and_application() {
+        let row = |name: &str, annotations: serde_json::Value, cells: serde_json::Value| {
+            json!({"cells": cells, "object": {"kind": "PartialObjectMetadata",
+                "apiVersion": "meta.k8s.io/v1", "metadata": {"name": name,
+                    "namespace": "checkout", "annotations": annotations}}})
+        };
+        let body = |columns: &[&str], rows: Vec<serde_json::Value>| {
+            let columns: Vec<_> = columns
+                .iter()
+                .map(|name| json!({"name": name, "type": "string", "format": "", "priority": 0}))
+                .collect();
+            json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+                "columnDefinitions": columns, "rows": rows})
+            .to_string()
+            .into_bytes()
+        };
+        let applied = json!({"deployment.kubernetes.io/revision": "12",
+            "kubectl.kubernetes.io/last-applied-configuration": "KDCANARY"});
+        let deployments = body(
+            &["Name", "Ready", "Up-to-date", "Available"],
+            vec![
+                row("api", applied, json!(["api", "3/3", 3, 3])),
+                row("web", json!(null), json!(["web", "1/1", 1, 1])),
+            ],
+        );
+        let value = tally(Probe::Deployments, &deployments);
+        assert!(!format!("{value:?}").contains("KDCANARY"));
+        let ProbeValue::Deployments { rows, .. } = value else {
+            panic!("deployments");
+        };
+        let told: Vec<_> = rows
+            .iter()
+            .map(|row| (row.key.name.as_str(), row.revision))
+            .collect();
+        assert_eq!(told, [("api", Some(12)), ("web", None)]);
+
+        let applications = body(
+            &["Name", "Sync Status", "Health Status", "Revision"],
+            vec![row(
+                "shop",
+                json!({}),
+                json!(["shop", "Synced", "Healthy", "3f2a91c"]),
+            )],
+        );
+        let ProbeValue::Applications { rows, .. } = tally(Probe::Applications, &applications)
+        else {
+            panic!("applications");
+        };
+        assert_eq!(rows[0].key.kind, Kind::Resource(argo::applications()));
+        assert_eq!(rows[0].sync.as_deref(), Some("Synced"));
+        assert_eq!(rows[0].revision.as_deref(), Some("3f2a91c"));
+    }
+
+    #[test]
     fn deployments_give_unavailable_replicas_by_namespace() {
         let body = table(
             &["Name", "Ready", "Up-to-date", "Available"],
@@ -1647,7 +1745,7 @@ mod tests {
                 ),
             ],
         );
-        let ProbeValue::Deployments(counts) = tally(Probe::Deployments, &body) else {
+        let ProbeValue::Deployments { counts, .. } = tally(Probe::Deployments, &body) else {
             panic!("deployments");
         };
         assert_eq!(counts.total, 3);
@@ -1944,7 +2042,7 @@ mod tests {
         .await
         .result;
         let ProbeResult::Ready {
-            value: ProbeValue::Deployments(counts),
+            value: ProbeValue::Deployments { counts, .. },
             truncated: false,
         } = result
         else {
@@ -2339,7 +2437,8 @@ mod tests {
                 ),
             ],
         );
-        let ProbeValue::Applications(apps) = tally(Probe::Applications, &body) else {
+        let ProbeValue::Applications { counts: apps, .. } = tally(Probe::Applications, &body)
+        else {
             panic!("applications");
         };
         assert_eq!(
@@ -2483,7 +2582,11 @@ mod tests {
                 ),
             ],
         );
-        let ProbeValue::Deployments(deployments) = tally(Probe::Deployments, &body) else {
+        let ProbeValue::Deployments {
+            counts: deployments,
+            ..
+        } = tally(Probe::Deployments, &body)
+        else {
             panic!("deployments");
         };
         let listed: Vec<(&str, u32, u32)> = deployments

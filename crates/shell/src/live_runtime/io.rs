@@ -68,6 +68,7 @@ use kd_core::transport::{AuthorizedTransport, HyperTransport, TransportOptions};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
+use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
 use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::detail_io::{self, DetailTasks};
@@ -191,6 +192,8 @@ struct Io {
     secret_values: SecretValuesTasks,
     /// The read of the versions of a Deployment.
     rollout: RolloutTasks,
+    /// The Applications that moved, read for what changed.
+    applications: ApplicationReads,
     /// The connected session the actions of the user run in, while it runs.
     cluster_session: Option<ClusterSession>,
     /// The port-forwards (they outlive a session).
@@ -212,6 +215,7 @@ impl Io {
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
+        let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
         let assistant = AssistantService {
@@ -247,6 +251,7 @@ impl Io {
             protected,
             secret_values,
             rollout,
+            applications,
             cluster_session: None,
             forwards,
             assistant: Some(assistant),
@@ -643,6 +648,7 @@ impl Io {
         self.protected.end_session();
         self.secret_values.end_session();
         self.rollout.cancel();
+        self.applications.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
         ended
@@ -691,6 +697,10 @@ impl Io {
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
                     Some(IoCommand::Rollout(task)) => {
                         self.rollout.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Applications(keys)) => {
+                        let session = self.cluster_session.as_ref();
+                        self.applications.read(keys, session, watches.scheduler());
                     }
                     Some(IoCommand::Protected(task)) => self.protected_task(*task),
                     Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),

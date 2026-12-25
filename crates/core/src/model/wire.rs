@@ -200,9 +200,14 @@ where
     Ok(value.unwrap_or_default())
 }
 
-/// Annotations reduced to the allowlist; other values are never allocated.
+/// The number of the version of a Deployment. Read as a number for [`crate::changes`], and
+/// never kept with the annotations of an object.
+const REVISION_ANNOTATION: &str = "deployment.kubernetes.io/revision";
+
+/// Annotations reduced to the allowlist, then the number in [`REVISION_ANNOTATION`]; other
+/// values are never allocated.
 #[derive(Debug, Default)]
-pub struct AllowlistedAnnotations(pub Vec<(String, String)>);
+pub struct AllowlistedAnnotations(pub Vec<(String, String)>, pub Option<u32>);
 
 impl<'de> Deserialize<'de> for AllowlistedAnnotations {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -221,6 +226,7 @@ impl<'de> Visitor<'de> for AnnotationsVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut kept = Vec::new();
+        let mut revision = None;
         while let Some(key) = map.next_key::<String>()? {
             if is_allowed_annotation(&key) {
                 // A `null` value reads like a missing annotation.
@@ -228,11 +234,15 @@ impl<'de> Visitor<'de> for AnnotationsVisitor {
                 if let Some(value) = value {
                     kept.push((key, value));
                 }
+            } else if key == REVISION_ANNOTATION {
+                revision = map
+                    .next_value::<Option<String>>()?
+                    .and_then(|value| value.parse().ok());
             } else {
                 map.next_value::<IgnoredAny>()?;
             }
         }
-        Ok(AllowlistedAnnotations(kept))
+        Ok(AllowlistedAnnotations(kept, revision))
     }
 }
 

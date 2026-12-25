@@ -33,6 +33,7 @@ mod summary;
 pub use self::eso_history::EsoHistoryIndex;
 pub use self::fleet::FleetTracker;
 pub(crate) use self::fleet::PodList;
+pub(crate) use self::pods::key_hash;
 pub use self::pods::{PodClass, PodTracker, pod_class, restart_total};
 pub use self::probe::{
     NodeFacts, NodeRow, Probe, ProbeOutcome, ProbePacing, ProbeResult, ProbeSchedule, ProbeValue,

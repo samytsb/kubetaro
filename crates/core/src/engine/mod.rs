@@ -42,6 +42,7 @@
 
 mod apply;
 mod chain_request;
+mod changes_request;
 mod decode;
 mod detail_request;
 mod eso_history_request;
@@ -278,6 +279,8 @@ pub struct Engine {
     eso_history: eso_history_request::EsoHistoryState,
     /// The issue list and its subscription.
     issues: issues_request::Issues,
+    /// What changed, and its subscription.
+    changes: changes_request::Changes,
     /// The Nodes and the Pods of the Overview.
     fleet: fleet_request::Fleet,
     /// The CPU and memory used.
@@ -321,9 +324,10 @@ impl Engine {
         context_gen: u64,
         now: UnixMillis,
     ) -> Result<Engine, EngineError> {
-        let (store, notice) = open_store(config.store_path.as_ref(), now)?;
+        let (mut store, notice) = open_store(config.store_path.as_ref(), now)?;
         let overview = Overview::new(store.as_ref(), now);
         let eso_history = eso_history_request::EsoHistoryState::new(store.as_ref(), now);
+        let changes = changes_request::Changes::new(store.as_mut(), now);
         let mut engine = Engine {
             interner: Interner::new(),
             state: State::new(),
@@ -345,6 +349,7 @@ impl Engine {
             overview,
             eso_history,
             issues: issues_request::Issues::new(now),
+            changes,
             fleet: fleet_request::Fleet::new(channels.fleet.clone()),
             usage: usage_request::UsageRequest::new(channels.usage.clone()),
             persistence: Persistence::new(store),
@@ -423,6 +428,10 @@ impl Engine {
             self.unsubscribe_issues();
             return CommandOutcome::Applied;
         }
+        if message.body == Command::UnsubscribeChanges {
+            self.unsubscribe_changes();
+            return CommandOutcome::Applied;
+        }
         if crate::table::is_stale_message(message, self.context_gen, self.view_gen) {
             return CommandOutcome::Stale;
         }
@@ -437,6 +446,10 @@ impl Engine {
             }
             Command::SubscribeIssues => {
                 self.subscribe_issues();
+                return CommandOutcome::Applied;
+            }
+            Command::SubscribeChanges { query } => {
+                self.subscribe_changes(query);
                 return CommandOutcome::Applied;
             }
             Command::OpenDetail { key } => {
@@ -524,6 +537,7 @@ impl Engine {
         self.tick_overview(now);
         self.tick_eso_history(now);
         self.tick_issues(now);
+        self.tick_changes(now);
         self.tick_fleet(now);
         self.outbox.flush(self.generation());
     }
@@ -534,6 +548,7 @@ impl Engine {
         self.publish_views(now, true);
         self.flush_store(now, true);
         self.flush_overview();
+        self.write_changes(true);
         self.outbox.flush(self.generation());
     }
 
@@ -649,6 +664,7 @@ impl Engine {
             let row = pod_row(key, pod);
             self.overview.sampler.pods_mut().load(key, pod, &row);
             self.fleet.tracker.observe(key, pod, &row, now);
+            self.changes.recorder.restore_pod(key, pod, now);
             // The first rows of the table: none is checked yet.
             self.pods.upsert(row, &scope_of(key), false);
         }
@@ -718,6 +734,7 @@ impl Engine {
         };
         let opened = store.rebuild_after_corruption(now)?;
         self.persistence.set_store(opened.store);
+        self.changes.recorder.write_again();
         if let Some(notice) = opened.notice {
             self.send_notice(notice.code, notice.params);
         }

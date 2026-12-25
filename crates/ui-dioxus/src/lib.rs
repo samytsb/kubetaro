@@ -33,6 +33,8 @@
 //! - [`issues`]: the Issues screen (a sidebar entry): its tabs, groups, highlight and
 //!   pane, its keyboard and subscription, the words of a row, the healthy strip, and the
 //!   "Check the permission" command built from a strict parse of an RBAC denial.
+//! - [`changes`]: the page of what changed (a sidebar entry): its tabs, its period, its
+//!   keyboard and subscription, the failure it is opened around, the words of a row.
 //! - [`overview`]: the "Vue d'ensemble" screen: its state, keyboard, what each thing on
 //!   it opens, what is marked in its charts, its geometry and that of its lead chart.
 //! - [`lists`]: the saved views of each list (the tabs of its main bar, `1` to `4`)
@@ -95,6 +97,7 @@ pub mod assistant;
 pub mod assistant_text;
 pub mod cert_manager;
 pub mod chain;
+pub mod changes;
 pub mod checks;
 pub mod cli;
 pub mod clipboard;

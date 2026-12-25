@@ -1014,6 +1014,11 @@ pub struct HostData {
     /// The context generation of the `SubscribeIssues` in force
     /// ([`crate::issues::subscription`]), `None` before the first pick.
     pub issues_sent: Option<u64>,
+    /// The last page of what changed (`ChangesUpdated`), while it is open.
+    pub changes: Option<Box<kd_api::ChangeList>>,
+    /// The question of the page of what changed in force, with its context generation
+    /// ([`crate::changes::subscription`]).
+    pub changes_sent: Option<(u64, kd_api::ChangeQuery)>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1040,6 +1045,7 @@ impl HostData {
                 self.issues = Some(issues);
                 self.narrow_issues_again();
             }
+            Event::ChangesUpdated { changes } => self.changes = Some(changes),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

@@ -48,6 +48,7 @@ pub mod badges;
 pub mod banner;
 pub mod cause;
 pub mod cert_manager;
+pub mod changes;
 pub mod charts;
 pub mod checks;
 pub mod create;
@@ -169,12 +170,15 @@ pub struct Handles {
     pub log_scroll: Signal<Option<Rc<MountedData>>>,
     /// The search field of the logs.
     pub log_search: Signal<Option<Rc<MountedData>>>,
-    /// The mounted rows and group headers of the Issues screen by their key, to scroll
+    /// The mounted rows and group headers of the Issues screen, and the rows of the page of
+    /// what changed, by their key, to scroll
     /// the keyboard cursor into view. A row mounted again replaces its entry.
     pub issue_rows: CopyValue<HashMap<String, Rc<MountedData>>>,
     /// The scroll offset of the Issues screen, kept while it is not mounted (a detail,
     /// another screen): it scrolls back there when it is drawn again (not reactive).
     pub issues_scroll: CopyValue<f64>,
+    /// The scroll offset of the page of what changed, kept as the one of the Issues screen.
+    pub changes_scroll: CopyValue<f64>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -255,6 +259,7 @@ impl Handles {
             log_search: Signal::new(None),
             issue_rows: CopyValue::new(HashMap::new()),
             issues_scroll: CopyValue::new(0.0),
+            changes_scroll: CopyValue::new(0.0),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -370,6 +375,12 @@ impl View {
             &self.frame,
         );
         subscribe_issues(&self.app.source, &mut self.host_data.clone(), &self.frame);
+        subscribe_changes(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
@@ -516,6 +527,8 @@ pub fn current_context_name(view: &View) -> Option<String> {
 pub fn shows_namespace_token(ui: &UiState, frame: &Frame) -> bool {
     let namespaced = match ui.screen {
         Screen::Kind(id) => frame.kinds.get(id).map(|kind| kind.namespaced),
+        // Around a failure, the page of what changed has its token instead.
+        Screen::Changes => Some(ui.changes.focus.is_none()),
         _ => None,
     };
     crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), namespaced)
@@ -567,6 +580,36 @@ pub fn subscribe_issues(source: &Source, data: &mut Signal<HostData>, frame: &Fr
         .is_ok()
     {
         data.with_mut(|data| data.issues_sent = next);
+    }
+}
+
+/// Asks the host for the page of what changed while it is open, again when its period, its
+/// namespaces or the failure it is around change, and stops it when it is left
+/// ([`crate::changes::subscription`]).
+pub fn subscribe_changes(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::changes::query(&state.peek());
+    let sent = crate::changes::subscription(
+        data.peek().changes_sent.as_ref(),
+        frame.context_gen(),
+        wanted,
+    );
+    let Some((command, next)) = sent else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        data.with_mut(|data| data.changes_sent = next);
     }
 }
 
@@ -1481,6 +1524,7 @@ fn on_window_resize(view: &View, width: f64, height: f64) {
 fn screen(view: &View) -> Element {
     match view.ui.screen {
         Screen::Issues => issues::issues_screen(view),
+        Screen::Changes => changes::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -1784,8 +1828,13 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if on_page {
         next.overview.board = overview::board(view);
     }
+    // So do those of the page of what changed.
+    if next.screen == Screen::Changes && next.focus == Region::Table {
+        next.changes.stops = changes::stops(view);
+    }
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();
+    next.changes.stops = Vec::new();
     // A key that would leave a changed draft of the editor waits for "Abandonner les
     // modifications ?".
     crate::edit::hold_leave(&state.peek(), &mut next, &mut outcome.effects);
@@ -1817,6 +1866,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_issues(&view.app.source, &mut view.host_data.clone(), &view.frame);
+    subscribe_changes(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let shown = resolve_show_pending(&mut state, &view.frame);
     run_effects(shown, view);
@@ -1918,6 +1973,7 @@ impl Pump {
         }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
         subscribe_issues(source, &mut self.data, &frame);
+        subscribe_changes(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.

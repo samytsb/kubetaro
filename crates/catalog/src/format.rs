@@ -224,6 +224,17 @@ pub fn days_before(at: UnixMillis, now: UnixMillis, time_zone: &TimeZone) -> Opt
     Some(i64::from(span.get_days()))
 }
 
+/// The local day of `at`: its weekday (1 is Monday), its month (1 to 12) and its day of the
+/// month. `None` for a time out of range.
+pub fn weekday_month_day(at: UnixMillis, time_zone: &TimeZone) -> Option<(usize, usize, u8)> {
+    let at = zoned(at, time_zone)?;
+    Some((
+        usize::try_from(at.weekday().to_monday_one_offset()).ok()?,
+        usize::try_from(at.month()).ok()?,
+        u8::try_from(at.day()).ok()?,
+    ))
+}
+
 /// Whether `at` and `now` fall on the same local day.
 pub fn is_same_day(at: UnixMillis, now: UnixMillis, time_zone: &TimeZone) -> bool {
     match (zoned(at, time_zone), zoned(now, time_zone)) {

@@ -1,0 +1,79 @@
+/* ======================================================================
+   "Ce qui a changé" (src/ui/changes.rs, J1 to J7 of docs/behaviour.md), appended to
+   app.css. One row of 34 px per thing that happened, the last first, on a thin line of
+   time: what somebody did carries the icon of its kind, what happened to the cluster a dot.
+   The line is dashed and hatched where the app saw nothing. Every class starts with `chg`.
+   ====================================================================== */
+.center.chg { display: block; padding: 0 0 var(--space-6); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; scroll-padding-top: var(--fbar-h); }
+.center.chg:focus-visible { outline: none; }
+.center.chg > .fbar { position: sticky; top: 0; z-index: 2; background: var(--app); }
+
+/* ---------- A day ---------- */
+.chg-day { height: 34px; display: flex; align-items: flex-end; gap: var(--space-2); margin: 0; padding: 0 18px 7px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
+.chg-day .c { font-weight: 440; color: var(--text-3); }
+.chg-row + .chg-day, .chg-gap + .chg-day { margin-top: var(--space-3); }
+
+/* ---------- One thing that happened ---------- */
+.chg-row {
+  position: relative; height: 34px; display: grid; align-items: center; column-gap: 14px; margin: 0 6px; padding: 0 12px;
+  grid-template-columns: 38px 17px minmax(0, 0.8fr) minmax(0, 1fr) 112px 132px; border-radius: var(--r-radius-row);
+  font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
+.chg-row::after { content: ""; position: absolute; left: 81px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.chg-row:hover { background: var(--hover-wash); }
+.chg-row.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.chg-row.on::after, .chg-row:has(+ .chg-row.on)::after, .chg-row:has(+ .chg-day)::after, .chg-row:has(+ .chg-gap)::after, .chg-row:last-of-type::after { display: none; }
+.chg-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chg-row .chg-at { color: var(--text-3); text-align: right; }
+.chg-row .chg-what b { font-weight: 540; color: var(--text); }
+.chg-row .chg-what .bad { font-weight: 540; color: var(--critical-text); }
+.chg-row .chg-more .mono { font-family: var(--mono); font-size: 0.93em; font-weight: 500; font-stretch: 100%; color: var(--text); }
+.chg-row .chg-more .was { color: var(--text-3); }
+.chg-row .chg-kind, .chg-row .chg-ns { color: var(--text-3); }
+
+/* The line of time and what stands on it: the ground of the mark cuts the line. */
+.chg-row > .chg-rail, .chg-gap > .chg-rail { position: relative; align-self: stretch; display: flex; align-items: center; justify-content: center; overflow: visible; }
+.chg-row > .chg-rail::before, .chg-gap > .chg-rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 8px; width: 1px; background: var(--r-slab-line); }
+.chg-row.first > .chg-rail::before { top: 50%; }
+.chg-row.last > .chg-rail::before { bottom: 50%; }
+.chg-mark { position: relative; flex: none; width: 17px; height: 23px; display: flex; align-items: center; justify-content: center; background: var(--app); color: var(--text); }
+.chg-mark.bad { color: var(--critical-text); }
+.chg-mark i { width: 9px; height: 9px; border-radius: 50%; }
+.chg-mark i.bad { background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
+.chg-mark i.good { background: var(--r-mark-good); }
+.chg-row:is(:hover, .on) .chg-mark { background: none; }
+.chg-row:is(:hover, .on) > .chg-rail::before { display: none; }
+
+/* ---------- What the app did not see ---------- */
+.chg-gap {
+  height: 34px; display: grid; align-items: center; column-gap: 14px; margin: 0 6px; padding: 0 12px;
+  grid-template-columns: 38px 17px minmax(0, 1fr); font-size: 12.5px; font-stretch: 91%; color: var(--text-2);
+}
+/* A hatch is what nobody saw: the gap, and what was found again inside it. */
+.chg-gap > .chg-rail::before, .chg-row.unseen > .chg-rail::before { left: 4px; width: 9px; background: repeating-linear-gradient(135deg, var(--r-chart-hatch) 0 1.4px, transparent 1.4px 5px); }
+.chg-gap .chg-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg-gap .chg-text b { font-weight: 540; color: var(--text); }
+
+/* ---------- Before the first data, and nothing to show ---------- */
+.chg-wait { padding-top: var(--space-3); }
+.chg-row.wait { cursor: default; }
+.chg-row.wait::after, .chg-row.wait > .chg-rail::before { display: none; }
+.chg-row.wait:hover { background: none; }
+.chg-row.wait .sk-bar { width: 60%; }
+.chg-row.wait .sk-bar.meta { grid-column: auto; justify-self: start; width: 40%; }
+.chg-row.gone { cursor: default; }
+.chg-none { margin: 0; padding: 14px 18px 0 87px; font-size: 13px; font-weight: 540; color: var(--text); }
+
+/* ---------- Where the history starts ---------- */
+.chg-start { padding: 14px 18px 0 87px; font-size: 12px; color: var(--text-3); }
+.chg-start p { margin: 0 0 4px; }
+
+/* "Ce qui a changé juste avant", under what fails (the button of the issue pane), and on top
+   of the Overview of an object, under its cause. */
+.full-why.chg-before { width: fit-content; max-width: 100%; align-self: flex-start; }
+.detail-body > .chg-before { flex: none; margin: 18px 0 0; }
+.detail-body > .pbanner + .chg-before { margin-top: 10px; }
+.detail-body > .chg-before + .osec { margin-top: 26px; }
+.others + .chg-before { margin-top: var(--space-2); }
+.chg-link { padding: 0; border: 0; background: transparent; font: inherit; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; cursor: pointer; }
+.chg-link:hover { color: var(--text); text-decoration-color: currentColor; }

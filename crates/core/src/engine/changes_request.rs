@@ -1,0 +1,180 @@
+//! What changed, in the engine ([`kd_api::Command::SubscribeChanges`]).
+//!
+//! - The recorder ([`crate::changes`]) is told every object and reading, whether the page is
+//!   open or not. Its records are written to the store at most once a second.
+//! - While subscribed, the page is sent at the first tick after the subscription, then when
+//!   it changed, at most every [`CHANGES_INTERVAL_MS`]. It is built again when something was
+//!   recorded, and every [`REFRESH_MS`] for what changes with time.
+//! - The store failing never stops the recorder: what it holds stays in memory.
+//! - Nothing here sends a request. The host reads the Applications the recorder names
+//!   ([`Engine::applications_to_read`]).
+
+use kd_api::changes::{CHANGES_INTERVAL_MS, ChangeList, ChangeQuery};
+use kd_api::{Code, ObjectKey, UnixMillis};
+
+use super::Engine;
+use crate::changes::{ApplicationHistory, ChangeRecorder, LoadedChanges, Seen, build};
+use crate::overview::{ProbeOutcome, ProbeResult, ProbeValue, counter_sources_live};
+use crate::store::SnapshotStore;
+
+/// How often the page is built again when nothing was recorded: the period moves, and a
+/// lost connection becomes a gap.
+const REFRESH_MS: i64 = 30_000;
+
+/// Shortest time between two writes of the records.
+const WRITE_INTERVAL_MS: i64 = 1_000;
+
+/// The recorder and the subscription.
+#[derive(Debug)]
+pub(crate) struct Changes {
+    pub(crate) recorder: ChangeRecorder,
+    subscription: Option<Subscription>,
+    written_at: Option<UnixMillis>,
+}
+
+#[derive(Debug)]
+struct Subscription {
+    query: ChangeQuery,
+    /// When the page was built last, and the revision of the recorder then.
+    built: Option<(UnixMillis, u64)>,
+    /// The last page sent, without the times that move with the clock.
+    last_sent: Option<ChangeList>,
+}
+
+impl Changes {
+    /// The changes of an engine started at `now`, read from `store`.
+    pub(crate) fn new(store: Option<&mut SnapshotStore>, now: UnixMillis) -> Self {
+        let loaded = store.map_or_else(LoadedChanges::default, |store| {
+            store.load_changes(now).unwrap_or_else(|error| {
+                tracing::warn!(code = error.code().as_str(), "changes unreadable");
+                LoadedChanges::default()
+            })
+        });
+        Changes {
+            recorder: ChangeRecorder::new(loaded, now),
+            subscription: None,
+            written_at: None,
+        }
+    }
+}
+
+impl Engine {
+    /// Subscribes to the page of `query`: it is sent at the next tick.
+    pub(super) fn subscribe_changes(&mut self, query: &ChangeQuery) {
+        self.outbox.clear_changes();
+        self.changes.subscription = Some(Subscription {
+            query: query.clone(),
+            built: None,
+            last_sent: None,
+        });
+    }
+
+    /// Stops the events of the page.
+    pub(super) fn unsubscribe_changes(&mut self) {
+        self.changes.subscription = None;
+        self.outbox.clear_changes();
+    }
+
+    /// Whether an object of `scope` is told as it happens, or found by a list after a time
+    /// nobody watched it.
+    pub(super) fn seen(&self, scope: &kd_api::Scope) -> Seen {
+        let live = self
+            .state
+            .freshness
+            .get(scope)
+            .is_some_and(kd_api::Freshness::is_live);
+        if live { Seen::Live } else { Seen::Found }
+    }
+
+    /// Gives a reading of the Deployments or of the Applications to the recorder.
+    pub(super) fn note_changes_of_reading(&mut self, outcome: &ProbeOutcome) {
+        let ProbeResult::Ready { value, truncated } = &outcome.result else {
+            return;
+        };
+        let recorder = &mut self.changes.recorder;
+        match value {
+            ProbeValue::Deployments { rows, .. } => {
+                recorder.note_deployments(rows, !truncated, &self.state, outcome.at);
+            }
+            ProbeValue::Applications { rows, .. } => {
+                recorder.note_applications(rows, !truncated, outcome.at);
+            }
+            _ => {}
+        }
+    }
+
+    /// The Applications whose sync or revision moved, for the host to read once each after
+    /// a reading of all of them ([`crate::changes::read_application`]).
+    pub fn applications_to_read(&self) -> Vec<ObjectKey> {
+        self.changes.recorder.wanted_applications()
+    }
+
+    /// What the read of an Application gave.
+    pub fn apply_application(
+        &mut self,
+        key: &ObjectKey,
+        result: Result<&ApplicationHistory, Code>,
+    ) {
+        self.changes.recorder.note_application(key, result.ok());
+    }
+
+    /// Moves the recorder on, writes what it holds, and sends the page when it is due.
+    pub(super) fn tick_changes(&mut self, now: UnixMillis) {
+        let live = counter_sources_live(&self.state, |scope| self.watches.is_seen(scope));
+        let clock_trusted = !self.overview.sampler.in_grace(now);
+        self.changes
+            .recorder
+            .tick(&self.state, live, clock_trusted, now);
+        let write = self
+            .changes
+            .written_at
+            .is_none_or(|at| now < at || now - at >= WRITE_INTERVAL_MS);
+        if write {
+            self.changes.written_at = Some(now);
+            self.write_changes(false);
+        }
+
+        let generation = self.generation();
+        let revision = self.changes.recorder.revision();
+        let Some(subscription) = self.changes.subscription.as_mut() else {
+            return;
+        };
+        let due = subscription.built.is_none_or(|(at, built)| {
+            let since = now - at;
+            // A clock that went back is due too.
+            !(0..REFRESH_MS).contains(&since) || (built != revision && since >= CHANGES_INTERVAL_MS)
+        });
+        if !due {
+            return;
+        }
+        subscription.built = Some((now, revision));
+        let page = build(&self.changes.recorder, &subscription.query, now);
+        let mut comparable = page.clone();
+        comparable.at = 0;
+        if page.query.focus.is_none() {
+            (comparable.from, comparable.to) = (0, 0);
+        }
+        if subscription.last_sent.as_ref() == Some(&comparable) {
+            return;
+        }
+        subscription.last_sent = Some(comparable);
+        self.outbox.send_changes(generation, page);
+    }
+
+    /// Writes what the recorder holds and the store does not (`force`: also when the
+    /// cluster was watched until, at shutdown).
+    pub(super) fn write_changes(&mut self, force: bool) {
+        let Some(store) = self.persistence.store_mut() else {
+            return;
+        };
+        let writes = self.changes.recorder.take_writes(force);
+        if let Err(error) = store.write_changes(&writes) {
+            tracing::warn!(code = error.code().as_str(), "changes not written");
+        }
+    }
+
+    /// The page of `query` now (tests).
+    pub fn change_page(&self, query: &ChangeQuery, now: UnixMillis) -> ChangeList {
+        build(&self.changes.recorder, query, now)
+    }
+}

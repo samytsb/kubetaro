@@ -955,9 +955,18 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     };
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
+    let failure = crate::changes::failure_of_detail(
+        detail,
+        why_failing(view, Some(detail)),
+        view.data.issues.as_deref(),
+    );
+    let before = failure.map(|failure| super::changes::before_link(view, failure));
     rsx! {
         if let Some(banner) = banner {
             {banner}
+        }
+        if let Some(before) = before {
+            {before}
         }
         if let Some(lead) = lead {
             {lead}

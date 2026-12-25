@@ -186,6 +186,12 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   other items end with an ellipsis, or keep their dot alone, in a narrow window (L3). It
   stays above the scrim of a dialog; dialogs are centred over the main panel.
 
+- **What changed** (`Screen::Changes`, `src/changes.rs` + `src/ui/changes.rs` +
+  `assets/changes.css`; J1 to J7 of `docs/behaviour.md`): one row of 34 px per thing that
+  happened, by day, the last first, on a thin line of time that is hatched where the app was
+  closed. Main bar tabs (keys 1 to 5), the namespace token of every list and the period (`p`);
+  or, from a problem or an object that fails, the page around that failure. The host is asked
+  only while the page shows (`changes::subscription`).
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -376,6 +382,10 @@ src/
                sentence, area, age, affected), the stats of the healthy strip, the
                strict parse of an RBAC denial and its `kubectl auth can-i` command
   issues/tests.rs  its tests (keys, what is sent, titles, the permission parser)
+  changes.rs   the page of what changed as plain data: ChangesUi (tab, period, current row,
+               the failure it is around), its keys, the subscription, the days and the gaps,
+               the words of a row, the failure of an issue or of a detail
+  changes/tests.rs  its tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -491,6 +501,8 @@ src/
     charts.rs    the sparkline of Issues
     issues.rs    the Issues screen: tabs (in the main bar), groups and rows, healthy
                  strip, recent events, the issue pane and "Check the permission"
+    changes.rs   the page of what changed: tabs, filter row, rows, gaps, and the link "What
+                 changed just before"
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -550,6 +562,7 @@ assets/overview.css  the Overview, appended to app.css (page.rs)
 assets/lists.css     the lists: saved views, filter row, table, and the place of the detail and of
                      the issue pane; appended after it
 assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appended after it
+assets/changes.css   the page of what changed: rows, line of time, gaps; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

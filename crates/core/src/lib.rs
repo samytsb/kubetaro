@@ -54,6 +54,8 @@ pub mod decode_meta;
 
 pub mod store;
 
+pub mod changes;
+
 pub mod chain;
 
 pub mod detail;

@@ -68,6 +68,9 @@ pub enum Screen {
     /// The Issues screen (Triage frame A1), an entry of the "Cluster" section of the
     /// sidebar ([`crate::issues`]).
     Issues,
+    /// The page of what changed ("Ce qui a changé"), the entry after Issues
+    /// ([`crate::changes`]).
+    Changes,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -90,9 +93,10 @@ impl Screen {
     /// the dashboard and Issues ("Cluster"), Pods ("Workloads"), the port-forwards
     /// ("Network"). The External Secrets view has the entry of its kind, a custom
     /// resource, once the cluster serves it.
-    pub const ALL: [Screen; 4] = [
+    pub const ALL: [Screen; 5] = [
         Screen::Overview,
         Screen::Issues,
+        Screen::Changes,
         Screen::Pods,
         Screen::PortForwards,
     ];
@@ -102,9 +106,11 @@ impl Screen {
     /// of the Pods view.
     pub fn table(self) -> TableId {
         match self {
-            Screen::Issues | Screen::Overview | Screen::Pods | Screen::PortForwards => {
-                TableId::Pods
-            }
+            Screen::Issues
+            | Screen::Changes
+            | Screen::Overview
+            | Screen::Pods
+            | Screen::PortForwards => TableId::Pods,
             Screen::ExternalSecrets => TableId::ExternalSecrets,
             Screen::Kind(_) => TableId::Resources,
         }
@@ -115,6 +121,7 @@ impl Screen {
         match self {
             Screen::Kind(kind) => Some(kind),
             Screen::Issues
+            | Screen::Changes
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -135,7 +142,7 @@ impl Screen {
     pub fn has_table(self) -> bool {
         !matches!(
             self,
-            Screen::Issues | Screen::Overview | Screen::PortForwards
+            Screen::Issues | Screen::Changes | Screen::Overview | Screen::PortForwards
         )
     }
 }
@@ -731,6 +738,8 @@ pub struct UiState {
     pub palette: crate::palette::PaletteUi,
     /// The Issues screen: its tab, the highlighted issue, the folded groups, its pane.
     pub issues: crate::issues::IssuesUi,
+    /// The page of what changed ([`crate::changes`]).
+    pub changes: crate::changes::ChangesUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -856,6 +865,7 @@ impl Default for KindsUi {
                 SidebarStop::Section(KindCategory::Cluster),
                 SidebarStop::Screen(Screen::Overview),
                 SidebarStop::Screen(Screen::Issues),
+                SidebarStop::Screen(Screen::Changes),
                 SidebarStop::Section(KindCategory::Workloads),
                 SidebarStop::Screen(Screen::Pods),
                 SidebarStop::Section(KindCategory::Network),
@@ -931,6 +941,7 @@ impl Default for UiState {
             new_version: crate::new_version::NewVersionUi::default(),
             palette: crate::palette::PaletteUi::default(),
             issues: crate::issues::IssuesUi::default(),
+            changes: crate::changes::ChangesUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1147,6 +1158,7 @@ impl UiState {
             search: std::mem::take(&mut self.issues.search),
             ..crate::issues::IssuesUi::default()
         };
+        self.changes = self.changes.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();
