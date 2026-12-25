@@ -452,7 +452,12 @@ fn the_namespace_of_a_service_account() {
     let without = json!({"kind": "ServiceAccount", "name": "api"});
     let rbac = Cluster::default()
         .role("", "r", rules)
-        .bind("payments", "own", "ClusterRole/r", &[without.clone()])
+        .bind(
+            "payments",
+            "own",
+            "ClusterRole/r",
+            std::slice::from_ref(&without),
+        )
         .bind("payments", "far", "ClusterRole/r", &[sa("ci", "runner")])
         // There is no namespace to take: the server matches nobody.
         .bind("", "nobody", "ClusterRole/r", &[without])
@@ -1193,7 +1198,7 @@ fn a_large_cluster_answers_at_once() {
                 "bot",
                 json!([rule(&[""], &["secrets"], &["get"])]),
             )
-            .bind(&namespace, "bot", "Role/bot", &[bot.clone()])
+            .bind(&namespace, "bot", "Role/bot", std::slice::from_ref(&bot))
             .bind(&namespace, "edit", "ClusterRole/edit", &[group("dev"), bot]);
     }
     let rbac = cluster.read();

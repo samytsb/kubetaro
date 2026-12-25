@@ -154,12 +154,15 @@ fn has(binding: &Binding, account: &Account, groups: &[String]) -> Option<Option
         .map(|group| Some(group.clone()))
 }
 
+/// What a role gives, each part with its section.
+type Sections = Vec<(RightGroup, Part)>;
+
 /// What a role gives, in sections, for one [`Scope`].
 struct Rights {
     sensitive: Vec<(SensitiveRight, Given)>,
-    parts: Vec<(RightGroup, Part)>,
+    parts: Sections,
     /// On the namespaces themselves, by a RoleBinding.
-    on_namespace: Vec<(RightGroup, Part)>,
+    on_namespace: Sections,
 }
 
 impl Rights {
@@ -203,8 +206,8 @@ impl Rights {
         }
     }
 
-    fn at(&self, namespace: Option<&str>) -> Vec<(RightGroup, Part)> {
-        let mut all: Vec<(RightGroup, Part)> = Vec::new();
+    fn at(&self, namespace: Option<&str>) -> Sections {
+        let mut all: Sections = Vec::new();
         for (right, given) in &self.sensitive {
             all.extend(
                 given
@@ -239,12 +242,7 @@ type Atoms = BTreeMap<(RightGroup, Vec<String>), BTreeMap<(String, String), BTre
 
 /// The rules of `role` in sections, without what `said` says; then those on the namespaces
 /// themselves.
-fn sections(
-    role: &Role,
-    served: &Served,
-    scope: Scope,
-    said: &[&Wanted],
-) -> (Vec<(RightGroup, Part)>, Vec<(RightGroup, Part)>) {
+fn sections(role: &Role, served: &Served, scope: Scope, said: &[&Wanted]) -> (Sections, Sections) {
     let mut atoms = Atoms::new();
     let mut on_namespace = Atoms::new();
     for rule in &role.rules {
@@ -317,7 +315,7 @@ fn section(group: &str, resource: &str, verb: &str) -> RightGroup {
 }
 
 /// One part for the resources that have the same verbs.
-fn by_verbs(atoms: Atoms) -> Vec<(RightGroup, Part)> {
+fn by_verbs(atoms: Atoms) -> Sections {
     // What holds on every resource, or on every object, says nothing more on some of them.
     let wide: Vec<(RightGroup, String, String, BTreeSet<String>)> = atoms
         .iter()

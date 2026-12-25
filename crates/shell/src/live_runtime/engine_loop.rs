@@ -28,6 +28,7 @@ use super::store_check::StoreCheck;
 use super::{
     ConnectionUpdate, EngineInput, Interest, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews,
 };
+use crate::access::{AccessHost, Sees, is_access_command};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
@@ -173,6 +174,8 @@ pub(crate) struct EngineLoop {
     rollout: RolloutHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
+    /// The access rights.
+    access: AccessHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -253,6 +256,7 @@ impl EngineLoop {
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
             usage_history: UsageHistoryHost::new(),
+            access: AccessHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -382,6 +386,15 @@ impl EngineLoop {
         let history_sent = self
             .usage_history
             .flush(self.engine.generation(), &self.channels);
+        let sees = Sees {
+            kinds: &self.kinds,
+            pods: self.engine.pod_index(),
+            context_namespace: self.context_namespace.as_deref(),
+        };
+        if let Some(task) = self.access.tick(connected, sees) {
+            let _ = self.io.send(IoCommand::Access(task));
+        }
+        let access_sent = self.access.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -410,6 +423,7 @@ impl EngineLoop {
             || release_sent
             || rollout_sent
             || history_sent
+            || access_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -448,6 +462,13 @@ impl EngineLoop {
                 .handle(&message.body, stale, connected, system_now());
             if let Some(task) = task {
                 let _ = self.io.send(IoCommand::UsageHistory(task));
+            }
+            return;
+        }
+        if is_access_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.access.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Access(task));
             }
             return;
         }
@@ -883,6 +904,7 @@ impl EngineLoop {
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
                 self.usage_history.session_ended();
+                self.access.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -944,6 +966,7 @@ impl EngineLoop {
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
+            EngineInput::Access(input) => self.access.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1056,6 +1079,7 @@ impl EngineLoop {
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
                     self.usage_history.session_ended();
+                    self.access.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the

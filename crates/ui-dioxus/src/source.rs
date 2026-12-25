@@ -1041,6 +1041,9 @@ pub struct HostData {
     /// The question of the page of what changed in force, with its context generation
     /// ([`crate::changes::subscription`]).
     pub changes_sent: Option<(u64, kd_api::ChangeQuery)>,
+    /// The last answer of the page of the access rights (`AccessUpdated`), kept once the page
+    /// is closed: coming back shows it at once.
+    pub access: Option<Box<kd_api::access::AccessReport>>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1068,6 +1071,7 @@ impl HostData {
                 self.narrow_issues_again();
             }
             Event::ChangesUpdated { changes } => self.changes = Some(changes),
+            Event::AccessUpdated { report } => self.access = Some(report),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

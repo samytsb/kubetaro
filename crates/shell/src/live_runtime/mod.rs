@@ -23,6 +23,7 @@
 //! dropping the tokio runtime drops the watches (their connections close) and the exec
 //! credential source (its plugin is killed with its process group).
 
+mod access_io;
 mod applications_io;
 mod approvals;
 mod assistant_io;
@@ -69,6 +70,8 @@ mod watches;
 pub(crate) mod write_target;
 
 // The exec plugins and the kubectl of these tests are `/bin/sh` scripts.
+#[cfg(all(test, unix))]
+mod access_tests;
 #[cfg(all(test, unix))]
 mod assistant_tests;
 #[cfg(test)]
@@ -182,6 +185,8 @@ pub(crate) enum EngineInput {
     Rollout(crate::rollout::RolloutInput),
     /// What the Prometheus of the cluster gave, or the Services that look like one.
     UsageHistory(crate::usage_history::UsageHistoryInput),
+    /// The roles and the bindings of the cluster, as far as they could be read.
+    Access(crate::access::AccessInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -276,6 +281,9 @@ pub(crate) enum IoCommand {
     /// The past of an object to read from the Prometheus of the cluster, the read in flight to
     /// forget, or the Services to search (dropped outside a session too).
     UsageHistory(crate::usage_history::UsageHistoryTask),
+    /// The roles and the bindings to read, or the reading in flight to forget (dropped
+    /// outside a session too).
+    Access(crate::access::AccessTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),
