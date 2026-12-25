@@ -620,7 +620,7 @@ impl ProtectedData {
 
     /// A write that did not go through: a banner with what the cluster answered. A toast
     /// when there is nothing to do but know it: the object or its version is gone, its
-    /// operator already works on it, it runs that version already.
+    /// operator already works on it or would undo it, it runs that version already.
     fn write_refused(&mut self, code: Code, params: Params, causes: Vec<EditCause>) {
         if matches!(
             code,
@@ -634,6 +634,9 @@ impl ProtectedData {
                 | Code::WriteRenewRunning
                 | Code::WriteRevisionGone
                 | Code::WriteRevisionCurrent
+                | Code::WriteRevisionNoSource
+                | Code::WriteAutoSync
+                | Code::WriteBeingDeleted
         ) {
             self.toast(Toast::Reason { code, params });
         } else {

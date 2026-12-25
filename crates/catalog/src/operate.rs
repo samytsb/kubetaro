@@ -1,11 +1,11 @@
 //! The texts of the requests an operator carries out: the refresh and the sync of an Argo
 //! CD Application, the resync of an ExternalSecret, the renewal of a Certificate. The
 //! functions here pick the text of an action, for one object (a rollback takes the ones of
-//! [`crate::rollout`]); a group picks its own ([`crate::group`]).
+//! [`crate::rollout`], the one of an Application the ones of [`crate::application`] too); a group picks its own ([`crate::group`]).
 
 use kd_api::protected::ProtectedAction;
 
-use crate::rollout;
+use crate::{application, rollout};
 
 /// The keys, each with its English text.
 pub mod keys {
@@ -178,6 +178,17 @@ pub fn texts(action: &ProtectedAction) -> Option<Texts> {
             option: None,
             applied: rollout::keys::APPLIED,
         },
+        ProtectedAction::RollBackApplication { prune, .. } => Texts {
+            title: rollout::keys::TITLE,
+            submit: if *prune {
+                application::keys::SUBMIT_PRUNE
+            } else {
+                rollout::keys::SUBMIT
+            },
+            effect: application::keys::EFFECT,
+            option: Some(application::keys::PRUNE),
+            applied: rollout::keys::APPLIED,
+        },
         _ => return None,
     })
 }
@@ -204,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refresh_and_a_sync_offer_an_option_and_a_prune_says_so() {
+    fn a_text_says_the_option_of_its_action_and_a_prune() {
         let object = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db");
         let actions = [
             ProtectedAction::Refresh {
@@ -221,16 +232,23 @@ mod tests {
             ProtectedAction::Renew {
                 object: object.clone(),
             },
+            ProtectedAction::RollBackApplication {
+                object: object.clone(),
+                version: 12,
+                prune: false,
+            },
         ];
         for action in &actions {
             let said = texts(action).expect("its texts");
             assert_eq!(said.option.is_some(), action.option().is_some());
         }
-        let pruned = actions[1].clone().with_option(true);
-        assert_ne!(
-            texts(&pruned).map(|said| said.submit),
-            texts(&actions[1]).map(|said| said.submit)
-        );
+        for kept in [&actions[1], &actions[4]] {
+            let pruned = kept.clone().with_option(true);
+            assert_ne!(
+                texts(&pruned).map(|said| said.submit),
+                texts(kept).map(|said| said.submit)
+            );
+        }
         assert_eq!(texts(&ProtectedAction::Delete { object }), None);
     }
 }

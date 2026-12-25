@@ -295,6 +295,8 @@ pub enum FocusTarget {
     LogSearch,
     /// The field of the Files tab a path is typed in.
     FilesPath,
+    /// The filter field of what an Application deploys.
+    ArgoFilter,
     /// The language button of the sidebar foot (when its menu closes).
     LanguageButton,
     /// The "⋯" button of the sidebar foot (when its menu closes).
@@ -349,6 +351,8 @@ pub enum Effect {
     ScrollLogs(f64),
     /// Scroll the rows of the Files tab to this offset, in pixels.
     ScrollFiles(f64),
+    /// Scroll the rows of the tab of an Application to this offset, in pixels.
+    ScrollArgo(f64),
     /// Copy the text of the YAML tab (the element of its own id).
     CopyYaml,
     /// Read the YAML of this object again ("Recharger" of the editor): the text shown
@@ -2079,6 +2083,7 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
     if tab != DetailTab::Files {
         detail.files.leave();
     }
+    detail.argo.filter_focused = false;
     let mut effects = Vec::new();
     match tab {
         // Reading a folder runs a program in the container: never as the arrows pass by.
@@ -2206,6 +2211,14 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
             return own;
         }
     }
+    // The filter being typed, then the keys of the rows.
+    if matches!(tab, DetailTab::Resources | DetailTab::History) {
+        let typing = ui.detail.as_ref().is_some_and(DetailUi::typing);
+        let own = crate::argo_tabs::key(ui, input, cx.kinds);
+        if own.handled || typing {
+            return own;
+        }
+    }
     let Some(detail) = ui.detail.as_ref() else {
         return KeyOutcome::ignored();
     };
@@ -2252,6 +2265,10 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         Some(DetailTab::Why)
     } else if input.is_char("f") && detail.tabs().contains(&DetailTab::Files) {
         Some(DetailTab::Files)
+    } else if input.is_char("r") && detail.tabs().contains(&DetailTab::Resources) {
+        Some(DetailTab::Resources)
+    } else if input.is_char("h") && detail.tabs().contains(&DetailTab::History) {
+        Some(DetailTab::History)
     } else if input.is_char("e") {
         Some(DetailTab::Events)
     } else if input.is_char("v") {

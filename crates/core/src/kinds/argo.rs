@@ -19,6 +19,8 @@ use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
 use super::{KindEnricher, KindRef, RowCells, field, text_at, value_at};
+use crate::application::syncs_by_itself;
+use crate::operate::without_credentials;
 
 pub use kd_api::resources::argo::{APPLICATIONS, GROUP as ARGO_GROUP, columns, fields};
 
@@ -208,7 +210,7 @@ fn source(object: &Value) -> Option<String> {
         }
     };
     let repository = text_at(source, &["repoURL"])?;
-    let mut text = repository.to_string();
+    let mut text = without_credentials(repository);
     if let Some(path) = text_at(source, &["path"]).or_else(|| text_at(source, &["chart"])) {
         text.push_str(&format!(" · {path}"));
     }
@@ -244,7 +246,9 @@ fn revision(object: &Value) -> Option<String> {
 
 /// `prune, selfHeal` when the sync is automated, `manual` otherwise.
 fn auto_sync(object: &Value) -> Option<String> {
-    let Some(automated) = value_at(object, &["spec", "syncPolicy", "automated"]) else {
+    let Some(automated) =
+        value_at(object, &["spec", "syncPolicy", "automated"]).filter(|_| syncs_by_itself(object))
+    else {
         return Some("manual".to_string());
     };
     let options: Vec<&str> = ["prune", "selfHeal"]

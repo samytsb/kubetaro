@@ -101,7 +101,8 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
 /// panel of the shells (`assets/shell.css`), then the files of a container
 /// (`assets/files.css`), the popup of a debug container (`assets/debug.css`), then the change
-/// of a Helm release (`assets/helm.css`), then what is
+/// of a Helm release (`assets/helm.css`), the two tabs of an Argo CD Application
+/// (`assets/argo.css`), then what is
 /// not in a panel: the frame of the window (`assets/frame.css`: its layers, the sidebar,
 /// the main bar) and what lies over it (`assets/overlays.css`: dialogs, palette, sheet,
 /// menus, toasts).
@@ -117,6 +118,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/files.css"),
     include_str!("../assets/debug.css"),
     include_str!("../assets/helm.css"),
+    include_str!("../assets/argo.css"),
     include_str!("../assets/frame.css"),
     include_str!("../assets/overlays.css"),
 );

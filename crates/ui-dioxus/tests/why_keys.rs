@@ -432,6 +432,6 @@ fn left_and_right_go_along_a_chain_and_past_its_ends_to_the_tabs() {
     // Past the last step, the tab beside; back on the tab, the cursor is where it was.
     let (cursor, tab) = go(&mut ui, KeyName::ArrowRight);
     assert_eq!(cursor, Some(application[0]));
-    assert_eq!(tab, Some(DetailTab::Events));
+    assert_eq!(tab, Some(DetailTab::Resources));
     assert_eq!(go(&mut ui, KeyName::ArrowLeft), (Some(application[0]), why));
 }

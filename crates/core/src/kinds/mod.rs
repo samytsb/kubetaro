@@ -241,6 +241,31 @@ impl RelationContext<'_> {
         })
     }
 
+    /// The key of an object of the API group `group`, a kind and a name, when the cluster
+    /// serves this kind of this group: another group can have a kind of the same name.
+    pub fn served_key(
+        &self,
+        group: &str,
+        kind_name: &str,
+        namespace: Option<&str>,
+        name: &str,
+    ) -> Option<ObjectKey> {
+        let kind = self
+            .kinds
+            .kinds
+            .iter()
+            .find(|candidate| candidate.name == kind_name && candidate.group == group)?;
+        let namespace = match kind.namespaced {
+            true => Some(namespace?.to_string()),
+            false => None,
+        };
+        Some(ObjectKey {
+            kind: kind.kind,
+            namespace,
+            name: name.to_string(),
+        })
+    }
+
     /// A related Pod (from the Pod index), ready for "Related".
     pub fn pod(&self, key: &ObjectKey, label: &str) -> RelatedObject {
         RelatedObject {

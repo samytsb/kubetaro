@@ -49,7 +49,8 @@
 //!   Application ([`ProtectedTask::ReadFacts`]) and the popup comes again, with what the
 //!   sync deploys and a new number; before that, its confirmation is refused.
 //! - the rollback of a Deployment goes that way too: the read says the version it goes back
-//!   to and what it changes, and the confirmed rollback sends that version.
+//!   to and what it changes, and the confirmed rollback sends that version. The one of an
+//!   Argo CD Application too, with the prune as its option.
 //! - [`Command::ChangeProtectedOption`] turns the hard refresh or the prune of the pending
 //!   popup on or off: the same popup with a new number, and nothing is resolved again.
 //! - a drain of a Node is an exec of `kubectl drain` in the system terminal
@@ -68,6 +69,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kd_api::application::ApplicationRollback;
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::create::CreateProblem;
@@ -353,13 +355,17 @@ pub(crate) enum ReadFacts {
     Sync(SyncFacts),
     /// The version a rollback puts back, and what it changes.
     Rollback(RollbackFacts),
+    /// The version an Application goes back to, and the one in place.
+    Application(ApplicationRollback),
 }
 
 /// Whether the popup of `action` is filled by a read.
 fn needs_facts(action: &ProtectedAction) -> bool {
     matches!(
         action,
-        ProtectedAction::Sync { .. } | ProtectedAction::Rollback { .. }
+        ProtectedAction::Sync { .. }
+            | ProtectedAction::Rollback { .. }
+            | ProtectedAction::RollBackApplication { .. }
     )
 }
 
@@ -679,6 +685,7 @@ impl ProtectedHost {
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
             | ProtectedAction::Rollback { .. }
+            | ProtectedAction::RollBackApplication { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -693,7 +700,8 @@ impl ProtectedHost {
             | ProtectedAction::Sync { .. }
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
-            | ProtectedAction::Rollback { .. } => match gate.write {
+            | ProtectedAction::Rollback { .. }
+            | ProtectedAction::RollBackApplication { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -1100,7 +1108,8 @@ impl ProtectedHost {
             | ProtectedAction::Sync { ref object, .. }
             | ProtectedAction::Resync { ref object }
             | ProtectedAction::Renew { ref object }
-            | ProtectedAction::Rollback { ref object, .. } => {
+            | ProtectedAction::Rollback { ref object, .. }
+            | ProtectedAction::RollBackApplication { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -1340,6 +1349,7 @@ impl ProtectedHost {
                 match facts {
                     ReadFacts::Sync(facts) => target.sync = Some(facts),
                     ReadFacts::Rollback(facts) => target.rollback = Some(Box::new(facts)),
+                    ReadFacts::Application(facts) => target.application = Some(Box::new(facts)),
                 }
                 self.show(pending);
             }
@@ -1500,20 +1510,23 @@ fn still_as_shown(
             | ProtectedAction::Sync { object, .. }
             | ProtectedAction::Resync { object }
             | ProtectedAction::Renew { object }
-            | ProtectedAction::Rollback { object, .. },
+            | ProtectedAction::Rollback { object, .. }
+            | ProtectedAction::RollBackApplication { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
                 // A popup that does not say yet what its action does is not confirmed.
                 let said = !needs_facts(&pending.action)
                     || facts.sync.is_some()
-                    || facts.rollback.is_some();
+                    || facts.rollback.is_some()
+                    || facts.application.is_some();
                 said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
                     && write.job == facts.job
                     && write.sync == facts.sync
                     && write.rollback == facts.rollback
+                    && write.application == facts.application
             }
             _ => false,
         },

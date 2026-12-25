@@ -8,6 +8,7 @@ use kd_api::Kind;
 
 use super::*;
 
+mod application;
 mod create;
 mod group;
 mod operator;
@@ -952,6 +953,7 @@ fn deployment_target() -> WriteTarget {
         job: None,
         sync: None,
         rollback: None,
+        application: None,
         notes: vec![
             kd_api::protected::WriteNote::Autoscaler {
                 name: "api".to_string(),
@@ -1271,6 +1273,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         job: Some("backup-manual-tq6nvk".to_string()),
         sync: None,
         rollback: None,
+        application: None,
         notes: Vec::new(),
     };
     let resolved = Ok(target.clone());
@@ -1294,6 +1297,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         job: Some("backup-manual-tq6nw0".to_string()),
         sync: None,
         rollback: None,
+        application: None,
         ..target.clone()
     };
     assert!(!still_as_shown(&pending, None, None, Some(&later), &gate));

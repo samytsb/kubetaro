@@ -1,7 +1,7 @@
-//! What the refresh and the sync of an Argo CD Application, the resync of an
+//! What the refresh, the sync and the rollback of an Argo CD Application, the resync of an
 //! ExternalSecret and the renewal of a Certificate need before their popup opens. Private:
 //! it reads the engine and the generic browser. Nothing here sends a request (what a sync
-//! deploys is read next, by the I/O side, while its popup is open).
+//! or a rollback does is read next, by the I/O side, while its popup is open).
 //!
 //! - The kind comes from discovery ([`KindHost::kind_of_key`]). An unknown kind, a kind the
 //!   action does not apply to, a scope that does not match the key, or a name that cannot
@@ -22,7 +22,8 @@ use super::held_index::HeldIndex;
 use super::write_target::WriteTarget;
 use crate::kinds::KindHost;
 
-/// Whether `action` is one an operator carries out: its target comes from here, not from
+/// Whether `action` is one an operator carries out (the rollback of a Deployment is not:
+/// Kubernetes does it): its target comes from here, not from
 /// [`super::write_target`].
 pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
     matches!(
@@ -31,6 +32,7 @@ pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
             | ProtectedAction::Sync { .. }
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
+            | ProtectedAction::RollBackApplication { .. }
     )
 }
 
@@ -75,6 +77,7 @@ pub(super) fn resolve_in(
         job: None,
         sync: None,
         rollback: None,
+        application: None,
         notes: Vec::new(),
     };
     if target.object().path().is_none() {

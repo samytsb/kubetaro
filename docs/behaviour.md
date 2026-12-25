@@ -8,9 +8,9 @@ views, their tokens, the detail, their search, their columns, the menu of a row 
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
 frame, M1 to M10 for the CPU and memory used, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
-"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, C1 to
-C6 for the cluster assistant, N1 for the newer versions of the app. A change to a rule is written
-here first.
+"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, G1 to
+G7 for what an Argo CD Application deploys and deployed, C1 to C6 for the cluster assistant, N1
+for the newer versions of the app. A change to a rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
@@ -758,7 +758,8 @@ toast for a 404, a banner for a 403 (with its `kubectl auth can-i` command: `pat
 applications.argoproj.io`, `patch externalsecrets.external-secrets.io`, `update
 certificates.cert-manager.io --subresource=status`, or `get` when the read was refused), a
 conflict, a 400 or 422, any other failure and no answer in 30 s. A 403 on the read of a sync
-closes its popup and shows the same banner. One log line per request: the action, the
+closes its popup and shows the same banner. An Application goes back to a version of its
+history from its "Historique" tab only (G6). One log line per request: the action, the
 object, the status and the code. The assistant never proposes, prepares or sends any of
 them.
 
@@ -1082,7 +1083,7 @@ port-forward of the same target when it is a Pod, Service, Deployment or Statefu
 assistant panel (C1) with the focus in its question field, and closes it again (the focus
 goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
-there otherwise, D3), `e` "Événements", `l` "Logs", `f` "Fichiers" (a Pod) and `v` "YAML"; the arrows move to
+there otherwise, D3), `e` "Événements", `l` "Logs", `f` "Fichiers" (a Pod), `r` "Ressources" and `h` "Historique" (an Application, G7) and `v` "YAML"; the arrows move to
 the next tab without asking for the chain (D3), or along a chain that stands from left to
 right (R3). In a list, `x` checks the selected row, ⇧↓ and
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
@@ -1165,7 +1166,7 @@ back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
 in a text field (the filter of a list, the search of the Issues screen, the search of
-the logs, the path of the files, the palette field, the picker search, the question field of the assistant):
+the logs, the path of the files, the filter of the resources of an Application, the palette field, the picker search, the question field of the assistant):
 they type. In the terminal of a shell no key at all is the app's, but `⇧Esc` and ⌘5 (T3).
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
@@ -1186,7 +1187,7 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
 columns, "Partout", "Listes", "Pourquoi", "Problèmes" and "Ce qui a changé" (its tabs `1` … `5`
-and its next period `p`), "Objet", "Logs" and "Fichiers", and the note that the
+and its next period `p`), "Objet", "Logs", "Fichiers" and "Application Argo CD" (the keys of G7), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
@@ -1216,7 +1217,7 @@ view, or keep it on a list with fewer; the Pods and ESO lists for
 and of an ExternalSecret for `y`; the detail of a failing Pod for the "Objet"
 keys (and of a running one, where `w` does nothing and `y` asks for the chain) and
 its Logs tab for the "Logs" keys, its Files tab with a folder read for the "Fichiers"
-ones): it lists only keys that work. "Partout" has "Aller à
+ones; the detail of an Application and its two tabs for the "Application Argo CD" ones): it lists only keys that work. "Partout" has "Aller à
 Problèmes" (G then I) first.
 
 ## V1 to V10: lists, saved views, tokens, the detail, search, columns, the row menu and the checked rows
@@ -1476,7 +1477,8 @@ dialog of L8. A Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job ha
 l'échelle…", a Deployment, a StatefulSet or a DaemonSet "Redémarrer…", and a Deployment "Revenir
 en arrière…" (L8), before "Éditer"; so
 have an Application "Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…"
-and a Certificate "Renouveler…" (L8). "Supprimer…", with a trash icon and its label in
+and a Certificate "Renouveler…" (L8); an Application goes back to a version from its
+"Historique" tab (G6), not from the line. "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
@@ -1504,7 +1506,8 @@ its key count; any kind: its namespace and its age). It is the same on every tab
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
-Pods), "Fichiers" (a Pod, F1), "YAML". "Pourquoi" is there only while the object fails, and only on a Pod, an
+Pods), "Fichiers" (a Pod, F1), "YAML". An Application has "Ressources" and "Historique",
+each with its count, before "Événements" (G1). "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
@@ -1548,6 +1551,7 @@ and is dimmed with the reason of "Redirection de port…"); a port whose forward
 has the two arrows of a sync in place of the dot, its address and "Arrêter", and under
 them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
+"Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
@@ -2841,6 +2845,93 @@ cluster are refused, those of the namespaces picked, of the context and of the a
 for, 10 at most. No Secret is read, nothing is written, nothing is kept on this computer, and the
 assistant has nothing of this page.
 
+## G1 to G7: what an Application deploys and deployed
+
+**G1. Two tabs, and nothing more to read.** The detail of an Argo CD Application has
+"Ressources" and "Historique", each with its count, after "Vue d'ensemble" and "Pourquoi".
+Both come from the Application object the detail already reads: opening them sends nothing,
+and they follow its watch. The app talks to the Kubernetes API only: no Argo CD server, no
+`argocd`, no token.
+
+**G2. "Ressources".** One row per entry of `status.resources`: name, kind, namespace, sync,
+health and message.
+- What fails comes first, then what drifts, then what moves, then the rest, each by name. A
+  dot says which: red, amber, progress; none for a resource that is well, or not known.
+- "Toutes" and "À regarder" (`1`, `2`) count the resources, "À regarder" those with a dot. The
+  filter (`/`) keeps the rows that hold every word typed, in their name, kind, namespace, sync
+  or health.
+- The message says that the resource is no longer in the source (a prune would delete it), the
+  message of its health, that it is missing from the cluster, or that it is a hook.
+- A click or Enter opens the object in the app, and ⌘[ comes back to the Application. A kind
+  that the cluster does not serve has no link.
+- When Argo CD compared last is at the right of the bar. Under the list: only what the source
+  declares is there, not the ReplicaSets and the Pods it creates.
+- 1 000 resources at most, then how many more; only the rows in view are drawn.
+
+**G3. A health that is not known is never shown as healthy.** Since version 3.0, Argo CD does not
+write the health of each resource by default (`status.resourceHealthSource: appTree`). A line
+then says so, and the column "Santé" becomes "État": what the app itself already read of the
+object (the index of the palette, K2), which also counts for "À regarder" and the order. "—"
+means not known. What an older Argo CD left in these fields is ignored. The app asks for
+nothing to fill the column.
+
+**G4. Another cluster.** When the destination is not the cluster the Application is read from,
+one line names it, and no resource opens: an object of the same name here would be another
+one. That cluster is the one named `in-cluster` or whose address is
+`kubernetes.default.svc`. The same cluster under another name, or by its public address, counts
+as another one: only a Secret of Argo CD says they are the same, and the app does not read it.
+
+**G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
+(a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
+("Automatique" when Argo CD did) and how long it took.
+- "en place" marks the last one, the one Argo CD deployed.
+- The version chosen is on the right, the one in place at first: its whole revision, its
+  repository (without the user name and the password a URL can hold), its path or its chart,
+  and what it asked for, for each source.
+- The Helm parameters and values of a source, the variables of a plugin or of Jsonnet, can hold a
+  password: the app says "Paramètres Helm enregistrés, non affichés", and never draws, logs or
+  gives them to the assistant (C3). The YAML tab shows the object as the cluster holds it.
+- Argo CD keeps the full syncs that succeeded, 10 by default (`spec.revisionHistoryLimit`): the
+  foot of the list says so. The app shows 100 at most.
+
+**G6. Going back to a version.** "Revenir à cette version…", under the version chosen, or Enter on
+its row, does what `argocd app rollback` does. The version in place has no button.
+- *Automatic sync.* While Argo CD syncs the Application by itself it refuses, and so does the app:
+  an amber line says why, the button is dimmed, and nothing is sent. The app never turns
+  the automatic sync off.
+- *The popup* (L8) opens at once and reads the Application (one GET). It shows "Version
+  14 → 12" with the age of the version, the revisions, and each source; then that Argo CD deploys
+  that version with its settings of then, without running the hooks, and that the source of the
+  Application does not change: the next sync puts back what Git asks for.
+- *The prune* is a box, off when the popup opens and never remembered. Off, what was added since
+  stays on the cluster. On, a red box says it will be deleted and that the app cannot list it (only
+  Argo CD reads the source), and the button is a red "Revenir et supprimer". Argo CD's own
+  command has it off too.
+- *The button* reads the Application again, then sends one change: its `operation` field, as
+  the Argo CD server writes it. It holds the revision and the source of the version (all of them
+  when there are several, word for word), the sync options of the spec, the prune, the `apply`
+  strategy and the identity of the popup. The change is refused when the Application moved
+  in between.
+- *Nothing is sent, and the popup closes*, in the order of Argo CD: the Application is being
+  deleted, it syncs by itself, the version is no longer in the history, it has no source
+  (kept by an old Argo CD), an operation already runs. The app adds two: the version is the one
+  in place, or what the popup showed changed (a conflict).
+- The other answers are those of a sync (L8); a 403 names `get` or `patch
+  applications.argoproj.io`. The log line has the action, the object, the status and the code,
+  never a source. The assistant never proposes, prepares or sends it.
+- There is no sync of only some resources: Argo CD does not keep such a sync in the
+  history, and runs no hook for it.
+
+**G7. Overview and keys.** The Overview has "Ressources à regarder" (the 5 first, and "Toutes (16)";
+no section when there is none) and "Dernières versions" (the 3 last, and "Historique (10)").
+The names there open like the rows of G2.
+- `r` shows "Ressources" and `h` "Historique". On both, `j` `k`, the arrows, the page keys, Home and
+  End move the row, and it is always scrolled into view.
+- On "Ressources", `1` and `2` pick the two groups and `/` goes to the filter; there, Enter keeps
+  the text and goes back to the rows, Escape clears it.
+- Enter opens the resource, or the popup of G6. A version that cannot come back says why in a
+  toast.
+
 ## C1 to C6: the cluster assistant
 
 **C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (at the top
@@ -2897,8 +2988,8 @@ Secrets." No cluster data is sent before the first question ("Enregistrer et tes
 sends one short request without cluster data, C2). A question sends to
 `<base URL>/chat/completions` the question, the conversation of this context so far and
 what the assistant read for it: lists the app already holds, objects as YAML (a Secret is
-its metadata and key names only; managed fields, most annotations and literal env values
-are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
+its metadata and key names only; managed fields, most annotations, literal env values and
+the parameters of the sources of an Argo CD Application, G5, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
 text that looks like a token, a password, a private key or a credential in a URL is
 replaced with `[REDACTED]` (a heuristic: a credential that does not look like one can
 pass); a question that lost values says "N valeurs masquées avant l'envoi" under it, a

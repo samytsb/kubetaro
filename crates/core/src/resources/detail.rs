@@ -17,6 +17,7 @@ use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
     DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
 };
+use kd_api::protected::is_application;
 use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
 use kd_api::rows::Severity;
 use kd_api::text::display_safe;
@@ -99,6 +100,7 @@ pub fn resource_detail_view(
                 issuance: None,
                 pods: workload_pods(None),
                 release: None,
+                application: None,
             };
             (
                 DetailPresence::Present,
@@ -144,6 +146,12 @@ pub fn resource_detail_view(
                     .then(|| crate::helm::summary_of(object))
                     .flatten()
                     .map(Box::new),
+                application: is_application(key.kind).then(|| {
+                    Box::new(crate::application::depth(
+                        object,
+                        &|group, kind, ns, name| context.served_key(group, kind, ns, name),
+                    ))
+                }),
             };
             (
                 DetailPresence::Present,

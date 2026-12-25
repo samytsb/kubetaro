@@ -813,13 +813,24 @@ pub enum Code {
     /// rollout undo` refuses it): nothing was sent.
     #[serde(rename = "write.rollout_paused")]
     WriteRolloutPaused,
-    /// The Deployment no longer keeps the version (`revision`), or keeps no other than the
-    /// current one: nothing was sent.
+    /// The Deployment or the Application no longer keeps the version (`revision`), or the
+    /// Deployment keeps no other than the current one: nothing was sent.
     #[serde(rename = "write.revision_gone")]
     WriteRevisionGone,
-    /// The version (`revision`) is the one the Deployment runs already: nothing was sent.
+    /// The version (`revision`) is the one in place already: nothing was sent.
     #[serde(rename = "write.revision_current")]
     WriteRevisionCurrent,
+    /// Argo CD syncs the Application by itself, so it cannot go back to a version (as `argocd
+    /// app rollback` refuses it): nothing was sent.
+    #[serde(rename = "write.auto_sync")]
+    WriteAutoSync,
+    /// The Application is being deleted, so it cannot go back to a version: nothing was sent.
+    #[serde(rename = "write.being_deleted")]
+    WriteBeingDeleted,
+    /// Argo CD kept no source with the version (`revision`), as before its version 0.12:
+    /// nothing was sent.
+    #[serde(rename = "write.revision_no_source")]
+    WriteRevisionNoSource,
 
     // ---- create.* ----
     /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
@@ -1105,7 +1116,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 254] = [
+    pub const ALL: [Code; 257] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1282,6 +1293,9 @@ impl Code {
         Code::WriteRolloutPaused,
         Code::WriteRevisionGone,
         Code::WriteRevisionCurrent,
+        Code::WriteAutoSync,
+        Code::WriteBeingDeleted,
+        Code::WriteRevisionNoSource,
         Code::CreateUnknownKind,
         Code::CreateDefinitionFirst,
         Code::CreateDuplicate,
@@ -1541,6 +1555,9 @@ impl Code {
             Code::WriteRolloutPaused => "write.rollout_paused",
             Code::WriteRevisionGone => "write.revision_gone",
             Code::WriteRevisionCurrent => "write.revision_current",
+            Code::WriteAutoSync => "write.auto_sync",
+            Code::WriteBeingDeleted => "write.being_deleted",
+            Code::WriteRevisionNoSource => "write.revision_no_source",
             Code::CreateUnknownKind => "create.unknown_kind",
             Code::CreateDefinitionFirst => "create.definition_first",
             Code::CreateDuplicate => "create.duplicate",
