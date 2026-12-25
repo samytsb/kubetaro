@@ -27,6 +27,7 @@ pub mod issues;
 pub mod key;
 pub mod messages;
 pub mod overview;
+pub mod pod_files;
 pub mod pod_shell;
 pub mod port_forward;
 pub mod protected;

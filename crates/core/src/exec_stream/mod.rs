@@ -30,6 +30,7 @@
 //! frames it sees to the `log` crate, at its lowest level: the app installs no logger for
 //! that crate, and `crates/shell/tests/never_logged.rs` runs a shell to check it.
 
+pub mod command;
 #[cfg(any(test, feature = "testkit"))]
 pub mod fake;
 pub mod protocol;
@@ -100,24 +101,24 @@ impl ExecRequest {
             encode(&self.program),
         )
     }
+}
 
-    /// The request, with the headers of a WebSocket.
-    fn request(&self, key: &str) -> Option<ApiRequest> {
-        let mut request = http::Request::get(self.path()).body(Vec::new()).ok()?;
-        let headers = request.headers_mut();
-        headers.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
-        headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
-        headers.insert(
-            header::SEC_WEBSOCKET_VERSION,
-            HeaderValue::from_static("13"),
-        );
-        headers.insert(header::SEC_WEBSOCKET_KEY, HeaderValue::from_str(key).ok()?);
-        headers.insert(
-            header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static(protocol::SUBPROTOCOLS),
-        );
-        Some(request)
-    }
+/// The request for `path`, with the headers of a WebSocket.
+fn upgrade(path: &str, key: &str) -> Option<ApiRequest> {
+    let mut request = http::Request::get(path).body(Vec::new()).ok()?;
+    let headers = request.headers_mut();
+    headers.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
+    headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+    headers.insert(
+        header::SEC_WEBSOCKET_VERSION,
+        HeaderValue::from_static("13"),
+    );
+    headers.insert(header::SEC_WEBSOCKET_KEY, HeaderValue::from_str(key).ok()?);
+    headers.insert(
+        header::SEC_WEBSOCKET_PROTOCOL,
+        HeaderValue::from_static(protocol::SUBPROTOCOLS),
+    );
+    Some(request)
 }
 
 /// What the user does in the shell.
@@ -151,7 +152,12 @@ impl ExecStream {
         transport: &dyn ApiTransport,
         request: &ExecRequest,
     ) -> Result<ExecStream, ShellEnd> {
-        match tokio::time::timeout(OPEN_DEADLINE, connect(transport, request)).await {
+        ExecStream::open_path(transport, &request.path()).await
+    }
+
+    /// Opens the exec whose path and query are `path`.
+    async fn open_path(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream, ShellEnd> {
+        match tokio::time::timeout(OPEN_DEADLINE, connect(transport, path)).await {
             Ok(opened) => opened,
             Err(_elapsed) => Err(ShellEnd::Unreachable),
         }
@@ -291,15 +297,12 @@ fn ended(status: Option<Status>, typed: bool) -> ShellEnd {
 }
 
 /// The handshake.
-async fn connect(
-    transport: &dyn ApiTransport,
-    request: &ExecRequest,
-) -> Result<ExecStream, ShellEnd> {
+async fn connect(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream, ShellEnd> {
     let refused = |message: &str| ShellEnd::Refused {
         message: message.to_string(),
     };
     let key = generate_key();
-    let sent = request.request(&key).ok_or_else(|| refused(""))?;
+    let sent = upgrade(path, &key).ok_or_else(|| refused(""))?;
     let response = transport.send(sent).await.map_err(|error| match error {
         TransportError::Credentials(_) | TransportError::InvalidRequest { .. } => {
             ShellEnd::Refused {

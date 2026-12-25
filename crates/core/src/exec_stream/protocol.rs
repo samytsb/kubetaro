@@ -15,7 +15,7 @@ pub const SUBPROTOCOLS: &str = "v5.channel.k8s.io, v4.channel.k8s.io";
 
 const STDIN: u8 = 0;
 const STDOUT: u8 = 1;
-const STDERR: u8 = 2;
+pub(super) const STDERR: u8 = 2;
 const ERROR: u8 = 3;
 const RESIZE: u8 = 4;
 

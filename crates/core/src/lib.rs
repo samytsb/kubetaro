@@ -120,6 +120,9 @@ pub mod port_forward;
 // The shell the app opens in a container: the stream to its program, and its screen.
 pub mod exec_stream;
 
+// The files of a container: their listing and their copies, over the same stream.
+pub mod pod_files;
+
 pub mod terminal;
 
 // The cluster overview: the dashboard summary, the periodic readings of the live host
