@@ -159,12 +159,15 @@ pub fn screen(view: &View) -> Element {
 
 /// The namespace token of every list and the period, or the failure the page is around.
 fn filter_row(view: &View) -> Element {
+    let mut bar = view.handles.filter_row;
     match &view.ui.changes.focus {
         Some(focus) => rsx! {
-            div { class: "fbar", {failure_token(view, focus)} }
+            div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
+                {failure_token(view, focus)}
+            }
         },
         None => rsx! {
-            div { class: "fbar",
+            div { class: "fbar", onmounted: move |event| bar.set(Some(event.data())),
                 {super::lists::namespace_token(view)}
                 {range_control(view)}
             }

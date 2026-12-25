@@ -726,7 +726,7 @@ fn the_keys_move_through_the_rows_and_unfold_them() {
     let row = |ui: &UiState| ui.access.selected.clone().unwrap_or_default();
     let down = press(&mut ui, &report, KeyInput::char("j"));
     assert_eq!(row(&ui), "rgt-people-User-/alice@example.com");
-    assert_eq!(down.effects, [Effect::RevealRight(row(&ui))]);
+    assert_eq!(down.effects, [Effect::RevealIssue(row(&ui))]);
     press(&mut ui, &report, named(KeyName::ArrowDown));
     assert_eq!(row(&ui), "rgt-people-Group-/payments-devs");
 
