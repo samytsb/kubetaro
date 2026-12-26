@@ -119,6 +119,8 @@ pub async fn read(transport: &dyn ApiTransport) -> Reading {
     missing.extend(not_drained);
     missing.extend(not_answered);
     missing.sort_by(|a, b| a.read.cmp(&b.read));
+    // One line for a check: several versions of a kind can leave, and a check can have two lists.
+    missing.dedup_by(|a, b| a.read == b.read);
     Reading {
         version,
         nodes,

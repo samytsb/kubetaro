@@ -204,6 +204,29 @@ async fn each_refusal_is_one_check_less() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_kind_that_was_not_read_is_said_once() {
+    let plural = "horizontalpodautoscalers";
+    // Two of its versions leave on the way: 1.25 and 1.26.
+    let versions = ["v2", "v2beta1", "v2beta2"].map(|version| ("autoscaling", version, plural));
+    let server = cluster(vec![
+        (
+            "/version",
+            FakeResponse::json(200, r#"{"gitVersion":"v1.24.17"}"#),
+        ),
+        ("/apis", discovery(&versions)),
+        ("/apis/autoscaling/v2/horizontalpodautoscalers", refused()),
+    ]);
+    let reading = read(&server).await;
+    let said: Vec<_> = reading
+        .missing
+        .iter()
+        .map(|missing| (&missing.read, missing.why))
+        .collect();
+    let kind = "HorizontalPodAutoscaler".to_string();
+    assert_eq!(said, [(&UpgradeRead::Objects { kind }, GapWhy::Forbidden)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_list_that_is_not_whole_is_not_checked() {
     let endless = json!({"kind": "NodeList", "metadata": {"continue": "more"}, "items": [
         node("n", "v1.31.0"),
