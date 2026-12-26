@@ -11,7 +11,7 @@
 mod kind_support;
 
 use kd_api::ObjectKey;
-use kd_api::scans::{ContainerFinding, FlawPlace, RuleOutcome, RuleSource};
+use kd_api::scans::{ContainerFinding, FlawPlace, RuleOutcome, RuleScan, RuleSource};
 use kind_support::drive::{LONG, Session, apply, deployment, namespace, pin, until, wants};
 use kind_support::{kubectl, kubectl_count};
 use serde_json::json;
@@ -112,13 +112,9 @@ fn the_flaws_of_an_image_and_the_checks_of_its_workload() {
     let mut session = Session::start();
     let report = session.scans_page(ns, |report| {
         report.images.iter().any(|image| image.counts.is_some())
-            && report
-                .rules
-                .iter()
-                .any(|rule| rule.source == RuleSource::Trivy)
     });
-    assert!(report.tools.images && report.tools.checks && !report.tools.policies);
-    assert!(report.gaps.is_empty() && report.rules_lost.is_none() && !report.blind);
+    assert!(report.tools.images);
+    assert!(report.gaps.is_empty() && !report.blind);
     assert_eq!((report.images_total, report.idle), (1, 0), "{report:#?}");
     let scan = &report.images[0];
     assert_eq!(scan.image, image);
@@ -150,14 +146,13 @@ fn the_flaws_of_an_image_and_the_checks_of_its_workload() {
     assert!(update.worst.id.starts_with("CVE-"), "{update:#?}");
     assert!(update.worst.link.is_some(), "{update:#?}");
 
-    // A container that nothing restricts breaks some checks.
-    assert!(
-        report
-            .rules
-            .iter()
-            .all(|rule| rule.source == RuleSource::Trivy)
-    );
-    let rule = &report.rules[0];
+    // A container that nothing restricts breaks some checks: they are on the page "Compliance",
+    // which has no rule to manage here.
+    let checks = session.rules_page(ns, |report| !report.others.is_empty());
+    assert!(checks.rules.is_empty() && checks.gaps.is_empty());
+    let trivy = |rule: &RuleScan| rule.source == RuleSource::Trivy;
+    assert!(checks.others.iter().all(trivy));
+    let rule = &checks.others[0];
     assert!(rule.policy.starts_with("AVD-KSV-"), "{rule:#?}");
     assert!(!rule.title.is_empty());
     assert_eq!((rule.outcome, rule.total), (RuleOutcome::Fail, 1));
