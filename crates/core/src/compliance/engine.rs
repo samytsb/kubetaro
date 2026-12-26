@@ -44,9 +44,8 @@ fn is_of(deployment: &Value, tool: PolicyTool) -> bool {
 fn version(deployment: &Value) -> Option<String> {
     let number = |text: &str| {
         let number = text.trim_start_matches('v');
-        number
-            .starts_with(|first: char| first.is_ascii_digit())
-            .then(|| clean(number))
+        // The tag of a build can be a commit: `4f3c2a1`.
+        minor(number).map(|_| clean(number))
     };
     let of_image = containers(deployment)
         .filter_map(|container| raw(container, "/image"))

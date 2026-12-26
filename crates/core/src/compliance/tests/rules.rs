@@ -338,6 +338,13 @@ fn the_deployments_say_which_part_of_an_engine_runs() {
     );
     let engine = engine::read_engine(PolicyTool::Kyverno, &[latest]);
     assert_eq!(engine.version.as_deref(), Some("1.18.0"), "from its label");
+    // The tag of a build: a commit can start with a digit.
+    let build = with(
+        kyverno_deployment("admission-controller", "4f3c2a1", &[]),
+        json!({"metadata": {"labels": {"app.kubernetes.io/version": "v1.18.0"}}}),
+    );
+    let engine = engine::read_engine(PolicyTool::Kyverno, &[build]);
+    assert_eq!(engine.version.as_deref(), Some("1.18.0"), "from its label");
 
     let parts = [
         gatekeeper_deployment("controller-manager", 3),
