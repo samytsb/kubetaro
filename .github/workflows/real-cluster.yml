@@ -83,7 +83,13 @@ jobs:
           - name: Pods and workloads
             fixtures: true
             for: plain
-            tests: kind_pods kind_workloads
+            tests: kind_pods kind_workloads kind_incident
+          # Two clusters on the runner; the restricted account comes from the fixtures.
+          - name: Two clusters
+            fixtures: true
+            tool: clusters
+            for: clusters
+            tests: kind_clusters
           - name: Helm 3
             helm: 3
             for: helm
@@ -115,7 +121,7 @@ jobs:
           - name: metrics-server and Prometheus
             tool: metrics
             for: metrics
-            tests: kind_metrics kind_scaling
+            tests: kind_metrics kind_scaling kind_volumes
           - name: KEDA
             tool: keda
             for: keda

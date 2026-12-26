@@ -3,8 +3,9 @@
 #
 # Usage: KD_IT_PULL=1 tests/kind/tools.sh <image|argo-cd|argo-rollouts|external-secrets-2|
 #                                          external-secrets-3|cert-manager|metrics|
-#                                          kyverno-1.19|kyverno-1.20|gatekeeper|keda|trivy>
-# `image` pulls the image of the test Pods into the node, and nothing else.
+#                                          kyverno-1.19|kyverno-1.20|gatekeeper|keda|trivy|clusters>
+# `image` pulls the image of the test Pods into the node, and nothing else. `clusters` makes a
+# second cluster, kd-it-two, beside the first; that one keeps the fixtures of `it.sh load`.
 #
 # Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
 # External Secrets have no operator). Then:
@@ -27,7 +28,7 @@ TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 GITHUB=https://github.com
 
 tools_usage() {
-  sed -n '2,8p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,9p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_PREREQ"
 }
 
@@ -200,6 +201,20 @@ install_trivy() {
   ready trivy-system deployment/trivy-operator
 }
 
+# As the first, from the same image; `it.sh down` removes it too.
+install_clusters() {
+  need docker
+  need kind
+  read_versions
+  check_kind_version
+  check_node_image
+  if ! cluster_exists "$SECOND_NAME"; then
+    kind create cluster --name "$SECOND_NAME" --image "$KIND_NODE_IMAGE" \
+      --config "$KIND_CONFIG" --kubeconfig "$SECOND_KCFG" --wait 180s
+  fi
+  chmod 600 "$SECOND_KCFG"
+}
+
 [ $# -eq 1 ] || tools_usage
 [ "${KD_IT_PULL:-}" = "1" ] ||
   die "$EXIT_PREREQ" "the cluster pulls the images of $1: set KD_IT_PULL=1 to allow it"
@@ -225,6 +240,7 @@ case "$1" in
   gatekeeper) install_gatekeeper ;;
   keda) install_keda ;;
   trivy) install_trivy ;;
+  clusters) install_clusters ;;
   *) tools_usage ;;
 esac
 info "installed: $1"
