@@ -48,6 +48,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
+use kd_api::deletion::DeletionState;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
@@ -668,6 +669,11 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
             });
         }
     }
+    let going = detail.is_some_and(|detail| {
+        detail.presence == DetailPresence::Present && detail.metadata.deleting_at.is_some()
+    });
+    // The badge of a Pod says it already.
+    let going = going && state.key.kind != Kind::Pod;
     rsx! {
         div { class: "ometa",
             {status}
@@ -679,6 +685,10 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
                         span { key: "{index}", "{text}" }
                     }
                 }
+            }
+            // Kubernetes' word, never translated.
+            if going {
+                span { "Terminating" }
             }
             for (index , item) in items.into_iter().enumerate() {
                 span { key: "{index}", title: item.title,
@@ -694,11 +704,43 @@ fn meta_line(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elem
     }
 }
 
+/// Whether the object of the detail is being deleted, so that its Why tab says what keeps it:
+/// the host says so, or its metadata does. Before either is there, as it was opened
+/// ([`DetailUi::leaving`]).
+pub(super) fn leaving(view: &View) -> bool {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return false;
+    };
+    let said = crate::deletion::said(&view.data.deletion, &state.key);
+    let detail = shown_detail(view, state);
+    match (said, detail) {
+        (None, None) => state.leaving,
+        (Some(DeletionState::Gone) | None, _) => {
+            detail.is_some_and(|detail| detail.metadata.deleting_at.is_some())
+        }
+        (Some(_), _) => true,
+    }
+}
+
+/// The tab drawn: the one chosen, or the Overview when it was the "Why?" of an object of a
+/// kind that has none and that is not being deleted.
+fn drawn_tab(state: &DetailUi, leaving: bool) -> DetailTab {
+    match state.tab {
+        DetailTab::Why if !leaving && !DetailTab::has_why(state.key.kind) => DetailTab::Overview,
+        tab => tab,
+    }
+}
+
 /// Whether the object of the detail fails, so that its Why tab shows with its red dot
 /// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
 /// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
-/// cause, or an object whose chain the app already holds has a cause.
+/// cause, or an object whose chain the app already holds has a cause. An object that is being
+/// deleted: something broken keeps it.
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
+    if leaving(view) {
+        return (view.ui.detail.as_ref())
+            .is_some_and(|state| crate::deletion::fails(&view.data.deletion, &state.key));
+    }
     // An Application or a Certificate: its "Why?" has a cause.
     if let Some(cause) = super::why::summary_has_cause(view) {
         return cause;
@@ -725,8 +767,10 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
         return;
     };
     let failing = why_failing(view, shown_detail(view, state));
+    let leaving = leaving(view);
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
+        detail.leaving = leaving;
     }
 }
 
@@ -735,14 +779,16 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
+    let leaving = leaving(view);
+    let drawn = drawn_tab(state, leaving);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
     let tabs: Vec<Element> = state
-        .tabs_when(dot)
+        .tabs_when(dot, leaving)
         .into_iter()
         .map(|tab| {
             let label = catalog.detail_tab(tab);
-            let selected = tab == state.tab;
+            let selected = tab == drawn;
             let items = match tab {
                 DetailTab::Events => events,
                 _ => detail
@@ -818,7 +864,8 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
     if let Some(change) = shown_change(state) {
         return super::release_changes::page(view, state, change, detail);
     }
-    match state.tab {
+    let leaving = leaving(view);
+    match drawn_tab(state, leaving) {
         DetailTab::Overview => match detail {
             Some(detail) => overview_tab(view, detail),
             None => rsx! {},
@@ -827,9 +874,11 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
             Some(detail) => events_tab(view, detail),
             None => rsx! {},
         },
-        // An Application or a Certificate: the shared "Why?" from its detail (nothing
-        // asked for).
-        DetailTab::Why if super::why::has_summary_why(&state.key) => super::why::tab(view),
+        // An object that is being deleted, an Application or a Certificate: the shared "Why?"
+        // from its detail (nothing asked for).
+        DetailTab::Why if leaving || super::why::has_summary_why(&state.key) => {
+            super::why::tab(view)
+        }
         // A Pod or an ExternalSecret: its chain, once asked for. No other kind has the
         // tab (its relations are in "Related").
         DetailTab::Why if !DetailTab::has_why(state.key.kind) => rsx! {},
@@ -990,7 +1039,9 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let failure = crate::changes::failure_of_detail(
         detail,
         // Nobody records since when a request stops there (rule W3).
-        why_failing(view, Some(detail)) && !kd_api::reach::has_reach(detail.key.kind),
+        why_failing(view, Some(detail))
+            && !leaving(view)
+            && !kd_api::reach::has_reach(detail.key.kind),
         view.data.issues.as_deref(),
     );
     let before = failure.map(|failure| super::changes::before_link(view, failure));

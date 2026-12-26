@@ -37,7 +37,7 @@ use crate::issues::{
     IssueGroup, IssueTab, Stat, group_count, group_issues, group_more, groups, resolved_more,
     shown, tab_issues,
 };
-use crate::keys::{Effect, FocusTarget, focus_region};
+use crate::keys::{Effect, FocusTarget, chain_click, focus_region};
 use crate::overview::Target;
 use crate::state::Region;
 use crate::text::{
@@ -788,7 +788,8 @@ fn pane_tail(view: &View, issue: &Issue) -> Element {
     let full = super::why::issue_full_why(view);
     let offer = catalog.text(keys::FULL_WHY);
     let ask_view = view.clone();
-    let cause = issue.cause.key.clone();
+    let shown = issue.clone();
+    let kinds = view.frame.kinds.clone();
     let command = crate::issues::permission_command(issue, view.frame.context_name());
     let full = match full {
         FullWhy::Offer => rsx! {
@@ -796,8 +797,14 @@ fn pane_tail(view: &View, issue: &Issue) -> Element {
                 class: "full-why",
                 r#type: "button",
                 onclick: move |_| {
-                    let cause = cause.clone();
-                    ask_view.update(move |ui| crate::issues::full_why_click(ui, cause))
+                    let (shown, kinds) = (shown.clone(), kinds.clone());
+                    ask_view
+                        .update(move |ui| match crate::issues::opened_on(&shown) {
+                            DetailTab::Why => {
+                                chain_click(ui, |ui| crate::issues::open_cause(ui, &shown, &kinds))
+                            }
+                            _ => crate::issues::full_why_click(ui, shown.cause.key.clone()),
+                        })
                 },
                 {icons::chevron_right(13)}
                 span { "{offer}" }

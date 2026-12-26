@@ -44,6 +44,7 @@ use crate::state::{DetailUi, Region, Screen, UiState};
 pub mod access;
 pub mod argo;
 pub mod changes;
+pub mod deletion;
 pub mod fleet;
 pub mod group;
 pub mod helm;
@@ -2326,6 +2327,7 @@ pub fn add_on_readings(summary: &mut kd_api::overview::OverviewSummary, at: Unix
             out_of_sync: 1,
             progressing: 1,
             suspended: 0,
+            deleting: Vec::new(),
             attention: vec![
                 application("search-indexer", "OutOfSync", "Healthy"),
                 application("analytics-api", "Synced", "Progressing"),
@@ -2339,6 +2341,7 @@ pub fn add_on_readings(summary: &mut kd_api::overview::OverviewSummary, at: Unix
             total: 9,
             not_ready: 0,
             expiring: 2,
+            deleting: Vec::new(),
             attention: vec![
                 certificate("payments", "payments-admin-tls", 3),
                 certificate("analytics", "analytics-tls", 20),

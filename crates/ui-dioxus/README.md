@@ -219,6 +219,11 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   containers and the YAML to copy (`c`); "Edit…" opens the editor with the values written
   (`sizing::Proposal`). The host is asked only while the page shows and once the context has a
   Prometheus (`sizing::subscription`).
+- **An object that does not go away** (`src/deletion.rs` + `src/why_chain/deletion.rs` +
+  `src/ui/why_deletion.rs` + `assets/deletion.css`; B1 to B9 of `docs/behaviour.md`): the Why tab
+  of any object that is being deleted. The fifth adapter of the shared "Why?" draws what keeps it;
+  under the chain, a section for each finalizer with the command to copy and the two protected
+  actions. The host reads it with the detail (`Event::DeletionUpdated`): the page asks for nothing.
 - **Before an upgrade** (`Screen::Upgrade`, `src/upgrade.rs` + `src/ui/upgrade.rs` +
   `assets/upgrade.css`; U1 to U9 of `docs/behaviour.md`): no entry in the sidebar, the filter row
   of the Nodes and the palette open it (`Screen::entry` keeps "Nodes" lit). Main bar tabs with
@@ -610,6 +615,8 @@ src/
     why.rs       the shared "Why?" (its model and adapters in src/why_chain.rs): the
                  Why tab of the drawer (a Pod, an ExternalSecret, an Application or a
                  Certificate) and the issue pane
+    why_deletion.rs  under the "Why?" of an object that is being deleted: its finalizers,
+                 their commands and actions, and their lines in the popup
     picker.rs    the context picker (frame A7, the whole main panel; its logic in
                  src/picker.rs), "Open a kubeconfig file…", the files box of the
                  files opened in the app and "Forget"
@@ -627,6 +634,8 @@ assets/changes.css   the page of what changed: rows, line of time, gaps; appende
 assets/access.css    the page of the access rights: tokens, answer, rows, folded lines; appended
                      after it
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
+assets/deletion.css  the sections of the finalizers of an object that is being deleted; appended
+                     after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it

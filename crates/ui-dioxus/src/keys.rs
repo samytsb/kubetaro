@@ -1785,13 +1785,14 @@ pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
     open_detail(ui, origin.table, origin.key, DetailTab::Overview)
 }
 
-/// The object whose "Why?" is read from its summary (an Application, a Certificate)
+/// The object whose "Why?" is read from its summary (an Application, a Certificate, an object
+/// that is being deleted)
 /// when the chain keys apply to it: the Why tab of its detail, or the pane of the
 /// Issues screen. `None`: the keys apply to the chain of the core
 /// ([`crate::state::ChainUi`]).
 pub fn summary_target(ui: &UiState) -> Option<ObjectKey> {
     match &ui.detail {
-        Some(detail) => matches!(detail.key.kind, Kind::Resource(_)).then(|| detail.key.clone()),
+        Some(detail) => detail.why_comes_with_it().then(|| detail.key.clone()),
         // The full "Why?" of the cause of an issue (`w` on an Application or a
         // Certificate).
         None if ui.screen == Screen::Issues => ui.issues.why.clone(),
@@ -1840,7 +1841,9 @@ pub(crate) fn toggle_other_leads(ui: &mut UiState) {
 /// The tab "Open <kind> ↵" of a "Why?" shows: the Why tab of a Pod that keeps a Service from
 /// answering, where the explanation goes on; the Overview of any other object.
 pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
-    let from_a_way = summary_target(ui).is_some_and(|start| kd_api::reach::has_reach(start.kind));
+    let leaving = ui.detail.as_ref().is_some_and(|detail| detail.leaving);
+    let from_a_way =
+        !leaving && summary_target(ui).is_some_and(|start| kd_api::reach::has_reach(start.kind));
     if from_a_way && target.kind == Kind::Pod {
         DetailTab::Why
     } else {
@@ -1937,7 +1940,9 @@ pub(crate) fn chain_move_key(
                     .filter(|key| Some(key) != shown);
                 if let Some(key) = object {
                     let list = crate::palette::list_screen(&key, cx.kinds);
-                    let tab = opened_tab(ui, &key);
+                    let issue = crate::issues::shown(cx.issues, &ui.issues)
+                        .filter(|issue| issue_chain(ui) && issue.cause.key == key);
+                    let tab = issue.map_or_else(|| opened_tab(ui, &key), crate::issues::opened_on);
                     effects = crate::drawer::open_object(ui, list, key, tab);
                 }
             }
@@ -1972,8 +1977,8 @@ pub fn open_detail(
 /// detail already on `key` only shows `tab` (and sends the `OpenDetail` a move of the
 /// selection left waiting). Opening another object from a detail keeps where Escape goes
 /// back to. A caller that asks for the Why
-/// tab saw the object fail: the detail starts with [`DetailUi::failing`] (a kind
-/// without a Why tab opens on its Overview).
+/// tab saw the object fail: the detail starts with [`DetailUi::failing`]. For a kind that has
+/// no "Why?" of its own, it saw an object that is being deleted ([`DetailUi::leaving`]).
 pub fn open_drawer(
     ui: &mut UiState,
     table: TableId,
@@ -1992,6 +1997,7 @@ pub fn open_drawer(
                 && let Some(detail) = ui.detail.as_mut()
             {
                 detail.failing = true;
+                detail.leaving |= !DetailTab::has_why(detail.key.kind);
             }
             effects.extend(select_tab(ui, table, tab));
         }
@@ -2003,7 +2009,13 @@ pub fn open_drawer(
         None if ui.focus == Region::Chain => (Region::Chain, None),
         None => (Region::Table, None),
     };
-    let tabs = DetailTab::for_kind(key.kind);
+    // The "Why?" of a kind that has none is what keeps an object of it from going.
+    let leaving = tab == DetailTab::Why && !DetailTab::has_why(key.kind);
+    let tabs = if leaving {
+        DetailTab::for_deleted(key.kind)
+    } else {
+        DetailTab::for_kind(key.kind)
+    };
     let tab = if tabs.contains(&tab) {
         tab
     } else {
@@ -2017,6 +2029,7 @@ pub fn open_drawer(
     let mut detail = DetailUi::new(key.clone(), DetailTab::Overview, return_focus);
     detail.saved_chain = saved_chain;
     detail.failing = failing;
+    detail.leaving = leaving;
     // The second click of a double click lands on the drawer: its protected buttons
     // ignore clicks for a moment (`UiState::detail_click_guarded`).
     detail.opened_at = Some(ui.clock.now());
@@ -2054,11 +2067,11 @@ pub fn browse_tab(ui: &mut UiState, table: TableId, tab: DetailTab) -> Vec<Effec
 }
 
 /// Whether the chain of the object of the detail was asked for (the Why tab shows it;
-/// otherwise it offers to ask). An Application or a Certificate has no chain: its
-/// "Why?" comes with its detail.
+/// otherwise it offers to ask). An Application or a Certificate has no chain, nor has an
+/// object that is being deleted: its "Why?" comes with its detail.
 pub fn why_requested(ui: &UiState) -> bool {
     ui.detail.as_ref().is_some_and(|detail| {
-        matches!(detail.key.kind, Kind::Resource(_))
+        detail.why_comes_with_it()
             || (ui.chain.start.as_ref() == Some(&detail.key) && ui.chain.request_sent)
     })
 }
@@ -2070,7 +2083,7 @@ pub fn request_why(ui: &mut UiState, table: TableId) -> Vec<Effect> {
     let shown = ui
         .detail
         .as_ref()
-        .is_some_and(|detail| detail.tabs().contains(&DetailTab::Why));
+        .is_some_and(|detail| !detail.leaving && detail.tabs().contains(&DetailTab::Why));
     if !shown {
         return Vec::new();
     }
@@ -2110,6 +2123,7 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
         detail.why_menu = false;
     }
     let key = detail.key.clone();
+    let comes_with_it = detail.why_comes_with_it();
     if detail.tab == DetailTab::Yaml && tab != DetailTab::Yaml {
         detail.yaml_requested = false;
     }
@@ -2135,7 +2149,7 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
             detail.logs.start_pending = true;
         }
         // The "Why?" of an Application or a Certificate comes with its detail: no chain.
-        DetailTab::Why if ask_chain && !matches!(key.kind, Kind::Resource(_)) => {
+        DetailTab::Why if ask_chain && !comes_with_it => {
             effects.extend(request_why(ui, table));
         }
         _ => {}
@@ -2387,7 +2401,8 @@ pub fn copy_detail_chain(ui: &mut UiState, known: bool) -> Vec<Effect> {
         return vec![Effect::CopyDetailChain];
     }
     let key = detail.key.clone();
-    let why = detail.tabs().contains(&DetailTab::Why);
+    // The Why tab of an object that is being deleted shows no chain to wait for.
+    let why = !detail.leaving && detail.tabs().contains(&DetailTab::Why);
     let table = ui.active_table();
     let mut effects = if why {
         select_tab(ui, table, DetailTab::Why)

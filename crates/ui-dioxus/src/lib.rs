@@ -108,6 +108,7 @@ pub mod clipboard;
 pub mod columns;
 pub mod create;
 pub mod debug_shell;
+pub mod deletion;
 pub mod diagnostic;
 pub mod drawer;
 pub mod edit;

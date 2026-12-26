@@ -637,14 +637,23 @@ pub fn drawer_double_click(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
 
 /// Opens the cause of `issue` in its drawer, over its own list when it has one
 /// ([`crate::drawer::open_object`]; `kinds`: the kinds the cluster serves); nothing
-/// for an owner kind the app cannot open.
+/// for an owner kind the app cannot open. An object that does not go away opens on its Why
+/// tab ([`opened_on`]).
 pub fn open_cause(ui: &mut UiState, issue: &Issue, kinds: &KindList) -> Vec<Effect> {
     let key = issue.cause.key.clone();
     if key.kind == Kind::Owner {
         return Vec::new();
     }
     let list = crate::palette::list_screen(&key, kinds);
-    crate::drawer::open_object(ui, list, key, DetailTab::Overview)
+    crate::drawer::open_object(ui, list, key, opened_on(issue))
+}
+
+/// The tab the cause of `issue` opens on: what keeps it, for an object that does not go away.
+pub fn opened_on(issue: &Issue) -> DetailTab {
+    match issue.reason {
+        IssueReason::StuckDeletion => DetailTab::Why,
+        _ => DetailTab::Overview,
+    }
 }
 
 /// The menu of the row of `issue` ([`crate::row_menu`]): the actions of its cause, and
@@ -860,7 +869,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         };
     }
     if input.is_char("w") {
-        return KeyOutcome::handled(w_key(ui, list));
+        return KeyOutcome::handled(w_key(ui, list, cx.kinds));
     }
     if input.is_char("y") {
         if !cx.chain_shown {
@@ -881,12 +890,16 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
 }
 
 /// `w`: the full "Why?" of an Application or a Certificate (its detail), back to the
-/// one-node "Why?" when it is shown; for another cause, the pane takes the focus (its
-/// "Why?" is there already).
-fn w_key(ui: &mut UiState, list: &IssueList) -> Vec<Effect> {
+/// one-node "Why?" when it is shown; for an object that does not go away, its detail on what
+/// keeps it; for another cause, the pane takes the focus (its "Why?" is there already).
+fn w_key(ui: &mut UiState, list: &IssueList, kinds: &KindList) -> Vec<Effect> {
     let Some(issue) = shown(Some(list), &ui.issues) else {
         return Vec::new();
     };
+    if opened_on(issue) == DetailTab::Why {
+        let issue = issue.clone();
+        return open_cause(ui, &issue, kinds);
+    }
     let cause = issue.cause.key.clone();
     if has_full_why(&cause) && issue.chain.is_none() {
         if ui.issues.why.as_ref() == Some(&cause) {
@@ -935,8 +948,11 @@ pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         };
         let issue = shown(Some(list), &ui.issues).cloned();
         return match issue {
-            Some(issue) if has_full_why(&issue.cause.key) && issue.chain.is_none() => {
-                KeyOutcome::handled(w_key(ui, list))
+            Some(issue)
+                if opened_on(&issue) == DetailTab::Why
+                    || (has_full_why(&issue.cause.key) && issue.chain.is_none()) =>
+            {
+                KeyOutcome::handled(w_key(ui, list, cx.kinds))
             }
             _ => KeyOutcome::handled(Vec::new()),
         };
@@ -1067,6 +1083,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
             Some(rule) => catalog.message(rule, &issue.facts.chain_params, now),
             None => catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)]),
         },
+        IssueReason::StuckDeletion => named(keys::TITLE_STUCK_DELETION),
         IssueReason::Unknown => {
             catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)])
         }

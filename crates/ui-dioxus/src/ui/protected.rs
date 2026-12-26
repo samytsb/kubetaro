@@ -649,6 +649,9 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let object_name = display_safe(&request.object.name).into_owned();
     let named_line = |key: &str| catalog.text_with(key, &[("kind", &kind), ("name", &object_name)]);
     let action_line = match (&request.action, facts, edit, write) {
+        (ProtectedAction::ForceDelete { .. }, Some(_), _, _) => {
+            named_line(kd_catalog::deletion::keys::FORCE_OBJECT)
+        }
         (_, Some(_), _, _) => named_line(keys::CONFIRM_DELETE_OBJECT),
         (_, None, Some(_), _) => named_line(keys::CONFIRM_EDIT_OBJECT),
         (ProtectedAction::Scale { .. }, None, None, Some(_)) => {
@@ -714,7 +717,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
     let waiting = match &request.action {
-        ProtectedAction::Delete { .. } if sent => {
+        ProtectedAction::Delete { .. } | ProtectedAction::ForceDelete { .. } if sent => {
             Some(catalog.text_with(keys::DELETE_WAITING, &[("name", &object_name)]))
         }
         ProtectedAction::Edit { .. } if sent => {
@@ -740,6 +743,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             } else {
                 keys::RESUME_WAITING
             },
+            &[("name", &object_name)],
+        )),
+        ProtectedAction::RemoveFinalizer { .. } if sent => Some(catalog.text_with(
+            kd_catalog::deletion::keys::REMOVE_WAITING,
             &[("name", &object_name)],
         )),
         ProtectedAction::Trigger { .. } if sent => job
@@ -768,6 +775,15 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     ];
     let (action_label, action_class) = match &request.action {
         ProtectedAction::Delete { .. } => (catalog.text(keys::CONFIRM_DELETE_SUBMIT), "btn danger"),
+        // What it frees, and on what disk a second Pod may start: the danger style.
+        ProtectedAction::ForceDelete { .. } => (
+            catalog.text(kd_catalog::deletion::keys::FORCE),
+            "btn danger",
+        ),
+        ProtectedAction::RemoveFinalizer { .. } => (
+            catalog.text(kd_catalog::deletion::keys::REMOVE_SUBMIT),
+            "btn danger",
+        ),
         ProtectedAction::Exec { .. } => (catalog.text(keys::CONFIRM_EXEC_SUBMIT), "btn primary"),
         ProtectedAction::SendFile { .. } => (
             catalog.text(kd_catalog::pod_files::keys::SEND_SUBMIT),
@@ -921,6 +937,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 {sync_rows}
                 {rollback_rows}
                 {application_rows}
+                {super::why_deletion::recap_rows(view, request)}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
                     dd { "{action}" }
@@ -936,6 +953,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
             {notes}
             {exec.map(|facts| super::shell_panel::popup_note(view, facts))}
             {debug_notes}
+            {super::why_deletion::popup_note(view, request)}
             {super::files_tab::popup_note(view, &request.action)}
             {super::release_changes::popup_note(view, &request.action)}
             {super::release_changes::popup_option(view, &request.action)}
@@ -1098,6 +1116,8 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
         ProtectedAction::Suspend { suspend: true, .. } => Some(keys::SUSPEND_EFFECT),
         ProtectedAction::Suspend { suspend: false, .. } => Some(keys::RESUME_EFFECT),
         ProtectedAction::Trigger { .. } => Some(keys::TRIGGER_EFFECT),
+        // It has its own box ([`super::why_deletion::popup_note`]).
+        ProtectedAction::RemoveFinalizer { .. } => None,
         _ => kd_catalog::operate::texts(action).map(|texts| texts.effect),
     }
     .map(|key| {
@@ -1382,6 +1402,7 @@ fn delete_consequences(view: &View, consequences: &[DeleteConsequence]) -> Eleme
     let mut definition = None;
     let mut recreated = None;
     let mut dependents = None;
+    let mut forced = Vec::new();
     for consequence in consequences {
         match consequence {
             DeleteConsequence::Namespace { name } => {
@@ -1416,11 +1437,22 @@ fn delete_consequences(view: &View, consequences: &[DeleteConsequence]) -> Eleme
                     None => catalog.text(keys::DELETE_CONSEQUENCE_DEPENDENTS),
                 });
             }
+            DeleteConsequence::Forced { .. } => {
+                forced = super::why_deletion::forced_lines(view, consequence);
+            }
         }
     }
     let last = catalog.text(keys::DELETE_CONSEQUENCE_FINAL);
+    let class = if forced.is_empty() {
+        "delete-consequences"
+    } else {
+        "ag-gone"
+    };
     rsx! {
-        div { class: "delete-consequences",
+        div { class: "{class}",
+            for (index , line) in forced.into_iter().enumerate() {
+                p { key: "{index}", "{line}" }
+            }
             if let Some(line) = namespace {
                 p { "{line}" }
             }

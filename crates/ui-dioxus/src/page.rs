@@ -97,7 +97,8 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// (`assets/lists.css`: the saved-view tabs, the filter row, the table, the drawer),
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
 /// then the page of what changed (`assets/changes.css`) and the one of the access rights
-/// (`assets/access.css`), the one of what the workloads ask for (`assets/sizing.css`),
+/// (`assets/access.css`), the one of what the workloads ask for (`assets/sizing.css`), the
+/// finalizers of an object that does not go away (`assets/deletion.css`),
 /// the page before an upgrade (`assets/upgrade.css`),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
 /// panel of the shells (`assets/shell.css`), then the files of a container
@@ -115,6 +116,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/changes.css"),
     include_str!("../assets/access.css"),
     include_str!("../assets/sizing.css"),
+    include_str!("../assets/deletion.css"),
     include_str!("../assets/upgrade.css"),
     include_str!("../assets/assistant.css"),
     include_str!("../assets/shell.css"),

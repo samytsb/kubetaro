@@ -134,6 +134,7 @@ fn deployment_fixture() -> Fixture {
         ],
         primary_cells: 2,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Healthy,
         marks: Default::default(),
         labels: Vec::new(),
