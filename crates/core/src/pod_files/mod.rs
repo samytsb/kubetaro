@@ -99,11 +99,11 @@ pub async fn list(
     let most = MAX_LISTED.to_string();
     let request = place.command(scripts::LIST, &[path, &most], false);
     let (output, mut written) = mpsc::channel::<Bytes>(MESSAGES_IN_FLIGHT);
-    let collect = async {
+    // It owns `written`: once it ends, nobody reads any more and the program is left.
+    let collect = async move {
         let mut listing = Vec::new();
         while let Some(bytes) = written.recv().await {
             if listing.len() + bytes.len() > MAX_LIST_BYTES {
-                // Nobody reads any more: the program is left.
                 return Err(FilesEnd::Unreadable);
             }
             listing.extend_from_slice(&bytes);
