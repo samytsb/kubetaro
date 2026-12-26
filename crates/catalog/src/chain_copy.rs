@@ -35,7 +35,7 @@ use crate::{Catalog, keys, node_kind_name, node_params};
 
 /// A hard line break (CommonMark: two spaces before the newline). Invisible where a
 /// newline already breaks the line (Slack, GitHub comments).
-const BREAK: &str = "  \n";
+pub(crate) const BREAK: &str = "  \n";
 
 /// The arrow of an edge whose lower node references the upper one (a Pod reads a
 /// Secret), as the panel draws it.
@@ -535,7 +535,7 @@ pub(crate) fn escape_text(text: &str) -> String {
 /// dropped (an indented code block), and a list marker, a setext underline or the dot
 /// of an ordered list number at its start is escaped. `#`, `>`, `*` and backticks are
 /// already escaped in text by [`escape_text`].
-fn guarded(line: &str) -> String {
+pub(crate) fn guarded(line: &str) -> String {
     let line = line.trim_start();
     if line.starts_with(['-', '+', '=']) {
         return format!("\\{line}");
@@ -572,7 +572,7 @@ pub(crate) fn code_span(text: &str) -> String {
 /// trailing spaces and line breaks dropped), one line after the other. Every line is
 /// indented by `indent`, so that the block stays inside its list item, and the fence is
 /// longer than any backtick run of the content, so that no line can close it.
-fn push_fenced(markdown: &mut String, indent: &str, parts: &[&str]) {
+pub(crate) fn push_fenced(markdown: &mut String, indent: &str, parts: &[&str]) {
     let content: Vec<String> = parts
         .iter()
         .map(|part| display_safe(part).trim_end().to_string())
