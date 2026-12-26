@@ -817,14 +817,13 @@ fn quiet(step: Step, facts: &ScalingFacts, verdict: Verdict, pods_are_live: bool
             StepState::Unknown
         }
     };
-    let says = |name: &str| {
-        facts
-            .autoscaler
-            .as_ref()
-            .and_then(|scaler| scaler.condition(name))
-            .is_some_and(|condition| condition.status.is_some())
+    let status = |name: &str| {
+        let scaler = facts.autoscaler.as_ref()?;
+        scaler.condition(name)?.status
     };
-    let idle = verdict == Verdict::Idle;
+    let says = |name: &str| status(name).is_some();
+    // KEDA holds the workload at its lowest, or its autoscaler has no metric to count with.
+    let is_off = verdict == Verdict::Idle || status("ScalingActive") == Some(false);
     match step {
         Step::Keda => known(
             facts
@@ -833,8 +832,7 @@ fn quiet(step: Step, facts: &ScalingFacts, verdict: Verdict, pods_are_live: bool
                 .is_some_and(|keda| keda.hop.read == ChainRead::Listed),
         ),
         Step::Target => known(says("AbleToScale")),
-        // KEDA holds the workload at its lowest: its autoscaler does nothing.
-        Step::Metric | Step::Count | Step::Bounds | Step::Pace if idle => StepState::NotReached,
+        Step::Metric | Step::Count | Step::Bounds | Step::Pace if is_off => StepState::NotReached,
         Step::Metric | Step::Count => known(says("ScalingActive")),
         Step::Bounds | Step::Pace => known(says("ScalingLimited") || says("ScalingActive")),
         Step::Create => match &facts.target {

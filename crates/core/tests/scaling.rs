@@ -1214,6 +1214,9 @@ async fn a_scaled_object_with_nothing_to_do_is_idle() {
         &json!({"/status/currentMetrics": null, "/status/conditions": [
         condition("AbleToScale", "True", "SucceededGetScale", "ok"),
         condition("ScalingActive", "False", "ScalingDisabled", "at 0")]}),
+    for step in [Step::Metric, Step::Count, Step::Bounds, Step::Pace] {
+        assert_eq!(scaling.step(step), Some(StepState::NotReached), "{step:?}");
+    }
     );
     let web = web(&json!({"/spec/replicas": 0, "/status/replicas": 0}));
     let scaling = keda_road(&idle, Some(&hpa), &web).await;
