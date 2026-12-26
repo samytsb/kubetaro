@@ -1011,7 +1011,7 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         // A workload whose containers are not known yet waits for its object, which only
         // a connection gives.
         let offline = matches!(
-            view.frame.status.connection.state,
+            view.frame.status.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
         );
         if offline && state.logs.start_pending {

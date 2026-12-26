@@ -914,7 +914,7 @@ pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
     let runs_kubectl = matches!(kind, ActionKind::Exec | ActionKind::Drain);
-    if !runs_kubectl && connection.state != ConnectionState::Connected {
+    if !runs_kubectl && *connection.shown_state() != ConnectionState::Connected {
         let context = frame.context_name().unwrap_or_default().to_string();
         let params = Params::from([(param::CONTEXT.to_string(), context)]);
         return Some((Code::ProtectedOffline, params));
@@ -1843,6 +1843,23 @@ pub fn move_chooser(ui: &mut ProtectedUi, step: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_action_is_offered_while_no_watch_reaches_the_cluster() {
+        let offered = |unreachable: bool, kind: ActionKind| {
+            let mut fixture = crate::fixture::screen_two();
+            fixture.status.connection.state = ConnectionState::Connected;
+            fixture.status.connection.unreachable = unreachable;
+            let frame = crate::source::Source::fixture(fixture).frame();
+            block_reason(&frame, kind).map(|(code, _)| code)
+        };
+        assert_eq!(offered(false, ActionKind::Edit), None);
+        assert_eq!(
+            offered(true, ActionKind::Edit),
+            Some(Code::ProtectedOffline)
+        );
+        assert_eq!(offered(true, ActionKind::Exec), None, "kubectl says it");
+    }
 
     #[test]
     fn a_stale_request_closes_the_popup_with_a_toast() {

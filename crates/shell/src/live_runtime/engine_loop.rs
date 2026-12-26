@@ -25,6 +25,7 @@ use kd_core::workload_pods;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::eviction::PartitionClaim;
+use super::io::is_network_code;
 use super::store_check::StoreCheck;
 use super::watches::LimitSort;
 use super::{
@@ -76,6 +77,10 @@ const INTEREST_INTERVAL_MS: i64 = 500;
 
 /// How often the Pods of the workload whose logs are read are looked at again.
 const LOG_PODS_REFRESH_MS: i64 = 250;
+
+/// A watch does not reach the cluster once it failed this many times in a row. Once is not
+/// enough: the watches share a connection, which a load balancer may close at any time.
+const LOST_AFTER: u32 = 2;
 
 /// How often the wall clock is compared with the monotonic clock (a 5 s tick).
 const WAKE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
@@ -147,6 +152,9 @@ pub(crate) struct EngineLoop {
     /// The session of the I/O thread runs. A renewal of the credentials (`Connecting`,
     /// `Interactive`) does not close it.
     session_open: bool,
+    /// The running watches, with how many times in a row each one failed to reach the cluster.
+    /// One that is refused is not here: it says nothing of the network.
+    reaching: BTreeMap<Scope, u32>,
     lists: Vec<ListTrack>,
     errors: VecDeque<RecentError>,
     /// The table commands that must survive an engine rebuild (filter, namespace,
@@ -273,6 +281,7 @@ impl EngineLoop {
             event_capacity: parts.event_capacity,
             connection,
             session_open: false,
+            reaching: BTreeMap::new(),
             lists: Vec::new(),
             errors: VecDeque::new(),
             sticky: BTreeMap::new(),
@@ -403,7 +412,7 @@ impl EngineLoop {
         }
         self.apply_stream_news();
         self.engine.note_offline(matches!(
-            self.connection.state,
+            self.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
         ));
         // Before the engine: its issue list is computed with them.
@@ -447,7 +456,7 @@ impl EngineLoop {
         // kubectl signs in by itself: a lost forward waits until the login of the app is over.
         let gate = group_gate(
             &self.connection,
-            self.connection.state == ConnectionState::Connected,
+            *self.connection.shown_state() == ConnectionState::Connected,
         );
         for task in self.forwards.tick(now, &gate, self.engine.state()) {
             let _ = self.io.send(IoCommand::PortForward(task));
@@ -823,7 +832,7 @@ impl EngineLoop {
                     _ => None,
                 };
                 let gate = Gate {
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: *self.connection.shown_state() == ConnectionState::Connected,
                     identity: &self.connection.identity,
                     context: self.connection.context.as_deref(),
                     exec: ExecGate {
@@ -860,7 +869,7 @@ impl EngineLoop {
         if is_port_forward_command(&message.body) {
             if outcome != CommandOutcome::Stale || is_port_forward_stop_command(&message.body) {
                 let gate = Gate {
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: *self.connection.shown_state() == ConnectionState::Connected,
                     identity: &self.connection.identity,
                     context: self.connection.context.as_deref(),
                     exec: ExecGate {
@@ -1189,6 +1198,8 @@ impl EngineLoop {
         self.incident.session_ended();
         self.scans.session_ended();
         self.compliance.session_ended();
+        self.reaching.clear();
+        self.note_reach();
     }
 
     /// The session the two sides were read in is over: what still reads them stops.
@@ -1207,12 +1218,19 @@ impl EngineLoop {
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
             EngineInput::Delta(delta) => self.apply_delta(&delta, now),
+            // One that starts again after a wake-up keeps its count until it says something.
+            EngineInput::Watched(scope) => {
+                self.reaching.entry(scope).or_default();
+                self.note_reach();
+            }
             EngineInput::Unwatched {
                 scope,
                 refused_cluster_wide,
             } => {
                 // Its list may never complete: the status no longer waits for it.
                 self.lists.retain(|track| track.scope != scope);
+                self.reaching.remove(&scope);
+                self.note_reach();
                 self.engine.unwatch(&scope, refused_cluster_wide, now);
             }
             EngineInput::Connection(update) => self.apply_connection(update),
@@ -1371,9 +1389,45 @@ impl EngineLoop {
         }
     }
 
+    /// Follows whether a watch reaches the cluster, from what it said last: an object, a list,
+    /// a stream taken up again, or `error`.
+    fn follow_reach(&mut self, scope: &Scope, error: Option<Code>) {
+        match error {
+            Some(code) if is_network_code(code) => {
+                if let Some(failed) = self.reaching.get_mut(scope) {
+                    *failed = failed.saturating_add(1);
+                }
+            }
+            // The cluster answered.
+            None | Some(Code::WatchThrottled | Code::WatchRelist) => {
+                match self.reaching.get_mut(scope) {
+                    Some(failed) => *failed = 0,
+                    None => {
+                        self.reaching.insert(scope.clone(), 0);
+                    }
+                }
+            }
+            Some(_) => {
+                self.reaching.remove(scope);
+            }
+        }
+        self.note_reach();
+    }
+
+    /// The app is offline while no watch reaches the cluster (rule L3 of
+    /// `docs/behaviour.md`). The session and its watches go on.
+    fn note_reach(&mut self) {
+        self.connection.unreachable =
+            !self.reaching.is_empty() && self.reaching.values().all(|failed| *failed >= LOST_AFTER);
+    }
+
     /// Applies one watch delta and follows its list.
     fn apply_delta(&mut self, delta: &Delta, now: UnixMillis) {
         let scope = delta.scope();
+        self.follow_reach(
+            &scope,
+            (delta.op == DeltaOp::WatchError).then(|| delta.error.unwrap_or(Code::WatchError)),
+        );
         match delta.op {
             DeltaOp::InitStarted => {
                 let expected =
@@ -2591,6 +2645,95 @@ mod tests {
             told |= matches!(command, IoCommand::Interest(interest) if interest.picked.contains("shop"));
         }
         assert!(told);
+    }
+
+    /// What the watch of `kind` in every namespace says, without an object.
+    fn watch_says(
+        engine_loop: &mut EngineLoop,
+        kind: Kind,
+        op: DeltaOp,
+        error: Option<Code>,
+        now: UnixMillis,
+    ) {
+        let delta = Delta {
+            seq: 1,
+            at_ms: now,
+            kind,
+            namespace: None,
+            op,
+            object: None,
+            error,
+        };
+        engine_loop.apply_input(EngineInput::Delta(delta), now);
+    }
+
+    #[test]
+    fn the_app_is_offline_once_no_watch_reaches_the_cluster_and_comes_back_by_itself() {
+        let (mut engine_loop, _io) = connected_loop();
+        let now = system_now();
+        engine_loop.apply_input(signed_in("jane"), now);
+        for kind in [Kind::Pod, Kind::Event, Kind::ExternalSecret] {
+            let scope = Scope {
+                kind,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(scope), now);
+        }
+        hold_pods(&mut engine_loop, 1, now);
+        let fails = |engine_loop: &mut EngineLoop, kind, code| {
+            watch_says(engine_loop, kind, DeltaOp::WatchError, Some(code), now);
+        };
+        // What an action answers.
+        let asks = |engine_loop: &mut EngineLoop| {
+            let generation = engine_loop.engine.generation();
+            let object = ObjectKey::namespaced(Kind::Pod, "payments", "api-1");
+            let action = ProtectedAction::Delete { object };
+            ui(
+                engine_loop,
+                generation,
+                Command::RequestProtectedAction { action },
+            );
+            events_of(engine_loop, now)
+                .into_iter()
+                .find_map(|event| match event {
+                    Event::ConfirmationRequired { .. } => Some(None),
+                    Event::ActionUnavailable { code, .. } => Some(Some(code)),
+                    _ => None,
+                })
+        };
+
+        // One lost watch, a refused one, and one that has said nothing yet.
+        for _ in 0..3 {
+            fails(&mut engine_loop, Kind::Pod, Code::WatchUnreachable);
+        }
+        fails(&mut engine_loop, Kind::ExternalSecret, Code::RbacForbidden);
+        assert!(!engine_loop.connection.unreachable);
+        // Once is not enough: the connection they share may just have been closed.
+        fails(&mut engine_loop, Kind::Event, Code::WatchError);
+        assert!(!engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(None));
+
+        fails(&mut engine_loop, Kind::Event, Code::WatchUnreachable);
+        assert_eq!(
+            *engine_loop.connection.shown_state(),
+            ConnectionState::Offline
+        );
+        assert_eq!(engine_loop.connection.state, ConnectionState::Connected);
+        assert!(engine_loop.session_open, "the watches go on");
+        assert_eq!(asks(&mut engine_loop), Some(Some(Code::ProtectedOffline)));
+
+        // An idle watch that is taken up again is enough.
+        watch_says(&mut engine_loop, Kind::Event, DeltaOp::Heartbeat, None, now);
+        assert!(!engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(None));
+
+        // The next session starts without it.
+        for _ in 0..2 {
+            fails(&mut engine_loop, Kind::Event, Code::WatchUnreachable);
+        }
+        assert!(engine_loop.connection.unreachable);
+        engine_loop.apply_input(connection(failed()), now);
+        assert!(!engine_loop.connection.unreachable);
     }
 
     #[test]

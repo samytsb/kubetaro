@@ -189,6 +189,8 @@ pub(crate) enum Backend {
 pub(crate) enum EngineInput {
     /// One watch event, as an engine delta.
     Delta(Delta),
+    /// The watch of this scope starts. Its first word may be long to come.
+    Watched(kd_api::Scope),
     /// A per-namespace watch left the plan (its namespace is no longer of interest, or
     /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
     /// scope (see `Engine::unwatch`).

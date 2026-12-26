@@ -1050,6 +1050,62 @@ fn a_half_open_watch_makes_its_scope_possibly_stale() {
     host.shutdown().expect("host stops");
 }
 
+fn unreachable() -> FakeResponse {
+    FakeResponse::fail(kd_core::live::TransportError::Unreachable {
+        server: "127.0.0.1:6443".to_string(),
+        reason: "connection refused".to_string(),
+    })
+}
+
+/// Neither a list nor a watch of `path` reaches the server.
+fn cut(server: &FakeApiServer, path: &str) {
+    for (name, value) in [("watch", "true"), ("limit", "500")] {
+        server.always(RouteMatch::get(path).query(name, value), unreachable());
+    }
+}
+
+#[test]
+fn a_cluster_that_no_watch_reaches_is_offline_until_one_does() {
+    let fixture = Fixture::new();
+    let pods = dataset_pods(3);
+    let server = pods_cluster("dev", &pods);
+    let mut config = fixture.config(Some("token-context"));
+    config.tuning.watch_timeout_seconds = 1;
+    config.tuning.deadline_margin = Duration::from_millis(500);
+    let host = start_live(config, &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 3);
+    // Every watch ends after a second and starts again: that alone is no cut.
+    cut(&server, "/api/v1/pods");
+    let lost = |status: &HostStatus| {
+        status
+            .errors
+            .iter()
+            .filter(|error| error.kind == Some(Kind::Pod))
+            .count()
+            >= 3
+    };
+    assert!(host.wait_for(STEP, lost), "{:?}", host.status().errors);
+    assert!(!host.connection().unreachable, "the Events are still read");
+
+    for selector in ["involvedObject.kind=ExternalSecret", "type=Warning"] {
+        server.always(
+            RouteMatch::get("/api/v1/events")
+                .query("limit", "500")
+                .query("fieldSelector", selector),
+            unreachable(),
+        );
+    }
+    cut(&server, "/api/v1/events");
+    assert!(host.wait_for(STEP, |status| status.connection.unreachable));
+    assert_eq!(host.connection().state, ConnectionState::Connected);
+    assert_eq!(pod_names(&host), names(&pods), "the cache stays");
+
+    serve(&server, "/api/v1/pods", "PodList", "v1", &pods);
+    serve_events(&server, &[]);
+    assert!(host.wait_for(STEP, |status| !status.connection.unreachable));
+    host.shutdown().expect("host stops");
+}
+
 #[test]
 fn the_store_follows_the_confirmed_identity() {
     let fixture = Fixture::new();

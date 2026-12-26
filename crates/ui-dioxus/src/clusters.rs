@@ -261,7 +261,7 @@ impl<'a> World<'a> {
                 live_reading(issues, nodes, connection.server_version.clone())
             }),
             user: connection.identity.user(),
-            connection: &connection.state,
+            connection: connection.shown_state(),
         });
         World {
             contexts: &frame.contexts,
