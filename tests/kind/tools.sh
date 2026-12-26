@@ -3,7 +3,7 @@
 #
 # Usage: KD_IT_PULL=1 tests/kind/tools.sh <image|argo-cd|argo-rollouts|external-secrets-2|
 #                                          external-secrets-3|cert-manager|metrics|
-#                                          kyverno-1.19|kyverno-1.20|gatekeeper>
+#                                          kyverno-1.19|kyverno-1.20|gatekeeper|keda|trivy>
 # `image` pulls the image of the test Pods into the node, and nothing else.
 #
 # Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
@@ -85,8 +85,12 @@ install_argo_cd() {
   kc create namespace argocd
   # Server-side: the CRD of the ApplicationSets is too big for the annotation of an apply.
   kc -n argocd apply --server-side --force-conflicts -f "$WORK/manifest.yaml" >/dev/null
+  # Off unless it is asked for: an ApplicationSet that goes step by step.
+  kc -n argocd patch configmap argocd-cmd-params-cm --type=merge \
+    -p '{"data":{"applicationsetcontroller.enable.progressive.syncs":"true"}}'
+  kc -n argocd rollout restart deployment/argocd-applicationset-controller
   ready argocd deployment/argocd-redis deployment/argocd-repo-server \
-    statefulset/argocd-application-controller
+    deployment/argocd-applicationset-controller statefulset/argocd-application-controller
   kc apply -f "$TOOLS_DIR/tools/argo-project.yaml"
 }
 
@@ -169,6 +173,33 @@ install_gatekeeper() {
   ready gatekeeper-system deployment/gatekeeper-controller-manager deployment/gatekeeper-audit
 }
 
+install_keda() {
+  manifest "$GITHUB/kedacore/keda/releases/download/v$KEDA_VERSION/keda-$KEDA_VERSION.yaml" \
+    "$KEDA_SHA256"
+  # Server-side: the CRD of the ScaledJobs is too big for the annotation of an apply.
+  kc apply --server-side -f "$WORK/manifest.yaml" >/dev/null
+  wait_crd scaledobjects.keda.sh
+  ready keda deployment/keda-operator deployment/keda-metrics-apiserver deployment/keda-admission
+  kc wait --for=condition=Available apiservice/v1beta1.external.metrics.k8s.io --timeout=180s
+}
+
+# Trivy Operator, for the images and the configuration of the workloads. The rest of what it
+# looks at (the nodes, the accounts, the compliance) and the namespaces of the system are left
+# out: they would take the runner most of the time.
+install_trivy() {
+  manifest "https://raw.githubusercontent.com/aquasecurity/trivy-operator/$TRIVY_OPERATOR_COMMIT/deploy/static/trivy-operator.yaml" \
+    "$TRIVY_OPERATOR_SHA256"
+  sed -E -e 's/(OPERATOR_(RBAC|INFRA)_ASSESSMENT_SCANNER_ENABLED|OPERATOR_CLUSTER_COMPLIANCE_ENABLED): "true"/\1: "false"/' \
+    -e '/name: OPERATOR_EXCLUDE_NAMESPACES/{n;s/value: ""/value: "kube-system,local-path-storage,trivy-system"/;}' \
+    "$WORK/manifest.yaml" >"$WORK/trivy.yaml"
+  [ "$(diff "$WORK/manifest.yaml" "$WORK/trivy.yaml" | grep -c '^>')" = 4 ] ||
+    die "$EXIT_FAIL" "the manifest of Trivy Operator has other settings than expected"
+  # Server-side: its CRDs are too big for the annotation of an apply.
+  kc apply --server-side -f "$WORK/trivy.yaml" >/dev/null
+  wait_crd vulnerabilityreports.aquasecurity.github.io
+  ready trivy-system deployment/trivy-operator
+}
+
 [ $# -eq 1 ] || tools_usage
 [ "${KD_IT_PULL:-}" = "1" ] ||
   die "$EXIT_PREREQ" "the cluster pulls the images of $1: set KD_IT_PULL=1 to allow it"
@@ -192,6 +223,8 @@ case "$1" in
   kyverno-1.19) install_kyverno "$KYVERNO_1_19_VERSION" "$KYVERNO_1_19_SHA256" ;;
   kyverno-1.20) install_kyverno_1_20 ;;
   gatekeeper) install_gatekeeper ;;
+  keda) install_keda ;;
+  trivy) install_trivy ;;
   *) tools_usage ;;
 esac
 info "installed: $1"

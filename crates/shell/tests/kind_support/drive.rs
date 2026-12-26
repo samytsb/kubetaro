@@ -15,6 +15,8 @@ use std::process::Stdio;
 
 use kd_api::detail::{DetailSummary, DetailView};
 use kd_api::resources::{GenericRow, KindStatus, ResourceSummary};
+use kd_api::scaling::{Scaling, ScalingState};
+use kd_api::scans::{ScansReport, WorkloadScans};
 use kd_api::{Code, ConfirmationRequest, EventMessage, ProtectedAction, ResourceId};
 
 use super::*;
@@ -113,14 +115,20 @@ pub fn secret_value(namespace: &str, name: &str, key: &str) -> String {
     kubectl(&["-n", namespace, "get", "secret", name, "-o", &output])
 }
 
-/// The image of the Pods of the tests, by its digest (`tests/kind/tools.env`).
+/// The image of the Pods of the tests, by its digest.
 pub fn image() -> String {
+    pin("BUSYBOX_IMAGE")
+}
+
+/// The pin `name` of `tests/kind/tools.env`.
+pub fn pin(name: &str) -> String {
     let path = repo_root().join("tests/kind/tools.env");
     let pins = std::fs::read_to_string(path).expect("the pins");
     pins.lines()
-        .find_map(|line| line.strip_prefix("BUSYBOX_IMAGE="))
-        .expect("the pin of the image")
-        .to_string()
+        .filter_map(|line| line.split_once('='))
+        .find(|(known, _)| *known == name)
+        .map(|(_, value)| value.to_string())
+        .unwrap_or_else(|| panic!("no pin {name}"))
 }
 
 /// The kind of a resource of the cluster.
@@ -260,6 +268,118 @@ impl Session {
             }
         }
         panic!("timed out: {what}");
+    }
+
+    /// The first thing `pick`ed from the events to come that is as `wanted`. Without one, the
+    /// last one says why.
+    pub fn answer<T: std::fmt::Debug>(
+        &mut self,
+        what: &str,
+        pick: impl Fn(Event) -> Option<T>,
+        wanted: impl Fn(&T) -> bool,
+    ) -> T {
+        let deadline = Instant::now() + LONG;
+        let mut last = None;
+        while let Some(event) = self.event(deadline) {
+            if let Some(found) = pick(event) {
+                if wanted(&found) {
+                    return found;
+                }
+                last = Some(found);
+            }
+        }
+        panic!("timed out: {what}: {last:#?}");
+    }
+
+    /// Opens the detail of `key`; the road of its scale-up, once it is as `wanted`.
+    pub fn scaling(
+        &mut self,
+        key: &ObjectKey,
+        what: &str,
+        wanted: impl Fn(&Scaling) -> bool,
+    ) -> Box<Scaling> {
+        self.send(HostCommand::CloseDetail);
+        self.send(HostCommand::OpenDetail { key: key.clone() });
+        let pick = |event| match event {
+            Event::ScalingUpdated { object, state } if object == *key => Some(state),
+            _ => None,
+        };
+        let state = self.answer(
+            what,
+            pick,
+            |state| matches!(state, ScalingState::Read { scaling } if wanted(scaling)),
+        );
+        let ScalingState::Read { scaling } = state else {
+            unreachable!("asked for above");
+        };
+        scaling
+    }
+
+    // ------------------------------------------------------------ the scans
+
+    /// The page of the scans about `ns`, read again until it is as `wanted`: the reports are
+    /// written a while after the objects they are about.
+    pub fn scans_page(
+        &mut self,
+        ns: &str,
+        wanted: impl Fn(&ScansReport) -> bool,
+    ) -> Box<ScansReport> {
+        let mut last = None;
+        let deadline = Instant::now() + LONG;
+        while Instant::now() < deadline {
+            self.send(match last {
+                None => HostCommand::AskScans {
+                    namespaces: vec![ns.to_string()],
+                },
+                Some(_) => HostCommand::RefreshScans,
+            });
+            let pick = |event| match event {
+                Event::ScansUpdated { report } => Some(report),
+                _ => None,
+            };
+            let read = self.answer("the page of the scans", pick, |report| {
+                !report.reading && !report.reading_whole && report.read_at.is_some()
+            });
+            if wanted(&read) {
+                self.send(HostCommand::LeaveScans);
+                return read;
+            }
+            last = Some(read);
+            std::thread::sleep(REOPEN);
+        }
+        panic!("the page never was as it should: {last:#?}");
+    }
+
+    /// The tab of the scans of `key`, read again until it is as `wanted`.
+    pub fn scans_tab(
+        &mut self,
+        key: &ObjectKey,
+        wanted: impl Fn(&WorkloadScans) -> bool,
+    ) -> Box<WorkloadScans> {
+        let mut last = None;
+        let deadline = Instant::now() + LONG;
+        while Instant::now() < deadline {
+            self.send(match last {
+                None => HostCommand::AskWorkloadScans {
+                    key: Some(key.clone()),
+                },
+                Some(_) => HostCommand::RefreshWorkloadScans,
+            });
+            let pick = |event| match event {
+                Event::WorkloadScansUpdated { scans } if scans.key == *key => Some(scans),
+                _ => None,
+            };
+            let read = self.answer("the tab of the scans", pick, |scans| {
+                !scans.reading && scans.read_at.is_some()
+            });
+            if wanted(&read) {
+                self.send(HostCommand::AskWorkloadScans { key: None });
+                return read;
+            }
+            last = Some(read);
+            std::thread::sleep(REOPEN);
+        }
+        panic!("the tab of {key:?} never was as it should: {last:#?}");
     }
 
     // ------------------------------------------------------------ lists and details

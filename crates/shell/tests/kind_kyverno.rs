@@ -12,13 +12,9 @@
 
 mod kind_support;
 
-use std::time::{Duration, Instant};
-
 use kd_api::codes::param;
-use kd_api::scans::{
-    BrokenRule, FlawSeverity, RuleOutcome, RuleScan, RuleSource, ScansReport, WorkloadScans,
-};
-use kd_api::{Command, Event, ObjectKey, ProtectedAction};
+use kd_api::scans::{BrokenRule, FlawSeverity, RuleOutcome, RuleScan, RuleSource, ScansReport};
+use kd_api::{Event, ObjectKey, ProtectedAction};
 use kind_support::drive::{
     LONG, Session, accepts, apply, assert_applied, deployment, field, namespace, until, wants,
 };
@@ -28,9 +24,6 @@ use serde_json::{Value, json};
 const CATEGORY: &str = "Labels of the tests";
 const NO_TEAM: &str = "The label team is missing.";
 const NO_MEMORY: &str = "A container has no limit of memory.";
-
-/// Between two readings of the reports: Kyverno writes them a few seconds after the objects.
-const AGAIN: Duration = Duration::from_secs(5);
 
 /// One family of policies, and two rules written in it: each Deployment has a label `team`,
 /// each container of a Pod a limit of memory.
@@ -210,72 +203,6 @@ fn reported(ns: &str, kind: &str, name: &str) -> String {
     found.concat()
 }
 
-/// The page about `ns`, read again until it is as `wanted`.
-fn page(session: &mut Session, ns: &str, wanted: impl Fn(&ScansReport) -> bool) -> ScansReport {
-    let mut first = true;
-    let mut last = None;
-    let deadline = Instant::now() + LONG;
-    while Instant::now() < deadline {
-        session.send(if first {
-            Command::AskScans {
-                namespaces: vec![ns.to_string()],
-            }
-        } else {
-            Command::RefreshScans
-        });
-        first = false;
-        let read = session.next("the page of the scans", LONG, |event| {
-            matches!(event, Event::ScansUpdated { report }
-                if !report.reading && !report.reading_whole && report.read_at.is_some())
-        });
-        let Event::ScansUpdated { report } = read else {
-            unreachable!("asked for above");
-        };
-        if wanted(&report) {
-            session.send(Command::LeaveScans);
-            return *report;
-        }
-        last = Some(report);
-        std::thread::sleep(AGAIN);
-    }
-    panic!("the page never was as it should: {last:#?}");
-}
-
-/// The tab about `key`, read again until it is as `wanted`.
-fn tab(
-    session: &mut Session,
-    key: &ObjectKey,
-    wanted: impl Fn(&WorkloadScans) -> bool,
-) -> WorkloadScans {
-    let mut first = true;
-    let mut last = None;
-    let deadline = Instant::now() + LONG;
-    while Instant::now() < deadline {
-        session.send(if first {
-            Command::AskWorkloadScans {
-                key: Some(key.clone()),
-            }
-        } else {
-            Command::RefreshWorkloadScans
-        });
-        first = false;
-        let read = session.next("the tab of the scans", LONG, |event| {
-            matches!(event, Event::WorkloadScansUpdated { scans }
-                if scans.key == *key && !scans.reading && scans.read_at.is_some())
-        });
-        let Event::WorkloadScansUpdated { scans } = read else {
-            unreachable!("asked for above");
-        };
-        if wanted(&scans) {
-            session.send(Command::AskWorkloadScans { key: None });
-            return *scans;
-        }
-        last = Some(scans);
-        std::thread::sleep(AGAIN);
-    }
-    panic!("the tab of {key:?} never was as it should: {last:#?}");
-}
-
 fn rule_of<'a>(report: &'a ScansReport, policy: &str) -> Option<&'a RuleScan> {
     report.rules.iter().find(|rule| rule.policy == policy)
 }
@@ -349,7 +276,7 @@ fn the_page_and_the_tab_say_which_policies_are_broken() {
 
         // The Pods of `bare` break a rule: on the page, that is about `bare`.
         let bare = deployment(&ns, "bare");
-        let report = page(&mut session, &ns, |report| {
+        let report = session.scans_page(&ns, |report| {
             rule_of(report, &team).is_some() && rule_of(report, &memory).is_some()
         });
         assert!(report.tools.policies && !report.tools_unknown && !report.blind);
@@ -361,19 +288,17 @@ fn the_page_and_the_tab_say_which_policies_are_broken() {
         assert_eq!(report.rules.len(), 2, "{:#?}", report.rules);
 
         // The tab of the Deployment has both rules, the one of its Pod the rule about Pods.
-        let scans = tab(&mut session, &bare, |scans| scans.rules.len() == 2);
+        let scans = session.scans_tab(&bare, |scans| scans.rules.len() == 2);
         assert!(scans.found.policies && scans.ruled_at.is_some());
         assert_tab_rule(&scans.rules, &team, NO_TEAM);
         assert_tab_rule(&scans.rules, &memory, NO_MEMORY);
-        let scans = tab(&mut session, &pod(&ns, &its_pod), |scans| {
-            !scans.rules.is_empty()
-        });
+        let scans = session.scans_tab(&pod(&ns, &its_pod), |scans| !scans.rules.is_empty());
         assert_eq!(scans.rules.len(), 1, "{:#?}", scans.rules);
         assert_tab_rule(&scans.rules, &memory, NO_MEMORY);
 
         // Nothing is broken, and that is known: a report says so.
         let good = deployment(&ns, "good");
-        let scans = tab(&mut session, &good, |scans| scans.found.policies);
+        let scans = session.scans_tab(&good, |scans| scans.found.policies);
         assert!(scans.rules.is_empty(), "{:#?}", scans.rules);
     }
     session.end(&[]);
@@ -401,13 +326,11 @@ fn a_rule_that_cannot_be_computed_is_not_a_broken_one() {
         found.contains("kd-it-error error").then_some(())
     });
     let mut session = Session::start();
-    let report = page(&mut session, ns, |report| {
-        rule_of(report, "kd-it-error").is_some()
-    });
+    let report = session.scans_page(ns, |report| rule_of(report, "kd-it-error").is_some());
     let rule = rule_of(&report, "kd-it-error").expect("the rule");
     assert_eq!(rule.outcome, RuleOutcome::Error);
     let bare = deployment(ns, "bare");
-    let scans = tab(&mut session, &bare, |scans| !scans.rules.is_empty());
+    let scans = session.scans_tab(&bare, |scans| !scans.rules.is_empty());
     assert_eq!(scans.rules[0].outcome, RuleOutcome::Error);
     session.end(&[]);
 }

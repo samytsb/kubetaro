@@ -95,7 +95,7 @@ jobs:
           - name: Argo CD
             tool: argo-cd
             for: argo-cd
-            tests: kind_argo
+            tests: kind_argo kind_application_sets
           - name: Argo Rollouts
             tool: argo-rollouts
             for: argo-rollouts
@@ -115,7 +115,15 @@ jobs:
           - name: metrics-server and Prometheus
             tool: metrics
             for: metrics
-            tests: kind_metrics
+            tests: kind_metrics kind_scaling
+          - name: KEDA
+            tool: keda
+            for: keda
+            tests: kind_keda
+          - name: Trivy Operator
+            tool: trivy
+            for: trivy
+            tests: kind_trivy
           # The last version that applies the policies of both families, then the next one,
           # installed over it.
           - name: Kyverno 1.19
@@ -209,11 +217,13 @@ jobs:
           show get nodes -o wide
           show get pods --all-namespaces -o wide
           show get events --all-namespaces --sort-by=.lastTimestamp
-          for kind in applications.argoproj.io externalsecrets.external-secrets.io \
+          for kind in applications.argoproj.io applicationsets.argoproj.io \
+            externalsecrets.external-secrets.io \
             secretstores.external-secrets.io certificates.cert-manager.io \
             certificaterequests.cert-manager.io rollouts.argoproj.io analysisruns.argoproj.io \
             policyreports.wgpolicyk8s.io validatingpolicies.policies.kyverno.io \
-            constrainttemplates.templates.gatekeeper.sh; do
+            constrainttemplates.templates.gatekeeper.sh horizontalpodautoscalers.autoscaling \
+            scaledobjects.keda.sh vulnerabilityreports.aquasecurity.github.io; do
             show get "$kind" --all-namespaces
           done
       - name: Remove the cluster
