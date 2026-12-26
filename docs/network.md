@@ -342,7 +342,8 @@ The app sends these requests for as long as a context is connected, on any scree
     its exec plugin, if you approved it as for any context, sends one `SelfSubjectReview` (`POST`,
     which creates nothing) for the name of your account, then the same GETs in one namespace. It then
     closes the connection. The cluster you have open stays as it was. When that one is not
-    connected, nothing is sent to the other: neither then, nor once it is back.
+    connected, nothing is sent to the other: neither then, nor once it is back. When it fails during
+    the reading, the reading ends.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page, and never a value it does not show.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with

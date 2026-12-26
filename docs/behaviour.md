@@ -3368,10 +3368,13 @@ on each side, those that already have a pair included. The row then says the oth
 "search-staging à droite".
 - A name that points to a paired object is the same on both sides, even if the objects have two names:
   in a variable, a volume, a certificate, a pull secret, the Service of a StatefulSet or of an Ingress.
-  A name that points to another object than the pair is a difference.
-- **No object leaves the page in silence.** Kustomize leaves the ConfigMaps and the Secrets of the
-  hashes before. The one that is compared is the one an object of that side uses, else the newest. The
-  page says how many it set aside on each side.
+  A name that points to another object than the pair is a difference. So is the name of the left
+  object on a side where it is called otherwise: the page then shows the two names, which are one
+  text, for the right one points to nothing or to something else.
+- **No object leaves the page in silence.** Kustomize leaves the ConfigMaps and the Secrets of its
+  other hashes. The one that is compared is the one an object of that side uses, else the newest. The
+  page says how many it set aside on each side, and does not call them old: after a rollback, one of
+  them is the newest.
 - Nobody pairs by hand. An object without a pair is "D'un seul côté".
 
 **S4. What is compared.** The Deployments, StatefulSets, DaemonSets, CronJobs, Ingresses, Services,
@@ -3390,9 +3393,12 @@ difference and how many others; unfolded, every line that differs and how many a
 - The replicas of a workload under a HorizontalPodAutoscaler are its bounds ("3 à 10"), not the number
   it chose.
 - The chart of a Helm release comes from the label `helm.sh/chart` of its objects: its manifest and
-  its values are not read. Only the kinds read on both sides count. A release whose chart no object
-  names, on one side or on both, is neither the same nor different: the page names it and says that
-  it does not know.
+  its values are not read. Only the kinds read on both sides count. A release with an object that does
+  not name its chart, on one side or on both, is never the same: the chart it does not name can be
+  the one that changed, beside a dependency that did not. The page names it and says that it does not
+  know, unless a chart that is named differs.
+- A workload also says which Pods it counts: its selector is a line of its own, for it cannot be
+  changed once applied.
 - At most 500 rows a section and 200 lines an object: the numbers are the whole ones, and a last
   line says how many are not listed.
 
@@ -3402,11 +3408,18 @@ difference and how many others; unfolded, every line that differs and how many a
 - a field that has the default value of Kubernetes on one side and is missing on the other. Beside
   another value, the default is shown: "30" and "60", not "absent" and "60". Nothing is a default under
   keys a person types (labels, annotations, parameters), nor in a field where "no" or an empty text
-  says something: `hostUsers: false`, `storageClassName: ""`;
+  says something: `hostUsers: false`, `storageClassName: ""`. A Job without `completions` runs once,
+  unless `parallelism` makes a queue of it;
+- the name an object gives to what it makes when it is its own (`target.name` of an ExternalSecret),
+  and its own namespace written once more in its Pods;
+- what the cluster gives to a Service when nobody asks: its `ipFamilies` and its `healthCheckNodePort`.
+  A family that somebody chose is not seen either;
 - the labels and the annotations of Helm, Argo CD, Flux, Rancher and `kubectl`, the hashes of the Pod
-  templates, and the checksums that follow a ConfigMap or a Secret. `chart`, `heritage` and `release`
-  are labels of Helm only on what Helm made. In a selector, the value of the label of the release does
-  not count; every other label does, and all of them are shown;
+  templates, and the checksums that follow a ConfigMap or a Secret; in the metadata of the Secret an
+  ExternalSecret makes too. `chart`, `heritage` and `release` are labels of Helm only on what Helm
+  made: one side that says so is enough. In a selector or an affinity, two values of the label of the
+  release are the same when they are one text, or the names of the release of two paired objects,
+  read on them and on their Pods; every other label counts, and all of them are shown;
 - the objects that the cluster, Helm, cert-manager or a leader election make for themselves
   (`kube-root-ca.crt`, the tokens of the ServiceAccounts, the Secrets of the releases).
 
@@ -3439,14 +3452,18 @@ namespace of the open cluster, unless it is on the left side by now.
 - A context the app cannot open is shown, and cannot be chosen.
 - It is never read again by itself: only by `r`, "Réessayer" or another "Lire et comparer".
 - **A click is for now.** While the open cluster is not connected, nothing is read: the page says so at
-  once, and no plugin starts later without another click.
+  once, and no plugin starts later without another click. An open cluster that fails while the plugin
+  of the other one waits for an approval or a login, or while its lists are read, ends that too, and the
+  page says the same.
 
 **S8. The open cluster stays open.** The other one is reached beside it, over a connection of its own:
 nothing in the sidebar, the lists or the live mode changes.
 - The connection is closed as soon as the lists are read, and only then does the page say so: "lu à
   14:06, connexion fermée". Leaving the page, or picking another side, stops the plugin and
   closes the connection, and so does the end of the session of the open cluster.
-- When the open cluster only gets new credentials, the reading of the other one goes on.
+- When the open cluster only gets new credentials, the reading of the other one goes on. When it
+  cannot get them, that reading ends (S7). Two namespaces of the open cluster that were cut by it are
+  read again once it is connected.
 - It leaves nothing behind: no cache, no identity, no "last context". Its objects cannot be
   opened from the page: "eks-francfort n'est pas ouvert".
 
@@ -3455,6 +3472,10 @@ objects) or a late answer (60 s) takes the kind out **on both sides**, since all
 seul côté", and the page says which one, on which side, why, and the `kubectl auth can-i` command to
 copy.
 - ExternalSecrets served in a version the app does not read are one of these, not absent ones.
+- The names that point to objects of such a kind are paired by themselves: the same name, or the same
+  one without its hash when each side uses one only. For the others the page adds that they could not
+  be checked, and that two names may be one object.
+- When nothing at all was compared for it, the page says so, never that the sides have nothing.
 - A namespace that does not exist is said, and nothing is compared.
 - HorizontalPodAutoscalers that could not be read leave the replicas there, with a word that the
   number may be the one they chose.
