@@ -321,7 +321,15 @@ fn is_wrapping(c: char) -> bool {
 /// asks of the next one.
 fn redact_word(word: &str, pending: Pending, rule: OpaqueRule) -> (String, Pending) {
     let start = word.len() - word.trim_start_matches(is_wrapping).len();
-    let end = word.trim_end_matches(is_wrapping).len().max(start);
+    let mut end = word.trim_end_matches(is_wrapping).len().max(start);
+    // A text can come here twice: the brackets of a marker are not around it, they are in it.
+    let marker = REDACTED.trim_end_matches(']');
+    if word[..end].ends_with(marker) && word[end..].starts_with(']') {
+        if word[start..end] == marker[1..] {
+            return (word.to_string(), Pending::Nothing);
+        }
+        end += 1;
+    }
     let (prefix, core, suffix) = (&word[..start], &word[start..end], &word[end..]);
     if core.is_empty() {
         return (word.to_string(), pending);
@@ -701,6 +709,42 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("token=[REDACTED]"), "{out}");
+    }
+
+    /// The incident report hides its log, then the whole of its text.
+    #[test]
+    fn a_text_already_redacted_stays_the_same() {
+        for (line, hidden) in [
+            ("password=witness", "password=[REDACTED]"),
+            ("password: witness", "password: [REDACTED]"),
+            ("(password=witness)", "(password=[REDACTED])"),
+            ("[password=witness]", "[password=[REDACTED]]"),
+            (
+                "Authorization: Bearer witness",
+                "Authorization: Bearer [REDACTED]",
+            ),
+            (r#"{"token":"witness"}"#, r#"{"token":"[REDACTED]"}"#),
+            (
+                "https://user:witness@host.example/path",
+                "https://[REDACTED]@host.example/path",
+            ),
+            (
+                "https://host.example/path?token=witness",
+                "https://host.example/path?token=[REDACTED]",
+            ),
+        ] {
+            for rule in [OpaqueRule::Words, OpaqueRule::Segments] {
+                let redact = |line: &str| {
+                    (StderrScanner::with_rule(rule).redact_line(line)).expect("a line")
+                };
+                assert_eq!(redact(line), hidden);
+                assert_eq!(redact(hidden), hidden, "a second time");
+            }
+        }
+        // A marker does not open a way for what is glued to it.
+        for glued in ["password=witness[REDACTED]", "password=[REDACTED]witness"] {
+            assert!(!sanitize_stderr_line(glued).contains("witness"));
+        }
     }
 
     #[test]
