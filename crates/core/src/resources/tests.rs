@@ -100,6 +100,44 @@ fn a_table_page_gives_columns_rows_and_sanitized_metadata() {
     assert_eq!(rows[1].cells[4], CellValue::Text("api[31m".to_string()));
 }
 
+/// The server gives "Created At" and a date to a kind without columns of its own (Roles,
+/// ClusterRoles): the list shows an age, and says so, as the lists beside it.
+#[test]
+fn a_creation_date_is_an_age_and_is_named_so() {
+    const ROLES_TABLE: &str = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "9"},
+      "columnDefinitions": [
+        {"name": "Name", "type": "string", "format": "name", "priority": 0},
+        {"name": "Created At", "type": "date", "priority": 0}
+      ],
+      "rows": [
+        {"cells": ["reader", "2026-11-10T10:00:00Z"],
+         "object": {"metadata": {"name": "reader", "namespace": "shop",
+           "creationTimestamp": "2026-11-10T10:00:00Z"}}}
+      ]
+    }"#;
+    let roles = resource_kind(
+        &KindRef::namespaced("rbac.authorization.k8s.io", "v1", "roles", "Role"),
+        kd_api::resources::KindCategory::Access,
+    );
+    let page = parse_table(ROLES_TABLE.as_bytes()).expect("a table");
+    let mut converter = TableConverter::new(roles);
+    let source = page.columns.clone().expect("columns");
+    assert!(converter.set_columns(source.clone()));
+    assert!(!converter.set_columns(source), "the same columns");
+    let names: Vec<&str> = converter
+        .columns()
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect();
+    assert_eq!(names, ["Name", "Age"]);
+    let row = &converter.rows(&page)[0];
+    assert_eq!(
+        row.created_at.map(CellValue::Date),
+        Some(row.cells[1].clone())
+    );
+}
+
 #[test]
 fn watch_events_without_column_definitions_keep_the_last_columns() {
     let (mut converter, _) = converter_with_page();

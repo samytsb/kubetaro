@@ -4429,6 +4429,8 @@ its title and the tests of Y7 come with it.
   the label goes back to the default sort). Under the
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
   ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
+- The age of an object is in the column "Age" of every list, also where the server gives a
+  "Created At" (the Roles, the ClusterRoles).
 - A status label that does not fit next to its dot ends with an ellipsis. The Store
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,

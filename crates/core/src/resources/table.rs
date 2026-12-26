@@ -573,10 +573,17 @@ impl TableConverter {
             .filter(|index| !order.contains(index))
             .collect();
         order.extend(rest);
+        let bare = matches!(
+            source.as_slice(),
+            [_, date] if date.name.eq_ignore_ascii_case(CREATED_AT)
+        );
         let columns = order
             .iter()
             .map(|index| {
                 let mut column = source[*index].clone();
+                if bare && column.name.eq_ignore_ascii_case(CREATED_AT) {
+                    column.name = "Age".to_string();
+                }
                 if is_age(&column) {
                     column.column_type = ColumnType::Date;
                 }
@@ -671,6 +678,10 @@ impl TableConverter {
         }
     }
 }
+
+/// The date the server gives next to the name, and nothing else, for a kind without columns of
+/// its own (Roles, ClusterRoles): the age of the object, as in the other lists.
+const CREATED_AT: &str = "Created At";
 
 /// Whether a column is the age of the object (`Age`, computed by the server).
 fn is_age(column: &ColumnDef) -> bool {
