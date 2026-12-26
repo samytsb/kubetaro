@@ -66,13 +66,20 @@ pub(super) async fn serve(mut service: HelmService, session: watch::Receiver<Opt
     let mut running = JoinSet::new();
     while let Some((number, task)) = service.tasks.recv().await {
         while running.try_join_next().is_some() {}
-        let session = session.borrow().clone();
         if matches!(task, HelmTask::Look) {
-            if let Some(session) = session {
-                service.changes.found(find_helm(&session.environment));
-            }
+            // The page of a release asks once, when it opens: the answer waits for a session.
+            let changes = Arc::clone(&service.changes);
+            let mut session = session.clone();
+            running.spawn(async move {
+                if let Ok(session) = session.wait_for(Option::is_some).await
+                    && let Some(session) = session.as_ref()
+                {
+                    changes.found(find_helm(&session.environment));
+                }
+            });
             continue;
         }
+        let session = session.borrow().clone();
         if !service.changes.wants(number) {
             continue;
         }
