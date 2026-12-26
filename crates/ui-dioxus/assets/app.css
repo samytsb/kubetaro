@@ -1036,7 +1036,7 @@ p.warns { color: var(--warning-text); }
   counter-increment: yaml-line; content: counter(yaml-line); display: inline-block; box-sizing: border-box; width: 44px; padding-right: var(--space-3);
   text-align: right; color: var(--text-3); -webkit-user-select: none; user-select: none;
 }
-.yaml .yk { color: var(--link); }
+.yaml .yk { color: var(--r-code-key); }
 /* YAML (edit mode): the same well, the line numbers in a gutter of the width of the
    counters, then the text field (no wrap, as tall as its lines: the drawer scrolls).
    The well takes the ring of a focused field. */
