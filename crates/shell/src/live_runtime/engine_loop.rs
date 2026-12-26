@@ -46,8 +46,8 @@ use crate::protected::{
     is_protected_stop_command,
 };
 use crate::reach::ReachHost;
-use crate::scaling::ScalingHost;
 use crate::rollout::RolloutHost;
+use crate::scaling::ScalingHost;
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,

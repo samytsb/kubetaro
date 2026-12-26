@@ -184,9 +184,11 @@ pub async fn read(
     let facts = ScalingFacts::nothing(start, refused);
     let facts = match start.kind {
         Kind::Pod => Ok(facts),
-        Kind::Resource(id) if id == autoscalers() => road.from_autoscaler(facts, &mut notes).await,
-        kind if has_scaling(kind) => road.from_keda(facts, &mut notes).await,
-        kind if may_scale(kind) => road.from_workload(facts, &mut notes).await,
+        Kind::Resource(id) if id == autoscalers() => {
+            road.follow_autoscaler(facts, &mut notes).await
+        }
+        kind if has_scaling(kind) => road.follow_keda(facts, &mut notes).await,
+        kind if may_scale(kind) => road.follow_workload(facts, &mut notes).await,
         _ => return ReadOutcome::Gone,
     };
     match facts {
@@ -512,7 +514,7 @@ impl Road<'_> {
         Ok(found)
     }
 
-    async fn from_autoscaler(
+    async fn follow_autoscaler(
         &self,
         mut facts: ScalingFacts,
         notes: &mut Notes,
@@ -535,7 +537,7 @@ impl Road<'_> {
         Ok(facts)
     }
 
-    async fn from_keda(
+    async fn follow_keda(
         &self,
         mut facts: ScalingFacts,
         notes: &mut Notes,
@@ -574,7 +576,7 @@ impl Road<'_> {
         Ok(facts)
     }
 
-    async fn from_workload(
+    async fn follow_workload(
         &self,
         mut facts: ScalingFacts,
         notes: &mut Notes,

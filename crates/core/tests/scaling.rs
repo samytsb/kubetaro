@@ -991,7 +991,7 @@ fn scaled(rest: &Value) -> Value {
 
 /// The autoscaler KEDA keeps for its ScaledObject.
 fn keda_hpa(rest: &Value) -> Value {
-    let own = over(
+    over(
         hpa(&json!({
             "/metadata/name": "keda-hpa-web",
             "/metadata/ownerReferences": [{"apiVersion": "keda.sh/v1alpha1",
@@ -1004,8 +1004,7 @@ fn keda_hpa(rest: &Value) -> Value {
                 "current": {"averageValue": "10"}}}],
         })),
         rest,
-    );
-    own
+    )
 }
 
 const SCALED_WEB: &str = "/apis/keda.sh/v1alpha1/namespaces/shop/scaledobjects/web";
