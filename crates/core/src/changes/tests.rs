@@ -834,6 +834,35 @@ fn an_application_that_cannot_be_read_is_left_alone() {
     assert!(cluster.recorder.wanted_applications().is_empty());
 }
 
+/// The sync of the first ones never ends: the last one has its turn at the next reading.
+#[test]
+fn applications_that_sync_without_end_do_not_hide_the_others() {
+    let mut cluster = running();
+    let names: Vec<String> = (0..11).map(|index| format!("shop-{index:02}")).collect();
+    for revision in ["aaa", "bbb"] {
+        let rows: Vec<(&str, &str, &str)> = names
+            .iter()
+            .map(|name| (name.as_str(), "Synced", revision))
+            .collect();
+        cluster.read_applications(&rows);
+    }
+    let syncing = ApplicationHistory {
+        destination: None,
+        syncs: Vec::new(),
+        operation: ApplicationOperation::Running,
+    };
+    let mut read = std::collections::BTreeSet::new();
+    for _ in 0..2 {
+        let asked = cluster.recorder.wanted_applications();
+        assert_eq!(asked.len(), 10);
+        for key in asked {
+            cluster.recorder.note_application(&key, Some(&syncing));
+            read.insert(key.name);
+        }
+    }
+    assert_eq!(read.len(), names.len(), "{read:?}");
+}
+
 // ---------------------------------------------------------------- the page
 
 #[test]

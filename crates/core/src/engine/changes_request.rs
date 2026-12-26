@@ -105,7 +105,7 @@ impl Engine {
 
     /// The Applications whose sync or revision moved, for the host to read once each after
     /// a reading of all of them ([`crate::changes::read_application`]).
-    pub fn applications_to_read(&self) -> Vec<ObjectKey> {
+    pub fn applications_to_read(&mut self) -> Vec<ObjectKey> {
         self.changes.recorder.wanted_applications()
     }
 

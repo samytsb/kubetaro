@@ -2055,11 +2055,11 @@ a Secret, or who started a sync. A journal of 0.4.0 is read as it is.
 **J7. What is sent.** Nothing for the page itself: opening it, its tabs, its period and its
 filters read the journal. The versions come from the Pods the app watches, their number from the
 reading of the Deployments it already makes. One request is new: one GET of an Argo CD Application
-when its reading shows that its sync or its revision changed, at most 10 at each reading
-(`docs/network.md`). So two syncs are not seen: the one of the same revision when the Application
-was never seen OutOfSync, which is also the one of any Application with several sources, whose
-revision that reading does not give; and one that failed without changing the sync nor the
-revision.
+when its reading shows that its sync or its revision changed, at most 10 at each reading, each in
+its turn (`docs/network.md`). So two syncs are not seen: the one of the same revision when the
+Application was never seen OutOfSync, which is also the one of any Application with several
+sources, whose revision that reading does not give; and one that failed without changing the sync
+nor the revision.
 
 ## O1 to O10: the overview, its header and the frame
 
