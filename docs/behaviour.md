@@ -2092,7 +2092,8 @@ wrong, and since when. From top to bottom:
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
   (O5).
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
-  more namespaces, five and "n autres", which opens the table); "Place libre" (cores, memory and
+  more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
+  is not counted); "Place libre" (cores, memory and
   Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
   inside it is "utilisé", M5); and a last line with the volume claims and the Services.
 

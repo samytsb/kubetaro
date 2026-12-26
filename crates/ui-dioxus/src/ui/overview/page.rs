@@ -433,6 +433,15 @@ impl<'a> Page<'a> {
         })
     }
 
+    /// The Pods are in namespaces. The fleet keeps the slot of a namespace whose last Pod is
+    /// gone.
+    pub fn has_namespaces(&self) -> bool {
+        !self.unread
+            && self
+                .fleet
+                .is_some_and(|fleet| fleet.namespaces.iter().any(|of| of.total > 0))
+    }
+
     /// The free room, of the Node marked or of all of them; `None` when the app does not
     /// know it, and at a moment: it has no history.
     pub fn free(&self) -> Option<Free> {

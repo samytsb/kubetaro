@@ -101,10 +101,10 @@ pub fn overview_screen(view: &View) -> Element {
 /// The cabinets, the namespaces and the free room, each on its column.
 fn second_row(page: &Page<'_>, notes: &[Note]) -> Element {
     // Nothing of the cluster is known yet.
-    let Some(fleet) = page.fleet else {
+    if page.fleet.is_none() {
         return rsx! {};
-    };
-    let named = !page.unread && !fleet.namespaces.is_empty();
+    }
+    let named = page.has_namespaces();
     let cabinets = page.has_cabinets();
     rsx! {
         if cabinets {
@@ -380,7 +380,7 @@ pub(super) fn board(view: &View) -> Board {
         let (entries, start) = cabinets::entries(&page);
         stops.push(from(Stop::Cabinets, entries, start));
     }
-    if !page.unread && page.fleet.is_some_and(|fleet| !fleet.namespaces.is_empty()) {
+    if page.has_namespaces() {
         stops.push(from(Stop::Namespaces, namespaces::entries(&page), 0));
     }
     if let Some(free) = page.free() {

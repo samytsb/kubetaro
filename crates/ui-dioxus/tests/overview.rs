@@ -817,6 +817,33 @@ fn every_chart_has_its_table() {
     }
 }
 
+/// Empties the namespaces of `fleet` from `kept` on, as the core does when their last Pod goes:
+/// the slot stays, without a name.
+fn emptied(mut fleet: FleetSnapshot, kept: usize) -> FleetSnapshot {
+    for namespace in fleet.namespaces.iter_mut().skip(kept) {
+        namespace.name = "".into();
+        namespace.total = 0;
+    }
+    fleet
+}
+
+#[test]
+fn a_namespace_without_a_pod_is_not_counted() {
+    let page = |kept| {
+        let fleet = emptied(fleet::calm(40), kept);
+        page_of(fleet, Vec::new(), OverviewRange::Day)
+    };
+    let mut ui = overview_ui();
+    ui.marks.table = Some(Stop::Namespaces);
+    let html = render("table-names-emptied", page(4), ui);
+    let table = between(&html, "class=\"deck-table", "</table>");
+    assert_eq!(count(table, "<tr"), 5, "the head and four rows: {table}");
+    assert!(text_of(table).contains("4 namespaces"), "{table}");
+    // Without one Pod there is no chart, as before the first one.
+    let html = render("no-namespace", page(0), overview_ui());
+    assert!(!html.contains(Stop::Namespaces.id()));
+}
+
 #[test]
 fn the_page_says_when_the_history_fills() {
     let mut fixture = broken(40);
