@@ -11,9 +11,10 @@
 //! Where the script goes: `$TMPDIR` on macOS (`<name>.command`, deleted by itself at
 //! launch), `$XDG_RUNTIME_DIR` on Linux (deleted by itself after use), both read from
 //! the resolved environment; without them, a private folder of the app (mode 0700).
-//! A script whose terminal did not start is deleted at once.
+//! A script whose terminal did not start is deleted at once. Windows has no script: the
+//! terminal runs the command itself, with `KUBECONFIG` and `PATH` in its environment.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -236,6 +237,7 @@ pub(crate) fn run_exec(
             &lookup_env,
             &find,
         );
+        let changes = kubectl_changes(changes, &environment.kubeconfig, path.as_deref());
         return launch_first(
             Purpose::Exec,
             candidates,
@@ -407,6 +409,7 @@ fn drain_in_terminal(
             &lookup_env,
             &find,
         );
+        let changes = kubectl_changes(changes, &environment.kubeconfig, path.as_deref());
         return launch_first(
             Purpose::Drain,
             candidates,
@@ -655,6 +658,23 @@ impl ScriptPlace {
 /// The parameters of `exec.script_failed`: the folder.
 fn script_failed_params(folder: &Path) -> Params {
     Params::from([(param::PATH.to_string(), folder.display().to_string())])
+}
+
+/// `changes`, then the `KUBECONFIG` of the files the app loaded and the `PATH` of exec
+/// plugins: what a script exports, for a terminal that runs kubectl without one.
+fn kubectl_changes(
+    mut changes: Vec<EnvChange>,
+    kubeconfig: &[PathBuf],
+    path: Option<&OsStr>,
+) -> Vec<EnvChange> {
+    let kubeconfig = kubeconfig_value(kubeconfig);
+    for (name, value) in [("KUBECONFIG", kubeconfig.as_deref()), ("PATH", path)] {
+        if let Some(value) = value {
+            let value = value.to_string_lossy().into_owned();
+            changes.push(EnvChange::Set(name.to_string(), value));
+        }
+    }
+    changes
 }
 
 /// Tries each candidate; the first that starts wins. When none starts, the script is

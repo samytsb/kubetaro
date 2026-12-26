@@ -88,6 +88,18 @@ impl Folders {
         Folders { dir }
     }
 
+    /// `bin/kubectl.exe`: only found on the PATH, never run.
+    #[cfg(unix)]
+    fn with_windows_kubectl() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let folders = Folders::new(false);
+        let kubectl = folders.bin().join("kubectl.exe");
+        std::fs::write(&kubectl, "").expect("kubectl.exe written");
+        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
+            .expect("kubectl.exe executable");
+        folders
+    }
+
     fn bin(&self) -> PathBuf {
         self.dir.path().join("bin")
     }
@@ -527,15 +539,7 @@ fn shells_follow_the_choice_and_the_settings() {
 #[cfg(unix)]
 #[test]
 fn windows_refuses_values_its_terminals_could_read_as_syntax() {
-    let folders = Folders::new(false);
-    // `kubectl.exe`: only found on the PATH, never run.
-    let kubectl = folders.bin().join("kubectl.exe");
-    std::fs::write(&kubectl, "").unwrap_or_else(|error| panic!("{error}"));
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
-            .unwrap_or_else(|error| panic!("{error}"));
-    }
+    let folders = Folders::with_windows_kubectl();
     let mut environment = folders.environment(Platform::Windows, &[]);
     let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], false);
     // An EKS ARN is fine.
@@ -588,6 +592,64 @@ fn windows_refuses_values_its_terminals_could_read_as_syntax() {
     assert!(windows_safe("gke_my-project_europe-west1-b_payments"));
     assert!(windows_safe("admin@payments.eu-west-1.eksctl.io"));
     assert!(!windows_safe(""));
+}
+
+/// No script on Windows: each terminal gets what the script exports elsewhere, or kubectl
+/// would read its default file, where the same context name may be another cluster.
+#[cfg(unix)]
+#[test]
+fn windows_terminals_get_the_kubeconfig_files_and_the_path() {
+    let folders = Folders::with_windows_kubectl();
+    let mut environment = folders.environment(Platform::Windows, &[]);
+    environment.settings.extra_path = vec![PathBuf::from("/opt/extra/bin")];
+    let node = ObjectKey::cluster(
+        Kind::Resource(kd_api::ResourceId::of("", "nodes")),
+        "worker-1",
+    );
+    // No terminal starts, so each one is tried.
+    let tried = |environment: &ExecEnvironment| {
+        let exec = Recorder::new(&[], true);
+        run_exec(
+            environment,
+            &pod(),
+            "app",
+            ExecShellChoice::Sh,
+            Locale::En,
+            &exec,
+        );
+        let drain = Recorder::new(&[], true);
+        run_drain(environment, &node, Locale::En, &drain);
+        [("exec", exec.launched()), ("drain", drain.launched())]
+    };
+    let kubeconfig = (
+        "KUBECONFIG".to_string(),
+        "/home/me/.kube/config:/home/me/kube configs/prod.yaml".to_string(),
+    );
+    let path = (
+        "PATH".to_string(),
+        format!("{}:/opt/extra/bin", folders.bin().display()),
+    );
+    for (action, terminals) in tried(&environment) {
+        let labels: Vec<&str> = terminals.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["wt.exe", "PowerShell"], "{action}");
+        for terminal in &terminals {
+            assert_eq!(
+                terminal.env_set,
+                [kubeconfig.clone(), path.clone()],
+                "{action} in {}",
+                terminal.label
+            );
+        }
+    }
+    // Without a file, the variable is left alone.
+    environment.kubeconfig.clear();
+    for (action, terminals) in tried(&environment) {
+        assert_eq!(
+            terminals[0].env_set,
+            std::slice::from_ref(&path),
+            "{action}"
+        );
+    }
 }
 
 fn aws_login() -> LoginCommand {
