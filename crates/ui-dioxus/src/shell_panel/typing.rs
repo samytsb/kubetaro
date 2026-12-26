@@ -301,10 +301,11 @@ impl std::fmt::Debug for Field {
 }
 
 impl Field {
-    /// What the page writes in the field: nothing, or one space. It changes each time the
-    /// field is emptied, or the page would not write it again.
-    pub fn value(&self) -> &'static str {
-        if self.turn { " " } else { "" }
+    /// The text the page draws in the field: the one it has, a character being composed
+    /// included, until it is emptied. It is written at each drawing, so any other would take the
+    /// place of what was just typed.
+    pub fn value(&self) -> &str {
+        self.pending.as_deref().unwrap_or(&self.known)
     }
 
     /// The system starts to compose a character.
@@ -365,11 +366,12 @@ impl Field {
         bytes
     }
 
-    /// Empties the field at the next drawing.
+    /// Empties the field at the next drawing: nothing in it, or one space, in turn. The same
+    /// text pasted again then differs from the one before.
     fn empty(&mut self) {
         self.turn = !self.turn;
-        let known = self.value().to_string();
-        self.before = std::mem::replace(&mut self.known, known);
+        let empty = String::from(if self.turn { " " } else { "" });
+        self.before = std::mem::replace(&mut self.known, empty);
     }
 }
 

@@ -559,7 +559,7 @@ fn Screen(
         .unwrap_or(' ');
     let scrolled_up = now.top.is_some_and(|top| top < view.newest);
     let probe = "0".repeat(PROBE_CELLS);
-    let value = field.read().value();
+    let value = field.read().value().to_string();
 
     let (scroll_view, wheel_view) = (view.clone(), view.clone());
     let (word_view, press_view, all_view) = (view.clone(), view.clone(), view.clone());

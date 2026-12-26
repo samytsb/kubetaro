@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use super::*;
 
 const PLAIN: TerminalModes = TerminalModes {
@@ -189,30 +191,86 @@ fn a_dead_key_sends_one_character() {
     assert_eq!(typed(&mut field, "tête"), "te");
 }
 
-#[test]
-fn the_field_is_emptied_without_losing_a_key() {
-    let mut field = Field::default();
-    let mut value = String::new();
-    let mut said = String::new();
-    let mut wanted = String::new();
-    for index in 0..500_usize {
-        let key = char::from(b'a' + u8::try_from(index % 26).expect("a letter"));
-        wanted.push(key);
-        // The page draws the new value of the field two keys late.
-        let before = field.value();
-        value.push(key);
-        said.push_str(&typed(&mut field, &value));
-        if field.value() != before {
-            for late in ['1', '2'] {
-                wanted.push(late);
-                value.push(late);
-                said.push_str(&typed(&mut field, &value));
+/// The field on the page, with the rule of `assets/fx/typed.js`: a text drawn before the last
+/// change of the field is left out.
+#[derive(Default)]
+struct Page {
+    field: Field,
+    text: String,
+    changes: usize,
+    /// What the program drew and the page does not show yet, with the changes it had read.
+    drawn: VecDeque<(usize, String)>,
+    said: String,
+}
+
+impl Page {
+    /// The field gets `text`, and the program draws once it has read it.
+    fn write(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.changes += 1;
+        self.said.push_str(&typed(&mut self.field, &self.text));
+        self.draw();
+    }
+
+    fn draw(&mut self) {
+        let value = self.field.value().to_string();
+        self.drawn.push_back((self.changes, value));
+    }
+
+    /// Shows the drawings, but the last `late` ones.
+    fn show(&mut self, late: usize) {
+        while self.drawn.len() > late {
+            if let Some((count, text)) = self.drawn.pop_front()
+                && count >= self.changes
+            {
+                self.text = text;
             }
-            value = field.value().to_string();
         }
     }
-    assert_eq!(said, wanted);
-    assert!(value.chars().count() < FIELD_CHARS + 3);
+}
+
+#[test]
+fn every_key_reaches_the_program_however_late_the_page_draws() {
+    for late in [0, 1, 3] {
+        let mut page = Page::default();
+        let mut wanted = String::new();
+        for index in 0..500_usize {
+            let key = char::from(b'a' + u8::try_from(index % 26).expect("a letter"));
+            wanted.push(key);
+            page.write(&key.to_string());
+            // Somebody who types stops from time to time.
+            page.show(if index % 40 == 39 { 0 } else { late });
+        }
+        assert_eq!(page.said, wanted, "{late} drawings late");
+        assert!(page.text.chars().count() < FIELD_CHARS + 41);
+    }
+}
+
+#[test]
+fn a_long_text_pasted_twice_is_sent_twice() {
+    let text = "kubectl get pods --namespace shop --selector app=api --output wide ";
+    for late in [0, 3] {
+        let mut page = Page::default();
+        for _ in 0..3 {
+            page.field.paste();
+            page.write(text);
+            page.show(late);
+        }
+        assert_eq!(page.said, text.repeat(3), "{late} drawings late");
+    }
+}
+
+#[test]
+fn a_character_being_composed_stays_in_the_field() {
+    let mut page = Page::default();
+    page.write("t");
+    page.show(0);
+    page.field.compose();
+    page.write("^");
+    // The program writes meanwhile, and the terminal is drawn again.
+    page.draw();
+    page.show(0);
+    assert_eq!(page.text, "t^");
 }
 
 #[test]

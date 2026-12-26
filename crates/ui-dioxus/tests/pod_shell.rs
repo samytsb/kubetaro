@@ -468,7 +468,24 @@ fn a_key_typed_in_the_terminal_never_reaches_the_app() {
         stage.first.typed().is_empty(),
         "the other shell hears nothing"
     );
-    assert_eq!(seen(&page.html()), before, "nothing else moved");
+    let after = seen(&page.html()).replace("value=\"sxgp/?bD\"", "value=\"\"");
+    assert_eq!(after, before, "nothing else moved");
+}
+
+/// The field is drawn with what was typed in it, and with the number of changes the program had
+/// read (`assets/fx/typed.js`): another text would take the place of the letters.
+#[test]
+fn the_field_is_drawn_with_the_text_it_holds() {
+    let stage = stage();
+    let mut page = Page::new(stage.fixture, stage.ui);
+    for (text, count) in [("l", 1), ("ls", 2)] {
+        page.char(&text[text.len() - 1..]);
+        let html = page.html();
+        let field = &html[html.find("class=\"sh-field\"").expect("the field")..];
+        let field = &field[..field.find('>').expect("its end")];
+        assert!(field.contains(&format!("value=\"{text}\"")), "{field}");
+        assert!(html.contains(&format!("data-count=\"{count}\"")));
+    }
 }
 
 /// A picture in the clipboard: the paste writes nothing, and the key after it is a key.
