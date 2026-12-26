@@ -1030,7 +1030,7 @@ p.warns { color: var(--warning-text); }
   white-space: pre; overflow-x: auto; tab-size: 2; letter-spacing: 0; counter-reset: yaml-line;
 }
 .yaml .yl::before {
-  counter-increment: yaml-line; content: counter(yaml-line); display: inline-block; width: 44px; padding-right: var(--space-3);
+  counter-increment: yaml-line; content: counter(yaml-line); display: inline-block; box-sizing: border-box; width: 44px; padding-right: var(--space-3);
   text-align: right; color: var(--text-3); -webkit-user-select: none; user-select: none;
 }
 .yaml .yk { color: var(--link); }
