@@ -165,7 +165,10 @@ fn a_content_being_read_refused_or_gone_says_so() {
         detail_over_list(Some((13, ReleaseState::Reading)))
     });
     assert!(html.contains("Contenu de la révision 13"));
-    assert!(html.contains("Lecture du contenu…"));
+    let label = html.find(">Lecture du contenu…<").expect("the button");
+    let tag = &html[html[..label].rfind("<button").expect("a button")..label];
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+    assert!(!tag.contains(" disabled"), "it keeps the focus: {tag}");
     let html = render("helm-refused", || {
         detail_over_list(Some((
             14,

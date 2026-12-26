@@ -213,45 +213,37 @@ fn content_part(view: &View, key: &ObjectKey, release: &ReleaseSummary) -> Eleme
     section(title, Some(button(view, key, revision, state)), body)
 }
 
-/// "Afficher le contenu", "Lecture du contenu…" or "Masquer".
+/// "Afficher le contenu", "Lecture du contenu…" or "Masquer": one element for the three, so
+/// that the one pressed keeps the focus; while the host reads it is dimmed, never disabled.
 fn button(view: &View, key: &ObjectKey, revision: u32, state: Option<&ReleaseState>) -> Element {
-    let catalog = view.catalog();
+    let shown = matches!(state, Some(ReleaseState::Shown(_)));
+    let reads = matches!(state, Some(ReleaseState::Reading));
+    let label = view.catalog().text(match state {
+        Some(ReleaseState::Shown(_)) => keys::SECRET_VALUES_HIDE,
+        Some(ReleaseState::Reading) => hkeys::READING,
+        Some(ReleaseState::Failed { .. } | ReleaseState::Changed) | None => hkeys::SHOW,
+    });
+    let class = "btn small secret-values-action";
+    let class = if shown || reads {
+        class.to_string()
+    } else {
+        guarded_class(view, class)
+    };
     let click_view = view.clone();
-    match state {
-        Some(ReleaseState::Shown(_)) => {
-            let label = catalog.text(keys::SECRET_VALUES_HIDE);
-            rsx! {
-                button {
-                    class: "btn small secret-values-action",
-                    r#type: "button",
-                    onclick: move |_| hide(&click_view),
-                    "{label}"
+    let click_key = key.clone();
+    rsx! {
+        button {
+            class: "{class}",
+            r#type: "button",
+            "aria-disabled": if reads { "true" },
+            onclick: move |_| {
+                if shown {
+                    hide(&click_view);
+                } else if !reads {
+                    show(&click_view, &click_key, revision);
                 }
-            }
-        }
-        Some(ReleaseState::Reading) => {
-            let label = catalog.text(hkeys::READING);
-            rsx! {
-                button {
-                    class: "btn small secret-values-action",
-                    r#type: "button",
-                    disabled: true,
-                    "{label}"
-                }
-            }
-        }
-        Some(ReleaseState::Failed { .. } | ReleaseState::Changed) | None => {
-            let label = catalog.text(hkeys::SHOW);
-            let class = guarded_class(view, "btn small secret-values-action");
-            let click_key = key.clone();
-            rsx! {
-                button {
-                    class: "{class}",
-                    r#type: "button",
-                    onclick: move |_| show(&click_view, &click_key, revision),
-                    "{label}"
-                }
-            }
+            },
+            "{label}"
         }
     }
 }
