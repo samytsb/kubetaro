@@ -40,15 +40,25 @@ fn pieces(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 // ---------------------------------------------------------------- opening
 
-/// The failure of the object of `detail`, `None` when it does not fail: the one of "What
-/// changed just before", else the object itself from now back (nobody records since when a
-/// request stops there).
-fn failure_of(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
-    let fails = super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view);
+/// Whether the object of `detail` fails.
+fn fails(view: &View, detail: &DetailView) -> bool {
+    super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view)
+}
+
+/// The failure of the object of `detail` that something recorded: the one "What changed just
+/// before" opens on. Nobody records since when a request stops there (rule W3), but an open
+/// problem the object is the cause of has its start, whatever its "Why?" says.
+fn recorded_failure(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
     let recorded = !kd_api::reach::has_reach(detail.key.kind);
     let issues = view.data.issues.as_deref();
-    crate::changes::failure_of_detail(detail, fails && recorded, issues).or_else(|| {
-        fails.then(|| ChangeFocus {
+    crate::changes::failure_of_detail(detail, fails(view, detail) && recorded, issues)
+}
+
+/// The failure of the object of `detail`, `None` when it does not fail: the
+/// [`recorded_failure`], else the object itself from now back.
+fn failure_of(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
+    recorded_failure(view, detail).or_else(|| {
+        fails(view, detail).then(|| ChangeFocus {
             object: detail.key.clone(),
             at: detail.computed_at,
         })
@@ -146,13 +156,10 @@ pub fn links(view: &View, before: Element, object: Option<ObjectKey>) -> Element
 
 /// [`links`] on the Overview of the object of `detail`, when it fails.
 pub fn detail_links(view: &View, detail: &DetailView) -> Option<Element> {
-    let failure = failure_of(view, detail)?;
-    // Nobody records since when a request stops there (rule W3).
-    let recorded = failure.object != detail.key || !kd_api::reach::has_reach(detail.key.kind);
-    let before = if recorded {
-        super::changes::before_link(view, failure)
-    } else {
-        rsx! {}
+    failure_of(view, detail)?;
+    let before = match recorded_failure(view, detail) {
+        Some(failure) => super::changes::before_link(view, failure),
+        None => rsx! {},
     };
     Some(links(view, before, Some(detail.key.clone())))
 }

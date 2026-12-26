@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 use kd_api::changes::ChangeQuery;
 use kd_api::detail::{DetailStatus, DetailTab};
+use kd_api::reach::BreakKind;
 use kd_api::rows::Severity;
 use kd_api::{Command, Kind};
 use kd_catalog::incident::Length;
@@ -17,10 +18,13 @@ use kd_shell::testkit::{Scenario, secret_witness, start_live_in_process};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::incident::{crash, denied, incident_ui, incident_view};
+use kd_ui_dioxus::fixture::reach::{data, serve, service, stopped, to_service, wrong_label};
 use kd_ui_dioxus::fixture::{
-    detail_fixture, detail_pod, detail_ui, issues_ui, issues_view, pod_detail,
+    detail_fixture, detail_pod, detail_ui, issue_list, issues_ui, issues_view, pod_detail,
+    resource_detail,
 };
 use kd_ui_dioxus::incident::{Around, IncidentUi, Said, Subject, write};
+use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, HostData, Source};
 use kd_ui_dioxus::state::{UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -285,6 +289,43 @@ fn a_problem_and_an_object_that_fails_offer_it() {
         !html.contains("inc-links"),
         "nothing fails: nothing to report"
     );
+}
+
+/// Nobody records since when a request stops at a Service: its report alone is there. When an
+/// open problem has it as its cause, that problem has a start, and what changed before it shows
+/// too, whatever the "Why?" of the object follows.
+#[test]
+fn the_cause_of_a_problem_keeps_what_changed_before_it() {
+    let start = service("web");
+    let fixture = |cause: bool| {
+        let mut fixture = live_fixture(resource_detail(start.clone(), Vec::new(), None));
+        serve(&mut fixture);
+        let breaks = vec![stopped(BreakKind::NoPodSelected)];
+        fixture.data.reach = Some(data(to_service(wrong_label("web"), breaks)));
+        if cause {
+            let mut list = issue_list();
+            list.open[0].cause.key = start.clone();
+            fixture.data.issues = Some(Box::new(list));
+        }
+        fixture
+    };
+    let ui = detail_ui(start.clone(), DetailTab::Overview);
+    for cause in [false, true] {
+        let html = render_in(
+            "incident-service",
+            fixture(cause),
+            ui.clone(),
+            Locale::Fr,
+            WINDOW,
+        );
+        let links = plain(element(&html, "class=\"inc-links\"", "</div>"));
+        assert!(links.contains("Rapport d'incident…"), "{links}");
+        assert_eq!(
+            links.contains("Ce qui a changé juste avant"),
+            cause,
+            "{links}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- over the live host
