@@ -1624,7 +1624,10 @@ the banner, the related column and the linkified messages read only what the app
 holds. Opening a related object sends what opening it from its list sends, and shows
 that list first (V4), which lists its kind as its page does when it was not shown
 already; a Secret opens over the screen shown instead, so opening it never starts the
-list of the Secrets of every namespace: only its metadata GET is sent.
+list of the Secrets of every namespace: only its metadata GET is sent. The object of the
+generic browser open in the detail is read again when its row changes in the watch of its
+list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
+it; what was read stays shown meanwhile. Gone from the list, the detail says so.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2).
