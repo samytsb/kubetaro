@@ -155,6 +155,7 @@ pub mod rollout;
 pub mod row_menu;
 pub mod saved_forwards;
 pub mod scaling;
+pub mod scans;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;

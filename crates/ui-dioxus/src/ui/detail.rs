@@ -57,6 +57,7 @@ use kd_api::detail::{
 use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
 use kd_api::scaling::ScalingState;
+use kd_api::scans::ScanTools;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
@@ -399,7 +400,8 @@ pub fn render(view: &View) -> Element {
         | DetailTab::Resources
         | DetailTab::History
         | DetailTab::Analyses
-        | DetailTab::Applications => "detail-body logs-body",
+        | DetailTab::Applications
+        | DetailTab::Scans => "detail-body logs-body",
         _ => "detail-body",
     };
     // The change of a release has the place of the tabs.
@@ -828,7 +830,13 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
         detail.leaving = leaving;
         detail.scales = scales;
         detail.waits = waits;
+        detail.scanned = scanned(view);
     }
+}
+
+/// Whether the cluster has the reports of a scanner: a workload has its tab "Scans".
+fn scanned(view: &View) -> bool {
+    ScanTools::of(&view.frame.kinds).any()
 }
 
 /// The tabs of the object: Overview, Why (only while it fails, with its red dot), what an
@@ -840,6 +848,11 @@ fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elemen
     let drawn = drawn_tab(state, explained);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
+    // As [`note_failing`] notes it.
+    let state = &DetailUi {
+        scanned: scanned(view),
+        ..state.clone()
+    };
     let tabs: Vec<Element> = state
         .tabs_when(dot, explained)
         .into_iter()
@@ -945,6 +958,7 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
         DetailTab::Files => super::files_tab::render(view, state, detail),
+        DetailTab::Scans => super::scans_tab::tab(view),
         DetailTab::Resources => match detail {
             Some(detail) => super::argo_tabs::resources(view, state, detail),
             None => rsx! {},

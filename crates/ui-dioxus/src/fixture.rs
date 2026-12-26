@@ -56,6 +56,7 @@ pub mod incident;
 pub mod overview;
 pub mod reach;
 pub mod scaling;
+pub mod scans;
 pub mod sizing;
 pub mod talk;
 pub mod upgrade;

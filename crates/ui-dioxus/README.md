@@ -125,6 +125,9 @@ hidden groups, another cluster before it is read, its login, its failure and aft
 `tests/scaling.rs` writes the "Pourquoi ?" of a workload that does not scale and of a Pod without
 room (`scaling-maximum`, `scaling-no-room`, `scaling-keda`, `scaling-pod`...), by day and by night,
 and in every language.
+`tests/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
+one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-rules`,
+`scans-refused`, `scans-tab`...), by day and by night, and at 1100 x 700 in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -272,6 +275,14 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   panel asks before it is read (`compare::read`), and the plugin that waits is approved in the dialog
   of the live mode (`compare::approval`). `y` copies the page in Markdown (`compare::markdown`),
   `r` reads both sides again. The host is told when the page is left (`compare::subscription`).
+- **Scan results** (`Screen::Scans`, `src/scans.rs` + `src/ui/scans.rs` + `assets/scans.css`; X1 to
+  X8 of `docs/behaviour.md`): an entry after "Right-sizing" when the cluster has the reports of
+  Trivy Operator or of a policy engine, else the palette alone opens it. Main bar tabs Images and
+  Rules (`1`, `2`), the severities and "With a fix" (`f`) in the filter row, one sentence, then one
+  row of 34 px per image or per rule; what has nothing to install is folded with its number. `y`
+  copies the tab in Markdown (`scans::copy`), `r` reads again. The host is told when the page is
+  left (`scans::subscription`). The tab "Scans" of a detail (`c`, X9; `src/scans/tab.rs` +
+  `src/ui/scans_tab.rs`) shows with `DetailUi::scanned`.
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -489,6 +500,11 @@ src/
                groups, the current row), the question sent, the other cluster, the answer in words,
                its Markdown, its keys
   compare/tests.rs  its tests
+  scans.rs     the page "Scan results" as plain data: ScansUi (tab, filters, current row, unfolded
+               one, open groups), what is asked, the images and the rules in words, its keys
+  scans/tab.rs   the tab "Scans" of a workload: what it asks, its containers and its rules in words
+  scans/copy.rs  the page in Markdown
+  scans/tests.rs  their tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -637,6 +653,9 @@ src/
                  button on the list of the Nodes
     compare.rs   the page "Compare": groups, the two sides and their menu, the question before
                  another cluster, rows, and its button on the list of the Namespaces
+    scans.rs     the page "Scan results": tabs, filters, sentence, rows, the packages of an image
+                 and the objects of a rule
+    scans_tab.rs the tab "Scans" of a workload
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -713,6 +732,7 @@ assets/rollouts.css  a Rollout and an ApplicationSet: steps, versions, analyses,
                      appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it
+assets/scans.css     the page "Scan results" and the tab "Scans" of a detail; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

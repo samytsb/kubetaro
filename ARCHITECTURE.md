@@ -125,6 +125,11 @@ compare/      two namespaces side by side, of one cluster or of two, for the pag
               only, a default with a flag that says so: the two sides judge it), `rules` (the
               defaults and the labels left out, the fields that may be shown), `ingress` (its routes
               and its certificates, named with both sides), `pair` (which object is which)
+scans/        what Trivy Operator and the policy engines wrote, for the page "Scan results" and the
+              tab "Scans" of a workload: `read` (the reports as tables, then whole ones, bounded),
+              `wire` (what is kept of a report), `runs` (what the Pods the app holds say of who
+              runs what), `image` (the name of an image), `board` (the reports brought to what
+              runs), `workload` (what is about one). `ExposedSecretReport` is in none of it
 deletion/     why an object that is being deleted is still there: `read` (the object, then what its
               kind needs), `controllers` (who removes each finalizer, and whether it runs),
               `explain` (what keeps it, first to last), `remove` (one finalizer taken away)
@@ -428,6 +433,15 @@ environment and approvals as a session, no store, no fingerprint and no last con
 and so closed, before the page is told. The answer goes to the UI whole, as one
 `kd_api::compare::CompareReport`. In the app, `compare.rs` puts it in words and in Markdown, and
 `ui/compare.rs` draws it.
+
+Scan results: in kd-shell, `scans.rs` (private) holds the lists of the reports for 5 minutes and the
+whole reports read so far; it waits for the Pods, then says which whole reports to read, the worst
+first. `live_runtime/scans_io.rs` is the reading, which stops with the page, the tab or the context.
+The answers go to the UI whole, as one `kd_api::scans::ScansReport` for the page and one
+`kd_api::scans::WorkloadScans` for the tab. In the app, `scans.rs`, `scans/tab.rs` and
+`scans/copy.rs` put them in words and in Markdown, `ui/scans.rs` and `ui/scans_tab.rs` draw them.
+`ExposedSecretReport` never gets into the `KindList`: `kinds::tells_secrets_found` leaves it out of
+the discovery, so no list, detail, editor, comparison or tool of the assistant can name it.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

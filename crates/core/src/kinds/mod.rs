@@ -457,10 +457,21 @@ pub const KUBERNETES_GROUPS: &[&str] = &[
 /// The API group of External Secrets (the engine follows some of its kinds).
 pub const ESO_GROUP: &str = "external-secrets.io";
 
+/// Whether the objects of a kind tell the secrets a tool found: the reports of Trivy about what
+/// is written in the images. Trivy masks them, and the app does not count on it: they are not a
+/// Secret, so nothing would hide a value. The app does not show the kind, and no reader takes
+/// it (X2 of `docs/behaviour.md`).
+pub fn tells_secrets_found(group: &str, plural: &str) -> bool {
+    group == kd_api::scans::TRIVY_GROUP && plural.contains("secretreport")
+}
+
 /// The sidebar section of a discovered kind, `None` when it is not shown: the section
 /// of the group file that lists it (the Lens section of a built-in kind), else
 /// "Ressources personnalisées" for a group Kubernetes does not serve itself.
 pub fn category_of(group: &str, plural: &str) -> Option<KindCategory> {
+    if tells_secrets_found(group, plural) {
+        return None;
+    }
     if let Some(enricher) = group_of(group, plural) {
         return Some(enricher.category());
     }

@@ -596,6 +596,7 @@ fn every_detail_key_has_a_well_formed_entry() {
             "Pourquoi",
             "Ressources",
             "Historique",
+            "Scans",
             "Événements",
             "Logs",
             "Fichiers",

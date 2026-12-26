@@ -77,6 +77,9 @@ pub enum Screen {
     /// The page of what the workloads ask for and use ("Dimensionnement"), the first entry of
     /// "Workloads" ([`crate::sizing`]).
     Sizing,
+    /// The page of what Trivy Operator and the policy engines found ("Scan results"), after it
+    /// when the cluster has one of them ([`crate::scans`]); the palette opens it anyway.
+    Scans,
     /// The page of what the NetworkPolicies let through ("Qui peut parler à qui"), the first
     /// entry of "Network" ([`crate::talk`]).
     Talk,
@@ -139,6 +142,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Scans
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
@@ -158,6 +162,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Scans
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
@@ -197,6 +202,7 @@ impl Screen {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
@@ -607,6 +613,11 @@ pub struct DetailUi {
     pub release: crate::release_changes::ReleasePage,
     /// The two charts of its CPU and memory.
     pub usage: UsageUi,
+    /// The cluster has reports of a scanner: a workload has its tab "Scans" (noted with
+    /// [`DetailUi::failing`]).
+    pub scanned: bool,
+    /// The lines unfolded in that tab ([`crate::scans::tab`]).
+    pub scans: BTreeSet<String>,
 }
 
 /// What is chosen on the charts of the CPU and memory of a detail (M4).
@@ -642,6 +653,8 @@ impl DetailUi {
             edit: None,
             release: crate::release_changes::ReleasePage::default(),
             usage: UsageUi::default(),
+            scanned: false,
+            scans: BTreeSet::new(),
         }
     }
 
@@ -674,11 +687,19 @@ impl DetailUi {
     /// a cause analysis, while it fails, or while it is the tab shown (the tab never
     /// goes away under the user when the object recovers). An object that is being deleted, a
     /// workload whose scale-up is followed and a Pod that waits for room (`explained`) have it.
+    /// What runs images has "Scans" before its Events, where a scanner writes reports, or
+    /// while it is the tab shown.
     pub fn tabs_when(&self, failing: bool, explained: bool) -> Vec<DetailTab> {
-        if explained {
-            return DetailTab::for_deleted(self.key.kind);
+        let mut tabs = if explained {
+            DetailTab::for_deleted(self.key.kind)
+        } else {
+            DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
+        };
+        if DetailTab::has_scans(self.key.kind) && (self.scanned || self.tab == DetailTab::Scans) {
+            let events = tabs.iter().position(|tab| *tab == DetailTab::Events);
+            tabs.insert(events.unwrap_or(tabs.len()), DetailTab::Scans);
         }
-        DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
+        tabs
     }
 }
 
@@ -858,6 +879,8 @@ pub struct UiState {
     pub talk: crate::talk::TalkUi,
     /// The page "Before an upgrade" ([`crate::upgrade`]).
     pub upgrade: crate::upgrade::UpgradeUi,
+    /// The page "Scan results" ([`crate::scans`]).
+    pub scans: crate::scans::ScansUi,
     /// The page "Compare" ([`crate::compare`]).
     pub compare: crate::compare::CompareUi,
     /// The shortcuts sheet (`?`) is open.
@@ -1094,6 +1117,7 @@ impl Default for UiState {
             sizing: crate::sizing::SizingUi::default(),
             talk: crate::talk::TalkUi::default(),
             upgrade: crate::upgrade::UpgradeUi::default(),
+            scans: crate::scans::ScansUi::default(),
             compare: crate::compare::CompareUi::default(),
             shortcuts_open: false,
             go_pending: None,
@@ -1322,6 +1346,7 @@ impl UiState {
         self.sizing = crate::sizing::SizingUi::default();
         self.talk = crate::talk::TalkUi::default();
         self.upgrade = crate::upgrade::UpgradeUi::default();
+        self.scans = crate::scans::ScansUi::default();
         self.compare = self.compare.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
@@ -1490,6 +1515,41 @@ mod tests {
 
     /// The Why tab of a Pod shows only while it fails; once picked it stays under the
     /// user until another tab is picked. A Deployment never has one.
+    /// Without a scanner the tab does not exist; with one, what runs images has it, the object
+    /// that is being deleted too.
+    #[test]
+    fn a_workload_has_its_scans_where_a_scanner_writes_reports() {
+        let deployment = ObjectKey::namespaced(
+            Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments")),
+            "payments",
+            "api",
+        );
+        let mut detail = DetailUi::new(deployment, DetailTab::Overview, Region::Table);
+        assert!(!detail.tabs().contains(&DetailTab::Scans));
+        detail.scanned = true;
+        assert_eq!(
+            detail.tabs(),
+            [
+                DetailTab::Overview,
+                DetailTab::Scans,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
+        );
+        assert!(detail.tabs_when(false, true).contains(&DetailTab::Scans));
+        detail.scanned = false;
+        detail.tab = DetailTab::Scans;
+        assert!(
+            detail.tabs().contains(&DetailTab::Scans),
+            "it stays while shown"
+        );
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "token");
+        let mut detail = DetailUi::new(secret, DetailTab::Overview, Region::Table);
+        detail.scanned = true;
+        assert!(!detail.tabs().contains(&DetailTab::Scans));
+    }
+
     #[test]
     fn the_why_tab_shows_while_the_object_fails() {
         let mut detail = DetailUi::new(key("a"), DetailTab::Overview, Region::Table);

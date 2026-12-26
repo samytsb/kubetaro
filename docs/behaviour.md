@@ -12,7 +12,8 @@ the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a req
 go away, A1 to A9 for a workload that does not scale, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, G8 to G15 for the Rollouts of Argo
 Rollouts and the ApplicationSets, U1 to U9 for the page before an
-upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
+upgrade, S1 to S10 for the page that compares two sides, X1 to X10 for what the scanners and the
+policy engines found, C1 to C6 for the cluster assistant, N1
 for the newer versions of the app, Y1 to Y9 for the incident report. A change to a
 rule is written here first.
 
@@ -3770,6 +3771,119 @@ copy.
 object, the objects of one side, how many are the same, what was not read or not compared and what
 the page does not say. A table cut at 200 lines says how many are missing. The hidden groups stay out of it, and it names them. A value the page does not show is not in the
 copy either.
+
+## X1 to X10: what the scanners and the policy engines found
+
+**X1. What is read.** Trivy Operator writes the vulnerabilities of the images that run
+(`VulnerabilityReport`) and its checks of the configuration (`ConfigAuditReport`). Kyverno, and
+the other engines that share its format, write the policies that are broken (`PolicyReport` and
+`ClusterPolicyReport`, of `wgpolicyk8s.io` or `openreports.io`). The app scans nothing and judges
+nothing: it brings these reports to what runs, and shows them on one page for the cluster and in
+one tab for a workload. It only reads: no exception is written, no policy is changed.
+- Each tool works alone. With only one of them, only its part shows. The tab of the page that has
+  nothing behind it does not exist.
+- With none, the sidebar has no entry, a workload has no tab, and nothing is asked of the cluster.
+  The palette still opens the page, which says in one sentence what it reads. When the cluster did
+  not say what it serves, the page says that instead.
+- Trivy's adapter also writes its findings as policy reports. Those are left out: they are the same
+  ones, twice.
+
+**X2. The secrets found in the images are never read.** `ExposedSecretReport` and
+`ClusterExposedSecretReport` say where Trivy found a password or a key in an image, with the text
+around it. Trivy masks them, and the app still does not read them: they are not a Secret, so
+nothing in the app would hide a value that got through. The app does not list the kind, open it,
+count it or give it to the assistant. It is in no list, no detail, no YAML, no editor, no palette
+and no comparison, whatever the right of the user. The page does not say that there are any.
+- The words of a policy can quote a value too. They go through the same care as every message of
+  the cluster (R1): cleaned of what is not text, cut, never in a log nor in the diagnostic report.
+
+**X3. No report is not good news.** Nothing here says that something is safe: no score, no green,
+no badge. The page says which of these it is:
+
+| What the app knows | What it says |
+|---|---|
+| no report is about the image | "Pas de rapport." It was not scanned, or its report is not there yet: nothing is known of it |
+| the report is about another image | "L'image a changé." The page counts none of it. The tab shows it, with the image it was about |
+| the report is more than 7 days old | its numbers, with the tag "ancien" |
+| the report has nothing | "Rien trouvé": Trivy scanned the image and lists nothing |
+| the report could not be read, or the list that would have it | "Rapport non lu" and why, never a number and never "Pas de rapport" |
+
+- An image without a report shows whatever the filters.
+- A workload without a report about its rules says so, and never "no rule is broken".
+- A tag is compared by its name. An image pushed again under the same tag is not seen: the page
+  says it.
+
+**X4. The page.** "Résultats des scans" is in "Workloads", after "Dimensionnement", when the
+cluster has one of the tools. Its tabs are "Images" and "Règles" (`1` and `2`), each with its
+number. It takes the namespaces of the lists (V3).
+- The severities are "Tout", "Critiques et hautes" and "Critiques"; `f` keeps what has a fix. An
+  image whose whole report is not read yet stays, since nobody knows.
+- `j` `k` and the arrows move from row to row, → and Enter unfold, ← folds. One row is unfolded at
+  a time. Enter or a click on a workload opens it on its tab "Scans"; ⌘[ comes back.
+- The tab, the filters, the current row and what is unfolded are kept while the context stays
+  open. Another context starts afresh.
+
+**X5. What can be settled comes first.** A vulnerability is not a problem of the cluster: it is in
+no count of "Problèmes", and its colours are those of the text. The images are in this order, and
+only the first ones are not folded:
+1. those with a critical or a high one that has a fix, the worst first;
+2. "Pas encore lues": they have some, and their whole report is not read;
+3. "Sans correctif publié": nothing to install for now;
+4. "Ni critique ni haute";
+5. "Rien trouvé";
+6. "Sans rapport" (X3).
+- The sentence at the top counts what has a fix, in the reports that were read, and in how many
+  images.
+- An unfolded image lists the packages to update: the version there, the ones that settle it, what
+  each settles, and its worst vulnerability. The packages of the base image and those of the
+  application are apart, since they are not settled by the same people. It says when the system of
+  the image gets no fix any more.
+- An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
+  names the Deployment or the CronJob it comes from.
+- The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
+  and their number is said. Without the right to list the Pods, the page says that it cannot tell
+  what runs, and shows the images of every report.
+
+**X6. The rules.** The policies come first, then the checks of Trivy, each with the number of
+objects that break it and the first of them. Unfolded, a rule lists its objects with what the
+engine says of each.
+- "avertissement" is a rule whose author only warns. "pas vérifié" is one the engine could not check:
+  nothing is known of the object, and it is not counted as broken.
+- An object that belongs to a workload is said by its workload, once.
+- A rule nothing breaks is not listed.
+
+**X7. How much is read.** The reports are huge, so the page asks for their columns first: they
+have the counts, but neither the fixes nor the rules. Then it reads whole reports by itself, the
+worst first: 20 images, 100 reports about policies and 100 checks of Trivy. "En lire 20 de plus"
+reads the next ones. The page says how many are left, and the numbers it gives are those of what
+was read.
+- Nothing is watched. What was read answers for 5 minutes; "Relire les rapports" (`r`) reads again,
+  and keeps the whole reports that did not change.
+- Leaving the page stops what is being read.
+- A list past 20 000 reports or 60 s is not whole: the page shows nothing of it and says to pick a
+  namespace. A report past 8 MiB is not read. At most 1 000 rows show, and 100 objects a row: a last
+  line says how many are not there.
+- A part that is refused says so, with the command that checks the right and "Copier". The other
+  parts still show.
+
+**X8. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filters: the
+cluster and the time, the sentence, then a list of tasks with what to update, or the rules with
+their objects, 20 for each at most. What was not read is in it. Every name and every text of the
+cluster is escaped.
+
+**X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job
+and a CronJob have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
+of the newest Pod: its image, the counts, when it was scanned and on which system, then its critical
+and high vulnerabilities that have a fix, 8 before a fold. The ones without a fix and the lesser ones
+are folded under it, with their number. Then the rules that the workload, or a Pod of it, breaks.
+- The tab reads when it opens, and with "Relire les rapports" (`r`). It does not follow the object.
+- What a policy says of a ReplicaSet or of a Pod of the workload is there once, with the workload's
+  own.
+
+**X10. The links.** The identifier of a vulnerability opens its page in the browser, on a click,
+when its address is https and on one of these sites: avd.aquasec.com, nvd.nist.gov, www.cve.org,
+github.com, osv.dev, security-tracker.debian.org, ubuntu.com, access.redhat.com, pkg.go.dev. Any
+other address is not a link. The app itself asks none of them anything.
 
 ## C1 to C6: the cluster assistant
 

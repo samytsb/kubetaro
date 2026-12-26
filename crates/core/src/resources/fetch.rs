@@ -561,6 +561,10 @@ pub async fn fetch_object(
     if crate::helm::is_releases(kind) {
         return crate::helm::fetch_release(transport, key).await;
     }
+    if crate::kinds::tells_secrets_found(&kind.group, &kind.plural) {
+        // The app does not list the kind: nothing asks for one, and nothing gets it.
+        return ObjectOutcome::Failed(Code::WatchError);
+    }
     let spec = resource_spec(kind);
     let namespace = key.namespace.as_deref().filter(|_| kind.namespaced);
     let metadata_only = kind.is_secret() || key.kind == Kind::Secret;

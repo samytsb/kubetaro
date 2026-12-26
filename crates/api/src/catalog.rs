@@ -129,6 +129,7 @@ pub fn detail_tab_key(tab: DetailTab) -> &'static str {
         DetailTab::History => "detail.tab.history",
         DetailTab::Analyses => "detail.tab.analyses",
         DetailTab::Applications => "detail.tab.applications",
+        DetailTab::Scans => "detail.tab.scans",
     }
 }
 
@@ -207,6 +208,7 @@ pub const DETAIL_KEYS: &[&str] = &[
     "detail.tab.history",
     "detail.tab.analyses",
     "detail.tab.applications",
+    "detail.tab.scans",
     "logs.state.connecting",
     "logs.state.waiting_reason",
     "logs.state.waiting",

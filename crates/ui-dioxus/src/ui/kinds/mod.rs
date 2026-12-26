@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::detail::{ConditionState, ConditionView};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
+use kd_api::scans::ScanTools;
 use kd_catalog::keys;
 use kd_catalog::kinds::keys as kind_keys;
 
@@ -98,7 +99,8 @@ pub struct Section<'a> {
 /// - "Cluster": the dashboard (the landing view), Issues, what changed, then Nodes,
 ///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
 /// - "Workloads": the page "Right-sizing", then Pods (both are there before the discovery),
-///   then the workload kinds;
+///   then the workload kinds; between the two, the page of the scans when the cluster has the
+///   reports of a scanner;
 /// - "Config", "Storage": their kinds;
 /// - "Access control": the page of the access rights, then its kinds;
 /// - "Network": who can talk to whom, its kinds, then the port-forwards;
@@ -111,6 +113,7 @@ pub struct Section<'a> {
 /// section without entry is left out.
 pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
     let fixed = |screen: Screen| Entry { screen, kind: None };
+    let scanned = ScanTools::of(kinds).any();
     SECTIONS
         .into_iter()
         .filter_map(|category| {
@@ -120,13 +123,17 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                     fixed(Screen::Issues),
                     fixed(Screen::Changes),
                 ],
-                KindCategory::Workloads => vec![
-                    fixed(Screen::Sizing),
-                    Entry {
+                KindCategory::Workloads => {
+                    let pods = Entry {
                         screen: Screen::Pods,
                         kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
-                    },
-                ],
+                    };
+                    let scans = scanned.then(|| fixed(Screen::Scans));
+                    std::iter::once(fixed(Screen::Sizing))
+                        .chain(scans)
+                        .chain([pods])
+                        .collect()
+                }
                 KindCategory::Access => vec![fixed(Screen::Access)],
                 KindCategory::Network => vec![fixed(Screen::Talk)],
                 _ => Vec::new(),
@@ -699,6 +706,49 @@ mod tests {
                 ),
                 (KindCategory::Access, vec![Screen::Access]),
             ]
+        );
+    }
+
+    /// The page "Scan results" has its entry once the cluster serves the reports of one of the
+    /// tools (X4), whichever it is; the kinds of the reports alone stay in the custom resources.
+    #[test]
+    fn the_scan_results_have_an_entry_once_a_scanner_is_there() {
+        let workloads = |kinds: Vec<ResourceKind>| {
+            let kinds = KindList {
+                kinds,
+                ..KindList::default()
+            };
+            super::tree(&kinds)
+                .into_iter()
+                .find(|section| section.category == KindCategory::Workloads)
+                .map(|section| {
+                    let screens = section.entries.iter().map(|entry| entry.screen);
+                    screens.collect::<Vec<_>>()
+                })
+                .expect("the workloads")
+        };
+        for (group, plural, name) in [
+            (
+                "aquasecurity.github.io",
+                "vulnerabilityreports",
+                "VulnerabilityReport",
+            ),
+            ("wgpolicyk8s.io", "policyreports", "PolicyReport"),
+            ("openreports.io", "reports", "Report"),
+        ] {
+            assert_eq!(
+                workloads(vec![custom(group, plural, name)]),
+                [Screen::Sizing, Screen::Scans, Screen::Pods],
+                "{plural}"
+            );
+        }
+        assert_eq!(
+            workloads(vec![custom(
+                "cert-manager.io",
+                "certificates",
+                "Certificate"
+            )]),
+            [Screen::Sizing, Screen::Pods]
         );
     }
 

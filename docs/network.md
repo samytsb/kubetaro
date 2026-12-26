@@ -390,6 +390,27 @@ The app sends these requests for as long as a context is connected, on any scree
     manifest, and drops the rest, values included.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page.
+- **"Scan results", and the tab "Scans" of a workload.** Only when the cluster serves the reports of
+  Trivy Operator or of a policy engine: otherwise nothing is sent. GETs only, all to your cluster.
+  - Opening the page sends a LIST of each kind of report it serves: `vulnerabilityreports` and
+    `configauditreports` of `aquasecurity.github.io`, `policyreports` and `clusterpolicyreports` of
+    `wgpolicyk8s.io`, the same of `openreports.io`. They are asked for as a `Table`, without the
+    objects, in pages of 500, 40 at most and 60 s for each. With namespaces picked, each list is sent
+    in each of them, 4 at a time.
+  - Then one `GET` of each whole report it reads by itself: 20 of images, 100 of policies and 100
+    checks at most, 4 at a time, 8 MiB each. The button sends the next ones, and unfolding an image
+    sends its own.
+  - The tab of a workload sends the same lists in its namespace, then a `GET` of the reports of its
+    containers and of its rules.
+  - It does so when the page or the tab opens, when you press "Read the reports again" and when you
+    open it more than 5 minutes after the last reading. Nothing is watched, and a reading stops when
+    you leave.
+  - `exposedsecretreports` and `clusterexposedsecretreports` are never asked for, by this page or by
+    any other part of the app, the assistant included.
+  - Nothing is sent to Trivy, to Kyverno or to a vulnerability database. A link to one of those
+    opens in your browser, and only when you click it.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. It leaves the app when you copy the page.
 - **"Compare".** For each of the two namespaces you choose, the page sends GETs only, in pages of
   500, 40 at most and 60 s for each list:
   - the namespace itself, then a LIST in it of the Deployments, the StatefulSets, the DaemonSets, the

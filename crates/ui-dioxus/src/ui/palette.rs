@@ -178,8 +178,8 @@ pub fn model(view: &View) -> Model {
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
-/// before. The page before an upgrade and "Compare", which have no entry, come last. None before the first
-/// pick (no context open).
+/// before. The page before an upgrade and "Compare", which have no entry, come last, and that
+/// of the scans where no scanner writes reports. None before the first pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
         return Vec::new();
@@ -187,6 +187,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
     let deployments = crate::overview::kinds::deployments();
     let status = &view.frame.status;
     let forwards = !status.forwards.is_empty() || !status.saved_forwards.is_empty();
+    let scanned = kd_api::scans::ScanTools::of(&view.frame.kinds).any();
     super::kinds::tree(&view.frame.kinds)
         .iter()
         .flat_map(|section| {
@@ -204,6 +205,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 // The last two are not in the sidebar (see below).
                 Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare => (&[], false),
@@ -242,6 +244,13 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                     FrameIcon::Compare,
                 ),
             ]
+            .into_iter()
+            // It has its entry where a scanner writes reports.
+            .chain((!scanned).then_some((
+                Screen::Scans,
+                kd_catalog::scans::keys::TITLE,
+                FrameIcon::Scans,
+            )))
             .map(|(screen, title, icon)| GoToView {
                 item: GoToItem {
                     screen,
@@ -433,6 +442,7 @@ fn list_title(view: &View) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Scans => catalog.text(kd_catalog::scans::keys::TITLE),
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),

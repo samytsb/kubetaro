@@ -82,6 +82,7 @@ pub mod rights;
 pub mod rollout;
 pub mod room;
 pub mod scaling;
+pub mod scans;
 pub mod sizing;
 pub mod strings;
 pub mod tables;
