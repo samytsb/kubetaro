@@ -72,6 +72,8 @@ pub fn login_command(spec: &ExecSpec, env: &ResolvedEnv) -> Option<LoginCommand>
             let profile = spec
                 .env
                 .iter()
+                // Of two values the process gets the last one.
+                .rev()
                 .find(|variable| variable.name == "AWS_PROFILE")
                 .map(|variable| secrecy::ExposeSecret::expose_secret(&variable.value))
                 .or_else(|| env.expose("AWS_PROFILE"))
@@ -156,6 +158,16 @@ mod tests {
             "az login"
         );
         assert_eq!(relogin_command(&spec("/opt/tsh", Vec::new()), &env), "tsh");
+    }
+
+    /// A variable written twice in the kubeconfig: the plugin gets the last one.
+    #[test]
+    fn the_last_profile_of_the_plugin_env_is_the_one_to_log_in_with() {
+        let twice = [profile_env("dev"), profile_env("prod")].concat();
+        assert_eq!(
+            relogin_command(&spec("aws", twice), &ResolvedEnv::empty()),
+            "aws sso login --profile prod"
+        );
     }
 
     /// Only aws, gcloud and az have a login command the app may open in a terminal; the
