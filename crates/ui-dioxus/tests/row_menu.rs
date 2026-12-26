@@ -18,6 +18,7 @@ use kd_ui_dioxus::keys::Effect;
 use kd_ui_dioxus::row_menu::{self, RowMenu};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState};
+use kd_ui_dioxus::table::ROW_HEIGHT;
 use kd_ui_dioxus::ui::{App, AppContext};
 
 /// The whole window for `fixture` and `ui`, in French.
@@ -192,6 +193,73 @@ fn the_menu_of_a_service_row_lists_its_actions_and_an_item_sends_the_command() {
             "{action:?}: {effects:?}"
         );
         assert!(ui.row_menu.is_none(), "the menu closes");
+    }
+}
+
+/// The menu of a Rollout that moves has more items than the one of a Rollout at rest. Near
+/// the end of the list it opens over its row, high enough for the items it draws: it never
+/// covers its row.
+#[test]
+fn the_menu_of_a_rollout_that_moves_does_not_cover_its_row() {
+    let id = ResourceId::of("argoproj.io", kd_api::argo_rollout::ROLLOUTS);
+    let rollout = |index: usize| {
+        ObjectKey::namespaced(Kind::Resource(id), "checkout", &format!("api-{index}"))
+    };
+    let count = 12;
+    let drawn = |phase: &str| {
+        let mut fixture = services_fixture();
+        let mut kinds = (*fixture.kinds).clone();
+        kinds.kinds[0].id = id;
+        kinds.kinds[0].kind = Kind::Resource(id);
+        kinds.kinds[0].name = "Rollout".to_string();
+        fixture.kinds = std::sync::Arc::new(kinds);
+        let mut view = (*fixture.kind_view).clone();
+        view.kind = Some(id);
+        let name = view.columns[0].clone();
+        view.columns.push(ColumnDef {
+            name: "Phase".to_string(),
+            ..name
+        });
+        view.primary_columns = 2;
+        let row = view.table.rows.first().cloned().expect("a row");
+        view.table.rows = Default::default();
+        for index in 0..count {
+            view.table.rows.push_back_mut(GenericRow {
+                key: rollout(index),
+                cells: vec![
+                    CellValue::Text(format!("api-{index}")),
+                    CellValue::Text(phase.to_string()),
+                ],
+                primary_cells: 2,
+                ..row.clone()
+            });
+        }
+        view.table.unfiltered_count = 12;
+        fixture.kind_view = std::sync::Arc::new(view);
+        let mut ui = UiState::default();
+        ui.show_screen(Screen::Kind(id));
+        ui.table_mut(TableId::Resources).viewport_height = count as f64 * ROW_HEIGHT;
+        ui.row_menu = Some(RowMenu::new(rollout(count - 1), TableId::Resources));
+        let html = render(fixture, ui);
+        let menu = menu(&html);
+        let top = menu.split("top:").nth(1).expect("its place");
+        let top: f64 = top[..top.find("px").expect("in pixels")]
+            .trim()
+            .parse()
+            .expect("a number");
+        (menu.matches("role=\"menuitem\"").count(), top)
+    };
+    let row_top = f64::from(kd_tokens::layout::TABLE_HEADER_HEIGHT) + 11.0 * ROW_HEIGHT;
+    let (rest, _) = drawn("Healthy");
+    let (moves, _) = drawn("Paused");
+    assert!(moves > rest, "{moves} items, {rest} at rest");
+    for phase in ["Healthy", "Paused"] {
+        let (items, top) = drawn(phase);
+        let bottom = top + 32.0 * items as f64;
+        assert!(
+            bottom <= row_top,
+            "{phase}: {bottom} px, its row at {row_top}"
+        );
     }
 }
 

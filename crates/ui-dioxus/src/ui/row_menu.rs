@@ -18,7 +18,7 @@ use kd_tokens::layout;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Surface};
 use crate::keys::NavTable;
-use crate::row_menu::RowMenu;
+use crate::row_menu::{GatedItem, RowMenu};
 use crate::source::Frame;
 use crate::state::UiState;
 use crate::table::ROW_HEIGHT;
@@ -203,16 +203,16 @@ pub(super) fn table_menu(view: &View, table: TableId, index: Option<usize>) -> E
     let Some(index) = index else {
         return catcher;
     };
-    let items = if menu.group {
-        crate::group::actions(menu.key.kind)
-    } else {
-        crate::row_menu::items(&menu.key, menu.chain)
-    };
-    let separator = items.contains(&ObjectAction::Delete) && items.len() > 1;
+    let checked = checked(view, menu);
+    let items = crate::row_menu::gated(&view.frame, &view.data.protected, menu, checked);
     let height = 2.0 * PADDING
         + if menu.group { CAP_HEIGHT } else { 0.0 }
         + ITEM_HEIGHT * items.len() as f64
-        + if separator { SEPARATOR_HEIGHT } else { 0.0 };
+        + if separated(&items) {
+            SEPARATOR_HEIGHT
+        } else {
+            0.0
+        };
     let table_ui = view.ui.table(table);
     let header = f64::from(layout::TABLE_HEADER_HEIGHT);
     let row_top = header + index as f64 * ROW_HEIGHT - table_ui.scroll_top;
@@ -224,7 +224,7 @@ pub(super) fn table_menu(view: &View, table: TableId, index: Option<usize>) -> E
         row_top - GAP - height
     }
     .max(0.0);
-    let list = menu_list(view, menu, Some(top));
+    let list = menu_list(view, menu, checked, items, Some(top));
     rsx! {
         {catcher}
         {list}
@@ -233,7 +233,9 @@ pub(super) fn table_menu(view: &View, table: TableId, index: Option<usize>) -> E
 
 /// The open menu of the row of an issue, under its "⋮"; a click outside closes it.
 fn issue_menu(view: &View, menu: &RowMenu) -> Element {
-    let list = menu_list(view, menu, None);
+    let checked = checked(view, menu);
+    let items = crate::row_menu::gated(&view.frame, &view.data.protected, menu, checked);
+    let list = menu_list(view, menu, checked, items, None);
     let catcher = catcher(view);
     rsx! {
         {catcher}
@@ -261,18 +263,33 @@ fn catcher(view: &View) -> Element {
     }
 }
 
-/// The items of the menu: the actions of the bar of the object, the copies, then
-/// "Supprimer…" after a separator; the item under the keyboard cursor highlighted.
-/// `top`: its place over the rows of a table, in px from the top of the table.
-fn menu_list(view: &View, menu: &RowMenu, top: Option<f64>) -> Element {
+/// The number of checked rows in the list of `menu`.
+fn checked(view: &View, menu: &RowMenu) -> usize {
     let list = nav_table(&view.frame, menu.table);
-    let checked = view.ui.table(menu.table).checks(list.checks()).count();
+    view.ui.table(menu.table).checks(list.checks()).count()
+}
+
+/// Whether a separator comes before "Supprimer…", the last of `items`.
+fn separated(items: &[GatedItem]) -> bool {
+    items.len() > 1 && items.iter().any(|(item, _)| *item == ObjectAction::Delete)
+}
+
+/// The `items` of the menu ([`crate::row_menu::gated`]): the actions of the bar of the
+/// object, the copies, then "Supprimer…" after a separator; the item under the keyboard
+/// cursor highlighted. `top`: its place over the rows of a table, in px from the top of the
+/// table.
+fn menu_list(
+    view: &View,
+    menu: &RowMenu,
+    checked: usize,
+    gated: Vec<GatedItem>,
+    top: Option<f64>,
+) -> Element {
     let cap = menu
         .group
         .then(|| super::group::count_text(view, menu.key.kind, checked));
     let label = cap.clone().unwrap_or_else(|| label(view, &menu.key));
-    let gated = crate::row_menu::gated(&view.frame, &view.data.protected, menu, checked);
-    let separator = gated.len() > 1;
+    let separator = separated(&gated);
     let mut items: Vec<Element> = Vec::new();
     let mut delete: Option<Element> = None;
     for (position, (action, block)) in gated.into_iter().enumerate() {
