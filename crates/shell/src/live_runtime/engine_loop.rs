@@ -1812,7 +1812,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::protected::DeleteResult;
+    use crate::protected::{DeleteResult, EditResult};
 
     /// An engine loop that is connected, without its threads: its I/O commands are
     /// read from the returned receiver.
@@ -2263,6 +2263,84 @@ mod tests {
         let report = group_report(&mut engine_loop, now + 1_000).expect("a report");
         assert_eq!((report.accepted, report.end), (4, GroupEnd::Disconnected));
         assert!(deletes(&mut io).is_empty());
+    }
+
+    /// The numbers of the creations sent since the last call, dry runs or not.
+    fn creations(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> Vec<u64> {
+        let mut ids = Vec::new();
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::Protected(task) = command
+                && let ProtectedTask::Create { id, .. } = *task
+            {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// The objects of a text wait for the new credentials like those of a group: between two
+    /// dry runs, then between two objects.
+    #[test]
+    fn a_creation_goes_on_after_its_credentials_are_renewed() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        engine_loop.apply_input(signed_in("jane"), now);
+        let generation = engine_loop.engine.generation();
+        let config_map =
+            |name: &str| format!("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {name}\n");
+        let text = format!("{}---\n{}", config_map("one"), config_map("two"));
+        let draft = kd_api::edit::EditDraft::new(text);
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::ReviewCreate { draft },
+        );
+        let checked = |id| ProtectedInput::EditCheck {
+            id,
+            result: EditResult::Accepted,
+        };
+        let created = |id| ProtectedInput::Write {
+            id,
+            result: EditResult::Accepted,
+        };
+        // The answer of the first object comes while the plugin runs; the second one leaves
+        // once connected.
+        let mut both = |engine_loop: &mut EngineLoop, answer: &dyn Fn(u64) -> ProtectedInput| {
+            let first = creations(&mut io);
+            assert_eq!(first.len(), 1);
+            engine_loop.apply_input(connection(renewing()), now);
+            engine_loop.apply_input(EngineInput::Protected(answer(first[0])), now);
+            let mut events = events_of(engine_loop, now);
+            assert!(creations(&mut io).is_empty());
+            engine_loop.apply_input(connection(ConnectionState::Connected), now);
+            events.extend(events_of(engine_loop, now));
+            let second = creations(&mut io);
+            assert_eq!(second.len(), 1, "{events:?}");
+            engine_loop.apply_input(EngineInput::Protected(answer(second[0])), now);
+            events_of(engine_loop, now)
+        };
+
+        let request = both(&mut engine_loop, &checked)
+            .into_iter()
+            .find_map(|event| match event {
+                Event::CreateConfirmationRequired { confirmation } => Some(confirmation.request),
+                _ => None,
+            })
+            .expect("a popup");
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::ConfirmCreate { request },
+        );
+        let report = both(&mut engine_loop, &created)
+            .into_iter()
+            .find_map(|event| match event {
+                Event::CreateFinished { report } => Some(report),
+                _ => None,
+            })
+            .expect("a report");
+        assert!(report.is_complete(), "{report:?}");
+        assert_eq!(report.created.len(), 2);
     }
 
     /// What was read stays while the credentials are renewed, and what is asked meanwhile
