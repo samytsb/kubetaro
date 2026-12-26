@@ -20,13 +20,15 @@ use kd_api::rows::{PodRow, Severity};
 
 use crate::model::Pod;
 use crate::model::pod::PodPhase;
+use crate::table::is_pending_status;
 
 /// The status class of a Pod on the dashboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PodClass {
     /// Phase `Running`, not failing.
     Running,
-    /// Phase `Pending`, not failing.
+    /// Starting or waiting, not failing: the rows of the view "En attente" of the Pods
+    /// ([`is_pending_status`]).
     Pending,
     /// `CrashLoopBackOff`.
     CrashLoopBackOff,
@@ -36,7 +38,7 @@ pub enum PodClass {
     Failed,
     /// Phase `Succeeded`.
     Succeeded,
-    /// Anything else.
+    /// Anything else (a Pod that goes away before it ran).
     Other,
 }
 
@@ -61,9 +63,11 @@ pub fn pod_class(status: &str, severity: Severity, phase: Option<&PodPhase>) -> 
     if severity == Severity::Failing {
         return PodClass::Failed;
     }
+    if is_pending_status(status) {
+        return PodClass::Pending;
+    }
     match phase {
         Some(PodPhase::Running) => PodClass::Running,
-        Some(PodPhase::Pending) => PodClass::Pending,
         Some(PodPhase::Succeeded) => PodClass::Succeeded,
         Some(PodPhase::Failed) => PodClass::Failed,
         _ => PodClass::Other,

@@ -10,8 +10,12 @@ mod common;
 use std::collections::BTreeSet;
 
 use kd_api::rows::Severity;
+use kd_api::view::ListView;
+use kd_api::{Kind, ObjectKey};
 use kd_core::decode_pod::decode_pod;
 use kd_core::model::{Interner, Pod, display_status};
+use kd_core::overview::{PodClass, pod_class};
+use kd_core::table::{TableRow, pod_row};
 
 const STATUS_DIR: &str = "pods/status";
 const GOLDEN: &str = "pods/status/golden.txt";
@@ -203,4 +207,33 @@ fn deletion_timestamp_is_decoded() {
     let pod = decode_status_fixture("terminating");
     assert_eq!(pod.meta.deleted_at, Some(1_794_648_000_000));
     assert_eq!(decode_status_fixture("running").meta.deleted_at, None);
+}
+
+/// The overview and the list it opens count the same Pods "en attente": those that start or
+/// wait, never one that goes away.
+#[test]
+fn the_overview_and_the_list_agree_on_the_pending_pods() {
+    let mut pending = Vec::new();
+    for name in fixture_names() {
+        let pod = decode_status_fixture(&name);
+        let row = pod_row(&ObjectKey::namespaced(Kind::Pod, "shop", &name), &pod);
+        let class = pod_class(&row.status, row.severity, pod.phase.as_ref());
+        let listed = row.view_marks().contains(ListView::Pending);
+        assert_eq!(class == PodClass::Pending, listed, "{name}: {class:?}");
+        if listed {
+            pending.push(name);
+        }
+    }
+    assert_eq!(
+        pending,
+        [
+            "container-creating",
+            "init-running",
+            "pending-unscheduled",
+            "pod-initializing",
+            "scheduling-gated",
+            "sidecar-starting",
+            "sidecar-then-init-running",
+        ]
+    );
 }

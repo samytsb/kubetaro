@@ -1279,8 +1279,8 @@ shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
-"En échec", "En attente" (starting: `Pending`, `ContainerCreating`, `PodInitializing`,
-`Init:n/m`), "Redémarrés" (a container restarted at least once); External Secrets "En
+"En échec", "En attente" (starting: `Pending`, `SchedulingGated`, `ContainerCreating`,
+`PodInitializing`, `Init:n/m`; the Overview counts the same ones), "Redémarrés" (a container restarted at least once); External Secrets "En
 échec", "En retard"; Applications "Dégradées" (`Degraded` or `Missing`), "Désynchronisées",
 "En cours"; Certificates "Pas prêts", "Expirent bientôt" (expired or less than 7 days
 left when the row arrived, as the severity of a Certificate); Deployments

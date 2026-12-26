@@ -1055,6 +1055,7 @@ mod tests {
         assert!(super::row::is_pending_status("Pending"));
         assert!(super::row::is_pending_status("ContainerCreating"));
         assert!(super::row::is_pending_status("Init:0/2"));
+        assert!(super::row::is_pending_status("SchedulingGated"));
         assert!(!super::row::is_pending_status("Init:CrashLoopBackOff"));
         assert!(!super::row::is_pending_status("Running"));
         assert!(!super::row::is_pending_status("Terminating"));
