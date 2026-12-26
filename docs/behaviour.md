@@ -2662,7 +2662,8 @@ one. Its popup has no box.
 
 **H9. While `helm` runs.** The page of the change closes. A band over the Overview says what
 runs and for how long; both actions of that release are off until it ends, and those of the
-other releases are not. The user may leave: a toast says how it ended. A failure or a stop
+other releases are not. The user may leave: a toast says how it ended (one at a time: of the
+changes that end together, a failure before a success). A failure or a stop
 stays over the Overview until "Fermer", with what `helm` said, and "Revenir à la révision
 14…" when Helm wrote the revision that failed.
 

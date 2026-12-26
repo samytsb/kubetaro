@@ -673,7 +673,8 @@ fn follow_page(host: &ReleaseChanges, shown: &mut DetailUi, detail: Option<&Deta
 }
 
 /// The toasts of the changes that ended: a success always, a failure when its release is not
-/// on screen (its page keeps it until "Fermer"). Each is told once.
+/// on screen (its page keeps it until "Fermer"). Each is told once, and a failure hides the
+/// successes that come with it: one toast shows at a time.
 pub fn tell(host: &ReleaseChanges, ui: &mut UiState) -> Option<Toast> {
     let operations = host.operations();
     let known = |id: &ChangeId| operations.iter().any(|operation| operation.id == *id);
@@ -682,7 +683,10 @@ pub fn tell(host: &ReleaseChanges, ui: &mut UiState) -> Option<Toast> {
         .filter(|detail| detail.release.change.is_none())
         .map(|detail| detail.key.clone());
     let mut toast = None;
-    for operation in operations.iter().filter(|operation| !operation.runs()) {
+    let over = operations.iter().filter(|operation| !operation.runs());
+    let (done, others): (Vec<_>, Vec<_>) =
+        over.partition(|operation| operation.state == OperationState::Done);
+    for operation in done.into_iter().chain(others) {
         if ui.changes_told.contains(&operation.id) {
             continue;
         }
