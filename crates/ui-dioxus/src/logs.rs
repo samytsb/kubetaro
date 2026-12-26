@@ -35,9 +35,9 @@
 //! - **Follow.** While the view follows the end, it is drawn at the bottom whatever its
 //!   scroll offset ([`effective_scroll_top`]); scrolling up stops following and
 //!   remembers the last line received, so that "N new lines · resume" counts the lines
-//!   shown that arrived since ([`LogBuffer::shown_after`]). When the full ring drops its
-//!   oldest lines, the offset goes down by their height ([`LogBuffer::take_dropped`]): the
-//!   line read stays where it is.
+//!   shown that arrived since ([`LogBuffer::shown_after`]). The line read stays where it
+//!   is when a full ring drops its oldest lines, and when those of another Pod come above
+//!   it ([`Reading`]).
 //! - **Search.** Case-insensitive, on the text of each line ([`match_ranges`]); the
 //!   matches of a line are cut into plain and highlighted parts ([`highlight`]), all
 //!   rendered as text nodes.
@@ -58,7 +58,7 @@ use kd_api::detail::{
 use kd_api::resources::ResourceId;
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 
-use crate::state::{DetailUi, UiState};
+use crate::state::{DetailUi, LogsUi, UiState};
 use crate::text::display_safe;
 
 /// Height of one log line, in pixels: the `--log-line-h` token (mono 12 px on a 22 px
@@ -233,15 +233,6 @@ struct Row {
     time: UnixMillis,
 }
 
-/// What a full buffer dropped since the last [`LogBuffer::take_dropped`].
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Dropped {
-    /// The widths of the lines dropped that were shown, oldest first.
-    pub shown: Vec<LineColumns>,
-    /// How many of them matched the search.
-    pub matches: usize,
-}
-
 /// The lines received for the log session shown, and its state.
 ///
 /// Each line received gets a position (0, 1, 2… in the order shown); the line at
@@ -281,8 +272,6 @@ pub struct LogBuffer {
     counts: LevelCounts,
     /// The level filter, the search, and their lists.
     view: LogView,
-    /// The shown lines the ring dropped, until the wake loop takes them.
-    left: Dropped,
 }
 
 impl LogBuffer {
@@ -500,10 +489,7 @@ impl LogBuffer {
         for _ in 0..lost {
             let level = self.levels.pop_front().flatten();
             self.counts.remove(level);
-            let columns = self.columns.pop_front().unwrap_or_default();
-            if self.view.level.admits(level) {
-                self.left.shown.push(columns);
-            }
+            self.columns.pop_front();
             self.times.pop_front();
         }
         self.first_pos += lost as u64;
@@ -524,14 +510,7 @@ impl LogBuffer {
             .is_some_and(|position| *position < first)
         {
             self.view.matches.pop_front();
-            self.left.matches += 1;
         }
-    }
-
-    /// The shown lines dropped since the last call: the wake loop takes them each time, so
-    /// that they never pile up.
-    pub fn take_dropped(&mut self) -> Dropped {
-        std::mem::take(&mut self.left)
     }
 
     /// Forgets everything and drops the events of the sessions started before (the UI
@@ -1183,6 +1162,67 @@ impl RowLayout {
             top: self.top_of(start),
             bottom: self.height() - self.top_of(end),
         }
+    }
+}
+
+/// What the user looks at in the lines, noted before new ones come: some leave a full
+/// ring, and those of another Pod can come above it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    session: u64,
+    /// The line a third down a view that does not follow the end, and its top.
+    line: Option<(u64, f64)>,
+    /// The line of the current match of the search.
+    current: Option<u64>,
+}
+
+impl Reading {
+    /// What `logs` shows of `buffer`.
+    pub fn of(logs: &LogsUi, buffer: &LogBuffer) -> Reading {
+        let number = |index| {
+            let (_, line, _) = buffer.shown_lines(index, 1).next()?;
+            Some(line.seq)
+        };
+        let line = if logs.following() {
+            None
+        } else {
+            let layout = buffer.row_layout(logs.wrap_geometry());
+            let index = layout.index_at(logs.scroll_top + logs.viewport_height / 3.0);
+            number(index).map(|line| (line, layout.top_of(index)))
+        };
+        Reading {
+            session: buffer.session,
+            line,
+            current: buffer.match_line(logs.search.current).and_then(number),
+        }
+    }
+
+    /// Stays on the same line and on the same match in `buffer`, which took new lines; the
+    /// offset the view goes to, when it moves. Of what is gone, the oldest one held takes
+    /// the place.
+    pub fn keep(&self, logs: &mut LogsUi, buffer: &LogBuffer) -> Option<f64> {
+        if buffer.session != self.session {
+            return None;
+        }
+        let index_of = |seq| {
+            let mut shown = buffer.shown_lines(0, buffer.shown_count());
+            shown.find(|(_, line, _)| line.seq == seq)
+        };
+        if let Some(current) = self.current {
+            logs.search.current = index_of(current)
+                .and_then(|(index, ..)| buffer.match_lines().binary_search(&index).ok())
+                .unwrap_or_default();
+        }
+        let (line, before) = self.line?;
+        let top = index_of(line).map_or(0.0, |(index, ..)| {
+            let after = buffer.row_layout(logs.wrap_geometry()).top_of(index);
+            (logs.scroll_top + after - before).max(0.0)
+        });
+        if top == logs.scroll_top {
+            return None;
+        }
+        logs.scroll_top = top;
+        Some(top)
     }
 }
 
@@ -2276,8 +2316,6 @@ pub fn reveal_in_finder(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::{Effect, lines_dropped};
-    use crate::state::LogsUi;
     use kd_api::Kind;
 
     fn line(seq: u64, text: &str) -> LogLine {
@@ -2696,8 +2734,43 @@ mod tests {
         assert_eq!(buffer.last_seq, 10_005);
     }
 
-    /// Eight lines in a ring of six, the view scrolled up on the sixth when the last two
-    /// come: line 1 takes two rows with "Wrap" on, and matches the search as 3, 5 and 8 do.
+    /// New lines in one wake of the window, which then keeps the line read: the offset the
+    /// view goes to, when it moves.
+    fn wake(
+        buffer: &mut LogBuffer,
+        logs: &mut LogsUi,
+        target: &LogTarget,
+        lines: Vec<LogLine>,
+    ) -> Option<f64> {
+        let reading = Reading::of(logs, buffer);
+        buffer.apply_lines(1, target, lines, 0);
+        reading.keep(logs, buffer)
+    }
+
+    /// The line at the top of the view, what is hidden of it, and the current match.
+    fn read(buffer: &LogBuffer, logs: &LogsUi) -> (String, f64, Option<String>) {
+        let layout = buffer.row_layout(logs.wrap_geometry());
+        let top = layout.index_at(logs.scroll_top);
+        let text = |index: usize| texts(buffer).swap_remove(index);
+        let current = buffer.match_line(logs.search.current);
+        (
+            text(top),
+            logs.scroll_top - layout.top_of(top),
+            current.map(text),
+        )
+    }
+
+    /// A view of three rows that stopped following the end.
+    fn scrolled_up() -> LogsUi {
+        LogsUi {
+            scrolled_up_at: Some(6),
+            viewport_height: rows(3),
+            ..LogsUi::default()
+        }
+    }
+
+    /// Eight lines in a ring of six, the view scrolled up when the last two come: line 1 takes
+    /// two rows with "Wrap" on, and matches the search as 3, 5 and 8 do.
     #[test]
     fn a_reader_keeps_the_line_read_when_the_full_ring_drops_the_oldest() {
         let app = target(&pod(), "app", false);
@@ -2710,89 +2783,108 @@ mod tests {
         for (wrap, rows_dropped) in [(false, 2), (true, 3)] {
             let mut buffer = LogBuffer::with_ring(LogRing::with_caps(6, 10_000));
             buffer.set_view(LevelFilter::All, "oom");
-            buffer.apply_lines(1, &app, (1..=6).map(of).collect(), 0);
-            // Full, and nothing dropped yet.
-            assert_eq!(buffer.take_dropped(), Dropped::default());
-
             let mut logs = LogsUi {
-                scrolled_up_at: Some(6),
                 wrap,
                 text_width: 100.0,
                 advance: 10.0,
-                ..LogsUi::default()
+                ..scrolled_up()
             };
-            let before = buffer.row_layout(logs.wrap_geometry());
-            // 5 px into line 6, on the match of line 5.
-            logs.scroll_top = before.top_of(5) + 5.0;
+            // Nothing leaves while the ring fills.
+            let first = (1..=6).map(of).collect();
+            assert_eq!(wake(&mut buffer, &mut logs, &app, first), None);
+
+            // 5 px into line 4, on the match of line 5.
+            logs.scroll_top = buffer.row_layout(logs.wrap_geometry()).top_of(3) + 5.0;
             logs.search.current = 2;
-            let read = |buffer: &LogBuffer, logs: &LogsUi| {
-                let layout = buffer.row_layout(logs.wrap_geometry());
-                let at = layout.index_at(logs.scroll_top);
-                let current = buffer.match_line(logs.search.current);
-                let text = |index: usize| texts(buffer).swap_remove(index);
-                (
-                    text(at),
-                    logs.scroll_top - layout.top_of(at),
-                    current.map(text),
-                )
-            };
-            let reading = ("line 6".to_string(), 5.0, Some("OOM 5".to_string()));
+            let reading = ("line 4".to_string(), 5.0, Some("OOM 5".to_string()));
             assert_eq!(read(&buffer, &logs), reading, "wrap {wrap}");
+            // The same moment, for a view that follows the end.
+            let (mut same, mut following) = (buffer.clone(), logs.clone());
+            following.scrolled_up_at = None;
 
-            buffer.apply_lines(1, &app, vec![of(7), of(8)], 0);
-            let dropped = buffer.take_dropped();
-            assert_eq!((dropped.shown.len(), dropped.matches), (2, 1));
-            assert_eq!(buffer.take_dropped(), Dropped::default(), "taken once");
-            let mut following = LogsUi {
-                scrolled_up_at: None,
-                ..logs.clone()
-            };
             let top = logs.scroll_top - rows(rows_dropped);
-            assert_eq!(
-                lines_dropped(&mut logs, &dropped),
-                [Effect::ScrollLogs(top)],
-                "wrap {wrap}"
-            );
+            let more = vec![of(7), of(8)];
+            let moved = wake(&mut buffer, &mut logs, &app, more.clone());
+            assert_eq!(moved, Some(top), "wrap {wrap}");
             assert_eq!(read(&buffer, &logs), reading, "wrap {wrap}");
 
-            // A view that follows the end does not move.
-            let end = following.clone();
-            assert!(lines_dropped(&mut following, &dropped).is_empty());
-            assert_eq!(following, end);
+            let end = following.scroll_top;
+            assert_eq!(wake(&mut same, &mut following, &app, more), None);
+            assert_eq!(following.scroll_top, end, "the end is where it is");
+            let current = same.match_line(following.search.current);
+            assert_eq!(current, Some(2), "still the match of line 5");
 
-            // The line read went with the others: the view stays on the oldest held.
-            logs.scroll_top = 5.0;
-            logs.search.current = 0;
-            assert_eq!(
-                lines_dropped(&mut logs, &dropped),
-                [Effect::ScrollLogs(0.0)]
-            );
-            assert_eq!(logs.search.current, 0);
-            assert!(lines_dropped(&mut logs, &dropped).is_empty(), "at the top");
+            // The line read goes with the others: the view stays on the oldest held.
+            let moved = wake(&mut buffer, &mut logs, &app, (9..=14).map(of).collect());
+            assert_eq!((moved, logs.search.current), (Some(0.0), 0));
         }
     }
 
-    /// Only the lines the filter shows move the view, and a new session starts with none.
+    /// The lines of another session are not the ones that were read.
     #[test]
-    fn the_lines_the_filter_hides_are_not_counted_as_dropped() {
+    fn a_new_session_does_not_look_for_the_line_read() {
         let app = target(&pod(), "app", false);
-        let mut buffer = LogBuffer::with_ring(LogRing::with_caps(2, 10_000));
-        buffer.set_view(LevelFilter::Error, "boom");
-        let lines = || {
-            vec![
-                line(1, "ERROR boom"),
-                line(2, "INFO boom"),
-                line(3, "ERROR other"),
-                line(4, "INFO ok"),
-                line(5, "INFO ok"),
-            ]
-        };
-        buffer.apply_lines(1, &app, lines(), 0);
-        let dropped = buffer.take_dropped();
-        assert_eq!((dropped.shown.len(), dropped.matches), (2, 1));
-        buffer.apply_lines(2, &app, lines(), 0);
-        buffer.expect_new_session();
-        assert_eq!(buffer.take_dropped(), Dropped::default());
+        let mut buffer = LogBuffer::default();
+        let mut logs = scrolled_up();
+        let lines = || (1..=6).map(|seq| line(seq, "x")).collect::<Vec<_>>();
+        let _ = wake(&mut buffer, &mut logs, &app, lines());
+        logs.scroll_top = rows(2);
+        let reading = Reading::of(&logs, &buffer);
+        buffer.apply_lines(2, &app, lines().split_off(4), 0);
+        assert_eq!(reading.keep(&mut logs, &buffer), None);
+        assert_eq!(logs.scroll_top, rows(2));
+    }
+
+    /// Only the lines the filter shows move the view.
+    #[test]
+    fn a_line_the_filter_hides_moves_nothing_when_it_leaves() {
+        let app = target(&pod(), "app", false);
+        let mut buffer = LogBuffer::with_ring(LogRing::with_caps(4, 10_000));
+        buffer.set_view(LevelFilter::Error, "");
+        let mut logs = scrolled_up();
+        let first = vec![
+            line(1, "INFO a"),
+            line(2, "ERROR b"),
+            line(3, "ERROR c"),
+            line(4, "ERROR d"),
+        ];
+        let _ = wake(&mut buffer, &mut logs, &app, first);
+        logs.scroll_top = rows(1);
+        let more = |seq| vec![line(seq, "INFO more")];
+        assert_eq!(wake(&mut buffer, &mut logs, &app, more(5)), None);
+        assert_eq!(wake(&mut buffer, &mut logs, &app, more(6)), Some(0.0));
+        assert_eq!(read(&buffer, &logs).0, "ERROR c");
+    }
+
+    /// The lines of another Pod take their place by time, above the line read: as many leave a
+    /// full ring, and none leaves one that has room.
+    #[test]
+    fn a_reader_keeps_the_line_read_when_lines_come_before_it() {
+        let app = target(&deployment(), "app", false);
+        for (cap, others, moved) in [
+            (6, [15, 25], None),
+            // Older than all that is held: they leave as they come.
+            (6, [1, 2], None),
+            (9, [15, 25], Some(rows(5))),
+        ] {
+            let mut buffer = LogBuffer::with_ring(LogRing::with_caps(cap, 10_000));
+            buffer.set_view(LevelFilter::All, "a");
+            let mut logs = scrolled_up();
+            let held = (1..=6).map(|seq| {
+                let at = UnixMillis::try_from(seq * 10).expect("a time");
+                pod_line(seq, "api-a", at, &format!("a{seq}"))
+            });
+            let _ = wake(&mut buffer, &mut logs, &app, held.collect());
+            logs.scroll_top = rows(3);
+            logs.search.current = 4;
+            let reading = ("a4".to_string(), 0.0, Some("a5".to_string()));
+            assert_eq!(read(&buffer, &logs), reading);
+            let late = [(7, others[0]), (8, others[1])]
+                .map(|(seq, at)| pod_line(seq, "api-b", at, "a late one"));
+            let top = wake(&mut buffer, &mut logs, &app, late.to_vec());
+            assert_eq!(read(&buffer, &logs), reading, "{cap} {others:?}");
+            assert_eq!(top, moved, "{cap} {others:?}");
+        }
     }
 
     #[test]

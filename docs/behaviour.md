@@ -1714,7 +1714,8 @@ measures the width of the text column and the advance of a character (mono, CJK,
 emoji) when it changes. The top of every line is known: `n`/`N`, `⇧E` and a level
 click put the match a third down the view whatever the lines before it, scrolling
 never jumps, and the line read stays in place when the width, "Horodatage" or "Retour
-à la ligne" changes, and when a full buffer drops its oldest lines. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
+à la ligne" changes, when a full buffer drops its oldest lines and when those of another
+Pod come above it. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
 End" at the bottom right, counting only the lines the level filter shows; End or a click
 follows again. A previous run read to its end shows the pill only for lines that came in
 after the scroll.

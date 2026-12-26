@@ -119,8 +119,8 @@ use std::time::Instant;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
-use kd_api::Params;
 use kd_api::view::TableId;
+use kd_api::{Event, Params};
 use kd_catalog::Catalog;
 
 use crate::chain::{ChainFocus, below_filter_row, nearest_scroll_top, why_clear_area};
@@ -128,6 +128,7 @@ use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, close_picker, handl
 use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
+use crate::logs::Reading;
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::{free_height, reveal_scroll_top};
@@ -2635,6 +2636,31 @@ impl Pump {
             || data.port_forward.dialog.is_some()
     }
 
+    /// What the user looks at in the logs of the drawer.
+    fn reading(&self) -> Option<Reading> {
+        let ui = self.state.peek();
+        let logs = &ui.detail.as_ref()?.logs;
+        Some(Reading::of(logs, &self.data.peek().logs.read()))
+    }
+
+    /// New lines came: a view that does not follow the end stays on the line read. Under
+    /// another tab of the drawer too: the session goes on, and the Logs tab shows again
+    /// where it was.
+    fn keep_reading(&mut self, reading: &Reading) {
+        let mut next = self.state.peek().clone();
+        let Some(detail) = next.detail.as_mut() else {
+            return;
+        };
+        let top = reading.keep(&mut detail.logs, &self.data.peek().logs.read());
+        let shown = detail.tab == kd_api::detail::DetailTab::Logs;
+        if next != *self.state.peek() {
+            self.state.set(next);
+        }
+        if let Some(top) = top.filter(|_| shown) {
+            scroll_logs_to(self.handles, top);
+        }
+    }
+
     /// Waits for news from the engine, folds the events into the host data, forgets
     /// the handled selections, sends a pending chain request, then re-renders the
     /// window. Returns the frame the news was read with.
@@ -2649,6 +2675,10 @@ impl Pump {
         let assistant_news = events
             .iter()
             .any(|event| assistant::is_conversation_event(&event.body));
+        let new_lines = events
+            .iter()
+            .any(|event| matches!(event.body, Event::LogLines { .. }));
+        let reading = new_lines.then(|| self.reading()).flatten();
         if !events.is_empty() {
             self.data.with_mut(|data| {
                 for event in events {
@@ -2656,12 +2686,14 @@ impl Pump {
                 }
             });
         }
+        if let Some(reading) = reading {
+            self.keep_reading(&reading);
+        }
         let ui = self.state.peek().clone();
         self.data.with_mut(|data| {
             data.prune_detail(&ui);
             data.protected.tick(frame.now);
         });
-        stay_on_the_line_read(&mut self.state, &self.data, self.handles);
         crate::clipboard::clear_when_due();
         reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
         // A group action that waited for the checks is asked for now.
@@ -2851,32 +2883,6 @@ fn reopen_detail_after_rebuild(
     for command in commands {
         // A stopped host shows in the sidebar foot.
         let _ = source.send(frame.generation_for(table), command);
-    }
-}
-
-/// The full log buffer dropped its oldest lines: a view that does not follow the end stays
-/// on the line read ([`crate::keys::lines_dropped`]). Under another tab of the drawer too:
-/// the session goes on, and the Logs tab shows again where it was.
-fn stay_on_the_line_read(state: &mut Signal<UiState>, data: &Signal<HostData>, handles: Handles) {
-    let dropped = data.peek().logs.write().take_dropped();
-    if dropped.shown.is_empty() {
-        return;
-    }
-    let mut next = state.peek().clone();
-    let Some(detail) = next.detail.as_mut() else {
-        return;
-    };
-    let effects = crate::keys::lines_dropped(&mut detail.logs, &dropped);
-    let shown = detail.tab == kd_api::detail::DetailTab::Logs;
-    if next != *state.peek() {
-        state.set(next);
-    }
-    for effect in effects {
-        if let Effect::ScrollLogs(top) = effect
-            && shown
-        {
-            scroll_logs_to(handles, top);
-        }
     }
 }
 

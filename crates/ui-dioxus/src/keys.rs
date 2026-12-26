@@ -2756,34 +2756,6 @@ fn keep_the_line_read(
     vec![Effect::ScrollLogs(top)]
 }
 
-/// The full buffer dropped its oldest lines (`dropped`): a view that does not follow the
-/// end keeps the line read where it is, and the search its current match. In the merged
-/// view of a workload a new line can come before the current match, and moves it: only
-/// what was dropped is counted here.
-pub fn lines_dropped(
-    logs: &mut crate::state::LogsUi,
-    dropped: &crate::logs::Dropped,
-) -> Vec<Effect> {
-    if logs.following() {
-        return Vec::new();
-    }
-    let rows = match logs.wrap_geometry() {
-        Some(geometry) => dropped
-            .shown
-            .iter()
-            .map(|columns| geometry.rows(*columns))
-            .sum(),
-        None => dropped.shown.len(),
-    };
-    logs.search.current = logs.search.current.saturating_sub(dropped.matches);
-    let top = (logs.scroll_top - crate::logs::lines_height(rows, LINE_HEIGHT)).max(0.0);
-    if top == logs.scroll_top {
-        return Vec::new();
-    }
-    logs.scroll_top = top;
-    vec![Effect::ScrollLogs(top)]
-}
-
 /// "Wrap" on or off: the lines are laid out again (in the geometry last measured, then
 /// in the one the webview measures once the rows are drawn). A view that does not
 /// follow the end keeps the line a third down the view where it is.
