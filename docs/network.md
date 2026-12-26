@@ -331,8 +331,8 @@ The app sends these requests for as long as a context is connected, on any scree
   - the namespace itself, then a LIST in it of the Deployments, the StatefulSets, the DaemonSets, the
     CronJobs, the Ingresses, the Services, the ConfigMaps, the HorizontalPodAutoscalers and, when the
     cluster has them, the ExternalSecrets (`/apis/external-secrets.io` says so);
-  - the Secrets as a `Table` with `includeObject=None`: their name and their type, without their
-    content, their labels or their annotations. The metadata alone of the ones with
+  - the Secrets as a `Table` with `includeObject=None`: their name, their type and their age, without
+    their content, their labels or their annotations. The metadata alone of the ones with
     `labelSelector=owner=helm`, for the releases. Both show as `list` on Secrets in the audit logs.
   - It does so when the page has its two sides, when you press "Read both sides again" and when you open
     it more than 5 minutes after the last reading. Nothing is watched, and a reading stops when you
@@ -341,7 +341,8 @@ The app sends these requests for as long as a context is connected, on any scree
     "Retry", or "Read both sides again" once it was read), never when you only choose it. The app runs
     its exec plugin, if you approved it as for any context, sends one `SelfSubjectReview` (`POST`,
     which creates nothing) for the name of your account, then the same GETs in one namespace. It then
-    closes the connection. The cluster you have open stays as it was.
+    closes the connection. The cluster you have open stays as it was. When that one is not
+    connected, nothing is sent to the other: neither then, nor once it is back.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page, and never a value it does not show.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with

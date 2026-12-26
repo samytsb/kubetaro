@@ -116,8 +116,9 @@ upgrade/      what stands between the cluster and another version of Kubernetes,
 compare/      two namespaces side by side, of one cluster or of two, for the page "Compare":
               `read` (one side: its lists, in pages, the Secrets as a table without their content),
               `reduce` and `facts` (each object as a map of facts, a value somebody typed as a mark
-              only), `rules` (the defaults and the labels left out, the fields that may be shown),
-              `pair` (which object is which)
+              only, a default with a flag that says so: the two sides judge it), `rules` (the
+              defaults and the labels left out, the fields that may be shown), `ingress` (its routes
+              and its certificates, named with both sides), `pair` (which object is which)
 deletion/     why an object that is being deleted is still there: `read` (the object, then what its
               kind needs), `controllers` (who removes each finalizer, and whether it runs),
               `explain` (what keeps it, first to last), `remove` (one finalizer taken away)
