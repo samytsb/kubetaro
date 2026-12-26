@@ -1909,6 +1909,7 @@ mod tests {
                 marks: Default::default(),
                 labels: Vec::new(),
                 owners: Vec::new(),
+                volume: None,
                 meters: Default::default(),
                 deleted: false,
             });

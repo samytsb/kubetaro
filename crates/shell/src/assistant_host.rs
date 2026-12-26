@@ -421,7 +421,7 @@ impl AssistantHost {
             },
             HeldQuery::ScopeEvents { namespace } => scope_events(held, namespace.as_deref()),
             HeldQuery::Why(args) => why(held, &args),
-            HeldQuery::Issues => issues(held),
+            HeldQuery::Issues => issues(held.engine.issue_list()),
             HeldQuery::ProposeDelete { turn, call, args } => {
                 match propose_delete(held.kinds, &args) {
                     Ok(proposal) => {
@@ -898,10 +898,10 @@ fn why(held: &Held<'_>, args: &WhyArgs) -> HeldAnswer {
     }
 }
 
-fn issues(held: &Held<'_>) -> HeldAnswer {
-    let items: Vec<Value> = held
-        .engine
-        .issue_list()
+/// The open issues: what fails and since when. The numbers of an issue
+/// ([`kd_api::issues::IssueFacts`]) stay in the app.
+pub(crate) fn issues(list: &kd_api::issues::IssueList) -> HeldAnswer {
+    let items: Vec<Value> = list
         .open
         .iter()
         .take(Caps::ISSUES)

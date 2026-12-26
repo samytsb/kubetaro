@@ -57,7 +57,9 @@ impl TableRow for PodRow {
             SortColumn::Node => self.node.cmp(&other.node),
             // The column shows an age: the most recent creation has the smallest age.
             SortColumn::Age => other.created_at.cmp(&self.created_at),
-            SortColumn::Store
+            SortColumn::Filled
+            | SortColumn::FullIn
+            | SortColumn::Store
             | SortColumn::State
             | SortColumn::LastSuccess
             | SortColumn::Cell(_) => Ordering::Equal,
@@ -114,6 +116,8 @@ impl TableRow for ExternalSecretRow {
             | SortColumn::Restarts
             | SortColumn::Cpu
             | SortColumn::Memory
+            | SortColumn::Filled
+            | SortColumn::FullIn
             | SortColumn::Node
             | SortColumn::Age
             | SortColumn::Cell(_) => Ordering::Equal,

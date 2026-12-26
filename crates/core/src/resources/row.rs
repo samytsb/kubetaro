@@ -34,6 +34,19 @@ impl TableRow for GenericRow {
             SortColumn::Age => other.created_at.cmp(&self.created_at),
             SortColumn::Cpu => self.meters.cpu.used.cmp(&other.meters.cpu.used),
             SortColumn::Memory => self.meters.memory.used.cmp(&other.meters.memory.used),
+            // A volume that was not measured comes after every other one, the fullest first.
+            SortColumn::Filled => {
+                let filled = |row: &GenericRow| row.volume.and_then(|volume| volume.sort_key());
+                filled(self).cmp(&filled(other))
+            }
+            // Without a date, after every other one, the soonest first.
+            SortColumn::FullIn => {
+                let soonest = |row: &GenericRow| {
+                    let volume = row.volume.as_ref();
+                    volume.map_or(u32::MAX, kd_api::volume_usage::VolumeUse::soonest)
+                };
+                soonest(self).cmp(&soonest(other))
+            }
             SortColumn::Cell(index) => {
                 let index = usize::from(index);
                 compare_cells(self.cells.get(index), other.cells.get(index))

@@ -112,13 +112,15 @@ pub fn next_sort(current: SortSpec, clicked: SortColumn) -> SortSpec {
     }
 }
 
-/// The first direction of a column: largest first for severity, restarts, CPU and memory,
-/// smallest first otherwise.
+/// The first direction of a column: largest first for severity, restarts, CPU, memory and
+/// how full a volume is, smallest first otherwise.
 pub fn natural_direction(column: SortColumn) -> SortDirection {
     match column {
-        SortColumn::Severity | SortColumn::Restarts | SortColumn::Cpu | SortColumn::Memory => {
-            SortDirection::Descending
-        }
+        SortColumn::Severity
+        | SortColumn::Restarts
+        | SortColumn::Cpu
+        | SortColumn::Memory
+        | SortColumn::Filled => SortDirection::Descending,
         _ => SortDirection::Ascending,
     }
 }

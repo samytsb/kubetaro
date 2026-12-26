@@ -466,6 +466,7 @@ mod tests {
             marks: crate::view::ViewMarks::NONE,
             labels: vec![("kubernetes.io/os".to_string(), "linux".to_string())],
             owners: Vec::new(),
+            volume: None,
             meters: Default::default(),
             deleted: false,
         };

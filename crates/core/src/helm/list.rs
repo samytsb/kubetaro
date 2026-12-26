@@ -220,6 +220,7 @@ impl Releases {
             marks,
             labels: latest.labels.clone(),
             owners: Vec::new(),
+            volume: None,
             meters: Default::default(),
             deleted: false,
         })
