@@ -2834,6 +2834,23 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let html = render_with(fixture, ui, "assistant-settings-de", german(), configured());
     assert!(html.contains(">Assistent-Einstellungen<"));
 
+    // The test runs: its button is dimmed and keeps the focus, or Escape would reach nothing.
+    let (mut fixture, ui) = settings();
+    fixture.data.assistant.tested = None;
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-settings-test",
+        Catalog::french_utc(),
+        configured(),
+    );
+    let tag = &html[html.find("class=\"btn as-test\"").expect("the button")..];
+    let tag = &tag[..tag.find('>').expect("its end")];
+    assert!(
+        tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+        "{tag}"
+    );
+
     // The place of the key is named as each system names it: beside a saved key, then
     // under the field that takes a new one.
     for (page, place, saved, goes_to) in [

@@ -274,7 +274,9 @@ fn the_editor_opens_empty_and_checks_a_text() {
     let html = page("create-checking", fixture, ui);
     let shown = editor(&html);
     in_order(shown, &["Vérifiés : 1 sur 3", "Annuler", "Vérification…"]);
-    assert!(button(shown, "Vérification…").contains("disabled"));
+    let check = button(shown, "Vérification…");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(shown.contains("readonly"));
 
     // Without the cluster the text can be written, not checked.

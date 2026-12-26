@@ -579,8 +579,14 @@ pub fn dialog(view: &View) -> Element {
                 button {
                     class: "btn as-test",
                     r#type: "button",
-                    disabled: no_context || draft.busy || in_flight,
-                    onclick: move |_| save(&test_view, true),
+                    disabled: no_context,
+                    // Dimmed while it runs, and it keeps the focus.
+                    "aria-disabled": if draft.busy || in_flight { "true" },
+                    onclick: move |_| {
+                        if !in_flight {
+                            save(&test_view, true);
+                        }
+                    },
                     "{save_test_label}"
                 }
                 button {
@@ -592,7 +598,7 @@ pub fn dialog(view: &View) -> Element {
                 button {
                     class: "btn primary",
                     r#type: "button",
-                    disabled: draft.busy,
+                    "aria-disabled": if draft.busy { "true" },
                     onclick: move |_| save(&save_view, false),
                     "{save_label}"
                 }

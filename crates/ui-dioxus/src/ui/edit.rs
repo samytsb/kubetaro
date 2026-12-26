@@ -98,7 +98,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
         catalog.text(keys::EDIT_CHECK)
     };
     let reason = block_text(view, &state.key);
-    let disabled = checking || reason.is_some();
+    let disabled = reason.is_some();
     let described = reason.as_ref().map(|_| EDIT_REASON_ID);
     let title = reason.clone();
     let shown = if edit.base.is_some() {
@@ -143,6 +143,8 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                         class: "btn small primary",
                         r#type: "button",
                         disabled: disabled,
+                        // Dimmed while it runs, and it keeps the focus.
+                        "aria-disabled": if checking { "true" },
                         "aria-describedby": described,
                         onclick: move |_| {
                             let answers = check_view.host_data.peek().protected.answers;

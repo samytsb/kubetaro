@@ -222,7 +222,9 @@ fn a_refused_simulation_keeps_what_was_typed() {
     let html = render("helm-upgrade-checking", || {
         with_helm(page(upgrade(ChangeStep::Checking), type_values))
     });
-    assert!(button(&html, "Simulation par helm…").contains("disabled"));
+    let check = button(&html, "Simulation par helm…");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(html.contains("readonly"));
 }
 

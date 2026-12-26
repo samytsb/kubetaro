@@ -165,14 +165,15 @@ fn the_yaml_tab_edits_in_a_text_field_with_its_line_numbers() {
     assert!(!field.contains("readonly"), "{field}");
     assert!(html.contains("replicas: 3"), "the draft");
 
-    // Under way: "Vérification…", disabled, the field read only.
+    // Under way: "Vérification…", dimmed, the field read only.
     let mut ui = yaml_ui(Some(&draft));
     if let Some(edit) = ui.detail.as_mut().and_then(|detail| detail.edit.as_mut()) {
         edit.checking = Some(0);
     }
     let html = render(with_yaml(live_fixture(pod_detail())), ui);
     let check = button_tag(&html, ">Vérification…</button>");
-    assert!(check.contains("disabled"), "{check}");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     let field = &html[html.find("<textarea").expect("the text field")..];
     let field = &field[..field.find('>').unwrap_or(0)];
     assert!(field.contains("readonly"), "{field}");

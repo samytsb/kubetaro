@@ -196,7 +196,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
     });
     let reason = block_reason(&view.frame, ActionKind::Edit)
         .map(|(code, params)| reason_text(view, code, &params));
-    let disabled = checking || reason.is_some() || create.is_blank();
+    let disabled = reason.is_some() || create.is_blank();
     let described = reason.as_ref().map(|_| REASON_ID);
     let tooltip = reason.clone();
     let progress = data
@@ -290,6 +290,8 @@ fn editor(view: &View, create: &CreateUi) -> Element {
                         class: "btn primary",
                         r#type: "button",
                         disabled: disabled,
+                        // Dimmed while it runs, and it keeps the focus.
+                        "aria-disabled": if checking { "true" },
                         "aria-describedby": described,
                         onclick: move |_| check(&check_view),
                         "{check_label}"
