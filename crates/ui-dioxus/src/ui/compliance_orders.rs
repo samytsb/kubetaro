@@ -640,12 +640,12 @@ pub(super) fn popup(view: &View, request: &ConfirmationRequest) -> Option<(Eleme
 
 fn notes(view: &View, text: &OrderText) -> Element {
     rsx! {
+        {text.breaking.as_ref().map(|breaking| now(view, breaking))}
         div { class: "write-notes plain rul-effect",
             for (index , line) in text.effects.iter().enumerate() {
                 p { key: "{index}", "{line}" }
             }
         }
-        {text.breaking.as_ref().map(|breaking| now(view, breaking))}
         if !text.notes.is_empty() {
             div { class: "write-notes rul-undo", role: "note",
                 for (index , line) in text.notes.iter().enumerate() {

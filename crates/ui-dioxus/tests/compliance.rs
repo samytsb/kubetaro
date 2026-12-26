@@ -403,6 +403,7 @@ fn a_rule_that_will_refuse_names_what_it_would_refuse() {
             "8 objets",
             "cache-redis",
             "debug-tools",
+            "Ce qui tourne continue de tourner",
             "policies",
             "Annuler",
             "Bloquer",
