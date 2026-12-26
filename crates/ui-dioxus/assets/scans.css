@@ -8,8 +8,8 @@
 .center.scn > .fbar { position: sticky; top: 0; z-index: 2; background: var(--app); }
 .scn-read { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-again { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
-.scn-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
-.scn-again:disabled { color: var(--text-3); cursor: default; }
+.scn-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
+.scn-again[aria-disabled="true"] { color: var(--text-3); cursor: default; }
 .center.scn > .fbar .copied { flex: none; white-space: nowrap; }
 .btn.scn-quiet { background: transparent; }
 .btn.scn-quiet:hover { background: var(--hover-wash); }

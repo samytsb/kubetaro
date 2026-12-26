@@ -330,8 +330,12 @@ fn read_at(view: &View) -> Element {
                 r#type: "button",
                 title: "{title}",
                 "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::refresh()),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|_| crate::upgrade::refresh());
+                    }
+                },
                 {icons::sync(15)}
             }
         }
@@ -694,6 +698,7 @@ fn object(view: &View, object: &Object, on: bool) -> Element {
 /// in Secrets, so nothing reads them before a click.
 fn ask(view: &View, index: usize, ask: &Ask) -> Element {
     let click_view = view.clone();
+    let reading = ask.reading;
     rsx! {
         div { key: "ask-{index}", class: "upg-ask", role: "listitem",
             div {
@@ -703,8 +708,12 @@ fn ask(view: &View, index: usize, ask: &Ask) -> Element {
             button {
                 class: "btn small",
                 r#type: "button",
-                disabled: ask.reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::read_manifests()),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|_| crate::upgrade::read_manifests());
+                    }
+                },
                 "{ask.button}"
             }
         }

@@ -302,7 +302,8 @@ fn read_at(view: &View) -> Element {
     }
 }
 
-/// The button that reads again.
+/// The button that reads again: dimmed while it reads, never disabled, so that it keeps the
+/// focus.
 pub(super) fn again(
     label: &str,
     title: &str,
@@ -315,8 +316,12 @@ pub(super) fn again(
             r#type: "button",
             title: "{title}",
             "aria-label": "{label}",
-            disabled: reading,
-            onclick: move |_| click(),
+            "aria-disabled": if reading { "true" },
+            onclick: move |_| {
+                if !reading {
+                    click();
+                }
+            },
             {icons::sync(15)}
         }
     }

@@ -29,8 +29,8 @@
   width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
   border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
 }
-.cmp-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
-.cmp-again:disabled { opacity: 0.45; cursor: default; }
+.cmp-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
+.cmp-again[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
 /* ---------- The answer ---------- */
 .cmp-lede { margin: 0; padding: 14px 18px 0; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }

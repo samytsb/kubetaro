@@ -3315,4 +3315,66 @@ mod tests {
             assert_eq!(focused.borrow().last(), Some(&last), "{focused:?}");
         }
     }
+
+    /// The button that reads a page again is dimmed while it reads, and keeps the focus: a
+    /// button that is disabled gives it to the page, where no key works.
+    #[test]
+    fn the_button_that_reads_a_page_again_is_never_disabled() {
+        use crate::fixture::{access, compare, compliance, scans, sizing, talk, upgrade};
+        let mut who = access::who_report();
+        who.reading = true;
+        let mut talks = talk::allowed();
+        talks.reading = true;
+        let talk_ui = talk::ui_of(&talks);
+        let mut sides = compare::report();
+        sides.reading = true;
+        let mut before = upgrade::report(upgrade::answer());
+        before.reading = true;
+        let (images, rules) = (scans::reading_report(), compliance::reading_report());
+        for (class, fixture, initial) in [
+            (
+                "rgt-again",
+                access::access_fixture(who),
+                access::access_ui(),
+            ),
+            ("rgt-again", talk::talk_fixture(talks), talk_ui),
+            (
+                "cmp-again",
+                compare::compare_fixture(Some(sides)),
+                compare::compare_ui(),
+            ),
+            (
+                "rsz-again",
+                sizing::sizing_fixture(sizing::reading_report()),
+                sizing::sizing_ui(),
+            ),
+            ("scn-again", scans::scans_fixture(images), scans::scans_ui()),
+            (
+                "scn-again",
+                compliance::compliance_fixture(rules),
+                compliance::compliance_ui(),
+            ),
+            (
+                "upg-again",
+                upgrade::upgrade_fixture(Some(before)),
+                upgrade::upgrade_ui(),
+            ),
+        ] {
+            let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: None,
+            });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let at = html
+                .find(&format!("class=\"{class}\""))
+                .unwrap_or_else(|| panic!("no {class}"));
+            let tag = &html[at..at + html[at..].find('>').expect("its end")];
+            assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+            assert!(!tag.contains(" disabled"), "{tag}");
+        }
+    }
 }

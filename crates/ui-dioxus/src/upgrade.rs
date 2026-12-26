@@ -26,7 +26,7 @@ use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::upgrade::{keys, markdown_code, markdown_text};
 use kd_catalog::{Catalog, TextSegment};
 
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 use crate::text::display_safe;
 
@@ -1522,9 +1522,12 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshUpgrade)
 }
 
-/// Reads the manifests of the Helm releases.
+/// Reads the manifests of the Helm releases. The page gets the focus: the button that asks for
+/// them goes away with its line once they are read.
 pub fn read_manifests() -> Vec<Effect> {
-    send(Command::ReadUpgradeManifests)
+    let mut effects = send(Command::ReadUpgradeManifests);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// Does what Enter, or a click, does on the row `id`.
