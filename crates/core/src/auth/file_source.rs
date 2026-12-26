@@ -9,7 +9,9 @@ use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
+use crate::kubeconfig::files::read_capped;
 use crate::live::{
     AuthError, AuthProgress, AuthSpec, BearerSource, BoxFuture, ClientIdentity, CredentialSource,
     Credentials, HasCode, PemSource, RefreshReason, UnsupportedAuth,
@@ -90,26 +92,35 @@ pub(super) fn check_identity(
 
 /// Reads and trims a token file.
 fn read_token_file(path: &Path) -> Result<SecretString, AuthError> {
-    let unreadable = || AuthError::CredentialsUnreadable {
-        path: Some(path.to_path_buf()),
-    };
-    let content = std::fs::read_to_string(path).map_err(|_| unreadable())?;
+    let content = read_text(path)?;
     let token = content.trim();
     if token.is_empty() {
-        return Err(unreadable());
+        return Err(unreadable(path));
     }
-    Ok(SecretString::from(token.to_string()))
+    Ok(SecretString::from(token))
+}
+
+/// The text of `path`, wiped once it is dropped. Only a regular file, of a limited size: the
+/// connection waits for it.
+fn read_text(path: &Path) -> Result<Zeroizing<String>, AuthError> {
+    read_capped(path)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(Zeroizing::new)
+        .ok_or_else(|| unreadable(path))
+}
+
+fn unreadable(path: &Path) -> AuthError {
+    AuthError::CredentialsUnreadable {
+        path: Some(path.to_path_buf()),
+    }
 }
 
 /// The PEM text of `source`.
 fn read_pem(source: &PemSource) -> Result<SecretString, AuthError> {
     match source {
         PemSource::Inline(pem) => Ok(pem.clone()),
-        PemSource::File(path) => std::fs::read_to_string(path)
-            .map(SecretString::from)
-            .map_err(|_| AuthError::CredentialsUnreadable {
-                path: Some(path.clone()),
-            }),
+        PemSource::File(path) => read_text(path).map(|pem| SecretString::from(pem.as_str())),
     }
 }
 

@@ -72,10 +72,13 @@ pub(crate) fn read_capped(path: &Path) -> io::Result<Vec<u8>> {
     }
     let file = File::open(path)?;
     // The path may have changed since it was looked at: the file opened decides.
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(not_a_regular_file());
     }
-    let mut bytes = Vec::new();
+    // Its whole size at once: a buffer that grows leaves pieces of a key behind it.
+    let size = usize::try_from(metadata.len().min(MAX_FILE_BYTES)).unwrap_or_default();
+    let mut bytes = Vec::with_capacity(size + 1);
     file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(io::Error::new(
