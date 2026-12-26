@@ -210,13 +210,13 @@ def pictured(error):
 
 def told(error):
     """What the report says of a step that failed: the reason, then what was on the page instead."""
+    # The last lines of a trace are where it broke; the first ones are this file.
+    reason = "".join(traceback.format_exception(error, limit=-3)).rstrip()
     if isinstance(error, AssertionError):
-        reason = checked(error)
+        with contextlib.suppress(Exception):
+            reason = checked(error)
     elif isinstance(error, Failed):
-        reason = str(error)
-    else:
-        # The last lines are where it broke; the first ones are this file.
-        reason = "".join(traceback.format_exception(error, limit=-3)).rstrip()
+        reason = str(error) or reason
     return "\n".join(filter(None, [reason, getattr(pictured(error), "instead", "")]))
 
 
@@ -224,14 +224,13 @@ def checked(error):
     """An `assert` that does not hold: where, the line, and its message or else the values in it."""
     calls = [(frame, line) for frame, line in traceback.walk_tb(error.__traceback__)
              if frame.f_code.co_filename != __file__]
-    frame, line = calls[-1]
     places = [f"{pathlib.Path(frame.f_code.co_filename).name}:{line}" for frame, line in reversed(calls)]
-    source = pathlib.Path(frame.f_code.co_filename)
-    tests = [node.test for node in ast.walk(ast.parse(source.read_text() if source.exists() else ""))
-             if isinstance(node, ast.Assert) and node.lineno <= line <= node.end_lineno]
-    said = [f"{', from '.join(places)}: assert {ast.unparse(test)}" for test in tests] or [", from ".join(places)]
-    return "\n".join([*said, *([str(error)] if str(error) else [
-        f"{name} = {value}" for test in tests for name, value in values(frame, test)])])
+    frame, line = calls[-1]
+    source = pathlib.Path(frame.f_code.co_filename).read_text()
+    test = next(node.test for node in ast.walk(ast.parse(source))
+                if isinstance(node, ast.Assert) and node.lineno <= line <= node.end_lineno)
+    why = [str(error)] if str(error) else [f"{name} = {value}" for name, value in dict(values(frame, test)).items()]
+    return "\n".join([f"{', from '.join(places)}: assert {ast.unparse(test)}", *why])
 
 
 def values(frame, test):
@@ -260,7 +259,7 @@ STATES = {
 
 
 class Window:
-    # Every window of the scenario, and the step under way: a second window tells them too.
+    # Every window that `open_app` opened, and the title of the step under way: they share both.
     opened, doing = [], ""
 
     def __init__(self, app, out):
@@ -271,7 +270,6 @@ class Window:
         self.trouble = "no error on the bus"
         # The page as it was read last, and when each toast was there.
         self.last, self.toasts = [], {}
-        self.opened.append(self)
 
     def __enter__(self):
         return self
@@ -285,8 +283,9 @@ class Window:
         self.app.terminate()
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.app.wait(10)
-        for other in [other for other in self.opened if other.app.poll() is None][-1:]:
-            other.front()
+        before = [other for other in self.opened if other is not self and other.app.poll() is None]
+        if before:
+            before[-1].front()
 
     # --- the start ----------------------------------------------------------------------
 
@@ -367,7 +366,7 @@ class Window:
             node = Node(item, role, flat(name) or text, box, states, parent)
             node.tip = flat(item.get_description() or "")
             node.value = text if role in FIELDS else ""
-            node.text = text if role not in FIELDS and text != node.name else ""
+            node.text = "" if role in FIELDS or says(node.name, text) else text
             attributes = item.get_attributes() or {}
             node.id = attributes.get("html-id") or attributes.get("id") or ""
             node.attributes = attributes
@@ -459,10 +458,10 @@ class Window:
     def _instead(self, nodes, began):
         """The popup in the way, the last toasts that came and went, and the first lines of the page."""
         over = self._over(nodes)
-        lines = self._lines(nodes, over)[:12]
+        lines = list(dict.fromkeys(self._lines(nodes, over)))[:12]
         there = self._toasts(nodes)
         went = [text for text, last in self.toasts.items() if last >= began and text not in there]
-        lines += [text for text in there[-3:] if not any(line in text for line in lines)]
+        lines += [text for text in there[-3:] if not says(" ".join(lines), text)]
         return "\n".join([
             *(f"in the way: {node.role} {node.name!r}" for node in over),
             *(f"it said for a moment: {text!r}" for text in went[-3:]),
@@ -498,7 +497,7 @@ class Window:
             whole = after if found else whole
         return flat(" ".join([whole, *(
             text for node in nodes if sidebar or bar is None or not node.inside(bar)
-            for text in (drawn(node.name) if node.role == "section" else node.name, node.text, node.value)
+            for text in (drawn(node.name), drawn(node.text), node.value)
             if text and not (bar is not None and bar.inside(node))
         )]))
 
@@ -651,9 +650,11 @@ class Window:
     def tab(self, name):
         """Shows the tab `name`: a count, or "En échec", may come after it. "Pourquoi" comes late, once
         the app knows that there is something to say."""
+        def look():
+            found = self.find(name, role="page tab", whole=False)
+            return found and "selected" in found.states
         self.click(name, role="page tab", whole=False, timeout=60)
-        self.wait_for(f"the tab {name!r} is not the one shown", lambda: "selected" in self.find(
-            name, role="page tab", whole=False).states)
+        self.wait_for(f"the tab {name!r} is not the one shown", look)
 
     def dialog(self, title):
         """The dialog that is open under this title, or None: its own name or its heading."""
@@ -742,7 +743,7 @@ class Window:
 
     def _entry_shown(self, nodes):
         """The entry of the page shown, or the first one: a few pages have none."""
-        links = [node for node in self._sidebar(nodes).all() if node.role == "link" and node.shown()]
+        links = [node for node in self._sidebar(nodes).all() if node.role == "link"]
         title = next((node.name for node in nodes if node.role == "heading" and node.shown()), "")
         return next((link for link in links if self._names(link, title)), links[0])
 
@@ -769,12 +770,12 @@ class Window:
         """The pictures of a step. When it failed: the one of the moment it failed, if there is one, and
         one of each other window."""
         kept = pictured(error)
-        stems = [kept.picture] if kept else []
+        found = [kept.window.out / kept.picture] if kept else []
         for window in [self, *(other for other in self.opened if error and other is not self)]:
             if not (kept and window is kept.window):
                 with contextlib.suppress(Exception):
-                    stems.append(os.path.relpath(window.out / window._picture(title), self.out))
-        return stems
+                    found.append(window.out / window._picture(title))
+        return [os.path.relpath(path, self.out) for path in found]
 
     def _picture(self, title):
         """A picture, or the last page that the window said when it is closed by now."""
@@ -793,7 +794,7 @@ class Window:
             yield
         except Exception as error:  # noqa: BLE001: a step may fail in any way
             failure = error
-        seconds = time.time() - started
+        seconds, Window.doing = time.time() - started, ""
         stems = self._pictures(title, failure)
         problem = self._tidy(told(failure)) if failure else None
         self.steps.append((title, problem, stems, seconds))
@@ -832,4 +833,5 @@ def open_app(program, out, *arguments):
     window = Window(app, out)
     window.wait_open()
     window.wait_page()
+    Window.opened.append(window)
     return window
