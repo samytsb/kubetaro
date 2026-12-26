@@ -57,16 +57,17 @@ fn report(about: (&str, &str), results: &[(&str, &str, &str, &str)]) -> FakeResp
     FakeResponse::json(200, &body.to_string())
 }
 
-/// The columns of reports: name, object, and how many rules it breaks.
+/// The columns of reports, after the one the API server puts first: name, object, and how many
+/// rules it breaks.
 fn heads(rows: &[(&str, (&str, &str), u32)]) -> FakeResponse {
-    let columns: Vec<Value> = ["Kind", "Name", "Pass", "Fail", "Warn", "Error"]
+    let columns: Vec<Value> = ["Name", "Kind", "Name", "Pass", "Fail", "Warn", "Error"]
         .iter()
         .map(|name| json!({"name": name, "type": "string"}))
         .collect();
     let rows: Vec<Value> = rows
         .iter()
         .map(|(name, about, fail)| {
-            json!({"cells": [about.0, about.1, 3, fail, 0, 0], "object": {"metadata":
+            json!({"cells": [name, about.0, about.1, 3, fail, 0, 0], "object": {"metadata":
                 {"name": name, "namespace": "shop",
                     "creationTimestamp": "2026-12-26T11:00:00Z"}}})
         })
