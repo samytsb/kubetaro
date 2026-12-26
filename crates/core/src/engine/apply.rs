@@ -288,6 +288,9 @@ impl Engine {
             }
             // Symbols of objects that disappeared with the relist.
             self.interner.purge_unused();
+            if scope.kind == Kind::Pod {
+                self.recount_usage();
+            }
         }
         if scope.namespace.is_none() {
             // A cluster-wide list covers every namespace: narrower scopes left by the
