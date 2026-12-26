@@ -247,6 +247,26 @@ async fn two_refusals_of_one_check_are_said_once() {
     assert_eq!(said, [&UpgradeRead::Workloads, &UpgradeRead::Webhooks]);
 }
 
+/// Of two reasons, the one the user can do something about.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_is_said_before_another_reason() {
+    let server = cluster(vec![
+        (
+            "/apis/apps/v1/deployments",
+            FakeResponse::json(200, "not a list"),
+        ),
+        ("/apis/apps/v1/statefulsets", refused()),
+    ]);
+    let reading = read(&server).await;
+    let [missing] = reading.missing.as_slice() else {
+        panic!("one check: {:?}", reading.missing);
+    };
+    assert_eq!(
+        gap(missing, "prod", None).command.as_deref(),
+        Some("kubectl auth can-i list statefulsets.apps --all-namespaces --context=prod"),
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_kind_that_was_not_read_is_said_once() {
     let plural = "horizontalpodautoscalers";

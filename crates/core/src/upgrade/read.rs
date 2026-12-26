@@ -118,8 +118,9 @@ pub async fn read(transport: &dyn ApiTransport) -> Reading {
         .ok();
     missing.extend(not_drained);
     missing.extend(not_answered);
-    missing.sort_by(|a, b| a.read.cmp(&b.read));
     // One line for a check: several versions of a kind can leave, and a check can have two lists.
+    // A refusal is the reason the user can do something about.
+    missing.sort_by_cached_key(|own| (own.read.clone(), own.why != GapWhy::Forbidden));
     missing.dedup_by(|a, b| a.read == b.read);
     Reading {
         version,
