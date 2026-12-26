@@ -343,7 +343,8 @@ fn values(
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         {heading(label.clone(), rsx! {
@@ -387,9 +388,7 @@ fn values(
                     let element = event.data();
                     editor_handle.set(Some(element.clone()));
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| field_focus(&focus_view, true),

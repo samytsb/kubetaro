@@ -125,7 +125,8 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         div { class: "yaml-bar",
@@ -177,9 +178,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                     // The field takes the focus when it shows, unless the user went
                     // elsewhere while the YAML was read.
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| {

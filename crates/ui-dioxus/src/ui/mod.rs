@@ -291,6 +291,9 @@ pub struct Handles {
     pub shell: Signal<Option<Rc<MountedData>>>,
     /// The tabs of that panel, for the arrows.
     pub shell_tabs: CopyValue<HashMap<kd_api::pod_shell::ShellId, Rc<MountedData>>>,
+    /// How many times the focus was asked for: the last one asked has it, whichever answer of
+    /// the page comes last ([`focus`], [`take_focus`]).
+    focus_turn: CopyValue<u64>,
 }
 
 /// Remembers a mounted line of the chain shown that the keyboard can focus.
@@ -358,7 +361,16 @@ impl Handles {
             editor: Signal::new(None),
             shell: Signal::new(None),
             shell_tabs: CopyValue::new(HashMap::new()),
+            focus_turn: CopyValue::new(0),
         }
+    }
+
+    /// Asks for the focus: says, later, whether nobody asked for it since.
+    fn focus_turn(self) -> impl Fn() -> bool {
+        let mut turn = self.focus_turn;
+        turn += 1;
+        let mine = *turn.peek();
+        move || *turn.peek() == mine
     }
 
     fn get(&self, target: FocusTarget) -> Option<Rc<MountedData>> {
@@ -1615,30 +1627,47 @@ async fn scroll_below(
 /// gone: a removed element answers its rectangle query with an error or an empty
 /// rectangle (a detached element has no box). The handle is read again after the
 /// check, so that an element mounted by the render that removed the old one gets the
-/// focus. The keys of the window keep working either way: `.app` holds them.
+/// focus. The keys of the window keep working either way: `.app` holds them. When the focus was
+/// asked for again meanwhile, this one gives up.
 pub fn focus(handles: Handles, target: FocusTarget) {
     let element = handles.get(target);
     let app = handles.app.peek().clone();
+    let last = handles.focus_turn();
     spawn(async move {
         if let Some(element) = element
             && in_page(&element).await
         {
-            // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
-            let _ = element.set_focus(true).await;
+            if last() {
+                // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         if let Some(element) = handles.get(target)
             && in_page(&element).await
         {
-            let _ = element.set_focus(true).await;
+            if last() {
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         // The terminal of a shell that just opened: it takes the focus as it is drawn.
         if target == FocusTarget::Shell {
             return;
         }
-        if let Some(app) = app {
+        if let Some(app) = app.filter(|_| last()) {
             let _ = app.set_focus(true).await;
+        }
+    });
+}
+
+/// Gives the DOM focus to a field that just came on screen, unless it is asked for again
+/// meanwhile.
+pub(super) fn take_focus(handles: Handles, element: Rc<MountedData>) {
+    let last = handles.focus_turn();
+    spawn(async move {
+        if last() {
+            let _ = element.set_focus(true).await;
         }
     });
 }
@@ -3110,8 +3139,10 @@ mod tests {
     use std::cell::Cell;
     use std::future::Future;
     use std::pin::{Pin, pin};
-    use std::task::{Context, Waker};
+    use std::task::{Context, Poll, Waker};
 
+    use dioxus::html::geometry::PixelsRect;
+    use dioxus::html::geometry::euclid::{Point2D, Size2D};
     use dioxus::html::{MountedResult, RenderedElementBacking};
 
     use super::*;
@@ -3212,5 +3243,64 @@ mod tests {
         dom.rebuild_in_place();
         settle(&mut dom);
         assert_eq!(drawn.1.get(), Some(5));
+    }
+
+    /// An element of the page that says it takes the focus. The page answers where it is one
+    /// turn late, as the webview does.
+    struct Focusable(&'static str, Rc<RefCell<Vec<&'static str>>>);
+
+    impl RenderedElementBacking for Focusable {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn get_client_rect(&self) -> Pin<Box<dyn Future<Output = MountedResult<PixelsRect>>>> {
+            let mut asked = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut asked, true) {
+                    let size = Size2D::new(100.0, 20.0);
+                    return Poll::Ready(Ok(PixelsRect::new(Point2D::zero(), size)));
+                }
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }))
+        }
+
+        fn set_focus(&self, _focus: bool) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.borrow_mut().push(self.0);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The drawer is asked for the focus, its editor comes on screen, then Escape is pressed
+    /// in it when the context says so.
+    fn edits() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        let escape = use_context::<bool>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| Rc::new(MountedData::new(Focusable(name, focused.clone())));
+            handles.app.set(Some(element("window")));
+            handles.detail.set(Some(element("drawer")));
+            focus(handles, FocusTarget::Detail);
+            take_focus(handles, element("editor"));
+            if escape {
+                focus(handles, FocusTarget::Detail);
+            }
+        });
+        rsx! {}
+    }
+
+    #[test]
+    fn the_last_one_asked_for_has_the_focus() {
+        for (escape, last) in [(false, "editor"), (true, "drawer")] {
+            let focused = Rc::new(RefCell::new(Vec::new()));
+            let mut dom = VirtualDom::new(edits)
+                .with_root_context(focused.clone())
+                .with_root_context(escape);
+            dom.rebuild_in_place();
+            settle(&mut dom);
+            assert_eq!(focused.borrow().last(), Some(&last), "{focused:?}");
+        }
     }
 }
