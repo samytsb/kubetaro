@@ -522,13 +522,14 @@ impl View {
             &self.frame,
         );
         clusters::after_change(self.state);
-        narrow_issues(
+        let moved = narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
             self.catalog(),
         );
         let mut shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
         shown.extend(settle_rule(&mut self.state.clone(), self.host_data));
+        shown.extend(moved.map(Effect::RevealIssue));
         run_effects(shown, self);
     }
 }
@@ -1117,7 +1118,8 @@ pub(crate) fn narrow_issues(
 }
 
 /// Keeps the highlight of the Issues screen on an issue of its tab when a new list
-/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to.
+/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to, while
+/// the list is on screen: elsewhere the rows are not in the page.
 pub(crate) fn reconcile_issues(
     state: &mut Signal<UiState>,
     data: &Signal<HostData>,
@@ -1126,10 +1128,11 @@ pub(crate) fn reconcile_issues(
     let mut next = state.peek().clone();
     let moved = crate::issues::reconcile(&mut next, data.shown_issues());
     let moved = crate::clusters::show_awaited(&mut next, data.shown_issues()).or(moved);
+    let listed = next.screen == Screen::Issues && next.detail.is_none();
     if next != *state.peek() {
         state.set(next);
     }
-    moved
+    moved.filter(|_| listed)
 }
 
 /// Sends the `StartLogs` the UI waits to send, once the detail of its Pod is there
@@ -1469,15 +1472,21 @@ fn reveal_issue(handles: Handles, key: &str) {
 
 /// [`reveal_issue`], with the row `second` that stays under the filter row.
 fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
-    let item = handles.issue_rows.read().get(key).cloned();
-    let scroller = handles.table.peek().clone();
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
-    let (Some(item), Some(scroller)) = (item, scroller) else {
+    let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
+    let bar = handles.filter_row.peek().clone();
+    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
+    let key = key.to_string();
     spawn(async move {
-        let _ = scroll_below(&item, &scroller, &bars).await;
+        // A row the same change adds is mounted once it is drawn: before the page answers.
+        if scroller.get_scroll_offset().await.is_err() {
+            return;
+        }
+        let item = handles.issue_rows.read().get(&key).cloned();
+        if let Some(item) = item {
+            let _ = scroll_below(&item, &scroller, &bars).await;
+        }
     });
 }
 
@@ -2611,9 +2620,10 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     clusters::after_change(state);
-    narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
+    let moved = narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let mut shown = resolve_show_pending(&mut state, &view.frame);
     shown.extend(settle_rule(&mut state, view.host_data));
+    shown.extend(moved.map(Effect::RevealIssue));
     run_effects(shown, view);
     handled
 }
@@ -2671,8 +2681,8 @@ impl Pump {
         let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
         let dropped = drop_vanished_namespaces(&mut self.state, &frame);
-        narrow_issues(&mut self.state, &mut self.data, &self.catalog);
-        if let Some(key) = reconcile_issues(&mut self.state, &self.data) {
+        let moved = narrow_issues(&mut self.state, &mut self.data, &self.catalog);
+        if let Some(key) = reconcile_issues(&mut self.state, &self.data).or(moved) {
             reveal_issue(self.handles, &key);
         }
         // The host accepted a delete: its detail, if open, goes back to its list. And
