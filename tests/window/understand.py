@@ -631,7 +631,7 @@ def overview(window, cluster):
         becomes(window, "checked", "1 h", "radio button")
         window.shot("the overview over an hour")
         try:
-            says_not(window, "app fermée")
+            says_not(window, "rien de compté")
         finally:
             window.key("2")
 

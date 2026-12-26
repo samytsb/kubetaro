@@ -55,8 +55,8 @@ pub mod keys {
     /// "{time} is before the history of this app.": a moment before the first period of
     /// the history (O5).
     pub const PAST_BEFORE: &str = "room.past_before";
-    /// "The app was closed at {time}: nothing was counted.": a period when the app was
-    /// closed (O5).
+    /// "Nothing was counted at {time}: app closed, or a list being read again.": a period
+    /// without a count (O5).
     pub const PAST_CLOSED: &str = "room.past_closed";
     /// "See the Events": a button of the headline when all is well.
     pub const SEE_EVENTS: &str = "room.see_events";
@@ -166,7 +166,7 @@ pub mod keys {
 
     /// ", and {count} waiting" (counted): after the title of the lead chart.
     pub const AND_WAITING: &str = "room.and_waiting";
-    /// "app closed": over a hole of the charts.
+    /// "nothing counted": over a hole of the charts.
     pub const APP_CLOSED: &str = "room.app_closed";
     /// "{value} cores" (counted): a figure of the free room.
     pub const CORES: &str = "room.cores";

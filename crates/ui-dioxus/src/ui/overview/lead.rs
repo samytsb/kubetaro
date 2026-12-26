@@ -259,7 +259,7 @@ fn legend_whole(page: &Page<'_>) -> f64 {
     items.sum::<f64>() - gap
 }
 
-/// The times when the app was closed, hatched over every row, with the Pods that must have
+/// The times without a count, hatched over every row, with the Pods that must have
 /// been failing already.
 fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves) -> Element {
     // Over what runs, no curve has its peak there: the hatching has the whole height.
@@ -846,10 +846,10 @@ fn legend(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     }
 }
 
-/// "app fermée" and its hours, over each hole that is wide enough to say it.
+/// "rien de compté" and its hours, over each hole that is wide enough to say it.
 fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     let catalog = page.catalog();
-    let closed = catalog.text(keys::APP_CLOSED);
+    let nothing = catalog.text(keys::APP_CLOSED);
     // In the middle of the free height; over what runs, where its line would go on.
     let top = if flows {
         words(page, plot, flows).foot - page.deck.size.pick(10.0, 14.0)
@@ -873,7 +873,7 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
         let fits = ui_text_width(&hours, font, Weight::Regular) * 0.95 < width + 8.0;
         Some(rsx! {
             p { key: "{index}", class: "lead-hole f-micro", left: "{round1(left)}px", top: "{round1(top)}px", width: "{round1(width)}px",
-                span { "{closed}" }
+                span { "{nothing}" }
                 if fits {
                     span { class: "hours", "{hours}" }
                 }

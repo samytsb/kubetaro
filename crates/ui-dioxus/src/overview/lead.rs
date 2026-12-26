@@ -104,7 +104,8 @@ pub fn points(series: &OverviewSeries, now: Option<&PodCounts>) -> Vec<Point> {
         .collect()
 }
 
-/// A time when the app was closed, between two periods it counted.
+/// A time without a count, between two periods that have one: the app was closed, or it read
+/// a list again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
     /// Its start.

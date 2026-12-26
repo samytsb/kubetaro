@@ -2136,7 +2136,9 @@ one refresh: the number, the last point of its curve, the legend, the namespaces
 cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
-hour". A period when the app was closed is hatched and named, never a zero. The restarts,
+hour". A period without a count (the app was closed, or a list was being read again) is
+hatched and says "rien de compté", never a zero; a history begins at its first minute, and
+what is before it is no such period. The restarts,
 the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
 not counted: they would all fall in the minute the app is back. The failing count is the
 one of the sidebar and of the list.
@@ -2244,8 +2246,8 @@ by the range. While one is pointed at or pinned:
   "Les Nodes et les namespaces ne montrent que les Pods encore en échec maintenant.", the
   zones count "52 encore", the list "3 problèmes encore ouverts". A Pod whose start is not
   known counts as failing before any moment; an issue whose start is not known is not listed.
-- "L'app était fermée à HH:MM : rien n'a été compté." for a period when the app was closed,
-  and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
+- "Rien n'a été compté à HH:MM : app fermée, ou liste en cours de relecture." for a period
+  without a count, and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
 
 The live data goes on arriving meanwhile, and shows at once when the moment is released.
 
