@@ -85,9 +85,9 @@ pub struct Card {
     pub breakers: Vec<Breaker>,
     /// Those the engine could not check, and why.
     pub unchecked: Vec<Breaker>,
-    /// How many break it, all counted.
+    /// How many objects break it. Of violations, only those listed say which objects they are.
     pub total: u32,
-    /// "And 14 other objects."
+    /// "And 14 other objects.", or that the list is cut.
     pub more: Option<String>,
     /// Its parts, when they differ or when there are several.
     pub parts: Vec<PartRow>,
@@ -145,12 +145,17 @@ impl Reader<'_> {
                 except: None,
             })
             .collect();
-        // Violations and objects are not the same number: only what is counted alike is left.
-        let more = match rule.finding {
-            PolicyFinding::Objects { total, .. } => {
-                (total as usize).saturating_sub(rule.objects.len())
+        // Violations and objects are not the same number: an object can have several.
+        let listed = rule.objects.len();
+        let (total, more) = match rule.finding {
+            PolicyFinding::Violations { cut, .. } => {
+                (amount(listed), cut.then(|| self.text(keys::FACT_CUT)))
             }
-            _ => 0,
+            finding => {
+                let more = (finding.count() as usize).saturating_sub(listed);
+                let more = (more > 0).then(|| self.more_objects(more));
+                (finding.count(), more)
+            }
         };
         Card {
             mode: self.mode(rule),
@@ -163,8 +168,8 @@ impl Reader<'_> {
             says_of: self.with(keys::SAYS_OF, &[("tool", tool)]),
             breakers,
             unchecked,
-            total: rule.finding.count(),
-            more: (more > 0).then(|| self.more_objects(more)),
+            total,
+            more,
             parts: self.parts(rule),
             overrides: self.overrides(&rule.overrides),
             exceptions: checks(rule).then(|| {

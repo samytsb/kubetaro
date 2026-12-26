@@ -3981,6 +3981,8 @@ that break it with what the engine says, its exceptions, what it applies to, its
 not have the same mode, who manages it, and its YAML. An object opens its workload, on a click.
 - The objects that the engine could not check are in a part of their own, with its message: nothing
   is known of them, so they are in no count and in no list of who breaks the rule.
+- A workload that breaks a rule of Gatekeeper several times has one row with all the reasons. The
+  title of the table counts the rows, and the sentence above counts the violations (X12).
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.

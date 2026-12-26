@@ -384,6 +384,25 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     assert_eq!(reading, None);
 }
 
+// ---------------------------------------------------------------- a rule opened
+
+fn card(rule: &PolicyRule) -> rule::Card {
+    rule::card(&catalog(), &report(), rule, COMPLIANCE_NOW)
+}
+
+/// The title counts who does not respect the rule, and the sentence what the audit counted.
+#[test]
+fn the_title_of_a_table_counts_its_rows_not_the_violations() {
+    let report = report();
+    let owner = card(named(&report, "required-owner"));
+    assert_eq!((owner.total, owner.breakers.len()), (6, 6));
+    assert_eq!(owner.more, Some(catalog().text(keys::FACT_CUT)));
+    assert!(owner.lede.contains("134 violations"), "{}", owner.lede);
+
+    let requests = card(named(&report, REQUESTS));
+    assert_eq!((requests.total, requests.more), (8, None));
+}
+
 // ---------------------------------------------------------------- the orders
 
 #[test]
