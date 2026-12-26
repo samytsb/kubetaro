@@ -125,7 +125,7 @@ pub(super) type Tell = Arc<dyn Fn(ComparePart) + Send + Sync>;
 
 /// The version of the ExternalSecrets of a cluster, if it has them. One that could not be asked
 /// is tried; one the app does not read is not an absence.
-async fn store_version(transport: &dyn ApiTransport) -> Result<Option<String>, GapWhy> {
+pub(super) async fn store_version(transport: &dyn ApiTransport) -> Result<Option<String>, GapWhy> {
     match discover_eso(transport).await {
         EsoApi::Served { version } => Ok(Some(version)),
         EsoApi::Unknown => Ok(Some("v1".to_string())),
@@ -135,7 +135,7 @@ async fn store_version(transport: &dyn ApiTransport) -> Result<Option<String>, G
 }
 
 /// `version`, for [`read_side`].
-fn of(version: &Result<Option<String>, GapWhy>) -> Result<Option<&str>, GapWhy> {
+pub(super) fn of(version: &Result<Option<String>, GapWhy>) -> Result<Option<&str>, GapWhy> {
     version.as_ref().map(Option::as_deref).map_err(|why| *why)
 }
 
