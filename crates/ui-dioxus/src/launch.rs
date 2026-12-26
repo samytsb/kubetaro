@@ -21,9 +21,9 @@ use kd_shell::settings::PreferencesWriter;
 use kd_tokens::FontPlan;
 use kd_tokens::room::Light;
 
+use crate::clusters::ClusterNews;
 use crate::frame::SidebarFold;
 use crate::light::of_pref;
-use crate::clusters::ClusterNews;
 use crate::new_version::VersionNews;
 use crate::page::{ASSET_SCHEME, AssetServer, index_html};
 use crate::ui::{App, AppContext};

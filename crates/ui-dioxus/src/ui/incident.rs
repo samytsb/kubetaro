@@ -54,12 +54,14 @@ fn recorded(view: &View, detail: &DetailView) -> bool {
 fn failure_of(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
     let fails = super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view);
     let issues = view.data.issues.as_deref();
-    crate::changes::failure_of_detail(detail, fails && recorded(view, detail), issues).or_else(|| {
-        fails.then(|| ChangeFocus {
-            object: detail.key.clone(),
-            at: detail.computed_at,
-        })
-    })
+    crate::changes::failure_of_detail(detail, fails && recorded(view, detail), issues).or_else(
+        || {
+            fails.then(|| ChangeFocus {
+                object: detail.key.clone(),
+                at: detail.computed_at,
+            })
+        },
+    )
 }
 
 /// What the report is about: the problem highlighted on the page of the problems (`None`), or

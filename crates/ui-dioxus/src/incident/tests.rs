@@ -746,6 +746,7 @@ fn the_usage_is_the_one_the_app_read_then_the_one_of_prometheus() {
             points: vec![point(600, 90), point(170, 188), point(164, 511)],
             step: 60_000,
             containers_only: false,
+            volume: Vec::new(),
         }),
         failed: None,
     });
