@@ -44,7 +44,7 @@ pub struct ExceptionRow {
     pub reason: Option<String>,
     /// Why it does nothing.
     pub off: Option<String>,
-    /// Until when, and for which other rules.
+    /// Its name when nothing else tells it, until when, and for which other rules.
     pub notes: Vec<String>,
     /// How to take it away.
     pub remove: Option<Removal>,
@@ -303,6 +303,13 @@ impl Reader<'_> {
             ExceptionCovers::Written => (self.text(keys::EXC_WRITTEN), String::new()),
         };
         let mut notes = Vec::new();
+        // Several can say the same: only their names tell them.
+        if let (ExceptionCovers::Everything | ExceptionCovers::Written, Some(key)) =
+            (&exception.covers, &exception.key)
+        {
+            let namespace = key.namespace.as_deref().unwrap_or_default();
+            notes.push(safe(&format!("{namespace}/{}", key.name)));
+        }
         if let Some(at) = exception
             .ends_at
             .filter(|_| exception.works != ExceptionWorks::Ended)

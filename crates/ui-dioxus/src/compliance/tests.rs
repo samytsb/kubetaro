@@ -403,6 +403,35 @@ fn the_title_of_a_table_counts_its_rows_not_the_violations() {
     assert_eq!((requests.total, requests.more), (8, None));
 }
 
+/// Each one has a button that deletes it.
+#[test]
+fn two_exceptions_that_only_their_yaml_says_are_told_by_their_names() {
+    use kd_api::compliance::{ExceptionCovers, ExceptionWorks, PolicyException};
+    let kind = rule_key(PolicyFamily::Kyverno, "x").kind;
+    let own = |name: &str, covers: ExceptionCovers| PolicyException {
+        key: Some(ObjectKey::namespaced(kind, "security", name)),
+        covers,
+        reason: String::new(),
+        ends_at: None,
+        works: ExceptionWorks::Yes,
+        also_for: Vec::new(),
+    };
+    let mut rule = named(&report(), REQUESTS).clone();
+    rule.exceptions = vec![
+        own("excused", ExceptionCovers::Written),
+        own("expired", ExceptionCovers::Written),
+        own("all", ExceptionCovers::Everything),
+    ];
+    let first: Vec<Option<String>> = card(&rule)
+        .exceptions
+        .expect("its exceptions")
+        .into_iter()
+        .map(|own| own.notes.into_iter().next())
+        .collect();
+    let names = ["security/excused", "security/expired", "security/all"];
+    assert_eq!(first, names.map(|name| Some(name.to_string())));
+}
+
 // ---------------------------------------------------------------- the orders
 
 #[test]

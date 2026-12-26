@@ -3988,7 +3988,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   of a registry that a rule names is a name, never its content.
 - The conditions of a rule of Kyverno that must hold together (`match.all`) are never said to cover
   more than they do: the page gives their kinds and their namespaces, and says that other conditions
-  narrow them. An exception written that way is said by its YAML.
+  narrow them. An exception written that way is said by its YAML, with its name: several can read the
+  same, and "Retirer…" deletes one.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.
