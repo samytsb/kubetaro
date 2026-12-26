@@ -77,6 +77,10 @@ pub mod keys {
     pub const TITLE_NODE: &str = "issues.title.node";
     /// "{name} is waiting for a volume".
     pub const TITLE_CLAIM_PENDING: &str = "issues.title.claim_pending";
+    /// "{name} is {share} full".
+    pub const TITLE_VOLUME_FULL: &str = "issues.title.volume_nearly_full";
+    /// "{name} is nearly out of inodes ({share} used)".
+    pub const TITLE_VOLUME_INODES: &str = "issues.title.volume_no_inodes";
     /// "{name} cannot renew".
     pub const TITLE_CANNOT_RENEW: &str = "issues.title.cannot_renew";
     /// "{name} expired".
@@ -229,6 +233,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_UNAVAILABLE,
     keys::TITLE_NODE,
     keys::TITLE_CLAIM_PENDING,
+    keys::TITLE_VOLUME_FULL,
+    keys::TITLE_VOLUME_INODES,
     keys::TITLE_CANNOT_RENEW,
     keys::TITLE_EXPIRED,
     keys::TITLE_EXPIRES,

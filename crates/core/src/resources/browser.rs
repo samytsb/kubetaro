@@ -10,7 +10,8 @@
 //! sends the rows of those tables here as one ([`KindBrowser::open`] with their scope).
 //!
 //! The rows of the Nodes also show the CPU and memory used, which no Node object holds
-//! ([`KindBrowser::set_node_meters`]).
+//! ([`KindBrowser::set_node_meters`]), and those of the PersistentVolumeClaims how full their
+//! volumes are ([`KindBrowser::set_volumes`]).
 //!
 //! Rows live in memory only: nothing here writes the store.
 
@@ -21,9 +22,14 @@ use kd_api::resources::{
 };
 use kd_api::usage::Meters;
 use kd_api::view::{NamespaceFilter, TableId};
+use kd_api::volume_usage::VolumeUse;
 use kd_api::{CommandMessage, ObjectKey, UnixMillis};
 
 use crate::table::{CommandOutcome, PUBLISH_INTERVAL_MS, Table, is_stale_command};
+use crate::usage_history::{ClaimFacts, VolumesSeen};
+
+/// The plural name of the PersistentVolumeClaims.
+const CLAIMS: &str = "persistentvolumeclaims";
 
 /// What the fetcher of a kind (the live list and watch) sends.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,10 +82,13 @@ pub struct KindBrowser {
     buffer: Option<BTreeMap<ObjectKey, GenericRow>>,
     /// What each Node uses, is asked for and offers, by its name.
     node_meters: HashMap<String, Meters>,
+    /// How full the volumes of the claims are.
+    volumes: VolumesSeen,
     context_gen: u64,
     view_gen: u64,
     rows_changed: bool,
-    /// Only the CPU and memory of the rows changed: published, but not counted as a change
+    /// Only the CPU and memory of the rows changed, or how full their volumes are: published, but
+    /// not counted as a change
     /// of the objects.
     meters_changed: bool,
     header_changed: bool,
@@ -118,6 +127,7 @@ impl KindBrowser {
             carried_uids: BTreeMap::new(),
             buffer: None,
             node_meters: HashMap::new(),
+            volumes: VolumesSeen::default(),
             context_gen: 0,
             view_gen: 0,
             rows_changed: true,
@@ -254,6 +264,7 @@ impl KindBrowser {
         *self = KindBrowser {
             namespace: std::mem::take(&mut self.namespace),
             node_meters: std::mem::take(&mut self.node_meters),
+            volumes: std::mem::take(&mut self.volumes),
             context_gen: self.context_gen,
             view_gen: self.view_gen,
             ..KindBrowser::new()
@@ -262,9 +273,35 @@ impl KindBrowser {
 
     /// Whether the open table lists the Nodes.
     fn shows_nodes(&self) -> bool {
+        self.shows("nodes")
+    }
+
+    /// Whether the open table lists the core kind `plural`.
+    fn shows(&self, plural: &str) -> bool {
         self.kind
             .as_ref()
-            .is_some_and(|kind| kind.group.is_empty() && kind.plural == "nodes")
+            .is_some_and(|kind| kind.group.is_empty() && kind.plural == plural)
+    }
+
+    /// Takes how full the volumes are after a reading of the Prometheus, and writes it into the
+    /// rows when the PersistentVolumeClaims are open.
+    pub fn set_volumes(&mut self, volumes: VolumesSeen) {
+        self.volumes = volumes;
+        if !self.shows(CLAIMS) {
+            return;
+        }
+        let found: Vec<(ObjectKey, Option<VolumeUse>)> = self
+            .table_rows()
+            .map(|row| (row.key.clone(), self.volume_of(row)))
+            .collect();
+        for (key, volume) in found {
+            self.meters_changed |= self.table.refresh(&key, |row| row.volume = volume);
+        }
+    }
+
+    fn volume_of(&self, row: &GenericRow) -> Option<VolumeUse> {
+        let facts = ClaimFacts::of_row(row, &self.columns);
+        self.volumes.of(&row.key, facts)
     }
 
     /// Takes the CPU and memory of the Nodes after a reading of metrics-server, and writes
@@ -335,6 +372,9 @@ impl KindBrowser {
     fn put(&mut self, mut row: GenericRow) {
         if self.shows_nodes() {
             row.meters = self.meters_of(&row.key);
+        }
+        if self.shows(CLAIMS) {
+            row.volume = self.volume_of(&row);
         }
         let carried = self.carried_uids.remove(&row.key);
         let held = match self.table.get(&row.key) {

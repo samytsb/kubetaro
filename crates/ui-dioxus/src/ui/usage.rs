@@ -42,7 +42,7 @@ const BAR_WIDTH: f64 = 40.0;
 const BAR_GAP: f64 = 8.0;
 
 /// The frame a chart is drawn in.
-const FRAME: (f64, f64) = (1_000.0, 100.0);
+pub(super) const FRAME: (f64, f64) = (1_000.0, 100.0);
 
 /// The times a chart can cover: the shortest that holds every reading, so that the curve of
 /// an app just opened is not a stain at the end of an hour.
@@ -450,12 +450,17 @@ impl Drawn {
 
     /// When a point was measured: with its day over a long period.
     fn time(&self, view: &View, at: UnixMillis) -> String {
-        match self.range {
-            Some(OverviewRange::Day | OverviewRange::Week) => {
-                view.catalog().date_time(at, view.frame.now)
-            }
-            _ => view.catalog().time(at),
+        time_of(view, self.range, at)
+    }
+}
+
+/// When a point of a chart over `range` was measured: with its day over a long period.
+pub(super) fn time_of(view: &View, range: Option<OverviewRange>, at: UnixMillis) -> String {
+    match range {
+        Some(OverviewRange::Day | OverviewRange::Week) => {
+            view.catalog().date_time(at, view.frame.now)
         }
+        _ => view.catalog().time(at),
     }
 }
 
@@ -474,7 +479,7 @@ fn say_reading(view: &View, drawn: &Drawn, point: &HistoryPoint) -> String {
 }
 
 /// "En tableau `T`", at the end of the title of the section.
-fn table_link(view: &View, open: bool) -> Element {
+pub(super) fn table_link(view: &View, open: bool) -> Element {
     let label = view.catalog().text(if open {
         room::keys::TABLE_CLOSE
     } else {
@@ -605,9 +610,9 @@ fn chart_key(view: &View, event: &KeyboardEvent, readings: &[UnixMillis]) {
 
 /// The time a chart covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Window {
-    from: UnixMillis,
-    to: UnixMillis,
+pub(super) struct Window {
+    pub(super) from: UnixMillis,
+    pub(super) to: UnixMillis,
     /// When the readings begin.
     since: UnixMillis,
 }
@@ -630,7 +635,7 @@ impl Window {
 
     /// The whole of `range`, up to now. It moves by a tenth of the step of its points, not
     /// at each second: that would not be seen, and every point would be drawn again.
-    fn over(range: OverviewRange, last: Option<UnixMillis>, now: UnixMillis) -> Window {
+    pub(super) fn over(range: OverviewRange, last: Option<UnixMillis>, now: UnixMillis) -> Window {
         let beat = step_ms(range) / 10;
         let now = now - now.rem_euclid(beat);
         let to = last.map_or(now, |last| last.max(now));
@@ -651,7 +656,7 @@ impl Window {
 
 /// The curve of one resource, in [`FRAME`].
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Curve {
+pub(super) struct Curve {
     /// The line: one stroke for each run of readings without a hole.
     line: String,
     /// The same, closed on the ground.
@@ -663,7 +668,7 @@ struct Curve {
 
 /// The curve of `values` (when, how much) up to `max`; `hole` tells whether nothing was read
 /// between two of them.
-fn curve(
+pub(super) fn curve(
     values: &[(UnixMillis, u32)],
     window: Window,
     max: f64,
@@ -717,7 +722,7 @@ fn curve(
 }
 
 /// One reading under the pointer: its slice of the chart, its place in it and its text.
-struct Slice {
+pub(super) struct Slice {
     /// When it was read.
     when: UnixMillis,
     left: f64,
@@ -731,7 +736,7 @@ struct Slice {
 }
 
 /// The slices of the readings: each goes half way to its neighbours.
-fn slices(
+pub(super) fn slices(
     values: &[(UnixMillis, u32)],
     window: Window,
     max: f64,
@@ -859,46 +864,26 @@ fn chart(
     let axis = drawn
         .range
         .map(|range| past::axis(view, range, window.from, window.to));
-    let grid: String = axis.iter().flatten().fold(String::new(), |mut grid, tick| {
-        let _ = write!(grid, "M{:.1} 0V100", tick.share * FRAME.0);
-        grid
-    });
     let times = times(view, window, axis.as_deref());
     // Over a long time, how high it went is what sets a request and a limit.
     let highest = drawn.range.and(peak).map(|(at, value)| {
         let name = catalog.text(kd_catalog::usage_history::keys::PEAK);
         (name, format!("{} · {}", text(value), drawn.time(view, at)))
     });
-    // Where the readings begin, when it is not the edge.
-    let begins = Some(window.share(window.since) * 100.0).filter(|begins| *begins > 3.0);
-    let near = curve.near.into_iter().map(|(x, y)| {
-        let (x, y) = (x * 100.0, y * 100.0);
-        rsx! {
-            i { key: "{x:.2}", class: "near", left: "{x:.2}%", top: "{y:.2}%" }
-        }
-    });
     let slices = slices(&values, window, max, |at, value| {
         format!("{} · {}", drawn.time(view, at), text(value))
-    })
-    .into_iter()
-    .map(|slice| {
-        let class = if slice.flip { "at flip" } else { "at" };
-        let marked = mark == Some(slice.when);
-        rsx! {
-            div {
-                key: "{slice.when}",
-                class: if marked { "slice on" } else { "slice" },
-                left: "{slice.left * 100.0:.3}%",
-                width: "{slice.width * 100.0:.3}%",
-                span { class: class, left: "{slice.at * 100.0:.1}%",
-                    i { top: "{slice.y * 100.0:.2}%" }
-                    b { "{slice.text}" }
-                }
-            }
-        }
     });
-    let readings: Vec<UnixMillis> = values.iter().map(|(at, _)| *at).collect();
-    let key_view = view.clone();
+    let plot = Plot {
+        spoken,
+        window,
+        axis: axis.as_deref(),
+        curve,
+        limit_y,
+        request_y,
+        slices,
+        mark,
+    }
+    .draw(view);
     let class = match (drawn.range.is_some(), hot) {
         (true, true) => "use-chart past hot",
         (true, false) => "use-chart past",
@@ -914,34 +899,7 @@ fn chart(
                     span { class: "of", "{of}" }
                 }
             }
-            div {
-                class: "plot",
-                role: "img",
-                tabindex: "0",
-                "aria-label": "{spoken}",
-                onkeydown: move |event: KeyboardEvent| chart_key(&key_view, &event, &readings),
-                svg {
-                    view_box: "0 0 1000 100",
-                    "preserveAspectRatio": "none",
-                    "aria-hidden": "true",
-                    if let Some(begins) = begins {
-                        path { class: "begin", d: "M{begins * 10.0:.1} 0V100" }
-                    }
-                    if !grid.is_empty() {
-                        path { class: "grid", d: "{grid}" }
-                    }
-                    path { class: "area", d: "{curve.area}" }
-                    if let Some(y) = limit_y {
-                        path { class: "limit", d: "M0 {y:.1}H1000" }
-                    }
-                    if let Some(y) = request_y {
-                        path { class: "request", d: "M0 {y:.1}H1000" }
-                    }
-                    path { class: "line", d: "{curve.line}" }
-                }
-                {near}
-                {slices}
-            }
+            {plot}
             {times}
             div { class: "legend",
                 if let Some((name, value)) = request {
@@ -977,8 +935,107 @@ fn chart(
     }
 }
 
+/// The frame of a chart, with all that is drawn in it.
+pub(super) struct Plot<'a> {
+    /// What it says to who does not see it.
+    pub(super) spoken: String,
+    /// The time it covers.
+    pub(super) window: Window,
+    /// The marks of its axis.
+    pub(super) axis: Option<&'a [past::Tick]>,
+    /// Its curve.
+    pub(super) curve: Curve,
+    /// Where the solid line stands, in [`FRAME`].
+    pub(super) limit_y: Option<f64>,
+    /// Where the dashed line stands.
+    pub(super) request_y: Option<f64>,
+    /// Its readings, under the pointer.
+    pub(super) slices: Vec<Slice>,
+    /// The reading marked by the keyboard.
+    pub(super) mark: Option<UnixMillis>,
+}
+
+impl Plot<'_> {
+    pub(super) fn draw(self, view: &View) -> Element {
+        let Plot {
+            spoken,
+            window,
+            axis,
+            curve,
+            limit_y,
+            request_y,
+            slices,
+            mark,
+        } = self;
+        let grid: String = axis
+            .iter()
+            .copied()
+            .flatten()
+            .fold(String::new(), |mut grid, tick| {
+                let _ = write!(grid, "M{:.1} 0V100", tick.share * FRAME.0);
+                grid
+            });
+        // Where the readings begin, when it is not the edge.
+        let begins = Some(window.share(window.since) * 100.0).filter(|begins| *begins > 3.0);
+        let near = curve.near.into_iter().map(|(x, y)| {
+            let (x, y) = (x * 100.0, y * 100.0);
+            rsx! {
+                i { key: "{x:.2}", class: "near", left: "{x:.2}%", top: "{y:.2}%" }
+            }
+        });
+        let readings: Vec<UnixMillis> = slices.iter().map(|slice| slice.when).collect();
+        let slices = slices.into_iter().map(|slice| {
+            let class = if slice.flip { "at flip" } else { "at" };
+            let marked = mark == Some(slice.when);
+            rsx! {
+                div {
+                    key: "{slice.when}",
+                    class: if marked { "slice on" } else { "slice" },
+                    left: "{slice.left * 100.0:.3}%",
+                    width: "{slice.width * 100.0:.3}%",
+                    span { class: class, left: "{slice.at * 100.0:.1}%",
+                        i { top: "{slice.y * 100.0:.2}%" }
+                        b { "{slice.text}" }
+                    }
+                }
+            }
+        });
+        let key_view = view.clone();
+        rsx! {
+            div {
+                class: "plot",
+                role: "img",
+                tabindex: "0",
+                "aria-label": "{spoken}",
+                onkeydown: move |event: KeyboardEvent| chart_key(&key_view, &event, &readings),
+                svg {
+                    view_box: "0 0 1000 100",
+                    "preserveAspectRatio": "none",
+                    "aria-hidden": "true",
+                    if let Some(begins) = begins {
+                        path { class: "begin", d: "M{begins * 10.0:.1} 0V100" }
+                    }
+                    if !grid.is_empty() {
+                        path { class: "grid", d: "{grid}" }
+                    }
+                    path { class: "area", d: "{curve.area}" }
+                    if let Some(y) = limit_y {
+                        path { class: "limit", d: "M0 {y:.1}H1000" }
+                    }
+                    if let Some(y) = request_y {
+                        path { class: "request", d: "M0 {y:.1}H1000" }
+                    }
+                    path { class: "line", d: "{curve.line}" }
+                }
+                {near}
+                {slices}
+            }
+        }
+    }
+}
+
 /// The line under a chart: the marks of its `axis`, or when the readings began; then now.
-fn times(view: &View, window: Window, axis: Option<&[past::Tick]>) -> Element {
+pub(super) fn times(view: &View, window: Window, axis: Option<&[past::Tick]>) -> Element {
     let catalog = view.catalog();
     let now = catalog.time(window.to);
     let Some(axis) = axis else {

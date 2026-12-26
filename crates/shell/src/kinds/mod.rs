@@ -388,6 +388,12 @@ impl KindHost {
         self.browser.set_node_meters(meters);
     }
 
+    /// Hands over how full the volumes of the claims are, for the list on screen: the rows of
+    /// [`KindHost::held_rows`], which the assistant reads, never hold them.
+    pub(crate) fn set_volumes(&mut self, volumes: kd_core::resources::VolumesSeen) {
+        self.browser.set_volumes(volumes);
+    }
+
     /// Unchecks these rows of the open table: their group action was accepted.
     pub(crate) fn uncheck(&mut self, keys: &[ObjectKey]) {
         self.browser.uncheck(keys);

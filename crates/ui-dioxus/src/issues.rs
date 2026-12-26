@@ -53,12 +53,13 @@ use std::collections::BTreeSet;
 use kd_api::detail::DetailTab;
 use kd_api::issues::{
     Affected, Issue, IssueArea, IssueId, IssueList, IssueReason, IssueSeverity, IssueSource,
-    ResolvedIssue,
+    ResolvedIssue, VolumeFill,
 };
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewSummary, Reading};
 use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
+use kd_api::volume_usage::VolumeLimit;
 use kd_api::{Command, Freshness, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
@@ -1062,6 +1063,17 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
             catalog.text_with(keys::TITLE_NODE, &[("name", name), ("state", state)])
         }
         IssueReason::ClaimPending => named(keys::TITLE_CLAIM_PENDING),
+        IssueReason::VolumeNearlyFull => match issue.facts.volume {
+            Some(VolumeFill { limit, filled }) => {
+                let key = match limit {
+                    VolumeLimit::Bytes => keys::TITLE_VOLUME_FULL,
+                    VolumeLimit::Inodes => keys::TITLE_VOLUME_INODES,
+                };
+                let share = crate::volume_words::share(catalog, &filled);
+                catalog.text_with(key, &[("name", name), ("share", &share)])
+            }
+            None => catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)]),
+        },
         IssueReason::CertificateNotReady | IssueReason::CertificateRenewalOverdue => {
             named(keys::TITLE_CANNOT_RENEW)
         }

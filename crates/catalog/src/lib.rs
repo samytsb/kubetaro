@@ -86,6 +86,7 @@ pub mod template;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
+pub mod volume_fill;
 pub mod why;
 
 use jiff::tz::TimeZone;

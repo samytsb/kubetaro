@@ -152,6 +152,19 @@ pub struct UsageHistory {
     /// whole Node uses, the system included, which is what metrics-server measures.
     #[serde(default)]
     pub containers_only: bool,
+    /// The bytes used on the volume of a PersistentVolumeClaim, the oldest first (M23): it has
+    /// neither CPU nor memory, and the other objects have none of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub volume: Vec<VolumePoint>,
+}
+
+/// The bytes used on a volume at one instant of the past.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VolumePoint {
+    /// The instant.
+    pub at: UnixMillis,
+    /// The bytes used.
+    pub used: u64,
 }
 
 /// Where the past of the object shown stands.

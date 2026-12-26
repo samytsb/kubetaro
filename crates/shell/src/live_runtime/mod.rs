@@ -78,6 +78,7 @@ mod store_check;
 mod upgrade_io;
 mod usage_history_io;
 pub(crate) mod version_io;
+mod volume_usage_io;
 mod watches;
 pub(crate) mod write_target;
 
@@ -134,6 +135,8 @@ mod tests;
 mod upgrade_tests;
 #[cfg(all(test, unix))]
 mod usage_history_tests;
+#[cfg(test)]
+mod volume_usage_tests;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -219,6 +222,10 @@ pub(crate) enum EngineInput {
     Deletion(crate::deletion::DeletionInput),
     /// What the Prometheus of the cluster gave, or the Services that look like one.
     UsageHistory(crate::usage_history::UsageHistoryInput),
+    /// How full the volumes of the claims are, as the Prometheus of the cluster kept it.
+    VolumeUsage(crate::volume_usage::VolumeUsageInput),
+    /// The volumes nearly full, for the issue list.
+    VolumeWatch(crate::volume_watch::VolumeWatchInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
     Access(crate::access::AccessInput),
     /// What was read for the page of who can talk to whom.
@@ -329,6 +336,11 @@ pub(crate) enum IoCommand {
     /// The past of an object to read from the Prometheus of the cluster, the read in flight to
     /// forget, or the Services to search (dropped outside a session too).
     UsageHistory(crate::usage_history::UsageHistoryTask),
+    /// How full the volumes of the claims are, to read or to forget (dropped outside a session
+    /// too).
+    VolumeUsage(crate::volume_usage::VolumeUsageTask),
+    /// The volumes nearly full, to read or to forget (dropped outside a session too).
+    VolumeWatch(crate::volume_watch::VolumeWatchTask),
     /// The roles and the bindings to read, or the reading in flight to forget (dropped
     /// outside a session too).
     Access(crate::access::AccessTask),
