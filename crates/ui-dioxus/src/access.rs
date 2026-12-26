@@ -1634,7 +1634,9 @@ fn right_id(prefix: &str, row: &RightRow) -> String {
         sources,
     } = row;
     let role = sources.first().map(|source| &source.role);
-    format!("{prefix}-{group:?}/{place:?}/{role:?}/{names:?}/{held:?}")
+    // One more namespace is not another row.
+    let everywhere = *place == AccessPlace::Everywhere;
+    format!("{prefix}-{group:?}/{everywhere}/{role:?}/{names:?}/{held:?}")
 }
 
 fn right_key(right: SensitiveRight) -> &'static str {

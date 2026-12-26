@@ -587,6 +587,17 @@ fn a_right_keeps_its_row_when_another_comes_before_it() {
     assert_eq!(open, ["Nodes"]);
 }
 
+/// The same role in one more namespace is still one row (Q4).
+#[test]
+fn a_right_given_in_one_more_namespace_keeps_its_row() {
+    let row = |namespaces: &[&str]| RightRow {
+        place: AccessPlace::Namespaces(namespaces.iter().map(ToString::to_string).collect()),
+        ..account_answer().rows.pop().expect("a right")
+    };
+    let id = |namespaces: &[&str]| right_id("rgt-right", &row(namespaces));
+    assert_eq!(id(&["payments", "shop"]), id(&["shop"]));
+}
+
 /// One row is what one role gives with the same verbs (Q4): two of them can be about the same
 /// resources in the same place.
 #[test]
