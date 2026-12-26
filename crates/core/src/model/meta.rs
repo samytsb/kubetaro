@@ -20,6 +20,10 @@ pub const ANNOTATION_ALLOWLIST: &[&str] = &[
     // `<application>:<group>/<kind>:<namespace>/<name>` on an object Argo CD applied:
     // the popup of a scale says that a sync may revert it.
     "argocd.argoproj.io/tracking-id",
+    // Two numbers that Argo Rollouts writes on a Rollout: its version, and the generation of
+    // the Deployment it points to (its page reads them).
+    "rollout.argoproj.io/revision",
+    "rollout.argoproj.io/workload-generation",
 ];
 
 /// Whether the value of this annotation may be kept.

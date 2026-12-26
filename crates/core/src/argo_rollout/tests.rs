@@ -522,6 +522,13 @@ fn an_analysis_has_its_metrics_the_failed_ones_first_and_no_value() {
 }
 
 #[test]
+fn the_annotations_it_reads_are_kept_when_an_object_is_read() {
+    for name in [super::REVISION, super::WORKLOAD_GENERATION] {
+        assert!(crate::model::meta::is_allowed_annotation(name), "{name}");
+    }
+}
+
+#[test]
 fn the_assistant_reads_no_value_of_an_analysis() {
     let mut run = analysis();
     assert_eq!(hide_analysis_values(&mut run), 6, "{run}");
