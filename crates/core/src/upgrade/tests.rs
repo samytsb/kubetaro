@@ -161,10 +161,7 @@ async fn a_whole_secret_is_refused_before_it_is_read() {
     let reading = read(&server).await;
     assert_eq!(
         reading.missing,
-        [Missing {
-            read: UpgradeRead::Releases,
-            why: GapWhy::Failed
-        }],
+        [Missing::of(UpgradeRead::Releases, GapWhy::Failed)],
     );
 }
 
@@ -191,16 +188,106 @@ async fn each_refusal_is_one_check_less() {
     ] {
         let server = cluster(vec![(path, refused())]);
         let reading = read(&server).await;
-        assert_eq!(
-            reading.missing,
-            [Missing {
-                read: missing,
-                why: GapWhy::Forbidden
-            }],
-        );
+        let [found] = reading.missing.as_slice() else {
+            panic!("one check less: {:?}", reading.missing);
+        };
+        assert_eq!((&found.read, found.why), (&missing, GapWhy::Forbidden));
         // The rest of the page stays.
         assert_eq!(answer_of(&reading, None).target, Minor(32));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_command_of_a_refusal_names_the_list_that_was_refused() {
+    let admission = |plural: &str| format!("{plural}.admissionregistration.k8s.io");
+    for (path, right) in [
+        ("/apis/apps/v1/deployments", "deployments.apps".to_string()),
+        (
+            "/apis/apps/v1/statefulsets",
+            "statefulsets.apps".to_string(),
+        ),
+        (
+            "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations",
+            admission("validatingwebhookconfigurations"),
+        ),
+        (
+            "/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations",
+            admission("mutatingwebhookconfigurations"),
+        ),
+    ] {
+        let reading = read(&cluster(vec![(path, refused())])).await;
+        let [missing] = reading.missing.as_slice() else {
+            panic!("one refusal: {:?}", reading.missing);
+        };
+        assert_eq!(
+            gap(missing, "prod", None).command,
+            Some(format!(
+                "kubectl auth can-i list {right} --all-namespaces --context=prod"
+            )),
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_refusals_of_one_check_are_said_once() {
+    let server = cluster(vec![
+        ("/apis/apps/v1/deployments", refused()),
+        ("/apis/apps/v1/statefulsets", refused()),
+        (
+            "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations",
+            refused(),
+        ),
+        (
+            "/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations",
+            refused(),
+        ),
+    ]);
+    let reading = read(&server).await;
+    let said: Vec<_> = reading.missing.iter().map(|own| &own.read).collect();
+    assert_eq!(said, [&UpgradeRead::Workloads, &UpgradeRead::Webhooks]);
+}
+
+/// Of two reasons, the one the user can do something about.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_is_said_before_another_reason() {
+    let server = cluster(vec![
+        (
+            "/apis/apps/v1/deployments",
+            FakeResponse::json(200, "not a list"),
+        ),
+        ("/apis/apps/v1/statefulsets", refused()),
+    ]);
+    let reading = read(&server).await;
+    let [missing] = reading.missing.as_slice() else {
+        panic!("one check: {:?}", reading.missing);
+    };
+    assert_eq!(
+        gap(missing, "prod", None).command.as_deref(),
+        Some("kubectl auth can-i list statefulsets.apps --all-namespaces --context=prod"),
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_kind_that_was_not_read_is_said_once() {
+    let plural = "horizontalpodautoscalers";
+    // Two of its versions leave on the way: 1.25 and 1.26.
+    let versions = ["v2", "v2beta1", "v2beta2"].map(|version| ("autoscaling", version, plural));
+    let server = cluster(vec![
+        (
+            "/version",
+            FakeResponse::json(200, r#"{"gitVersion":"v1.24.17"}"#),
+        ),
+        ("/apis", discovery(&versions)),
+        ("/apis/autoscaling/v2/horizontalpodautoscalers", refused()),
+    ]);
+    let reading = read(&server).await;
+    let said: Vec<_> = reading
+        .missing
+        .iter()
+        .map(|missing| (&missing.read, missing.why))
+        .collect();
+    let kind = "HorizontalPodAutoscaler".to_string();
+    assert_eq!(said, [(&UpgradeRead::Objects { kind }, GapWhy::Forbidden)]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -227,13 +314,7 @@ async fn a_list_that_is_not_whole_is_not_checked() {
     ] {
         let server = cluster(vec![("/api/v1/nodes", answer)]);
         let reading = read(&server).await;
-        assert_eq!(
-            reading.missing,
-            [Missing {
-                read: UpgradeRead::Nodes,
-                why
-            }],
-        );
+        assert_eq!(reading.missing, [Missing::of(UpgradeRead::Nodes, why)],);
         assert_eq!(answer_of(&reading, None).versions.kubelets, None);
         assert!(server.requests_to("/api/v1/nodes").len() <= MAX_PAGES);
     }
@@ -673,10 +754,7 @@ async fn a_webhook_that_refuses_without_a_ready_pod() {
     let reading = read(&server).await;
     assert_eq!(
         reading.missing,
-        [Missing {
-            read: UpgradeRead::WebhookServices,
-            why: GapWhy::Forbidden
-        }],
+        [Missing::of(UpgradeRead::WebhookServices, GapWhy::Forbidden)],
     );
     let found = answer_of(&reading, None).webhooks;
     assert_eq!((found.findings.total(), found.answering), (0, None));
@@ -808,7 +886,7 @@ async fn the_manifests_name_the_apis_that_are_gone_and_those_that_leave() {
 
 #[test]
 fn a_refusal_names_the_right_and_the_account() {
-    let of = |read: UpgradeRead, why: GapWhy| gap(&Missing { read, why }, "prod", Some("jane"));
+    let of = |read: UpgradeRead, why: GapWhy| gap(&Missing::of(read, why), "prod", Some("jane"));
     let metrics = of(UpgradeRead::Calls, GapWhy::Forbidden);
     assert_eq!(
         metrics.command.as_deref(),

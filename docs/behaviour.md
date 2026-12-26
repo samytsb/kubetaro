@@ -1058,7 +1058,11 @@ An opened file is **never a source of `current-context`** (its own is ignored), 
 it adds never carries the `current-context` chip. Exec plugins get every file read in
 `KUBECONFIG`, and a context of an opened file still needs its own exec approval (the
 approval names the file of its user entry); protected actions still ask for their
-confirmation. The sub-line counts the files actually read, each once. **Problems at launch**: an
+confirmation. On macOS and Linux, a file whose path holds a `:` is read, but no `KUBECONFIG`
+can name it: exec plugins run without that list, and a shell in the terminal of the system,
+a drain, a port-forward and a change made with `helm` are refused ("Argument refusé : …"),
+with nothing started, since kubectl and helm would read `~/.kube/config` instead.
+The sub-line counts the files actually read, each once. **Problems at launch**: an
 opened file that is missing, unreadable (Desktop, Documents and Downloads may make macOS
 ask once for access; refused, it reads as "Illisible"), not a regular file, too big, not
 YAML or with a name twice never blocks a launch: the other files are read, the launch
@@ -3950,6 +3954,9 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
+- The conditions of a rule of Kyverno that must hold together (`match.all`) are never said to cover
+  more than they do: the page gives their kinds and their namespaces, and says that other conditions
+  narrow them. An exception written that way is said by its YAML.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.
@@ -3996,6 +4003,9 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
   the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
 - It is two steps: the form, then the popup with what is about to change.
+- The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
+  of what it covers. The same exception is refused the second time, and another rule of that name
+  has its own.
 - The app does not offer an exception that would do nothing: when Kyverno takes none, the button is
   dimmed with the setting to change. When the settings could not be read, the popup says that it may
   do nothing.

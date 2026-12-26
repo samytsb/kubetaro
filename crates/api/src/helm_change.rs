@@ -256,7 +256,8 @@ pub enum ChangeProblem {
     Changed,
     /// Another operation runs on the release.
     Pending,
-    /// The revision cannot be read: the code and its parameters (never a value).
+    /// The revision cannot be read, or the kubeconfig files cannot be given to `helm`: the code
+    /// and its parameters (never a value).
     Unread {
         /// The code.
         code: Code,

@@ -201,13 +201,13 @@ fn documents(text: &str) -> Vec<Document> {
 
 /// What follows `mark` when `line` starts with it as a mark of YAML: alone, or before a
 /// blank.
-fn after_mark<'l>(line: &'l str, mark: &str) -> Option<&'l str> {
+pub(crate) fn after_mark<'l>(line: &'l str, mark: &str) -> Option<&'l str> {
     line.strip_prefix(mark)
         .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\r', '\n']))
 }
 
 /// Whether a line is more than blanks, a comment or a directive of YAML (`%YAML 1.2`).
-fn holds_something(line: &str) -> bool {
+pub(crate) fn holds_something(line: &str) -> bool {
     let trimmed = line.trim();
     !(trimmed.is_empty() || trimmed.starts_with('#') || line.starts_with('%'))
 }

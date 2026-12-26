@@ -1252,7 +1252,7 @@
     "The YAML of this object is not loaded: nothing was sent"
   ],
   "code.exec.invalid_argument.message": [
-    "Argument rejected: it contains a line break or a null character"
+    "Argument rejected: it contains a line break or a null character, or the path of a kubeconfig file contains “:”"
   ],
   "code.exec.kubectl_not_found.action": [
     "Copy the command and run it in a terminal where kubectl is installed"

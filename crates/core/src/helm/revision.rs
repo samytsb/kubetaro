@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use super::chart::{Kept, WireChart};
 use super::content::{read_packed, unpack};
+use crate::create::{after_mark, holds_something};
 use crate::edit::parse_manifest;
 use crate::live::ApiTransport;
 use crate::yaml::tab_text;
@@ -254,24 +255,23 @@ pub(super) fn values_text(values: &Value) -> String {
 }
 
 /// The line where a second YAML document starts in `text`: Helm reads the first one and says
-/// nothing of the others.
+/// nothing of the others. A mark with nothing after it starts none. The values can hold a
+/// password: no line is copied.
 pub fn second_document(text: &str) -> Option<u32> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut started = false;
-    for (index, line) in text.lines().enumerate() {
-        let mark = ["---", "..."].into_iter().any(|mark| {
-            line.strip_prefix(mark)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
-        });
-        if mark && started {
-            return u32::try_from(index + 1).ok();
+    let mut mark = None;
+    for (number, line) in (1..).zip(text.lines()) {
+        let rest = after_mark(line, "---").or_else(|| after_mark(line, "..."));
+        if rest.is_some() && started {
+            mark = Some(number);
         }
-        let content = line.trim_start();
-        started |= !content.is_empty() && !content.starts_with(['#', '%']) && !mark;
-        // `--- a: 1`: the first document starts on the line of its mark.
-        started |= mark && line.starts_with("---") && {
-            let rest = line[3..].trim();
-            !rest.is_empty() && !rest.starts_with('#')
-        };
+        if holds_something(rest.unwrap_or(line)) {
+            if mark.is_some() {
+                return mark;
+            }
+            started = true;
+        }
     }
     None
 }

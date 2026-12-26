@@ -210,14 +210,14 @@ fn template() -> Value {
     })
 }
 
-/// A Deployment of Kyverno with these arguments.
+/// A Deployment of Kyverno with these arguments. Its label has the version of its chart.
 fn kyverno_deployment(component: &str, version: &str, args: &[&str]) -> Value {
     json!({
         "metadata": {"name": format!("kyverno-{component}"), "namespace": "kyverno",
             "labels": {"app.kubernetes.io/component": component,
-                "app.kubernetes.io/version": version}},
-        "spec": {"template": {"spec": {"containers": [
-            {"name": "kyverno", "image": "reg.kyverno.io/kyverno/kyverno:v1", "args": args}]}}},
+                "app.kubernetes.io/version": "3.5.2"}},
+        "spec": {"template": {"spec": {"containers": [{"name": "kyverno",
+            "image": format!("reg.kyverno.io/kyverno/kyverno:{version}"), "args": args}]}}},
         "status": {"replicas": 1, "readyReplicas": 1},
     })
 }

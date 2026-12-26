@@ -183,6 +183,45 @@ async fn client_certificate_from_files_and_inline() {
     assert_eq!(error, AuthError::CredentialsUnreadable { path: None });
 }
 
+/// A credentials file that is a pipe nobody writes to is refused at once: reading it would
+/// hold the connection for ever.
+#[test]
+fn a_credentials_file_that_is_a_pipe_is_refused_without_waiting() {
+    let dir = FakeDir::new();
+    let pipe = dir.path("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let token = AuthSpec {
+        bearer: Some(BearerSource::File(pipe.clone())),
+        ..AuthSpec::anonymous()
+    };
+    let key = AuthSpec {
+        client_certificate: Some(ClientCertificateSource {
+            certificate: PemSource::Inline(SecretString::from(CERTIFICATE)),
+            key: PemSource::File(pipe.clone()),
+        }),
+        ..AuthSpec::anonymous()
+    };
+    for auth in [token, key] {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(read_static_credentials(&auth).map(drop));
+        });
+        let read = wait
+            .recv_timeout(Duration::from_secs(5))
+            .expect("it answers without a writer");
+        assert_eq!(
+            read,
+            Err(AuthError::CredentialsUnreadable {
+                path: Some(pipe.clone())
+            })
+        );
+    }
+}
+
 #[test]
 fn unsupported_methods_fail_at_once() {
     let dir = FakeDir::new();

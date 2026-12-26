@@ -773,7 +773,7 @@ async fn a_message_that_quotes_a_token_does_not_show_it() {
     ]);
     let (_, lists) = board(&server, &shop()).await;
     let report = read_rules(&server, &lists.rules[0].at).await.expect("read");
-    assert_eq!(report.results[0].message, "value [redacted] is set");
+    assert_eq!(report.results[0].message, "value '[redacted]' is set");
 }
 
 // ---------------------------------------------------------------- one workload

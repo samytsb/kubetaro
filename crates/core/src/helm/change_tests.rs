@@ -635,12 +635,19 @@ fn a_second_document_is_found() {
         "---\na: 1\n",
         "# x\n---\n# y\na: |\n  ---\n",
         "a: ---x\n",
+        // The mark of an end, or of a document with nothing in it.
+        "a: 1\n...\n",
+        "a: 1\n---\n",
+        "a: 1\r\n---\r\n# y\r\n\r\n",
+        "\u{feff}# x\n---\na: 1\n",
     ] {
         assert_eq!(second_document(text), None, "{text:?}");
     }
     assert_eq!(second_document("a: 1\n---\nb: 2\n"), Some(2));
     assert_eq!(second_document("--- {a: 1}\n---\nb: 2\n"), Some(2));
     assert_eq!(second_document("a: 1\n...\nb: 2\n"), Some(2));
+    assert_eq!(second_document("a: 1\n--- {b: 2}\n"), Some(2));
+    assert_eq!(second_document("a: 1\n...\n---\n\nb: 2\n"), Some(3));
 }
 
 #[test]

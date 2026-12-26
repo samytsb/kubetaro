@@ -39,9 +39,14 @@ fn is_of(deployment: &Value, tool: PolicyTool) -> bool {
     }
 }
 
-/// The version an image or a label writes: `v1.19.2`, without its `v`.
+/// The version the tag of an image writes: `v1.19.2`, without its `v`. Without one, the label,
+/// where the chart of Kyverno may write its own version.
 fn version(deployment: &Value) -> Option<String> {
-    let of_label = label(deployment, "app.kubernetes.io/version");
+    let number = |text: &str| {
+        let number = text.trim_start_matches('v');
+        // The tag of a build can be a commit: `4f3c2a1`.
+        minor(number).map(|_| clean(number))
+    };
     let of_image = containers(deployment)
         .filter_map(|container| raw(container, "/image"))
         .filter_map(|image| {
@@ -51,10 +56,8 @@ fn version(deployment: &Value) -> Option<String> {
             (!tag.contains('/') && !path.is_empty()).then_some(tag)
         })
         .next();
-    let found = of_label.or(of_image)?.trim_start_matches('v');
-    found
-        .starts_with(|first: char| first.is_ascii_digit())
-        .then(|| clean(found))
+    let of_label = || label(deployment, "app.kubernetes.io/version").and_then(number);
+    of_image.and_then(number).or_else(of_label)
 }
 
 /// The first two numbers of a version.

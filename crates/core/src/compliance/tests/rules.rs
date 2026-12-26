@@ -331,6 +331,21 @@ fn the_deployments_say_which_part_of_an_engine_runs() {
     assert_eq!(engine.namespace.as_deref(), Some("kyverno"));
     assert_eq!((engine.guards, engine.looks), (Some(true), Some(false)));
 
+    // The tag of its image is not a number.
+    let latest = with(
+        kyverno_deployment("admission-controller", "latest", &[]),
+        json!({"metadata": {"labels": {"app.kubernetes.io/version": "v1.18.0"}}}),
+    );
+    let engine = engine::read_engine(PolicyTool::Kyverno, &[latest]);
+    assert_eq!(engine.version.as_deref(), Some("1.18.0"), "from its label");
+    // The tag of a build: a commit can start with a digit.
+    let build = with(
+        kyverno_deployment("admission-controller", "4f3c2a1", &[]),
+        json!({"metadata": {"labels": {"app.kubernetes.io/version": "v1.18.0"}}}),
+    );
+    let engine = engine::read_engine(PolicyTool::Kyverno, &[build]);
+    assert_eq!(engine.version.as_deref(), Some("1.18.0"), "from its label");
+
     let parts = [
         gatekeeper_deployment("controller-manager", 3),
         gatekeeper_deployment("audit-controller", 0),
@@ -430,7 +445,7 @@ fn an_exception_is_for_its_workload_and_no_other() {
     let old = rule_object(KYVERNO_OLD_GROUP, "Policy", Some("shop"));
     let api = target(Some(("Deployment", "api")));
     let (new, object) = exception_of(&old, "v2", "shop", &api, "why").expect("an exception");
-    assert_eq!(new.name, "host-network-shop-deployment-api");
+    assert_eq!(new.name, "policy.shop.host-network.shop.deployment.api");
     assert_eq!(
         object["spec"]["exceptions"][0]["policyName"],
         "shop/host-network"
@@ -449,6 +464,80 @@ fn an_exception_is_for_its_workload_and_no_other() {
         Some(("DaemonSet", "api-frontend1")),
     ));
     assert_eq!(also_covered(&state, &api), ["DaemonSet api-frontend1"]);
+}
+
+#[test]
+fn the_exceptions_of_two_rules_never_have_the_same_name() {
+    let name = |rule: WriteObject, namespace: &str| {
+        let target = ExceptionFor {
+            namespace: namespace.to_string(),
+            workload: None,
+        };
+        let made = exception_of(&rule, "v1", "security", &target, "why");
+        made.expect("an exception").0.name
+    };
+    let called = |name: &str| WriteObject {
+        name: name.to_string(),
+        ..rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None)
+    };
+    let names = || {
+        [
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None),
+                "shop",
+            ),
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "Policy", Some("shop")),
+                "shop",
+            ),
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "Policy", Some("web")),
+                "shop",
+            ),
+            name(rule_object(KYVERNO_GROUP, "ValidatingPolicy", None), "shop"),
+            name(
+                rule_object(KYVERNO_GROUP, "ImageValidatingPolicy", None),
+                "shop",
+            ),
+            name(called("a-b"), "c"),
+            name(called("a"), "b-c"),
+        ]
+    };
+    let different: std::collections::BTreeSet<String> = names().into_iter().collect();
+    assert_eq!(different.len(), names().len(), "{different:?}");
+    // The same exception has the same name: the server refuses to make it twice.
+    assert_eq!(names(), names());
+}
+
+#[test]
+fn the_entries_of_all_hold_together() {
+    let of = |matched: Value, excluded: Value| {
+        let mut policy = cluster_policy("labels", "Audit");
+        policy["spec"]["rules"] = json!([{"name": "team", "match": matched,
+            "exclude": excluded, "validate": {"message": "the label team is missing"}}]);
+        read(&policy).targets
+    };
+    let pods = json!({"resources": {"kinds": ["Pod"]}});
+    let shop = json!({"resources": {"namespaces": ["shop"]}});
+    let both = of(json!({"all": [pods, shop]}), Value::Null);
+    assert_eq!(both.kinds, ["Pod"]);
+    assert_eq!(both.namespaces, ["shop"], "not everywhere");
+    assert!(both.narrowed);
+    let either = of(json!({"any": [pods, shop]}), Value::Null);
+    assert_eq!(either.namespaces, Vec::<String>::new());
+    let alone = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"]}});
+    let one = of(json!({"all": [alone]}), Value::Null);
+    assert_eq!(one.namespaces, ["shop"]);
+    assert!(!one.narrowed);
+
+    // Only what this account makes in the namespace is left out, not the namespace.
+    let account = json!({"subjects": [{"kind": "User", "name": "jo"}]});
+    let some = of(json!({"any": [pods]}), json!({"all": [shop, account]}));
+    assert_eq!(some.excluded, Vec::<String>::new());
+    assert!(some.narrowed);
+    let whole = of(json!({"any": [pods]}), json!({"all": [shop]}));
+    assert_eq!(whole.excluded, ["shop"]);
+    assert!(!whole.narrowed);
 }
 
 #[test]
@@ -482,8 +571,22 @@ fn an_exception_somebody_else_wrote_is_said_only_when_it_is_understood() {
         .map(|rule| (rule.namespace.as_deref(), rule.name.as_str()))
         .collect();
     assert_eq!(rules, [(Some("shop"), "labels"), (None, "host")]);
-    let labels = old(json!({"any": [{"resources": {"selector": {"matchLabels": {"a": "b"}}}}]}));
-    assert_eq!(labels.covers, ExceptionCovers::Written);
+    for more in [
+        json!({"selector": {"matchLabels": {"a": "b"}}}),
+        json!({"name": "web-*"}),
+        json!({"operations": ["DELETE"]}),
+    ] {
+        let narrowed = old(json!({"any": [{"resources": more}]}));
+        assert_eq!(narrowed.covers, ExceptionCovers::Written, "{more}");
+    }
+    // The entries of `all` hold together: it is not every Pod.
+    let pods = json!({"resources": {"kinds": ["Pod"]}});
+    let delta = json!({"resources": {"namespaces": ["delta"]}});
+    let both = old(json!({"all": [pods, delta]}));
+    assert_eq!(both.covers, ExceptionCovers::Written);
+    let one = old(json!({"all": [delta]}));
+    let namespaces = vec!["delta".to_string()];
+    assert_eq!(one.covers, ExceptionCovers::Namespaces { namespaces });
 }
 
 #[test]

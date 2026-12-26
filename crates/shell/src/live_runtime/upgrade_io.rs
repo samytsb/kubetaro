@@ -58,10 +58,7 @@ impl UpgradeTasks {
                 self.spawn(id, async move {
                     let calls = read_calls(&*session.transport).await;
                     UpgradePart::Calls(calls.map_err(|why| {
-                        let missing = Missing {
-                            read: UpgradeRead::Calls,
-                            why,
-                        };
+                        let missing = Missing::of(UpgradeRead::Calls, why);
                         gap(&missing, &session.context, session.user.as_deref())
                     }))
                 });

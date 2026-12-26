@@ -288,16 +288,20 @@ impl Board {
             .collect()
     }
 
-    /// The policies the whole reports of the page speak of, broken or not, with their engine.
+    /// The policies the whole reports of the page speak of, broken or not, with their engine
+    /// and the namespace of the report.
     pub(crate) fn checked<'a>(
         &'a self,
         wholes: &'a Wholes,
-    ) -> impl Iterator<Item = &'a (String, String)> {
+    ) -> impl Iterator<Item = (Option<&'a str>, &'a (String, String))> {
         let broken = self.rules.iter().map(|head| &head.at);
         broken
             .chain(&self.clean)
-            .filter_map(|at| wholes.rules.get(at)?.as_ref().ok())
-            .flat_map(|report| &report.checked)
+            .filter_map(|at| Some((at, wholes.rules.get(at)?.as_ref().ok()?)))
+            .flat_map(|(at, report)| {
+                let namespace = at.namespace.as_deref();
+                report.checked.iter().map(move |own| (namespace, own))
+            })
     }
 
     /// The workload of an object, or itself. `None`: it does not run any more.

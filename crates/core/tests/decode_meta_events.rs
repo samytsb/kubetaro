@@ -123,7 +123,7 @@ fn event_list_keeps_good_items_and_sanitizes_messages() {
         .unwrap();
     assert_eq!(
         message,
-        "Back-off restarting [31mfailed[0m container ipa in pod api-0"
+        "Back-off restarting failed container ipa in pod api-0"
     );
     assert_eq!(display_safe(message), message);
 

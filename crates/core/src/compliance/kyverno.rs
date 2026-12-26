@@ -102,10 +102,13 @@ fn old_overrides(holder: Option<&Value>, warns: bool, found: &mut Vec<PolicyOver
     }
 }
 
-/// What the block `match` or `exclude` of a rule picks: its filters, one or the other.
-fn filters(block: &Value) -> impl Iterator<Item = &Value> {
+/// What the block `match` or `exclude` of a rule picks: its filters, one or the other. The
+/// entries of `all` must hold together: they are the parts of one filter.
+fn filters(block: &Value) -> Vec<Vec<&Value>> {
     let whole = says_something(block, "/resources").then_some(block);
-    list(block, "/any").chain(list(block, "/all")).chain(whole)
+    let any = list(block, "/any").chain(whole).map(|filter| vec![filter]);
+    let all: Vec<&Value> = list(block, "/all").collect();
+    any.chain((!all.is_empty()).then_some(all)).collect()
 }
 
 fn old_targets(rules: &[&Value]) -> PolicyTargets {
@@ -115,9 +118,12 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
         let Some(block) = rule.get("match") else {
             continue;
         };
-        for filter in filters(block) {
-            add_names(&mut targets.kinds, names(filter, "/resources/kinds"));
-            let own = names(filter, "/resources/namespaces");
+        for parts in filters(block) {
+            let said = |pointer: &str| -> Vec<String> {
+                parts.iter().flat_map(|part| names(part, pointer)).collect()
+            };
+            add_names(&mut targets.kinds, said("/resources/kinds"));
+            let own = said("/resources/namespaces");
             everywhere |= own.is_empty();
             add_names(&mut targets.namespaces, own);
             let narrow = [
@@ -131,11 +137,16 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
                 "/roles",
                 "/clusterRoles",
             ];
-            targets.narrowed |= narrow.iter().any(|field| says_something(filter, field));
+            let narrows = |part: &&Value| narrow.iter().any(|field| says_something(part, field));
+            targets.narrowed |= parts.len() > 1 || parts.iter().any(narrows);
         }
         targets.narrowed |=
             says_something(rule, "/preconditions") || says_something(rule, "/celPreconditions");
-        for filter in rule.get("exclude").into_iter().flat_map(filters) {
+        for parts in rule.get("exclude").into_iter().flat_map(filters) {
+            let [filter] = parts.as_slice() else {
+                targets.narrowed = true;
+                continue;
+            };
             let own = names(filter, "/resources/namespaces");
             let only = filter
                 .get("resources")
@@ -497,11 +508,16 @@ fn old_covers(object: &Value) -> ExceptionCovers {
     }
     let (mut kinds, mut namespaces, mut found) = (Vec::new(), Vec::new(), Vec::new());
     let mut open = false;
-    for filter in filters(block) {
+    for parts in filters(block) {
+        let [filter] = parts.as_slice() else {
+            return ExceptionCovers::Written;
+        };
         let more = [
+            "/resources/name",
             "/resources/selector",
             "/resources/namespaceSelector",
             "/resources/annotations",
+            "/resources/operations",
             "/subjects",
             "/roles",
             "/clusterRoles",

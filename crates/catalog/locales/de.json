@@ -1252,7 +1252,7 @@
     "Das YAML dieses Objekts ist nicht geladen: nichts wurde gesendet"
   ],
   "code.exec.invalid_argument.message": [
-    "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen"
+    "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen, oder der Pfad einer kubeconfig-Datei enthält „:“"
   ],
   "code.exec.kubectl_not_found.action": [
     "Befehl kopieren und in einem Terminal ausführen, in dem kubectl installiert ist"
