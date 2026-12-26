@@ -13,7 +13,7 @@ use kd_catalog::keys;
 use kd_catalog::lists::{keys as list_keys, view_key};
 
 use super::{View, icons};
-use crate::keys::Effect;
+use crate::keys::{Effect, FocusTarget};
 use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
 use crate::state::{Region, Screen, UiState};
 
@@ -188,7 +188,7 @@ pub fn namespace_token(view: &View) -> Element {
                         "aria-label": "{namespace_remove}",
                         onclick: move |_| {
                             clear_namespace_view
-                                .update(|ui| crate::lists::set_namespace(ui, NamespaceFilter::all()))
+                                .update(|ui| clear_filter(ui, ui.active_table(), Clear::Namespaces))
                         },
                         {icons::close(11)}
                     }
@@ -482,7 +482,7 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                         title: "{title}",
                         "aria-label": "{title}",
                         onclick: move |_| {
-                            clear_view_view.update(move |ui| set_view(ui, table, ListView::All))
+                            clear_view_view.update(move |ui| clear_filter(ui, table, Clear::View))
                         },
                         {icons::close(11)}
                     }
@@ -803,14 +803,16 @@ pub fn ghost_rows() -> Element {
     }
 }
 
-/// "Clear the filter" pressed on the empty list of `table`: `clear` goes away, the rest
-/// stays.
+/// "Clear the filter" pressed on the empty list of `table`, or the × of a token: `clear` goes
+/// away, the rest stays. The rows get the focus: the button pressed goes away too.
 fn clear_filter(ui: &mut UiState, table: TableId, clear: Clear) -> Vec<Effect> {
-    match clear {
+    let mut effects = match clear {
         Clear::Text => set_table_filter(ui, table, String::new()),
         Clear::View => set_view(ui, table, ListView::All),
         Clear::Namespaces => set_namespace(ui, NamespaceFilter::all()),
-    }
+    };
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// Draws an empty list. The button does what the × of the token, or Escape in the field,
@@ -1161,7 +1163,9 @@ mod tests {
         };
         let left = |clear: Clear| {
             let mut ui = filtered();
-            assert!(!clear_filter(&mut ui, TableId::Pods, clear).is_empty());
+            let effects = clear_filter(&mut ui, TableId::Pods, clear);
+            // The button that was pressed goes away with what it clears.
+            assert_eq!(effects.last(), Some(&Effect::Focus(FocusTarget::Table)));
             let table = &ui.pods;
             let (text, view) = (table.filter_draft.is_empty(), table.view);
             (text, view == ListView::All, ui.namespace.is_all())

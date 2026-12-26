@@ -1492,7 +1492,8 @@ that closes without saying where the focus goes (the palette, the sheet, a menu,
 detail, a dialog) gives it back to the region of the state. When
 two elements ask for the focus, the last one that asked has it. A button dimmed only while
 what it started runs keeps the focus and ignores the clicks (`aria-disabled`, never
-`disabled`: the webview takes the keyboard from a disabled button). The issue pane docked and
+`disabled`: the webview takes the keyboard from a disabled button). The × of a token and
+"Effacer le filtre", which go away as they are clicked, give it to the rows. The issue pane docked and
 over the issues is one element whose class changes at the breakpoint: a resize
 across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
 from a detail, back from another screen) scrolls back to the offset of its
