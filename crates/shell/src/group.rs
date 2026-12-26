@@ -352,6 +352,13 @@ impl GroupHost {
         self.accepted.take()
     }
 
+    /// Whether the running group still has requests to send: neither stopped, nor all sent.
+    pub(crate) fn sends(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.ending.is_none() && !running.queue.is_empty())
+    }
+
     /// Whether a group runs.
     pub(crate) fn is_running(&self) -> bool {
         self.running.is_some()

@@ -269,6 +269,9 @@ folded sidebar the foot is the assistant icon, the mark of the state (the dot or
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
+New credentials do not end the connection: while they are renewed, what was read stays (the
+values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
+nothing, then goes on. When they cannot be renewed, the connection is lost.
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
@@ -804,7 +807,7 @@ the popup showed, in the order of the list, 4 at most in flight, 30 s each, no r
 request on a collection. The popup then shows "7 sur 12", a thin bar, how many were not
 accepted so far, and "Arrêter" (focused, its own 500 ms; Escape does the same): what is not sent yet is not
 sent, what is sent cannot be cancelled. "Arrêter" is dimmed once everything was sent. A lost
-connection, an identity change or four requests in a row without an answer stop it the same
+connection (not a renewal of the credentials, L3), an identity change or four requests in a row without an answer stop it the same
 way, and it never starts again by itself. So does one request that finds the cluster out of
 reach (no route, no TLS, no credentials): its object is counted as not sent, never as refused.
 A refusal (a 403, a conflict) does not stop it. A

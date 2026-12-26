@@ -141,6 +141,9 @@ pub(crate) struct EngineLoop {
     tick: Duration,
     event_capacity: usize,
     connection: ConnectionStatus,
+    /// The session of the I/O thread runs. A renewal of the credentials (`Connecting`,
+    /// `Interactive`) does not close it.
+    session_open: bool,
     lists: Vec<ListTrack>,
     errors: VecDeque<RecentError>,
     /// The table commands that must survive an engine rebuild (filter, namespace,
@@ -269,6 +272,7 @@ impl EngineLoop {
             tick: Duration::from_millis(parts.tick_ms.max(1)),
             event_capacity: parts.event_capacity,
             connection,
+            session_open: false,
             lists: Vec::new(),
             errors: VecDeque::new(),
             sticky: BTreeMap::new(),
@@ -404,10 +408,7 @@ impl EngineLoop {
             ConnectionState::Offline | ConnectionState::Failed { .. }
         ));
         // Before the engine: its issue list is computed with them.
-        if let Some(task) = self
-            .volume_watch
-            .tick(now, self.connection.state == ConnectionState::Connected)
-        {
+        if let Some(task) = self.volume_watch.tick(now, self.session_open) {
             let _ = self.io.send(IoCommand::VolumeWatch(task));
         }
         if let Some(full) = self.volume_watch.take_news() {
@@ -418,7 +419,7 @@ impl EngineLoop {
         if now < self.log_pods_at || now >= self.log_pods_at + LOG_PODS_REFRESH_MS {
             self.sync_log_pods(now);
         }
-        let connected = self.connection.state == ConnectionState::Connected;
+        let connected = self.session_open;
         let loaded = self.phase() == HostPhase::Live;
         self.news.tick(&self.engine, connected, loaded, now);
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
@@ -444,12 +445,16 @@ impl EngineLoop {
         let values_sent = self
             .secret_values
             .flush(self.engine.generation(), &self.channels);
-        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        // kubectl signs in by itself: a lost forward waits until the login of the app is over.
+        let gate = group_gate(
+            &self.connection,
+            self.connection.state == ConnectionState::Connected,
+            self.protected_context.as_deref(),
+        );
         for task in self.forwards.tick(now, &gate, self.engine.state()) {
             let _ = self.io.send(IoCommand::PortForward(task));
         }
         let release_sent = self.release.flush(self.engine.generation(), &self.channels);
-        let connected = self.connection.state == ConnectionState::Connected;
         if let Some(task) = self.rollout.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
@@ -614,7 +619,7 @@ impl EngineLoop {
                 engine: &self.engine,
                 kinds: &self.kinds,
                 context: self.connection.context.as_deref(),
-                connected: self.connection.state == ConnectionState::Connected,
+                connected: self.session_open,
                 now: system_now(),
             };
             self.assistant.handle(&message.body, stale, &held);
@@ -622,7 +627,7 @@ impl EngineLoop {
         }
         if is_usage_history_command(&message.body) {
             let stale = message.generation.context_gen != self.engine.context_gen();
-            let connected = self.connection.state == ConnectionState::Connected;
+            let connected = self.session_open;
             if matches!(message.body, Command::FindPrometheus) && !stale {
                 self.volume_usage.setting_opened(system_now());
             }
@@ -678,7 +683,7 @@ impl EngineLoop {
         }
         if let Some(request) = incident_request(&message.body) {
             let stale = message.generation.context_gen != self.engine.context_gen();
-            let connected = self.connection.state == ConnectionState::Connected;
+            let connected = self.session_open;
             let state = self.engine.state();
             if let Some(task) = self.incident.handle(request, stale, connected, state) {
                 let _ = self.io.send(IoCommand::Incident(task));
@@ -725,7 +730,7 @@ impl EngineLoop {
             if outcome != CommandOutcome::Stale || matches!(message.body, Command::HideSecretValues)
             {
                 let gate = SecretValuesGate {
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: self.session_open,
                     context: self.protected_context.as_deref(),
                     open_detail: self.detail.open_key(),
                     engine_held: matches!(&message.body, Command::ShowSecretValues { secret }
@@ -882,7 +887,7 @@ impl EngineLoop {
                 // The YAML of an object of the generic browser goes to its own I/O
                 // (offline: answered like any detail action).
                 if let Some(kind_action) = self.kinds.yaml_action(&action, &self.engine)
-                    && self.connection.state == ConnectionState::Connected
+                    && self.session_open
                 {
                     let _ = self.io.send(IoCommand::Kinds(kind_action));
                     continue;
@@ -928,6 +933,11 @@ impl EngineLoop {
         self.kinds.uncheck(&self.kinds.checked());
     }
 
+    /// Whether the open session waits for new credentials: what was confirmed goes on after.
+    fn renews_credentials(&self) -> bool {
+        self.session_open && self.connection.state != ConnectionState::Connected
+    }
+
     /// Sends the next requests of the running group, or ends it: the objects accepted lose
     /// their check. Everything the I/O side said is read first: the end of the session or
     /// another identity may be waiting behind the last answer.
@@ -935,7 +945,14 @@ impl EngineLoop {
         if !self.protected.group_runs() || !self.inputs.is_empty() {
             return;
         }
-        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        if self.renews_credentials() && self.protected.group_sends() {
+            return;
+        }
+        let gate = group_gate(
+            &self.connection,
+            self.session_open,
+            self.protected_context.as_deref(),
+        );
         let tasks = self.protected.pump_group(&gate);
         self.dispatch_protected(tasks);
         if let Some((table, keys)) = self.protected.take_group_accepted() {
@@ -951,7 +968,14 @@ impl EngineLoop {
         if !self.protected.create_runs() || !self.inputs.is_empty() {
             return;
         }
-        let gate = group_gate(&self.connection, self.protected_context.as_deref());
+        if self.renews_credentials() && self.protected.create_sends() {
+            return;
+        }
+        let gate = group_gate(
+            &self.connection,
+            self.session_open,
+            self.protected_context.as_deref(),
+        );
         let tasks = self.protected.pump_create(&gate);
         self.dispatch_protected(tasks);
     }
@@ -968,7 +992,7 @@ impl EngineLoop {
     fn dispatch_secret_values(&mut self, tasks: Vec<SecretValuesTask>) {
         for task in tasks {
             if let SecretValuesTask::Read { id, .. } = &task
-                && self.connection.state != ConnectionState::Connected
+                && !self.session_open
             {
                 let params = self
                     .connection
@@ -996,7 +1020,7 @@ impl EngineLoop {
             return;
         }
         let gate = ReleaseGate {
-            connected: self.connection.state == ConnectionState::Connected,
+            connected: self.session_open,
             shown: matches!(&message.body, Command::ReadRelease { release, revision }
                 if self.kinds.shows_revision(release, *revision)),
         };
@@ -1022,7 +1046,7 @@ impl EngineLoop {
     /// Sends a detail action to the I/O side; without a connection, answers at once
     /// with `detail.offline` (the YAML and the logs need the cluster).
     fn dispatch_detail(&mut self, action: DetailAction) {
-        if self.connection.state == ConnectionState::Connected {
+        if self.session_open {
             let _ = self.io.send(IoCommand::Detail(action));
             return;
         }
@@ -1075,7 +1099,7 @@ impl EngineLoop {
 
     /// The Pods of the workload `target`, as the engine holds them.
     fn pods_to_read(&self, target: &LogTarget) -> PodsNow {
-        if self.connection.state != ConnectionState::Connected {
+        if !self.session_open {
             return PodsNow::Unreadable {
                 code: Code::DetailOffline,
                 params: Params::new(),
@@ -1155,6 +1179,30 @@ impl EngineLoop {
         }
     }
 
+    /// The session is over: what was read in it goes, and what still reads stops. Compare
+    /// ends by itself ([`EngineLoop::end_compare`]).
+    fn end_session(&mut self) {
+        let tasks = self.secret_values.session_ended();
+        self.dispatch_secret_values(tasks);
+        let actions = self.release.session_ended();
+        self.dispatch_release(actions);
+        self.rollout.session_ended();
+        self.argo_runs.session_ended();
+        self.reach.session_ended();
+        self.deletion.session_ended();
+        self.scaling.session_ended();
+        self.usage_history.session_ended();
+        self.volume_usage.session_ended();
+        self.volume_watch.session_ended();
+        self.access.session_ended();
+        self.talk.session_ended();
+        self.sizing.session_ended();
+        self.upgrade.session_ended();
+        self.incident.session_ended();
+        self.scans.session_ended();
+        self.compliance.session_ended();
+    }
+
     /// The session the two sides were read in is over: what still reads them stops.
     fn end_compare(&mut self) {
         let stopped = self.compare.session_ended();
@@ -1181,26 +1229,7 @@ impl EngineLoop {
             }
             EngineInput::Connection(update) => self.apply_connection(update),
             EngineInput::Rebuild { store } => {
-                // A new engine: the values shown belong to the session before it.
-                let tasks = self.secret_values.session_ended();
-                self.dispatch_secret_values(tasks);
-                let actions = self.release.session_ended();
-                self.dispatch_release(actions);
-                self.rollout.session_ended();
-                self.argo_runs.session_ended();
-                self.reach.session_ended();
-                self.deletion.session_ended();
-                self.scaling.session_ended();
-                self.usage_history.session_ended();
-                self.volume_usage.session_ended();
-                self.volume_watch.session_ended();
-                self.access.session_ended();
-                self.talk.session_ended();
-                self.sizing.session_ended();
-                self.upgrade.session_ended();
-                self.incident.session_ended();
-                self.scans.session_ended();
-                self.compliance.session_ended();
+                self.end_session();
                 self.end_compare();
                 self.rebuild(store, now);
             }
@@ -1317,7 +1346,7 @@ impl EngineLoop {
                     engine: &self.engine,
                     kinds: &self.kinds,
                     context: self.connection.context.as_deref(),
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: self.session_open,
                     now,
                 };
                 self.assistant.apply(input, &held);
@@ -1413,28 +1442,20 @@ impl EngineLoop {
                 if state == self.connection.state {
                     return;
                 }
-                if self.connection.state == ConnectionState::Connected {
-                    // The session the values were read in is over.
-                    let tasks = self.secret_values.session_ended();
-                    self.dispatch_secret_values(tasks);
-                    let actions = self.release.session_ended();
-                    self.dispatch_release(actions);
-                    self.rollout.session_ended();
-                    self.argo_runs.session_ended();
-                    self.reach.session_ended();
-                    self.deletion.session_ended();
-                    self.scaling.session_ended();
-                    self.usage_history.session_ended();
-                    self.volume_usage.session_ended();
-                    self.volume_watch.session_ended();
-                    self.access.session_ended();
-                    self.talk.session_ended();
-                    self.sizing.session_ended();
-                    self.upgrade.session_ended();
-                    self.incident.session_ended();
-                    self.scans.session_ended();
-                    self.compliance.session_ended();
+                let open = match &state {
+                    ConnectionState::Connected => true,
+                    ConnectionState::Connecting { .. } | ConnectionState::Interactive { .. } => {
+                        self.session_open
+                    }
+                    ConnectionState::Offline
+                    | ConnectionState::Starting
+                    | ConnectionState::AwaitingApproval { .. }
+                    | ConnectionState::Failed { .. } => false,
+                };
+                if self.session_open && !open {
+                    self.end_session();
                 }
+                self.session_open = open;
                 if state == ConnectionState::Starting {
                     // Not before: the open cluster can get new credentials while the other one
                     // is still being read.
@@ -1452,8 +1473,7 @@ impl EngineLoop {
                     self.connection.approval = None;
                 }
                 self.connection.state = state.clone();
-                self.kinds
-                    .set_connected(state == ConnectionState::Connected);
+                self.kinds.set_connected(self.session_open);
                 self.dispatch_kinds();
                 Some(ConnectionEvent::StateChanged { state })
             }
@@ -1508,6 +1528,7 @@ impl EngineLoop {
         // that changes twice, must not let a group go on.
         self.protected.watch_group(&group_gate(
             &self.connection,
+            self.session_open,
             self.protected_context.as_deref(),
         ));
         if let Some(change) = event {
@@ -1757,9 +1778,13 @@ fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
 
 /// What decides whether a running group may go on, and whether a lost port-forward may run
 /// again. No action of a group runs kubectl, and a forward that ran found it.
-fn group_gate<'a>(connection: &'a ConnectionStatus, context: Option<&'a str>) -> Gate<'a> {
+fn group_gate<'a>(
+    connection: &'a ConnectionStatus,
+    connected: bool,
+    context: Option<&'a str>,
+) -> Gate<'a> {
     Gate {
-        connected: connection.state == ConnectionState::Connected,
+        connected,
         identity: &connection.identity,
         context,
         exec: ExecGate {
@@ -1807,13 +1832,24 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use crossbeam_channel::unbounded;
+    use kd_api::connection::{ConnectionFailure, IdentityStatus};
+    use kd_api::group::{GroupAction, GroupEnd, GroupReport};
+    use kd_api::view::CheckChange;
     use tokio::sync::mpsc;
 
     use super::*;
+    use crate::protected::DeleteResult;
 
     /// An engine loop that is connected, without its threads: its I/O commands are
     /// read from the returned receiver.
     fn connected_loop() -> (EngineLoop, mpsc::UnboundedReceiver<IoCommand>) {
+        let (mut engine_loop, io_commands) = loop_of(Some("dev"));
+        engine_loop.apply_input(connection(ConnectionState::Connected), system_now());
+        (engine_loop, io_commands)
+    }
+
+    /// An engine loop that starts for `context` (`None`: it could not be read).
+    fn loop_of(context: Option<&str>) -> (EngineLoop, mpsc::UnboundedReceiver<IoCommand>) {
         let now = system_now();
         let channels = EngineChannels::new(64);
         let config = EngineConfig {
@@ -1825,7 +1861,7 @@ mod tests {
         let (_input_sender, inputs) = unbounded();
         let (io, io_commands) = mpsc::unbounded_channel();
         let (_news_sender, stream_news) = mpsc::channel(STREAM_NEWS_IN_FLIGHT);
-        let mut engine_loop = EngineLoop::new(LoopParts {
+        let engine_loop = EngineLoop::new(LoopParts {
             engine,
             channels,
             control,
@@ -1836,7 +1872,7 @@ mod tests {
             waker: None,
             tick_ms: 10,
             event_capacity: 64,
-            context: Some("dev".to_string()),
+            context: context.map(str::to_string),
             kubeconfig_files: Vec::new(),
             settings: Settings::default(),
             claim: None,
@@ -1847,11 +1883,134 @@ mod tests {
             notifier: None,
             saved_forwards: SavedForwards::default(),
         });
-        engine_loop.apply_input(
-            EngineInput::Connection(ConnectionUpdate::State(ConnectionState::Connected)),
-            now,
-        );
         (engine_loop, io_commands)
+    }
+
+    fn connection(state: ConnectionState) -> EngineInput {
+        EngineInput::Connection(ConnectionUpdate::State(state))
+    }
+
+    /// The plugin runs again: the credentials are being renewed.
+    fn renewing() -> ConnectionState {
+        ConnectionState::Connecting {
+            plugin: Some("aws".to_string()),
+            stderr_tail: Vec::new(),
+        }
+    }
+
+    fn failed() -> ConnectionState {
+        ConnectionState::Failed {
+            failure: ConnectionFailure::new(Code::AuthPluginTimeout, Params::new()),
+        }
+    }
+
+    fn signed_in(user: &str) -> EngineInput {
+        EngineInput::Connection(ConnectionUpdate::Identity(IdentityStatus::Confirmed {
+            user: user.to_string(),
+            groups: Vec::new(),
+        }))
+    }
+
+    /// The Pods `api-1` to `api-<count>` of `payments`, as their watch gives them.
+    fn hold_pods(engine_loop: &mut EngineLoop, count: usize, now: UnixMillis) {
+        for seq in 1..=count {
+            let delta: Delta = serde_json::from_str(&format!(
+                r#"{{"seq":{seq},"at_ms":{now},"kind":"Pod","op":"applied","object":
+                    {{"metadata":{{"name":"api-{seq}","namespace":"payments",
+                    "uid":"00000000-0000-0000-0000-00000000000{seq}"}},
+                    "spec":{{}},"status":{{"phase":"Running"}}}}}}"#
+            ))
+            .expect("a delta");
+            engine_loop.apply_input(EngineInput::Delta(delta), now);
+        }
+    }
+
+    /// What the UI receives of one step.
+    fn events_of(engine_loop: &mut EngineLoop, now: UnixMillis) -> Vec<Event> {
+        engine_loop.step(now);
+        let events = engine_loop.channels.ui_handles().events;
+        events.try_iter().map(|message| message.body).collect()
+    }
+
+    /// jane confirms the delete of six Pods; the numbers of the four requests sent.
+    fn confirmed_group(
+        engine_loop: &mut EngineLoop,
+        io: &mut mpsc::UnboundedReceiver<IoCommand>,
+        now: UnixMillis,
+    ) -> (u64, Vec<u64>) {
+        engine_loop.apply_input(signed_in("jane"), now);
+        hold_pods(engine_loop, 6, now);
+        let generation = engine_loop.engine.generation();
+        ui(
+            engine_loop,
+            generation,
+            Command::CheckRows {
+                table: TableId::Pods,
+                serial: 1,
+                change: CheckChange::Shown { checked: true },
+            },
+        );
+        ui(
+            engine_loop,
+            generation,
+            Command::RequestGroupAction {
+                table: TableId::Pods,
+                action: GroupAction::Delete,
+            },
+        );
+        let confirmation = events_of(engine_loop, now)
+            .into_iter()
+            .find_map(|event| match event {
+                Event::GroupConfirmationRequired { confirmation } => Some(confirmation),
+                _ => None,
+            })
+            .expect("a popup");
+        assert_eq!(confirmation.objects.len(), 6);
+        assert_eq!(confirmation.context, "dev");
+        assert!(deletes(io).is_empty());
+        let request = confirmation.request;
+        ui(
+            engine_loop,
+            generation,
+            Command::ConfirmGroupAction { request },
+        );
+        let sent = deletes(io);
+        assert_eq!(sent.len(), 4);
+        (request, sent)
+    }
+
+    /// The numbers of the deletes sent since the last call.
+    fn deletes(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> Vec<u64> {
+        let mut ids = Vec::new();
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::Protected(task) = command
+                && let ProtectedTask::Delete { id, .. } = *task
+            {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// The cluster accepts the deletes `ids`.
+    fn accept(engine_loop: &mut EngineLoop, ids: Vec<u64>, now: UnixMillis) {
+        for id in ids {
+            let result = DeleteResult::Requested;
+            engine_loop.apply_input(
+                EngineInput::Protected(ProtectedInput::Delete { id, result }),
+                now,
+            );
+        }
+    }
+
+    /// The report of the group, if it ends in this step.
+    fn group_report(engine_loop: &mut EngineLoop, now: UnixMillis) -> Option<GroupReport> {
+        events_of(engine_loop, now)
+            .into_iter()
+            .find_map(|event| match event {
+                Event::GroupFinished { report } => Some(*report),
+                _ => None,
+            })
     }
 
     fn ui(engine_loop: &mut EngineLoop, generation: Generation, body: Command) {
@@ -2056,119 +2215,145 @@ mod tests {
     /// there, the rest is never sent, and only the accepted rows lose their check.
     #[test]
     fn a_group_does_not_survive_a_lost_connection() {
-        use kd_api::connection::IdentityStatus;
-        use kd_api::group::{GroupAction, GroupEnd};
-        use kd_api::view::CheckChange;
-        use kd_core::model::Delta;
-
-        use crate::protected::DeleteResult;
-
         let (mut engine_loop, mut io) = connected_loop();
-        let mut now = system_now();
-        let state = |state| EngineInput::Connection(ConnectionUpdate::State(state));
-        engine_loop.apply_input(
-            EngineInput::Connection(ConnectionUpdate::Identity(IdentityStatus::Confirmed {
-                user: "jane".to_string(),
-                groups: Vec::new(),
-            })),
-            now,
-        );
-        for seq in 1..=6 {
-            let delta: Delta = serde_json::from_str(&format!(
-                r#"{{"seq":{seq},"at_ms":{now},"kind":"Pod","op":"applied","object":
-                    {{"metadata":{{"name":"api-{seq}","namespace":"payments",
-                    "uid":"00000000-0000-0000-0000-00000000000{seq}"}},
-                    "spec":{{}},"status":{{"phase":"Running"}}}}}}"#
-            ))
-            .expect("a delta");
-            engine_loop.apply_input(EngineInput::Delta(delta), now);
-        }
-        let handles = engine_loop.channels.ui_handles();
-        let events = handles.events;
-        let group_event = |engine_loop: &mut EngineLoop, now: UnixMillis| {
-            engine_loop.step(now);
-            events.try_iter().map(|message| message.body).find(|event| {
-                matches!(
-                    event,
-                    Event::GroupConfirmationRequired { .. } | Event::GroupFinished { .. }
-                )
-            })
-        };
-        let mut deletes = || {
-            let mut ids = Vec::new();
-            while let Ok(command) = io.try_recv() {
-                if let IoCommand::Protected(task) = command
-                    && let ProtectedTask::Delete { id, .. } = *task
-                {
-                    ids.push(id);
-                }
-            }
-            ids
-        };
-        let generation = engine_loop.engine.generation();
-        ui(
-            &mut engine_loop,
-            generation,
-            Command::CheckRows {
-                table: TableId::Pods,
-                serial: 1,
-                change: CheckChange::Shown { checked: true },
-            },
-        );
-        ui(
-            &mut engine_loop,
-            generation,
-            Command::RequestGroupAction {
-                table: TableId::Pods,
-                action: GroupAction::Delete,
-            },
-        );
-        let Some(Event::GroupConfirmationRequired { confirmation }) =
-            group_event(&mut engine_loop, now)
-        else {
-            panic!("no popup");
-        };
-        assert_eq!(confirmation.objects.len(), 6);
-        assert_eq!(confirmation.context, "dev");
-        assert!(deletes().is_empty());
-        ui(
-            &mut engine_loop,
-            generation,
-            Command::ConfirmGroupAction {
-                request: confirmation.request,
-            },
-        );
-        let ids = deletes();
-        assert_eq!(ids.len(), 4);
-
-        engine_loop.apply_input(state(ConnectionState::Starting), now);
-        engine_loop.apply_input(state(ConnectionState::Connected), now);
-        for id in ids {
-            let result = DeleteResult::Requested;
-            engine_loop.apply_input(
-                EngineInput::Protected(ProtectedInput::Delete { id, result }),
-                now,
-            );
-        }
-        now += 1_000;
-        let Some(Event::GroupFinished { report }) = group_event(&mut engine_loop, now) else {
-            panic!("no report");
-        };
+        let now = system_now();
+        let (_, sent) = confirmed_group(&mut engine_loop, &mut io, now);
+        engine_loop.apply_input(connection(ConnectionState::Starting), now);
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        accept(&mut engine_loop, sent, now);
+        let report = group_report(&mut engine_loop, now + 1_000).expect("a report");
         assert_eq!((report.accepted, report.end), (4, GroupEnd::Disconnected));
         assert_eq!(report.not_sent.len(), 2);
-        assert!(deletes().is_empty());
+        assert!(deletes(&mut io).is_empty());
         assert_eq!(engine_loop.engine.checked(TableId::Pods), report.not_sent);
-        assert_eq!(handles.pods.load().checks.keys.size(), 2);
+        let shown = engine_loop.channels.ui_handles().pods.load();
+        assert_eq!(shown.checks.keys.size(), 2);
 
         // The rows were checked to act as jane.
+        engine_loop.apply_input(signed_in("john"), now);
+        assert!(engine_loop.engine.checked(TableId::Pods).is_empty());
+    }
+
+    /// New credentials do not end the session: the group sends nothing while they are
+    /// renewed, then goes on.
+    #[test]
+    fn a_group_goes_on_after_its_credentials_are_renewed() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let (_, sent) = confirmed_group(&mut engine_loop, &mut io, now);
+        engine_loop.apply_input(connection(renewing()), now);
+        accept(&mut engine_loop, sent, now);
+        assert_eq!(group_report(&mut engine_loop, now + 1_000), None);
+        assert!(deletes(&mut io).is_empty());
+
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        assert_eq!(group_report(&mut engine_loop, now + 2_000), None);
+        let rest = deletes(&mut io);
+        assert_eq!(rest.len(), 2);
+        accept(&mut engine_loop, rest, now);
+        let report = group_report(&mut engine_loop, now + 3_000).expect("a report");
+        assert_eq!((report.accepted, report.end), (6, GroupEnd::Done));
+    }
+
+    /// A login can take minutes: "Arrêter" does not wait for it.
+    #[test]
+    fn a_group_can_be_stopped_while_its_credentials_are_renewed() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let (request, sent) = confirmed_group(&mut engine_loop, &mut io, now);
+        let generation = engine_loop.engine.generation();
+        engine_loop.apply_input(connection(renewing()), now);
+        accept(&mut engine_loop, sent, now);
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::StopGroupAction { request },
+        );
+        let report = group_report(&mut engine_loop, now + 1_000).expect("a report");
+        assert_eq!((report.accepted, report.end), (4, GroupEnd::Stopped));
+        assert_eq!(report.not_sent.len(), 2);
+        assert!(deletes(&mut io).is_empty());
+    }
+
+    /// The credentials could not be renewed: this is a lost connection.
+    #[test]
+    fn a_group_ends_when_its_credentials_cannot_be_renewed() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let (_, sent) = confirmed_group(&mut engine_loop, &mut io, now);
+        engine_loop.apply_input(connection(renewing()), now);
+        engine_loop.apply_input(connection(failed()), now);
+        engine_loop.apply_input(connection(renewing()), now);
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        accept(&mut engine_loop, sent, now);
+        let report = group_report(&mut engine_loop, now + 1_000).expect("a report");
+        assert_eq!((report.accepted, report.end), (4, GroupEnd::Disconnected));
+        assert!(deletes(&mut io).is_empty());
+    }
+
+    /// What was read stays while the credentials are renewed, and what is asked meanwhile
+    /// waits for them. It goes when they cannot be renewed.
+    #[test]
+    fn renewing_the_credentials_hides_no_value_and_refuses_no_read() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let generation = engine_loop.engine.generation();
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "api-token");
+        for command in [
+            Command::OpenDetail {
+                key: secret.clone(),
+            },
+            Command::ShowSecretValues {
+                secret: secret.clone(),
+            },
+        ] {
+            ui(&mut engine_loop, generation, command);
+        }
+        let mut read = None;
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::SecretValues(SecretValuesTask::Read { id, .. }) = command {
+                read = Some(id);
+            }
+        }
+        let result = SecretValuesResult::Read {
+            resource_version: Some("7".to_string()),
+            values: Vec::new(),
+        };
+        let id = read.expect("a read");
         engine_loop.apply_input(
-            EngineInput::Connection(ConnectionUpdate::Identity(IdentityStatus::Confirmed {
-                user: "john".to_string(),
-                groups: Vec::new(),
-            })),
+            EngineInput::SecretValues(SecretValuesInput { id, result }),
             now,
         );
-        assert!(engine_loop.engine.checked(TableId::Pods).is_empty());
+        let hidden = |events: &[Event]| {
+            events
+                .iter()
+                .any(|event| matches!(event, Event::SecretValuesHidden { .. }))
+        };
+        assert!(
+            events_of(&mut engine_loop, now)
+                .iter()
+                .any(|event| matches!(event, Event::SecretValuesShown { .. }))
+        );
+
+        engine_loop.apply_input(connection(renewing()), now);
+        assert!(!hidden(&events_of(&mut engine_loop, now + 1_000)));
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::RequestYaml {
+                key: secret.clone(),
+            },
+        );
+        assert!(matches!(
+            detail_actions(&mut io).as_slice(),
+            [DetailAction::FetchYaml { .. }]
+        ));
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        assert!(!hidden(&events_of(&mut engine_loop, now + 2_000)));
+
+        engine_loop.apply_input(connection(renewing()), now);
+        engine_loop.apply_input(connection(failed()), now);
+        assert!(hidden(&events_of(&mut engine_loop, now + 3_000)));
     }
 
     #[test]
