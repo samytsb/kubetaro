@@ -210,12 +210,12 @@
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
-/* A delete: what it does, under the recap (fixed lines, the last one always: it cannot
-   be undone), and its button in the danger style. */
+/* What a delete does, a prune and a finalizer taken away too: one box, under the recap
+   (fixed lines, the last one always: it cannot be undone). */
 .delete-consequences {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
-  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+  background: var(--critical-wash);
 }
 .dialog .delete-consequences p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .dialog .delete-consequences p.final { color: var(--critical-text); font-weight: 560; }

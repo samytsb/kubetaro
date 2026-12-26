@@ -1459,13 +1459,8 @@ fn delete_consequences(view: &View, consequences: &[DeleteConsequence]) -> Eleme
         }
     }
     let last = catalog.text(keys::DELETE_CONSEQUENCE_FINAL);
-    let class = if forced.is_empty() {
-        "delete-consequences"
-    } else {
-        "ag-gone"
-    };
     rsx! {
-        div { class: "{class}",
+        div { class: "delete-consequences",
             for (index , line) in forced.into_iter().enumerate() {
                 p { key: "{index}", "{line}" }
             }

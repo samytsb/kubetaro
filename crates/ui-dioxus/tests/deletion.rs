@@ -451,6 +451,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
         ],
     );
     assert_eq!(html.matches("ne se remet pas").count(), 1, "{html}");
+    assert!(html.contains("class=\"delete-consequences\""), "{html}");
     let last = popup(
         "deletion-popup-last",
         application_held(),
@@ -474,6 +475,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
 #[test]
 fn the_popup_of_a_forced_pod_says_its_risk() {
     let html = popup("deletion-popup-force", pod_lost(), force_confirmation(8));
+    assert!(html.contains("class=\"delete-consequences\""), "{html}");
     in_order(
         &html,
         &[
