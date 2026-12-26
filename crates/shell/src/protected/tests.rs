@@ -957,6 +957,7 @@ fn deployment_target() -> WriteTarget {
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         notes: vec![
             kd_api::protected::WriteNote::Autoscaler {
                 name: "api".to_string(),
@@ -1278,6 +1279,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         notes: Vec::new(),
     };
     let resolved = Ok(target.clone());
@@ -1303,6 +1305,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         ..target.clone()
     };
     assert!(!still_as_shown(&pending, None, None, Some(&later), &gate));

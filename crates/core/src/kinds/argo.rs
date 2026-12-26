@@ -6,19 +6,25 @@
 //!   detail of an Application) reads the full object: project, destination, source,
 //!   revision, sync and health with their messages, the last operation, the
 //!   conditions, and the managed resources that are not synced or not healthy.
-//! - ApplicationSets and AppProjects: listed with the defaults.
+//! - ApplicationSets: their CRD prints nothing, so the list reads two columns from the object,
+//!   where they stand and how many Applications they made ([`crate::application_set`]).
+//! - Rollouts of Argo Rollouts: the phase, the step and the weight, which their CRD does not
+//!   print either ([`crate::argo_rollout`]).
+//! - AppProjects: listed with the defaults.
 //!
 //! Argo CD is not a group of Kubernetes itself: its kinds go to "Ressources
 //! personnalisées" like any CRD, with these hooks ([`super::enricher_for`]). It is not
 //! one of the six groups of [`super::groups`], so a cluster without Argo CD never
 //! lists it.
 
-use kd_api::resources::{KindCategory, ResourceKind, SummaryField};
+use kd_api::application_set::APPLICATION_SETS;
+use kd_api::argo_rollout::ROLLOUTS;
+use kd_api::resources::{ColumnType, KindCategory, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
 use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
-use super::{KindEnricher, KindRef, RowCells, field, text_at, value_at};
+use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
 use crate::application::syncs_by_itself;
 use crate::operate::without_credentials;
 
@@ -41,6 +47,76 @@ const APPLICATION_COLUMNS: &[&str] = &[
     "Age",
 ];
 
+/// The columns of Rollouts the app adds.
+pub mod rollout_columns {
+    /// `.status.phase`.
+    pub const PHASE: &str = "Phase";
+    /// The current step and how many there are.
+    pub const STEP: &str = "Step";
+    /// The weight of the new version in place.
+    pub const WEIGHT: &str = "Weight (%)";
+}
+
+/// The columns of ApplicationSets the app adds.
+pub mod set_columns {
+    /// Where it stands.
+    pub const STATUS: &str = "Status";
+    /// How many Applications it made.
+    pub const APPLICATIONS: &str = "Applications";
+}
+
+const ROLLOUT_STATUS_COLUMNS: &[StatusColumn] = &[
+    StatusColumn {
+        name: rollout_columns::PHASE,
+        column_type: ColumnType::String,
+        path: &["phase"],
+        priority: 0,
+        cell: None,
+    },
+    StatusColumn {
+        name: rollout_columns::STEP,
+        column_type: ColumnType::String,
+        path: &[],
+        priority: 0,
+        cell: Some(crate::argo_rollout::step_cell),
+    },
+    StatusColumn {
+        name: rollout_columns::WEIGHT,
+        column_type: ColumnType::Integer,
+        path: &[],
+        priority: 0,
+        cell: Some(crate::argo_rollout::weight_cell),
+    },
+];
+
+/// The columns of Rollouts shown by default.
+const ROLLOUT_COLUMNS: &[&str] = &[
+    "Name",
+    rollout_columns::PHASE,
+    rollout_columns::STEP,
+    rollout_columns::WEIGHT,
+    "Desired",
+    "Available",
+    "Age",
+];
+
+const SET_STATUS_COLUMNS: &[StatusColumn] = &[
+    StatusColumn {
+        name: set_columns::STATUS,
+        column_type: ColumnType::String,
+        path: &[],
+        priority: 0,
+        cell: Some(crate::application_set::status_cell),
+    },
+    StatusColumn {
+        name: set_columns::APPLICATIONS,
+        column_type: ColumnType::Integer,
+        path: &[],
+        priority: 0,
+        cell: Some(crate::application_set::count_cell),
+    },
+];
+
 /// Most resources listed in the summary of an Application.
 pub const MAX_RESOURCES: usize = 20;
 
@@ -56,6 +132,8 @@ impl KindEnricher for ArgoKinds {
                 ListView::OutOfSync,
                 ListView::Progressing,
             ]
+        } else if matches!(kind.plural.as_str(), ROLLOUTS | APPLICATION_SETS) {
+            super::FAILING_WARNING
         } else {
             &[]
         }
@@ -87,10 +165,14 @@ impl KindEnricher for ArgoKinds {
     }
 
     fn severity(&self, kind: &ResourceKind, row: RowCells<'_>) -> Severity {
-        if kind.plural != APPLICATIONS {
-            return Severity::Unknown;
+        match kind.plural.as_str() {
+            APPLICATIONS => {
+                application_severity(row.text(columns::SYNC), row.text(columns::HEALTH))
+            }
+            ROLLOUTS => crate::argo_rollout::severity(row.text(rollout_columns::PHASE)),
+            APPLICATION_SETS => crate::application_set::severity(row.text(set_columns::STATUS)),
+            _ => Severity::Unknown,
         }
-        application_severity(row.text(columns::SYNC), row.text(columns::HEALTH))
     }
 
     fn summary_fields(&self, kind: &ResourceKind, object: &Value) -> Vec<SummaryField> {
@@ -102,7 +184,19 @@ impl KindEnricher for ArgoKinds {
     }
 
     fn preferred_columns(&self, kind: &ResourceKind) -> Option<&'static [&'static str]> {
-        (kind.plural == APPLICATIONS).then_some(APPLICATION_COLUMNS)
+        match kind.plural.as_str() {
+            APPLICATIONS => Some(APPLICATION_COLUMNS),
+            ROLLOUTS => Some(ROLLOUT_COLUMNS),
+            _ => None,
+        }
+    }
+
+    fn status_columns(&self, kind: &ResourceKind) -> &'static [StatusColumn] {
+        match kind.plural.as_str() {
+            ROLLOUTS => ROLLOUT_STATUS_COLUMNS,
+            APPLICATION_SETS => SET_STATUS_COLUMNS,
+            _ => &[],
+        }
     }
 }
 

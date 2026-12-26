@@ -74,6 +74,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use kd_api::application::ApplicationRollback;
+use kd_api::argo_rollout::RolloutFacts;
 use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::create::CreateProblem;
@@ -364,6 +365,8 @@ pub(crate) enum ReadFacts {
     Application(ApplicationRollback),
     /// The finalizer taken away, and what keeps the object after it.
     Finalizer(FinalizerFacts),
+    /// What an order does to a Rollout.
+    Rollout(RolloutFacts),
 }
 
 /// Whether the popup of `action` is filled by a read.
@@ -374,6 +377,7 @@ fn needs_facts(action: &ProtectedAction) -> bool {
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
+            | ProtectedAction::OrderRollout { .. }
     )
 }
 
@@ -699,6 +703,7 @@ impl ProtectedHost {
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
+            | ProtectedAction::OrderRollout { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -715,7 +720,8 @@ impl ProtectedHost {
             | ProtectedAction::Renew { .. }
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
-            | ProtectedAction::RemoveFinalizer { .. } => match gate.write {
+            | ProtectedAction::RemoveFinalizer { .. }
+            | ProtectedAction::OrderRollout { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -1124,7 +1130,8 @@ impl ProtectedHost {
             | ProtectedAction::Renew { ref object }
             | ProtectedAction::Rollback { ref object, .. }
             | ProtectedAction::RollBackApplication { ref object, .. }
-            | ProtectedAction::RemoveFinalizer { ref object, .. } => {
+            | ProtectedAction::RemoveFinalizer { ref object, .. }
+            | ProtectedAction::OrderRollout { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -1366,6 +1373,7 @@ impl ProtectedHost {
                     ReadFacts::Rollback(facts) => target.rollback = Some(Box::new(facts)),
                     ReadFacts::Application(facts) => target.application = Some(Box::new(facts)),
                     ReadFacts::Finalizer(facts) => target.finalizer = Some(facts),
+                    ReadFacts::Rollout(facts) => target.rollout = Some(Box::new(facts)),
                 }
                 self.show(pending);
             }
@@ -1532,7 +1540,8 @@ fn still_as_shown(
             | ProtectedAction::Renew { object }
             | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::RollBackApplication { object, .. }
-            | ProtectedAction::RemoveFinalizer { object, .. },
+            | ProtectedAction::RemoveFinalizer { object, .. }
+            | ProtectedAction::OrderRollout { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
@@ -1541,7 +1550,8 @@ fn still_as_shown(
                     || facts.sync.is_some()
                     || facts.rollback.is_some()
                     || facts.application.is_some()
-                    || facts.finalizer.is_some();
+                    || facts.finalizer.is_some()
+                    || facts.rollout.is_some();
                 said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
@@ -1550,6 +1560,7 @@ fn still_as_shown(
                     && write.rollback == facts.rollback
                     && write.application == facts.application
                     && write.finalizer == facts.finalizer
+                    && write.rollout == facts.rollout
             }
             _ => false,
         },

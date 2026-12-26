@@ -1,0 +1,599 @@
+//! When the reports are read and what the page and the tab are told, without a thread and
+//! without a cluster.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use kd_api::resources::KindList;
+use kd_api::scans::{FlawCounts, ScanRead, TRIVY_CHECKS, TRIVY_GROUP, TRIVY_IMAGES};
+use kd_api::{Code, Scope};
+use kd_core::decode_pod::decode_pod;
+use kd_core::discovery::{DiscoveredResource, build_kind_list};
+use kd_core::engine::EngineChannels;
+use kd_core::kinds::builtin_kinds;
+use kd_core::model::Interner;
+use kd_core::scans::{About, ImageHead, ReportKind, RuleHead};
+use serde_json::json;
+
+use super::*;
+
+const NOW: UnixMillis = 1_800_000_000_000;
+
+struct Sink(RefCell<Vec<Event>>);
+
+impl EventSink for Sink {
+    fn waiting(&self) -> usize {
+        0
+    }
+
+    fn try_send(&self, message: EventMessage) -> Option<EventMessage> {
+        self.0.borrow_mut().push(message.body);
+        None
+    }
+}
+
+/// What a cluster serves, with Trivy Operator or without.
+fn served(trivy: bool) -> KindList {
+    let resource = |group: &str, version: &str, plural: &str, kind: &str| DiscoveredResource {
+        group: group.to_string(),
+        version: version.to_string(),
+        plural: plural.to_string(),
+        kind: kind.to_string(),
+        namespaced: true,
+        verbs: vec!["get".to_string(), "list".to_string(), "watch".to_string()],
+    };
+    let mut kinds = vec![
+        resource("", "v1", "pods", "Pod"),
+        resource("apps", "v1", "deployments", "Deployment"),
+    ];
+    if trivy {
+        kinds.push(resource(
+            TRIVY_GROUP,
+            "v1alpha1",
+            TRIVY_IMAGES,
+            "VulnerabilityReport",
+        ));
+        kinds.push(resource(
+            TRIVY_GROUP,
+            "v1alpha1",
+            TRIVY_CHECKS,
+            "ConfigAuditReport",
+        ));
+    }
+    build_kind_list(&kinds, NOW)
+}
+
+fn report(read: ScanRead, namespace: &str, name: &str) -> ReportRef {
+    let plural = match read {
+        ScanRead::Images => TRIVY_IMAGES,
+        _ => TRIVY_CHECKS,
+    };
+    ReportRef {
+        kind: Arc::new(ReportKind {
+            read,
+            group: TRIVY_GROUP.to_string(),
+            version: "v1alpha1".to_string(),
+            plural: plural.to_string(),
+            namespaced: true,
+        }),
+        namespace: Some(namespace.to_string()),
+        name: name.to_string(),
+    }
+}
+
+fn serious(critical: u32) -> FlawCounts {
+    FlawCounts {
+        critical,
+        ..FlawCounts::default()
+    }
+}
+
+/// `count` images and as many reports about rules, in `shop` and `web` in turn: the StatefulSet
+/// `db-0` has the most of both.
+fn lists(count: u32) -> Box<Lists> {
+    let mut lists = Lists::default();
+    for index in 0..count {
+        let namespace = if index % 2 == 0 { "shop" } else { "web" };
+        let name = format!("db-{index}");
+        let owner = ("StatefulSet".to_string(), name.clone());
+        lists.images.push(ImageHead {
+            at: report(ScanRead::Images, namespace, &name),
+            owner: owner.clone(),
+            container: "app".to_string(),
+            repository: format!("shop/db-{index}"),
+            tag: "1".to_string(),
+            counts: serious(1_000 - index),
+            written_at: Some(NOW),
+        });
+        lists.rules.push(RuleHead {
+            at: report(ScanRead::Checks, namespace, &name),
+            about: Some(About {
+                group: None,
+                kind: owner.0,
+                namespace: Some(namespace.to_string()),
+                name: owner.1,
+            }),
+            weight: serious(1_000 - index),
+            written_at: Some(NOW),
+        });
+    }
+    Box::new(lists)
+}
+
+struct Bench {
+    host: ScansHost,
+    kinds: KindHost,
+    state: State,
+    holds_pods: bool,
+    connected: bool,
+}
+
+impl Bench {
+    /// A cluster with `count` StatefulSets of one Pod.
+    fn new(kinds: KindList, count: u32) -> Self {
+        let mut state = State::new();
+        let mut interner = Interner::default();
+        for index in 0..count {
+            let namespace = if index % 2 == 0 { "shop" } else { "web" };
+            let name = format!("db-{index}-0");
+            let pod = json!({
+                "metadata": {
+                    "namespace": namespace, "name": name,
+                    "uid": "7b3c1f0e-5a7d-4c1e-9d55-0a4f6b1c2d3e",
+                    "ownerReferences": [{"kind": "StatefulSet", "name": format!("db-{index}"),
+                        "uid": "7b3c1f0e-5a7d-4c1e-9d55-0a4f6b1c2d3f", "controller": true}],
+                },
+                "spec": {"containers": [{"name": "app", "image": format!("shop/db-{index}:1")}]},
+                "status": {"phase": "Running"},
+            });
+            let pod = decode_pod(&pod.to_string(), &mut interner).expect("a Pod");
+            state
+                .pods
+                .insert(ObjectKey::namespaced(Kind::Pod, namespace, &name), pod);
+        }
+        let mut bench = Bench {
+            host: ScansHost::new(),
+            kinds: KindHost::new(&EngineChannels::new(8), kinds, true),
+            state,
+            holds_pods: true,
+            connected: true,
+        };
+        bench.pods_are(Freshness::Live);
+        bench
+    }
+
+    fn pods_are(&mut self, freshness: Freshness) {
+        let everywhere = Scope {
+            kind: Kind::Pod,
+            namespace: None,
+        };
+        self.state.set_freshness(everywhere, freshness);
+    }
+
+    fn send(&mut self, command: &Command) -> Option<ScansTask> {
+        self.host.handle(command, false, NOW)
+    }
+
+    fn tick(&mut self) -> Vec<ScansTask> {
+        self.tick_at(NOW)
+    }
+
+    fn tick_at(&mut self, now: UnixMillis) -> Vec<ScansTask> {
+        let sees = Sees {
+            state: &self.state,
+            holds_pods: self.holds_pods,
+            kinds: &self.kinds,
+        };
+        self.host.tick(self.connected, sees, now)
+    }
+
+    /// What the page and the tab were told last.
+    fn told(&mut self) -> (Option<ScansReport>, Option<WorkloadScans>) {
+        let sink = Sink(RefCell::new(Vec::new()));
+        self.host.flush(Generation::default(), &sink);
+        let (mut page, mut tab) = (None, None);
+        for event in sink.0.into_inner() {
+            match event {
+                Event::ScansUpdated { report } => page = Some(*report),
+                Event::WorkloadScansUpdated { scans } => tab = Some(*scans),
+                other => panic!("{other:?}"),
+            }
+        }
+        (page, tab)
+    }
+
+    fn page(&mut self) -> ScansReport {
+        self.told().0.expect("the page is told")
+    }
+
+    /// Opens the page and gives it the lists of `count` images.
+    fn listed(&mut self, count: u32) {
+        assert_eq!(self.send(&ask(&[])), None);
+        let id = lists_of(&self.tick(), &[]);
+        self.host.apply(
+            ScansInput::Lists {
+                id,
+                lists: lists(count),
+                gaps: Vec::new(),
+            },
+            NOW,
+        );
+    }
+
+    /// Answers the whole reports of `tasks`, then goes on until nothing is read. How many
+    /// tasks there were, and the reports.
+    fn read_all(&mut self) -> (usize, Vec<ReportRef>) {
+        let (mut count, mut read) = (0, Vec::new());
+        loop {
+            let tasks = self.tick();
+            let [ScansTask::Wholes { id, reports }] = tasks.as_slice() else {
+                assert_eq!(tasks, [], "one task at a time");
+                return (count, read);
+            };
+            count += 1;
+            read.extend(reports.clone());
+            self.answer(*id, reports);
+        }
+    }
+
+    fn answer(&mut self, id: u64, reports: &[ReportRef]) {
+        let reports = reports
+            .iter()
+            .map(|at| {
+                let whole = match at.kind.read {
+                    ScanRead::Images => Whole::Image(Ok(Default::default())),
+                    _ => Whole::Rules(Ok(RuleReport::default())),
+                };
+                (at.clone(), whole)
+            })
+            .collect();
+        self.host.apply(ScansInput::Wholes { id, reports }, NOW);
+    }
+}
+
+fn ask(namespaces: &[&str]) -> Command {
+    Command::AskScans {
+        namespaces: namespaces.iter().map(ToString::to_string).collect(),
+    }
+}
+
+/// The number of the only task, which must list the reports of `wanted`.
+fn lists_of(tasks: &[ScansTask], wanted: &[&str]) -> u64 {
+    match tasks {
+        [ScansTask::Lists { id, namespaces, .. }] => {
+            assert_eq!(namespaces, wanted);
+            *id
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+fn count_of(reports: &[ReportRef], read: ScanRead) -> usize {
+    reports.iter().filter(|at| at.kind.read == read).count()
+}
+
+#[test]
+fn nothing_is_read_before_the_page_opens_nor_without_the_tools() {
+    let mut bench = Bench::new(served(false), 2);
+    assert!(!bench.host.is_open());
+    assert_eq!(bench.tick(), []);
+    assert_eq!(bench.told(), (None, None));
+
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), [], "the cluster has none of the tools");
+    let page = bench.page();
+    assert!(!page.tools.any() && !page.tools_unknown);
+    assert!(!page.reading && page.read_at.is_none());
+}
+
+#[test]
+fn a_cluster_that_does_not_say_what_it_serves_is_not_one_without_the_tools() {
+    let not_yet = KindList {
+        kinds: builtin_kinds(),
+        ..KindList::default()
+    };
+    let mut bench = Bench::new(not_yet.clone(), 0);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), []);
+    let page = bench.page();
+    assert!(page.reading && !page.tools_unknown, "it is waiting");
+
+    let failed = KindList {
+        failure: Some(Code::WatchUnreachable),
+        ..not_yet
+    };
+    let mut bench = Bench::new(failed, 0);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), []);
+    let page = bench.page();
+    assert!(page.tools_unknown && !page.reading);
+}
+
+#[test]
+fn the_lists_wait_for_the_session_and_for_the_pods() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.connected = false;
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), []);
+    bench.connected = true;
+    bench.holds_pods = false;
+    bench.pods_are(Freshness::Untracked);
+    assert_eq!(bench.tick(), [], "nothing says what runs");
+    assert!(bench.page().reading);
+    // They will not come: the page shows what the reports name.
+    bench.pods_are(Freshness::Forbidden { at: NOW });
+    lists_of(&bench.tick(), &[]);
+    assert_eq!(bench.tick(), [], "once");
+}
+
+#[test]
+fn the_worst_are_read_by_itself_and_the_next_ones_on_a_click() {
+    let mut bench = Bench::new(served(true), 130);
+    bench.listed(130);
+    let (tasks, read) = bench.read_all();
+    assert_eq!(count_of(&read, ScanRead::Images), IMAGES);
+    assert_eq!(count_of(&read, ScanRead::Checks), RULES);
+    assert_eq!(tasks, (IMAGES + RULES) / GROUP);
+    // The images first, the worst first.
+    let first: Vec<&str> = read.iter().take(3).map(|at| at.name.as_str()).collect();
+    assert_eq!(first, ["db-0", "db-1", "db-2"]);
+    let page = bench.page();
+    assert_eq!((page.images_read.read, page.images_read.left()), (20, 110));
+    assert_eq!((page.rules_read.read, page.rules_read.left()), (100, 30));
+    assert!(!page.reading && !page.reading_whole);
+
+    bench.send(&Command::ReadMoreScans {
+        part: ScanPart::Rules,
+    });
+    let (_, read) = bench.read_all();
+    assert_eq!(read.len(), 30);
+    assert_eq!(count_of(&read, ScanRead::Checks), 30);
+    bench.send(&Command::ReadMoreScans {
+        part: ScanPart::Images,
+    });
+    assert_eq!(bench.read_all().1.len(), IMAGES);
+}
+
+#[test]
+fn an_unfolded_image_is_read_beside_the_others() {
+    let mut bench = Bench::new(served(true), 60);
+    bench.listed(60);
+    let first = bench.tick();
+    let open = |image: &str| Command::OpenScan {
+        image: image.to_string(),
+    };
+    bench.send(&open("shop/db-50:1"));
+    let tasks = bench.tick();
+    let [ScansTask::Wholes { id, reports }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!(reports, &[report(ScanRead::Images, "shop", "db-50")]);
+    // One that is being read, and one the page does not have, ask nothing.
+    bench.send(&open("shop/db-0:1"));
+    assert_eq!(bench.tick(), []);
+    bench.send(&open("other:1"));
+    assert_eq!(bench.tick(), []);
+
+    bench.answer(*id, reports);
+    bench.tick();
+    let page = bench.page();
+    assert_eq!(page.images_read.read, 1);
+    let of = |image: &str| page.images.iter().find(|scan| scan.image == image);
+    assert!(of("shop/db-50:1").is_some_and(|scan| scan.fixes.is_some()));
+    // Read once: unfolding it again asks nothing.
+    bench.send(&open("shop/db-50:1"));
+    assert_eq!(bench.tick(), []);
+    let [ScansTask::Wholes { id, .. }] = first.as_slice() else {
+        panic!("{first:?}");
+    };
+    assert_ne!(*id, 0);
+}
+
+#[test]
+fn other_namespaces_are_taken_from_the_lists_of_all_of_them() {
+    let mut bench = Bench::new(served(true), 6);
+    bench.listed(6);
+    bench.read_all();
+    assert_eq!(bench.page().images_total, 6);
+
+    assert_eq!(bench.send(&ask(&["web"])), None);
+    assert_eq!(bench.tick(), [], "listed and read already");
+    let page = bench.page();
+    assert_eq!(page.images_total, 3);
+    assert!(
+        page.images
+            .iter()
+            .all(|scan| scan.runs[0].namespace == "web")
+    );
+    assert_eq!(page.rules_read.total, 3);
+}
+
+#[test]
+fn a_list_that_was_refused_is_asked_again_for_the_namespaces_picked() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.send(&ask(&[]));
+    let id = lists_of(&bench.tick(), &[]);
+    let gap = ScanGap {
+        read: ScanRead::Images,
+        why: GapWhy::Forbidden,
+        namespace: None,
+        command: None,
+        user: None,
+    };
+    let answer = |id: u64, gaps: Vec<ScanGap>| ScansInput::Lists {
+        id,
+        lists: Box::default(),
+        gaps,
+    };
+    bench.host.apply(answer(id, vec![gap.clone()]), NOW);
+    bench.tick();
+    assert_eq!(bench.page().gaps, [gap]);
+
+    bench.send(&ask(&["shop"]));
+    let id = lists_of(&bench.tick(), &["shop"]);
+    // Another choice before the answer: the reading stops, and its answer is dropped.
+    assert_eq!(bench.send(&ask(&["web"])), Some(ScansTask::Cancel));
+    lists_of(&bench.tick(), &["web"]);
+    bench.host.apply(answer(id, Vec::new()), NOW);
+    bench.tick();
+    assert!(bench.page().reading);
+}
+
+#[test]
+fn reading_again_keeps_the_reports_that_did_not_change() {
+    let mut bench = Bench::new(served(true), 4);
+    bench.listed(4);
+    assert_eq!(bench.read_all().1.len(), 8);
+    bench.send(&Command::RefreshScans);
+    let id = lists_of(&bench.tick(), &[]);
+    let mut again = lists(4);
+    again.images[1].written_at = Some(NOW + 1);
+    let later = NOW + 60_000;
+    bench.host.apply(
+        ScansInput::Lists {
+            id,
+            lists: again,
+            gaps: Vec::new(),
+        },
+        later,
+    );
+    let (_, read) = bench.read_all();
+    assert_eq!(read, [report(ScanRead::Images, "web", "db-1")]);
+    assert_eq!(bench.page().read_at, Some(later));
+}
+
+#[test]
+fn closing_the_page_stops_and_opening_it_again_soon_asks_nothing() {
+    let mut bench = Bench::new(served(true), 4);
+    bench.listed(4);
+    let tasks = bench.tick();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(bench.send(&Command::LeaveScans), Some(ScansTask::Cancel));
+    assert!(!bench.host.is_open());
+    assert_eq!(bench.told().0, None);
+
+    bench.send(&ask(&[]));
+    assert_eq!(bench.read_all().1.len(), 8, "the whole ones never answered");
+    bench.send(&Command::LeaveScans);
+    bench.host.handle(&ask(&[]), false, NOW + FRESH_MS);
+    lists_of(&bench.tick_at(NOW + FRESH_MS), &[]);
+}
+
+#[test]
+fn a_session_that_ends_reads_again_what_did_not_answer() {
+    let mut bench = Bench::new(served(true), 4);
+    bench.listed(4);
+    let first = bench.tick();
+    bench.host.session_ended();
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    bench.connected = true;
+    let again = bench.tick();
+    let ids = [&first, &again].map(|tasks| match tasks.as_slice() {
+        [ScansTask::Wholes { reports, .. }] => reports.clone(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(ids[0], ids[1]);
+}
+
+#[test]
+fn the_board_is_made_again_when_the_pods_come() {
+    let mut bench = Bench::new(served(true), 0);
+    bench.holds_pods = false;
+    bench.pods_are(Freshness::Forbidden { at: NOW });
+    bench.listed(2);
+    bench.read_all();
+    let page = bench.page();
+    assert!(page.blind);
+    assert_eq!((page.images_total, page.idle), (2, 0));
+    bench.holds_pods = true;
+    bench.pods_are(Freshness::Live);
+    bench.host.changed = true;
+    bench.tick();
+    let page = bench.page();
+    assert!(!page.blind);
+    assert_eq!(page.images_total, 0, "no Pod runs them");
+}
+
+#[test]
+fn a_command_of_another_context_only_stops() {
+    let mut bench = Bench::new(served(true), 2);
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0");
+    let tab = Command::AskWorkloadScans {
+        key: Some(key.clone()),
+    };
+    for command in [&ask(&[]), &tab] {
+        assert_eq!(bench.host.handle(command, true, NOW), None);
+        assert!(!bench.host.is_open());
+    }
+    bench.send(&ask(&[]));
+    bench.send(&tab);
+    bench.tick();
+    let stops = [
+        (Command::LeaveScans, ScansTask::Cancel),
+        (
+            Command::AskWorkloadScans { key: None },
+            ScansTask::CancelWorkload,
+        ),
+    ];
+    for (command, task) in stops {
+        assert_eq!(bench.host.handle(&command, true, NOW), Some(task));
+    }
+    assert!(!bench.host.is_open());
+}
+
+#[test]
+fn the_tab_reads_its_workload_alone_and_again_when_asked() {
+    let mut bench = Bench::new(served(true), 2);
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0");
+    let tab = Command::AskWorkloadScans {
+        key: Some(key.clone()),
+    };
+    let number = |tasks: &[ScansTask]| match tasks {
+        [ScansTask::Workload { id, subject, .. }] => {
+            assert_eq!(*subject.key(), key);
+            *id
+        }
+        other => panic!("{other:?}"),
+    };
+    bench.send(&tab);
+    let id = number(&bench.tick());
+    let (page, told) = bench.told();
+    assert_eq!(page, None, "the page is closed");
+    assert!(told.is_some_and(|scans| scans.reading && scans.read_at.is_none()));
+
+    let mut read = WorkloadScans::new(key.clone());
+    read.read_at = Some(NOW);
+    let answer = |id: u64| ScansInput::Workload {
+        id,
+        scans: Box::new(read.clone()),
+    };
+    bench.host.apply(answer(id + 7), NOW);
+    bench.host.apply(answer(id), NOW);
+    assert_eq!(bench.tick(), []);
+    let told = bench.told().1.expect("told");
+    assert!(!told.reading && told.tools.images && !told.tools.policies);
+    assert_eq!(told.read_at, Some(NOW));
+
+    // Asked again soon: the same answer.
+    bench.send(&tab);
+    assert_eq!(bench.tick(), []);
+    assert!(bench.told().1.is_some());
+    bench.send(&Command::RefreshWorkloadScans);
+    number(&bench.tick());
+    assert_eq!(
+        bench.send(&Command::AskWorkloadScans { key: None }),
+        Some(ScansTask::CancelWorkload)
+    );
+}
+
+#[test]
+fn a_tab_of_a_cluster_without_the_tools_asks_nothing() {
+    let mut bench = Bench::new(served(false), 2);
+    bench.send(&Command::AskWorkloadScans {
+        key: Some(ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0")),
+    });
+    assert_eq!(bench.tick(), []);
+    let told = bench.told().1.expect("told");
+    assert!(!told.reading && !told.tools.any());
+}

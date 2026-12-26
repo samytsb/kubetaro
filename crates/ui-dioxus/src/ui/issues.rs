@@ -819,7 +819,7 @@ fn pane_tail(view: &View, issue: &Issue) -> Element {
     let failure = crate::changes::failure_of_issue(issue, view.frame.now);
     rsx! {
         {full}
-        {super::changes::before_link(view, failure)}
+        {super::incident::links(view, super::changes::before_link(view, failure), None)}
         if let Some(command) = command {
             {permission_box(view, &command)}
         }

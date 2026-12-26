@@ -5,7 +5,7 @@
 
 use kd_api::protected::ProtectedAction;
 
-use crate::{application, deletion, rollout};
+use crate::{application, argo_rollout, deletion, rollout};
 
 /// The keys, each with its English text.
 pub mod keys {
@@ -189,6 +189,17 @@ pub fn texts(action: &ProtectedAction) -> Option<Texts> {
             option: Some(application::keys::PRUNE),
             applied: rollout::keys::APPLIED,
         },
+        // What happens to the traffic depends on the Rollout: the popup says it once it is read.
+        ProtectedAction::OrderRollout { order, .. } => {
+            let own = argo_rollout::order(*order);
+            Texts {
+                title: own.title,
+                submit: own.submit,
+                effect: argo_rollout::keys::READING,
+                option: None,
+                applied: own.applied,
+            }
+        }
         // What stays behind depends on the finalizer: the popup adds it.
         ProtectedAction::RemoveFinalizer { .. } => Texts {
             title: deletion::keys::REMOVE_TITLE,

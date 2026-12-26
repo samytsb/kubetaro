@@ -311,6 +311,8 @@ pub enum FocusTarget {
     Editor,
     /// The terminal of the panel of the shells (⌘5).
     Shell,
+    /// The text of the incident report ([`crate::incident`]).
+    IncidentText,
 }
 
 impl FocusTarget {
@@ -404,6 +406,9 @@ pub enum Effect {
     PaletteIndex(bool),
     /// Open the preview of the diagnostic report, as "⋯" does.
     OpenDiagnostic,
+    /// Open the incident report of this object, `None` for the problem highlighted on the page
+    /// of the problems ([`crate::ui::incident`]).
+    OpenIncident(Option<ObjectKey>),
     /// Scroll the palette so that its row `index` is visible (nearest edge).
     RevealPaletteRow(usize),
     /// Copy the chain the app already holds for the object of the detail (`y`, the
@@ -416,8 +421,9 @@ pub enum Effect {
     /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
     /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
     /// page ([`crate::sizing::stops`]), on the one of who can talk to whom
-    /// ([`crate::talk::stops`]), on the one before an upgrade ([`crate::upgrade::stops`]) and
-    /// on "Compare" ([`crate::compare::stops`]).
+    /// ([`crate::talk::stops`]), on the one before an upgrade ([`crate::upgrade::stops`]), on
+    /// the one of the scans ([`crate::scans::stops`]) and on "Compare"
+    /// ([`crate::compare::stops`]).
     RevealIssue(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
     CopySizing,
@@ -425,9 +431,13 @@ pub enum Effect {
     CopyUpgrade,
     /// Copy the page "Compare" in Markdown, then say so next to its button.
     CopyCompare,
+    /// Copy the tab of the page "Scan results" in Markdown, then say so next to its button.
+    CopyScans,
     /// Save the groups of differences the page "Compare" does not show (off the UI thread, in
     /// `preferences.toml` only; a failure is only logged).
     SaveCompareHidden(std::collections::BTreeSet<kd_api::compare::CompareGroup>),
+    /// What the page "All my clusters" asks of its readings ([`crate::clusters::Ask`]).
+    Clusters(crate::clusters::Ask),
     /// Open this context (Enter or a click in the picker, a context of the palette):
     /// the pick path of rule L2 ([`crate::live::choose_context`]), which starts the
     /// host of a launch with `--context`, or asks first when a dialog or a chain is
@@ -813,9 +823,11 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
+        Region::Table if ui.screen == Screen::Scans => crate::scans::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Talk => crate::talk::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Compare => crate::compare::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Clusters => crate::clusters::list_key(ui, input),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
         }
@@ -905,6 +917,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui.protected.chooser.is_some()
         || ui.port_forward.open.is_some()
         || ui.diagnostic.is_some()
+        || ui.incident.is_some()
         || ui.assistant.settings.is_some()
         || ui.prometheus_setting.is_some()
         || ui.language_menu.open
@@ -928,7 +941,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
 /// composer of the assistant (their keys type). The palette, the picker and the
 /// confirmation keep their keys before this is asked.
 pub fn in_text_field(ui: &UiState) -> bool {
-    if ui.assistant.focused {
+    if ui.assistant.focused || crate::clusters::typing(ui) {
         return true;
     }
     if ui.focus == Region::Table && ui.table(ui.active_table()).filter_focused {
@@ -937,8 +950,8 @@ pub fn in_text_field(ui: &UiState) -> bool {
     ui.focus == Region::Detail && ui.detail.as_ref().is_some_and(DetailUi::typing)
 }
 
-/// G then I, C, P, E or O within [`crate::state::GO_WINDOW`]: Issues, what changed, Pods,
-/// External Secrets or the dashboard. G starts the sequence (`started`: when the G before this
+/// G then I, C, P, E, O or A within [`crate::state::GO_WINDOW`]: Issues, what changed, Pods,
+/// External Secrets, the dashboard or all the clusters. G starts the sequence (`started`: when the G before this
 /// key was pressed); any other key ends it (and then does what it does alone). `None`:
 /// not a key of the sequence.
 fn go_key(
@@ -961,6 +974,8 @@ fn go_key(
             Some(Screen::Issues)
         } else if input.is_char("c") || input.is_char("C") {
             Some(Screen::Changes)
+        } else if input.is_char("a") || input.is_char("A") {
+            Some(Screen::Clusters)
         } else {
             None
         };
@@ -1205,6 +1220,13 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::sizing::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Scans
+        && ui.detail.is_none()
+        && let Some(tab) = crate::scans::tab_key(input)
+    {
+        crate::scans::set_tab(ui, tab);
+        return KeyOutcome::handled(Vec::new());
+    }
     if ui.screen == Screen::Upgrade
         && ui.detail.is_none()
         && let Some(tab) = crate::upgrade::tab_key(input)
@@ -1355,9 +1377,11 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Scans
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
+                    | Screen::Clusters
                     | Screen::PortForwards
             ) =>
         {
@@ -1391,9 +1415,11 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
+                | Screen::Clusters
                 | Screen::PortForwards
         )
 }
@@ -1427,9 +1453,11 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
+        | Screen::Clusters
         | Screen::PortForwards => return None,
         Screen::Issues => {
             if ui.issues.header.is_some() {
@@ -1468,9 +1496,11 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Scans
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
+                    | Screen::Clusters
                     | Screen::PortForwards
             ) =>
         {
@@ -1821,7 +1851,7 @@ pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
 }
 
 /// The object whose "Why?" is read from its summary (an Application, a Certificate, an object
-/// that is being deleted)
+/// that is being deleted, a Pod that waits for room)
 /// when the chain keys apply to it: the Why tab of its detail, or the pane of the
 /// Issues screen. `None`: the keys apply to the chain of the core
 /// ([`crate::state::ChainUi`]).
@@ -1874,11 +1904,16 @@ pub(crate) fn toggle_other_leads(ui: &mut UiState) {
 }
 
 /// The tab "Open <kind> ↵" of a "Why?" shows: the Why tab of a Pod that keeps a Service from
-/// answering, where the explanation goes on; the Overview of any other object.
+/// answering, or that a scale-up waits for, where the explanation goes on; the Overview of any
+/// other object.
 pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
     let leaving = ui.detail.as_ref().is_some_and(|detail| detail.leaving);
-    let from_a_way =
-        !leaving && summary_target(ui).is_some_and(|start| kd_api::reach::has_reach(start.kind));
+    let goes_on = |kind: Kind| {
+        kd_api::reach::has_reach(kind)
+            || kd_api::scaling::has_scaling(kind)
+            || kd_api::scaling::may_scale(kind)
+    };
+    let from_a_way = !leaving && summary_target(ui).is_some_and(|start| goes_on(start.kind));
     if from_a_way && target.kind == Kind::Pod {
         DetailTab::Why
     } else {
@@ -2034,6 +2069,9 @@ pub fn open_drawer(
                 detail.failing = true;
                 detail.leaving |= !DetailTab::has_why(detail.key.kind);
             }
+            if let Some(detail) = ui.detail.as_mut() {
+                detail.scanned |= tab == DetailTab::Scans;
+            }
             effects.extend(select_tab(ui, table, tab));
         }
         return effects;
@@ -2051,7 +2089,9 @@ pub fn open_drawer(
     } else {
         DetailTab::for_kind(key.kind)
     };
-    let tab = if tabs.contains(&tab) {
+    // The page of the scans asks for this tab: there is a scanner.
+    let scanned = tab == DetailTab::Scans && DetailTab::has_scans(key.kind);
+    let tab = if scanned || tabs.contains(&tab) {
         tab
     } else {
         DetailTab::Overview
@@ -2065,6 +2105,7 @@ pub fn open_drawer(
     detail.saved_chain = saved_chain;
     detail.failing = failing;
     detail.leaving = leaving;
+    detail.scanned = scanned;
     // The second click of a double click lands on the drawer: its protected buttons
     // ignore clicks for a moment (`UiState::detail_click_guarded`).
     detail.opened_at = Some(ui.clock.now());
@@ -2297,7 +2338,10 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         }
     }
     // The filter being typed, then the keys of the rows.
-    if matches!(tab, DetailTab::Resources | DetailTab::History) {
+    if matches!(
+        tab,
+        DetailTab::Resources | DetailTab::History | DetailTab::Analyses | DetailTab::Applications
+    ) {
         let typing = ui.detail.as_ref().is_some_and(DetailUi::typing);
         let own = crate::argo_tabs::key(ui, input, cx.kinds);
         if own.handled || typing {
@@ -2354,6 +2398,8 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         Some(DetailTab::Resources)
     } else if input.is_char("h") && detail.tabs().contains(&DetailTab::History) {
         Some(DetailTab::History)
+    } else if input.is_char("c") && detail.tabs().contains(&DetailTab::Scans) {
+        Some(DetailTab::Scans)
     } else if input.is_char("e") {
         Some(DetailTab::Events)
     } else if input.is_char("v") {
@@ -2367,12 +2413,18 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         }
         return KeyOutcome::handled(select_tab(ui, table, wanted));
     }
+    // `⇧Y`: the incident report of the object, when it fails.
+    if input.is_char("Y") {
+        let object = Some(detail.key.clone());
+        return KeyOutcome::handled(vec![Effect::OpenIncident(object)]);
+    }
     // `y` copies the chain of the object from every tab where a chain applies (a Pod,
     // an ExternalSecret); the Why tab keeps its own `y` (the chain shown).
     if input.is_char("y") && tab != DetailTab::Why && has_chain(&detail.key) {
         return KeyOutcome::handled(copy_detail_chain(ui, cx.known_chain));
     }
     match tab {
+        DetailTab::Scans if input.is_char("r") => KeyOutcome::handled(crate::scans::tab::refresh()),
         DetailTab::Logs => logs_key(ui, input, cx.logs),
         DetailTab::Why => chain_move_key(ui, input, cx),
         // The charts of the CPU and memory as a table, and back.
@@ -2436,8 +2488,9 @@ pub fn copy_detail_chain(ui: &mut UiState, known: bool) -> Vec<Effect> {
         return vec![Effect::CopyDetailChain];
     }
     let key = detail.key.clone();
-    // The Why tab of an object that is being deleted shows no chain to wait for.
-    let why = !detail.leaving && detail.tabs().contains(&DetailTab::Why);
+    // The Why tab of an object that is being deleted, or of a Pod that waits for room, shows no
+    // chain to wait for.
+    let why = !detail.leaving && !detail.waits && detail.tabs().contains(&DetailTab::Why);
     let table = ui.active_table();
     let mut effects = if why {
         select_tab(ui, table, DetailTab::Why)

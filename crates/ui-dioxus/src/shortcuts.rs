@@ -224,12 +224,16 @@ pub enum Place {
     Rights,
     /// On the page of what the workloads ask for and use.
     Sizing,
+    /// On the page of what the scanners found.
+    Scans,
     /// On the page of who can talk to whom.
     Talk,
     /// On the page before an upgrade.
     Upgrade,
     /// On the page "Compare".
     Compare,
+    /// On the page "All my clusters".
+    Clusters,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -273,7 +277,7 @@ const fn line(label: Label, keys: Keys, place: Place) -> Shortcut {
 }
 
 /// "Partout".
-const ANYWHERE: [Shortcut; 14] = [
+const ANYWHERE: [Shortcut; 15] = [
     line(
         Label::Text(text::SHORTCUTS_SEARCH),
         Keys::One(Stroke::Command("k")),
@@ -322,6 +326,11 @@ const ANYWHERE: [Shortcut; 14] = [
     line(
         Label::GoTo(Screen::ExternalSecrets),
         Keys::Then(Stroke::Char("g"), Stroke::Char("e")),
+        Place::Anywhere,
+    ),
+    line(
+        Label::GoTo(Screen::Clusters),
+        Keys::Then(Stroke::Char("g"), Stroke::Char("a")),
         Place::Anywhere,
     ),
     line(
@@ -425,7 +434,7 @@ const LISTS: [Shortcut; 12] = [
 
 /// "Issues": the screen, its tabs and its groups (j/k, Enter, `w` and `y` work there
 /// as in the lists and the "Why?").
-const ISSUES: [Shortcut; 3] = [
+const ISSUES: [Shortcut; 4] = [
     line(
         Label::GoTo(Screen::Issues),
         Keys::One(Stroke::CommandDigit(0)),
@@ -439,6 +448,12 @@ const ISSUES: [Shortcut; 3] = [
     line(
         Label::Text(kd_catalog::issues::keys::SHORTCUT_FOLD),
         Keys::Each(&[Stroke::Left, Stroke::Right]),
+        Place::Issues,
+    ),
+    // On the detail of an object that fails too.
+    line(
+        Label::Text(kd_catalog::incident::keys::ACTION),
+        Keys::One(Stroke::Shift("y")),
         Place::Issues,
     ),
 ];
@@ -505,6 +520,26 @@ const SIZING: [Shortcut; 3] = [
         Label::Text(kd_catalog::sizing::keys::SHORTCUT_REFRESH),
         Keys::One(Stroke::Char("r")),
         Place::Sizing,
+    ),
+];
+
+/// "Résultats des scans": what has a fix only, its copy and its refresh (its tabs say their
+/// key; j/k, Enter, ← and → work there as in the lists).
+const SCANS: [Shortcut; 3] = [
+    line(
+        Label::Text(kd_catalog::scans::keys::SHORTCUT_FIX),
+        Keys::One(Stroke::Char("f")),
+        Place::Scans,
+    ),
+    line(
+        Label::Text(kd_catalog::scans::keys::COPY),
+        Keys::One(Stroke::Char("y")),
+        Place::Scans,
+    ),
+    line(
+        Label::Text(kd_catalog::scans::keys::REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Scans,
     ),
 ];
 
@@ -577,6 +612,13 @@ const COMPARE: [Shortcut; 3] = [
     ),
 ];
 
+/// The page "All my clusters".
+const CLUSTERS: [Shortcut; 1] = [line(
+    Label::Text(kd_catalog::clusters::keys::READ_ALL),
+    Keys::One(Stroke::Char("r")),
+    Place::Clusters,
+)];
+
 /// "Pourquoi" (Pods, External Secrets, Services, Ingresses and HTTPRoutes: the other generic
 /// lists have no chain; the Why of an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
@@ -599,7 +641,7 @@ const WHY: [Shortcut; 2] = [
 /// "Objet": one line per tab, each with its own key (Why tagged "quand il échoue": the
 /// tab shows only then); the chain of the object, the way back, the shell, the
 /// port-forward, the edit and the delete.
-const OBJECT: [Shortcut; 14] = [
+const OBJECT: [Shortcut; 15] = [
     line(
         Label::Tab(DetailTab::Overview),
         Keys::One(Stroke::Char("d")),
@@ -610,6 +652,13 @@ const OBJECT: [Shortcut; 14] = [
         keys: Keys::One(Stroke::Char("w")),
         protected: false,
         tag: Some(text::SHORTCUTS_WHEN_FAILING),
+        place: Place::Object,
+    },
+    Shortcut {
+        label: Label::Tab(DetailTab::Scans),
+        keys: Keys::One(Stroke::Char("c")),
+        protected: false,
+        tag: Some(kd_catalog::scans::keys::SHORTCUT_WHERE),
         place: Place::Object,
     },
     line(
@@ -884,6 +933,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &COMPARE,
         },
+        Group {
+            title: Label::Text(kd_catalog::clusters::keys::TITLE),
+            hint: None,
+            shortcuts: &CLUSTERS,
+        },
     ],
     &[
         Group {
@@ -905,6 +959,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Text(application::SHORTCUTS),
             hint: None,
             shortcuts: &APPLICATION,
+        },
+        Group {
+            title: Label::Text(kd_catalog::scans::keys::TITLE),
+            hint: None,
+            shortcuts: &SCANS,
         },
     ],
 ];
@@ -1075,12 +1134,17 @@ mod tests {
                 (on(services()), List::Kind(services())),
                 (on(ingresses()), List::Kind(ingresses())),
                 (on(http_routes()), List::Kind(http_routes())),
+                (on(autoscalers()), List::Kind(autoscalers())),
             ],
             Place::Chain => vec![
                 (eso_why, List::ExternalSecrets),
                 (detail(DetailTab::Why), List::Pods),
             ],
-            Place::Object => vec![(detail(DetailTab::Overview), List::Pods)],
+            Place::Object => {
+                let mut ui = detail(DetailTab::Overview);
+                ui.detail.as_mut().expect("a detail").scanned = true;
+                vec![(ui, List::Pods)]
+            }
             Place::Logs => vec![(detail(DetailTab::Logs), List::Pods)],
             Place::Files => vec![(
                 UiState {
@@ -1122,6 +1186,13 @@ mod tests {
                 },
                 List::Pods,
             )],
+            Place::Scans => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::scans::scans_ui()
+                },
+                List::Pods,
+            )],
             Place::Talk => vec![(
                 UiState {
                     clock,
@@ -1143,6 +1214,14 @@ mod tests {
                     ..crate::fixture::compare::compare_ui()
                 };
                 ui.compare.shown = Some(crate::fixture::compare::shown(&ui.compare));
+                vec![(ui, List::Pods)]
+            }
+            Place::Clusters => {
+                let mut ui = UiState {
+                    clock,
+                    ..crate::fixture::clusters::clusters_ui()
+                };
+                ui.clusters.noted = crate::fixture::clusters::noted(&ui.clusters);
                 vec![(ui, List::Pods)]
             }
             Place::Overview => vec![(overview(clock), List::Pods)],
@@ -1270,6 +1349,10 @@ mod tests {
         Screen::Kind(kd_api::reach::http_routes())
     }
 
+    fn autoscalers() -> Screen {
+        Screen::Kind(kd_api::scaling::autoscalers())
+    }
+
     /// The views the core announces for the generic table of `list` (as kd-core's
     /// hooks give them): the Applications and the Certificates have theirs.
     fn kind_views_of(list: List) -> Vec<ListView> {
@@ -1389,8 +1472,8 @@ mod tests {
         assert!(ui.detail.is_none(), "{outcome:?}");
     }
 
-    /// `c` (the column chooser) is in the sheet once for the lists, and copies the YAML on the
-    /// right-sizing page; `G` then `I` (the Issues screen) is, in the "Anywhere" group, and ⌘0
+    /// `c` (the column chooser) is in the sheet once for the lists, copies the YAML on the
+    /// right-sizing page and shows the scans of a detail; `G` then `I` (the Issues screen) is, in the "Anywhere" group, and ⌘0
     /// in the Issues group; the
     /// saved views (`1` to `4`) are, on one line, the tabs of Issues (`1` to `3`) on
     /// another; `⇧E` (errors only) is in the Logs group.
@@ -1398,7 +1481,7 @@ mod tests {
     fn the_sheet_lists_the_column_chooser_and_both_keys_of_issues() {
         let columns: Vec<&Shortcut> = all()
             .filter(|shortcut| shortcut.keys == Keys::One(Stroke::Char("c")))
-            .filter(|shortcut| shortcut.place != Place::Sizing)
+            .filter(|shortcut| !matches!(shortcut.place, Place::Sizing | Place::Object))
             .collect();
         assert_eq!(columns.len(), 1);
         assert_eq!(
@@ -1471,6 +1554,7 @@ mod tests {
         for (tab, letter) in [
             (DetailTab::Overview, "d"),
             (DetailTab::Why, "w"),
+            (DetailTab::Scans, "c"),
             (DetailTab::Events, "e"),
             (DetailTab::Logs, "l"),
             (DetailTab::Files, "f"),

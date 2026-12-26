@@ -20,7 +20,8 @@ was tried.
   sends the following to `<base URL>/chat/completions`:
   - the question and the conversation of this context;
   - what the assistant read: lists the app holds, objects as YAML without Secret data,
-    literal env values or the parameters of Argo CD sources, events, log lines, the "Why?"
+    literal env values, the parameters of Argo CD sources and generators, the values of an
+    analysis or the settings of a KEDA trigger, events, log lines, the "Why?"
     chain and the issues.
 
   "Save and test" in its settings sends one short request without cluster data. Secret
@@ -206,7 +207,7 @@ The app sends these requests for as long as a context is connected, on any scree
   **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
   Events. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
-  Deployment, StatefulSet, DaemonSet, ReplicaSet or Job it opens one such stream per Pod,
+  Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Rollout it opens one such stream per Pod,
   20 at once at most, and one more for each Pod that joins or container that restarts
   while the tab reads; the Pods are those the app already watches, with no request to
   find them. The first 403 stops them all. The streams close when you leave the object or
@@ -219,6 +220,19 @@ The app sends these requests for as long as a context is connected, on any scree
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
   Deployment changes, 3 s apart at least, and stop when you leave it.
+- **Opening a Rollout of Argo Rollouts** also reads its versions and its analyses, when a
+  version comes or when its strategy names an analysis; otherwise nothing more is sent. One `GET`
+  of the Rollout, then:
+  - one `LIST` of the ReplicaSets of its versions
+    (`labelSelector=rollouts-pod-template-hash in (…)&limit=200`), for their numbers and images;
+  - one `LIST` of the AnalysisRuns of its version
+    (`labelSelector=rollouts-pod-template-hash=…&limit=200`), only when its strategy names an
+    analysis and the cluster serves them. Their arguments and the values they measured are
+    dropped as they are read.
+  - They are sent again when what the Rollout says of them changes, 3 s apart at least, and every
+    10 s while an analysis runs. They stop when you leave it.
+- **Opening an ApplicationSet of Argo CD** sends nothing more than for any object: its
+  Applications and its steps are in its own status.
 - **Opening a Service, an Ingress or an HTTPRoute** follows the way of a request, to say where
   it stops. The app sends nothing to the Service itself, nor to the Gateway.
   - A Service: one `GET` of it, one `LIST` of its EndpointSlices
@@ -254,6 +268,40 @@ The app sends these requests for as long as a context is connected, on any scree
   - They are sent again when the object changes, 3 s apart at least, and every 30 s while it is
     there. They stop when you leave it, and what was refused is not asked again while it stays
     open. There is no watch.
+- **Opening a HorizontalPodAutoscaler, a ScaledObject, a ScaledJob, a Deployment, a StatefulSet, a
+  ReplicaSet or a Rollout** follows the road of a scale-up, to say which step blocks. The app
+  changes nothing, and asks the metrics to no one but the autoscaler that already read them.
+  - An autoscaler: one `GET` of it, one of the workload it names, and one `LIST` of the
+    autoscalers of its namespace (`limit=500`), to find another one of the same workload. When
+    KEDA owns it, one `GET` of the ScaledObject.
+  - A workload: one `GET` of it and the same `LIST`. When no autoscaler names it and the cluster
+    serves KEDA, one `LIST` of the ScaledObjects of its namespace (`limit=500`): KEDA removes the
+    autoscaler of one that is paused.
+  - A ScaledObject: one `GET` of it, one of its autoscaler and one of its workload. A ScaledJob:
+    one `GET`.
+  - Only when a metric cannot be read: one `GET` of its APIService (`v1beta1.metrics.k8s.io`, or
+    the one of the custom or the external metrics).
+  - Only when a trigger of KEDA fails: one `LIST` of the Events of the ScaledObject or the
+    ScaledJob (`fieldSelector=involvedObject.uid=<uid>&limit=100`). The metadata of a trigger,
+    which can hold a connection string, is dropped with the answer; its values are taken out of
+    every message shown. No TriggerAuthentication and no Secret is read.
+  - Only when Pods are asked for and not created: one `LIST` of the Events of a StatefulSet, or
+    of the ReplicaSets of the namespace (`limit=500`) for a Rollout or a paused Deployment.
+  - Only when a Pod waits for room on a Node, for that one or from its own detail: one `LIST` of
+    its Events, then, when the cluster serves Karpenter, one of the NodePools (`limit=50`) and
+    one of the NodeClaims (`limit=200`), else one `GET` of the ConfigMap
+    `kube-system/cluster-autoscaler-status`, of which only the groups of Nodes are kept. When
+    several wait, only the one that waits for the longest is asked about.
+  - They are sent again when the Pods or one of these objects change, 3 s apart at least, and
+    every 30 s while an autoscaler drives the workload or something blocks. A workload that
+    nothing drives and that lacks no Pod is read once. They stop when you leave it, and what was
+    refused is not asked again while it stays open. There is no watch.
+- **"Incident report…"** reads the last log lines of the container that fails: one `GET` of
+  `pods/log` (`tailLines=200`, of the run before when the container was started again), and a
+  second one of the current run only when the kubelet no longer has that one. It has 20 s, and
+  stops when you close the dialog. With a Prometheus picked, the two GETs of the charts (below) are
+  sent for that Pod too, once. The rest of the report is what the app holds already. The text
+  leaves the app by your hand only: you copy it, or save it in your downloads folder.
 - **"Prometheus history…", off until you pick a Service.** For each context on its own:
   - Opening the setting LISTs the Services of the cluster once, names and labels with their
     ports, in pages of 500, 10 pages at most, to propose those that look like a Prometheus.
@@ -342,6 +390,27 @@ The app sends these requests for as long as a context is connected, on any scree
     manifest, and drops the rest, values included.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page.
+- **"Scan results", and the tab "Scans" of a workload.** Only when the cluster serves the reports of
+  Trivy Operator or of a policy engine: otherwise nothing is sent. GETs only, all to your cluster.
+  - Opening the page sends a LIST of each kind of report it serves: `vulnerabilityreports` and
+    `configauditreports` of `aquasecurity.github.io`, `policyreports` and `clusterpolicyreports` of
+    `wgpolicyk8s.io`, the same of `openreports.io`. They are asked for as a `Table`, without the
+    objects, in pages of 500, 40 at most and 60 s for each. With namespaces picked, each list is sent
+    in each of them, 4 at a time.
+  - Then one `GET` of each whole report it reads by itself: 20 of images, 100 of policies and 100
+    checks at most, 4 at a time, 8 MiB each. The button sends the next ones, and unfolding an image
+    sends its own.
+  - The tab of a workload sends the same lists in its namespace, then a `GET` of the reports of its
+    containers and of its rules.
+  - It does so when the page or the tab opens, when you press "Read the reports again" and when you
+    open it more than 5 minutes after the last reading. Nothing is watched, and a reading stops when
+    you leave.
+  - `exposedsecretreports` and `clusterexposedsecretreports` are never asked for, by this page or by
+    any other part of the app, the assistant included.
+  - Nothing is sent to Trivy, to Kyverno or to a vulnerability database. A link to one of those
+    opens in your browser, and only when you click it.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. It leaves the app when you copy the page.
 - **"Compare".** For each of the two namespaces you choose, the page sends GETs only, in pages of
   500, 40 at most and 60 s for each list:
   - the namespace itself, then a LIST in it of the Deployments, the StatefulSets, the DaemonSets, the
@@ -362,6 +431,23 @@ The app sends these requests for as long as a context is connected, on any scree
     the reading, the reading ends.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page, and never a value it does not show.
+- **"All my clusters".** Choosing the clusters of the page, starting the app and opening the page contact
+  nothing. "Read", "Read again", "Retry" and "Read them all" contact the clusters they name, once each:
+  - the app runs the exec plugin of the context, if you approved it as for any context, one login at a
+    time, and sends one `SelfSubjectReview` (`POST`, which creates nothing) for the name of your account;
+  - then GETs only: `/version`, `/apis/external-secrets.io`, `/apis/argoproj.io/v1alpha1` and
+    `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
+    Events with `involvedObject.kind=ExternalSecret` and of those with `type=Warning`; the metadata of the
+    Namespaces; the Nodes, the Deployments, the PersistentVolumeClaims, the Applications and the
+    Certificates as a `Table`. Those that are refused in the whole cluster are asked for in a few
+    namespaces: the one of the context, those of your settings and those that hold ExternalSecrets;
+  - **the metadata alone of the Secrets and the ConfigMaps**, never their content, only in the
+    namespaces of a problem that could come from one. Both show as `list` in the audit logs.
+  - Pages of 500, 40 at most and 60 s for each list (10 for a `Table`, 30 s each), 4 lists at a time,
+    120 s in all, two clusters at a time. The app then closes the connection. Nothing is watched, and
+    nothing is read again by itself. Leaving the page stops what is being read.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. Only the names of the contexts you chose are kept, in `preferences.toml`.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.
@@ -551,6 +637,22 @@ The app sends these requests for as long as a context is connected, on any scree
     the identity the dialog showed. The source is copied word for word from the history of
     the Application, with its Helm values if it has some: it goes back to the cluster it
     came from, and is never shown nor logged.
+- **Orders to a Rollout of Argo Rollouts.** "Promote…", "Promote to the end…", "Abort…",
+  "Retry…" and "Restart…" each send one `GET` of that Rollout as the dialog opens. Only after you
+  press its button does the app send the same `GET` again, then what `kubectl argo rollouts`
+  sends, as a JSON merge `PATCH`:
+  - promote: `{"status":{"pauseConditions":null}}` in a pause, with the number of the next step
+    when it is not in one, on the `/status` of the Rollout, with the resourceVersion read; then
+    `{"spec":{"paused":false}}` on the Rollout when its spec is paused;
+  - promote to the end: `{"status":{"promoteFull":true}}`, with the resourceVersion read;
+  - abort: `{"status":{"abort":true}}`; retry: `{"status":{"abort":false}}`;
+  - restart: `{"spec":{"restartAt":"<now>"}}` on the Rollout, with its uid.
+
+  A cluster without the `/status` of Rollouts answers 404: the same change then goes to the
+  Rollout itself, as the plugin does. When the manifest of a Rollout that Argo CD tracks is
+  paused, "Promote…" first sends one `LIST` of the Applications of that name
+  (`fieldSelector=metadata.name=…&limit=20`), with each `GET`, to know whether Argo CD would undo
+  it. The app never runs the plugin and never contacts the dashboard of Argo Rollouts.
 - **Resync of an ExternalSecret.** "Resync…" sends, after you press "Resync now" in its
   confirmation dialog, one JSON merge `PATCH` of that ExternalSecret, the command External
   Secrets documents: `{"metadata":{"annotations":{"force-sync":"1766568800"},"uid":"…"}}`.

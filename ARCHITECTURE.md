@@ -108,6 +108,12 @@ sizing/       what the workloads ask for beside what they used over 7 days, for 
 application/  what an Argo CD Application deploys and deployed, from the object the detail already
               reads, and the way back to a version of its history (a read, then one JSON patch of
               its `operation` field); the settings of a source never leave it
+argo_rollout/ where a Rollout of Argo Rollouts stands, from the object and the Pods of the state;
+              `runs` (its versions and its analyses, read beside it, without an argument nor a
+              value), `orders` (promote, abort, retry, restart, as `kubectl argo rollouts` sends
+              them)
+application_set/ why an ApplicationSet creates nothing, and the Applications it made, from the
+              object alone; the parameters of its generators never leave it
 upgrade/      what stands between the cluster and another version of Kubernetes, for the page
               "Before an upgrade": `table` (the API versions each version stops serving), `read`
               (the lists, in pages, up to a limit, one refusal being one check less), `calls`
@@ -119,6 +125,14 @@ compare/      two namespaces side by side, of one cluster or of two, for the pag
               only, a default with a flag that says so: the two sides judge it), `rules` (the
               defaults and the labels left out, the fields that may be shown), `ingress` (its routes
               and its certificates, named with both sides), `pair` (which object is which)
+scans/        what Trivy Operator and the policy engines wrote, for the page "Scan results" and the
+              tab "Scans" of a workload: `read` (the reports as tables, then whole ones, bounded),
+              `wire` (what is kept of a report), `runs` (what the Pods the app holds say of who
+              runs what), `image` (the name of an image), `board` (the reports brought to what
+              runs), `workload` (what is about one). `ExposedSecretReport` is in none of it
+clusters/     a cluster that is not open, read once, for the page "All my clusters": `read` (the
+              requests: one list of each kind the problems come from), `facts` (the same functions as
+              the page "Issues", on what was read)
 deletion/     why an object that is being deleted is still there: `read` (the object, then what its
               kind needs), `controllers` (who removes each finalizer, and whether it runs),
               `explain` (what keeps it, first to last), `remove` (one finalizer taken away)
@@ -400,6 +414,13 @@ detail, so its two tabs ask for nothing. Going back to a version is one more pro
 Application for the popup and again at the button. In the app, `argo_tabs.rs` holds the rows, the
 filter and the keys, and `ui/argo_tabs.rs` draws them.
 
+Argo Rollouts and ApplicationSets: `RolloutDepth` and `ApplicationSetDepth` travel in the summary of
+the detail too. The analyses and the numbers of the versions of a Rollout are read beside it: in
+kd-shell, `argo_runs.rs` (private) says when, `live_runtime/argo_runs_io.rs` reads, and the UI gets
+`Event::RolloutRunsUpdated`. The orders are one protected action (`ProtectedAction::OrderRollout`).
+In the app, `argo_rollout.rs` and `application_set.rs` put it in words, `ui/argo_rollout.rs` and
+`ui/application_set.rs` draw it, and `argo_tabs.rs` has the keys of their tabs.
+
 Before an upgrade: in kd-shell, `upgrade.rs` (private) holds what was read of the cluster for 5
 minutes and the target of the page; `live_runtime/upgrade_io.rs` is the reading, which stops with
 the page or the context: the lists and, beside them, the counter of the calls, which can be long and
@@ -416,6 +437,23 @@ and so closed, before the page is told. The answer goes to the UI whole, as one
 `kd_api::compare::CompareReport`. In the app, `compare.rs` puts it in words and in Markdown, and
 `ui/compare.rs` draws it.
 
+Scan results: in kd-shell, `scans.rs` (private) holds the lists of the reports for 5 minutes and the
+whole reports read so far; it waits for the Pods, then says which whole reports to read, the worst
+first. `live_runtime/scans_io.rs` is the reading, which stops with the page, the tab or the context.
+The answers go to the UI whole, as one `kd_api::scans::ScansReport` for the page and one
+`kd_api::scans::WorkloadScans` for the tab. In the app, `scans.rs`, `scans/tab.rs` and
+`scans/copy.rs` put them in words and in Markdown, `ui/scans.rs` and `ui/scans_tab.rs` draw them.
+`ExposedSecretReport` never gets into the `KindList`: `kinds::tells_secrets_found` leaves it out of
+the discovery, so no list, detail, editor, comparison or tool of the assistant can name it.
+
+All my clusters: in kd-shell, `clusters.rs` (public, the handle of the UI) holds what was read of each
+context and what is being done for it. It lives beside the live host, since a pick of another context
+starts another host, and it has a thread of its own, which starts with the first click and ends with
+the app: `live_runtime/clusters_io.rs`. Each cluster gets the connection of Compare
+(`live_runtime/second_cluster.rs`); one holds the turn to sign in, two are read at a time, and each
+connection is dropped before the page is told. In the app, `clusters.rs` puts the readings in rows
+and in words, and `ui/clusters.rs` draws them.
+
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one
 at a time for each release; `live_runtime/helm_io.rs` holds the kd-io side. The values never go
@@ -425,6 +463,14 @@ has a thread of its own, since it goes on when the host stops. A quit asks
 `release_changes::any_runs`, then `stop_to_quit`. In the app, `release_changes.rs` is the state
 of the page and `ui/release_changes.rs` its drawing. One log line per start and end: the
 context, the release and the numbers of the revisions.
+
+The incident report: kd-core `incident/` finds the warnings and the container that fails in what
+the engine holds, and reads its last log lines, without what looks like a secret; in kd-shell,
+`incident_host.rs` answers the one dialog and `live_runtime/incident_io.rs` holds the kd-io side.
+`incident.rs` of kd-catalog writes the Markdown: a text of the cluster gets into it through one
+type only, which hides, then escapes. In the app, `incident.rs` is what the dialog holds,
+`incident/parts.rs` the list of its parts, where another one is added, and `ui/incident.rs` its
+drawing.
 
 Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
 settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a

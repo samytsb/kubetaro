@@ -71,16 +71,20 @@ use tokio::sync::watch;
 use super::access_io::AccessTasks;
 use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
+use super::argo_runs_io::ArgoRunsTasks;
 use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::compare_io::CompareTasks;
 use super::deletion_io::DeletionTasks;
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::helm_io::{HelmService, HelmSession};
+use super::incident_io::IncidentTasks;
 use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
 use super::reach_io::ReachTasks;
 use super::rollout_io::RolloutTasks;
+use super::scaling_io::ScalingTasks;
+use super::scans_io::ScansTasks;
 use super::second_cluster::SecondCluster;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
@@ -207,10 +211,13 @@ struct Io {
     secret_values: SecretValuesTasks,
     /// The read of the versions of a Deployment.
     rollout: RolloutTasks,
+    argo_runs: ArgoRunsTasks,
     /// The read of the way of a request.
     reach: ReachTasks,
     /// The read of what keeps an object being deleted.
     deletion: DeletionTasks,
+    /// The read of the road of a scale-up.
+    scaling: ScalingTasks,
     /// The read of the Prometheus of the cluster.
     usage_history: UsageHistoryTasks,
     /// The reading of the volumes of the claims.
@@ -222,8 +229,12 @@ struct Io {
     sizing: SizingTasks,
     /// The reads of the page of the upgrade.
     upgrade: UpgradeTasks,
+    /// The reads of the reports of the scanners and of the policy engines.
+    scans: ScansTasks,
     /// The reads of the page that compares two sides.
     compare: CompareTasks,
+    /// The log of the incident report.
+    incident: IncidentTasks,
     /// The Applications that moved, read for what changed.
     applications: ApplicationReads,
     /// The connected session the actions of the user run in, while it runs.
@@ -255,15 +266,19 @@ impl Io {
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
+        let argo_runs = ArgoRunsTasks::new(context.inputs.clone());
         let reach = ReachTasks::new(context.inputs.clone());
         let deletion = DeletionTasks::new(context.inputs.clone());
+        let scaling = ScalingTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let volume_usage = VolumeUsageTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
         let talk = TalkTasks::new(context.inputs.clone());
         let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
+        let scans = ScansTasks::new(context.inputs.clone());
         let compare = CompareTasks::new(context.inputs.clone());
+        let incident = IncidentTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
@@ -300,15 +315,19 @@ impl Io {
             protected,
             secret_values,
             rollout,
+            argo_runs,
             reach,
             deletion,
+            scaling,
             usage_history,
             volume_usage,
             access,
             talk,
             sizing,
             upgrade,
+            scans,
             compare,
+            incident,
             applications,
             cluster_session: None,
             forwards,
@@ -731,15 +750,19 @@ impl Io {
         self.protected.end_session();
         self.secret_values.end_session();
         self.rollout.cancel();
+        self.argo_runs.cancel();
         self.reach.cancel();
         self.deletion.cancel();
+        self.scaling.cancel();
         self.usage_history.cancel();
         self.volume_usage.end_session();
         self.access.cancel();
         self.talk.cancel();
         self.sizing.cancel();
         self.upgrade.cancel();
+        self.scans.cancel();
         self.compare.cancel();
+        self.incident.cancel();
         self.applications.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
@@ -790,6 +813,9 @@ impl Io {
                     Some(IoCommand::Rollout(task)) => {
                         self.rollout.execute(task, self.cluster_session.as_ref());
                     }
+                    Some(IoCommand::ArgoRuns(task)) => {
+                        self.argo_runs.execute(task, self.cluster_session.as_ref());
+                    }
                     Some(IoCommand::Access(task)) => {
                         self.access.execute(task, self.cluster_session.as_ref());
                     }
@@ -801,6 +827,12 @@ impl Io {
                     }
                     Some(IoCommand::Upgrade(task)) => {
                         self.upgrade.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Incident(task)) => {
+                        self.incident.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Scans(task)) => {
+                        self.scans.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Compare(task)) => {
                         let second = || {
@@ -819,6 +851,9 @@ impl Io {
                     }
                     Some(IoCommand::Deletion(task)) => {
                         self.deletion.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Scaling(task)) => {
+                        self.scaling.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::UsageHistory(task)) => {
                         self.usage_history

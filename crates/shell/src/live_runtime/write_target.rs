@@ -28,6 +28,7 @@
 //!   `POST` sends it.
 
 use kd_api::application::ApplicationRollback;
+use kd_api::argo_rollout::RolloutFacts;
 use kd_api::codes::param;
 use kd_api::deletion::FinalizerFacts;
 use kd_api::protected::{
@@ -81,6 +82,8 @@ pub(crate) struct WriteTarget {
     pub(crate) application: Option<Box<ApplicationRollback>>,
     /// The finalizer taken away, once the object is read.
     pub(crate) finalizer: Option<FinalizerFacts>,
+    /// What an order does to a Rollout, once it is read.
+    pub(crate) rollout: Option<Box<RolloutFacts>>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -135,6 +138,7 @@ impl WriteTarget {
             rollback: self.rollback.clone(),
             application: self.application.clone(),
             finalizer: self.finalizer.clone(),
+            rollout: self.rollout.clone(),
             notes: self.notes.clone(),
         }
     }
@@ -195,6 +199,7 @@ pub(super) fn resolve_in(
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

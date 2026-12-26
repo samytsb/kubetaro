@@ -45,6 +45,12 @@ pub fn answer_approval(view: &View, fingerprint: &str, approve: bool) {
         view.update(|ui| crate::compare::answer(ui, approve));
         return;
     }
+    let one_of_all = crate::clusters::approval(&view.state.peek())
+        .is_some_and(|request| request.fingerprint == fingerprint);
+    if one_of_all && approval_to_show(&view.state.peek(), &view.frame).is_none() {
+        view.update(|ui| crate::clusters::answer(ui, approve));
+        return;
+    }
     let request = if approve {
         ConnectionCommand::ApprovePlugin {
             fingerprint: fingerprint.to_string(),
@@ -85,7 +91,17 @@ fn approval(view: &View, request: &PluginApprovalRequest) -> Element {
     );
     let note = catalog.text(keys::APPROVAL_NOTE);
     let approve = catalog.text(keys::APPROVAL_APPROVE);
-    let reject = catalog.text(keys::APPROVAL_REJECT);
+    // For a cluster of the page "All my clusters", the others go on without it.
+    let one_of_all = crate::clusters::approval(&view.ui)
+        .is_some_and(|own| own.fingerprint == request.fingerprint);
+    let others = one_of_all
+        .then(|| crate::clusters::others_wait(catalog, &view.ui.clusters))
+        .flatten();
+    let reject = catalog.text(if one_of_all {
+        kd_catalog::clusters::keys::SKIP
+    } else {
+        keys::APPROVAL_REJECT
+    });
     let approve_view = view.clone();
     let reject_view = view.clone();
     let approve_print = request.fingerprint.clone();
@@ -110,6 +126,9 @@ fn approval(view: &View, request: &PluginApprovalRequest) -> Element {
                     code { class: "selectable", "{kubeconfig.mono}" }
                     "{kubeconfig.after}"
                 }
+            }
+            if let Some(others) = others {
+                p { "{others}" }
             }
             p { class: "note", "{note}" }
             div { class: "dialog-actions",

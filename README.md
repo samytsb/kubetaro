@@ -48,18 +48,23 @@ won't renew. If one broken SecretStore takes six objects down with it, you get o
 A Service that answers nobody has its why too: Kubetaro follows a request from the Ingress
 or the Gateway to the Pods and stops at the wrong label, the wrong port or the Pod that isn't
 ready. A Namespace stuck in `Terminating` has one as well: what still holds it, and what you'd
-leave behind by forcing it.
+leave behind by forcing it. And a workload that doesn't get its Pods shows you where the
+scale-up stops, from the metric to the full NodePool.
 
 And when you wonder what moved just before it broke, **What changed** lists the new versions,
 the syncs and the failures in order of time. **Access rights** tells you who can read the Secrets
 of a namespace, and which role lets them. **Who can talk to whom** says whether your network
 policies let one Pod reach another, and which rule stops it. **Before an upgrade** lists what
 would break or block on the way to the next version of Kubernetes. **Compare** puts two
-namespaces side by side, of one cluster or of two, and shows what is not the same.
+namespaces side by side, of one cluster or of two, and shows what is not the same. **All my
+clusters** puts the problems of each one on a single page, read when you ask.
+If you run Trivy Operator or Kyverno, **Scan results** says which images have a fix waiting, and
+which rules your workloads break.
 
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
-Markdown, ready to paste in the incident channel.
+Markdown, and **Incident report** writes the whole story, logs and changes included, ready to paste
+in the incident channel.
 
 ## Then look closer
 
@@ -84,7 +89,8 @@ a right-click on its row. A shell opens at the bottom of the window and stays wh
 around. No shell in the image? A debug container can bring one along. The Files tab of a Pod
 lets you look through a container and copy files in or out. Roll a Deployment back to the
 version that worked, or press `⌘K`, type "YAML" and paste a manifest. An Argo CD Application
-lists what it deploys and what it deployed before, and can go back to it. Custom resources are in
+lists what it deploys and what it deployed before, and can go back to it. A canary of Argo
+Rollouts shows the step it waits at and the check that stopped it. Custom resources are in
 the sidebar with everything else, and so are your Helm releases: change their values or their
 chart, see what it does before you send it, and roll back if you need to.
 

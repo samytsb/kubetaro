@@ -22,6 +22,7 @@ use crate::detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText}
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
 use crate::helm::ReleaseContent;
+use crate::incident::{IncidentFacts, IncidentRequest};
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
@@ -30,6 +31,8 @@ use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::reach::ReachState;
 use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
+use crate::scaling::ScalingState;
+use crate::scans::{ScanPart, ScansReport, WorkloadScans};
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::sizing::SizingReport;
@@ -528,11 +531,45 @@ pub enum Command {
     ReadUpgradeManifests,
     /// The page of the upgrade is closed: what is being read stops. Never stale.
     LeaveUpgrade,
+    /// Asks what the scanners and the policy engines wrote ([`crate::scans`]); answered with
+    /// [`Event::ScansUpdated`]. The reports are listed when nothing is, or something old.
+    AskScans {
+        /// The namespaces picked; empty: all of them.
+        namespaces: Vec<String>,
+    },
+    /// Lists the reports again.
+    RefreshScans,
+    /// Reads the next whole reports of a part of the page, on a click of the user.
+    ReadMoreScans {
+        /// The part.
+        part: ScanPart,
+    },
+    /// Reads the whole report of the unfolded image, when it was not read.
+    OpenScan {
+        /// The image, as the page names it.
+        image: String,
+    },
+    /// The page of the scans is closed: what is being read for it stops. Never stale.
+    LeaveScans,
+    /// Asks what the reports say of a workload or of a Pod, when its tab opens; answered with
+    /// [`Event::WorkloadScansUpdated`]. `None`: the tab is closed, and that is never stale.
+    AskWorkloadScans {
+        /// The object.
+        key: Option<ObjectKey>,
+    },
+    /// Reads the reports about the object of the tab again.
+    RefreshWorkloadScans,
     /// What the page that compares two sides asks ([`crate::compare`]); answered with
     /// [`Event::CompareUpdated`]. [`CompareRequest::Leave`] is never stale.
     Compare {
         /// What it asks.
         request: CompareRequest,
+    },
+    /// What the dialog of the incident report asks ([`crate::incident`]); answered with
+    /// [`Event::IncidentUpdated`]. [`IncidentRequest::Leave`] is never stale.
+    Incident {
+        /// What it asks.
+        request: IncidentRequest,
     },
 }
 
@@ -674,6 +711,13 @@ pub enum Event {
         /// Where its versions stand.
         state: RolloutState,
     },
+    /// The analyses and the versions of the Rollout of Argo Rollouts open in the detail
+    /// ([`crate::argo_rollout`]): sent when they are read, then each time they are read again.
+    /// Never sent for a Rollout with nothing in progress and no analysis.
+    RolloutRunsUpdated {
+        /// The Rollout and what was read.
+        update: crate::argo_rollout::RolloutRunsUpdate,
+    },
     /// The way of a request to the Service, or through the Ingress or the HTTPRoute, open in the
     /// detail ([`crate::reach`]): sent when it opens, once it is read, then each time it is
     /// read again.
@@ -691,6 +735,15 @@ pub enum Event {
         object: ObjectKey,
         /// Where the reading stands.
         state: DeletionState,
+    },
+    /// The road of a scale-up from the object open in the detail ([`crate::scaling`]), or the
+    /// room for a Pod that waits for some: sent when it opens, once it is read, then each time
+    /// what it says changes.
+    ScalingUpdated {
+        /// The autoscaler, the object of KEDA, the workload or the Pod.
+        object: ObjectKey,
+        /// Where the reading stands.
+        state: ScalingState,
     },
     /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
     /// values view only (never stored, logged or put in a tooltip). Drop them when the
@@ -1152,11 +1205,28 @@ pub enum Event {
         /// What to settle, and what was not checked.
         report: Box<UpgradeReport>,
     },
+    /// The answer to [`Command::AskScans`]: sent at once with what is known, then each time a
+    /// part of the reading ends.
+    ScansUpdated {
+        /// What the page shows.
+        report: Box<ScansReport>,
+    },
+    /// The answer to [`Command::AskWorkloadScans`]: sent at once, then when its reports are read.
+    WorkloadScansUpdated {
+        /// What the tab shows.
+        scans: Box<WorkloadScans>,
+    },
     /// The answer to [`Command::Compare`]: sent at once with what is known, then each time the
     /// other cluster or the reading goes on.
     CompareUpdated {
         /// What the page shows.
         report: Box<CompareReport>,
+    },
+    /// The answer to [`Command::Incident`]: at once with what the app follows, then once more
+    /// with the log lines.
+    IncidentUpdated {
+        /// What the report is written with.
+        facts: Box<IncidentFacts>,
     },
 }
 
@@ -1965,6 +2035,7 @@ mod tests {
                 rollback: None,
                 application: None,
                 finalizer: None,
+                rollout: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

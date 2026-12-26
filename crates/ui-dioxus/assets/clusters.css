@@ -1,0 +1,121 @@
+/* The page "All my clusters" (Z1 to Z12 of docs/behaviour.md): one row per context, what is
+   wrong in it, and what to do. Then the choice of the contexts, and the line that opens the page
+   at the top of the list of the contexts. */
+.center.clu {
+  display: block; padding: 0 0 28px; overflow-x: hidden; overflow-y: auto; container-type: inline-size;
+  scroll-padding-top: calc(var(--fbar-h) + 8px);
+}
+.center.clu > .fbar { position: sticky; top: 0; z-index: 4; background: var(--app); }
+.btn.clu-quiet { background: transparent; }
+.btn.clu-quiet:hover { background: var(--hover-wash); }
+.btn.clu-quiet .c { font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.clu-when { margin-right: 6px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.clu-lede { margin: 0; padding: 14px 18px 0; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }
+.clu-sub { margin: 3px 0 0; padding: 0 18px 12px; font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+
+/* ---------- A cluster ---------- */
+.clu-row {
+  position: relative; display: grid; grid-template-columns: 15px 232px minmax(0, 1fr) 142px 124px; column-gap: 14px; align-items: start;
+  margin: 0 6px; padding: 13px 12px 14px; border-radius: var(--r-radius-row);
+  font-size: 12.5px; font-stretch: 91%; line-height: 19px; color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.clu-row::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.clu-row:last-child::after, .clu-row.on::after, .clu-row:has(+ .clu-row.on)::after { display: none; }
+.clu-row.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.clu-row.idle { padding-top: 11px; padding-bottom: 12px; }
+.clu-row p { margin: 0; overflow-wrap: anywhere; }
+.clu-row .m { color: var(--text-3); }
+.clu-row > .sev { justify-self: center; margin-top: 4px; width: 13px; height: 14px; }
+.clu-ok { justify-self: center; margin-top: 3px; display: flex; color: var(--good); }
+.clu-none { box-sizing: border-box; justify-self: center; width: 9px; height: 9px; margin-top: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-3) 60%, transparent); }
+.clu-who, .clu-what { min-width: 0; }
+.clu-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 560; font-stretch: 95%; letter-spacing: -0.006em; line-height: 21px; color: var(--text); }
+.clu-name .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clu-tag { flex: none; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; font-stretch: 92%; letter-spacing: 0; line-height: 17px; color: var(--text-2); }
+.clu-about .w { color: var(--warning-text); font-weight: 540; }
+.clu-count { font-size: 14px; font-weight: 540; font-stretch: 89%; line-height: 21px; color: var(--text); }
+.clu-count .m { font-weight: 440; color: var(--text-2); }
+.clu-ps { margin: 3px 0 0 -8px; }
+.clu-p {
+  display: grid; grid-template-columns: 9px minmax(0, 1fr) 150px 58px; column-gap: 9px; align-items: center;
+  height: 26px; padding: 0 8px; border-radius: var(--r-radius-control); white-space: nowrap; cursor: pointer;
+}
+.clu-p:hover { background: var(--hover-wash); }
+.clu-p.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.clu-p > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.clu-p .sev { width: 9px; height: 10px; }
+.clu-p .t { color: var(--text); font-weight: 500; }
+.clu-p .ns { font-family: var(--mono); font-size: 11.5px; font-stretch: 100%; color: var(--text-3); }
+.clu-p .age { text-align: right; }
+.clu-more { padding: 2px 0 0; color: var(--text-3); }
+.clu-gap { padding-top: 5px; }
+.clu-gap b { font-weight: 540; color: var(--warning-text); }
+.clu-what > p, .clu-what > div > p { line-height: 21px; }
+.clu-said { color: var(--text); }
+.clu-said b { font-weight: 540; }
+.clu-url a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.clu-row .device-code code { font-size: 17px; font-weight: 600; letter-spacing: 0.06em; background: transparent; padding: 0; color: var(--text); }
+.clu-cmd code { margin-right: 10px; font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); }
+.clu-cmd .btn { margin-right: 10px; }
+.clu-out { margin-top: 4px; }
+.clu-out pre { margin: 2px 0 0; font-size: 11.5px; font-stretch: 100%; line-height: 1.5; color: var(--text-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.clu-acts { display: flex; gap: 8px; margin-top: 8px; }
+.clu-dots i { display: inline-block; width: 4px; height: 4px; margin-left: 3px; border-radius: 50%; background: var(--text-3); }
+.clu-read { display: flex; justify-content: flex-end; align-items: center; gap: 4px; line-height: 21px; white-space: nowrap; color: var(--text-2); }
+.clu-again {
+  width: 24px; height: 24px; margin: -2px 0; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: var(--r-radius-tag); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.clu-again:hover { background: var(--hover-wash); color: var(--text); }
+.clu-act { display: flex; justify-content: flex-end; margin-top: -3px; }
+.clu-act .btn { flex: none; white-space: nowrap; }
+
+/* What was read long ago says less. */
+.clu-row.old .clu-count, .clu-row.old .clu-count .m, .clu-row.old .clu-p, .clu-row.old .clu-p .t { color: var(--text-3); font-weight: 440; }
+.clu-row.old .sev, .clu-row.old .clu-ok { opacity: 0.45; }
+.clu-row.old .clu-read .big { color: var(--warning-text); font-weight: 540; }
+
+@container (max-width: 860px) {
+  .clu-row { grid-template-columns: 15px 170px minmax(0, 1fr) 124px; }
+  .clu-read { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .clu-act { grid-column: 4; grid-row: 1; }
+  .clu-p { grid-template-columns: 9px minmax(0, 1fr) 92px 44px; }
+}
+
+/* ---------- The choice of the contexts ---------- */
+.clu-pick { width: 640px; max-width: calc(100% - 36px); margin: 44px auto 0; }
+.clu-pick h2 { margin: 0; font: 560 20px/27px var(--r-font); letter-spacing: -0.018em; color: var(--text); }
+.clu-pick > p { margin: 5px 0 16px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.clu-pick .m { font-size: 12.5px; color: var(--text-3); }
+.clu-box { border-radius: var(--r-radius-panel); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.clu-find { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: var(--border) solid var(--line); color: var(--text-3); }
+.clu-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13.5px; color: var(--text); }
+.clu-find input::placeholder { color: var(--text-3); }
+.clu-find input:focus-visible { outline: none; box-shadow: none; }
+.clu-all { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); cursor: pointer; }
+.clu-all:hover { color: var(--text); }
+.clu-opts { padding: 6px 0; }
+.clu-opts > p { margin: 0; padding: 12px 16px; }
+.clu-opt {
+  position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 190px; column-gap: 12px; align-items: center;
+  height: 44px; margin: 0 6px; padding: 0 10px; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 91%; color: var(--text-2); cursor: pointer;
+}
+.clu-opt:hover { background: var(--hover-wash); }
+.clu-opt.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.clu-opt.off { cursor: default; }
+.clu-opt.off > * { opacity: 0.55; }
+.clu-opt .who { min-width: 0; }
+.clu-opt b { font-size: 13.5px; font-weight: 540; font-stretch: 93%; color: var(--text); }
+.clu-opt .h { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; font-stretch: 100%; line-height: 15px; color: var(--text-3); }
+.clu-opt .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--text-3); }
+.clu-ck { box-sizing: border-box; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-3) 60%, transparent); }
+.clu-ck.y { background: var(--btn-bg); color: var(--btn-text); box-shadow: none; }
+.clu-foot { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; }
+
+/* ---------- The way in, at the top of the list of the contexts ---------- */
+.clu-wall { height: 48px; display: flex; align-items: center; gap: 12px; margin: 6px 6px 0; padding: 0 10px; border-radius: var(--r-radius-row); font-size: 13.5px; color: var(--text); cursor: pointer; }
+.clu-wall:hover { background: var(--hover-wash); }
+.clu-wall.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.clu-wall .n { flex: none; font-weight: 540; }
+.clu-wall .m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); }
+.clu-wall .kbd + .kbd { margin-left: -8px; }

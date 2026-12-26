@@ -69,6 +69,8 @@ pub mod param {
     pub const REVISION: &str = "revision";
     /// The name of a finalizer.
     pub const FINALIZER: &str = "finalizer";
+    /// Name of an Argo CD Application.
+    pub const APPLICATION: &str = "application";
     /// A process exit code.
     pub const EXIT_CODE: &str = "exit_code";
     /// The API server URL of a context (`https://host:port`), never with credentials.
@@ -840,6 +842,30 @@ pub enum Code {
     /// The object does not have the finalizer (`finalizer`) any more: nothing was sent.
     #[serde(rename = "write.finalizer_gone")]
     WriteFinalizerGone,
+    /// No version of the Rollout comes: there is nothing to promote or to abort, nothing was
+    /// sent.
+    #[serde(rename = "write.rollout_idle")]
+    WriteRolloutIdle,
+    /// The Rollout was aborted: its steps begin again with a retry, nothing was sent.
+    #[serde(rename = "write.rollout_aborted")]
+    WriteRolloutAborted,
+    /// The Rollout was not aborted: there is nothing to retry, nothing was sent.
+    #[serde(rename = "write.rollout_not_aborted")]
+    WriteRolloutNotAborted,
+    /// The Rollout has no step to go to and is in no pause: nothing was sent.
+    #[serde(rename = "write.rollout_no_step")]
+    WriteRolloutNoStep,
+    /// The spec of the Rollout holds it (`spec.paused`): it cannot go to the end, nothing was
+    /// sent.
+    #[serde(rename = "write.rollout_held")]
+    WriteRolloutHeld,
+    /// The Rollout asks for no Pod: there is nothing to restart, nothing was sent.
+    #[serde(rename = "write.rollout_no_pods")]
+    WriteRolloutNoPods,
+    /// The manifest of the Rollout holds its pause, and Argo CD (`application`) would put it
+    /// back: nothing was sent.
+    #[serde(rename = "write.rollout_undone")]
+    WriteRolloutUndone,
 
     // ---- create.* ----
     /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
@@ -1125,7 +1151,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 259] = [
+    pub const ALL: [Code; 266] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1307,6 +1333,13 @@ impl Code {
         Code::WriteRevisionNoSource,
         Code::WriteNotDeleting,
         Code::WriteFinalizerGone,
+        Code::WriteRolloutIdle,
+        Code::WriteRolloutAborted,
+        Code::WriteRolloutNotAborted,
+        Code::WriteRolloutNoStep,
+        Code::WriteRolloutHeld,
+        Code::WriteRolloutNoPods,
+        Code::WriteRolloutUndone,
         Code::CreateUnknownKind,
         Code::CreateDefinitionFirst,
         Code::CreateDuplicate,
@@ -1571,6 +1604,13 @@ impl Code {
             Code::WriteRevisionNoSource => "write.revision_no_source",
             Code::WriteNotDeleting => "write.not_deleting",
             Code::WriteFinalizerGone => "write.finalizer_gone",
+            Code::WriteRolloutIdle => "write.rollout_idle",
+            Code::WriteRolloutAborted => "write.rollout_aborted",
+            Code::WriteRolloutNotAborted => "write.rollout_not_aborted",
+            Code::WriteRolloutNoStep => "write.rollout_no_step",
+            Code::WriteRolloutHeld => "write.rollout_held",
+            Code::WriteRolloutNoPods => "write.rollout_no_pods",
+            Code::WriteRolloutUndone => "write.rollout_undone",
             Code::CreateUnknownKind => "create.unknown_kind",
             Code::CreateDefinitionFirst => "create.definition_first",
             Code::CreateDuplicate => "create.duplicate",

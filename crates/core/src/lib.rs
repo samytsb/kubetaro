@@ -31,6 +31,8 @@
 //!   (one `kubectl port-forward` as a managed child process), [`exec_stream`] and
 //!   [`terminal`] (the shell of the panel: the WebSocket to the program in the container,
 //!   and the screen it draws). The live host in kd-shell wires them to the [`engine`].
+//! - [`incident`]: what the incident report reads: the warnings and the failing container
+//!   the state holds, and the last log lines, with the redaction of [`assistant`].
 //! - [`assistant`]: the cluster assistant's client of an OpenAI-compatible server, its SSE
 //!   decoder, its read-only tools and the redaction of everything it sends.
 //!
@@ -109,6 +111,8 @@ pub mod confirmed;
 pub mod operate;
 
 pub mod application;
+pub mod application_set;
+pub mod argo_rollout;
 
 pub mod rollout;
 
@@ -117,6 +121,9 @@ pub mod reach;
 
 // Why an object that is being deleted is still there, and one finalizer taken away.
 pub mod deletion;
+
+// Why a workload does not get the Pods it should: the road of a scale-up.
+pub mod scaling;
 
 pub mod create;
 
@@ -148,10 +155,14 @@ pub mod usage_history;
 // The issue list of the Issues screen: failing objects grouped by root cause, from the
 // state and the readings, merged on the certain causes of their chains.
 pub mod issues;
+
+pub mod incident;
 // The rights the RBAC of the cluster gives: who can do something, and what an account can.
 pub mod access_rights;
 // What the workloads ask for beside what they used over 7 days, and the values proposed.
 pub mod sizing;
+// What Trivy Operator and the policy engines wrote about what runs.
+pub mod scans;
 // What the NetworkPolicies let through between two Pods, and around one.
 pub mod talk;
 // What to settle before the cluster goes to another version of Kubernetes.
@@ -159,3 +170,5 @@ pub mod upgrade;
 // Two namespaces side by side, of one cluster or of two: what is on one side only, and what
 // differs.
 pub mod compare;
+// A cluster that is not open, read once: its version, its Nodes and its problems.
+pub mod clusters;

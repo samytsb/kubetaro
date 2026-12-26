@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::detail::{ConditionState, ConditionView};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
+use kd_api::scans::ScanTools;
 use kd_catalog::keys;
 use kd_catalog::kinds::keys as kind_keys;
 
@@ -98,7 +99,8 @@ pub struct Section<'a> {
 /// - "Cluster": the dashboard (the landing view), Issues, what changed, then Nodes,
 ///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
 /// - "Workloads": the page "Right-sizing", then Pods (both are there before the discovery),
-///   then the workload kinds;
+///   then the workload kinds; between the two, the page of the scans when the cluster has the
+///   reports of a scanner;
 /// - "Config", "Storage": their kinds;
 /// - "Access control": the page of the access rights, then its kinds;
 /// - "Network": who can talk to whom, its kinds, then the port-forwards;
@@ -111,6 +113,7 @@ pub struct Section<'a> {
 /// section without entry is left out.
 pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
     let fixed = |screen: Screen| Entry { screen, kind: None };
+    let scanned = ScanTools::of(kinds).any();
     SECTIONS
         .into_iter()
         .filter_map(|category| {
@@ -120,13 +123,17 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                     fixed(Screen::Issues),
                     fixed(Screen::Changes),
                 ],
-                KindCategory::Workloads => vec![
-                    fixed(Screen::Sizing),
-                    Entry {
+                KindCategory::Workloads => {
+                    let pods = Entry {
                         screen: Screen::Pods,
                         kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
-                    },
-                ],
+                    };
+                    let scans = scanned.then(|| fixed(Screen::Scans));
+                    std::iter::once(fixed(Screen::Sizing))
+                        .chain(scans)
+                        .chain([pods])
+                        .collect()
+                }
                 KindCategory::Access => vec![fixed(Screen::Access)],
                 KindCategory::Network => vec![fixed(Screen::Talk)],
                 _ => Vec::new(),
@@ -399,7 +406,7 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         if show_conditions {
             section { class: "dsec",
                 h3 { "{conditions_title}" }
-                {conditions(view, &summary.conditions)}
+                {conditions(view, &summary.conditions, calm(summary))}
             }
         }
         if let Some(versions) = versions {
@@ -424,12 +431,18 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job.
+/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` of
+/// an ApplicationSet, `InvalidSpec` of a Rollout.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
             condition_type,
-            "NetworkUnavailable" | "ReplicaFailure" | "Failed" | "FailureTarget"
+            "NetworkUnavailable"
+                | "ReplicaFailure"
+                | "Failed"
+                | "FailureTarget"
+                | "ErrorOccurred"
+                | "InvalidSpec"
         )
 }
 
@@ -443,8 +456,21 @@ fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
     }
 }
 
-/// The conditions of an object (same look as the conditions of a Pod).
-fn conditions(view: &View, list: &[ConditionView]) -> Element {
+/// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
+/// "Completed", and nothing is wrong.
+fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
+    if summary.rollout.is_some() {
+        &["Paused", "Completed", "Healthy"]
+    } else if summary.application_set.is_some() {
+        &["RolloutProgressing"]
+    } else {
+        &[]
+    }
+}
+
+/// The conditions of an object (same look as the conditions of a Pod). The ones of the types
+/// `calm` have no tone.
+fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
     let catalog = view.catalog();
     if list.is_empty() {
         let text = catalog.text(keys::DETAIL_NO_CONDITIONS);
@@ -457,7 +483,12 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.condition_type, &condition.status).code();
+            let calm = calm.contains(&condition.condition_type.as_str());
+            let tone = if calm {
+                StatusTone::Done
+            } else {
+                condition_tone(&condition.condition_type, &condition.status)
+            };
             let status = catalog.text(condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -469,9 +500,10 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
                 .map(|message| display_safe(message).into_owned());
             // The message of a condition in its bad state shows under it; any other in
             // the tooltip of its row.
-            let shown_message = message.clone().filter(|_| {
-                condition_tone(&condition.condition_type, &condition.status) != StatusTone::Good
-            });
+            let shown_message = message
+                .clone()
+                .filter(|_| !calm && tone != StatusTone::Good);
+            let tone = tone.code();
             let reason = reason.unwrap_or_default();
             let at = condition
                 .last_transition_at
@@ -674,6 +706,49 @@ mod tests {
                 ),
                 (KindCategory::Access, vec![Screen::Access]),
             ]
+        );
+    }
+
+    /// The page "Scan results" has its entry once the cluster serves the reports of one of the
+    /// tools (X4), whichever it is; the kinds of the reports alone stay in the custom resources.
+    #[test]
+    fn the_scan_results_have_an_entry_once_a_scanner_is_there() {
+        let workloads = |kinds: Vec<ResourceKind>| {
+            let kinds = KindList {
+                kinds,
+                ..KindList::default()
+            };
+            super::tree(&kinds)
+                .into_iter()
+                .find(|section| section.category == KindCategory::Workloads)
+                .map(|section| {
+                    let screens = section.entries.iter().map(|entry| entry.screen);
+                    screens.collect::<Vec<_>>()
+                })
+                .expect("the workloads")
+        };
+        for (group, plural, name) in [
+            (
+                "aquasecurity.github.io",
+                "vulnerabilityreports",
+                "VulnerabilityReport",
+            ),
+            ("wgpolicyk8s.io", "policyreports", "PolicyReport"),
+            ("openreports.io", "reports", "Report"),
+        ] {
+            assert_eq!(
+                workloads(vec![custom(group, plural, name)]),
+                [Screen::Sizing, Screen::Scans, Screen::Pods],
+                "{plural}"
+            );
+        }
+        assert_eq!(
+            workloads(vec![custom(
+                "cert-manager.io",
+                "certificates",
+                "Certificate"
+            )]),
+            [Screen::Sizing, Screen::Pods]
         );
     }
 

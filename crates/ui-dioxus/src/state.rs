@@ -77,6 +77,9 @@ pub enum Screen {
     /// The page of what the workloads ask for and use ("Dimensionnement"), the first entry of
     /// "Workloads" ([`crate::sizing`]).
     Sizing,
+    /// The page of what Trivy Operator and the policy engines found ("Scan results"), after it
+    /// when the cluster has one of them ([`crate::scans`]); the palette opens it anyway.
+    Scans,
     /// The page of what the NetworkPolicies let through ("Qui peut parler à qui"), the first
     /// entry of "Network" ([`crate::talk`]).
     Talk,
@@ -86,6 +89,9 @@ pub enum Screen {
     /// The page "Compare" ([`crate::compare`]). It has no entry of its own either: the list of
     /// the Namespaces and the palette open it.
     Compare,
+    /// The page "All my clusters" ([`crate::clusters`]). It has no entry: it is about no cluster
+    /// in particular. The list of the contexts and the palette open it.
+    Clusters,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -139,9 +145,11 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Scans
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
+            | Screen::Clusters
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -158,9 +166,11 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Scans
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
+            | Screen::Clusters
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -176,11 +186,15 @@ impl Screen {
     }
 
     /// Whether `w` on a row of this screen opens the Why tab of its detail: a screen with a
-    /// chain, and the lists of the Services, of the Ingresses and of the HTTPRoutes, whose
-    /// "Why?" is the way of a request.
+    /// chain, the lists of the Services, of the Ingresses and of the HTTPRoutes, whose "Why?" is
+    /// the way of a request, and those of the autoscalers and of KEDA, whose "Why?" is the road
+    /// of a scale-up.
     pub fn has_why(self) -> bool {
+        let read_from_its_detail = |kind: kd_api::Kind| {
+            kd_api::reach::has_reach(kind) || kd_api::scaling::has_scaling(kind)
+        };
         self.has_chain()
-            || matches!(self, Screen::Kind(id) if kd_api::reach::has_reach(kd_api::Kind::Resource(id)))
+            || matches!(self, Screen::Kind(id) if read_from_its_detail(kd_api::Kind::Resource(id)))
     }
 
     /// Whether this screen shows rows of a table (the keys of a list move through
@@ -193,9 +207,11 @@ impl Screen {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
+                | Screen::Clusters
                 | Screen::Overview
                 | Screen::PortForwards
         )
@@ -282,6 +298,8 @@ pub struct PickerState {
     /// path: `Some` puts the highlight there and no row is highlighted; a path no
     /// longer listed is none ([`crate::picker`]).
     pub highlighted_file: Option<std::path::PathBuf>,
+    /// The highlight is on "All my clusters", over the rows.
+    pub on_wall: bool,
     /// The region that gets the focus back when the picker closes.
     pub return_focus: Region,
     /// Why the last "Open a kubeconfig file…" was refused: its code and parameters
@@ -590,6 +608,12 @@ pub struct DetailUi {
     /// The object is being deleted: its Why tab says what keeps it, whatever its kind (noted
     /// with [`DetailUi::failing`]).
     pub leaving: bool,
+    /// The host followed the road of its scale-up: its Why tab says where it stops, for a
+    /// workload that has none otherwise (noted with [`DetailUi::failing`]).
+    pub scales: bool,
+    /// The Pod waits for room on a Node, and the chain of the core has no other cause: its Why
+    /// tab says why no Node takes it (noted with [`DetailUi::failing`]).
+    pub waits: bool,
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
@@ -597,6 +621,11 @@ pub struct DetailUi {
     pub release: crate::release_changes::ReleasePage,
     /// The two charts of its CPU and memory.
     pub usage: UsageUi,
+    /// The cluster has reports of a scanner: a workload has its tab "Scans" (noted with
+    /// [`DetailUi::failing`]).
+    pub scanned: bool,
+    /// The lines unfolded in that tab ([`crate::scans::tab`]).
+    pub scans: BTreeSet<String>,
 }
 
 /// What is chosen on the charts of the CPU and memory of a detail (M4).
@@ -626,10 +655,14 @@ impl DetailUi {
             copied: false,
             failing: false,
             leaving: false,
+            scales: false,
+            waits: false,
             due: None,
             edit: None,
             release: crate::release_changes::ReleasePage::default(),
             usage: UsageUi::default(),
+            scanned: false,
+            scans: BTreeSet::new(),
         }
     }
 
@@ -648,25 +681,33 @@ impl DetailUi {
     }
 
     /// Whether its "Why?" comes with its detail, with no chain asked for: an object of the
-    /// generic browser, and any object that is being deleted.
+    /// generic browser, any object that is being deleted, and a Pod that waits for room.
     pub fn why_comes_with_it(&self) -> bool {
-        self.leaving || matches!(self.key.kind, kd_api::Kind::Resource(_))
+        self.leaving || self.waits || matches!(self.key.kind, kd_api::Kind::Resource(_))
     }
 
     /// The tabs of the object, in order, as [`DetailUi::failing`] last noted it.
     pub fn tabs(&self) -> Vec<DetailTab> {
-        self.tabs_when(self.failing, self.leaving)
+        self.tabs_when(self.failing, self.leaving || self.scales || self.waits)
     }
 
     /// The tabs of the object, in order, when it fails or not: Why only for a kind with
     /// a cause analysis, while it fails, or while it is the tab shown (the tab never
-    /// goes away under the user when the object recovers). An object that is being deleted
-    /// (`leaving`) has it whatever its kind.
-    pub fn tabs_when(&self, failing: bool, leaving: bool) -> Vec<DetailTab> {
-        if leaving {
-            return DetailTab::for_deleted(self.key.kind);
+    /// goes away under the user when the object recovers). An object that is being deleted, a
+    /// workload whose scale-up is followed and a Pod that waits for room (`explained`) have it.
+    /// What runs images has "Scans" before its Events, where a scanner writes reports, or
+    /// while it is the tab shown.
+    pub fn tabs_when(&self, failing: bool, explained: bool) -> Vec<DetailTab> {
+        let mut tabs = if explained {
+            DetailTab::for_deleted(self.key.kind)
+        } else {
+            DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
+        };
+        if DetailTab::has_scans(self.key.kind) && (self.scanned || self.tab == DetailTab::Scans) {
+            let events = tabs.iter().position(|tab| *tab == DetailTab::Events);
+            tabs.insert(events.unwrap_or(tabs.len()), DetailTab::Scans);
         }
-        DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
+        tabs
     }
 }
 
@@ -817,6 +858,8 @@ pub struct UiState {
     pub clock: Clock,
     /// The preview of the diagnostic report, while it is open.
     pub diagnostic: Option<DiagnosticUi>,
+    /// The incident report, while its dialog is open ([`crate::incident`]).
+    pub incident: Option<Box<crate::incident::IncidentUi>>,
     /// The language of the UI: each render builds its catalog in it. [`crate::ui::App`]
     /// starts it from the locale of the catalog it is launched with.
     pub language: Locale,
@@ -844,8 +887,12 @@ pub struct UiState {
     pub talk: crate::talk::TalkUi,
     /// The page "Before an upgrade" ([`crate::upgrade`]).
     pub upgrade: crate::upgrade::UpgradeUi,
+    /// The page "Scan results" ([`crate::scans`]).
+    pub scans: crate::scans::ScansUi,
     /// The page "Compare" ([`crate::compare`]).
     pub compare: crate::compare::CompareUi,
+    /// The page "All my clusters" ([`crate::clusters`]).
+    pub clusters: crate::clusters::ClustersUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -1067,6 +1114,7 @@ impl Default for UiState {
             chain_owner: Screen::Pods,
             clock: Clock::default(),
             diagnostic: None,
+            incident: None,
             language: Locale::default(),
             language_menu: crate::language::LanguageMenu::default(),
             more_menu: false,
@@ -1079,7 +1127,9 @@ impl Default for UiState {
             sizing: crate::sizing::SizingUi::default(),
             talk: crate::talk::TalkUi::default(),
             upgrade: crate::upgrade::UpgradeUi::default(),
+            scans: crate::scans::ScansUi::default(),
             compare: crate::compare::CompareUi::default(),
+            clusters: crate::clusters::ClustersUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1307,7 +1357,9 @@ impl UiState {
         self.sizing = crate::sizing::SizingUi::default();
         self.talk = crate::talk::TalkUi::default();
         self.upgrade = crate::upgrade::UpgradeUi::default();
+        self.scans = crate::scans::ScansUi::default();
         self.compare = self.compare.for_new_context();
+        self.clusters = self.clusters.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();
@@ -1475,6 +1527,41 @@ mod tests {
 
     /// The Why tab of a Pod shows only while it fails; once picked it stays under the
     /// user until another tab is picked. A Deployment never has one.
+    /// Without a scanner the tab does not exist; with one, what runs images has it, the object
+    /// that is being deleted too.
+    #[test]
+    fn a_workload_has_its_scans_where_a_scanner_writes_reports() {
+        let deployment = ObjectKey::namespaced(
+            Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments")),
+            "payments",
+            "api",
+        );
+        let mut detail = DetailUi::new(deployment, DetailTab::Overview, Region::Table);
+        assert!(!detail.tabs().contains(&DetailTab::Scans));
+        detail.scanned = true;
+        assert_eq!(
+            detail.tabs(),
+            [
+                DetailTab::Overview,
+                DetailTab::Scans,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
+        );
+        assert!(detail.tabs_when(false, true).contains(&DetailTab::Scans));
+        detail.scanned = false;
+        detail.tab = DetailTab::Scans;
+        assert!(
+            detail.tabs().contains(&DetailTab::Scans),
+            "it stays while shown"
+        );
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "token");
+        let mut detail = DetailUi::new(secret, DetailTab::Overview, Region::Table);
+        detail.scanned = true;
+        assert!(!detail.tabs().contains(&DetailTab::Scans));
+    }
+
     #[test]
     fn the_why_tab_shows_while_the_object_fails() {
         let mut detail = DetailUi::new(key("a"), DetailTab::Overview, Region::Table);

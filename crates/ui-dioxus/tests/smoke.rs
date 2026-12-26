@@ -334,7 +334,8 @@ fn screen_one_shows_the_context_picker_like_the_reference() {
     assert!(!html.contains("class=\"scrim\"") && !html.contains("class=\"popover\""));
     assert!(!html.contains("class=\"mainbar"));
     assert!(html.contains("placeholder=\"Filtrer les contextes\""));
-    assert_eq!(count(&html, "role=\"option\""), 12);
+    // "All my clusters", then the contexts.
+    assert_eq!(count(&html, "role=\"option\""), 1 + 12);
 
     // The open context holds the highlight and its chip; nothing else is selected
     // (the Pods table is not drawn under the picker).
@@ -572,7 +573,8 @@ fn look_alike_contexts_are_marked_in_the_picker() {
     );
     let ui = fixture::welcome_ui(&fixture);
     let html = render(fixture, ui, "picker-twins");
-    assert_eq!(count(&html, "role=\"option\""), 6);
+    // "All my clusters", then the contexts.
+    assert_eq!(count(&html, "role=\"option\""), 1 + 6);
     assert_eq!(count(&html, "class=\"chip twin\""), 2);
     assert!(html.contains(">sosie<"));
     assert!(html.contains(
@@ -1220,6 +1222,8 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
             pods: None,
             release: None,
             application: None,
+            rollout: None,
+            application_set: None,
         })
     };
     let detail = |issuance| DetailView {

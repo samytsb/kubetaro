@@ -99,17 +99,19 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// then the page of what changed (`assets/changes.css`) and the one of the access rights
 /// (`assets/access.css`), the one of what the workloads ask for (`assets/sizing.css`), how full
 /// the volumes are (`assets/volumes.css`), the
-/// finalizers of an object that does not go away (`assets/deletion.css`),
+/// finalizers of an object that does not go away (`assets/deletion.css`), the road of a
+/// scale-up (`assets/scaling.css`),
 /// the page before an upgrade (`assets/upgrade.css`), the one of who can talk to whom
-/// (`assets/talk.css`), the page "Compare" (`assets/compare.css`),
+/// (`assets/talk.css`), the page "Compare" (`assets/compare.css`), the page of the scans and
+/// its tab in a detail (`assets/scans.css`), the page "All my clusters" (`assets/clusters.css`),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
 /// panel of the shells (`assets/shell.css`), then the files of a container
 /// (`assets/files.css`), the popup of a debug container (`assets/debug.css`), then the change
 /// of a Helm release (`assets/helm.css`), the two tabs of an Argo CD Application
-/// (`assets/argo.css`), then what is
+/// (`assets/argo.css`), a Rollout and an ApplicationSet (`assets/rollouts.css`), then what is
 /// not in a panel: the frame of the window (`assets/frame.css`: its layers, the sidebar,
 /// the main bar) and what lies over it (`assets/overlays.css`: dialogs, palette, sheet,
-/// menus, toasts).
+/// menus, toasts), the incident report last (`assets/incident.css`).
 pub const APP_CSS: &str = concat!(
     include_str!("../assets/app.css"),
     include_str!("../assets/overview.css"),
@@ -120,17 +122,22 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/sizing.css"),
     include_str!("../assets/volumes.css"),
     include_str!("../assets/deletion.css"),
+    include_str!("../assets/scaling.css"),
     include_str!("../assets/upgrade.css"),
     include_str!("../assets/talk.css"),
     include_str!("../assets/compare.css"),
+    include_str!("../assets/scans.css"),
+    include_str!("../assets/clusters.css"),
     include_str!("../assets/assistant.css"),
     include_str!("../assets/shell.css"),
     include_str!("../assets/files.css"),
     include_str!("../assets/debug.css"),
     include_str!("../assets/helm.css"),
     include_str!("../assets/argo.css"),
+    include_str!("../assets/rollouts.css"),
     include_str!("../assets/frame.css"),
     include_str!("../assets/overlays.css"),
+    include_str!("../assets/incident.css"),
 );
 
 /// The index page given to Dioxus, in the language the window opens in (the root

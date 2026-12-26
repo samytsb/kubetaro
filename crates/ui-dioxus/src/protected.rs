@@ -639,6 +639,13 @@ impl ProtectedData {
                 | Code::WriteBeingDeleted
                 | Code::WriteNotDeleting
                 | Code::WriteFinalizerGone
+                | Code::WriteRolloutIdle
+                | Code::WriteRolloutAborted
+                | Code::WriteRolloutNotAborted
+                | Code::WriteRolloutNoStep
+                | Code::WriteRolloutHeld
+                | Code::WriteRolloutNoPods
+                | Code::WriteRolloutUndone
         ) {
             self.toast(Toast::Reason { code, params });
         } else {
@@ -882,6 +889,8 @@ pub enum ActionKind {
     Rollback,
     /// "Mettre à jour…" of a Helm release: its page, then the popup of the host.
     Upgrade,
+    /// An order of a Rollout of Argo Rollouts: the popup of the host.
+    Rollout,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,

@@ -42,7 +42,7 @@ pub(super) struct SecondCluster {
 
 impl SecondCluster {
     /// `context`, from the kubeconfig as it is on disk now.
-    fn target(&self, context: &str) -> Result<Target, ConnectionFailure> {
+    pub(super) fn target(&self, context: &str) -> Result<Target, ConnectionFailure> {
         setup::resolve(&setup::load(&self.config)?, Some(context), None)
     }
 

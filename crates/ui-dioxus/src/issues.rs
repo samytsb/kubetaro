@@ -573,6 +573,8 @@ pub fn reconcile(ui: &mut UiState, list: Option<&IssueList>) -> Option<String> {
 /// Highlights the issue `id`: the pane shows it (the drawer opens under 1 280 px).
 /// Sends nothing.
 pub fn select(ui: &mut UiState, id: IssueId) {
+    // The one a cluster was opened for from "All my clusters" is waited for no more.
+    ui.clusters.awaited = None;
     ui.issues.header = None;
     if ui.issues.selected.as_ref() != Some(&id) {
         ui.issues.selected = Some(id);
@@ -872,6 +874,9 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if input.is_char("w") {
         return KeyOutcome::handled(w_key(ui, list, cx.kinds));
     }
+    if input.is_char("Y") {
+        return KeyOutcome::handled(vec![Effect::OpenIncident(None)]);
+    }
     if input.is_char("y") {
         if !cx.chain_shown {
             return KeyOutcome::ignored();
@@ -942,6 +947,9 @@ pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
             }
         }
         return KeyOutcome::handled(Vec::new());
+    }
+    if input.is_char("Y") {
+        return KeyOutcome::handled(vec![Effect::OpenIncident(None)]);
     }
     if input.is_char("w") {
         let Some(list) = cx.issues else {

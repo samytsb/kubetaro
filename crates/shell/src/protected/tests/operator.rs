@@ -33,6 +33,7 @@ fn target() -> WriteTarget {
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         notes: Vec::new(),
     }
 }

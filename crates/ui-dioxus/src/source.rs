@@ -599,6 +599,15 @@ impl Source {
         }
     }
 
+    /// The configuration the host runs with, for what is read beside it ([`crate::clusters`]);
+    /// `None` for fixed data.
+    pub fn live_config(&self) -> Option<LiveConfig> {
+        match self {
+            Source::Host(running) => Some(running.read().live.clone()),
+            Source::Fixture(_) => None,
+        }
+    }
+
     /// "Open a kubeconfig file…": opens `path` in the app
     /// ([`LiveConfig::add_kubeconfig_file`]: read alone first, with the loader's
     /// limits; remembered in `preferences.toml` before this returns) and lists the
@@ -1022,12 +1031,17 @@ pub struct HostData {
     pub release: Option<crate::helm::ReleaseData>,
     /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
     pub rollout: Option<crate::rollout::RolloutData>,
+    /// The analyses and the versions of the Rollout of Argo Rollouts open in the detail (see
+    /// [`crate::argo_rollout`]).
+    pub rollout_runs: Option<crate::argo_rollout::RunsData>,
     /// The way of a request to the Service or from the Ingress open in the detail (see
     /// [`crate::reach`]).
     pub reach: Option<crate::reach::ReachData>,
     /// What keeps the object open in the detail, when it is being deleted (see
     /// [`crate::deletion`]).
     pub deletion: Option<crate::deletion::DeletionData>,
+    /// The road of a scale-up of the object open in the detail (see [`crate::scaling`]).
+    pub scaling: Option<crate::scaling::ScalingData>,
     /// The past of the CPU and memory of the object open in the detail (see
     /// [`crate::usage_history`]).
     pub usage_history: Option<crate::usage_history::HistoryData>,
@@ -1105,11 +1119,27 @@ pub struct HostData {
     pub upgrade: Option<Box<kd_api::upgrade::UpgradeReport>>,
     /// The question of that page in force ([`crate::upgrade::subscription`]).
     pub upgrade_sent: Option<crate::upgrade::Sent>,
+    /// What the incident report is written with (`IncidentUpdated`): of the report whose
+    /// number it carries.
+    pub incident: Option<Box<kd_api::incident::IncidentFacts>>,
+    /// The report the host was asked for last, with its context generation
+    /// ([`crate::incident::due`]).
+    pub incident_sent: Option<(u64, u64)>,
     /// What the page "Compare" has on its two sides (`CompareUpdated`), kept once the page is
     /// closed: coming back shows it at once.
     pub compare: Option<Box<kd_api::compare::CompareReport>>,
     /// The two sides that page asked about last ([`crate::compare::subscription`]).
     pub compare_sent: Option<crate::compare::Sent>,
+    /// The last answer of the page "Scan results" (`ScansUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub scans: Option<Box<kd_api::scans::ScansReport>>,
+    /// What that page asked last, with its context generation
+    /// ([`crate::scans::subscription`]).
+    pub scans_sent: Option<(u64, crate::scans::Asked)>,
+    /// What the scanners say of the object of the tab "Scans" (`WorkloadScansUpdated`).
+    pub workload_scans: Option<Box<kd_api::scans::WorkloadScans>>,
+    /// The object that tab asked about last ([`crate::scans::tab::subscription`]).
+    pub workload_scans_sent: Option<crate::scans::tab::Sent>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1142,6 +1172,9 @@ impl HostData {
             Event::TalkUpdated { report } => self.talk = Some(report),
             Event::UpgradeUpdated { report } => self.upgrade = Some(report),
             Event::CompareUpdated { report } => self.compare = Some(report),
+            Event::IncidentUpdated { facts } => self.incident = Some(facts),
+            Event::ScansUpdated { report } => self.scans = Some(report),
+            Event::WorkloadScansUpdated { scans } => self.workload_scans = Some(scans),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {
@@ -1208,9 +1241,15 @@ impl HostData {
             event @ Event::RolloutUpdated { .. } => {
                 crate::rollout::apply(&mut self.rollout, event);
             }
+            event @ Event::RolloutRunsUpdated { .. } => {
+                crate::argo_rollout::apply(&mut self.rollout_runs, event);
+            }
             event @ Event::ReachUpdated { .. } => crate::reach::apply(&mut self.reach, event),
             event @ Event::DeletionUpdated { .. } => {
                 crate::deletion::apply(&mut self.deletion, event);
+            }
+            event @ Event::ScalingUpdated { .. } => {
+                crate::scaling::apply(&mut self.scaling, event);
             }
             event @ Event::UsageHistoryUpdated { .. } => {
                 crate::usage_history::apply(&mut self.usage_history, event);

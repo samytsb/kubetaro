@@ -1,0 +1,50 @@
+/* The "Pourquoi ?" of a workload that does not scale: under its chain, the road of the
+   scale-up, one line per step, then the room on the Nodes, the triggers of KEDA, the metrics
+   and the quota (ui/why_scaling.rs) */
+.scl-col { min-width: 0; max-width: 640px; }
+/* On a wide page what the blocked step is made of stands beside the road, else under it. */
+.scl-cols.wide { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 640px); column-gap: 48px; align-items: start; }
+.scl-road, .scl-list { list-style: none; margin: 0; padding: 0; }
+.scl-step { position: relative; display: grid; grid-template-columns: 20px var(--scl-name, 84px) minmax(0, 1fr); column-gap: 12px; padding-bottom: 12px; font-size: 13px; line-height: 20px; }
+.scl-step:last-child { padding-bottom: 0; }
+/* The road from mark to mark: whole up to the step that stops it, dashed after it. */
+.scl-step:not(:last-child)::before { content: ""; position: absolute; left: 9.5px; top: 23px; bottom: 3px; border-left: 1px solid var(--line-3); }
+.scl-step.cut::before { border-left-style: dashed; }
+.scl-mark { width: 20px; height: 20px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid var(--text-3); color: var(--text-2); font-size: 12px; font-weight: 630; line-height: 1; }
+.scl-step.crit > .scl-mark { border-color: var(--critical); background: var(--critical); color: var(--r-wire); }
+.scl-step.warn > .scl-mark { border-color: var(--warning-text); color: var(--warning-text); }
+.scl-step.wait > .scl-mark { border-style: dashed; border-color: var(--warning-text); }
+.scl-step.ask > .scl-mark { border-style: dashed; border-color: var(--text-2); }
+.scl-step.off > .scl-mark { border-color: color-mix(in srgb, var(--text-3) 45%, transparent); }
+.scl-name { font-size: 12.5px; color: var(--text-3); }
+.scl-said { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.scl-said b { font-weight: 540; font-stretch: 95%; }
+.scl-step.crit b { color: var(--critical-text); }
+.scl-step.warn b, .scl-step.wait b { color: var(--warning-text); }
+.scl-step.off b { font-weight: 440; color: var(--text-3); }
+.scl-said small { display: block; font-size: 12.5px; font-stretch: 91%; line-height: 18px; color: var(--text-2); }
+.scl-said code, .scl-list code, .scl-lead code { font-family: var(--mono); font-size: 0.93em; font-weight: 500; letter-spacing: 0; }
+/* A step that lets the Pods through takes one line when it can. */
+.scl-step.ok .scl-said { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.scl-step.ok .scl-said small { line-height: 20px; }
+/* A metric against its target: the bar is what is read, the tick the target. */
+.scl-meter { position: relative; display: block; width: 132px; max-width: 100%; height: 6px; margin: 0; border-radius: 3px; background: var(--r-slab-wash-2); }
+.scl-meter i { display: block; height: 100%; border-radius: 3px; background: var(--text-2); }
+.scl-meter u { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1.5px var(--app); }
+/* The reasons of the scheduler, the NodePools, the triggers. */
+.scl-list { font-size: 13px; }
+.scl-row { display: grid; grid-template-columns: var(--scl-label, 104px) minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; padding: 7px 0; color: var(--text); }
+.scl-row + .scl-row { border-top: var(--border) solid var(--r-slab-line-soft); }
+.scl-row .n { min-width: 0; overflow-wrap: anywhere; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.scl-row .n b { font-weight: 590; color: var(--text); }
+.scl-row .v { min-width: 0; overflow-wrap: anywhere; }
+.scl-row .r { color: var(--text-2); font-size: 12.5px; font-stretch: 91%; font-variant-numeric: tabular-nums; }
+.scl-row .r.crit { color: var(--critical-text); font-weight: 540; }
+.scl-row .r.warn { color: var(--warning-text); font-weight: 540; }
+.scl-row small { display: block; margin-top: 2px; font-size: 12.5px; font-stretch: 91%; line-height: 18px; color: var(--text-2); }
+.scl-lead { margin: 0 0 4px; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.scl-raw { margin: 6px 0 0; font-size: 12.5px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+.scl-raw span { display: block; color: var(--text-3); }
+.scl-raw code { font-family: var(--mono); font-size: 0.93em; letter-spacing: 0; }
+/* The cause that is a limit, or somebody's choice: nothing is broken. */
+.node .tag.root.held { color: var(--warning-text); background: var(--warning-wash); }

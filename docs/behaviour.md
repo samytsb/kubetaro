@@ -9,10 +9,12 @@ Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header
 frame, M1 to M25 for the CPU and memory used and asked for and for how full the volumes are, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
-go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
-G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
-upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
-for the newer versions of the app. A change to a
+go away, A1 to A9 for a workload that does not scale, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
+G7 for what an Argo CD Application deploys and deployed, G8 to G15 for the Rollouts of Argo
+Rollouts and the ApplicationSets, U1 to U9 for the page before an
+upgrade, S1 to S10 for the page that compares two sides, X1 to X10 for what the scanners and the
+policy engines found, Z1 to Z12 for the page of all the clusters, C1 to C6 for the cluster assistant, N1
+for the newer versions of the app, Y1 to Y9 for the incident report. A change to a
 rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -104,7 +106,7 @@ drawn.
 
 **R9. One "Why?" for every object.** The Why tab of the detail drawer (`w`) and the
 pane of the Issues screen draw one component (`ui::why`) from one model
-(`why_chain`), filled by one of five adapters, whatever the object:
+(`why_chain`), filled by one of six adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
@@ -157,7 +159,9 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision;
 - the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7;
-- what keeps an object that is being deleted, whatever its kind: rules B1 to B9.
+- what keeps an object that is being deleted, whatever its kind: rules B1 to B9;
+- the road of a scale-up, for an autoscaler, an object of KEDA, a workload they drive and a Pod
+  that waits for room: rules A1 to A9.
 
 The cause comes first and the start last. A step is what stands between two named edges:
 one object, or siblings (the resources of an Application, a group and its members). In the
@@ -765,7 +769,7 @@ applications.argoproj.io`, `patch externalsecrets.external-secrets.io`, `update
 certificates.cert-manager.io --subresource=status`, or `get` when the read was refused), a
 conflict, a 400 or 422, any other failure and no answer in 30 s. A 403 on the read of a sync
 closes its popup and shows the same banner. An Application goes back to a version of its
-history from its "Historique" tab only (G6). One log line per request: the action, the
+history from its "Historique" tab only (G6), and the orders of a Rollout are in G11. One log line per request: the action, the
 object, the status and the code. The assistant never proposes, prepares or sends any of
 them.
 
@@ -953,7 +957,7 @@ key that needs a cluster does nothing.
 where the contexts come from (one file: its path, the home folder as `~`; several: "3
 fichiers kubeconfig", their paths in a tooltip), then "Rien n'est contacté avant votre
 choix." with no context open, or "<name> est ouvert." once one is. The box: the filter
-field (focused at open; name and host, case-insensitive), the groups "Récents" (opened
+field (focused at open; name and host, case-insensitive), the line "Tous mes clusters" (Z1), the groups "Récents" (opened
 before in this app, most recent first, the open context first of all) and "Autres"
 (never opened, by name), the greyed
 contexts last in each group and a group without row not drawn; each row 54 px with its
@@ -1073,10 +1077,11 @@ popover of the list shown (V3), or the palette on the namespaces elsewhere (K3);
 the Overview `1` to `3` set the period of the charts, and `T` and `w` show a chart as a
 table and open the main issue (O6); `b` folds and unfolds the sidebar on every screen, but
 in a text field (O9);
-G then I, C, P, E or O within one second shows "Problèmes" (the Issues screen, I1), "Ce qui a
-changé" (J1), Pods, the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
+G then I, C, P, E, O or A within one second shows "Problèmes" (the Issues screen, I1), "Ce qui a
+changé" (J1), Pods, the External Secrets view or "Vue d'ensemble", as their sidebar entries do, and "Tous mes
+clusters" (Z1) (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
-of a capital included, does not; after one second, I, C, P, E and O are just themselves
+of a capital included, does not; after one second, I, C, P, E, O and A are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list, or the checked rows when there are two or more and the selected row
@@ -1091,7 +1096,8 @@ goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
 there otherwise, D3), `e` "Événements", `l` "Logs", `f` "Fichiers" (a Pod), `r` "Ressources" and `h` "Historique" (an Application, G7) and `v` "YAML"; the arrows move to
 the next tab without asking for the chain (D3), or along a chain that stands from left to
-right (R3). In a list, `x` checks the selected row, ⇧↓ and
+right (R3), and `⇧Y` opens the incident report of the object, as it does for the problem highlighted on
+"Problèmes" (Y1). In a list, `x` checks the selected row, ⇧↓ and
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
 the text. Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
@@ -1125,7 +1131,7 @@ only the actions of its kind (the model of the action bar, D1), each the one its
 or key runs: Ouvrir (↵, the
 detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod or an ExternalSecret in its list;
 of an Application or a Certificate, its detail on the Why tab, R9; only for an object that fails, as the
-index of the host rates it), Logs (`l`, a Pod, a Deployment, a StatefulSet, a DaemonSet,
+index of the host rates it), Rapport d'incident… (`⇧Y`, an object that is part of a problem, Y1), Logs (`l`, a Pod, a Deployment, a StatefulSet, a DaemonSet,
 a ReplicaSet or a Job),
 Shell (`s`, a Pod; protected), Afficher les valeurs (a Secret: opens it and shows its
 values; one GET, not protected, D4), Copier la chaîne
@@ -1135,7 +1141,7 @@ StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason i
 dimmed), Mettre à l'échelle… (a Deployment, StatefulSet or ReplicaSet: its drawer and
 the dialog of the replicas; protected, L8), Redémarrer… (a Deployment, StatefulSet
 or DaemonSet; protected, L8) and Revenir en arrière… (a Deployment; protected, L8), Actualiser… and Synchroniser… (an Application),
-Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
+Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), the orders of a Rollout (G11), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
 "protégée · demande une confirmation"; its drawer on the YAML tab in edit mode, L8)
 and last Supprimer… (`⌘⌫`, a trash icon, "protégée · demande une confirmation";
 protected, L8). ⌘↵ shows the object in its
@@ -1193,7 +1199,7 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
 columns, "Partout", "Listes", "Pourquoi", "Problèmes" and "Ce qui a changé" (its tabs `1` … `5`
-and its next period `p`), "Objet", "Logs", "Fichiers" and "Application Argo CD" (the keys of G7), and the note that the
+and its next period `p`), "Objet", "Logs", "Fichiers", "Application Argo CD" (the keys of G7) and "Tous mes clusters" (`r`, Z3), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
@@ -1215,7 +1221,7 @@ in every place. "Listes" holds "Ouvrir le détail ↵", "Quitter le détail
 esc", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`",
 "Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), "Cocher la ligne `x`", "Étendre la sélection ⇧↑ ⇧↓",
 "Cocher toutes les lignes affichées ⌘A" and "Tout désélectionner esc" (V10), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
-ou déplier un groupe" (← →), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
+ou déplier un groupe" (← →) and "Rapport d'incident… `⇧Y`" (Y1), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
 and a test presses every key it lists in every place it says the key works (the Pods,
 ESO and Applications lists and the sidebar for the views, where each digit must show its
 view, or keep it on a list with fewer; the Pods and ESO lists for
@@ -1484,7 +1490,8 @@ l'échelle…", a Deployment, a StatefulSet or a DaemonSet "Redémarrer…", and
 en arrière…" (L8), before "Éditer"; so
 have an Application "Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…"
 and a Certificate "Renouveler…" (L8); an Application goes back to a version from its
-"Historique" tab (G6), not from the line. "Supprimer…", with a trash icon and its label in
+"Historique" tab (G6), not from the line. A Rollout has "Logs `l`", then the orders of where
+it stands (G11). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
@@ -1514,13 +1521,17 @@ deleted (B1). It is the same on every tab.
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
 Pods), "Fichiers" (a Pod, F1), "YAML". An Application has "Ressources" and "Historique",
-each with its count, before "Événements" (G1). "Pourquoi" is there only while the object fails, and only on a Pod, an
+each with its count, before "Événements" (G1); a Rollout has "Analyses" there (G10), and an
+ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
 whether it stops; its dot is lit by a proven problem only (W4). An object that is being
 deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A
+HorizontalPodAutoscaler, a ScaledObject and a ScaledJob always have it as well; a Deployment, a
+StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once they lack Pods, a
+Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
 relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
@@ -1537,8 +1548,8 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing; the one of a
-Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so is what keeps an
-object that is being deleted (B6). The tab
+Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so are what keeps an
+object that is being deleted (B6) and the road of a scale-up (A8). The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
 most, so that its lines stay readable.
 
@@ -1639,7 +1650,8 @@ it; what was read stays shown meanwhile. Gone from the list, the detail says so.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
-reads what keeps it (B6).
+reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
+for room reads the road of its scale-up (A8).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
@@ -1874,7 +1886,7 @@ Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir
 pourquoi complet `w`", which asks for its detail as their views do, then its full
 "Pourquoi ?" replaces it; for a Deployment, a Node or a claim, a one-node "Pourquoi ?"
 (the object, its state, its message). A resolved issue is drawn as last seen, without
-its tone. Then "Ce qui a changé juste avant" (J5), "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
+its tone. Then "Ce qui a changé juste avant" (J5) and "Rapport d'incident…" (Y1), "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
 ↵", "Copier la chaîne y", and "⋯" ("Copier en JSON" for a chain of the core, "Ouvrir un
 shell s" when a Pod is in the chain: the protected flow, unchanged, disabled with its
 reason).
@@ -3029,6 +3041,90 @@ ExternalSecret, a Namespace, a PersistentVolumeClaim, an Application or a Certif
 reads for the Issues or the dashboard (I3). The other kinds are not there, a
 CustomResourceDefinition or a PersistentVolume for instance: only their detail says it.
 
+## A1 to A9: a workload that does not scale
+
+**A1. What is followed.** The "Pourquoi ?" of a HorizontalPodAutoscaler, of a ScaledObject and of
+a ScaledJob of KEDA, and of a workload one of them drives, follows a scale-up from the metric to
+the Nodes and names the step that blocks. So does the one of a Deployment, a StatefulSet, a
+ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room or because they
+are refused. The detail of a Pod that waits for room on a Node says the last step: the NodePool or
+the NodeClaim it waits for, else the Pod itself, then the room (A5). When the chain of the core
+holds another cause (a Secret that is missing), that chain stays and the room is under it. An
+object that is being deleted has the "Pourquoi ?" of its deletion instead (B1). Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
+Rollout is named and its Pods are followed, nothing more (its page is the one of Argo).
+
+**A2. The road.** Always in the order in which the controllers work, whatever blocks:
+1. KEDA, when a ScaledObject owns the autoscaler: ready, paused, in fallback, its triggers;
+2. the workload: it exists, it is not scaled to 0 (which turns the autoscaler off), no other
+   autoscaler counts the same Pods;
+3. the metric: it can be read;
+4. what is asked for now, against the target;
+5. the bounds: the minimum and the maximum;
+6. the pace: the policies and the stabilization window;
+7. the creation of the Pods: a quota, an admission webhook, a Pod of a StatefulSet that the next
+   ones wait for;
+8. the room on the Nodes, and whether something adds a Node (A5).
+
+"Le chemin" draws them under the chain, one line per step: its mark, its name, what it says, its
+numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
+is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
+a "?" when it is not known, an empty ring when it was not reached because one before it stops the
+autoscaler. The line between two marks is dashed after the step that stops. The metric has a small
+bar with its target as a tick. What the blocked step is made of stands beside the road, under it
+when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
+when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be
+missing for a reason of their own.
+
+**A3. What blocks.** The first one is the cause, the others are in "Autres pistes" (R2): what is
+proven goes before a lead; then what is broken, what is a limit, and what somebody chose (a pause,
+a workload scaled to 0), both in amber and never red; among equals, the first one on the road. What an
+autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
+raw message. A lead is a "Cause probable": one metric of several that is not read, another
+autoscaler on the same workload that no condition reports, an autoscaler that no controller
+answered for. The tolerance (10 % when nothing else is set) is said, never a block.
+
+**A4. When nothing blocks.** The answer is a sentence with its numbers, never "tout va bien"
+alone: "3 Pods suffisent : 41 % pour une cible de 70 %". So are a metric over its target by less
+than the tolerance, a scale-up under way, and KEDA that sees nothing to do. When nothing explains
+the missing Pods, the page says so and what was checked; when a step could not be read, it says
+"rien ne bloque dans ce qui a pu être lu", never more. No dot on the tab, and no issue in
+"Problèmes".
+
+**A5. No room on the Nodes.** The message of the scheduler is read into its reasons, each with how
+many Nodes give it: CPU, memory, another resource, the number of Pods, a taint, the affinity, the
+spread, a cordoned Node, the zone or the limit of a volume, a claim, a port. A Node can give two
+reasons, so they add up to more than the Nodes. A reason the app does not know is shown as it is.
+Then whether something adds a Node, from what the cluster-autoscaler or Karpenter says of the Pod
+that waits for the longest: one is on its way; it started and is stuck, with the step (launch,
+registration, initialization) and the condition of its NodeClaim; none would help, and why; every
+group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
+sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
+nothing will add a Node.
+
+**A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
+message, and the autoscaler KEDA made. The metadata of a trigger can hold a connection string
+that somebody typed: it is dropped when it is read, its values are taken out of every message, and
+neither is ever on screen, in the copy, in a log or in the diagnostic report. A
+TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob
+says its triggers and its pause; it creates Jobs, so the road ends there.
+
+**A7. It does not go down either.** One line, when the metrics are well under their target and the
+Pods are still there: they are at the minimum, the scale-down is off, the window has not passed
+(5 minutes when nothing else is set), or the count rounds up to as many Pods.
+
+**A8. What is read, and when.** Nothing in a list. Opening the detail reads the road once, with the
+limits written in [network.md](network.md) and no new watch; the Pods are those the app follows. A
+Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
+objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
+or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
+read stays, with "lu à HH:MM". A step that is refused (403) names the missing right and its
+`kubectl auth can-i` command, proves nothing, hides nothing else and is not asked again while the
+detail stays open.
+
+**A9. What it never says.** The app does not ask a metric itself: it shows what the autoscaler read
+last. It does not guess when the next Pod comes, nor what a right target would be. The assistant
+does not read this chain.
+
 ## Q1 to Q8: the access rights
 
 **Q1. The page.** "Droits d'accès" is the first entry of "Contrôle d'accès" in the sidebar, and
@@ -3336,6 +3432,109 @@ The names there open like the rows of G2.
 - Enter opens the resource, or the popup of G6. A version that cannot come back says why in a
   toast.
 
+## G8 to G15: Rollouts and ApplicationSets
+
+**G8. Everything from the Kubernetes API.** A Rollout of Argo Rollouts (1.6 and later) and an
+ApplicationSet of Argo CD (2.x and 3.x) are read as any other object. The app runs no plugin of
+kubectl, and contacts neither the dashboard of Argo Rollouts nor an Argo CD server. A cluster
+that serves neither kind shows nothing of them and gets no request for them. Their phases,
+conditions and messages are the words of their controllers, never translated.
+
+**G9. Where a Rollout stands.** Its list has the columns "Phase", "Step" (`5/8`) and "Weight (%)".
+Its Overview begins with one sentence, then what it means for the traffic; a healthy Rollout has
+neither.
+- *The sentence* says the step, how many there are, since when, and what ends the wait: a promotion,
+  or the time when a pause ends by itself. It also says an analysis or an experiment that runs, the
+  Pods it waits for, `spec.paused`, a spec the controller refuses, a new version that did not come
+  in time. What the controller says comes under it, word for word, when it is degraded.
+- *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
+  analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir
+  l'analyse" are under the sentence.
+- *"Étapes"* is one column a step, as high as the weight it leaves, then the end. What is done
+  is a full line, what comes a dashed one, the current step a full disc, the one where it was aborted
+  a cross. The weight wanted and the weight in place are above it. More steps than fit scroll
+  sideways. A canary without steps says that it replaces its Pods as a Deployment does.
+- *A weight is not always traffic.* With a traffic router it is the share of the requests, as the
+  router was told. Without one it is the share of the Pods, and the app says "des Pods", never "du
+  trafic". The weight in place is the one of the status; when nothing says it, it is "—". A
+  `maxTrafficWeight` that is not 100 is shown in percent too.
+- *A blue-green* has no steps and no weight to follow: "Preview" and "Active", and whether the new
+  version has the traffic.
+- *"Versions"* has the new one, then the one to go back to: number, images, Pods and how many are
+  ready. A number that is not known is replaced by the hash of its ReplicaSet.
+- `workloadRef`: the Pod template is in a Deployment, and the properties name it.
+
+**G10. The analyses.** They are the AnalysisRuns of the version its
+manifest asks for: the 4 newest ones in the
+Overview, all of them (50 at most, then how many more) in the tab "Analyses". `j` `k`, the arrows, the
+page keys, Home and End choose one; its metrics are on the right, the ones that did not pass first.
+- A metric has its name, the kind of its provider, how its last 30 measurements ended (a tick, a
+  cross, a dash for neither yes nor no), how many failed and how many may, and what the controller
+  says.
+- *The values measured, the arguments, the queries and the addresses are never shown*, logged or
+  given to the assistant: they can hold a password. The foot of the tab says so. The YAML tab shows
+  the object as the cluster holds it.
+- A Rollout with nothing in progress and no analysis in its strategy sends no request for
+  them, and the tab says that it has none.
+
+**G11. The orders of a Rollout.** Each one opens the popup of L8, and sends what `kubectl argo
+rollouts` sends. The orders are those of where the Rollout stands; Edit and Delete come after them.
+
+| The Rollout | On the line | In "⋯" too |
+|---|---|---|
+| a version comes | "Promouvoir…", "Abandonner…" | "Promouvoir jusqu'au bout…", "Redémarrer…" |
+| aborted | "Réessayer…" | "Redémarrer…" |
+| held by `spec.paused`, nothing comes | "Promouvoir…" | "Redémarrer…" |
+| nothing comes | "Redémarrer…" | |
+
+- They are in the menu of a row and in the palette too. They have no key of their own.
+- *The popup* reads the Rollout (one GET) and says the versions, the step and the weight before and
+  after, and what happens to the traffic: whether it moves, where the Rollout stops next or that it
+  goes to the end by itself, which checks are skipped, that the manifest still asks for the new
+  version after an abort. Its rows are there while it reads, so that nothing moves.
+- *The button* reads the Rollout again. A promotion leaves only if it still does what the popup
+  said, and carries the `resourceVersion` read. An abort and a retry ask only for the same version,
+  because the controller writes in between: an abort is not refused because a step ended. A restart
+  asks only for the same Rollout.
+- *Nothing is sent, and the popup says why*: the Rollout is being deleted, no version comes, the
+  version was aborted (promote, abort), was not aborted (retry), `spec.paused` holds it (promote to
+  the end), there is no step to go to (promote), it asks for no Pod (restart).
+- *Argo CD.* When the manifest holds `paused: true` and the Application puts back what changes
+  (`selfHeal`), a promotion would be undone at once: it is refused, and the Application is named.
+  When the Applications may not be read, the promotion is sent.
+- An undo is not there: the version asked for is the one of the manifest, or of Git. The assistant
+  never proposes, prepares or sends an order. The log line has the order, the object, the status and
+  the code.
+
+**G12. The logs of a Rollout.** The Logs tab and "Logs `l`" are those of a Deployment (D7): the
+Pods the app already watches, whose ReplicaSet is one of the Rollout, both versions together.
+
+**G13. Why an ApplicationSet creates nothing.** Its Overview begins with one sentence, then what it
+means for its Applications, then the reason and the message of Argo CD, word for word, with "Copier
+le message".
+- It tells apart a generator that cannot be read, a template that does not fit the parameters,
+  Applications that are not valid, one that could not be written, generators that match nothing
+  (Argo CD has no error for it), an ApplicationSet no controller has read, and a step that waits.
+- When a generator or the template fails, Argo CD creates and changes nothing: the Applications
+  already there stay as they were, and the sentence counts them. The generator is named only when
+  there is one, because the message does not say which.
+- "Générateurs" has the kind of each, its repository, project or organisation, the paths and
+  the revision, how many elements a list has, and whether labels filter it. The parameters, the
+  elements, the values and the Helm values of the template are never shown, logged or given to the
+  assistant: they can hold a password. An address loses its user name and its password.
+
+**G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
+health, message, the ones to look at first. A click or Enter opens the Application. They come from
+`status.resources` of the ApplicationSet: the app sends nothing for them. Argo CD writes it since its
+version 2.12: before, the app says so rather than "none". 1 000 at most, then how many more; only
+the rows in view are drawn.
+
+**G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
+how many it takes at a time. One line says which step waits for which, and the names that are not
+healthy yet. The Applications no step takes come last: Argo CD does not sync them. When the steps
+are written and nothing says that Argo CD follows them, a line says that progressive syncs are
+off until they are turned on in Argo CD.
+
 ## U1 to U9: before an upgrade
 
 **U1. The page.** "Avant une mise à jour" says what stands between the cluster and another version
@@ -3574,6 +3773,204 @@ object, the objects of one side, how many are the same, what was not read or not
 the page does not say. A table cut at 200 lines says how many are missing. The hidden groups stay out of it, and it names them. A value the page does not show is not in the
 copy either.
 
+## X1 to X10: what the scanners and the policy engines found
+
+**X1. What is read.** Trivy Operator writes the vulnerabilities of the images that run
+(`VulnerabilityReport`) and its checks of the configuration (`ConfigAuditReport`). Kyverno, and
+the other engines that share its format, write the policies that are broken (`PolicyReport` and
+`ClusterPolicyReport`, of `wgpolicyk8s.io` or `openreports.io`). The app scans nothing and judges
+nothing: it brings these reports to what runs, and shows them on one page for the cluster and in
+one tab for a workload. It only reads: no exception is written, no policy is changed.
+- Each tool works alone. With only one of them, only its part shows. The tab of the page that has
+  nothing behind it does not exist.
+- With none, the sidebar has no entry, a workload has no tab, and nothing is asked of the cluster.
+  The palette still opens the page, which says in one sentence what it reads. When the cluster did
+  not say what it serves, the page says that instead.
+- Trivy's adapter also writes its findings as policy reports. Those are left out: they are the same
+  ones, twice.
+
+**X2. The secrets found in the images are never read.** `ExposedSecretReport` and
+`ClusterExposedSecretReport` say where Trivy found a password or a key in an image, with the text
+around it. Trivy masks them, and the app still does not read them: they are not a Secret, so
+nothing in the app would hide a value that got through. The app does not list the kind, open it,
+count it or give it to the assistant. It is in no list, no detail, no YAML, no editor, no palette
+and no comparison, whatever the right of the user. The page does not say that there are any.
+- The words of a policy can quote a value too. They go through the same care as every message of
+  the cluster (R1): cleaned of what is not text, cut, never in a log nor in the diagnostic report.
+
+**X3. No report is not good news.** Nothing here says that something is safe: no score, no green,
+no badge. The page says which of these it is:
+
+| What the app knows | What it says |
+|---|---|
+| no report is about the image | "Pas de rapport." It was not scanned, or its report is not there yet: nothing is known of it |
+| the report is about another image | "L'image a changé." The page counts none of it. The tab shows it, with the image it was about |
+| the report is more than 7 days old | its numbers, with the tag "ancien" |
+| the report has nothing | "Rien trouvé": Trivy scanned the image and lists nothing |
+| the report could not be read, or the list that would have it | "Rapport non lu" and why, never a number and never "Pas de rapport" |
+
+- An image without a report shows whatever the filters.
+- A workload without a report about its rules says so, and never "no rule is broken".
+- A tag is compared by its name. An image pushed again under the same tag is not seen: the page
+  says it.
+
+**X4. The page.** "Résultats des scans" is in "Workloads", after "Dimensionnement", when the
+cluster has one of the tools. Its tabs are "Images" and "Règles" (`1` and `2`), each with its
+number. It takes the namespaces of the lists (V3).
+- The severities are "Tout", "Critiques et hautes" and "Critiques"; `f` keeps what has a fix. An
+  image whose whole report is not read yet stays, since nobody knows.
+- `j` `k` and the arrows move from row to row, → and Enter unfold, ← folds. One row is unfolded at
+  a time. Enter or a click on a workload opens it on its tab "Scans"; ⌘[ comes back.
+- The tab, the filters, the current row and what is unfolded are kept while the context stays
+  open. Another context starts afresh.
+
+**X5. What can be settled comes first.** A vulnerability is not a problem of the cluster: it is in
+no count of "Problèmes", and its colours are those of the text. The images are in this order, and
+only the first ones are not folded:
+1. those with a critical or a high one that has a fix, the worst first;
+2. "Pas encore lues": they have some, and their whole report is not read;
+3. "Sans correctif publié": nothing to install for now;
+4. "Ni critique ni haute";
+5. "Rien trouvé";
+6. "Sans rapport" (X3).
+- The sentence at the top counts what has a fix, in the reports that were read, and in how many
+  images.
+- An unfolded image lists the packages to update: the version there, the ones that settle it, what
+  each settles, and its worst vulnerability. The packages of the base image and those of the
+  application are apart, since they are not settled by the same people. It says when the system of
+  the image gets no fix any more.
+- An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
+  names the Deployment, the Rollout or the CronJob it comes from.
+- The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
+  and their number is said. Without the right to list the Pods, the page says that it cannot tell
+  what runs, and shows the images of every report.
+
+**X6. The rules.** The policies come first, then the checks of Trivy, each with the number of
+objects that break it and the first of them. Unfolded, a rule lists its objects with what the
+engine says of each.
+- "avertissement" is a rule whose author only warns. "pas vérifié" is one the engine could not check:
+  nothing is known of the object, and it is not counted as broken.
+- An object that belongs to a workload is said by its workload, once.
+- A rule nothing breaks is not listed.
+
+**X7. How much is read.** The reports are huge, so the page asks for their columns first: they
+have the counts, but neither the fixes nor the rules. Then it reads whole reports by itself, the
+worst first: 20 images, 100 reports about policies and 100 checks of Trivy. "En lire 20 de plus"
+reads the next ones. The page says how many are left, and the numbers it gives are those of what
+was read.
+- Nothing is watched. What was read answers for 5 minutes; "Relire les rapports" (`r`) reads again,
+  and keeps the whole reports that did not change.
+- Leaving the page stops what is being read.
+- A list past 20 000 reports or 60 s is not whole: the page shows nothing of it and says to pick a
+  namespace. A report past 8 MiB is not read. At most 1 000 rows show, and 100 objects a row: a last
+  line says how many are not there.
+- A part that is refused says so, with the command that checks the right and "Copier". The other
+  parts still show.
+
+**X8. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filters: the
+cluster and the time, the sentence, then a list of tasks with what to update, or the rules with
+their objects, 20 for each at most. What was not read is in it. Every name and every text of the
+cluster is escaped.
+
+**X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job,
+a CronJob and a Rollout have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
+of the newest Pod: its image, the counts, when it was scanned and on which system, then its critical
+and high vulnerabilities that have a fix, 8 before a fold. The ones without a fix and the lesser ones
+are folded under it, with their number. Then the rules that the workload, or a Pod of it, breaks.
+- The tab reads when it opens, and with "Relire les rapports" (`r`). It does not follow the object.
+- What a policy says of a ReplicaSet or of a Pod of the workload is there once, with the workload's
+  own.
+
+**X10. The links.** The identifier of a vulnerability opens its page in the browser, on a click,
+when its address is https and on one of these sites: avd.aquasec.com, nvd.nist.gov, www.cve.org,
+github.com, osv.dev, security-tracker.debian.org, ubuntu.com, access.redhat.com, pkg.go.dev. Any
+other address is not a link. The app itself asks none of them anything.
+
+## Z1 to Z12: all my clusters
+
+**Z1. The page.** "Tous mes clusters" has one row for each context the user put there: what its cluster
+has open as problems, read once, on a click. It is reached from the line at the top of the list of the
+contexts (P3), from the palette once something is typed, and with G then A. It has no entry in the sidebar: that one is about
+the cluster that is open.
+- The line of the list says how many clusters the page has and when they were read. ↑ from the first
+  context goes to it. It hides while the field filters.
+- **It works before any context is open.** The list of the contexts is behind it then: Escape, ⌘O and
+  every other way lead back there.
+
+**Z2. The contexts of the page.** None at first: the page offers those of the kubeconfig, with a field,
+"Tout cocher", and what each one signs in with. ↑ ↓ move, Enter ticks, ⌘Enter puts them on the page,
+Escape gives up. "Choisir les clusters" comes back to it.
+- Choosing contacts nothing. A context the app cannot sign in to is shown and cannot be ticked.
+- They are kept in `preferences.toml` (`clusters`, the names of the contexts, no line while there is
+  none), and nothing else of the page is.
+- A context that is no longer in the kubeconfig keeps its row, which says so, with "Retirer".
+
+**Z3. Nothing is contacted before a click.** Neither the start of the app nor the opening of the page
+reads anything: it shows what it knows, and "Pas encore lu". "Lire" reads one cluster, "Tout lire" (`r`)
+all of them but the one that is open. Nothing is read again by itself, and the page sends no
+notification.
+
+**Z4. One reading.** A cluster is reached as the other side of Compare is (S7): a connection of its own,
+with the same kubeconfig files, plugin folders and approvals as when it is opened. It is asked for its
+version, then for one list of each kind the problems come from.
+- **The connection is closed as soon as the lists are read**, and only then does the row show them.
+- Two clusters are read at a time, 4 lists at a time in each. Limits: 40 pages of 500 objects and 60 s
+  for a list, 120 s for a cluster once it answered.
+- "Arrêter" ends all that is being read; so do leaving the page and quitting the app. The plugins
+  are stopped and the connections closed. What was read before stays.
+
+**Z5. One approval, one login at a time.** An exec plugin that was not approved never runs: the dialog of
+L4 asks first, with the name of the cluster, and says how many others wait for their turn. "Passer ce
+cluster" (Escape) runs nothing and goes on with the next one.
+- A cluster whose plugin runs holds the turn from its approval to the end of its login: a second
+  question, or a second page of the browser, never comes meanwhile. The code and the address show on its
+  row, under its name.
+- The contexts without a plugin come first, then those whose plugin was approved already.
+- The dialog shows on this page only.
+
+**Z6. The same problems as once it is open.** The problems are worked out by the functions of the page
+"Problèmes" (I1 to I8), on the same lists. What one reading cannot know:
+- A problem the cluster gives no time for has no age, and nothing is "résolu": nobody watched before.
+- A Deployment that is a moment behind its Pods counts at once; the page "Problèmes" waits a minute.
+- When the account may not list a kind in the whole cluster, it is read in the namespace of the context,
+  in those of the settings and in those that hold ExternalSecrets. The ones the user picked in that
+  cluster (V3) are not used.
+
+**Z7. A row.** The name, the version, the Nodes and how many are not ready; "2 critiques et 3 à
+regarder", the three worst with their namespace and their age, "et 2 autres"; "Lu à 14:05", and a button.
+Before it was read, how the context signs in stands in place of the version.
+- The hexagon says the worst of what was read: critical, to look at, a green tick for nothing, a ring
+  when that is not known.
+- The clusters with critical problems come first, the most of them first, then those with something to look at, those
+  read in part, those that failed, those nobody read, those with nothing, and the old readings.
+- **The rows keep their places while something is read**: none moves under the pointer.
+- The sentence over the rows adds up what was read, and the one under it says what it leaves out.
+
+**Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
+passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
+and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
+lu". The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
+them, read whole and lately.
+
+**Z9. A cluster that cannot be read** is a row that says why, in the words of the live mode, and when it
+was tried. "Réessayer" tries again. It stops nothing else, and its last reading is still told in one
+line.
+
+**Z10. An old reading.** After 30 minutes a reading is dimmed and says its age ("Lu il y a 45 min"). It
+goes last, the sentence does not count it, and its button is "Relire".
+
+**Z11. Going there.** "Ouvrir" (Enter) opens the context as the list of the contexts does (L2) and shows
+its page "Problèmes". On one of the problems, that one is selected once its lists are there; it is
+waited for one minute, and no longer once the user selected another.
+- When the namespaces saved for that context would hide the problem, they are widened for this time.
+  The saved choice stays.
+- The row of the open cluster ("ouvert") is what the window knows of it, live. It is never read again,
+  and "Ouvrir" shows its page "Problèmes" at once.
+
+**Z12. What stays.** What was read stays in memory until the app quits, also when another context is
+opened. A context taken off the page is forgotten. None of it goes to the disk, to the log, to
+the diagnostic report, to "Ce qui a changé" or to the assistant.
+
 ## C1 to C6: the cluster assistant
 
 **C1. Opening and the panel.** ⌘J, the "Assistant" entry of the sidebar (at the top
@@ -3631,7 +4028,9 @@ sends one short request without cluster data, C2). A question sends to
 `<base URL>/chat/completions` the question, the conversation of this context so far and
 what the assistant read for it: lists the app already holds, objects as YAML (a Secret is
 its metadata and key names only; managed fields, most annotations, literal env values and
-the parameters of the sources of an Argo CD Application, G5, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
+the parameters of the sources of an Argo CD Application, G5, what an analysis is given and
+measures, G10, what the generators of an ApplicationSet give, G13, and the settings of the
+triggers of KEDA, A6, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
 text that looks like a token, a password, a private key or a credential in a URL is
 replaced with `[REDACTED]` (a heuristic: a credential that does not look like one can
 pass); a question that lost values says "N valeurs masquées avant l'envoi" under it, a
@@ -3718,6 +4117,89 @@ notification of the system, no download: the app never updates itself.
 *What is saved*, in `[new_version]` of `preferences.toml`: `on`, `checked` (the time of the last
 request), `latest` and `dismissed`. No table until the switch is used.
 
+## Y1 to Y9: the incident report
+
+**Y1. What it is, and where it opens.** "Rapport d'incident…" writes a problem as one Markdown
+text, to paste in the channel or the ticket of the incident. Its button stands beside "Ce qui a
+changé juste avant" (J5): in the pane of a problem (I5), resolved ones included, and in the Overview of an
+object that fails. `⇧Y` opens it too, from the list of the problems, its pane and the detail, and
+the palette has it for an object that is part of a problem (K2). An object that is part of an
+open problem opens the report of that problem: the one it causes before one it is only touched
+by. An object that fails without one has a report of its own, with its state. A Service, an
+Ingress or an HTTPRoute whose way stops (W3), and an autoscaler or a workload whose scale-up stops
+(A3), have one from now back: nobody records since when.
+
+**Y2. The dialog.** On the left the text, exactly as it will be copied; over it, the field of the
+notes. On the right its length, its parts, each with a box and one line of what it holds, and
+what to know before pasting it (Y7). At the bottom its size, "Fermer", "Enregistrer en .md" and "Copier le
+rapport". The text has the focus and scrolls with the keys. Escape leaves the field of the
+notes, then closes. The locks of K5 hold while it is open.
+
+**Y3. One instant.** The report is about what the app held when it opened: the problem, its
+chain, its times and its language stay those of that instant, whatever moves behind. Each answer
+of the cluster (Y6) is taken once, then stays. So what was read is what is copied. To have a
+newer one, close it and open it again.
+
+**Y4. Its parts**, in this order. Each can be taken out; the title and the last line stay.
+
+| Part | What it says |
+|---|---|
+| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the root cause; how many objects; the container that fails, its restarts and how it ended last |
+| "Pourquoi" | the chain, as `y` copies it (R9) |
+| "Ce qui a changé juste avant" | the changes of J5, the last first |
+| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
+| "Logs" | the last lines of the container that fails, of the run before when it was started again |
+| "CPU et mémoire" | of its Pod: the figure at the start, the highest and the last one, each with its time, and the limits. No curve |
+| "Ce que l'app n'a pas vu" | the times without a record (J4) and the sources that could not be read (I2) |
+
+- *Which container.* Among the Pods of the problem: one that is not ready before one that came
+  back, one that wrote a log before one that never started, then the last that failed.
+- *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
+  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…". A part is never left out in
+  silence. A report copied before an answer came says that it was not read yet.
+- *Times* are those of the zone of the app, which the text names. A day that is not the one of
+  the report has its date.
+
+**Y5. Its length.** "Court" at first, to be read on a phone: 6 changes, 5 warnings, 20 log
+lines, and the long messages of the chain cut. "Complet": 40 changes, 20 warnings, every log
+line read (200 at most, 1 000 characters each) and the names of the objects. What was cut is
+counted: "… 12 lignes de plus", "et 2 de plus".
+
+**Y6. What is read.** The dialog asks when it opens, for what the app does not hold yet: the log
+(one `GET`, a second one when the kubelet no longer has the run before; 20 s at most) and, with a
+Prometheus picked (M7), the CPU and the memory of that Pod over the shortest period that holds the start.
+The warnings, the chain, the changes and the last hour of CPU and memory are held already. Nothing is watched, and
+closing the dialog stops what is being read ([network.md](network.md)).
+
+**Y7. What never gets in.**
+- *No value of a Secret, by construction*: the report has no way to ask for one, no type of it
+  can hold one, and a test refuses the names of the paths of these values in its code. A Secret
+  is its name and its keys.
+- *What looks like a secret is hidden* in every text of the cluster, names included, with the
+  redaction of the assistant (C3): `[REDACTED]`, marked in the dialog. It is done before a text is cut, so that no half
+  of a token stays. The dialog and the last line of the text say how many values were hidden,
+  and the dialog says that this is no guarantee: "relisez le texte avant de le coller".
+- *Neither the address of the API server, nor the account, nor a path of this computer.* The
+  address of the context is hidden where a message of the cluster holds it, and the name of a context that
+  `oc login` wrote loses its account. The names of the context, of the namespaces and of the
+  objects do get in, and the dialog says so.
+- *A text of the cluster stays a text*: it is in code or escaped, without control nor bidi
+  characters, and its blocks are longer than its backticks. It makes no title, link, image nor HTML.
+
+**Y8. The notes.** What was done, who was told: at the head of the text, as they were typed. Nothing is
+hidden in them, since they are the words of the user. They are kept while the dialog is open
+only, and never written on disk but in the file the user saves.
+
+**Y9. How it leaves.** By the hand of the user only: nothing is sent anywhere, and no assistant
+writes it (`kd_catalog::Catalog::write_incident` does, in the language of the app). "Copier le rapport"
+puts it in the clipboard and says so. "Enregistrer en .md" writes
+`~/Downloads/incident-<cause>-<yyyymmdd-hhmmss>.md` as D8 does: never over a file, readable by
+its owner only, with the toast of the downloads. A failure is said in the dialog. Without a
+downloads folder the button is not there.
+
+*To add a part*: one line in `incident::parts::PARTS` of the app, its function and its texts. Its box,
+its title and the tests of Y7 come with it.
+
 ## Other rules
 
 ### The Why tab of a detail
@@ -3728,9 +4210,11 @@ request), `latest` and `dismissed`. No table until the switch is used.
   its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
   an Application or a Certificate is the Why tab of its detail (from the palette,
   "Pourquoi ça échoue ?"); `w` in their table does nothing. An object that is being deleted has
-  its own (B1), and asks for no chain.
-- `w` works on the selected row of the Pods, ESO, Services, Ingresses and HTTPRoutes lists,
-  and in their detail.
+  its own (B1), and asks for no chain. A Pod opened from the road of a scale-up, or from the way
+  of a request, opens on its Why tab.
+- `w` works on the selected row of the Pods, ESO, Services, Ingresses, HTTPRoutes,
+  HorizontalPodAutoscalers, ScaledObjects and ScaledJobs lists, and in their detail; on a workload
+  that has the tab (A1), in its detail.
   Switching screens closes the detail; the chain of the External Secrets list stays
   with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de

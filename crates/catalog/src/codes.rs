@@ -317,7 +317,14 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::WriteRolloutPaused
         | Code::WriteAutoSync
         | Code::WriteNotDeleting
+        | Code::WriteRolloutIdle
+        | Code::WriteRolloutAborted
+        | Code::WriteRolloutNotAborted
+        | Code::WriteRolloutNoStep
+        | Code::WriteRolloutHeld
+        | Code::WriteRolloutNoPods
         | Code::WriteBeingDeleted => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::WriteRolloutUndone => (&[], &[KIND, NAMESPACE, NAME, APPLICATION]),
         Code::WriteFinalizerGone => (&[], &[KIND, NAMESPACE, NAME, FINALIZER]),
         Code::WriteRevisionGone | Code::WriteRevisionCurrent | Code::WriteRevisionNoSource => {
             (&[], &[KIND, NAMESPACE, NAME, REVISION])
@@ -639,6 +646,7 @@ mod tests {
             param::PATH,
             param::REVISION,
             param::FINALIZER,
+            param::APPLICATION,
             param::EXIT_CODE,
             param::SERVER,
             param::COMMAND,

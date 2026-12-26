@@ -1154,3 +1154,20 @@ fn the_namespace_of_every_list_narrows_the_issues() {
     assert!(data.narrow_issues(&IssueNarrowing::namespace(&NamespaceFilter::all())));
     assert_eq!(data.shown_issues().map(|list| list.open.len()), Some(5));
 }
+
+/// `⇧Y` opens the incident report of the problem highlighted, from the list and its pane;
+/// `y` still copies its chain.
+#[test]
+fn shift_y_opens_the_incident_report() {
+    let (mut ui, list) = screen();
+    for region in [Region::Table, Region::Chain] {
+        ui.focus = region;
+        let outcome = press(&mut ui, &list, KeyInput::char("Y"));
+        assert_eq!(outcome.effects, [Effect::OpenIncident(None)], "{region:?}");
+        let outcome = press(&mut ui, &list, KeyInput::char("y"));
+        assert!(
+            matches!(outcome.effects[..], [Effect::CopyChain(_)]),
+            "{region:?}"
+        );
+    }
+}

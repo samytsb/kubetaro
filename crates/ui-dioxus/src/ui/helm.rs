@@ -100,7 +100,7 @@ pub(super) fn badge(release: &ReleaseSummary, row: Severity) -> Element {
     super::badges::badge(tone_of(severity), &display_safe(&latest.status))
 }
 
-fn tone_of(severity: Severity) -> StatusTone {
+pub(super) fn tone_of(severity: Severity) -> StatusTone {
     match severity {
         Severity::Failing => StatusTone::Critical,
         Severity::Warning => StatusTone::Warning,

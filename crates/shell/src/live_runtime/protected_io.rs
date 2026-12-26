@@ -54,6 +54,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use kd_api::application::ApplicationRollback;
+use kd_api::argo_rollout::{RolloutFacts, RolloutOrder};
 use kd_api::codes::param;
 use kd_api::debug_shell::{DebugEnd, DebugRead};
 use kd_api::deletion::FinalizerFacts;
@@ -62,6 +63,7 @@ use kd_api::rollout::RollbackFacts;
 use kd_api::text::display_safe;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::Locale;
+use kd_core::argo_rollout::send_order;
 use kd_core::delete::{DeleteOutcome, delete_object};
 use kd_core::deletion::send_removal;
 use kd_core::edit::{EditOutcome, send_edit};
@@ -81,7 +83,8 @@ use super::edit_target::EditTarget;
 use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
 use super::{
-    ClusterSession, EngineInput, application_io, create_io, debug_io, operator_io, rollout_io,
+    ClusterSession, EngineInput, application_io, argo_runs_io, create_io, debug_io, operator_io,
+    rollout_io,
 };
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
@@ -558,6 +561,18 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Rollout { order, shown } => argo_runs_io::order_answer(
+                    send_order(
+                        &*session.transport,
+                        &target.object(),
+                        order,
+                        &shown,
+                        system_now(),
+                    )
+                    .await,
+                    &target,
+                    &session,
+                ),
                 Sent::Application { shown, prune, user } => application_io::rollback_answer(
                     kd_core::application::send_rollback(
                         &*session.transport,
@@ -639,6 +654,10 @@ impl ProtectedTasks {
                         deletion_io::finalizer_read(&target, &finalizer, &session).await;
                     (status, facts.map(ReadFacts::Finalizer))
                 }
+                ProtectedAction::OrderRollout { order, .. } => {
+                    let (status, facts) = argo_runs_io::order_read(&target, order, &session).await;
+                    (status, facts.map(ReadFacts::Rollout))
+                }
                 _ => {
                     let (status, facts) = operator_io::sync_read(&target, &session).await;
                     (status, facts.map(ReadFacts::Sync))
@@ -707,6 +726,13 @@ enum Sent {
     Rollback(Box<RollbackFacts>),
     /// One finalizer taken away, as its popup showed it.
     Finalizer(FinalizerFacts),
+    /// An order to a Rollout, as its popup showed it.
+    Rollout {
+        /// The order.
+        order: RolloutOrder,
+        /// What the popup said.
+        shown: Box<RolloutFacts>,
+    },
     /// The rollback of an Application, as its popup showed it.
     Application {
         /// The version that comes back, and the one in place.
@@ -776,6 +802,14 @@ fn write_of(
             "finalizer removal",
             Code::WriteNoAnswer,
             Sent::Finalizer(target.finalizer.clone()?),
+        ),
+        ProtectedAction::OrderRollout { order, .. } => (
+            argo_runs_io::verb(*order),
+            Code::WriteNoAnswer,
+            Sent::Rollout {
+                order: *order,
+                shown: target.rollout.clone()?,
+            },
         ),
         ProtectedAction::RollBackApplication { prune, .. } => (
             if *prune {

@@ -24,6 +24,8 @@ pub enum FrameIcon {
     Rights,
     /// What the workloads ask for and use: a ruler.
     Sizing,
+    /// What the scanners found: the frame of a scan, and its line.
+    Scans,
     /// Who can talk to whom: one arrow each way.
     Talk,
     /// Nodes.
@@ -106,6 +108,8 @@ pub enum FrameIcon {
     Upgrade,
     /// The page "Compare": two panes side by side.
     Compare,
+    /// The page "All my clusters": one row over another.
+    Clusters,
     /// The light of the day.
     Sun,
     /// The light of the night.
@@ -129,9 +133,11 @@ impl FrameIcon {
             Screen::Changes => FrameIcon::Changes,
             Screen::Access => FrameIcon::Rights,
             Screen::Sizing => FrameIcon::Sizing,
+            Screen::Scans => FrameIcon::Scans,
             Screen::Talk => FrameIcon::Talk,
             Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Compare => FrameIcon::Compare,
+            Screen::Clusters => FrameIcon::Clusters,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -224,6 +230,10 @@ impl FrameIcon {
             FrameIcon::Sizing => &[
                 "M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z",
                 "m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2",
+            ],
+            FrameIcon::Scans => &[
+                "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2",
+                "M7 12h10",
             ],
             FrameIcon::Talk => &["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"],
             FrameIcon::Changes => &[
@@ -392,6 +402,7 @@ impl FrameIcon {
                 "M5 4h3.5A1.5 1.5 0 0 1 10 5.5v13A1.5 1.5 0 0 1 8.5 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4z",
                 "M15.5 4H19a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20h-3.5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15.5 4z",
             ],
+            FrameIcon::Clusters => &["M4 4.5h16v5H4zM4 14.5h16v5H4z", "M7.5 7h.01M7.5 17h.01"],
             FrameIcon::Sun => &[
                 "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
                 "M12 2v2M12 20v2M2 12h2M20 12h2",

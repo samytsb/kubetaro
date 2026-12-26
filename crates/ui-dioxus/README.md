@@ -111,6 +111,10 @@ raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-rai
 `tests/application.rs` writes what an Argo CD Application deploys and deployed,
 and the popup that takes it back (`application-resources`, `application-history`,
 `application-popup`...), by day and by night, and at 1100 x 760 in every language.
+`tests/argo_rollout.rs` writes a Rollout and an ApplicationSet: a canary that waits, aborted, a
+blue-green, the analyses, the popup of an order, a generator that fails, the steps
+(`rollout-canary`, `rollout-aborted`, `rollout-popup-promote`, `application-set-steps`...), by day
+and by night, in German and at 1100 x 700.
 `tests/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
 nothing, a refusal, its tabs and unfolded rows (`upgrade`, `upgrade-calm`, `upgrade-refused`...),
 by day and by night, and at 1100 x 700 in every language.
@@ -118,6 +122,16 @@ by day and by night, and at 1100 x 700 in every language.
 hidden groups, another cluster before it is read, its login, its failure and after (`compare`,
 `compare-menu`, `compare-hidden`, `compare-ask`, `compare-clusters`...), by day and by night, and at
 1100 x 700 in every language.
+`tests/scaling.rs` writes the "Pourquoi ?" of a workload that does not scale and of a Pod without
+room (`scaling-maximum`, `scaling-no-room`, `scaling-keda`, `scaling-pod`...), by day and by night,
+and in every language.
+`tests/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
+one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-rules`,
+`scans-refused`, `scans-tab`...), by day and by night, and at 1100 x 700 in every language.
+`tests/clusters.rs` writes the page of all the clusters: the choice, nothing read yet, a login, an
+approval, readings that are whole, in part, failed or old, its line in the context picker
+(`clusters`, `clusters-choose`, `clusters-login`, `clusters-approval`, `clusters-picker`...), by day
+and by night, and in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -212,6 +226,11 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   closed. Main bar tabs (keys 1 to 5), the namespace token of every list and the period (`p`);
   or, from a problem or an object that fails, the page around that failure. The host is asked
   only while the page shows (`changes::subscription`).
+- **Incident report** (`UiState::incident`, `src/incident.rs` + `src/incident/parts.rs` +
+  `src/ui/incident.rs` + `assets/incident.css`; Y1 to Y9 of `docs/behaviour.md`): a dialog over a
+  problem or an object that fails, with one Markdown text to copy or save. The text comes from
+  `incident::write` alone, for the page as for the two buttons. Its parts are the list `PARTS`: to
+  add one, add a line there, its function and its texts.
 - **Access rights** (`Screen::Access`, `src/access.rs` + `src/ui/access.rs` +
   `assets/access.css`; Q1 to Q8 of `docs/behaviour.md`): two tabs (keys 1 and 2). "Who has
   this right" has the namespace token of every list and the questions (`n`), with a verb and a
@@ -239,6 +258,12 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   of any object that is being deleted. The fifth adapter of the shared "Why?" draws what keeps it;
   under the chain, a section for each finalizer with the command to copy and the two protected
   actions. The host reads it with the detail (`Event::DeletionUpdated`): the page asks for nothing.
+- **A workload that does not scale** (`src/scaling.rs` + `src/why_chain/scaling.rs` +
+  `src/ui/why_scaling.rs` + `assets/scaling.css`; A1 to A9 of `docs/behaviour.md`): the Why tab of
+  an autoscaler, an object of KEDA, a workload they drive and a Pod that waits for room. The sixth
+  adapter of the shared "Why?" draws what blocks; under the chain, the road with every step
+  (`why_chain/scaling/road.rs`) and what the blocked step is made of. The host follows the road
+  with the detail (`Event::ScalingUpdated`): the page asks for nothing.
 - **Before an upgrade** (`Screen::Upgrade`, `src/upgrade.rs` + `src/ui/upgrade.rs` +
   `assets/upgrade.css`; U1 to U9 of `docs/behaviour.md`): no entry in the sidebar, the filter row
   of the Nodes and the palette open it (`Screen::entry` keeps "Nodes" lit). Main bar tabs with
@@ -254,6 +279,21 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   panel asks before it is read (`compare::read`), and the plugin that waits is approved in the dialog
   of the live mode (`compare::approval`). `y` copies the page in Markdown (`compare::markdown`),
   `r` reads both sides again. The host is told when the page is left (`compare::subscription`).
+- **Scan results** (`Screen::Scans`, `src/scans.rs` + `src/ui/scans.rs` + `assets/scans.css`; X1 to
+  X8 of `docs/behaviour.md`): an entry after "Right-sizing" when the cluster has the reports of
+  Trivy Operator or of a policy engine, else the palette alone opens it. Main bar tabs Images and
+  Rules (`1`, `2`), the severities and "With a fix" (`f`) in the filter row, one sentence, then one
+  row of 34 px per image or per rule; what has nothing to install is folded with its number. `y`
+  copies the tab in Markdown (`scans::copy`), `r` reads again. The host is told when the page is
+  left (`scans::subscription`). The tab "Scans" of a detail (`c`, X9; `src/scans/tab.rs` +
+  `src/ui/scans_tab.rs`) shows with `DetailUi::scanned`.
+- **All my clusters** (`Screen::Clusters`, `src/clusters.rs` + `src/ui/clusters.rs` +
+  `assets/clusters.css`; Z1 to Z12 of `docs/behaviour.md`): no entry in the sidebar, the line at the top
+  of the context picker (`ui::clusters::wall`), the palette and G then A open it, also before any context
+  is open. The choice of the contexts first, then one row per cluster with its three worst problems. The
+  readings (`kd_shell::clusters`) live beside the host, in a root context (`clusters::ClusterNews`), so
+  that they outlive a switch; the page only asks (`clusters::Ask`). `clusters::land` goes to the
+  problem a cluster was opened for.
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -448,6 +488,10 @@ src/
                the failure it is around), its keys, the subscription, the days and the gaps,
                the words of a row, the failure of an issue or of a detail
   changes/tests.rs  its tests
+  incident.rs  the incident report as plain data: IncidentUi (the problem as it was when the
+               dialog opened, the notes, the length, the parts taken out), what it waits for,
+               the text; incident/parts.rs, the list of its parts
+  incident/tests.rs  its tests (the text whole and part by part, what may not get in)
   access.rs    the page of the access rights as plain data: AccessUi (tab, question, account,
                current row, popover), the question sent, the answer in words, the rows of the
                popovers, its keys, the subscription
@@ -467,6 +511,13 @@ src/
                groups, the current row), the question sent, the other cluster, the answer in words,
                its Markdown, its keys
   compare/tests.rs  its tests
+  scans.rs     the page "Scan results" as plain data: ScansUi (tab, filters, current row, unfolded
+               one, open groups), what is asked, the images and the rules in words, its keys
+  scans/tab.rs   the tab "Scans" of a workload: what it asks, its containers and its rules in words
+  scans/copy.rs  the page in Markdown
+  scans/tests.rs  their tests
+  clusters.rs  the page "All my clusters" as plain data: ClustersUi (the contexts, what was read of
+               them, the choice, where a click goes), the rows in words, the sentence, its keys
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -556,6 +607,11 @@ src/
                `docs/behaviour.md`): ArgoTabs (filter, rows chosen, scrolls), the rows and their
                order, what is refused, the keys
   argo_tabs/tests.rs  its tests
+  argo_rollout.rs what a Rollout of Argo Rollouts says (G8 to G12), as plain data: the orders of
+               where it stands, its sentence, its steps, its analyses, the rows and the lines of
+               the popup of an order; argo_rollout/tests.rs, its tests
+  application_set.rs why an ApplicationSet creates nothing, and its Applications by step (G13 to
+               G15), as plain data; application_set/tests.rs, its tests
   cert_manager.rs  the Certificates as plain data: the counts of their sidebar entry,
                expiry windows, tones
   why_chain.rs the one model of the shared "Why?" and its adapters (the chain of
@@ -567,6 +623,8 @@ src/
                chain, the multi-track chain and S4, the twelve contexts of the picker
   fixture/helm.rs      invented Helm releases
   fixture/argo.rs      an invented Application: its resources, its versions, its popup
+  fixture/argo_rollout.rs  an invented Rollout: a canary that waits, aborted, a blue-green
+  fixture/application_set.rs  two invented ApplicationSets: one that fails, one by steps
   fixture/overview.rs  the Overview data of the fixtures (summary and series)
   fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
@@ -592,18 +650,27 @@ src/
                  strip, recent events, the issue pane and "Check the permission"
     changes.rs   the page of what changed: tabs, filter row, rows, gaps, and the link "What
                  changed just before"
+    incident.rs  the dialog "Incident report…", and the buttons that open it
     access.rs    the page of the access rights: tabs, filter row and its popovers, what could
                  not be read, sentence, rows, and the links "Its rights"
     talk.rs      the page of who can talk to whom: tabs, ends and port with their popovers, way,
                  rules, and the links "Who may talk to it" and "See who may come in"
     sizing.rs    the right-sizing page: tabs, filter row, what could not be read, sentence, rows
                  with their bars, the containers and the YAML of the unfolded one
+    argo_rollout.rs a Rollout in its Overview (sentence, steps, versions, analyses), the tab
+                 "Analyses", and what the popup of an order adds
+    application_set.rs an ApplicationSet in its Overview, and the tab "Applications"
     argo_tabs.rs the tabs "Resources" and "History" of an Application, their short form in its
                  Overview, and the rows of the popup that takes it back
     upgrade.rs   the page before an upgrade: tabs, target, sentence, versions, rows, and its
                  button on the list of the Nodes
     compare.rs   the page "Compare": groups, the two sides and their menu, the question before
                  another cluster, rows, and its button on the list of the Namespaces
+    scans.rs     the page "Scan results": tabs, filters, sentence, rows, the packages of an image
+                 and the objects of a rule
+    scans_tab.rs the tab "Scans" of a workload
+    clusters.rs  the page "All my clusters": rows, a login, the choice of the contexts, and its line
+                 at the top of the context picker
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -652,6 +719,8 @@ src/
                  Certificate) and the issue pane
     why_deletion.rs  under the "Why?" of an object that is being deleted: its finalizers,
                  their commands and actions, and their lines in the popup
+    why_scaling.rs  under the "Why?" of a scale-up: its road, the room on the Nodes, the
+                 triggers of KEDA, the metrics, the quota
     picker.rs    the context picker (frame A7, the whole main panel; its logic in
                  src/picker.rs), "Open a kubeconfig file…", the files box of the
                  files opened in the app and "Forget"
@@ -672,13 +741,19 @@ assets/talk.css      the page of who can talk to whom: ends, gates, rules; appen
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/deletion.css  the sections of the finalizers of an object that is being deleted; appended
                      after it
+assets/scaling.css   the road of a scale-up and its sections; appended after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
+assets/rollouts.css  a Rollout and an ApplicationSet: steps, versions, analyses, generators;
+                     appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it
+assets/scans.css     the page "Scan results" and the tab "Scans" of a detail; appended after it
+assets/clusters.css  the page "All my clusters": rows, the choice, its line in the picker; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;
-                     appended last
+                     appended after it
+assets/incident.css  the dialog of the incident report and its button; appended last
 ```
 
 Data flow:

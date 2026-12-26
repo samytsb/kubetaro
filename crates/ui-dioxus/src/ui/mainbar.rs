@@ -50,11 +50,13 @@ pub fn render(view: &View) -> Element {
         super::access::tabs(view)
     } else if view.ui.screen == Screen::Sizing {
         super::sizing::tabs(view)
+    } else if view.ui.screen == Screen::Scans {
+        super::scans::tabs(view)
     } else if view.ui.screen == Screen::Talk {
         super::talk::tabs(view)
     } else if view.ui.screen == Screen::Upgrade {
         super::upgrade::tabs(view)
-    } else if view.ui.screen == Screen::Compare {
+    } else if matches!(view.ui.screen, Screen::Compare | Screen::Clusters) {
         None
     } else {
         super::lists::view_tabs(view)
@@ -286,9 +288,11 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Scans => catalog.text(kd_catalog::scans::keys::TITLE),
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
+        Screen::Clusters => catalog.text(kd_catalog::clusters::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::TITLE),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -379,9 +383,11 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Talk
         | Screen::Upgrade
-        | Screen::Compare => None,
+        | Screen::Compare
+        | Screen::Clusters => None,
         Screen::Overview => cluster_count(view),
         Screen::Pods => Some(list_count(view, &view.frame.pods)),
         Screen::ExternalSecrets => Some(list_count(view, &view.frame.external_secrets)),

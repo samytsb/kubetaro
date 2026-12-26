@@ -188,6 +188,27 @@ pub fn file_stamp(at: UnixMillis, time_zone: &TimeZone) -> String {
     )
 }
 
+/// `"2026-11-13 18:59"`: the whole date and the time of `at` in `time_zone`, the same in every
+/// language (a text that is read far from the app, and later). An out of range time gives
+/// `"--"`.
+pub fn iso_date_time(at: UnixMillis, time_zone: &TimeZone) -> String {
+    zoned(at, time_zone).map_or_else(
+        || "--".to_string(),
+        |zoned| zoned.strftime("%Y-%m-%d %H:%M").to_string(),
+    )
+}
+
+/// `"UTC+1"`, `"UTC-3:30"`, `"UTC"`: how far `time_zone` is from UTC at the time `at`.
+pub fn utc_offset(at: UnixMillis, time_zone: &TimeZone) -> String {
+    let minutes = zoned(at, time_zone).map_or(0, |zoned| zoned.offset().seconds() / 60);
+    let sign = if minutes < 0 { '-' } else { '+' };
+    match (minutes.abs() / 60, minutes.abs() % 60) {
+        (0, 0) => "UTC".to_string(),
+        (hours, 0) => format!("UTC{sign}{hours}"),
+        (hours, minutes) => format!("UTC{sign}{hours}:{minutes:02}"),
+    }
+}
+
 /// The day and month of `at` in the pattern of `locale` (`"13/11"`, `"Nov 13"`,
 /// `"13.11."`), with the year when it differs from the year of `now` (`"13/11/2025"`,
 /// `"Nov 13, 2025"`, `"13.11.2025"`).
@@ -394,6 +415,25 @@ mod tests {
             );
             assert_eq!(date_time(at, at + DAY, &utc, locale), dated, "{locale}");
             assert_eq!(date_time(at, at + HOUR, &utc, locale), "18:31", "{locale}");
+        }
+    }
+
+    #[test]
+    fn a_time_read_far_from_the_app_has_its_date_and_its_zone() {
+        let at = 1_794_602_820_000;
+        let zone = |minutes: i32| {
+            TimeZone::fixed(jiff::tz::Offset::from_seconds(minutes * 60).expect("an offset"))
+        };
+        assert_eq!(iso_date_time(at, &zone(60)), "2026-11-13 21:47");
+        assert_eq!(iso_date_time(i64::MAX, &zone(60)), "--");
+        for (minutes, text) in [
+            (0, "UTC"),
+            (60, "UTC+1"),
+            (330, "UTC+5:30"),
+            (-210, "UTC-3:30"),
+            (-600, "UTC-10"),
+        ] {
+            assert_eq!(utc_offset(at, &zone(minutes)), text);
         }
     }
 }

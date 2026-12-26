@@ -136,6 +136,8 @@ pub fn model(view: &View) -> Model {
     let detail = view.data.detail.clone();
     let state =
         move |key: &ObjectKey| crate::actions::state_of(&state_frame, detail.as_deref(), key);
+    let issues = view.data.issues.as_deref();
+    let in_problem = |key: &ObjectKey| crate::incident::issue_about(issues, key).is_some();
     let contexts: Vec<ContextItem> = view
         .frame
         .contexts
@@ -156,6 +158,7 @@ pub fn model(view: &View) -> Model {
             list_of: &list_of,
             block: &block,
             state: &state,
+            in_problem: &in_problem,
             contexts: &contexts,
             all_contexts: view.frame.no_context(),
         },
@@ -175,7 +178,8 @@ pub fn model(view: &View) -> Model {
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
-/// before. The page before an upgrade and "Compare", which have no entry, come last. None before the first
+/// before. The page before an upgrade, "Compare" and "All my clusters", which have no entry,
+/// come last, and that of the scans where no scanner writes reports. None before the first
 /// pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
@@ -184,6 +188,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
     let deployments = crate::overview::kinds::deployments();
     let status = &view.frame.status;
     let forwards = !status.forwards.is_empty() || !status.saved_forwards.is_empty();
+    let scanned = kd_api::scans::ScanTools::of(&view.frame.kinds).any();
     super::kinds::tree(&view.frame.kinds)
         .iter()
         .flat_map(|section| {
@@ -198,12 +203,14 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
-                // The last two are not in the sidebar (see below).
+                // The last three are not in the sidebar (see below).
                 Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
-                | Screen::Compare => (&[], false),
+                | Screen::Compare
+                | Screen::Clusters => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -232,14 +239,30 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                     Screen::Upgrade,
                     kd_catalog::upgrade::keys::TITLE,
                     FrameIcon::Upgrade,
+                    &[][..],
                 ),
                 (
                     Screen::Compare,
                     kd_catalog::compare::keys::TITLE,
                     FrameIcon::Compare,
+                    &[][..],
+                ),
+                (
+                    Screen::Clusters,
+                    kd_catalog::clusters::keys::TITLE,
+                    FrameIcon::Clusters,
+                    &["G", "A"][..],
                 ),
             ]
-            .map(|(screen, title, icon)| GoToView {
+            .into_iter()
+            // It has its entry where a scanner writes reports.
+            .chain((!scanned).then_some((
+                Screen::Scans,
+                kd_catalog::scans::keys::TITLE,
+                FrameIcon::Scans,
+                &[][..],
+            )))
+            .map(|(screen, title, icon, keys)| GoToView {
                 item: GoToItem {
                     screen,
                     label: view.catalog().text(title),
@@ -247,7 +270,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 },
                 icon,
                 count: None,
-                keys: &[],
+                keys,
             }),
         )
         .collect()
@@ -430,9 +453,11 @@ fn list_title(view: &View) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Scans => catalog.text(kd_catalog::scans::keys::TITLE),
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
+        Screen::Clusters => catalog.text(kd_catalog::clusters::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -518,6 +543,7 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::Shell(key)) => format!("shell-{}", object(key)),
         (_, RowAction::ShowValues(key)) => format!("values-{}", object(key)),
         (_, RowAction::CopyChain(key)) => format!("copy-{}", object(key)),
+        (_, RowAction::Incident(key)) => format!("incident-{}", object(key)),
         (_, RowAction::PortForward(key)) => format!("forward-{}", object(key)),
         (_, RowAction::Scale(key)) => format!("scale-{}", object(key)),
         (_, RowAction::Restart(key)) => format!("restart-{}", object(key)),
@@ -890,6 +916,14 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             catalog.text(keys::PALETTE_ACTION_COPY_CHAIN),
             None,
             &["y"],
+            false,
+            enter,
+        ),
+        RowAction::Incident(_) => action_body(
+            icons::file_text,
+            catalog.text(kd_catalog::incident::keys::ACTION),
+            None,
+            &["⇧", "Y"],
             false,
             enter,
         ),

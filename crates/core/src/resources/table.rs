@@ -31,7 +31,7 @@ use kd_api::text::display_safe;
 use kd_api::view::ViewMarks;
 use kd_api::{ObjectKey, UnixMillis};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::kinds::{RowCells, StatusColumn, enricher_for, value_at};
@@ -163,15 +163,23 @@ struct WireRowObject {
     metadata: WireMeta,
 }
 
-/// The object of a row of a kind with status columns: its metadata and its `status`.
+/// The object of a row of a kind with status columns: its metadata, its `status` and its
+/// `spec.strategy`. Nothing else of the spec is kept, a Pod template least of all.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct WireStatusObject {
     metadata: WireMeta,
     status: Option<Value>,
+    spec: Option<WireStrategy>,
 }
 
-/// What a row object gives: its metadata, and its `status` when it is read.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct WireStrategy {
+    strategy: Option<Value>,
+}
+
+/// What a row object gives: its metadata, and what its status columns read of it.
 trait WireObject {
     fn into_parts(self) -> (WireMeta, Option<Value>);
 }
@@ -184,7 +192,9 @@ impl WireObject for WireRowObject {
 
 impl WireObject for WireStatusObject {
     fn into_parts(self) -> (WireMeta, Option<Value>) {
-        (self.metadata, self.status)
+        let strategy = self.spec.and_then(|spec| spec.strategy);
+        let read = json!({ "status": self.status, "spec": { "strategy": strategy } });
+        (self.metadata, Some(read))
     }
 }
 
@@ -223,10 +233,14 @@ pub fn parse_metadata_list(body: &[u8]) -> Result<TablePage, TableError> {
 
 /// The cells of the status columns of one row (empty when the object has no value
 /// at a path).
-fn status_cells(status: Option<&Value>, columns: &[StatusColumn]) -> Vec<Value> {
+fn status_cells(object: Option<&Value>, columns: &[StatusColumn]) -> Vec<Value> {
+    let status = object.and_then(|object| object.get("status"));
     columns
         .iter()
         .map(|column| {
+            if let Some(cell) = column.cell {
+                return object.map(cell).unwrap_or(Value::Null);
+            }
             status
                 .and_then(|status| value_at(status, column.path))
                 .filter(|value| !value.is_object() && !value.is_array())

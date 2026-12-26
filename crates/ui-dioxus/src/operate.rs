@@ -17,8 +17,8 @@
 //! # The popup of a sync
 //!
 //! It opens at once and the host reads the Application: until then it says so and its
-//! action button is off ([`reads`]). The one of a rollback ([`crate::rollout`]) does the
-//! same.
+//! action button is off ([`reads`]). The one of a rollback ([`crate::rollout`]) and the one
+//! of an order of a Rollout ([`crate::argo_rollout`]) do the same.
 
 use kd_api::group::GroupAction;
 use kd_api::protected::{ProtectedAction, is_application, is_certificate, is_external_secret};
@@ -59,6 +59,7 @@ pub fn request(key: &ObjectKey, action: ObjectAction) -> Option<Command> {
         },
         ObjectAction::Resync => ProtectedAction::Resync { object },
         ObjectAction::Renew => ProtectedAction::Renew { object },
+        ObjectAction::Rollout(order) => ProtectedAction::OrderRollout { object, order },
         _ => return None,
     };
     Some(Command::RequestProtectedAction { action })
@@ -85,6 +86,7 @@ pub fn kind_of(action: &ProtectedAction) -> Option<ActionKind> {
         | ProtectedAction::RollBackRelease { .. }
         | ProtectedAction::RollBackApplication { .. } => Some(ActionKind::Rollback),
         ProtectedAction::UpgradeRelease { .. } => Some(ActionKind::Upgrade),
+        ProtectedAction::OrderRollout { .. } => Some(ActionKind::Rollout),
         _ => None,
     }
 }
@@ -126,6 +128,9 @@ pub fn reads(data: &ProtectedData) -> bool {
             ProtectedAction::Rollback { .. } => facts.is_none_or(|facts| facts.rollback.is_none()),
             ProtectedAction::RollBackApplication { .. } => {
                 facts.is_none_or(|facts| facts.application.is_none())
+            }
+            ProtectedAction::OrderRollout { .. } => {
+                facts.is_none_or(|facts| facts.rollout.is_none())
             }
             ProtectedAction::RemoveFinalizer { .. } => {
                 facts.is_none_or(|facts| facts.finalizer.is_none())

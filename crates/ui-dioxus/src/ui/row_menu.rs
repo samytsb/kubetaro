@@ -78,6 +78,18 @@ pub const RESYNC_REASON_ID: &str = "row-menu-resync-reason";
 /// The id of the hidden reason of "Renouveler…" in the menu of a row.
 pub const RENEW_REASON_ID: &str = "row-menu-renew-reason";
 
+/// The id of the hidden reason of an order of a Rollout in the menu of a row.
+pub fn rollout_reason_id(order: kd_api::argo_rollout::RolloutOrder) -> &'static str {
+    use kd_api::argo_rollout::RolloutOrder;
+    match order {
+        RolloutOrder::Promote => "row-menu-promote-reason",
+        RolloutOrder::PromoteFull => "row-menu-promote-full-reason",
+        RolloutOrder::Abort => "row-menu-abort-reason",
+        RolloutOrder::Retry => "row-menu-retry-reason",
+        RolloutOrder::Restart => "row-menu-restart-rollout-reason",
+    }
+}
+
 /// The height of an item (`.pmenu-item`, overlays.css).
 const ITEM_HEIGHT: f64 = kd_tokens::room::size::MENU_ITEM as f64;
 

@@ -52,9 +52,12 @@
 //!   cluster messages are never passed through it.
 
 pub mod application;
+pub mod application_set;
+pub mod argo_rollout;
 pub mod chain_copy;
 pub mod chain_look;
 pub mod changes;
+pub mod clusters;
 pub mod codes;
 pub mod compare;
 pub mod create;
@@ -63,6 +66,7 @@ pub mod deletion;
 pub mod detail;
 pub mod format;
 pub mod group;
+pub mod incident;
 pub mod issues;
 pub mod kinds;
 pub mod lists;
@@ -78,6 +82,8 @@ pub mod release_changes;
 pub mod rights;
 pub mod rollout;
 pub mod room;
+pub mod scaling;
+pub mod scans;
 pub mod sizing;
 pub mod strings;
 pub mod tables;
@@ -788,6 +794,7 @@ impl Catalog {
             | kd_api::ProtectedAction::Rollback { .. }
             | kd_api::ProtectedAction::RollBackApplication { .. }
             | kd_api::ProtectedAction::ForceDelete { .. }
+            | kd_api::ProtectedAction::OrderRollout { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }

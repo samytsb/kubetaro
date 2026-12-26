@@ -13,6 +13,7 @@
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
+use kd_api::argo_rollout::RolloutOrder;
 use kd_api::detail::DetailTab;
 use kd_catalog::keys;
 use kd_catalog::operate::keys as operated;
@@ -62,6 +63,17 @@ pub const DETAIL_RESYNC_REASON_ID: &str = "detail-resync-reason";
 /// The id of the hidden reason of "Renouveler…" on the bar of the detail.
 pub const DETAIL_RENEW_REASON_ID: &str = "detail-renew-reason";
 
+/// The id of the hidden reason of an order of a Rollout on the bar of the detail.
+pub fn detail_rollout_reason_id(order: RolloutOrder) -> &'static str {
+    match order {
+        RolloutOrder::Promote => "detail-promote-reason",
+        RolloutOrder::PromoteFull => "detail-promote-full-reason",
+        RolloutOrder::Abort => "detail-abort-reason",
+        RolloutOrder::Retry => "detail-retry-reason",
+        RolloutOrder::Restart => "detail-restart-rollout-reason",
+    }
+}
+
 /// The id of the hidden reason of "Éditer" on the bar of the detail.
 pub const DETAIL_EDIT_REASON_ID: &str = "detail-edit-reason";
 
@@ -85,6 +97,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Detail, ObjectAction::Sync) => DETAIL_SYNC_REASON_ID,
         (Surface::Detail, ObjectAction::Resync) => DETAIL_RESYNC_REASON_ID,
         (Surface::Detail, ObjectAction::Renew) => DETAIL_RENEW_REASON_ID,
+        (Surface::Detail, ObjectAction::Rollout(order)) => detail_rollout_reason_id(order),
         (Surface::Detail, ObjectAction::Edit) => DETAIL_EDIT_REASON_ID,
         (Surface::Detail, _) => DETAIL_DELETE_REASON_ID,
         (Surface::Row, ObjectAction::Shell) => super::row_menu::EXEC_REASON_ID,
@@ -105,6 +118,7 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Row, ObjectAction::Sync) => super::row_menu::SYNC_REASON_ID,
         (Surface::Row, ObjectAction::Resync) => super::row_menu::RESYNC_REASON_ID,
         (Surface::Row, ObjectAction::Renew) => super::row_menu::RENEW_REASON_ID,
+        (Surface::Row, ObjectAction::Rollout(order)) => super::row_menu::rollout_reason_id(order),
         (Surface::Row, ObjectAction::Edit) => super::row_menu::EDIT_REASON_ID,
         (Surface::Row, _) => super::row_menu::DELETE_REASON_ID,
     }
@@ -132,6 +146,7 @@ pub(super) fn label(view: &View, action: ObjectAction) -> String {
         ObjectAction::Sync => catalog.text(operated::SYNC_ACTION),
         ObjectAction::Resync => catalog.text(operated::RESYNC_ACTION),
         ObjectAction::Renew => catalog.text(operated::RENEW_ACTION),
+        ObjectAction::Rollout(order) => catalog.text(kd_catalog::argo_rollout::order(order).action),
         ObjectAction::Edit => catalog.text(keys::EDIT_ACTION),
         ObjectAction::Delete => catalog.text(keys::DELETE_ACTION),
         ObjectAction::ShowValues => catalog.text(keys::SECRET_VALUES_SHOW),
@@ -160,6 +175,12 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
         ObjectAction::Refresh => icons::compare,
         ObjectAction::Sync | ObjectAction::Resync => icons::sync,
         ObjectAction::Renew => icons::stamp,
+        ObjectAction::Rollout(order) => match order {
+            RolloutOrder::Promote => icons::arrow_up,
+            RolloutOrder::PromoteFull => icons::upgrade,
+            RolloutOrder::Abort => icons::ban,
+            RolloutOrder::Retry | RolloutOrder::Restart => icons::restart,
+        },
         ObjectAction::Edit => icons::pencil,
         ObjectAction::Delete => icons::trash,
         ObjectAction::ShowValues | ObjectAction::CopyName | ObjectAction::CopyChain => {
@@ -231,16 +252,25 @@ pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_widt
             (action, reason)
         })
         .collect();
-    let widths: Vec<f64> = offered
-        .iter()
-        .map(|(action, _)| action_width(&label(view, *action), action.keycap()))
+    // Some orders of a Rollout are never on the line.
+    let own: Vec<ObjectAction> = offered.iter().map(|(action, _)| *action).collect();
+    let on_line: Vec<usize> = (0..offered.len())
+        .filter(|index| !crate::argo_rollout::stays_folded(own[*index], &own))
         .collect();
+    let widths: Vec<f64> = own
+        .iter()
+        .map(|action| action_width(&label(view, *action), action.keycap()))
+        .collect();
+    let line_widths: Vec<f64> = on_line.iter().map(|index| widths[*index]).collect();
     let common = offered
         .iter()
         .rev()
         .take_while(|(action, _)| matches!(action, ObjectAction::Edit | ObjectAction::Delete))
         .count();
-    let kept = stay(&widths, common, room - name_width.min(NAME_FLOOR));
+    let kept: Vec<usize> = stay(&line_widths, common, room - name_width.min(NAME_FLOOR))
+        .into_iter()
+        .map(|place| on_line[place])
+        .collect();
     let taken: f64 = kept.iter().map(|index| widths[*index]).sum();
     let mut shown = Vec::new();
     let mut folded = Vec::new();
@@ -282,6 +312,10 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
     let refresh = button_for(ObjectAction::Refresh);
     let sync = button_for(ObjectAction::Sync).or_else(|| button_for(ObjectAction::Resync));
     let renew = button_for(ObjectAction::Renew);
+    let order = |order| button_for(ObjectAction::Rollout(order));
+    // The one a Rollout needs now, then the one that ends it.
+    let promote = order(RolloutOrder::Promote).or_else(|| order(RolloutOrder::Retry));
+    let abort = order(RolloutOrder::Abort).or_else(|| order(RolloutOrder::Restart));
     let edit = button_for(ObjectAction::Edit);
     let delete = button_for(ObjectAction::Delete);
     rsx! {
@@ -299,6 +333,8 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
         {refresh}
         {sync}
         {renew}
+        {promote}
+        {abort}
         {edit}
         {delete}
     }

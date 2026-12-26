@@ -64,7 +64,7 @@ pub const MAX_LOG_LINE_BYTES: usize = 16 * 1024;
 // ------------------------------------------------------------------ detail view
 
 /// The tabs of the detail view (Triage, frame A3), in display order: Overview, Why,
-/// Resources, History, Events, Logs, Files, YAML.
+/// Resources, History, Analyses, Applications, Scans, Events, Logs, Files, YAML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetailTab {
@@ -79,6 +79,13 @@ pub enum DetailTab {
     Resources,
     /// "History": what an Argo CD Application deployed ([`crate::application`]).
     History,
+    /// "Analyses": what the analyses of a Rollout say ([`crate::argo_rollout`]).
+    Analyses,
+    /// "Applications": those an ApplicationSet made ([`crate::application_set`]).
+    Applications,
+    /// "Scans": what the scanners and the policy engines wrote about a workload
+    /// ([`crate::scans`]). Only in a cluster that has one ([`DetailTab::has_scans`]).
+    Scans,
     /// "Events".
     Events,
     /// "Logs": a Pod, or the Pods of a workload ([`has_logs`]).
@@ -91,11 +98,14 @@ pub enum DetailTab {
 
 impl DetailTab {
     /// Every tab, in display order.
-    pub const ALL: [DetailTab; 8] = [
+    pub const ALL: [DetailTab; 11] = [
         DetailTab::Overview,
         DetailTab::Why,
         DetailTab::Resources,
         DetailTab::History,
+        DetailTab::Analyses,
+        DetailTab::Applications,
+        DetailTab::Scans,
         DetailTab::Events,
         DetailTab::Logs,
         DetailTab::Files,
@@ -105,7 +115,9 @@ impl DetailTab {
     /// Every tab an object of `kind` can show, in display order: Why only for the
     /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for a Pod and the
     /// workloads whose Pods are read together ([`has_logs`]), Files only for a Pod,
-    /// Resources and History only for an Argo CD Application.
+    /// Resources and History only for an Argo CD Application, Analyses only for a Rollout,
+    /// Applications only for an ApplicationSet. Scans is not one of them: it depends on what
+    /// the cluster has ([`DetailTab::has_scans`]).
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
@@ -114,8 +126,11 @@ impl DetailTab {
                 DetailTab::Logs => has_logs(kind),
                 DetailTab::Files => kind == Kind::Pod,
                 DetailTab::Resources | DetailTab::History => crate::protected::is_application(kind),
+                DetailTab::Analyses => crate::protected::is_argo_rollout(kind),
+                DetailTab::Applications => crate::protected::is_application_set(kind),
                 // Not an object of the cluster: no Event names it, and it has no YAML.
                 DetailTab::Events | DetailTab::Yaml => !crate::helm::is_release(kind),
+                DetailTab::Scans => false,
                 _ => true,
             })
             .collect()
@@ -124,11 +139,13 @@ impl DetailTab {
     /// The tabs an object of `kind` shows, in display order: those of
     /// [`DetailTab::for_kind`], Why only while the object fails (`failing`). A Service,
     /// an Ingress and an HTTPRoute always have it: only following the way of a request says
-    /// whether it stops ([`crate::reach`]).
+    /// whether it stops ([`crate::reach`]). So have an autoscaler and the objects of KEDA, for
+    /// the road of a scale-up ([`crate::scaling`]).
     pub fn for_object(kind: Kind, failing: bool) -> Vec<DetailTab> {
+        let always = crate::reach::has_reach(kind) || crate::scaling::has_scaling(kind);
         DetailTab::for_kind(kind)
             .into_iter()
-            .filter(|tab| failing || *tab != DetailTab::Why || crate::reach::has_reach(kind))
+            .filter(|tab| failing || *tab != DetailTab::Why || always)
             .collect()
     }
 
@@ -143,11 +160,21 @@ impl DetailTab {
             .collect()
     }
 
+    /// Whether the reports of the scanners can be about an object of `kind`: a Pod, and what
+    /// makes Pods. The tab shows where the cluster has such reports
+    /// ([`crate::scans::ScanTools::any`]).
+    pub fn has_scans(kind: Kind) -> bool {
+        has_logs(kind)
+            || kind == Kind::Resource(crate::resources::ResourceId::of("batch", "cronjobs"))
+    }
+
     /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
     /// Pod and an ExternalSecret (the chain of the core), an Argo CD Application and a
     /// cert-manager Certificate (read from their detail), a Service, an Ingress and an
-    /// HTTPRoute (the way of a request, [`crate::reach`]). The other kinds show their
-    /// relations in "Related" only.
+    /// HTTPRoute (the way of a request, [`crate::reach`]), an autoscaler and an object of KEDA
+    /// (the road of a scale-up, [`crate::scaling`]). The other kinds show their relations in
+    /// "Related" only; a workload that an autoscaler drives has the tab once the host followed
+    /// its road ([`crate::scaling::may_scale`]).
     pub fn has_why(kind: Kind) -> bool {
         match kind {
             Kind::Pod | Kind::ExternalSecret => true,
@@ -155,6 +182,7 @@ impl DetailTab {
                 id == crate::resources::argo::applications()
                     || id == crate::resources::cert_manager::certificates()
                     || crate::reach::has_reach(kind)
+                    || crate::scaling::has_scaling(kind)
             }
             _ => false,
         }
@@ -162,16 +190,17 @@ impl DetailTab {
 }
 
 /// The workloads whose Pods are read together: `(group, plural)`.
-const LOG_WORKLOADS: [(&str, &str); 5] = [
+const LOG_WORKLOADS: [(&str, &str); 6] = [
     ("apps", "deployments"),
     ("apps", "statefulsets"),
     ("apps", "daemonsets"),
     ("apps", "replicasets"),
     ("batch", "jobs"),
+    ("argoproj.io", "rollouts"),
 ];
 
 /// Whether the logs of an object of `kind` are those of its Pods: a Deployment, a
-/// StatefulSet, a DaemonSet, a ReplicaSet or a Job.
+/// StatefulSet, a DaemonSet, a ReplicaSet, a Job or a Rollout.
 pub fn reads_pod_logs(kind: Kind) -> bool {
     LOG_WORKLOADS.iter().any(|(group, plural)| {
         kind == Kind::Resource(crate::resources::ResourceId::of(group, plural))
@@ -981,8 +1010,8 @@ mod tests {
             [DetailTab::Overview, DetailTab::Events, DetailTab::Yaml]
         );
         assert!(DetailTab::for_kind(Kind::ExternalSecret).contains(&DetailTab::Why));
-        // Of the generic kinds, only Applications, Certificates, Services, Ingresses and
-        // HTTPRoutes have a Why tab.
+        // Of the generic kinds, only Applications, Certificates, Services, Ingresses, HTTPRoutes,
+        // autoscalers and the objects of KEDA have a Why tab.
         let resource = |group: &str, plural: &str| {
             Kind::Resource(crate::resources::ResourceId::of(group, plural))
         };
@@ -1001,9 +1030,24 @@ mod tests {
                 DetailTab::Yaml
             ]
         );
-        assert!(
-            !DetailTab::for_kind(resource("argoproj.io", "applicationsets"))
-                .contains(&DetailTab::Resources)
+        assert_eq!(
+            DetailTab::for_object(resource("argoproj.io", "applicationsets"), false),
+            [
+                DetailTab::Overview,
+                DetailTab::Applications,
+                DetailTab::Events,
+                DetailTab::Yaml
+            ]
+        );
+        assert_eq!(
+            DetailTab::for_object(resource("argoproj.io", "rollouts"), false),
+            [
+                DetailTab::Overview,
+                DetailTab::Analyses,
+                DetailTab::Events,
+                DetailTab::Logs,
+                DetailTab::Yaml
+            ]
         );
         assert!(
             DetailTab::for_kind(resource("cert-manager.io", "certificates"))
@@ -1019,6 +1063,16 @@ mod tests {
                 "the way of a request, broken or not"
             );
         }
+        for road in [
+            crate::scaling::autoscalers(),
+            crate::scaling::scaled_objects(),
+            crate::scaling::scaled_jobs(),
+        ] {
+            assert!(
+                DetailTab::for_object(Kind::Resource(road), false).contains(&DetailTab::Why),
+                "the road of a scale-up, blocked or not"
+            );
+        }
         // The logs of a workload are those of its Pods.
         for (group, plural) in LOG_WORKLOADS {
             assert!(DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
@@ -1026,6 +1080,20 @@ mod tests {
         for (group, plural) in [("batch", "cronjobs"), ("example.com", "deployments")] {
             assert!(!DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
         }
+        // A scanner speaks of what makes Pods; whether there is one is not known here.
+        for kind in [
+            Kind::Pod,
+            resource("apps", "deployments"),
+            resource("batch", "cronjobs"),
+        ] {
+            assert!(DetailTab::has_scans(kind));
+            assert!(!DetailTab::for_kind(kind).contains(&DetailTab::Scans));
+        }
+        assert!(!DetailTab::has_scans(Kind::Secret));
+        assert!(!DetailTab::has_scans(resource(
+            "example.com",
+            "deployments"
+        )));
         // Only while the object fails.
         assert_eq!(
             DetailTab::for_deleted(resource("", "persistentvolumeclaims")),

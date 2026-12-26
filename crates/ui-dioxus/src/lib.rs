@@ -65,6 +65,10 @@
 //! - [`helm`]: the content of the Helm release open in the detail, read on request;
 //! - [`argo_tabs`]: what the Argo CD Application open in the detail deploys, what it deployed,
 //!   and the way back to one of its versions;
+//! - [`argo_rollout`]: where the Rollout of Argo Rollouts open in the detail stands, its steps,
+//!   its analyses, and what its orders do;
+//! - [`application_set`]: why the ApplicationSet open in the detail creates nothing, and the
+//!   Applications it made;
 //! - [`rollout`]: the versions of the Deployment open in the detail, and the rollback to
 //!   one of them;
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
@@ -83,6 +87,8 @@
 //!   them, and their switch.
 //! - [`new_version`]: the newer versions of the app: their switch, what the foot shows, and
 //!   the watch behind them.
+//! - [`clusters`]: the page "All my clusters": its rows, the choice of the contexts, its
+//!   keys, and the readings behind it.
 //! - [`clipboard`]: "Copier" of a Secret value, cleared after 30 s (macOS), and the
 //!   plain text of "Copier la chaîne".
 //! - [`fixture`]: the data of the Pods table (screen 2), of the ESO view, of the S1
@@ -95,7 +101,9 @@
 
 pub mod access;
 pub mod actions;
+pub mod application_set;
 pub mod argo;
+pub mod argo_rollout;
 pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_text;
@@ -105,6 +113,7 @@ pub mod changes;
 pub mod checks;
 pub mod cli;
 pub mod clipboard;
+pub mod clusters;
 pub mod columns;
 pub mod compare;
 pub mod create;
@@ -119,6 +128,7 @@ pub mod frame;
 pub mod fx;
 pub mod group;
 pub mod helm;
+pub mod incident;
 pub mod issues;
 pub mod key_store;
 pub mod keys;
@@ -147,6 +157,8 @@ pub mod restart;
 pub mod rollout;
 pub mod row_menu;
 pub mod saved_forwards;
+pub mod scaling;
+pub mod scans;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;

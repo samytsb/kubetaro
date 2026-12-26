@@ -43,6 +43,8 @@
 
 pub mod access;
 pub mod actions;
+pub mod application_set;
+pub mod argo_rollout;
 pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_settings;
@@ -53,6 +55,7 @@ pub mod cert_manager;
 pub mod changes;
 pub mod charts;
 pub mod checks;
+pub mod clusters;
 pub mod compare;
 pub mod create;
 mod debug_shell;
@@ -68,6 +71,7 @@ pub mod group;
 pub mod header;
 mod helm;
 pub mod icons;
+pub mod incident;
 pub mod issues;
 pub mod kinds;
 pub mod light;
@@ -89,6 +93,8 @@ pub mod release_changes;
 pub mod rollout;
 pub mod row_menu;
 mod saved_forwards;
+pub mod scans;
+pub mod scans_tab;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
@@ -102,6 +108,7 @@ pub mod usage_history;
 pub mod volume_usage;
 pub mod why;
 mod why_deletion;
+mod why_scaling;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -210,6 +217,8 @@ pub struct Handles {
     pub sizing_open: CopyValue<Option<String>>,
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
+    /// The tab the page "Scan results" showed last, and its scroll offset then.
+    pub scans_scroll: CopyValue<(crate::scans::ScansTab, f64)>,
     /// The two sides the page "Compare" showed last, and its scroll offset then.
     pub compare_scroll: CopyValue<(String, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
@@ -218,6 +227,8 @@ pub struct Handles {
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The names of the two sides of the page "Compare", which stay under its filter row.
     pub compare_sides: Signal<Option<Rc<MountedData>>>,
+    /// The field of the choice of the page "All my clusters".
+    pub cluster_find: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -257,6 +268,8 @@ pub struct Handles {
     /// The composer of the assistant panel ("Configurer…" while the assistant is not
     /// set up: the panel's first control).
     pub composer: Signal<Option<Rc<MountedData>>>,
+    /// The text of the incident report.
+    pub incident_text: Signal<Option<Rc<MountedData>>>,
     /// The scrolled conversation of the assistant panel.
     pub assistant_list: Signal<Option<Rc<MountedData>>>,
     /// The items of the open "⋯" menu of the sidebar foot by position, for the arrows
@@ -308,9 +321,11 @@ impl Handles {
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
+            scans_scroll: CopyValue::new((crate::scans::ScansTab::Images, 0.0)),
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
+            cluster_find: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -326,6 +341,7 @@ impl Handles {
             popup_buttons: CopyValue::new(HashMap::new()),
             columns: CopyValue::new(crate::table::ColumnMemory::default()),
             composer: Signal::new(None),
+            incident_text: Signal::new(None),
             assistant_list: Signal::new(None),
             more_items: CopyValue::new(HashMap::new()),
             more_index: CopyValue::new(0),
@@ -351,6 +367,7 @@ impl Handles {
             FocusTarget::PaletteInput => self.palette_input,
             FocusTarget::Sheet => self.sheet,
             FocusTarget::Composer => self.composer,
+            FocusTarget::IncidentText => self.incident_text,
             FocusTarget::Editor => self.editor,
             FocusTarget::Shell => self.shell,
         };
@@ -439,6 +456,12 @@ impl View {
             &self.frame,
         );
         subscribe_issues(&self.app.source, &mut self.host_data.clone(), &self.frame);
+        incident::follow(
+            &self.app.source,
+            &mut self.state.clone(),
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         show_usage_history(
             &self.app.source,
             &self.state,
@@ -469,6 +492,12 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        subscribe_scans(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         subscribe_upgrade(
             &self.app.source,
             &self.state,
@@ -481,6 +510,7 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        clusters::after_change(self.state);
         narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
@@ -493,11 +523,12 @@ impl View {
 
 /// The overlays that hold the focus while they are open: the palette, the sheet, the
 /// menus of the sidebar foot, the popovers of the namespace token and of the columns,
-/// the menus of the issue pane, of the drawer and of a row, the diagnostic preview,
+/// the menus of the issue pane, of the drawer and of a row, the diagnostic preview, the
+/// incident report,
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
 /// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 23] {
+fn overlays(ui: &UiState) -> [bool; 24] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -509,6 +540,7 @@ fn overlays(ui: &UiState) -> [bool; 23] {
         ui.columns.menu.is_some(),
         ui.more_menu,
         ui.diagnostic.is_some(),
+        ui.incident.is_some(),
         ui.picker.open,
         ui.live.confirm_switch.is_some(),
         ui.protected.chooser.is_some(),
@@ -684,7 +716,10 @@ pub fn show_usage_history(
     }
     watch_volumes(source, state, data, frame);
     show_volumes(source, state, data, frame);
-    let wanted = crate::usage_history::shown(&state.peek());
+    let wanted = {
+        let ui = state.peek();
+        crate::incident::usage_wanted(&ui).or_else(|| crate::usage_history::shown(&ui))
+    };
     let context_gen = frame.context_gen();
     let sent = data.peek().usage_history_sent.clone();
     let Some(command) = crate::usage_history::due(sent.as_ref(), context_gen, wanted.as_ref())
@@ -782,7 +817,10 @@ pub fn subscribe_changes(
     if frame.no_context() {
         return;
     }
-    let wanted = crate::changes::query(&state.peek());
+    let wanted = {
+        let ui = state.peek();
+        crate::incident::changes_wanted(&ui).or_else(|| crate::changes::query(&ui))
+    };
     let sent = crate::changes::subscription(
         data.peek().changes_sent.as_ref(),
         frame.context_gen(),
@@ -884,6 +922,46 @@ pub fn subscribe_sizing(
     });
     if sent {
         data.with_mut(|data| data.sizing_sent = wanted.map(|wanted| (context_gen, wanted)));
+    }
+}
+
+/// Asks the host for what the page "Scan results" and the tab "Scans" of a detail show while
+/// they are open, and says when they are left ([`crate::scans::subscription`],
+/// [`crate::scans::tab::subscription`]).
+pub fn subscribe_scans(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let context_gen = frame.context_gen();
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    let send = |command| {
+        source
+            .send(frame.generation_for(TableId::Pods), command)
+            .is_ok()
+    };
+    let wanted = crate::scans::wanted(&state.peek());
+    let commands = crate::scans::subscription(
+        data.peek().scans_sent.as_ref(),
+        context_gen,
+        wanted.as_ref(),
+    );
+    if !commands.is_empty() && commands.into_iter().all(send) {
+        data.with_mut(|data| data.scans_sent = wanted.map(|wanted| (context_gen, wanted)));
+    }
+    let next = crate::scans::tab::subscription(
+        data.peek().workload_scans_sent.as_ref(),
+        context_gen,
+        crate::scans::tab::wanted(&state.peek()),
+    );
+    if let Some((command, sent)) = next
+        && send(command)
+    {
+        data.with_mut(|data| data.workload_scans_sent = sent);
     }
 }
 
@@ -991,6 +1069,7 @@ pub(crate) fn reconcile_issues(
     let data = data.peek();
     let mut next = state.peek().clone();
     let moved = crate::issues::reconcile(&mut next, data.shown_issues());
+    let moved = crate::clusters::show_awaited(&mut next, data.shown_issues()).or(moved);
     if next != *state.peek() {
         state.set(next);
     }
@@ -1185,6 +1264,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 view.app.source.want_palette(wanted);
             }
             Effect::OpenDiagnostic => diagnostic::open(view),
+            Effect::OpenIncident(object) => incident::open(view, object.as_ref()),
             Effect::RevealPaletteRow(index) => reveal_palette_row(view, index),
             Effect::CopyDetailChain => detail::copy_known_chain(view),
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
@@ -1197,7 +1277,16 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::CopyCompare => compare::copy(view),
-            Effect::PickContext(name) => pick_context(view, &name),
+            Effect::CopyScans => scans::copy(view),
+            Effect::Clusters(ask) => clusters::run(view, ask),
+            Effect::PickContext(name) => {
+                // Another way than the page "All my clusters": it lands where it always did.
+                let mut state = view.state;
+                if state.peek().clusters.landing.is_some() {
+                    state.write().clusters.landing = None;
+                }
+                pick_context(view, &name);
+            }
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
             Effect::ForgetKubeconfigFile(path) => picker::forget_file(view, &path),
@@ -1610,6 +1699,7 @@ pub fn App() -> Element {
     quit::use_quit(&app.source, state);
     use_hook(notify::watch_focus);
     use_hook(|| new_version::follow(state));
+    use_hook(|| clusters::follow(state));
     use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
@@ -1738,6 +1828,9 @@ pub fn App() -> Element {
             if diagnostic_shown(&view) {
                 {diagnostic::render(&view)}
             }
+            if incident_shown(&view) {
+                {incident::dialog(&view)}
+            }
             {assistant_settings::dialog(&view)}
             {prometheus_setting::dialog(&view)}
             {protected::toast(&view)}
@@ -1822,13 +1915,15 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
 }
 
 /// `inert` for what lies under the scrim of an open dialog (a dialog of live mode, of a
-/// protected action, the diagnostic preview, the settings of the assistant, the command
+/// protected action, the diagnostic preview, the incident report, the settings of the
+/// assistant, the command
 /// palette or the shortcuts sheet): the main panel, the entries of the sidebar and the
 /// parts of its foot but the language button (rule L4). The focus stays in the dialog.
 pub fn behind_inert(view: &View) -> Option<&'static str> {
     (modal(&view.ui, &view.frame).is_some()
         || protected::dialog_open(view)
         || diagnostic_shown(view)
+        || incident_shown(view)
         || assistant_settings::shown(view)
         || prometheus_setting::shown(view)
         || view.ui.palette.open
@@ -1840,10 +1935,17 @@ pub fn behind_inert(view: &View) -> Option<&'static str> {
 /// context picker nor a dialog of live mode or of a protected action is (they come
 /// first, and keep the keys).
 fn diagnostic_shown(view: &View) -> bool {
-    view.ui.diagnostic.is_some()
-        && !view.ui.picker.open
-        && modal(&view.ui, &view.frame).is_none()
-        && !protected::dialog_open(view)
+    view.ui.diagnostic.is_some() && nothing_comes_first(view)
+}
+
+/// Whether the incident report shows: it is open, and nothing comes first, as for
+/// [`diagnostic_shown`].
+fn incident_shown(view: &View) -> bool {
+    view.ui.incident.is_some() && nothing_comes_first(view)
+}
+
+fn nothing_comes_first(view: &View) -> bool {
+    !view.ui.picker.open && modal(&view.ui, &view.frame).is_none() && !protected::dialog_open(view)
 }
 
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
@@ -1925,8 +2027,10 @@ pub fn open_context(view: &View, name: &str) {
                 ui.namespace = saved;
                 ui.prometheus = prometheus;
                 crate::assistant::context_switched(ui, conversation, name);
+                // Opened from the page "All my clusters": on its problems.
+                let effects = crate::clusters::arrived(ui, name);
                 commands = ui.commands_for_new_context();
-                Vec::new()
+                effects
             });
             for (table, command) in commands {
                 // A stopped host shows in the sidebar foot.
@@ -1979,9 +2083,11 @@ fn screen(view: &View) -> Element {
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
+        Screen::Scans => scans::screen(view),
         Screen::Talk => talk::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Compare => compare::screen(view),
+        Screen::Clusters => clusters::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -2062,6 +2168,9 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     }
     // So does the preview of the diagnostic report, and the settings of the assistant.
     if diagnostic::on_modal_key(view, event, &input) {
+        return;
+    }
+    if incident::on_modal_key(view, event, &input) {
         return;
     }
     if assistant_settings::on_modal_key(view, event, &input) {
@@ -2314,22 +2423,30 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Talk && next.focus == Region::Table {
         next.talk.stops = talk::stops(view);
     }
+    if next.screen == Screen::Scans && next.focus == Region::Table {
+        next.scans.stops = scans::stops(view);
+    }
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
     if next.screen == Screen::Compare && next.focus == Region::Table {
         next.compare.shown = Some(compare::shown(view));
     }
-    // And those of the two tabs of an Application.
+    if next.screen == Screen::Clusters && next.focus == Region::Table {
+        next.clusters.noted = clusters::noted(view, &next);
+    }
+    // And those of the tabs of an Application, of a Rollout and of an ApplicationSet.
     argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
+    next.scans.stops = Vec::new();
     next.talk.stops = Vec::new();
     next.upgrade.shown = None;
     next.compare.shown = None;
+    next.clusters.noted = crate::clusters::Noted::default();
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
     }
@@ -2371,6 +2488,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_issues(&view.app.source, &mut view.host_data.clone(), &view.frame);
+    incident::follow(
+        &view.app.source,
+        &mut state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     show_usage_history(
         &view.app.source,
         &state,
@@ -2401,6 +2524,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &mut view.host_data.clone(),
         &view.frame,
     );
+    subscribe_scans(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     subscribe_upgrade(
         &view.app.source,
         &state,
@@ -2413,6 +2542,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &mut view.host_data.clone(),
         &view.frame,
     );
+    clusters::after_change(state);
     narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let shown = resolve_show_pending(&mut state, &view.frame);
     run_effects(shown, view);
@@ -2519,11 +2649,13 @@ impl Pump {
         }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
         subscribe_issues(source, &mut self.data, &frame);
+        incident::follow(source, &mut self.state, &mut self.data, &frame);
         show_usage_history(source, &self.state, &mut self.data, &frame);
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
         subscribe_talk(source, &self.state, &mut self.data, &frame);
+        subscribe_scans(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)

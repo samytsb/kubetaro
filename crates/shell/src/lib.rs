@@ -86,6 +86,9 @@
 pub mod app_key_store;
 // The settings of the cluster assistant: base URL, model, the API key store (no kd-core).
 pub mod assistant;
+// The clusters of the page "All my clusters", each read once on a click (plain data;
+// `live_runtime::clusters_io` reads them).
+pub mod clusters;
 pub mod contexts;
 pub mod host;
 // The new problems worth a notification, and who shows it (no kd-core).
@@ -114,6 +117,7 @@ pub mod stories;
 pub mod app_startup;
 pub mod cli;
 pub mod diagnostic;
+pub mod incident;
 pub mod live;
 pub mod lock;
 pub mod logging;
@@ -161,8 +165,12 @@ mod talk;
 mod sizing;
 // What to settle before an upgrade of the cluster (uses kd-core `upgrade`).
 mod upgrade;
+// What Trivy Operator and the policy engines wrote about what runs (uses kd-core `scans`).
+mod scans;
 // Two namespaces, of one cluster or of two, side by side (uses kd-core `compare`).
 mod compare;
+// What the incident report is told (uses kd-core `incident`); `incident` is its public face.
+mod incident_host;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
 // The change of a release being prepared and those that run (uses kd-core `helm`);
@@ -179,8 +187,13 @@ mod protected;
 // The way of a request from the Service or the Ingress open in the detail (uses kd-core
 // `reach`).
 mod reach;
+// The analyses of the Rollout of Argo Rollouts open in the detail (uses kd-core
+// `argo_rollout`).
+mod argo_runs;
 // The versions of the Deployment open in the detail (uses kd-core `rollout`).
 mod rollout;
+// The road of a scale-up from the object open in the detail (uses kd-core `scaling`).
+mod scaling;
 // The CPU and memory of the past, read from the Prometheus of the cluster (uses kd-core
 // `usage_history`).
 mod usage_history;

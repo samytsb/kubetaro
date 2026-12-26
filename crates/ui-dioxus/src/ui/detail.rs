@@ -56,6 +56,8 @@ use kd_api::detail::{
 };
 use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
+use kd_api::scaling::ScalingState;
+use kd_api::scans::ScanTools;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
@@ -393,9 +395,13 @@ pub fn render(view: &View) -> Element {
     };
     let double_view = view.clone();
     let body_class = match state.tab {
-        DetailTab::Logs | DetailTab::Files | DetailTab::Resources | DetailTab::History => {
-            "detail-body logs-body"
-        }
+        DetailTab::Logs
+        | DetailTab::Files
+        | DetailTab::Resources
+        | DetailTab::History
+        | DetailTab::Analyses
+        | DetailTab::Applications
+        | DetailTab::Scans => "detail-body logs-body",
         _ => "detail-body",
     };
     // The change of a release has the place of the tabs.
@@ -515,6 +521,11 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     }
     if let Some(release) = &summary.release {
         return super::helm::badge(release, summary.severity);
+    }
+    let own = super::argo_rollout::status(detail)
+        .or_else(|| super::application_set::status(detail, summary));
+    if let Some((severity, word)) = own {
+        return super::badges::badge(super::helm::tone_of(severity), word);
     }
     let ready = summary
         .conditions
@@ -722,11 +733,50 @@ pub(super) fn leaving(view: &View) -> bool {
     }
 }
 
+/// Whether the Why tab of the detail says where the scale-up of a workload stops: the host
+/// followed its road, because an autoscaler drives it or because it lacks Pods. Once the tab
+/// is shown it stays, whatever the next reading says.
+pub(super) fn scales(view: &View) -> bool {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return false;
+    };
+    kd_api::scaling::may_scale(state.key.kind)
+        && !leaving(view)
+        && match crate::scaling::said(&view.data.scaling, &state.key) {
+            Some(ScalingState::Read { .. }) => true,
+            Some(_) => state.tab == DetailTab::Why,
+            None => false,
+        }
+}
+
+/// Whether the detail is the one of a Pod that waits for room on a Node, and the chain of the
+/// core, when the app has it, finds no other cause: its Why tab says why no Node takes it. With
+/// another cause that chain stays, and the Nodes are under it.
+pub(super) fn waits(view: &View) -> bool {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return false;
+    };
+    state.key.kind == Kind::Pod
+        && !leaving(view)
+        && crate::scaling::read_of(&view.data.scaling, &state.key)
+            .is_some_and(|scaling| scaling.room.is_some())
+        && known_detail_chain(view)
+            .and_then(crate::chain::cause)
+            .is_none()
+}
+
+/// Whether the Why tab is there whatever the kind of the object and its state: what keeps an
+/// object that is being deleted, where the scale-up of a workload stops, or why no Node takes a
+/// Pod.
+pub(super) fn explained(view: &View) -> bool {
+    leaving(view) || scales(view) || waits(view)
+}
+
 /// The tab drawn: the one chosen, or the Overview when it was the "Why?" of an object of a
-/// kind that has none and that is not being deleted.
-fn drawn_tab(state: &DetailUi, leaving: bool) -> DetailTab {
+/// kind that has none and that has nothing to explain ([`explained`]).
+fn drawn_tab(state: &DetailUi, explained: bool) -> DetailTab {
     match state.tab {
-        DetailTab::Why if !leaving && !DetailTab::has_why(state.key.kind) => DetailTab::Overview,
+        DetailTab::Why if !explained && !DetailTab::has_why(state.key.kind) => DetailTab::Overview,
         tab => tab,
     }
 }
@@ -735,11 +785,16 @@ fn drawn_tab(state: &DetailUi, leaving: bool) -> DetailTab {
 /// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
 /// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
 /// cause, or an object whose chain the app already holds has a cause. An object that is being
-/// deleted: something broken keeps it.
+/// deleted: something broken keeps it. An autoscaler, or a workload whose scale-up is followed:
+/// something broken stops it. A Pod that waits for room: no Node is on its way.
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if leaving(view) {
         return (view.ui.detail.as_ref())
             .is_some_and(|state| crate::deletion::fails(&view.data.deletion, &state.key));
+    }
+    if scales(view) || waits(view) {
+        return (view.ui.detail.as_ref())
+            .is_some_and(|state| crate::scaling::fails(&view.data.scaling, &state.key));
     }
     // An Application or a Certificate: its "Why?" has a cause.
     if let Some(cause) = super::why::summary_has_cause(view) {
@@ -768,10 +823,20 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     };
     let failing = why_failing(view, shown_detail(view, state));
     let leaving = leaving(view);
+    let scales = scales(view);
+    let waits = waits(view);
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
         detail.leaving = leaving;
+        detail.scales = scales;
+        detail.waits = waits;
+        detail.scanned = scanned(view);
     }
+}
+
+/// Whether the cluster has the reports of a scanner: a workload has its tab "Scans".
+fn scanned(view: &View) -> bool {
+    ScanTools::of(&view.frame.kinds).any()
 }
 
 /// The tabs of the object: Overview, Why (only while it fails, with its red dot), what an
@@ -779,12 +844,17 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
-    let leaving = leaving(view);
-    let drawn = drawn_tab(state, leaving);
+    let explained = explained(view);
+    let drawn = drawn_tab(state, explained);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
+    // As [`note_failing`] notes it.
+    let state = &DetailUi {
+        scanned: scanned(view),
+        ..state.clone()
+    };
     let tabs: Vec<Element> = state
-        .tabs_when(dot, leaving)
+        .tabs_when(dot, explained)
         .into_iter()
         .map(|tab| {
             let label = catalog.detail_tab(tab);
@@ -792,7 +862,7 @@ fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elemen
             let items = match tab {
                 DetailTab::Events => events,
                 _ => detail
-                    .and_then(|detail| super::argo_tabs::count(detail, tab))
+                    .and_then(|detail| super::argo_tabs::count(view, detail, tab))
                     .unwrap_or(0),
             };
             let count = (items > 0).then(|| catalog.count(items as u64));
@@ -864,8 +934,8 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
     if let Some(change) = shown_change(state) {
         return super::release_changes::page(view, state, change, detail);
     }
-    let leaving = leaving(view);
-    match drawn_tab(state, leaving) {
+    let explained = explained(view);
+    match drawn_tab(state, explained) {
         DetailTab::Overview => match detail {
             Some(detail) => overview_tab(view, detail),
             None => rsx! {},
@@ -874,9 +944,10 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
             Some(detail) => events_tab(view, detail),
             None => rsx! {},
         },
-        // An object that is being deleted, an Application or a Certificate: the shared "Why?"
-        // from its detail (nothing asked for).
-        DetailTab::Why if leaving || super::why::has_summary_why(&state.key) => {
+        // An object that is being deleted, a workload whose scale-up is followed, a Pod that waits
+        // for room, an Application or a Certificate: the shared "Why?" from its detail (nothing
+        // asked for).
+        DetailTab::Why if explained || super::why::has_summary_why(&state.key) => {
             super::why::tab(view)
         }
         // A Pod or an ExternalSecret: its chain, once asked for. No other kind has the
@@ -887,12 +958,21 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
         DetailTab::Files => super::files_tab::render(view, state, detail),
+        DetailTab::Scans => super::scans_tab::tab(view),
         DetailTab::Resources => match detail {
             Some(detail) => super::argo_tabs::resources(view, state, detail),
             None => rsx! {},
         },
         DetailTab::History => match detail {
             Some(detail) => super::argo_tabs::history(view, state, detail),
+            None => rsx! {},
+        },
+        DetailTab::Analyses => match detail {
+            Some(detail) => super::argo_rollout::analyses(view, state, detail),
+            None => rsx! {},
+        },
+        DetailTab::Applications => match detail {
+            Some(detail) => super::application_set::applications(view, state, detail),
             None => rsx! {},
         },
     }
@@ -997,7 +1077,10 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     if kd_api::helm::is_release(key.kind) {
         return super::helm::overview(view, detail);
     }
-    let banner = has_chain(key).then(|| super::cause::banner(view, key));
+    let banner = has_chain(key)
+        .then(|| super::cause::banner(view, key))
+        .or_else(|| super::argo_rollout::banner(view, detail))
+        .or_else(|| super::application_set::banner(view, detail));
     let subject = match &detail.summary {
         DetailSummary::Pod(_) => Some(Subject::Pod(key)),
         DetailSummary::Resource(summary) => {
@@ -1036,19 +1119,16 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
             div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
         },
     };
+    // The steps and the versions of a Rollout, the Applications of an ApplicationSet.
+    let own = super::argo_rollout::main_sections(view, detail)
+        .or_else(|| super::application_set::main_section(view, detail));
+    let own_side = super::argo_rollout::side_section(view, detail)
+        .or_else(|| super::application_set::side_section(view, detail));
     // The last versions of an Application.
     let versions = super::argo_tabs::versions_section(view, detail);
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
-    let failure = crate::changes::failure_of_detail(
-        detail,
-        // Nobody records since when a request stops there (rule W3).
-        why_failing(view, Some(detail))
-            && !leaving(view)
-            && !kd_api::reach::has_reach(detail.key.kind),
-        view.data.issues.as_deref(),
-    );
-    let before = failure.map(|failure| super::changes::before_link(view, failure));
+    let before = super::incident::detail_links(view, detail);
     let rights = super::access::rights_link(view, &detail.key);
     rsx! {
         if let Some(banner) = banner {
@@ -1065,10 +1145,12 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         }
         div { class: if one_column { "ov one" } else { "ov" },
             div { class: "ov-main",
+                {own}
                 {main}
                 {events}
             }
             div { class: "ov-side",
+                {own_side}
                 if let Some(versions) = versions {
                     {versions}
                 }
@@ -2027,6 +2109,11 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
             ));
         }
     }
+    let own = super::argo_rollout::properties(view, detail);
+    let own = own
+        .into_iter()
+        .chain(super::application_set::properties(view, detail));
+    list.extend(own.map(|(label, value, mono)| Field { label, value, mono }));
     let metadata = &detail.metadata;
     if let Some(at) = metadata.deleting_at {
         list.push(Field::plain(

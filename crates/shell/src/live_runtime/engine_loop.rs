@@ -29,6 +29,7 @@ use super::{
     ConnectionUpdate, EngineInput, Interest, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews,
 };
 use crate::access::{AccessHost, Sees, is_access_command};
+use crate::argo_runs::ArgoRunsHost;
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::compare::{CompareHost, CompareTask, compare_request};
@@ -38,6 +39,7 @@ use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
+use crate::incident_host::{IncidentHost, incident_request};
 use crate::port_forward::{
     PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
 };
@@ -47,6 +49,8 @@ use crate::protected::{
 };
 use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
+use crate::scaling::ScalingHost;
+use crate::scans::{ScansHost, is_scans_command};
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,
@@ -180,11 +184,14 @@ pub(crate) struct EngineLoop {
     release: ReleaseHost,
     /// The versions of the Deployment of the open detail.
     rollout: RolloutHost,
+    argo_runs: ArgoRunsHost,
     /// The way of a request from the Service, the Ingress or the HTTPRoute of the open
     /// detail.
     reach: ReachHost,
     /// What keeps the object of the detail that is being deleted.
     deletion: DeletionHost,
+    /// The road of a scale-up from the object of the open detail, and the room for a Pod.
+    scaling: ScalingHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
     /// How full the volumes of the claims are, while they show.
@@ -199,8 +206,11 @@ pub(crate) struct EngineLoop {
     sizing: SizingHost,
     /// What to settle before an upgrade.
     upgrade: UpgradeHost,
+    /// What the scanners and the policy engines wrote.
+    scans: ScansHost,
     /// Two sides, put side by side.
     compare: CompareHost,
+    incident: IncidentHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -280,8 +290,10 @@ impl EngineLoop {
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
+            argo_runs: ArgoRunsHost::new(),
             reach: ReachHost::new(),
             deletion: DeletionHost::new(),
+            scaling: ScalingHost::new(),
             usage_history: UsageHistoryHost::new(),
             volume_usage: VolumeUsageHost::new(),
             volume_watch: VolumeWatch::default(),
@@ -289,7 +301,9 @@ impl EngineLoop {
             talk: TalkHost::new(),
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
+            scans: ScansHost::new(),
             compare: CompareHost::new(),
+            incident: IncidentHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -436,6 +450,12 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.argo_runs.tick(now, connected, &self.kinds) {
+            let _ = self.io.send(IoCommand::ArgoRuns(task));
+        }
+        let runs_sent = self
+            .argo_runs
+            .flush(self.engine.generation(), &self.channels);
         let kinds = self.kinds.kinds();
         if let Some(task) = self.reach.tick(now, connected, self.engine.state(), kinds) {
             let _ = self.io.send(IoCommand::Reach(task));
@@ -447,6 +467,11 @@ impl EngineLoop {
         }
         let generation = self.engine.generation();
         let deletion_sent = self.deletion.flush(generation, &self.channels);
+        let kinds = self.kinds.kinds();
+        if let Some(task) = self.scaling.tick(now, connected, state, kinds) {
+            let _ = self.io.send(IoCommand::Scaling(task));
+        }
+        let scaling_sent = self.scaling.flush(generation, &self.channels);
         if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::UsageHistory(task));
         }
@@ -489,10 +514,24 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
         let upgrade_sent = self.upgrade.flush(self.engine.generation(), &self.channels);
+        if self.scans.is_open() {
+            let sees = crate::scans::Sees {
+                state: self.engine.state(),
+                holds_pods: self.engine.holds_pods(),
+                kinds: &self.kinds,
+            };
+            for task in self.scans.tick(connected, sees, now) {
+                let _ = self.io.send(IoCommand::Scans(task));
+            }
+        }
+        let scans_sent = self.scans.flush(self.engine.generation(), &self.channels);
         if let Some(task) = self.compare.tick(connected) {
             let _ = self.io.send(IoCommand::Compare(task));
         }
         let compare_sent = self.compare.flush(self.engine.generation(), &self.channels);
+        let incident_sent = self
+            .incident
+            .flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -520,15 +559,19 @@ impl EngineLoop {
             || values_sent
             || release_sent
             || rollout_sent
+            || runs_sent
             || reach_sent
             || deletion_sent
+            || scaling_sent
             || history_sent
             || volumes_sent
             || access_sent
             || talk_sent
             || sizing_sent
             || upgrade_sent
+            || scans_sent
             || compare_sent
+            || incident_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -612,6 +655,22 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
+            }
+            return;
+        }
+        if let Some(request) = incident_request(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            let connected = self.connection.state == ConnectionState::Connected;
+            let state = self.engine.state();
+            if let Some(task) = self.incident.handle(request, stale, connected, state) {
+                let _ = self.io.send(IoCommand::Incident(task));
+            }
+            return;
+        }
+        if is_scans_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.scans.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Scans(task));
             }
             return;
         }
@@ -807,11 +866,17 @@ impl EngineLoop {
                 if let Some(task) = self.rollout.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Rollout(task));
                 }
+                if let Some(task) = self.argo_runs.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::ArgoRuns(task));
+                }
                 if let Some(task) = self.reach.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Reach(task));
                 }
                 if let Some(task) = self.deletion.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Deletion(task));
+                }
+                if let Some(task) = self.scaling.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Scaling(task));
                 }
             }
         }
@@ -1086,8 +1151,10 @@ impl EngineLoop {
                 let actions = self.release.session_ended();
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
+                self.argo_runs.session_ended();
                 self.reach.session_ended();
                 self.deletion.session_ended();
+                self.scaling.session_ended();
                 self.usage_history.session_ended();
                 self.volume_usage.session_ended();
                 self.volume_watch.session_ended();
@@ -1095,6 +1162,8 @@ impl EngineLoop {
                 self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
+                self.incident.session_ended();
+                self.scans.session_ended();
                 self.end_compare();
                 self.rebuild(store, now);
             }
@@ -1110,6 +1179,7 @@ impl EngineLoop {
                     self.rollout.kind_feed(feed);
                     self.reach.kind_feed(feed, now);
                     self.deletion.kind_feed(feed, now);
+                    self.scaling.kind_feed(feed, now);
                 }
                 self.kinds.apply(input);
                 if namespaces {
@@ -1162,6 +1232,7 @@ impl EngineLoop {
                     self.rollout.acted(now);
                     self.reach.acted(now);
                     self.deletion.acted(now);
+                    self.scaling.acted(now);
                 }
                 if matches!(input, ProtectedInput::Delete { .. }) {
                     self.deletion.acted(now);
@@ -1169,12 +1240,19 @@ impl EngineLoop {
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
+            EngineInput::ArgoRuns(input) => self.argo_runs.apply(input, now),
             EngineInput::Reach(input) => {
                 if let Some(task) = self.reach.apply(input, self.engine.state(), now) {
                     let _ = self.io.send(IoCommand::Reach(task));
                 }
             }
             EngineInput::Deletion(input) => self.deletion.apply(input, self.engine.state(), now),
+            EngineInput::Scaling(input) => {
+                let (state, kinds) = (self.engine.state(), self.kinds.kinds());
+                if let Some(task) = self.scaling.apply(input, state, kinds, now) {
+                    let _ = self.io.send(IoCommand::Scaling(task));
+                }
+            }
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::VolumeUsage(input) => self.volume_usage.apply(input, now),
             EngineInput::VolumeWatch(input) => self.volume_watch.apply(input, now),
@@ -1182,7 +1260,9 @@ impl EngineLoop {
             EngineInput::Talk(input) => self.talk.apply(input),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
+            EngineInput::Scans(input) => self.scans.apply(input, now),
             EngineInput::Compare(input) => self.compare.apply(input, now),
+            EngineInput::Incident(input) => self.incident.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1294,8 +1374,10 @@ impl EngineLoop {
                     let actions = self.release.session_ended();
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
+                    self.argo_runs.session_ended();
                     self.reach.session_ended();
                     self.deletion.session_ended();
+                    self.scaling.session_ended();
                     self.usage_history.session_ended();
                     self.volume_usage.session_ended();
                     self.volume_watch.session_ended();
@@ -1303,6 +1385,8 @@ impl EngineLoop {
                     self.talk.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
+                    self.incident.session_ended();
+                    self.scans.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // Not before: the open cluster can get new credentials while the other one

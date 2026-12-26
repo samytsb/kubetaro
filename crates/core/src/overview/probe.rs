@@ -151,18 +151,21 @@ const NODE_STATUS_COLUMNS: &[StatusColumn] = &[
         column_type: ColumnType::String,
         path: &["allocatable", "pods"],
         priority: 1,
+        cell: None,
     },
     StatusColumn {
         name: allocatable::CPU,
         column_type: ColumnType::String,
         path: &["allocatable", "cpu"],
         priority: 1,
+        cell: None,
     },
     StatusColumn {
         name: allocatable::MEMORY,
         column_type: ColumnType::String,
         path: &["allocatable", "memory"],
         priority: 1,
+        cell: None,
     },
 ];
 
@@ -893,6 +896,18 @@ async fn run_once(
     } else {
         count(transport, scheduler, probe).await
     }
+}
+
+/// Runs one probe once, in its usual form, for a reading that is no loop
+/// ([`crate::clusters`]).
+pub(crate) async fn read_once(
+    transport: &dyn ApiTransport,
+    scheduler: &ListScheduler,
+    probe: Probe,
+) -> ProbeResult {
+    run_once(transport, scheduler, probe, probe.form())
+        .await
+        .result
 }
 
 /// What went wrong with one page.

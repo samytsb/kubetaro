@@ -244,7 +244,7 @@ fn open_palette(view: &View) {
 fn toggle_picker(view: &View) {
     let highlighted = default_highlight(&view.frame.contexts);
     view.update(move |ui| {
-        if ui.picker.pinned {
+        if ui.picker.pinned && ui.picker.open {
             vec![Effect::Focus(FocusTarget::PickerSearch)]
         } else if ui.picker.open {
             close_picker(ui)
@@ -394,9 +394,11 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Talk
         | Screen::Upgrade
-        | Screen::Compare => None,
+        | Screen::Compare
+        | Screen::Clusters => None,
     }
 }
 
@@ -599,9 +601,11 @@ pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
         (Screen::Changes, _) => catalog.text(kd_catalog::changes::keys::TITLE),
         (Screen::Access, _) => catalog.text(kd_catalog::rights::keys::TITLE),
         (Screen::Sizing, _) => catalog.text(kd_catalog::sizing::keys::TITLE),
+        (Screen::Scans, _) => catalog.text(kd_catalog::scans::keys::TITLE),
         (Screen::Talk, _) => catalog.text(kd_catalog::talk::keys::TITLE),
         (Screen::Upgrade, _) => catalog.text(kd_catalog::upgrade::keys::TITLE),
         (Screen::Compare, _) => catalog.text(kd_catalog::compare::keys::TITLE),
+        (Screen::Clusters, _) => catalog.text(kd_catalog::clusters::keys::TITLE),
         (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
         (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
         (Screen::ExternalSecrets, _) => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -618,9 +622,11 @@ fn entry_key(screen: Screen) -> String {
         Screen::Changes => "changes".to_string(),
         Screen::Access => "access-rights".to_string(),
         Screen::Sizing => "sizing".to_string(),
+        Screen::Scans => "scan-results".to_string(),
         Screen::Talk => "who-can-talk".to_string(),
         Screen::Upgrade => "upgrade".to_string(),
         Screen::Compare => "compare".to_string(),
+        Screen::Clusters => "clusters".to_string(),
         Screen::Pods => "pods".to_string(),
         Screen::ExternalSecrets => "eso".to_string(),
         Screen::PortForwards => "port-forwards".to_string(),

@@ -295,6 +295,8 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend_from_slice(kd_catalog::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::overview::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::application::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::argo_rollout::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::application_set::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::lists::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::group::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::pod_files::ALL_KEYS);
@@ -304,12 +306,15 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend_from_slice(kd_catalog::operate::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::reach::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::rights::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::scans::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::sizing::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::rollout::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::talk::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::upgrade::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::clusters::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::compare::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::create::ALL_KEYS);
+    keys.extend_from_slice(kd_catalog::incident::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::room::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::usage::ALL_KEYS);
     keys.extend_from_slice(kd_catalog::usage_history::ALL_KEYS);
@@ -323,6 +328,7 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend(kd_catalog::changes::all_keys());
     keys.extend_from_slice(kd_catalog::deletion::ALL_KEYS);
     keys.extend(kd_catalog::deletion::known_keys());
+    keys.extend_from_slice(kd_catalog::scaling::ALL_KEYS);
     keys.extend(api_keys());
     keys
 }
