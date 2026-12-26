@@ -1143,6 +1143,34 @@ async fn a_server_that_closes_each_watch_at_once_is_asked_less_and_less() {
     assert!((3..=8).contains(&sent), "{sent} watches in a minute");
 }
 
+/// The first list after a 410 is asked at once, the next ones wait.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_answers_gone_to_each_watch_is_listed_less_and_less() {
+    let gone = [
+        FakeResponse::kube_status(410, "Expired", "too old resource version"),
+        FakeResponse::watch().event("ERROR", r#"{"kind":"Status","code":410}"#),
+    ];
+    for answer in gone {
+        let server = FakeApiServer::new();
+        let watch = RouteMatch::get(DEPLOYMENTS).query("watch", "true");
+        for _ in 0..40 {
+            server.on(watch.clone(), answer.clone());
+        }
+        server.always(watch, FakeResponse::watch().then_hang());
+        let started = Instant::now();
+        let (mut feeds, _refresh) = follow_deployments(&server);
+        let mut lists = Vec::new();
+        while started.elapsed() < Duration::from_secs(60) && lists.len() < 41 {
+            let feed = tokio::time::timeout(Duration::from_secs(60), feeds.recv());
+            if let Ok(Some(KindFeed::ListStarted)) = feed.await {
+                lists.push(started.elapsed());
+            }
+        }
+        assert!((3..=12).contains(&lists.len()), "{lists:?}");
+        assert!(lists[1] < Duration::from_millis(100), "{lists:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_quiet_watch_that_ends_in_its_time_resumes_at_once() {
     let server = FakeApiServer::new();

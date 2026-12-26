@@ -51,6 +51,7 @@ use crate::detail::event_view;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 use crate::model::wire::split_list;
 use crate::model::{EventCompact, Interner};
+use crate::watch::backoff::Backoff;
 use crate::watch::{GetOutcome, MIN_HEALTHY_WATCH, get_metadata, get_object};
 
 /// `Accept` of the lists and watches of the generic browser.
@@ -114,7 +115,7 @@ enum Watched {
     /// The server closed it. Not `healthy` when it did so at once and without an event (a
     /// server or a proxy that closes every watch): the next one waits for the backoff.
     Closed { healthy: bool },
-    /// 410: list again.
+    /// 410: list again, at once the first time only ([`Backoff::relist_delay`]).
     Relist,
     /// 403.
     Forbidden,
@@ -132,6 +133,8 @@ struct Resume {
     backoff: Duration,
     /// Whether the last status sent is a failure.
     failed: bool,
+    /// Whether the watches made progress since the list.
+    worked: bool,
 }
 
 impl Resume {
@@ -168,6 +171,7 @@ pub async fn run_table<F>(
     };
     let mut converter = TableConverter::new(kind.clone());
     let mut backoff = MIN_BACKOFF;
+    let mut relists = Backoff::default();
     loop {
         sink(KindFeed::ListStarted);
         match list_all(&*transport, &collection, &mut converter, &mut sink).await {
@@ -208,6 +212,7 @@ pub async fn run_table<F>(
                     version: resource_version,
                     backoff: MIN_BACKOFF,
                     failed: false,
+                    worked: false,
                 };
                 loop {
                     let watched = tokio::select! {
@@ -217,10 +222,18 @@ pub async fn run_table<F>(
                     match watched {
                         Watched::Closed { healthy: true } => {
                             resume.backoff = MIN_BACKOFF;
+                            resume.worked = true;
                             continue;
                         }
                         Watched::Closed { healthy: false } => {}
-                        Watched::Relist | Watched::Refresh => break,
+                        Watched::Relist => {
+                            if resume.worked {
+                                relists.reset();
+                            }
+                            wait_or_refresh(relists.relist_delay(), &refresh).await;
+                            break;
+                        }
+                        Watched::Refresh => break,
                         Watched::Forbidden => {
                             sink(KindFeed::Status(KindStatus::Forbidden {
                                 verb: "watch".to_string(),
@@ -419,6 +432,7 @@ async fn watch_once<F: FnMut(KindFeed)>(
         };
         if !matches!(event, TableWatchEvent::Error { .. }) {
             saw_event = true;
+            resume.worked = true;
             resume.backoff = MIN_BACKOFF;
         }
         match event {
