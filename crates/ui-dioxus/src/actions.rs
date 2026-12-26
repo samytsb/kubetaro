@@ -23,6 +23,9 @@
 //!   then "Drainer…" (the popup of the host, then `kubectl drain` in a terminal);
 //! - a CronJob: "Déclencher…" (a Job now, from its template), then "Suspendre…" or
 //!   "Reprendre…" (the one that applies);
+//! - a Rollout of Argo Rollouts: the orders of `kubectl argo rollouts` that its state takes
+//!   ([`crate::argo_rollout::orders`]): "Promouvoir…" and "Abandonner…" while a version comes,
+//!   "Réessayer…" once it was aborted, "Redémarrer…";
 //! - a Helm release: "Mettre à jour…" and "Revenir en arrière…", once `helm` was found on this
 //!   computer ([`crate::release_changes`]);
 //! - an Argo CD Application, an ExternalSecret, a Certificate: what their operator carries
@@ -59,14 +62,16 @@
 //! the editor of the YAML tab; its "Vérifier…" asks the host. Nothing changes in the
 //! cluster before a confirmation popup.
 
+use kd_api::argo_rollout::RolloutOrder;
 use kd_api::detail::{DetailSummary, DetailTab, DetailView};
 use kd_api::helm::is_release;
 use kd_api::helm_change::HelmProgram;
-use kd_api::protected::{is_cron_job, is_node};
+use kd_api::protected::{is_argo_rollout, is_cron_job, is_node};
 use kd_api::resources::CellValue;
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_catalog::Locale;
 
+use crate::argo_rollout::RolloutStage;
 use crate::keys::{Effect, FocusTarget, open_detail, select_tab};
 use crate::protected::{
     ActionKind, ProtectedData, block_reason, delete_block, drain_block, edit_block, exec_block,
@@ -124,6 +129,9 @@ pub enum ObjectAction {
     Resync,
     /// "Renouveler…" of a Certificate.
     Renew,
+    /// An order of a Rollout of Argo Rollouts ("Promouvoir…", "Abandonner…"): the
+    /// confirmation popup of the host (protected, [`crate::argo_rollout`]).
+    Rollout(RolloutOrder),
     /// "Afficher les valeurs": one read of the values of a Secret, in its detail.
     ShowValues,
     /// "Éditer" (⌘E): the YAML tab of the detail in edit mode; its "Vérifier…" opens the
@@ -169,6 +177,7 @@ impl ObjectAction {
             | ObjectAction::Sync
             | ObjectAction::Resync
             | ObjectAction::Renew
+            | ObjectAction::Rollout(_)
             | ObjectAction::Edit
             | ObjectAction::Delete => Place::Bar,
             ObjectAction::ShowValues => Place::Body,
@@ -193,6 +202,7 @@ impl ObjectAction {
             ObjectAction::Sync => Some(ActionKind::Sync),
             ObjectAction::Resync => Some(ActionKind::Resync),
             ObjectAction::Renew => Some(ActionKind::Renew),
+            ObjectAction::Rollout(_) => Some(ActionKind::Rollout),
             ObjectAction::Edit => Some(ActionKind::Edit),
             ObjectAction::Delete => Some(ActionKind::Delete),
             ObjectAction::Logs
@@ -225,6 +235,7 @@ impl ObjectAction {
             | ObjectAction::Sync
             | ObjectAction::Resync
             | ObjectAction::Renew
+            | ObjectAction::Rollout(_)
             | ObjectAction::ShowValues
             | ObjectAction::CopyName => None,
         }
@@ -232,7 +243,8 @@ impl ObjectAction {
 }
 
 /// What the app holds about an object that picks between two actions: "Cordonner…" or
-/// "Décordonner…", "Suspendre…" or "Reprendre…"; and whether a Helm release has its own.
+/// "Décordonner…", "Suspendre…" or "Reprendre…"; the orders a Rollout takes; and whether a
+/// Helm release has its own.
 /// Unknown is the default: a Node schedulable, a CronJob running, no `helm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ObjectState {
@@ -242,6 +254,8 @@ pub struct ObjectState {
     pub suspended: bool,
     /// `helm` is on this computer, for a Helm release.
     pub helm: bool,
+    /// Where a Rollout of Argo Rollouts stands.
+    pub rollout: RolloutStage,
 }
 
 /// The label of the field of the summary of a Node that says it is cordoned (the hook
@@ -256,12 +270,18 @@ const SCHEDULING_DISABLED: &str = "SchedulingDisabled";
 
 /// The state of `key` the app holds: its detail (`detail`, when it is the detail of
 /// `key`: the "SchedulingDisabled" field of a Node, the "Suspendu" field of a
-/// CronJob), else its row of the generic list shown (the `Status` of a Node, the
-/// `Suspend` of a CronJob). No request is made for it.
+/// CronJob, where a Rollout stands), else its row of the generic list shown (the `Status` of a
+/// Node, the `Suspend` of a CronJob, the `Phase` of a Rollout). No request is made for it.
 pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> ObjectState {
     if is_release(key.kind) {
         return ObjectState {
             helm: frame.helm == HelmProgram::Found,
+            ..ObjectState::default()
+        };
+    }
+    if is_argo_rollout(key.kind) {
+        return ObjectState {
+            rollout: crate::argo_rollout::stage_of(frame, detail, key),
             ..ObjectState::default()
         };
     }
@@ -282,7 +302,7 @@ pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> 
             cordoned: node && field(NODE_CORDONED_FIELD).is_some(),
             suspended: cron_job
                 && field(SUSPEND_FIELD).is_some_and(|field| field.value.trim() == "true"),
-            helm: false,
+            ..ObjectState::default()
         };
     }
     let view = &frame.kind_view;
@@ -300,7 +320,7 @@ pub fn state_of(frame: &Frame, detail: Option<&DetailView>, key: &ObjectKey) -> 
                 Some(CellValue::Text(text)) => text.trim().eq_ignore_ascii_case("true"),
                 _ => false,
             },
-        helm: false,
+        ..ObjectState::default()
     }
 }
 
@@ -359,6 +379,10 @@ pub fn of_in(key: &ObjectKey, state: ObjectState) -> Vec<ObjectAction> {
         actions.extend([ObjectAction::Upgrade, ObjectAction::Rollback]);
     }
     actions.extend(crate::operate::actions(key));
+    if key.namespace.is_some() && is_argo_rollout(key.kind) {
+        let orders = crate::argo_rollout::orders(state.rollout);
+        actions.extend(orders.iter().copied().map(ObjectAction::Rollout));
+    }
     if key.kind == Kind::Secret {
         actions.push(ObjectAction::ShowValues);
     }
@@ -395,7 +419,12 @@ pub fn has(key: &ObjectKey, action: ObjectAction) -> bool {
         cordoned: true,
         suspended: true,
         helm: true,
+        ..ObjectState::default()
     };
+    // The cluster has the last word on what a Rollout takes.
+    if matches!(action, ObjectAction::Rollout(_)) {
+        return key.namespace.is_some() && is_argo_rollout(key.kind);
+    }
     of(key).contains(&action) || of_in(key, changed).contains(&action)
 }
 
@@ -429,7 +458,8 @@ pub fn block(
         | ActionKind::Refresh
         | ActionKind::Sync
         | ActionKind::Resync
-        | ActionKind::Renew) => write_block(frame, data, key, kind),
+        | ActionKind::Renew
+        | ActionKind::Rollout) => write_block(frame, data, key, kind),
     }
 }
 
@@ -757,13 +787,11 @@ mod tests {
         use ObjectAction::*;
         let cordoned = ObjectState {
             cordoned: true,
-            suspended: false,
-            helm: false,
+            ..ObjectState::default()
         };
         let suspended = ObjectState {
-            cordoned: false,
             suspended: true,
-            helm: false,
+            ..ObjectState::default()
         };
         assert_eq!(
             placed(&node(), Place::Bar),
@@ -948,6 +976,56 @@ mod tests {
                 Some(Command::RequestProtectedAction { action: expected })
             );
         }
+    }
+
+    #[test]
+    fn a_rollout_takes_the_orders_of_where_it_stands_before_edit_and_delete() {
+        use crate::fixture::argo_rollout::{aborted, canary, detail, rollout};
+        use kd_api::argo_rollout::RolloutOrder;
+        let screen = crate::fixture::screen_two();
+        let frame = crate::source::Source::fixture(screen).frame();
+        let of = |depth| {
+            of_in(
+                &rollout(),
+                state_of(&frame, Some(&detail(depth)), &rollout()),
+            )
+        };
+        let moves = of(canary());
+        let orders: Vec<RolloutOrder> = moves
+            .iter()
+            .filter_map(|action| match action {
+                ObjectAction::Rollout(order) => Some(*order),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            orders,
+            [
+                RolloutOrder::Promote,
+                RolloutOrder::Abort,
+                RolloutOrder::PromoteFull,
+                RolloutOrder::Restart
+            ]
+        );
+        let place = |action| moves.iter().position(|other| *other == action);
+        let restart = place(ObjectAction::Rollout(RolloutOrder::Restart));
+        assert!(restart < place(ObjectAction::Edit));
+        assert!(place(ObjectAction::Edit) < place(ObjectAction::Delete));
+        assert!(!of(aborted()).contains(&ObjectAction::Rollout(RolloutOrder::Promote)));
+        // A click asks the host for its popup, and sends nothing else.
+        let mut ui = UiState::default();
+        let order = ObjectAction::Rollout(RolloutOrder::Abort);
+        let effects = click(&mut ui, Surface::Row, &rollout(), order);
+        assert_eq!(
+            effects.iter().find_map(|effect| match effect {
+                Effect::Send { command, .. } => Some(command.clone()),
+                _ => None,
+            }),
+            Some(crate::argo_rollout::request(
+                &rollout(),
+                RolloutOrder::Abort
+            ))
+        );
     }
 
     #[test]

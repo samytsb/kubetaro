@@ -27,6 +27,7 @@ mod access_io;
 mod application_io;
 mod applications_io;
 mod approvals;
+mod argo_runs_io;
 mod assistant_io;
 mod compare_io;
 mod debug_io;
@@ -88,6 +89,8 @@ pub(crate) mod write_target;
 mod access_tests;
 #[cfg(all(test, unix))]
 mod application_tests;
+#[cfg(all(test, unix))]
+mod argo_runs_tests;
 #[cfg(all(test, unix))]
 mod assistant_tests;
 #[cfg(all(test, unix))]
@@ -219,6 +222,8 @@ pub(crate) enum EngineInput {
     ReleaseContent(crate::helm_content::ReleaseInput),
     /// What the read of the versions of a Deployment gave.
     Rollout(crate::rollout::RolloutInput),
+    /// What the read of the analyses of a Rollout of Argo Rollouts gave.
+    ArgoRuns(crate::argo_runs::ArgoRunsInput),
     /// What the read of the way of a request gave.
     Reach(crate::reach::ReachInput),
     /// What the read of what keeps an object being deleted gave.
@@ -332,6 +337,9 @@ pub(crate) enum IoCommand {
     /// The versions of a Deployment to read, or the read in flight to forget (dropped
     /// outside a session: they are asked again once connected).
     Rollout(crate::rollout::RolloutTask),
+    /// The analyses of a Rollout of Argo Rollouts to read, or the read in flight to forget
+    /// (dropped outside a session too).
+    ArgoRuns(crate::argo_runs::ArgoRunsTask),
     /// The way of a request to read, its workloads, or the read in flight to forget (dropped
     /// outside a session too).
     Reach(crate::reach::ReachTask),

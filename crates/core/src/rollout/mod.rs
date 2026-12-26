@@ -213,7 +213,7 @@ async fn replica_sets(
 }
 
 /// Whether the controller of `item` has the uid `uid`.
-fn controlled_by(item: &Value, uid: Option<&str>) -> bool {
+pub(crate) fn controlled_by(item: &Value, uid: Option<&str>) -> bool {
     uid.is_some()
         && item
             .pointer("/metadata/ownerReferences")
@@ -262,7 +262,7 @@ fn label_selector(selector: &Value) -> Option<String> {
 }
 
 /// Percent-encodes a query value.
-fn percent_encode(value: &str) -> String {
+pub(crate) fn percent_encode(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
@@ -372,7 +372,7 @@ fn created_at(object: &Value) -> i64 {
 
 /// The images of the template of `replica_set`, once each: its containers, then its init
 /// containers.
-fn images(replica_set: &Value) -> Vec<String> {
+pub(crate) fn images(replica_set: &Value) -> Vec<String> {
     let mut images = Vec::new();
     for list in ["containers", "initContainers"] {
         for container in replica_set

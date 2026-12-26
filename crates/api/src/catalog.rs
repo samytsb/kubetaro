@@ -5,6 +5,7 @@
 //! entry, so that the UI and the locale files agree. Keys are dotted strings built from
 //! [`crate::codes::Code::as_str`].
 
+use crate::argo_rollout::RolloutOrder;
 use crate::connection::{AccessLimitReason, ConnectionState, IdentityStatus};
 use crate::detail::{
     ConditionState, ContainerRole, ContainerStateView, DetailEventType, DetailTab, LogState,
@@ -126,6 +127,8 @@ pub fn detail_tab_key(tab: DetailTab) -> &'static str {
         DetailTab::Files => "detail.tab.files",
         DetailTab::Resources => "detail.tab.resources",
         DetailTab::History => "detail.tab.history",
+        DetailTab::Analyses => "detail.tab.analyses",
+        DetailTab::Applications => "detail.tab.applications",
     }
 }
 
@@ -202,6 +205,8 @@ pub const DETAIL_KEYS: &[&str] = &[
     "detail.tab.files",
     "detail.tab.resources",
     "detail.tab.history",
+    "detail.tab.analyses",
+    "detail.tab.applications",
     "logs.state.connecting",
     "logs.state.waiting_reason",
     "logs.state.waiting",
@@ -269,6 +274,13 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
             "protected.action.roll_back_application_prune"
         }
         ProtectedAction::RemoveFinalizer { .. } => "protected.action.remove_finalizer",
+        ProtectedAction::OrderRollout { order, .. } => match order {
+            RolloutOrder::Promote => "protected.action.rollout_promote",
+            RolloutOrder::PromoteFull => "protected.action.rollout_promote_full",
+            RolloutOrder::Abort => "protected.action.rollout_abort",
+            RolloutOrder::Retry => "protected.action.rollout_retry",
+            RolloutOrder::Restart => "protected.action.rollout_restart",
+        },
         ProtectedAction::ForceDelete { .. } => "protected.action.force_delete",
         ProtectedAction::Drain { .. } => "protected.action.drain",
     }
@@ -313,6 +325,11 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.roll_back_application",
     "protected.action.roll_back_application_prune",
     "protected.action.remove_finalizer",
+    "protected.action.rollout_promote",
+    "protected.action.rollout_promote_full",
+    "protected.action.rollout_abort",
+    "protected.action.rollout_retry",
+    "protected.action.rollout_restart",
     "protected.action.force_delete",
     "protected.action.drain",
     "exec.shell.settings",
@@ -515,6 +532,11 @@ mod tests {
                 language: String::new(),
             },
         ];
+        let orders = RolloutOrder::ALL.map(|order| ProtectedAction::OrderRollout {
+            object: actions[0].object().clone(),
+            order,
+        });
+        let actions: Vec<ProtectedAction> = actions.into_iter().chain(orders).collect();
         let mut seen = std::collections::BTreeSet::new();
         for action in &actions {
             assert!(PROTECTED_KEYS.contains(&protected_action_key(action)));

@@ -1,6 +1,6 @@
 //! What the refresh, the sync and the rollback of an Argo CD Application, the resync of an
-//! ExternalSecret, the renewal of a Certificate, and a finalizer taken away need before their
-//! popup opens. Private: it reads the engine and the generic browser. Nothing here sends a
+//! ExternalSecret, the renewal of a Certificate, an order to a Rollout of Argo Rollouts, and
+//! a finalizer taken away need before their popup opens. Private: it reads the engine and the generic browser. Nothing here sends a
 //! request (what a sync, a rollback or a finalizer does is read next, by the I/O side, while
 //! its popup is open).
 //!
@@ -35,6 +35,7 @@ pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
             | ProtectedAction::Renew { .. }
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
+            | ProtectedAction::OrderRollout { .. }
     )
 }
 
@@ -78,6 +79,7 @@ pub(super) fn resolve_in(
         rollback: None,
         application: None,
         finalizer: None,
+        rollout: None,
         notes: Vec::new(),
     };
     if target.object().path().is_none() {

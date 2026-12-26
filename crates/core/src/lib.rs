@@ -109,6 +109,8 @@ pub mod confirmed;
 pub mod operate;
 
 pub mod application;
+pub mod application_set;
+pub mod argo_rollout;
 
 pub mod rollout;
 

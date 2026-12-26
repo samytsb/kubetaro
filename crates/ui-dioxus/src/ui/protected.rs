@@ -713,6 +713,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let rollback_rows = super::rollout::recap_rows(view, request);
     let rollback_changes = super::rollout::changes(view, request);
     let application_rows = super::argo_tabs::recap_rows(view, request);
+    let order_rows = super::argo_rollout::recap_rows(view, request);
     let identity = display_safe(&request.identity).into_owned();
     let popup = &view.ui.protected.popup;
     let sent = popup.request == Some(request.request) && popup.sent;
@@ -824,7 +825,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         | ProtectedAction::Resync { .. }
         | ProtectedAction::Renew { .. }
         | ProtectedAction::Rollback { .. }
-        | ProtectedAction::RollBackApplication { .. }) => operated
+        | ProtectedAction::RollBackApplication { .. }
+        | ProtectedAction::OrderRollout { .. }) => operated
             .map(|texts| super::operate::submit(view, &texts, action))
             .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
@@ -937,6 +939,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 {sync_rows}
                 {rollback_rows}
                 {application_rows}
+                {order_rows}
                 {super::why_deletion::recap_rows(view, request)}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
@@ -1121,7 +1124,9 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
         _ => kd_catalog::operate::texts(action).map(|texts| texts.effect),
     }
     .map(|key| {
-        let mut lines = vec![catalog.text(key)];
+        // What an order does depends on where the Rollout stands.
+        let own = super::argo_rollout::effects(view, action, write);
+        let mut lines = own.unwrap_or_else(|| vec![catalog.text(key)]);
         // The way back of an Application: its source does not change.
         if matches!(action, ProtectedAction::RollBackApplication { .. }) {
             lines.push(catalog.text(kd_catalog::application::keys::EFFECT_SOURCE));

@@ -501,6 +501,67 @@ const CERTIFICATES_TABLE: &str = r#"{
   ]
 }"#;
 
+/// The CRD of Argo Rollouts prints replicas only: the phase, the step and the weight come from
+/// the object, and nothing of its Pod template is kept.
+#[test]
+fn rollouts_read_their_step_and_weight_from_the_object() {
+    let table = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
+      "columnDefinitions": [
+        {"name": "Name", "type": "string", "format": "name", "priority": 0},
+        {"name": "Desired", "type": "integer", "priority": 0},
+        {"name": "Available", "type": "integer", "priority": 0},
+        {"name": "Age", "type": "date", "priority": 0}
+      ],
+      "rows": [
+        {"cells": ["api", 10, 10, "30d"], "object": {"kind": "Rollout",
+           "metadata": {"name": "api", "namespace": "shop"},
+           "spec": {"template": {"spec": {"containers": [{"env": [{"value": "s3cret"}]}]}},
+             "strategy": {"canary": {"steps": [{"setWeight": 20}, {"pause": {}}]}}},
+           "status": {"phase": "Paused", "currentPodHash": "new", "stableRS": "old",
+             "currentStepIndex": 1, "replicas": 10, "updatedReplicas": 2}}},
+        {"cells": ["web", 3, 3, "30d"], "object": {"kind": "Rollout",
+           "metadata": {"name": "web", "namespace": "shop"},
+           "spec": {"strategy": {"blueGreen": {"activeService": "web"}}},
+           "status": {"phase": "Degraded"}}},
+        {"cells": ["seen-by-nobody", 1, 0, "1s"], "object": {"kind": "Rollout",
+           "metadata": {"name": "seen-by-nobody", "namespace": "shop"}}}
+      ]
+    }"#;
+    let kind = resource_kind(
+        &crate::kinds::KindRef::namespaced("argoproj.io", "v1alpha1", "rollouts", "Rollout"),
+        kd_api::resources::KindCategory::Custom,
+    );
+    let mut converter = TableConverter::new(kind);
+    let page = parse_table_with(table.as_bytes(), converter.status_columns()).expect("table");
+    assert!(!format!("{page:?}").contains("s3cret"));
+    converter.set_columns(page.columns.clone().expect("columns"));
+    let place = |name: &str| {
+        converter
+            .columns()
+            .iter()
+            .position(|column| column.name == name)
+            .expect("a column")
+    };
+    let (phase, step, weight) = (place("Phase"), place("Step"), place("Weight (%)"));
+    let rows = converter.rows(&page);
+    let cells = |row: usize| {
+        let cells = &rows[row].cells;
+        [&cells[phase], &cells[step], &cells[weight]].map(|cell| format!("{cell:?}"))
+    };
+    assert_eq!(
+        cells(0),
+        [r#"Text("Paused")"#, r#"Text("2/2")"#, "Integer(20)"]
+    );
+    assert_eq!(cells(1), [r#"Text("Degraded")"#, "Empty", "Empty"]);
+    assert_eq!(cells(2), ["Empty", "Empty", "Empty"]);
+    let severities: Vec<Severity> = rows.iter().map(|row| row.severity).collect();
+    assert_eq!(
+        severities,
+        [Severity::Warning, Severity::Failing, Severity::Unknown]
+    );
+}
+
 #[test]
 fn certificates_read_their_expiry_from_status() {
     let kind = resource_kind(

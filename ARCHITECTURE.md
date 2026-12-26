@@ -108,6 +108,12 @@ sizing/       what the workloads ask for beside what they used over 7 days, for 
 application/  what an Argo CD Application deploys and deployed, from the object the detail already
               reads, and the way back to a version of its history (a read, then one JSON patch of
               its `operation` field); the settings of a source never leave it
+argo_rollout/ where a Rollout of Argo Rollouts stands, from the object and the Pods of the state;
+              `runs` (its versions and its analyses, read beside it, without an argument nor a
+              value), `orders` (promote, abort, retry, restart, as `kubectl argo rollouts` sends
+              them)
+application_set/ why an ApplicationSet creates nothing, and the Applications it made, from the
+              object alone; the parameters of its generators never leave it
 upgrade/      what stands between the cluster and another version of Kubernetes, for the page
               "Before an upgrade": `table` (the API versions each version stops serving), `read`
               (the lists, in pages, up to a limit, one refusal being one check less), `calls`
@@ -399,6 +405,13 @@ detail, so its two tabs ask for nothing. Going back to a version is one more pro
 (`ProtectedAction::RollBackApplication`): in kd-shell, `live_runtime/application_io.rs` reads the
 Application for the popup and again at the button. In the app, `argo_tabs.rs` holds the rows, the
 filter and the keys, and `ui/argo_tabs.rs` draws them.
+
+Argo Rollouts and ApplicationSets: `RolloutDepth` and `ApplicationSetDepth` travel in the summary of
+the detail too. The analyses and the numbers of the versions of a Rollout are read beside it: in
+kd-shell, `argo_runs.rs` (private) says when, `live_runtime/argo_runs_io.rs` reads, and the UI gets
+`Event::RolloutRunsUpdated`. The orders are one protected action (`ProtectedAction::OrderRollout`).
+In the app, `argo_rollout.rs` and `application_set.rs` put it in words, `ui/argo_rollout.rs` and
+`ui/application_set.rs` draw it, and `argo_tabs.rs` has the keys of their tabs.
 
 Before an upgrade: in kd-shell, `upgrade.rs` (private) holds what was read of the cluster for 5
 minutes and the target of the page; `live_runtime/upgrade_io.rs` is the reading, which stops with

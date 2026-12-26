@@ -52,6 +52,8 @@
 //!   cluster messages are never passed through it.
 
 pub mod application;
+pub mod application_set;
+pub mod argo_rollout;
 pub mod chain_copy;
 pub mod chain_look;
 pub mod changes;
@@ -789,6 +791,7 @@ impl Catalog {
             | kd_api::ProtectedAction::Rollback { .. }
             | kd_api::ProtectedAction::RollBackApplication { .. }
             | kd_api::ProtectedAction::ForceDelete { .. }
+            | kd_api::ProtectedAction::OrderRollout { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }

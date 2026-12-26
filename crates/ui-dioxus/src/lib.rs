@@ -65,6 +65,10 @@
 //! - [`helm`]: the content of the Helm release open in the detail, read on request;
 //! - [`argo_tabs`]: what the Argo CD Application open in the detail deploys, what it deployed,
 //!   and the way back to one of its versions;
+//! - [`argo_rollout`]: where the Rollout of Argo Rollouts open in the detail stands, its steps,
+//!   its analyses, and what its orders do;
+//! - [`application_set`]: why the ApplicationSet open in the detail creates nothing, and the
+//!   Applications it made;
 //! - [`rollout`]: the versions of the Deployment open in the detail, and the rollback to
 //!   one of them;
 //! - [`secret_values`]: "Afficher les valeurs" of the Secret open in the detail: one
@@ -95,7 +99,9 @@
 
 pub mod access;
 pub mod actions;
+pub mod application_set;
 pub mod argo;
+pub mod argo_rollout;
 pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_text;

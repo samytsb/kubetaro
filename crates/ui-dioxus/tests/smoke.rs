@@ -1220,6 +1220,8 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
             pods: None,
             release: None,
             application: None,
+            rollout: None,
+            application_set: None,
         })
     };
     let detail = |issuance| DetailView {

@@ -20,7 +20,8 @@ was tried.
   sends the following to `<base URL>/chat/completions`:
   - the question and the conversation of this context;
   - what the assistant read: lists the app holds, objects as YAML without Secret data,
-    literal env values or the parameters of Argo CD sources, events, log lines, the "Why?"
+    literal env values, the parameters of Argo CD sources and generators or the values of an
+    analysis, events, log lines, the "Why?"
     chain and the issues.
 
   "Save and test" in its settings sends one short request without cluster data. Secret
@@ -206,7 +207,7 @@ The app sends these requests for as long as a context is connected, on any scree
   **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
   Events. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
-  Deployment, StatefulSet, DaemonSet, ReplicaSet or Job it opens one such stream per Pod,
+  Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Rollout it opens one such stream per Pod,
   20 at once at most, and one more for each Pod that joins or container that restarts
   while the tab reads; the Pods are those the app already watches, with no request to
   find them. The first 403 stops them all. The streams close when you leave the object or
@@ -219,6 +220,19 @@ The app sends these requests for as long as a context is connected, on any scree
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
   Deployment changes, 3 s apart at least, and stop when you leave it.
+- **Opening a Rollout of Argo Rollouts** also reads its versions and its analyses, when a
+  version comes or when its strategy names an analysis; otherwise nothing more is sent. One `GET`
+  of the Rollout, then:
+  - one `LIST` of the ReplicaSets of its versions
+    (`labelSelector=rollouts-pod-template-hash in (…)&limit=200`), for their numbers and images;
+  - one `LIST` of the AnalysisRuns of its version
+    (`labelSelector=rollouts-pod-template-hash=…&limit=200`), only when its strategy names an
+    analysis and the cluster serves them. Their arguments and the values they measured are
+    dropped as they are read.
+  - They are sent again when what the Rollout says of them changes, 3 s apart at least, and every
+    10 s while an analysis runs. They stop when you leave it.
+- **Opening an ApplicationSet of Argo CD** sends nothing more than for any object: its
+  Applications and its steps are in its own status.
 - **Opening a Service, an Ingress or an HTTPRoute** follows the way of a request, to say where
   it stops. The app sends nothing to the Service itself, nor to the Gateway.
   - A Service: one `GET` of it, one `LIST` of its EndpointSlices
@@ -579,6 +593,22 @@ The app sends these requests for as long as a context is connected, on any scree
     the identity the dialog showed. The source is copied word for word from the history of
     the Application, with its Helm values if it has some: it goes back to the cluster it
     came from, and is never shown nor logged.
+- **Orders to a Rollout of Argo Rollouts.** "Promote…", "Promote to the end…", "Abort…",
+  "Retry…" and "Restart…" each send one `GET` of that Rollout as the dialog opens. Only after you
+  press its button does the app send the same `GET` again, then what `kubectl argo rollouts`
+  sends, as a JSON merge `PATCH`:
+  - promote: `{"status":{"pauseConditions":null}}` in a pause, with the number of the next step
+    when it is not in one, on the `/status` of the Rollout, with the resourceVersion read; then
+    `{"spec":{"paused":false}}` on the Rollout when its spec is paused;
+  - promote to the end: `{"status":{"promoteFull":true}}`, with the resourceVersion read;
+  - abort: `{"status":{"abort":true}}`; retry: `{"status":{"abort":false}}`;
+  - restart: `{"spec":{"restartAt":"<now>"}}` on the Rollout, with its uid.
+
+  A cluster without the `/status` of Rollouts answers 404: the same change then goes to the
+  Rollout itself, as the plugin does. When the manifest of a Rollout that Argo CD tracks is
+  paused, "Promote…" first sends one `LIST` of the Applications of that name
+  (`fieldSelector=metadata.name=…&limit=20`), with each `GET`, to know whether Argo CD would undo
+  it. The app never runs the plugin and never contacts the dashboard of Argo Rollouts.
 - **Resync of an ExternalSecret.** "Resync…" sends, after you press "Resync now" in its
   confirmation dialog, one JSON merge `PATCH` of that ExternalSecret, the command External
   Secrets documents: `{"metadata":{"annotations":{"force-sync":"1766568800"},"uid":"…"}}`.

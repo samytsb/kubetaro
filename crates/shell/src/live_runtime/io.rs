@@ -71,6 +71,7 @@ use tokio::sync::watch;
 use super::access_io::AccessTasks;
 use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
+use super::argo_runs_io::ArgoRunsTasks;
 use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::compare_io::CompareTasks;
 use super::deletion_io::DeletionTasks;
@@ -208,6 +209,7 @@ struct Io {
     secret_values: SecretValuesTasks,
     /// The read of the versions of a Deployment.
     rollout: RolloutTasks,
+    argo_runs: ArgoRunsTasks,
     /// The read of the way of a request.
     reach: ReachTasks,
     /// The read of what keeps an object being deleted.
@@ -258,6 +260,7 @@ impl Io {
         );
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
+        let argo_runs = ArgoRunsTasks::new(context.inputs.clone());
         let reach = ReachTasks::new(context.inputs.clone());
         let deletion = DeletionTasks::new(context.inputs.clone());
         let scaling = ScalingTasks::new(context.inputs.clone());
@@ -304,6 +307,7 @@ impl Io {
             protected,
             secret_values,
             rollout,
+            argo_runs,
             reach,
             deletion,
             scaling,
@@ -736,6 +740,7 @@ impl Io {
         self.protected.end_session();
         self.secret_values.end_session();
         self.rollout.cancel();
+        self.argo_runs.cancel();
         self.reach.cancel();
         self.deletion.cancel();
         self.scaling.cancel();
@@ -795,6 +800,9 @@ impl Io {
                     Some(IoCommand::Kinds(action)) => kinds.execute(action),
                     Some(IoCommand::Rollout(task)) => {
                         self.rollout.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::ArgoRuns(task)) => {
+                        self.argo_runs.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Access(task)) => {
                         self.access.execute(task, self.cluster_session.as_ref());

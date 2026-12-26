@@ -522,6 +522,7 @@ pub fn object_actions_in(
             | ObjectAction::Sync
             | ObjectAction::Resync
             | ObjectAction::Renew
+            | ObjectAction::Rollout(_)
             | ObjectAction::Rollback
             | ObjectAction::Upgrade => RowAction::Ask(key.clone(), *action),
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
@@ -1384,8 +1385,7 @@ mod tests {
         let ask = |key: &ObjectKey, action| RowAction::Ask(key.clone(), action);
         let cordoned = ObjectState {
             cordoned: true,
-            suspended: false,
-            helm: false,
+            ..ObjectState::default()
         };
         assert_eq!(
             object_actions(&node, None, false),
@@ -1402,9 +1402,8 @@ mod tests {
             ask(&node, ObjectAction::Uncordon)
         );
         let suspended = ObjectState {
-            cordoned: false,
             suspended: true,
-            helm: false,
+            ..ObjectState::default()
         };
         assert_eq!(
             object_actions_in(&cron_job, None, false, suspended),

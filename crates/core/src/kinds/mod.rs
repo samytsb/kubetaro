@@ -132,7 +132,7 @@ impl KindRef {
 
 /// A column read from the `status` of the full object ([`KindEnricher::status_columns`]):
 /// it follows the columns of the server, its cells follow theirs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct StatusColumn {
     /// The header, in the words of the server columns (`Expires`).
     pub name: &'static str,
@@ -142,6 +142,9 @@ pub struct StatusColumn {
     pub path: &'static [&'static str],
     /// 0 for the default columns, 1 for those the column chooser adds.
     pub priority: u32,
+    /// What finds the cell when no path does, from an object that holds the `status` and the
+    /// `spec.strategy` only (the step of a Rollout); [`Self::path`] is then empty.
+    pub cell: Option<fn(&Value) -> Value>,
 }
 
 impl StatusColumn {

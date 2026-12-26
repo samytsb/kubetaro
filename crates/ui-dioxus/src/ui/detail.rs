@@ -394,9 +394,12 @@ pub fn render(view: &View) -> Element {
     };
     let double_view = view.clone();
     let body_class = match state.tab {
-        DetailTab::Logs | DetailTab::Files | DetailTab::Resources | DetailTab::History => {
-            "detail-body logs-body"
-        }
+        DetailTab::Logs
+        | DetailTab::Files
+        | DetailTab::Resources
+        | DetailTab::History
+        | DetailTab::Analyses
+        | DetailTab::Applications => "detail-body logs-body",
         _ => "detail-body",
     };
     // The change of a release has the place of the tabs.
@@ -516,6 +519,11 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     }
     if let Some(release) = &summary.release {
         return super::helm::badge(release, summary.severity);
+    }
+    let own = super::argo_rollout::status(detail)
+        .or_else(|| super::application_set::status(detail, summary));
+    if let Some((severity, word)) = own {
+        return super::badges::badge(super::helm::tone_of(severity), word);
     }
     let ready = summary
         .conditions
@@ -841,7 +849,7 @@ fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elemen
             let items = match tab {
                 DetailTab::Events => events,
                 _ => detail
-                    .and_then(|detail| super::argo_tabs::count(detail, tab))
+                    .and_then(|detail| super::argo_tabs::count(view, detail, tab))
                     .unwrap_or(0),
             };
             let count = (items > 0).then(|| catalog.count(items as u64));
@@ -943,6 +951,14 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         },
         DetailTab::History => match detail {
             Some(detail) => super::argo_tabs::history(view, state, detail),
+            None => rsx! {},
+        },
+        DetailTab::Analyses => match detail {
+            Some(detail) => super::argo_rollout::analyses(view, state, detail),
+            None => rsx! {},
+        },
+        DetailTab::Applications => match detail {
+            Some(detail) => super::application_set::applications(view, state, detail),
             None => rsx! {},
         },
     }
@@ -1047,7 +1063,10 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     if kd_api::helm::is_release(key.kind) {
         return super::helm::overview(view, detail);
     }
-    let banner = has_chain(key).then(|| super::cause::banner(view, key));
+    let banner = has_chain(key)
+        .then(|| super::cause::banner(view, key))
+        .or_else(|| super::argo_rollout::banner(view, detail))
+        .or_else(|| super::application_set::banner(view, detail));
     let subject = match &detail.summary {
         DetailSummary::Pod(_) => Some(Subject::Pod(key)),
         DetailSummary::Resource(summary) => {
@@ -1086,6 +1105,11 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
             div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
         },
     };
+    // The steps and the versions of a Rollout, the Applications of an ApplicationSet.
+    let own = super::argo_rollout::main_sections(view, detail)
+        .or_else(|| super::application_set::main_section(view, detail));
+    let own_side = super::argo_rollout::side_section(view, detail)
+        .or_else(|| super::application_set::side_section(view, detail));
     // The last versions of an Application.
     let versions = super::argo_tabs::versions_section(view, detail);
     let events = latest_events(view, detail);
@@ -1116,10 +1140,12 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         }
         div { class: if one_column { "ov one" } else { "ov" },
             div { class: "ov-main",
+                {own}
                 {main}
                 {events}
             }
             div { class: "ov-side",
+                {own_side}
                 if let Some(versions) = versions {
                     {versions}
                 }
@@ -2078,6 +2104,11 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
             ));
         }
     }
+    let own = super::argo_rollout::properties(view, detail);
+    let own = own
+        .into_iter()
+        .chain(super::application_set::properties(view, detail));
+    list.extend(own.map(|(label, value, mono)| Field { label, value, mono }));
     let metadata = &detail.metadata;
     if let Some(at) = metadata.deleting_at {
         list.push(Field::plain(

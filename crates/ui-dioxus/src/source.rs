@@ -1022,6 +1022,9 @@ pub struct HostData {
     pub release: Option<crate::helm::ReleaseData>,
     /// The versions of the Deployment open in the detail (see [`crate::rollout`]).
     pub rollout: Option<crate::rollout::RolloutData>,
+    /// The analyses and the versions of the Rollout of Argo Rollouts open in the detail (see
+    /// [`crate::argo_rollout`]).
+    pub rollout_runs: Option<crate::argo_rollout::RunsData>,
     /// The way of a request to the Service or from the Ingress open in the detail (see
     /// [`crate::reach`]).
     pub reach: Option<crate::reach::ReachData>,
@@ -1209,6 +1212,9 @@ impl HostData {
             | Event::ReleaseHidden { .. }) => crate::helm::apply(&mut self.release, event),
             event @ Event::RolloutUpdated { .. } => {
                 crate::rollout::apply(&mut self.rollout, event);
+            }
+            event @ Event::RolloutRunsUpdated { .. } => {
+                crate::argo_rollout::apply(&mut self.rollout_runs, event);
             }
             event @ Event::ReachUpdated { .. } => crate::reach::apply(&mut self.reach, event),
             event @ Event::DeletionUpdated { .. } => {

@@ -43,6 +43,8 @@
 
 pub mod access;
 pub mod actions;
+pub mod application_set;
+pub mod argo_rollout;
 pub mod argo_tabs;
 pub mod assistant;
 pub mod assistant_settings;
@@ -2321,7 +2323,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Compare && next.focus == Region::Table {
         next.compare.shown = Some(compare::shown(view));
     }
-    // And those of the two tabs of an Application.
+    // And those of the tabs of an Application, of a Rollout and of an ApplicationSet.
     argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
     next.overview.board = crate::overview::Board::default();

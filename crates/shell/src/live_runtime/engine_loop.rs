@@ -29,6 +29,7 @@ use super::{
     ConnectionUpdate, EngineInput, Interest, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews,
 };
 use crate::access::{AccessHost, Sees, is_access_command};
+use crate::argo_runs::ArgoRunsHost;
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::compare::{CompareHost, CompareTask, compare_request};
@@ -181,6 +182,7 @@ pub(crate) struct EngineLoop {
     release: ReleaseHost,
     /// The versions of the Deployment of the open detail.
     rollout: RolloutHost,
+    argo_runs: ArgoRunsHost,
     /// The way of a request from the Service, the Ingress or the HTTPRoute of the open
     /// detail.
     reach: ReachHost,
@@ -283,6 +285,7 @@ impl EngineLoop {
             secret_values: SecretValuesHost::new(),
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
+            argo_runs: ArgoRunsHost::new(),
             reach: ReachHost::new(),
             deletion: DeletionHost::new(),
             scaling: ScalingHost::new(),
@@ -440,6 +443,12 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.argo_runs.tick(now, connected, &self.kinds) {
+            let _ = self.io.send(IoCommand::ArgoRuns(task));
+        }
+        let runs_sent = self
+            .argo_runs
+            .flush(self.engine.generation(), &self.channels);
         let kinds = self.kinds.kinds();
         if let Some(task) = self.reach.tick(now, connected, self.engine.state(), kinds) {
             let _ = self.io.send(IoCommand::Reach(task));
@@ -529,6 +538,7 @@ impl EngineLoop {
             || values_sent
             || release_sent
             || rollout_sent
+            || runs_sent
             || reach_sent
             || deletion_sent
             || scaling_sent
@@ -817,6 +827,9 @@ impl EngineLoop {
                 if let Some(task) = self.rollout.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Rollout(task));
                 }
+                if let Some(task) = self.argo_runs.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::ArgoRuns(task));
+                }
                 if let Some(task) = self.reach.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Reach(task));
                 }
@@ -1099,6 +1112,7 @@ impl EngineLoop {
                 let actions = self.release.session_ended();
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
+                self.argo_runs.session_ended();
                 self.reach.session_ended();
                 self.deletion.session_ended();
                 self.scaling.session_ended();
@@ -1185,6 +1199,7 @@ impl EngineLoop {
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
+            EngineInput::ArgoRuns(input) => self.argo_runs.apply(input, now),
             EngineInput::Reach(input) => {
                 if let Some(task) = self.reach.apply(input, self.engine.state(), now) {
                     let _ = self.io.send(IoCommand::Reach(task));
@@ -1316,6 +1331,7 @@ impl EngineLoop {
                     let actions = self.release.session_ended();
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
+                    self.argo_runs.session_ended();
                     self.reach.session_ended();
                     self.deletion.session_ended();
                     self.scaling.session_ended();

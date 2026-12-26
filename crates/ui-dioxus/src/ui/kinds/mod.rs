@@ -399,7 +399,7 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         if show_conditions {
             section { class: "dsec",
                 h3 { "{conditions_title}" }
-                {conditions(view, &summary.conditions)}
+                {conditions(view, &summary.conditions, calm(summary))}
             }
         }
         if let Some(versions) = versions {
@@ -424,12 +424,18 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job.
+/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` of
+/// an ApplicationSet, `InvalidSpec` of a Rollout.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
             condition_type,
-            "NetworkUnavailable" | "ReplicaFailure" | "Failed" | "FailureTarget"
+            "NetworkUnavailable"
+                | "ReplicaFailure"
+                | "Failed"
+                | "FailureTarget"
+                | "ErrorOccurred"
+                | "InvalidSpec"
         )
 }
 
@@ -443,8 +449,21 @@ fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
     }
 }
 
-/// The conditions of an object (same look as the conditions of a Pod).
-fn conditions(view: &View, list: &[ConditionView]) -> Element {
+/// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
+/// "Completed", and nothing is wrong.
+fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
+    if summary.rollout.is_some() {
+        &["Paused", "Completed", "Healthy"]
+    } else if summary.application_set.is_some() {
+        &["RolloutProgressing"]
+    } else {
+        &[]
+    }
+}
+
+/// The conditions of an object (same look as the conditions of a Pod). The ones of the types
+/// `calm` have no tone.
+fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
     let catalog = view.catalog();
     if list.is_empty() {
         let text = catalog.text(keys::DETAIL_NO_CONDITIONS);
@@ -457,7 +476,12 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.condition_type, &condition.status).code();
+            let calm = calm.contains(&condition.condition_type.as_str());
+            let tone = if calm {
+                StatusTone::Done
+            } else {
+                condition_tone(&condition.condition_type, &condition.status)
+            };
             let status = catalog.text(condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -469,9 +493,10 @@ fn conditions(view: &View, list: &[ConditionView]) -> Element {
                 .map(|message| display_safe(message).into_owned());
             // The message of a condition in its bad state shows under it; any other in
             // the tooltip of its row.
-            let shown_message = message.clone().filter(|_| {
-                condition_tone(&condition.condition_type, &condition.status) != StatusTone::Good
-            });
+            let shown_message = message
+                .clone()
+                .filter(|_| !calm && tone != StatusTone::Good);
+            let tone = tone.code();
             let reason = reason.unwrap_or_default();
             let at = condition
                 .last_transition_at

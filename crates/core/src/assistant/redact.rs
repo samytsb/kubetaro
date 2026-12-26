@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use super::Caps;
 use crate::application::hide_source_settings;
+use crate::application_set::hide_set_values;
+use crate::argo_rollout::hide_analysis_values;
 use crate::auth::sanitize::{OpaqueRule, REDACTED, StderrScanner};
 
 /// What every redaction marker starts with (`[REDACTED]`, `[REDACTED PEM BLOCK]`).
@@ -196,10 +198,13 @@ fn seal_within(text: &str, cap: ResultCap, max_chars: usize) -> Sealed {
 
 /// Replaces what someone typed in `object` and that can be a password with `[REDACTED]`:
 /// the literal `value` of every item of every `env` array (Pods and every pod template;
-/// `valueFrom` stays), and the settings of every source of Argo CD (the Helm values of an
-/// Application, in its history too). Returns the values hidden.
+/// `valueFrom` stays), the settings of every source of Argo CD (the Helm values of an
+/// Application, in its history too), the arguments and the measures of the analyses of Argo
+/// Rollouts, and what the generators of an ApplicationSet give. Returns the values hidden.
 pub fn hide_typed_values(object: &mut Value) -> u32 {
-    let settings = hide_source_settings(object);
+    let settings = hide_source_settings(object)
+        .saturating_add(hide_analysis_values(object))
+        .saturating_add(hide_set_values(object));
     settings.saturating_add(hide_env_values(object))
 }
 
@@ -386,5 +391,21 @@ mod tests {
             format!("{sealed:?}"),
             format!("Sealed {{ chars: {}, hidden: 1 }}", sealed.chars())
         );
+    }
+
+    /// What an analysis is given and measures, and what a generator gives, are typed values
+    /// too.
+    #[test]
+    fn the_values_of_an_analysis_and_of_a_generator_are_hidden() {
+        let mut run = serde_json::json!({
+            "spec": {"args": [{"name": "token", "value": "s3cret"}]},
+            "status": {"metricResults": [{"measurements": [{"value": "s3cret"}]}]},
+        });
+        assert_eq!(hide_typed_values(&mut run), 2);
+        let mut set = serde_json::json!({"spec": {"generators": [
+            {"list": {"elements": [{"token": "s3cret"}]}},
+        ]}});
+        assert_eq!(hide_typed_values(&mut set), 1);
+        assert!(!format!("{run}{set}").contains("s3cret"));
     }
 }

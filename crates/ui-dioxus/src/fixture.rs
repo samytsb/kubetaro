@@ -42,7 +42,9 @@ use crate::source::{Fixture, HostData, KubeconfigSource};
 use crate::state::{DetailUi, Region, Screen, UiState};
 
 pub mod access;
+pub mod application_set;
 pub mod argo;
+pub mod argo_rollout;
 pub mod changes;
 pub mod compare;
 pub mod deletion;
@@ -1978,6 +1980,8 @@ pub fn resource_detail(
             pods: None,
             release: None,
             application: None,
+            rollout: None,
+            application_set: None,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(key.kind),

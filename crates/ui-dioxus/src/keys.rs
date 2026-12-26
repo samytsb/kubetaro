@@ -2302,7 +2302,10 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         }
     }
     // The filter being typed, then the keys of the rows.
-    if matches!(tab, DetailTab::Resources | DetailTab::History) {
+    if matches!(
+        tab,
+        DetailTab::Resources | DetailTab::History | DetailTab::Analyses | DetailTab::Applications
+    ) {
         let typing = ui.detail.as_ref().is_some_and(DetailUi::typing);
         let own = crate::argo_tabs::key(ui, input, cx.kinds);
         if own.handled || typing {

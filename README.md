@@ -85,7 +85,8 @@ a right-click on its row. A shell opens at the bottom of the window and stays wh
 around. No shell in the image? A debug container can bring one along. The Files tab of a Pod
 lets you look through a container and copy files in or out. Roll a Deployment back to the
 version that worked, or press `⌘K`, type "YAML" and paste a manifest. An Argo CD Application
-lists what it deploys and what it deployed before, and can go back to it. Custom resources are in
+lists what it deploys and what it deployed before, and can go back to it. A canary of Argo
+Rollouts shows the step it waits at and the check that stopped it. Custom resources are in
 the sidebar with everything else, and so are your Helm releases: change their values or their
 chart, see what it does before you send it, and roll back if you need to.
 
