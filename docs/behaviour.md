@@ -3540,10 +3540,11 @@ le message".
   assistant: they can hold a password. An address loses its user name and its password.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
-health, message, the ones to look at first. A click or Enter opens the Application. They come from
-`status.resources` of the ApplicationSet: the app sends nothing for them. Argo CD writes it since its
-version 2.12: before, the app says so rather than "none". 1 000 at most, then how many more; only
-the rows in view are drawn.
+health, message, the ones to look at first: each goes as in the list of Applications, and one that
+Argo CD cannot compare or judge comes before the healthy ones. A click or Enter opens the
+Application. They come from `status.resources` of the ApplicationSet: the app sends nothing for
+them. Argo CD writes it since its version 2.12: before, the app says so rather than "none". 1 000
+at most, then how many more; only the rows in view are drawn.
 
 **G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
 how many it takes at a time. One line says which step waits for which, and the names that are not

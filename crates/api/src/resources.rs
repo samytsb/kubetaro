@@ -545,6 +545,7 @@ pub struct ResourceSummary {
 /// generic table of their kind; their "Why?" reads the summary of an Application).
 pub mod argo {
     use super::ResourceId;
+    use crate::rows::Severity;
 
     /// The API group of Argo CD.
     pub const GROUP: &str = "argoproj.io";
@@ -555,6 +556,19 @@ pub mod argo {
     /// The id of the Applications kind.
     pub fn applications() -> ResourceId {
         ResourceId::of(GROUP, APPLICATIONS)
+    }
+
+    /// The severity of an Application from its sync and health statuses: a degraded or
+    /// missing health fails, out of sync or suspended needs attention, progressing is in
+    /// progress, synced and healthy is fine.
+    pub fn application_severity(sync: Option<&str>, health: Option<&str>) -> Severity {
+        match (sync, health) {
+            (_, Some("Degraded" | "Missing")) => Severity::Failing,
+            (Some("OutOfSync"), _) | (_, Some("Suspended")) => Severity::Warning,
+            (_, Some("Progressing")) => Severity::Progressing,
+            (Some("Synced"), Some("Healthy")) => Severity::Healthy,
+            _ => Severity::Unknown,
+        }
     }
 
     /// The columns of the `Table` of Applications (the printer columns of the CRD).
@@ -900,6 +914,20 @@ mod tests {
         assert_eq!(deployments, ResourceId::of("apps", "deployments"));
         assert_ne!(deployments, ResourceId::of("", "deployments"));
         assert_ne!(ResourceId::of("a", "bc"), ResourceId::of("ab", "c"));
+    }
+
+    #[test]
+    fn health_and_sync_give_the_severity_of_an_application() {
+        use argo::application_severity;
+        let severity = |sync, health| application_severity(Some(sync), Some(health));
+        assert_eq!(severity("Synced", "Healthy"), Severity::Healthy);
+        assert_eq!(severity("Synced", "Degraded"), Severity::Failing);
+        assert_eq!(severity("OutOfSync", "Missing"), Severity::Failing);
+        assert_eq!(severity("OutOfSync", "Healthy"), Severity::Warning);
+        assert_eq!(severity("Synced", "Suspended"), Severity::Warning);
+        assert_eq!(severity("Synced", "Progressing"), Severity::Progressing);
+        assert_eq!(severity("Unknown", "Unknown"), Severity::Unknown);
+        assert_eq!(application_severity(None, None), Severity::Unknown);
     }
 
     #[test]

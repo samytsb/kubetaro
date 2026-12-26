@@ -9,6 +9,7 @@ use kd_api::application_set::{
 };
 use kd_api::detail::{ConditionState, DetailTab, DetailView};
 use kd_api::resources::ResourceSummary;
+use kd_api::resources::argo::application_severity;
 use kd_api::rows::Severity;
 use kd_catalog::application::keys as argo;
 use kd_catalog::application_set::{keys, policy};
@@ -166,14 +167,10 @@ fn sync_class(application: &MadeApplication) -> &'static str {
     }
 }
 
-/// The class of a health.
+/// The class of a health, whatever the sync.
 fn health_class(application: &MadeApplication) -> &'static str {
-    let alone = MadeApplication {
-        health: application.health.clone(),
-        ..MadeApplication::default()
-    };
-    match application.health {
-        Some(_) => tone(alone.severity()),
+    match application.health.as_deref() {
+        Some(health) => tone(application_severity(Some("Synced"), Some(health))),
         None => "dim",
     }
 }
