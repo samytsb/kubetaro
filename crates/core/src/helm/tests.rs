@@ -9,6 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use futures_util::{StreamExt, stream};
 use kd_api::helm::{columns, is_release, release_key};
 use kd_api::resources::{CellValue, KindMode, KindStatus, ResourceKind};
 use kd_api::rows::Severity;
@@ -18,11 +19,13 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::content::decode;
+use super::list::{Releases, follow};
 use super::*;
 use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE};
 use crate::kinds::builtin_kinds;
-use crate::live::ApiTransport;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+use crate::live::{ApiTransport, RawObject, WatchEvent};
+use crate::model::time::parse_rfc3339_millis;
 use crate::resources::{KindFeed, ObjectOutcome, fetch_object, run_table};
 
 const WITNESS: &str = "kd-witness-helm-value";
@@ -203,6 +206,48 @@ async fn an_upgrade_and_an_uninstall_show_as_they_happen() {
     assert_eq!(
         feeds.last(),
         Some(&KindFeed::Delete(release_key("shop", "web")))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_operation_that_was_cut_becomes_a_warning_while_the_list_is_open() {
+    let of = |name: &str, status: &str| {
+        let secret = secret("shop", name, 2, status, "2");
+        WatchEvent::InitApplied(RawObject::from_json(secret.to_string()).expect("an object"))
+    };
+    let started = parse_rfc3339_millis("2026-03-02T10:00:00Z").expect("a time");
+    // What the API server sends of a release that stays as it is, and when.
+    let events = [
+        (0, WatchEvent::InitStarted),
+        (0, of("api", "deployed")),
+        (0, of("web", "pending-upgrade")),
+        (1, WatchEvent::InitDone),
+        (14, WatchEvent::Bookmark),
+        (15, WatchEvent::Bookmark),
+        (16, WatchEvent::Heartbeat),
+    ];
+    let mut minutes = events.clone().map(|(minute, _)| minute).into_iter();
+    let clock = move || started + minutes.next().expect("an event") * 60_000;
+    let events = stream::iter(events.map(|(_, event)| event)).chain(stream::pending());
+    let mut said = Vec::new();
+    let mut sink = |feed: KindFeed| said.push(feed);
+    let refresh = Notify::new();
+    let held = Releases::new(release_kind());
+    let table = follow(Box::pin(events), held, clock, &mut sink, &refresh);
+    let _ = tokio::time::timeout(Duration::from_secs(1), table).await;
+    let shown: Vec<_> = rows(&said)
+        .iter()
+        .map(|row| (row.key.name.as_str(), row.severity))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("api", Severity::Healthy),
+            ("web", Severity::Progressing),
+            ("web", Severity::Progressing),
+            ("web", Severity::Warning),
+            ("web", Severity::Warning),
+        ]
     );
 }
 

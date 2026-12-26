@@ -24,6 +24,7 @@ use kd_api::resources::{
     SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
 };
 use kd_api::text::display_safe;
+use kd_api::view::ListView;
 use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -138,7 +139,7 @@ impl Revision {
 // ---------------------------------------------------------------- the releases
 
 /// The releases of a list, by namespace and name, each with its revisions by number.
-struct Releases {
+pub(super) struct Releases {
     kind: ResourceKind,
     columns: Vec<ColumnDef>,
     held: BTreeMap<(String, String), BTreeMap<u32, Revision>>,
@@ -147,7 +148,7 @@ struct Releases {
 }
 
 impl Releases {
-    fn new(kind: ResourceKind) -> Self {
+    pub(super) fn new(kind: ResourceKind) -> Self {
         Releases {
             kind,
             columns: release_columns(),
@@ -279,13 +280,20 @@ pub async fn run_releases<F>(
                 ..WatchConfig::default()
             },
         );
-        follow(events, Releases::new(kind.clone()), &mut sink, &refresh).await;
+        let clock = || jiff::Timestamp::now().as_millisecond();
+        let held = Releases::new(kind.clone());
+        follow(events, held, clock, &mut sink, &refresh).await;
     }
 }
 
-/// Follows one watch until a new list is asked for.
-async fn follow<F>(mut events: WatchStream, mut held: Releases, sink: &mut F, refresh: &Notify)
-where
+/// Follows one watch until a new list is asked for. `clock` is the time of each event.
+pub(super) async fn follow<F>(
+    mut events: WatchStream,
+    mut held: Releases,
+    mut clock: impl FnMut() -> UnixMillis + Send,
+    sink: &mut F,
+    refresh: &Notify,
+) where
     F: FnMut(KindFeed) + Send,
 {
     // Whether a list ended (a refusal then concerns the watch), and whether the last
@@ -297,7 +305,7 @@ where
             event = events.next() => event,
             () = refresh.notified() => return,
         };
-        let now = jiff::Timestamp::now().as_millisecond();
+        let now = clock();
         if failed && !matches!(event, Some(WatchEvent::Error(_)) | None) {
             failed = false;
             sink(KindFeed::Status(KindStatus::Ok));
@@ -344,7 +352,14 @@ where
                     sink(held.news(&revision.release, now));
                 }
             }
-            Some(WatchEvent::Bookmark | WatchEvent::Heartbeat) => {}
+            // An operation that was cut sends no event, and becomes a warning with time alone.
+            Some(WatchEvent::Bookmark | WatchEvent::Heartbeat) => {
+                for row in held.rows(now) {
+                    if row.marks.contains(ListView::Progressing) {
+                        sink(KindFeed::Upsert(Box::new(row)));
+                    }
+                }
+            }
             Some(WatchEvent::Error(failure)) => {
                 failed = true;
                 sink(KindFeed::Status(status_of(&failure, listed)));
