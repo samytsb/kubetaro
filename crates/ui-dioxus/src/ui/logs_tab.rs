@@ -581,6 +581,7 @@ fn search(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 class: "mono",
                 value: "{draft}",
                 placeholder: "{placeholder}",
+                "aria-label": "{placeholder}",
                 spellcheck: "false",
                 autocomplete: "off",
                 onmounted: move |event| search_handle.set(Some(event.data())),

@@ -56,6 +56,14 @@ fn render_with(
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
+    // A field is named by what it asks for, whatever it holds.
+    for field in html.split("<input ").skip(1) {
+        let field = field.split('>').next().unwrap_or_default();
+        assert!(
+            !field.contains("placeholder=") || field.contains("aria-label="),
+            "{field}"
+        );
+    }
     // The window draws every page again, at least with the clock: a list where some elements
     // have a key and others none stops there, not here.
     dom.mark_all_dirty();
