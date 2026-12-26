@@ -158,7 +158,7 @@ fn the_flaws_of_an_image_and_the_checks_of_its_workload() {
             .all(|rule| rule.source == RuleSource::Trivy)
     );
     let rule = &report.rules[0];
-    assert!(rule.policy.starts_with("KSV"), "{rule:#?}");
+    assert!(rule.policy.starts_with("AVD-KSV-"), "{rule:#?}");
     assert!(!rule.title.is_empty());
     assert_eq!((rule.outcome, rule.total), (RuleOutcome::Fail, 1));
     assert_eq!(rule.objects[0].key.as_ref(), Some(&api), "{rule:#?}");
