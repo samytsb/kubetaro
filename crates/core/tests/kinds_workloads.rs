@@ -239,6 +239,42 @@ fn pod(name: &str, owner_kind: &str, owner: &str, uid_number: u32) -> serde_json
 }
 
 #[test]
+fn the_claims_of_a_stateful_set_follow_its_first_ordinal() {
+    let state = StateFixture::default().into_state();
+    let kinds = KindList {
+        kinds: builtin_kinds(),
+        ..KindList::default()
+    };
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows: &[],
+    };
+    let claims = |ordinals: serde_json::Value, replicas: i64| -> Vec<String> {
+        let set = json!({
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"replicas": replicas, "ordinals": ordinals,
+                "volumeClaimTemplates": [{"metadata": {"name": "data"}}]},
+        });
+        WorkloadKinds
+            .relations(&kind("statefulsets"), &set, &context)
+            .into_iter()
+            .filter(|related| related.kind_name == "PersistentVolumeClaim")
+            .map(|related| related.name)
+            .collect()
+    };
+    assert_eq!(
+        claims(json!({"start": 5}), 3),
+        ["data-web-5", "data-web-6", "data-web-7"]
+    );
+    assert_eq!(claims(json!(null), 2), ["data-web-0", "data-web-1"]);
+    assert_eq!(claims(json!({"start": 5}), 0), Vec::<String>::new());
+    assert_eq!(claims(json!({"start": i64::MAX}), 3), Vec::<String>::new());
+    assert_eq!(claims(json!({"start": 5}), 1_000).len(), 50);
+}
+
+#[test]
 fn a_deployment_finds_its_replica_sets_and_pods_and_template_references() {
     let fixture: StateFixture = serde_json::from_value(json!({
         "pods": [

@@ -784,7 +784,7 @@ fn deployment_relations(
 }
 
 /// A StatefulSet: its governing Service and the claims of its volume claim templates
-/// (`<template>-<name>-<ordinal>`).
+/// (`<template>-<name>-<ordinal>`, from the first ordinal of the set).
 fn stateful_set_relations(
     related: &mut Related,
     context: &RelationContext<'_>,
@@ -802,10 +802,11 @@ fn stateful_set_relations(
             service,
         );
     }
-    let replicas = int_at(object, &["spec", "replicas"]).unwrap_or(1).max(0);
-    let replicas = usize::try_from(replicas).unwrap_or(0).min(MAX_RELATED);
+    let replicas = int_at(object, &["spec", "replicas"]).unwrap_or(1);
+    let replicas = replicas.clamp(0, MAX_RELATED as i64);
+    let first = int_at(object, &["spec", "ordinals", "start"]).unwrap_or(0);
     for template in claim_template_names(object) {
-        for ordinal in 0..replicas {
+        for ordinal in first..first.saturating_add(replicas) {
             let claim = format!("{template}-{name}-{ordinal}");
             related.link(
                 context,
