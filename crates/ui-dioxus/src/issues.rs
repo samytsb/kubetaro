@@ -871,6 +871,9 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if input.is_char("w") {
         return KeyOutcome::handled(w_key(ui, list, cx.kinds));
     }
+    if input.is_char("Y") {
+        return KeyOutcome::handled(vec![Effect::OpenIncident(None)]);
+    }
     if input.is_char("y") {
         if !cx.chain_shown {
             return KeyOutcome::ignored();
@@ -941,6 +944,9 @@ pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
             }
         }
         return KeyOutcome::handled(Vec::new());
+    }
+    if input.is_char("Y") {
+        return KeyOutcome::handled(vec![Effect::OpenIncident(None)]);
     }
     if input.is_char("w") {
         let Some(list) = cx.issues else {

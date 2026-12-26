@@ -805,7 +805,7 @@ fn download_button(view: &View, buffer: &LogBuffer) -> Element {
 
 /// The time now on the wall clock, in milliseconds (the name of a download and its
 /// toast: the time of the user, whatever the clock of the host or the fixture).
-fn wall_clock() -> UnixMillis {
+pub(super) fn wall_clock() -> UnixMillis {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {

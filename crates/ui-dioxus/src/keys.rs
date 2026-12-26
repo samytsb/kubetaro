@@ -311,6 +311,8 @@ pub enum FocusTarget {
     Editor,
     /// The terminal of the panel of the shells (⌘5).
     Shell,
+    /// The text of the incident report ([`crate::incident`]).
+    IncidentText,
 }
 
 impl FocusTarget {
@@ -404,6 +406,9 @@ pub enum Effect {
     PaletteIndex(bool),
     /// Open the preview of the diagnostic report, as "⋯" does.
     OpenDiagnostic,
+    /// Open the incident report of this object, `None` for the problem highlighted on the page
+    /// of the problems ([`crate::ui::incident`]).
+    OpenIncident(Option<ObjectKey>),
     /// Scroll the palette so that its row `index` is visible (nearest edge).
     RevealPaletteRow(usize),
     /// Copy the chain the app already holds for the object of the detail (`y`, the
@@ -905,6 +910,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui.protected.chooser.is_some()
         || ui.port_forward.open.is_some()
         || ui.diagnostic.is_some()
+        || ui.incident.is_some()
         || ui.assistant.settings.is_some()
         || ui.prometheus_setting.is_some()
         || ui.language_menu.open
@@ -2366,6 +2372,11 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
             return KeyOutcome::handled(Vec::new());
         }
         return KeyOutcome::handled(select_tab(ui, table, wanted));
+    }
+    // `⇧Y`: the incident report of the object, when it fails.
+    if input.is_char("Y") {
+        let object = Some(detail.key.clone());
+        return KeyOutcome::handled(vec![Effect::OpenIncident(object)]);
     }
     // `y` copies the chain of the object from every tab where a chain applies (a Pod,
     // an ExternalSecret); the Why tab keeps its own `y` (the chain shown).

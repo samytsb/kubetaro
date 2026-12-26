@@ -147,6 +147,8 @@ pub enum RowAction {
     ShowValues(ObjectKey),
     /// "Copier la chaîne en Markdown".
     CopyChain(ObjectKey),
+    /// "Rapport d'incident…" of the problem the object is part of ([`crate::incident`]).
+    Incident(ObjectKey),
     /// "Redirection de port…": the request of `⇧F` (the host answers with the dialog).
     PortForward(ObjectKey),
     /// "Mettre à l'échelle…": the drawer of the workload and the dialog of its replicas.
@@ -333,6 +335,8 @@ pub struct RowSources<'a> {
     /// The state the app holds of an object ([`crate::actions::state_of`]): it picks
     /// "Cordonner…" or "Décordonner…", "Suspendre…" or "Reprendre…".
     pub state: &'a dyn Fn(&ObjectKey) -> crate::actions::ObjectState,
+    /// Whether the object is part of a problem ([`crate::incident::issue_about`]).
+    pub in_problem: &'a dyn Fn(&ObjectKey) -> bool,
     /// The contexts of the kubeconfig, in order.
     pub contexts: &'a [ContextItem],
     /// List every context with an empty query (no context open yet).
@@ -373,7 +377,15 @@ pub fn rows(ui: &PaletteUi, sources: &RowSources<'_>) -> Vec<PaletteRow> {
             let list = (sources.list_of)(&entry.key);
             let failing = entry.severity == Severity::Failing;
             let state = (sources.state)(&entry.key);
-            for action in object_actions_in(&entry.key, list, failing, state) {
+            let mut actions = object_actions_in(&entry.key, list, failing, state);
+            if (sources.in_problem)(&entry.key) {
+                // After "Open" and "Why?", before the actions of its kind.
+                let after =
+                    |action: &RowAction| !matches!(action, RowAction::Open(_) | RowAction::Why(_));
+                let at = actions.iter().position(after).unwrap_or(actions.len());
+                actions.insert(at, RowAction::Incident(entry.key.clone()));
+            }
+            for action in actions {
                 // The gate of the shared model: the reason of the button it stands for.
                 let disabled = action
                     .object_action()
@@ -864,6 +876,7 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
         }
         RowAction::SwitchNamespace => Vec::new(),
         RowAction::Diagnostic => vec![Effect::OpenDiagnostic],
+        RowAction::Incident(key) => vec![Effect::OpenIncident(Some(key))],
         RowAction::Assistant => crate::assistant::open(ui),
         RowAction::AssistantSettings => vec![Effect::OpenAssistantSettings],
         RowAction::PrometheusHistory => crate::prometheus_setting::open(ui),
@@ -1054,6 +1067,7 @@ mod tests {
                 Some((Code::ProtectedIdentityUnconfirmed, Params::new()))
             },
             state: &|_: &ObjectKey| crate::actions::ObjectState::default(),
+            in_problem: &|_: &ObjectKey| false,
             contexts: &[],
             all_contexts: false,
         }
@@ -1287,6 +1301,44 @@ mod tests {
         assert_eq!(
             disabled(|action| matches!(action, RowAction::PortForward(_))),
             None
+        );
+    }
+
+    /// "Incident report…" is on an object that is part of a problem only, after "Open" and
+    /// "Why?".
+    #[test]
+    fn an_object_of_a_problem_has_its_incident_report() {
+        let index = index();
+        let found = matcher::best(&index.entries, "db", RESOURCE_LIMIT);
+        let namespaces = NamespaceTarget::None;
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "db-proxy-0");
+        let mut ui = UiState::default();
+        ui.palette.query = "db".to_string();
+        ui.palette.resource = Some(pod.clone());
+        let in_problem = |key: &ObjectKey| key == &pod;
+        let source = RowSources {
+            in_problem: &in_problem,
+            ..sources(&index, &found, &[], &[], &namespaces)
+        };
+        let shown = rows(&ui.palette, &source);
+        let actions: Vec<_> = shown
+            .iter()
+            .filter(|row| row.group == Group::ActionsOn)
+            .collect();
+        let report = RowAction::Incident(pod.clone());
+        let at = actions.iter().position(|row| row.action == report);
+        let at = at.expect("the row of the report");
+        assert!(matches!(
+            actions[at - 1].action,
+            RowAction::Open(_) | RowAction::Why(_)
+        ));
+        let effects = run_row(&mut ui, actions[at], None);
+        assert!(effects.contains(&Effect::OpenIncident(Some(pod.clone()))));
+        let calm = sources(&index, &found, &[], &[], &namespaces);
+        assert!(
+            !rows(&ui.palette, &calm)
+                .iter()
+                .any(|row| row.action == report)
         );
     }
 

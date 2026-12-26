@@ -1100,6 +1100,9 @@ pub struct HostData {
     /// What the incident report is written with (`IncidentUpdated`): of the report whose
     /// number it carries.
     pub incident: Option<Box<kd_api::incident::IncidentFacts>>,
+    /// The report the host was asked for last, with its context generation
+    /// ([`crate::incident::due`]).
+    pub incident_sent: Option<(u64, u64)>,
     /// What the page "Compare" has on its two sides (`CompareUpdated`), kept once the page is
     /// closed: coming back shows it at once.
     pub compare: Option<Box<kd_api::compare::CompareReport>>,

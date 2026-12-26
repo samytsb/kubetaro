@@ -143,6 +143,10 @@ fn no_report_code_names_a_secret_value_path() {
         "shell/src/incident.rs",
         "shell/src/incident_host.rs",
         "shell/src/live_runtime/incident_io.rs",
+        "catalog/src/incident.rs",
+        "ui-dioxus/src/incident.rs",
+        "ui-dioxus/src/incident/parts.rs",
+        "ui-dioxus/src/ui/incident.rs",
     ] {
         let source = std::fs::read_to_string(crates.join(file)).expect(file);
         for needle in [

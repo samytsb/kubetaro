@@ -12,7 +12,7 @@ the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a req
 go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
 upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
-for the newer versions of the app. A change to a
+for the newer versions of the app, Y1 to Y9 for the incident report. A change to a
 rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -1091,7 +1091,8 @@ goes back to the region it came from). In the detail, `o` (or `d`)
 shows "Vue d'ensemble", `w` "Pourquoi" (only while the object fails: the tab is not
 there otherwise, D3), `e` "Événements", `l` "Logs", `f` "Fichiers" (a Pod), `r` "Ressources" and `h` "Historique" (an Application, G7) and `v` "YAML"; the arrows move to
 the next tab without asking for the chain (D3), or along a chain that stands from left to
-right (R3). In a list, `x` checks the selected row, ⇧↓ and
+right (R3), and `⇧Y` opens the incident report of the object, as it does for the problem highlighted on
+"Problèmes" (Y1). In a list, `x` checks the selected row, ⇧↓ and
 ⇧↑ extend the checks and ⌘A (Ctrl+A) checks every row shown (V10); in a text field ⌘A selects
 the text. Escape keeps its
 meaning everywhere. ⌘K, ⌘O, ⌘⇧N and ⌘J follow the produced character (Ctrl outside
@@ -1125,7 +1126,7 @@ only the actions of its kind (the model of the action bar, D1), each the one its
 or key runs: Ouvrir (↵, the
 detail), Pourquoi ça échoue ? (`w`, the "Why?" of a Pod or an ExternalSecret in its list;
 of an Application or a Certificate, its detail on the Why tab, R9; only for an object that fails, as the
-index of the host rates it), Logs (`l`, a Pod, a Deployment, a StatefulSet, a DaemonSet,
+index of the host rates it), Rapport d'incident… (`⇧Y`, an object that is part of a problem, Y1), Logs (`l`, a Pod, a Deployment, a StatefulSet, a DaemonSet,
 a ReplicaSet or a Job),
 Shell (`s`, a Pod; protected), Afficher les valeurs (a Secret: opens it and shows its
 values; one GET, not protected, D4), Copier la chaîne
@@ -1215,7 +1216,7 @@ in every place. "Listes" holds "Ouvrir le détail ↵", "Quitter le détail
 esc", "Vues enregistrées 1 … 4", the filter `/`, "Choisir les colonnes `c`",
 "Ouvrir le menu de la ligne ⇧F10 ou ≣" (V9), "Cocher la ligne `x`", "Étendre la sélection ⇧↑ ⇧↓",
 "Cocher toutes les lignes affichées ⌘A" and "Tout désélectionner esc" (V10), and tags `⇧R` "pas sur Problèmes"; "Problèmes" holds "Aller à Problèmes ⌘0", its tabs `1` … `3` and "Replier
-ou déplier un groupe" (← →), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
+ou déplier un groupe" (← →) and "Rapport d'incident… `⇧Y`" (Y1), pressed on the Issues screen by the same test. It is drawn from one table (`shortcuts::COLUMNS`),
 and a test presses every key it lists in every place it says the key works (the Pods,
 ESO and Applications lists and the sidebar for the views, where each digit must show its
 view, or keep it on a list with fewer; the Pods and ESO lists for
@@ -1862,7 +1863,7 @@ Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir
 pourquoi complet `w`", which asks for its detail as their views do, then its full
 "Pourquoi ?" replaces it; for a Deployment, a Node or a claim, a one-node "Pourquoi ?"
 (the object, its state, its message). A resolved issue is drawn as last seen, without
-its tone. Then "Ce qui a changé juste avant" (J5), "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
+its tone. Then "Ce qui a changé juste avant" (J5) and "Rapport d'incident…" (Y1), "Vérifier le droit" (I6) and the actions: "Ouvrir le <kind de la cause>
 ↵", "Copier la chaîne y", and "⋯" ("Copier en JSON" for a chain of the core, "Ouvrir un
 shell s" when a Pod is in the chain: the protected flow, unchanged, disabled with its
 reason).
@@ -3628,6 +3629,88 @@ notification of the system, no download: the app never updates itself.
 
 *What is saved*, in `[new_version]` of `preferences.toml`: `on`, `checked` (the time of the last
 request), `latest` and `dismissed`. No table until the switch is used.
+
+## Y1 to Y9: the incident report
+
+**Y1. What it is, and where it opens.** "Rapport d'incident…" writes a problem as one Markdown
+text, to paste in the channel or the ticket of the incident. Its button stands beside "Ce qui a
+changé juste avant" (J5): in the pane of a problem (I5), resolved ones included, and in the Overview of an
+object that fails. `⇧Y` opens it too, from the list of the problems, its pane and the detail, and
+the palette has it for an object that is part of a problem (K2). An object that is part of an
+open problem opens the report of that problem: the one it causes before one it is only touched
+by. An object that fails without one has a report of its own, with its state. A Service, an
+Ingress or an HTTPRoute whose way stops has one from now back: nobody records since when (W3).
+
+**Y2. The dialog.** On the left the text, exactly as it will be copied; over it, the field of the
+notes. On the right its length, its parts, each with a box and one line of what it holds, and
+what to know before pasting it (Y7). At the bottom its size, "Fermer", "Enregistrer en .md" and "Copier le
+rapport". The text has the focus and scrolls with the keys. Escape leaves the field of the
+notes, then closes. The locks of K5 hold while it is open.
+
+**Y3. One instant.** The report is about what the app held when it opened: the problem, its
+chain, its times and its language stay those of that instant, whatever moves behind. Each answer
+of the cluster (Y6) is taken once, then stays. So what was read is what is copied. To have a
+newer one, close it and open it again.
+
+**Y4. Its parts**, in this order. Each can be taken out; the title and the last line stay.
+
+| Part | What it says |
+|---|---|
+| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the root cause; how many objects; the container that fails, its restarts and how it ended last |
+| "Pourquoi" | the chain, as `y` copies it (R9) |
+| "Ce qui a changé juste avant" | the changes of J5, the last first |
+| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
+| "Logs" | the last lines of the container that fails, of the run before when it was started again |
+| "CPU et mémoire" | of its Pod: the figure at the start, the highest and the last one, each with its time, and the limits. No curve |
+| "Ce que l'app n'a pas vu" | the times without a record (J4) and the sources that could not be read (I2) |
+
+- *Which container.* Among the Pods of the problem: one that is not ready before one that came
+  back, one that wrote a log before one that never started, then the last that failed.
+- *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
+  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…". A part is never left out in
+  silence. A report copied before an answer came says that it was not read yet.
+- *Times* are those of the zone of the app, which the text names. A day that is not the one of
+  the report has its date.
+
+**Y5. Its length.** "Court" at first, to be read on a phone: 6 changes, 5 warnings, 20 log
+lines, and the long messages of the chain cut. "Complet": 40 changes, 20 warnings, every log
+line read (200 at most, 1 000 characters each) and the names of the objects. What was cut is
+counted: "… 12 lignes de plus", "et 2 de plus".
+
+**Y6. What is read.** The dialog asks when it opens, for what the app does not hold yet: the log
+(one `GET`, a second one when the kubelet no longer has the run before; 20 s at most) and, with a
+Prometheus picked (M7), the CPU and the memory of that Pod over the shortest period that holds the start.
+The warnings, the chain, the changes and the last hour of CPU and memory are held already. Nothing is watched, and
+closing the dialog stops what is being read ([network.md](network.md)).
+
+**Y7. What never gets in.**
+- *No value of a Secret, by construction*: the report has no way to ask for one, no type of it
+  can hold one, and a test refuses the names of the paths of these values in its code. A Secret
+  is its name and its keys.
+- *What looks like a secret is hidden* in every text of the cluster, names included, with the
+  redaction of the assistant (C3): `[REDACTED]`, marked in the dialog. It is done before a text is cut, so that no half
+  of a token stays. The dialog and the last line of the text say how many values were hidden,
+  and the dialog says that this is no guarantee: "relisez le texte avant de le coller".
+- *Neither the address of the API server, nor the account, nor a path of this computer.* The
+  address of the context is hidden where a message of the cluster holds it, and the name of a context that
+  `oc login` wrote loses its account. The names of the context, of the namespaces and of the
+  objects do get in, and the dialog says so.
+- *A text of the cluster stays a text*: it is in code or escaped, without control nor bidi
+  characters, and its blocks are longer than its backticks. It makes no title, link, image nor HTML.
+
+**Y8. The notes.** What was done, who was told: at the head of the text, as they were typed. Nothing is
+hidden in them, since they are the words of the user. They are kept while the dialog is open
+only, and never written on disk but in the file the user saves.
+
+**Y9. How it leaves.** By the hand of the user only: nothing is sent anywhere, and no assistant
+writes it (`kd_catalog::Catalog::write_incident` does, in the language of the app). "Copier le rapport"
+puts it in the clipboard and says so. "Enregistrer en .md" writes
+`~/Downloads/incident-<cause>-<yyyymmdd-hhmmss>.md` as D8 does: never over a file, readable by
+its owner only, with the toast of the downloads. A failure is said in the dialog. Without a
+downloads folder the button is not there.
+
+*To add a part*: one line in `incident::parts::PARTS` of the app, its function and its texts. Its box,
+its title and the tests of Y7 come with it.
 
 ## Other rules
 

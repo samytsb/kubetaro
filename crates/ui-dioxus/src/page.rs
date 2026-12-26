@@ -108,7 +108,7 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// (`assets/argo.css`), then what is
 /// not in a panel: the frame of the window (`assets/frame.css`: its layers, the sidebar,
 /// the main bar) and what lies over it (`assets/overlays.css`: dialogs, palette, sheet,
-/// menus, toasts).
+/// menus, toasts), the incident report last (`assets/incident.css`).
 pub const APP_CSS: &str = concat!(
     include_str!("../assets/app.css"),
     include_str!("../assets/overview.css"),
@@ -129,6 +129,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/argo.css"),
     include_str!("../assets/frame.css"),
     include_str!("../assets/overlays.css"),
+    include_str!("../assets/incident.css"),
 );
 
 /// The index page given to Dioxus, in the language the window opens in (the root

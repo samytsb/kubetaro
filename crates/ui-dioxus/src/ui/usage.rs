@@ -103,7 +103,7 @@ fn cores(catalog: &Catalog, milli: u32) -> String {
 }
 
 /// An amount in a sentence: "120m", "1,5 cœur", "812 Mi".
-pub(super) fn full(catalog: &Catalog, resource: Resource, amount: u32) -> String {
+pub(crate) fn full(catalog: &Catalog, resource: Resource, amount: u32) -> String {
     match resource {
         Resource::Cpu if amount >= 1_000 => catalog.text_count(
             room::keys::CORES,

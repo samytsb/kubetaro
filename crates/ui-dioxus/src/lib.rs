@@ -119,6 +119,7 @@ pub mod frame;
 pub mod fx;
 pub mod group;
 pub mod helm;
+pub mod incident;
 pub mod issues;
 pub mod key_store;
 pub mod keys;

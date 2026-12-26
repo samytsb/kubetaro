@@ -1,0 +1,60 @@
+/* ======================================================================
+   The incident report (Y1 to Y9 of docs/behaviour.md): the button that opens it, beside
+   "What changed just before", and its dialog. On the left, the notes and the text as it will
+   be copied; on the right, its length, its parts and what to know before pasting it. The
+   text scrolls, the dialog never does.
+   ====================================================================== */
+
+/* ---------- The two buttons under what fails ---------- */
+.inc-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 2px 0 var(--space-4); }
+.inc-links > .full-why { margin: 0; }
+.others + .inc-links { margin-top: var(--space-2); }
+.detail-body > .inc-links { flex: none; margin: 18px 0 0; }
+.detail-body > .pbanner + .inc-links { margin-top: 10px; }
+.detail-body > .inc-links + .osec { margin-top: 26px; }
+
+/* ---------- The dialog ---------- */
+.dialog.incident { top: max(6%, calc(var(--r-size-topbar) + var(--space-2))); bottom: 5%; width: 1000px; gap: var(--space-3); }
+.inc-head { flex: none; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.inc-head h2 { flex: none; }
+.inc-head .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); }
+.inc-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 20px; }
+.inc-left { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+
+.inc-notes {
+  flex: none; height: 58px; max-height: 40%; padding: 9px 12px; resize: vertical;
+  border: 0; border-radius: var(--r-radius-control); background: var(--hover-wash); box-shadow: inset 0 0 0 1px var(--line);
+  font: inherit; font-size: 13px; line-height: 1.5; color: var(--text);
+}
+.inc-notes::placeholder { color: var(--text-3); opacity: 1; }
+.inc-text {
+  flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 12px 16px;
+  border-radius: var(--r-radius-control); background: var(--well);
+  font-family: var(--mono); font-size: 12px; line-height: 1.62; letter-spacing: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.inc-text mark { padding: 0 2px; border-radius: 3px; background: var(--warning-wash); color: var(--warning-text); }
+
+.inc-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.inc-side > .segm { margin: 0; }
+.inc-parts { flex: none; display: flex; flex-direction: column; }
+.inc-part {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 6px 8px;
+  border: 0; border-radius: var(--r-radius-control); background: transparent; font: inherit; text-align: left; cursor: pointer;
+}
+.inc-part:hover { background: var(--hover-wash); }
+.inc-part > .box {
+  margin-top: 2px; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); color: var(--btn-text);
+}
+.inc-part > .box.on { background: var(--btn-bg); box-shadow: none; }
+.inc-part > .n { font-size: 13px; font-weight: 540; color: var(--text); }
+.inc-part > .s { grid-column: 2; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.inc-part > .s.miss { color: var(--warning-text); }
+.inc-safe { flex: none; margin-top: auto; padding: 11px 12px; display: flex; flex-direction: column; gap: var(--space-2); border-radius: var(--r-radius-table); background: var(--r-slab-wash); }
+.dialog .inc-safe p { font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.dialog .inc-safe p.hid { font-weight: 540; color: var(--warning-text); }
+
+.dialog.incident .dialog-actions { flex: none; align-items: center; margin-top: 2px; }
+.dialog.incident .size { min-width: 0; margin-right: auto; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.dialog.incident .size.copied { color: var(--good-text); }
+.dialog.incident .size.failed { color: var(--critical-text); overflow-wrap: anywhere; }

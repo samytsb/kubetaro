@@ -303,10 +303,11 @@ pub fn cursor(picker: &PickerState, rows: &[RowKey]) -> usize {
 }
 
 /// Opens the picker with its highlight on `highlighted` (see [`default_highlight`]):
-/// the palette, the shortcuts sheet and the preview of the diagnostic report close (a
-/// report of the context it may leave), the filter field takes the focus.
+/// the palette, the shortcuts sheet, the preview of the diagnostic report and the incident
+/// report close (reports of the context it may leave), the filter field takes the focus.
 pub fn open_picker(ui: &mut UiState, highlighted: Option<String>) -> Vec<Effect> {
     ui.diagnostic = None;
+    ui.incident = None;
     let mut effects = Vec::new();
     if ui.palette.open {
         ui.palette.open = false;

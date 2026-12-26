@@ -425,7 +425,7 @@ const LISTS: [Shortcut; 12] = [
 
 /// "Issues": the screen, its tabs and its groups (j/k, Enter, `w` and `y` work there
 /// as in the lists and the "Why?").
-const ISSUES: [Shortcut; 3] = [
+const ISSUES: [Shortcut; 4] = [
     line(
         Label::GoTo(Screen::Issues),
         Keys::One(Stroke::CommandDigit(0)),
@@ -439,6 +439,12 @@ const ISSUES: [Shortcut; 3] = [
     line(
         Label::Text(kd_catalog::issues::keys::SHORTCUT_FOLD),
         Keys::Each(&[Stroke::Left, Stroke::Right]),
+        Place::Issues,
+    ),
+    // On the detail of an object that fails too.
+    line(
+        Label::Text(kd_catalog::incident::keys::ACTION),
+        Keys::One(Stroke::Shift("y")),
         Place::Issues,
     ),
 ];

@@ -59,7 +59,8 @@ namespaces side by side, of one cluster or of two, and shows what is not the sam
 
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
-Markdown, ready to paste in the incident channel.
+Markdown, and **Incident report** writes the whole story, logs and changes included, ready to paste
+in the incident channel.
 
 ## Then look closer
 

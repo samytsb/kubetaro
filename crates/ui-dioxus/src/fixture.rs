@@ -50,6 +50,7 @@ pub mod fleet;
 pub mod group;
 pub mod helm;
 pub mod helm_change;
+pub mod incident;
 pub mod overview;
 pub mod reach;
 pub mod sizing;

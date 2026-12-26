@@ -71,9 +71,5 @@
 /* "Ce qui a changé juste avant", under what fails (the button of the issue pane), and on top
    of the Overview of an object, under its cause. */
 .full-why.chg-before { width: fit-content; max-width: 100%; align-self: flex-start; }
-.detail-body > .chg-before { flex: none; margin: 18px 0 0; }
-.detail-body > .pbanner + .chg-before { margin-top: 10px; }
-.detail-body > .chg-before + .osec { margin-top: 26px; }
-.others + .chg-before { margin-top: var(--space-2); }
 .chg-link { padding: 0; border: 0; background: transparent; font: inherit; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; cursor: pointer; }
 .chg-link:hover { color: var(--text); text-decoration-color: currentColor; }
