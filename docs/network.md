@@ -346,6 +346,23 @@ The app sends these requests for as long as a context is connected, on any scree
     the reading, the reading ends.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page, and never a value it does not show.
+- **"All my clusters".** Choosing the clusters of the page, starting the app and opening the page contact
+  nothing. "Read", "Read again", "Retry" and "Read them all" contact the clusters they name, once each:
+  - the app runs the exec plugin of the context, if you approved it as for any context, one login at a
+    time, and sends one `SelfSubjectReview` (`POST`, which creates nothing) for the name of your account;
+  - then GETs only: `/version`, `/apis/external-secrets.io`, `/apis/argoproj.io/v1alpha1` and
+    `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
+    Events with `involvedObject.kind=ExternalSecret` and of those with `type=Warning`; the metadata of the
+    Namespaces; the Nodes, the Deployments, the PersistentVolumeClaims, the Applications and the
+    Certificates as a `Table`. Those that are refused in the whole cluster are asked for in a few
+    namespaces: the one of the context, those of your settings and those that hold ExternalSecrets;
+  - **the metadata alone of the Secrets and the ConfigMaps**, never their content, only in the
+    namespaces of a problem that could come from one. Both show as `list` in the audit logs.
+  - Pages of 500, 40 at most and 60 s for each list (10 for a `Table`, 30 s each), 4 lists at a time,
+    120 s in all, two clusters at a time. The app then closes the connection. Nothing is watched, and
+    nothing is read again by itself. Leaving the page stops what is being read.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. Only the names of the contexts you chose are kept, in `preferences.toml`.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.

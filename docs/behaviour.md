@@ -11,7 +11,7 @@ the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a req
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
 go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
-upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
+upgrade, S1 to S10 for the page that compares two sides, Z1 to Z12 for the page of all the clusters, C1 to C6 for the cluster assistant, N1
 for the newer versions of the app. A change to a
 rule is written here first.
 
@@ -953,7 +953,7 @@ key that needs a cluster does nothing.
 where the contexts come from (one file: its path, the home folder as `~`; several: "3
 fichiers kubeconfig", their paths in a tooltip), then "Rien n'est contacté avant votre
 choix." with no context open, or "<name> est ouvert." once one is. The box: the filter
-field (focused at open; name and host, case-insensitive), the groups "Récents" (opened
+field (focused at open; name and host, case-insensitive), the line "Tous mes clusters" (Z1), the groups "Récents" (opened
 before in this app, most recent first, the open context first of all) and "Autres"
 (never opened, by name), the greyed
 contexts last in each group and a group without row not drawn; each row 54 px with its
@@ -1073,10 +1073,11 @@ popover of the list shown (V3), or the palette on the namespaces elsewhere (K3);
 the Overview `1` to `3` set the period of the charts, and `T` and `w` show a chart as a
 table and open the main issue (O6); `b` folds and unfolds the sidebar on every screen, but
 in a text field (O9);
-G then I, C, P, E or O within one second shows "Problèmes" (the Issues screen, I1), "Ce qui a
-changé" (J1), Pods, the External Secrets view or "Vue d'ensemble", as their sidebar entries do (any other
+G then I, C, P, E, O or A within one second shows "Problèmes" (the Issues screen, I1), "Ce qui a
+changé" (J1), Pods, the External Secrets view or "Vue d'ensemble", as their sidebar entries do, and "Tous mes
+clusters" (Z1) (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
-of a capital included, does not; after one second, I, C, P, E and O are just themselves
+of a capital included, does not; after one second, I, C, P, E, O and A are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
 (Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list, or the checked rows when there are two or more and the selected row
@@ -1193,7 +1194,7 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 
 **K6. Shortcuts sheet.** About 860 px wide, centred on the window, over the scrim: three
 columns, "Partout", "Listes", "Pourquoi", "Problèmes" and "Ce qui a changé" (its tabs `1` … `5`
-and its next period `p`), "Objet", "Logs", "Fichiers" and "Application Argo CD" (the keys of G7), and the note that the
+and its next period `p`), "Objet", "Logs", "Fichiers", "Application Argo CD" (the keys of G7) and "Tous mes clusters" (`r`, Z3), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
 the focus, and Enter alone never confirms). "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
@@ -3484,6 +3485,91 @@ copy.
 object, the objects of one side, how many are the same, what was not read or not compared and what
 the page does not say. A table cut at 200 lines says how many are missing. The hidden groups stay out of it, and it names them. A value the page does not show is not in the
 copy either.
+
+## Z1 to Z12: all my clusters
+
+**Z1. The page.** "Tous mes clusters" has one row for each context the user put there: what its cluster
+has open as problems, read once, on a click. It is reached from the line at the top of the list of the
+contexts (P3), from the palette once something is typed, and with G then A. It has no entry in the sidebar: that one is about
+the cluster that is open.
+- The line of the list says how many clusters the page has and when they were read. ↑ from the first
+  context goes to it. It hides while the field filters.
+- **It works before any context is open.** The list of the contexts is behind it then: Escape, ⌘O and
+  every other way lead back there.
+
+**Z2. The contexts of the page.** None at first: the page offers those of the kubeconfig, with a field,
+"Tout cocher", and what each one signs in with. ↑ ↓ move, Enter ticks, ⌘Enter puts them on the page,
+Escape gives up. "Choisir les clusters" comes back to it.
+- Choosing contacts nothing. A context the app cannot sign in to is shown and cannot be ticked.
+- They are kept in `preferences.toml` (`clusters`, the names of the contexts, no line while there is
+  none), and nothing else of the page is.
+- A context that is no longer in the kubeconfig keeps its row, which says so, with "Retirer".
+
+**Z3. Nothing is contacted before a click.** Neither the start of the app nor the opening of the page
+reads anything: it shows what it knows, and "Pas encore lu". "Lire" reads one cluster, "Tout lire" (`r`)
+all of them but the one that is open. Nothing is read again by itself, and the page sends no
+notification.
+
+**Z4. One reading.** A cluster is reached as the other side of Compare is (S7): a connection of its own,
+with the same kubeconfig files, plugin folders and approvals as when it is opened. It is asked for its
+version, then for one list of each kind the problems come from.
+- **The connection is closed as soon as the lists are read**, and only then does the row show them.
+- Two clusters are read at a time, 4 lists at a time in each. Limits: 40 pages of 500 objects and 60 s
+  for a list, 120 s for a cluster once it answered.
+- "Arrêter" ends all that is being read; so do leaving the page and quitting the app. The plugins
+  are stopped and the connections closed. What was read before stays.
+
+**Z5. One approval, one login at a time.** An exec plugin that was not approved never runs: the dialog of
+L4 asks first, with the name of the cluster, and says how many others wait for their turn. "Passer ce
+cluster" (Escape) runs nothing and goes on with the next one.
+- A cluster whose plugin runs holds the turn from its approval to the end of its login: a second
+  question, or a second page of the browser, never comes meanwhile. The code and the address show on its
+  row, under its name.
+- The contexts without a plugin come first, then those whose plugin was approved already.
+- The dialog shows on this page only.
+
+**Z6. The same problems as once it is open.** The problems are worked out by the functions of the page
+"Problèmes" (I1 to I8), on the same lists. What one reading cannot know:
+- A problem the cluster gives no time for has no age, and nothing is "résolu": nobody watched before.
+- A Deployment that is a moment behind its Pods counts at once; the page "Problèmes" waits a minute.
+- When the account may not list a kind in the whole cluster, it is read in the namespace of the context,
+  in those of the settings and in those that hold ExternalSecrets. The ones the user picked in that
+  cluster (V3) are not used.
+
+**Z7. A row.** The name, the version, the Nodes and how many are not ready; "2 critiques et 3 à
+regarder", the three worst with their namespace and their age, "et 2 autres"; "Lu à 14:05", and a button.
+Before it was read, how the context signs in stands in place of the version.
+- The hexagon says the worst of what was read: critical, to look at, a green tick for nothing, a ring
+  when that is not known.
+- The clusters with critical problems come first, the most of them first, then those with something to look at, those
+  read in part, those that failed, those nobody read, those with nothing, and the old readings.
+- **The rows keep their places while something is read**: none moves under the pointer.
+- The sentence over the rows adds up what was read, and the one under it says what it leaves out.
+
+**Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
+passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
+and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
+lu". The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
+them, read whole and lately.
+
+**Z9. A cluster that cannot be read** is a row that says why, in the words of the live mode, and when it
+was tried. "Réessayer" tries again. It stops nothing else, and its last reading is still told in one
+line.
+
+**Z10. An old reading.** After 30 minutes a reading is dimmed and says its age ("Lu il y a 45 min"). It
+goes last, the sentence does not count it, and its button is "Relire".
+
+**Z11. Going there.** "Ouvrir" (Enter) opens the context as the list of the contexts does (L2) and shows
+its page "Problèmes". On one of the problems, that one is selected once its lists are there; it is
+waited for one minute, and no longer once the user selected another.
+- When the namespaces saved for that context would hide the problem, they are widened for this time.
+  The saved choice stays.
+- The row of the open cluster ("ouvert") is what the window knows of it, live. It is never read again,
+  and "Ouvrir" shows its page "Problèmes" at once.
+
+**Z12. What stays.** What was read stays in memory until the app quits, also when another context is
+opened. A context taken off the page is forgotten. None of it goes to the disk, to the log, to
+the diagnostic report, to "Ce qui a changé" or to the assistant.
 
 ## C1 to C6: the cluster assistant
 
