@@ -1,0 +1,159 @@
+# A plain Prometheus for the tests of the usage: the two cAdvisor metrics of the kubelet,
+# read every 10 s, over a week that was written before it starts.
+#
+# The week: a real cluster of a test is a few minutes old, and the right-sizing asks for five
+# days. `past` writes one sample every two minutes for two Pods that never existed, named as
+# the ones of the Deployments of `kind_metrics.rs` (which say what comes of it):
+#   kd-it-usage/tight  190 thousandths of a core, 300 MiB
+#   kd-it-usage/roomy   20 thousandths of a core, 100 MiB
+# and `blocks` makes the storage of Prometheus from them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: kd-it-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kd-it-prometheus
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kd-it-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kd-it-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: kd-it-monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+  namespace: kd-it-monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 10s
+      scrape_timeout: 5s
+    scrape_configs:
+      - job_name: cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          insecure_skip_verify: true
+        kubernetes_sd_configs:
+          - role: node
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: container_cpu_usage_seconds_total|container_memory_working_set_bytes
+            action: keep
+  past.sh: |
+    set -eu
+    # From seven days and one hour ago to ten minutes ago.
+    now=$(date +%s)
+    start=$(((now - 7 * 86400 - 3600) / 60 * 60))
+    end=$((now - 600))
+    awk -v start="$start" -v end="$end" '
+      function labels(name, pod) {
+        return "{container=\"" name "\",id=\"/kd-it/" pod "\",namespace=\"kd-it-usage\",pod=\"" pod "\"}"
+      }
+      function memory(name, pod, mib,    at) {
+        for (at = start; at <= end; at += 120)
+          printf "container_memory_working_set_bytes%s %d %d\n", labels(name, pod), mib * 1048576, at
+      }
+      function cpu(name, pod, cores,    at) {
+        for (at = start; at <= end; at += 120)
+          printf "container_cpu_usage_seconds_total%s %.3f %d\n", labels(name, pod), (at - start) * cores, at
+      }
+      BEGIN {
+        print "# TYPE container_memory_working_set_bytes gauge"
+        memory("tight", "tight-5d4f7c8b9d-x2x4z", 300)
+        memory("roomy", "roomy-6c5b8d9f7c-k7m2p", 100)
+        print "# TYPE container_cpu_usage_seconds counter"
+        cpu("tight", "tight-5d4f7c8b9d-x2x4z", 0.19)
+        cpu("roomy", "roomy-6c5b8d9f7c-k7m2p", 0.02)
+        print "# EOF"
+      }' > /data/past.txt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: kd-it-monitoring
+  labels: {app.kubernetes.io/name: prometheus}
+spec:
+  selector: {app.kubernetes.io/name: prometheus}
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: kd-it-monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: prometheus}
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+      initContainers:
+        - name: past
+          image: __KD_IT_BUSYBOX_IMAGE__
+          command: [sh, /etc/prometheus/past.sh]
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus}
+            - {name: data, mountPath: /data}
+        - name: blocks
+          image: __KD_IT_PROMETHEUS_IMAGE__
+          command: [promtool, tsdb, create-blocks-from, openmetrics, /data/past.txt, /data/tsdb]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      containers:
+        - name: prometheus
+          image: __KD_IT_PROMETHEUS_IMAGE__
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/data/tsdb
+            - --storage.tsdb.retention.time=15d
+          ports:
+            - {name: http, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          configMap: {name: prometheus}
+        - name: data
+          emptyDir: {}

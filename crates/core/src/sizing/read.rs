@@ -92,9 +92,16 @@ impl Measures {
                 used.memory_mib = Some((sample.value / (1024.0 * 1024.0)).ceil() as u32);
             }
             Asked::Hours => used.hours = sample.value.round() as u32,
-            Asked::Cpu => used.cpu_milli = Some((sample.value * 1_000.0).ceil() as u32),
+            Asked::Cpu => used.cpu_milli = Some(whole_milli(sample.value)),
         }
     }
+}
+
+/// `cores` in thousandths, rounded up. A rate is a division: 20 thousandths come as
+/// 20.000000000005, and what is under a thousandth of a thousandth is not one more.
+fn whole_milli(cores: f64) -> u32 {
+    // `as` keeps a number too large at the largest one.
+    ((cores * 1_000_000.0).round() / 1_000.0).ceil() as u32
 }
 
 /// Reads what the containers of `namespaces` used over the 7 days before `now`, with three

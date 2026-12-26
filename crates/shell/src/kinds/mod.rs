@@ -63,6 +63,10 @@ use serde_json::Value;
 /// How often the Pods of the workload of the open detail are looked at again.
 const DETAIL_PODS_REFRESH_MS: i64 = 500;
 
+/// The shortest time between two reads of the open detail, in milliseconds, when its object
+/// changes often (a rollout, a sync).
+const DETAIL_READ_AGAIN_MS: i64 = 2_000;
+
 /// One running table: a kind in a namespace (`None`: every namespace).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TableRef {
@@ -178,6 +182,12 @@ struct OpenDetail {
     pods: Option<WorkloadPods>,
     /// When its Pods were last looked at.
     pods_at: UnixMillis,
+    /// Its row changed since the object was asked for: to read again.
+    changed: bool,
+    /// The object is asked for, and not answered yet.
+    reading: bool,
+    /// When it was last asked for.
+    read_at: UnixMillis,
 }
 
 /// One kind of the issuance chain of an open Certificate: `plural.group`, and its
@@ -428,7 +438,8 @@ impl KindHost {
                     self.pending.push(KindAction::Start { table, kind });
                 }
             }
-            if let Some(detail) = &self.detail {
+            if let Some(detail) = &mut self.detail {
+                detail.reading = true;
                 self.pending.push(KindAction::FetchDetail {
                     request: detail.request,
                     kind: detail.kind.clone(),
@@ -676,6 +687,9 @@ impl KindHost {
             chain,
             pods: None,
             pods_at: now,
+            changed: false,
+            reading: self.connected,
+            read_at: now,
         });
         if self.connected {
             self.pending.push(KindAction::FetchDetail {
@@ -814,6 +828,7 @@ impl KindHost {
                 if detail.request != request {
                     return;
                 }
+                detail.reading = false;
                 match outcome {
                     ObjectOutcome::Found(object) => {
                         detail.object = Some(Ok(object));
@@ -837,6 +852,20 @@ impl KindHost {
             // A table stopped meanwhile.
             return;
         };
+        // The version of the object open in the detail, before and after.
+        let open_object = self
+            .detail
+            .as_ref()
+            .filter(|detail| detail.kind.id == table.kind)
+            .map(|detail| detail.key.clone());
+        let row_version = |cache: &TableCache| {
+            open_object
+                .as_ref()
+                .and_then(|key| cache.rows.get(key))
+                .map(|row| row.resource_version.clone())
+        };
+        let row_before = row_version(cache);
+        let first_list = cache.mode.is_none();
         // The version of the release open in the detail, before and after.
         let open_release = self
             .detail
@@ -854,6 +883,7 @@ impl KindHost {
         // The first list of a table is no news of the release: its detail was just read.
         let first_seen = before.is_none() && matches!(feed, KindFeed::ListDone { .. });
         let release_changed = version(cache) != before && !first_seen;
+        let row_changed = row_version(cache) != row_before && !first_list;
         self.revision += 1;
         // Whether the list of every namespace can serve one namespace (the next tick
         // moves the open kind to the table it needs).
@@ -889,11 +919,15 @@ impl KindHost {
             if (release_changed || own_row && chain.is_some()) && self.connected {
                 self.last_request += 1;
                 detail.request = self.last_request;
+                detail.reading = true;
                 self.pending.push(KindAction::FetchDetail {
                     request: detail.request,
                     kind: detail.kind.clone(),
                     key: detail.key.clone(),
                 });
+            } else if row_changed {
+                // Any other object: read again by the next tick that can.
+                detail.changed = true;
             }
         }
         if self.namespace_source.as_ref() == Some(&table) {
@@ -961,6 +995,7 @@ impl KindHost {
             self.revision += 1;
             self.pending.push(KindAction::Stop { table });
         }
+        self.read_detail_again(now);
         let generation = engine.generation();
         let mut sent = false;
         if self.kinds_changed {
@@ -989,6 +1024,27 @@ impl KindHost {
         }
         sent |= self.publish_detail(now, engine, channels);
         sent
+    }
+
+    /// Reads the object of the open detail again once its row changed: one read at a time,
+    /// and not more often than [`DETAIL_READ_AGAIN_MS`]. What was read stays shown meanwhile.
+    fn read_detail_again(&mut self, now: UnixMillis) {
+        let Some(detail) = &mut self.detail else {
+            return;
+        };
+        // A clock that went back waits for nothing.
+        let too_soon = (detail.read_at..detail.read_at + DETAIL_READ_AGAIN_MS).contains(&now);
+        if !detail.changed || detail.reading || too_soon || !self.connected {
+            return;
+        }
+        self.last_request += 1;
+        detail.request = self.last_request;
+        (detail.changed, detail.reading, detail.read_at) = (false, true, now);
+        self.pending.push(KindAction::FetchDetail {
+            request: detail.request,
+            kind: detail.kind.clone(),
+            key: detail.key.clone(),
+        });
     }
 
     fn publish_detail(

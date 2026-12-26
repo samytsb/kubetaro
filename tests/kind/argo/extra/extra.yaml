@@ -1,0 +1,7 @@
+# The second source of the Application that has several.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: extra
+data:
+  version: extra
