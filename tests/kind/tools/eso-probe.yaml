@@ -1,0 +1,12 @@
+# Sent as a dry run only: accepted once the webhook of External Secrets answers.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: kd-it-probe
+  namespace: default
+spec:
+  provider:
+    fake:
+      data:
+        - key: probe
+          value: probe

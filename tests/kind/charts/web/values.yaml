@@ -1,0 +1,7 @@
+# The tests give the image, pinned in tests/kind/tools.env.
+image: ""
+replicas: 1
+greeting: hello
+password: ""
+# What the job that runs before an upgrade does: `none`, `ok` or `fail`.
+hook: none

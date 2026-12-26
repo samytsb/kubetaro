@@ -1,0 +1,14 @@
+# The second version: a setting changes, and an object is new.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+data:
+  version: two
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: only-in-two
+data:
+  version: two

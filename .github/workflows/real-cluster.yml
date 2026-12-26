@@ -1,0 +1,185 @@
+# The integration tests on a real Kubernetes cluster: one that kind makes on the runner, and
+# that goes with it. What they cover, and what they do not: tests/kind/README.md.
+#
+# One job builds the tests; then one job per tool, each with its own runner and its own
+# cluster, so that one failure hides no other. The tools and the images are pinned
+# (tests/kind/versions.env, tests/kind/tools.env) and checked against their SHA-256.
+#
+# It takes long and needs the network, so it does not run on each push: only on a branch
+# named real-cluster/<something>, or by hand.
+#
+# There is no secret here. The logs are public: on a failure they show the nodes, the Pods,
+# the events and the states of the objects of the tools, never a kubeconfig nor a Secret.
+name: Real cluster
+
+on:
+  push:
+    branches: ["real-cluster/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-cluster-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build the tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Smaller programs to hand over; a panic still says its line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain (rustup is preinstalled)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        run: |
+          cargo test --no-run --locked -p kd-core -p kd-shell --test 'kind_*' \
+            --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.json"
+      # The folder of the repository is the same on each runner: the paths stay true.
+      - name: Pack
+        run: |
+          jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null)
+            | "\(.target.name) \(.manifest_path | sub("/Cargo.toml$"; "")) \(.executable)"' \
+            "$RUNNER_TEMP/build.json" | sort > target/kind-tests.txt
+          cat target/kind-tests.txt
+          cut -d ' ' -f 3 target/kind-tests.txt | sed "s|^$GITHUB_WORKSPACE/||" > "$RUNNER_TEMP/files"
+          printf 'target/debug/kd\ntarget/kind-tests.txt\n' >> "$RUNNER_TEMP/files"
+          tar -czf "$RUNNER_TEMP/kind-tests.tar.gz" -T "$RUNNER_TEMP/files"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-tests
+          path: ${{ runner.temp }}/kind-tests.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  cluster:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The engine and the live host, on the fixtures of `it.sh load`.
+          - name: The app
+            fixtures: true
+            tests: >-
+              kind_eso kind_golden kind_identity kind_watch
+              kind_live kind_pause kind_probe kind_rbac kind_restart
+          # What needs no tool; the restricted account comes from the fixtures.
+          - name: Pods and workloads
+            fixtures: true
+            for: plain
+            tests: kind_pods kind_workloads
+          - name: Helm 3
+            helm: 3
+            for: helm
+            tests: kind_helm
+          - name: Helm 4
+            helm: 4
+            for: helm
+            tests: kind_helm
+          - name: Argo CD
+            tool: argo-cd
+            for: argo-cd
+            tests: kind_argo
+          - name: External Secrets 2
+            tool: external-secrets-2
+            for: external-secrets
+            tests: kind_external_secrets
+          - name: External Secrets 3
+            tool: external-secrets-3
+            for: external-secrets
+            tests: kind_external_secrets
+          - name: cert-manager
+            tool: cert-manager
+            for: cert-manager
+            tests: kind_cert_manager
+          - name: metrics-server and Prometheus
+            tool: metrics
+            for: metrics
+            tests: kind_metrics
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kind-tests
+          path: ${{ runner.temp }}/tests
+      - name: Unpack the tests
+        run: |
+          tar -xzf "$RUNNER_TEMP/tests/kind-tests.tar.gz"
+          mkdir -p target/tmp
+      - name: Install kind, kubectl and helm (pinned)
+        env:
+          HELM_MAJOR: ${{ matrix.helm || '4' }}
+        run: |
+          tests/kind/ci-tools.sh "$RUNNER_TEMP/bin" "$HELM_MAJOR"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # it.sh never pulls an image by itself.
+      - name: Pull the node image (pinned)
+        run: |
+          . tests/kind/versions.env
+          docker pull --quiet "$KIND_NODE_IMAGE"
+      - name: Create the cluster
+        run: tests/kind/it.sh up
+      - name: Pull the image of the test Pods (pinned)
+        if: matrix.for
+        env:
+          KD_IT_PULL: "1"
+        run: tests/kind/tools.sh image
+      - name: Load the fixtures
+        if: matrix.fixtures
+        run: tests/kind/it.sh load
+      - name: Install the tool (pinned)
+        if: matrix.tool
+        env:
+          KD_IT_PULL: "1"
+          TOOL: ${{ matrix.tool }}
+        run: tests/kind/tools.sh "$TOOL"
+      - name: Tests
+        timeout-minutes: 30
+        env:
+          KD_IT_KIND: "1"
+          KD_IT_TOOLS: ${{ matrix.for }}
+          # What Argo CD deploys: tests/kind/argo of this commit.
+          KD_IT_ARGO_REPO: ${{ github.server_url }}/${{ github.repository }}.git
+          KD_IT_ARGO_REVISION: ${{ github.sha }}
+          TESTS: ${{ matrix.tests }}
+        run: |
+          read -ra tests <<< "$TESTS"
+          tests/kind/ci-run.sh "$GITHUB_WORKSPACE/target/kind-tests.txt" "${tests[@]}"
+      # Names and states only: no describe, no YAML, no Secret, no log of a Pod.
+      - name: What the cluster looks like
+        if: failure()
+        run: |
+          show() {
+            echo "--- $*"
+            kubectl --kubeconfig private/kd-it.kubeconfig --context kind-kd-it \
+              --request-timeout=30s "$@" 2>&1 | tail -n 100 || true
+          }
+          show get nodes -o wide
+          show get pods --all-namespaces -o wide
+          show get events --all-namespaces --sort-by=.lastTimestamp
+          for kind in applications.argoproj.io externalsecrets.external-secrets.io \
+            secretstores.external-secrets.io certificates.cert-manager.io \
+            certificaterequests.cert-manager.io; do
+            show get "$kind" --all-namespaces
+          done
+      - name: Remove the cluster
+        if: always()
+        run: tests/kind/it.sh down
