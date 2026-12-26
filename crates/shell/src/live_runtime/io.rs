@@ -573,7 +573,10 @@ impl Io {
                 };
             }
         };
-        self.update(ConnectionUpdate::Context(target.name.clone()));
+        self.update(ConnectionUpdate::Context {
+            name: target.name.clone(),
+            kubeconfig_files: target.kubeconfig_files.clone(),
+        });
         self.update(ConnectionUpdate::Namespace(target.spec.namespace.clone()));
         self.update(ConnectionUpdate::TlsVerificationDisabled(
             target.spec.target.is_insecure(),

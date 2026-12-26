@@ -96,7 +96,8 @@ pub(crate) struct LoopParts {
     pub(crate) tick_ms: u64,
     pub(crate) event_capacity: usize,
     pub(crate) context: Option<String>,
-    /// The kubeconfig files of the app (the command to copy when kubectl is missing).
+    /// The kubeconfig files of the app (the command to copy when kubectl is missing), until
+    /// [`ConnectionUpdate::Context`] gives those of the attempt.
     pub(crate) kubeconfig_files: Vec<PathBuf>,
     /// The settings (the exec shell).
     pub(crate) settings: Settings,
@@ -221,9 +222,6 @@ pub(crate) struct EngineLoop {
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
     assistant: AssistantHost,
-    /// The context the host was built for: the context the protected actions and the
-    /// port-forwards run in (`None`: they answer `protected.offline`).
-    protected_context: Option<String>,
     /// The namespace the context names.
     context_namespace: Option<String>,
     /// The claim on the partition folder of the engine's store.
@@ -246,7 +244,7 @@ impl EngineLoop {
     /// The loop, before its thread starts.
     pub(crate) fn new(parts: LoopParts) -> Self {
         let connection = ConnectionStatus {
-            context: parts.context.clone(),
+            context: parts.context,
             state: ConnectionState::Starting,
             ..ConnectionStatus::default()
         };
@@ -314,7 +312,6 @@ impl EngineLoop {
             incident: IncidentHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
-            protected_context: parts.context,
             context_namespace: None,
             claim: parts.claim,
             store_check: StoreCheck::new(system_now()),
@@ -449,7 +446,6 @@ impl EngineLoop {
         let gate = group_gate(
             &self.connection,
             self.connection.state == ConnectionState::Connected,
-            self.protected_context.as_deref(),
         );
         for task in self.forwards.tick(now, &gate, self.engine.state()) {
             let _ = self.io.send(IoCommand::PortForward(task));
@@ -731,7 +727,7 @@ impl EngineLoop {
             {
                 let gate = SecretValuesGate {
                     connected: self.session_open,
-                    context: self.protected_context.as_deref(),
+                    context: self.connection.context.as_deref(),
                     open_detail: self.detail.open_key(),
                     engine_held: matches!(&message.body, Command::ShowSecretValues { secret }
                         if self.engine.state().secrets.contains_key(secret)),
@@ -828,7 +824,7 @@ impl EngineLoop {
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
-                    context: self.protected_context.as_deref(),
+                    context: self.connection.context.as_deref(),
                     exec: ExecGate {
                         kubectl_found: self.kubectl_found,
                         path_source: self.path_source.as_deref(),
@@ -865,7 +861,7 @@ impl EngineLoop {
                 let gate = Gate {
                     connected: self.connection.state == ConnectionState::Connected,
                     identity: &self.connection.identity,
-                    context: self.protected_context.as_deref(),
+                    context: self.connection.context.as_deref(),
                     exec: ExecGate {
                         kubectl_found: self.kubectl_found,
                         path_source: self.path_source.as_deref(),
@@ -948,11 +944,7 @@ impl EngineLoop {
         if self.renews_credentials() && self.protected.group_sends() {
             return;
         }
-        let gate = group_gate(
-            &self.connection,
-            self.session_open,
-            self.protected_context.as_deref(),
-        );
+        let gate = group_gate(&self.connection, self.session_open);
         let tasks = self.protected.pump_group(&gate);
         self.dispatch_protected(tasks);
         if let Some((table, keys)) = self.protected.take_group_accepted() {
@@ -971,11 +963,7 @@ impl EngineLoop {
         if self.renews_credentials() && self.protected.create_sends() {
             return;
         }
-        let gate = group_gate(
-            &self.connection,
-            self.session_open,
-            self.protected_context.as_deref(),
-        );
+        let gate = group_gate(&self.connection, self.session_open);
         let tasks = self.protected.pump_create(&gate);
         self.dispatch_protected(tasks);
     }
@@ -1430,8 +1418,12 @@ impl EngineLoop {
     /// Updates the connection status and tells the UI.
     fn apply_connection(&mut self, update: ConnectionUpdate) {
         let event = match update {
-            ConnectionUpdate::Context(context) => {
-                self.connection.context = Some(context);
+            ConnectionUpdate::Context {
+                name,
+                kubeconfig_files,
+            } => {
+                self.connection.context = Some(name);
+                self.kubeconfig_files = kubeconfig_files;
                 None
             }
             ConnectionUpdate::Namespace(namespace) => {
@@ -1526,11 +1518,8 @@ impl EngineLoop {
         };
         // At once, not at the next request: a connection that comes back, or an identity
         // that changes twice, must not let a group go on.
-        self.protected.watch_group(&group_gate(
-            &self.connection,
-            self.session_open,
-            self.protected_context.as_deref(),
-        ));
+        self.protected
+            .watch_group(&group_gate(&self.connection, self.session_open));
         if let Some(change) = event {
             self.send_event(Event::Connection { change });
         }
@@ -1778,15 +1767,11 @@ fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
 
 /// What decides whether a running group may go on, and whether a lost port-forward may run
 /// again. No action of a group runs kubectl, and a forward that ran found it.
-fn group_gate<'a>(
-    connection: &'a ConnectionStatus,
-    connected: bool,
-    context: Option<&'a str>,
-) -> Gate<'a> {
+fn group_gate(connection: &ConnectionStatus, connected: bool) -> Gate<'_> {
     Gate {
         connected,
         identity: &connection.identity,
-        context,
+        context: connection.context.as_deref(),
         exec: ExecGate {
             kubectl_found: None,
             path_source: None,
@@ -1834,6 +1819,7 @@ mod tests {
     use crossbeam_channel::unbounded;
     use kd_api::connection::{ConnectionFailure, IdentityStatus};
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};
+    use kd_api::resources::ResourceId;
     use kd_api::view::CheckChange;
     use tokio::sync::mpsc;
 
@@ -2354,6 +2340,68 @@ mod tests {
         engine_loop.apply_input(connection(renewing()), now);
         engine_loop.apply_input(connection(failed()), now);
         assert!(hidden(&events_of(&mut engine_loop, now + 3_000)));
+    }
+
+    /// The kubeconfig could not be read when the host started; "Réessayer" read it.
+    #[test]
+    fn a_context_read_after_a_retry_lets_the_actions_run() {
+        let (mut engine_loop, _io) = loop_of(None);
+        let now = system_now();
+        engine_loop.apply_input(connection(failed()), now);
+        engine_loop.apply_input(
+            EngineInput::Connection(ConnectionUpdate::Context {
+                name: "dev".to_string(),
+                kubeconfig_files: vec![PathBuf::from("/kube/work")],
+            }),
+            now,
+        );
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        engine_loop.apply_input(signed_in("jane"), now);
+        engine_loop.apply_input(
+            EngineInput::ExecReady {
+                kubectl_found: false,
+                path_source: None,
+            },
+            now,
+        );
+        hold_pods(&mut engine_loop, 1, now);
+        let generation = engine_loop.engine.generation();
+        let object = ObjectKey::namespaced(Kind::Pod, "payments", "api-1");
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::RequestProtectedAction {
+                action: ProtectedAction::Delete { object },
+            },
+        );
+        let events = events_of(&mut engine_loop, now);
+        let popup = events.iter().find_map(|event| match event {
+            Event::ConfirmationRequired { request } => Some(request),
+            _ => None,
+        });
+        assert_eq!(popup.expect("a popup").context, "dev", "{events:?}");
+
+        // The command to copy names the files it was read from.
+        let object = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "node-1");
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::RequestProtectedAction {
+                action: ProtectedAction::Drain {
+                    object,
+                    language: String::new(),
+                },
+            },
+        );
+        let events = events_of(&mut engine_loop, now);
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                Event::ActionUnavailable { code: Code::ExecKubectlNotFound, params, .. }
+                    if params.values().any(|value| value.contains("/kube/work"))
+            )),
+            "{events:?}"
+        );
     }
 
     #[test]
