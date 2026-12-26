@@ -27,7 +27,7 @@ pub(super) struct KedaFacts {
     pub(super) fallback_replicas: Option<u32>,
     /// Its uid, to read its Events.
     pub(super) uid: String,
-    /// Its condition says that a trigger fails, and it has only one.
+    /// Its condition, or an Event, says that a trigger fails, and it has only one.
     pub(super) only_one_fails: bool,
 }
 

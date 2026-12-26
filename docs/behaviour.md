@@ -3158,8 +3158,9 @@ nothing will add a Node.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
-`fallback` waits for them; without one, a trigger that is alone is the one that fails, and among
-several the app says only that the object is not ready. The metadata of a trigger can hold a
+`fallback` waits for them; without one, a trigger that is alone is the one that fails, also when
+KEDA cannot even reach what it reads, and among several the app says only that the object is not
+ready. The metadata of a trigger can hold a
 connection string that somebody typed: it is dropped when it is read, its values are taken out of
 every message, and neither is ever on screen, in the copy, in a log or in the diagnostic report. A
 TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob

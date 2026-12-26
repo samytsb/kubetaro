@@ -46,7 +46,7 @@ NEW_YEAR = {
     "metadata": {"timezone": "Etc/UTC", "start": "0 0 1 1 *", "end": "1 0 1 1 *", "desiredReplicas": "3"},
 }
 IDLE = r"KEDA ne voit rien à faire : {name} reste à \d Pods?"
-# KEDA says one or the other, by where the connection of the trigger fails.
+# KEDA says one or the other of a ScaledJob, by where the connection of its trigger fails.
 FAILS = (r"(KEDA ne lit plus un déclencheur de {name}"
          r"|KEDA ne peut pas s'occuper de {name} : son {kind} n'est pas prêt)")
 
@@ -196,8 +196,8 @@ def play(window, cluster):
 
     with window.step("read a ScaledObject that cannot open its queue"):
         group(window)
-        why(window, "ScaledObject", "closed", FAILS.format(name="closed", kind="ScaledObject"))
-        window.see("Bloque ici", "rabbitmq")
+        why(window, "ScaledObject", "closed", "KEDA ne lit plus un déclencheur de closed")
+        window.see("Bloque ici", "1 déclencheur sur 1 échoue", "rabbitmq")
         hidden(window.said())
 
     with window.step("read a ScaledObject that has nothing to do"):

@@ -1226,6 +1226,35 @@ async fn a_scaled_object_with_nothing_to_do_is_idle() {
 async fn a_scaled_job_says_what_keda_says_of_it() {
     let job = json!({
         "metadata": {"name": "ship", "namespace": "shop", "uid": "sj-1"},
+/// A queue that cannot be reached at all: KEDA says that its check failed, as for an object it
+/// cannot use, and only its Event tells the two apart.
+#[tokio::test]
+async fn a_trigger_that_cannot_be_reached_is_the_one_that_fails() {
+    let unreachable = |triggers: Value| {
+        scaled(
+            &json!({"/spec/triggers": triggers, "/status": {"conditions": [
+            condition("Ready", "False", "ScaledObjectCheckFailed", "no such host")]}}),
+        )
+    };
+    let rabbit = json!({"type": "rabbitmq", "metadata": {}});
+    let read = async |object: Value, events: &[Value]| {
+        let routes = vec![
+            (SCALED_WEB, ok(&object)),
+            (WEB, ok(&web(&json!({})))),
+            (EVENTS, list(events)),
+        ];
+        let start = key("keda.sh", "scaledobjects", "web");
+        let scaling = road_of(routes, &start, &with_keda(), &three_pods()).await;
+        cause(&scaling).clone()
+    };
+    let alone = unreachable(json!([rabbit]));
+    let fails = BlockKind::TriggersFail { indexes: vec![0] };
+    assert_eq!(read(alone.clone(), &[keda_event()]).await, fails);
+    assert_eq!(read(alone, &[]).await, BlockKind::KedaNotReady);
+    let two = unreachable(json!([rabbit, rabbit]));
+    assert_eq!(read(two, &[keda_event()]).await, BlockKind::KedaNotReady);
+}
+
         "spec": {"triggers": [{"type": "kafka", "metadata": {}}]},
         "status": {"conditions": [
             condition("Ready", "False", "ScaledJobCheckFailed", "no topic")]},

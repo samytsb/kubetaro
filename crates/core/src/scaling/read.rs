@@ -701,6 +701,10 @@ impl Road<'_> {
             .filter(|event| text(event, "/reason").as_deref() == Some("KEDAScalerFailed"))
             .map(|event| hidden.said_by_event(event))
             .max_by_key(|said| said.at);
+        // A trigger KEDA cannot reach and an object it cannot use have the same condition:
+        // only the first one has an Event.
+        let is_alone = facts.hop.triggers.len() == 1 && facts.hop.more_triggers == 0;
+        facts.only_one_fails |= is_alone && facts.event.is_some() && facts.hop.ready == Some(false);
     }
 
     /// The metrics of the autoscaler `scaler`, and its workload `named`.
