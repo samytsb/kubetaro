@@ -25,6 +25,7 @@ use kd_api::protected::ProtectedAction;
 use kd_api::{Code, Command, Event, ObjectKey, Params, YamlText};
 use kd_catalog::{Catalog, keys};
 use kd_shell::new_version::Version;
+use kd_tokens::room::Light;
 use kd_ui_dioxus::edit::{EditProblem, EditUi, Leave, discard, hold_leave};
 use kd_ui_dioxus::fixture::{
     NOW, detail_fixture, detail_pod, detail_ui, pod_detail, screen_two_pods,
@@ -511,6 +512,8 @@ fn giving_a_draft_up_keeps_what_the_host_said_meanwhile() {
 
     ui.changes_told.push(7);
     ui.new_version.shown = Version::parse("0.9.0");
+    ui.light.system = Light::Night;
+    ui.window.width = 1_100.0;
     let image = "busybox:1.37";
     let shell = ShellSummary {
         id: 3,
@@ -531,6 +534,8 @@ fn giving_a_draft_up_keeps_what_the_host_said_meanwhile() {
     assert_eq!((next.screen, &next.detail), (Screen::Overview, &None));
     assert_eq!(next.changes_told, [7]);
     assert_eq!(next.new_version, ui.new_version);
+    assert_eq!(next.light, ui.light);
+    assert_eq!(next.window, ui.window);
     assert_eq!(next.shells.tabs, [shell]);
     assert_eq!(next.debug_image.as_deref(), Some(image));
     assert!(
