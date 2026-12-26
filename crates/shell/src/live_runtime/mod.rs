@@ -126,7 +126,7 @@ mod secret_values_tests;
 mod shell_tests;
 #[cfg(all(test, unix))]
 mod sizing_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod talk_tests;
 #[cfg(all(test, unix))]
 mod tests;
