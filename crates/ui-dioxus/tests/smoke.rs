@@ -183,6 +183,13 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         count(&html, "role=\"row\" ") + count(&html, "role=\"row\">"),
         22
     );
+    // A screen reader reaches each cell of the rows, and knows which entry is the page.
+    assert!(count(&html, "role=\"gridcell\"") > 100);
+    assert_eq!(
+        count(&html, "role=\"gridcell\""),
+        count(&html, "class=\"cell")
+    );
+    assert_eq!(count(&html, "aria-current=\"page\""), 1);
 
     // Selected row with its wash and accent bar class.
     let rows = html.find("class=\"table\"").expect("the table");

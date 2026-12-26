@@ -661,6 +661,8 @@ fn entry_element(view: &View, category: KindCategory, entry: &Entry<'_>) -> Elem
         div {
             key: "{key}",
             class: "{class}",
+            role: "link",
+            "aria-current": (view.ui.screen.entry() == screen).then_some("page"),
             // The rail draws its own tooltip.
             title: (!rail(view)).then_some(label),
             onclick: move |_| open_screen(&click_view, screen),
@@ -1423,7 +1425,9 @@ mod tests {
         };
         let html = rerender(&mut dom);
         assert!(
-            html.contains(&format!("class=\"nav kind\" title=\"{long}\"><svg")),
+            html.contains(&format!(
+                "class=\"nav kind\" role=\"link\" title=\"{long}\"><svg"
+            )),
             "{html}"
         );
         assert!(html.contains(&format!("<span class=\"nl\">{long}</span>")));

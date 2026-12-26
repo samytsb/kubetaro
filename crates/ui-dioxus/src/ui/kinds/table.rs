@@ -849,7 +849,7 @@ fn value_cell(
         (false, _) => "cell",
     };
     rsx! {
-        div { class: class, title: "{text}",
+        div { class: class, role: "gridcell", title: "{text}",
             span { "{text}" }
         }
     }

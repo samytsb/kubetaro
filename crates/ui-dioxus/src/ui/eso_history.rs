@@ -102,10 +102,10 @@ fn unobserved(history: &EsoHistory, index: usize) -> Option<Unobserved> {
 /// for an ExternalSecret it does not hold yet.
 pub fn history_cell(view: &View, key: &ObjectKey) -> Element {
     let Some(history) = view.data.eso_history.as_deref() else {
-        return rsx! { div { class: "cell" } };
+        return rsx! { div { class: "cell", role: "gridcell" } };
     };
     let Some(row) = history.row(key) else {
-        return rsx! { div { class: "cell" } };
+        return rsx! { div { class: "cell", role: "gridcell" } };
     };
     let label = summary(view, &row.hours);
     let cells: Vec<(String, &'static str)> = row
@@ -118,7 +118,7 @@ pub fn history_cell(view: &View, key: &ObjectKey) -> Element {
         })
         .collect();
     rsx! {
-        div { class: "cell",
+        div { class: "cell", role: "gridcell",
             div { class: "es-history", role: "img", "aria-label": "{label}",
                 for (title , class) in cells {
                     span { class: class, title: "{title}" }
