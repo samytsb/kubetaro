@@ -150,6 +150,16 @@ async fn the_answers_map_to_clear_codes() {
             Code::EditInvalid,
             0,
         ),
+        // A rule of Gatekeeper: no missing right.
+        (
+            FakeResponse::kube_status(
+                403,
+                "Forbidden",
+                "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no",
+            ),
+            Code::EditInvalid,
+            0,
+        ),
         (
             FakeResponse::kube_status(500, "InternalError", "etcd"),
             Code::EditFailed,

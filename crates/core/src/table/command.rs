@@ -138,11 +138,15 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::LeaveUpgrade
         | Command::AskScans { .. }
         | Command::RefreshScans
-        | Command::ReadMoreScans { .. }
+        | Command::ReadMoreScans
         | Command::OpenScan { .. }
         | Command::LeaveScans
         | Command::AskWorkloadScans { .. }
         | Command::RefreshWorkloadScans
+        | Command::AskCompliance { .. }
+        | Command::RefreshCompliance
+        | Command::ReadMoreCompliance
+        | Command::LeaveCompliance
         | Command::Compare { .. }
         | Command::Incident { .. } => None,
     }
@@ -247,11 +251,15 @@ impl<R: TableRow> Table<R> {
             | Command::LeaveUpgrade
             | Command::AskScans { .. }
             | Command::RefreshScans
-            | Command::ReadMoreScans { .. }
+            | Command::ReadMoreScans
             | Command::OpenScan { .. }
             | Command::LeaveScans
             | Command::AskWorkloadScans { .. }
             | Command::RefreshWorkloadScans
+            | Command::AskCompliance { .. }
+            | Command::RefreshCompliance
+            | Command::ReadMoreCompliance
+            | Command::LeaveCompliance
             | Command::Compare { .. }
             | Command::Incident { .. } => false,
         };

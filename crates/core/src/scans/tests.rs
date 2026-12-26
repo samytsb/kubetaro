@@ -316,6 +316,15 @@ fn page(board: &Board, wholes: &Wholes) -> ScansReport {
 
 // ---------------------------------------------------------------- what is asked for
 
+#[test]
+fn each_page_reads_its_own_reports() {
+    let both = || ReportKinds::of(&kinds(true, true));
+    let images = both().about_images().tools();
+    assert!(images.images && !images.checks && !images.policies);
+    let rules = both().about_rules().tools();
+    assert!(!rules.images && rules.checks && rules.policies);
+}
+
 #[tokio::test(start_paused = true)]
 async fn nothing_is_asked_of_a_cluster_without_the_tools() {
     let server = FakeApiServer::new();

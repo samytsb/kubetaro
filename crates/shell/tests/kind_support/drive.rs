@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
 
+use kd_api::compliance::ComplianceReport;
 use kd_api::detail::{DetailSummary, DetailView};
 use kd_api::resources::{GenericRow, KindStatus, ResourceSummary};
 use kd_api::scaling::{Scaling, ScalingState};
@@ -188,6 +189,12 @@ pub fn code_of(answer: &Event) -> Code {
     }
 }
 
+/// Whether the popup about a rule says what its change does: only then can it be confirmed.
+pub fn with_facts(popup: &ConfirmationRequest) -> bool {
+    let facts = popup.write.as_ref();
+    facts.is_some_and(|facts| facts.policy.is_some())
+}
+
 /// Fails unless the API server accepted the write.
 pub fn assert_applied(answer: &Event) {
     assert!(matches!(answer, Event::WriteApplied { .. }), "{answer:?}");
@@ -342,6 +349,38 @@ impl Session {
             });
             if wanted(&read) {
                 self.send(HostCommand::LeaveScans);
+                return read;
+            }
+            last = Some(read);
+            std::thread::sleep(REOPEN);
+        }
+        panic!("the page never was as it should: {last:#?}");
+    }
+
+    /// The page "Compliance" about `ns`, read again until it is as `wanted`.
+    pub fn rules_page(
+        &mut self,
+        ns: &str,
+        wanted: impl Fn(&ComplianceReport) -> bool,
+    ) -> Box<ComplianceReport> {
+        let mut last = None;
+        let deadline = Instant::now() + LONG;
+        while Instant::now() < deadline {
+            self.send(match last {
+                None => HostCommand::AskCompliance {
+                    namespaces: vec![ns.to_string()],
+                },
+                Some(_) => HostCommand::RefreshCompliance,
+            });
+            let pick = |event| match event {
+                Event::ComplianceUpdated { report } => Some(report),
+                _ => None,
+            };
+            let read = self.answer("the page of the rules", pick, |report| {
+                !report.reading && !report.reading_whole && report.read_at.is_some()
+            });
+            if wanted(&read) {
+                self.send(HostCommand::LeaveCompliance);
                 return read;
             }
             last = Some(read);

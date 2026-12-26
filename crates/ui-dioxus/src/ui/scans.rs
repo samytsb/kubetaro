@@ -1,13 +1,11 @@
-//! The page "Scan results" (X1 to X8 of `docs/behaviour.md`): its tabs in the main bar, its
-//! filter row, the answer in one sentence, the images that have a fix first and the rules that
-//! are broken; under an unfolded row the packages to update, or the objects. What it asks and
-//! its words are in [`crate::scans`]. Nothing here is red or green: a vulnerability is not a
+//! The page "Scan results" (X1 to X8 of `docs/behaviour.md`): its filter row, the answer in
+//! one sentence, and the images that have a fix first; under an unfolded row the packages to
+//! update. What it asks and its words are in [`crate::scans`]. Nothing here is red or green: a vulnerability is not a
 //! breakdown, and no report is not good news.
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::scans::ScansReport;
-use kd_api::view::SortColumn;
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys;
 
@@ -16,7 +14,7 @@ use crate::clipboard;
 use crate::keys::Effect;
 use crate::scans::{
     FixCell, FlawId, Floor, Fold, GapText, ImagePanel, ImageRow, Line, Note, Num, ObjectRow,
-    Packages, Page, RulePanel, RuleRow, ScansTab, Shown, Stop, Unfolded,
+    Packages, Page, Shown, Stop, Unfolded,
 };
 use crate::state::{Region, UiState};
 
@@ -44,66 +42,6 @@ fn report(view: &View) -> Option<&ScansReport> {
     view.data.scans.as_deref()
 }
 
-// ---------------------------------------------------------------- main bar
-
-/// The tabs with their counts, in the main bar (`1` and `2`); none under a detail, nor when the
-/// cluster has one of them only.
-pub fn tabs(view: &View) -> Option<Element> {
-    let report = report(view).filter(|_| !view.ui.list_covered())?;
-    let tabs = ScansTab::of(report.tools);
-    if tabs.len() < 2 {
-        return None;
-    }
-    let catalog = view.catalog();
-    let label = catalog.text(keys::TABS);
-    let shown = crate::scans::shown_tab(report.tools, &view.ui.scans);
-    let items: Vec<Element> = tabs
-        .into_iter()
-        .enumerate()
-        .map(|(index, tab)| {
-            let name = catalog.text(tab.key());
-            let digit = (index + 1).to_string();
-            let title =
-                catalog.text_with(list_keys::VIEW_TITLE, &[("view", &name), ("key", &digit)]);
-            let on = tab == shown;
-            let count = crate::scans::tab_count(report, tab)
-                .map(|count| catalog.count(u64::try_from(count).unwrap_or(u64::MAX)));
-            let click_view = view.clone();
-            rsx! {
-                button {
-                    key: "{index}",
-                    class: if on { "vtab on" } else { "vtab" },
-                    r#type: "button",
-                    role: "tab",
-                    title: "{title}",
-                    "aria-selected": if on { "true" } else { "false" },
-                    onclick: move |_| {
-                        click_view
-                            .update(move |ui| {
-                                crate::scans::set_tab(ui, tab);
-                                Vec::new()
-                            })
-                    },
-                    span { class: "n", "{name}" }
-                    if let Some(count) = count {
-                        span { class: "c", "{count}" }
-                    }
-                }
-            }
-        })
-        .collect();
-    Some(rsx! {
-        div {
-            class: "vtabs",
-            role: "tablist",
-            "aria-label": "{label}",
-            // A press on a tab must not start a window drag.
-            onmousedown: move |event| event.stop_propagation(),
-            {items.into_iter()}
-        }
-    })
-}
-
 // ---------------------------------------------------------------- the page
 
 /// The page: its filter row, then the answer.
@@ -113,19 +51,11 @@ pub fn screen(view: &View) -> Element {
     let mut scroll = view.handles.scans_scroll;
     let focus_view = view.clone();
     let shown = shown(view, &view.ui);
-    let tab = match &shown {
-        Some(Shown::Page(page)) => page.tab,
-        _ => ScansTab::Images,
+    let class = if view.ui.focus == Region::Table {
+        "center scn on-slab has-focus"
+    } else {
+        "center scn on-slab"
     };
-    let mut class = String::from("center scn on-slab");
-    for (is, name) in [
-        (tab == ScansTab::Rules, " scn-rules"),
-        (view.ui.focus == Region::Table, " has-focus"),
-    ] {
-        if is {
-            class.push_str(name);
-        }
-    }
     let content = match &shown {
         Some(Shown::Page(page)) => answer(view, page),
         Some(Shown::Nothing(title, note)) => rsx! {
@@ -153,8 +83,8 @@ pub fn screen(view: &View) -> Element {
                     }
                 });
             },
-            // Not reactive: only the next mount of a tab reads it ([`place`]).
-            onscroll: move |event| scroll.set((tab, event.scroll_top())),
+            // Not reactive: only the next mount of the list reads it ([`place`]).
+            onscroll: move |event| scroll.set(event.scroll_top()),
             onfocus: move |_| {
                 focus_view
                     .update(|ui| {
@@ -168,11 +98,9 @@ pub fn screen(view: &View) -> Element {
     }
 }
 
-/// Puts the page at its top for another tab, and where it was for the one it showed last (back
-/// from the detail of an object).
-fn place(view: &View, tab: ScansTab) {
-    let last = *view.handles.scans_scroll.peek();
-    let top = if last.0 == tab { last.1 } else { 0.0 };
+/// Puts the page where it was (back from the detail of an object).
+fn place(view: &View) {
+    let top = *view.handles.scans_scroll.peek();
     let Some(scroller) = view.handles.table.peek().clone() else {
         return;
     };
@@ -204,11 +132,10 @@ fn skeleton(view: &View) -> Element {
 /// The namespaces, the severities, the copy, and when the reports were read.
 fn filter_row(view: &View, page: Option<&Page>) -> Element {
     let mut bar = view.handles.filter_row;
-    let filters = page.map(|page| {
-        let fixable = (page.tab == ScansTab::Images).then(|| fixable(view));
+    let filters = page.map(|_| {
         rsx! {
             {floors(view)}
-            {fixable}
+            {fixable(view)}
         }
     });
     let copy = page.map(|_| copy_button(view));
@@ -341,14 +268,7 @@ fn read_at(view: &View) -> Element {
     let report = report(view);
     let whole = report.is_some_and(|report| report.reading_whole);
     let reading = whole || report.is_none_or(|report| report.reading);
-    let progress = report.map(|report| {
-        let images = crate::scans::shown_tab(report.tools, &view.ui.scans) == ScansTab::Images;
-        if images {
-            report.images_read
-        } else {
-            report.rules_read
-        }
-    });
+    let progress = report.map(|report| report.images_read);
     let text = match (report.and_then(|report| report.read_at), progress) {
         (Some(_), Some(progress)) if whole && progress.total > 0 => {
             let values = [progress.read, progress.total].map(|n| catalog.count(u64::from(n)));
@@ -401,21 +321,18 @@ fn answer(view: &View, page: &Page) -> Element {
         .lines
         .iter()
         .enumerate()
-        .map(|(index, line)| draw_line(view, page.tab, index, line, current.as_deref()))
+        .map(|(index, line)| draw_line(view, index, line, current.as_deref()))
         .collect();
     let facts = page.facts.join(" ");
-    let rows = |line: &Line| matches!(line, Line::Image(_) | Line::Rule(_));
-    let head = page.lines.iter().any(rows).then(|| head(view, page.tab));
-    let tab = page.tab;
+    let rows = |line: &Line| matches!(line, Line::Image(_));
+    let head = page.lines.iter().any(rows).then(|| head(view));
     let place_view = view.clone();
     let limits = page.limits.join(" ");
-    // Another tab is another list: it starts at the top of the page.
     let list = rsx! {
         div {
-            key: "{tab:?}",
             class: "scn-list",
             role: "list",
-            onmounted: move |_| place(&place_view, tab),
+            onmounted: move |_| place(&place_view),
             {lines.into_iter()}
         }
     };
@@ -436,24 +353,15 @@ fn answer(view: &View, page: &Page) -> Element {
 }
 
 /// The titles of the columns.
-fn head(view: &View, tab: ScansTab) -> Element {
-    let columns: Vec<(&str, &str)> = match tab {
-        ScansTab::Images => vec![
-            ("", keys::COL_IMAGE),
-            ("", keys::COL_RUNS),
-            ("scn-num", keys::COL_CRITICAL),
-            ("scn-num", keys::COL_HIGH),
-            ("scn-after", keys::FIXABLE),
-            ("scn-age", keys::COL_AGE),
-        ],
-        ScansTab::Rules => vec![
-            ("", keys::COL_RULE),
-            ("", keys::COL_BROKEN_BY),
-            ("scn-num", keys::COL_OBJECTS),
-            ("scn-after", keys::COL_SEVERITY),
-            ("", keys::COL_TOOL),
-        ],
-    };
+fn head(view: &View) -> Element {
+    let columns = [
+        ("", keys::COL_IMAGE),
+        ("", keys::COL_RUNS),
+        ("scn-num", keys::COL_CRITICAL),
+        ("scn-num", keys::COL_HIGH),
+        ("scn-after", keys::FIXABLE),
+        ("scn-age", keys::COL_AGE),
+    ];
     let columns = columns
         .into_iter()
         .enumerate()
@@ -517,13 +425,7 @@ pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Option<Elemen
     })
 }
 
-fn draw_line(
-    view: &View,
-    tab: ScansTab,
-    index: usize,
-    line: &Line,
-    current: Option<&str>,
-) -> Element {
+fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> Element {
     match line {
         Line::Section(title, count) => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);
@@ -540,33 +442,28 @@ fn draw_line(
             let panel = row.panel.as_ref().map(|panel| image_panel(view, panel));
             draw_row(view, &row.id, &row.on, cells, panel, current)
         }
-        Line::Rule(row) => {
-            let cells = rule_cells(row);
-            let panel = row.panel.as_ref().map(|panel| rule_panel(view, panel));
-            draw_row(view, &row.id, &row.on, cells, panel, current)
-        }
-        Line::Fold(fold) => draw_fold(view, tab, fold, current),
+        Line::Fold(fold) => draw_fold(view, fold, current),
         Line::Text(text) => rsx! {
             p { key: "text-{index}", class: "scn-text", "{text}" }
         },
         Line::Left(text, more) => rsx! {
             div { key: "left-{index}", class: "scn-line",
                 p { class: "scn-text", "{text}" }
-                {read_more(view, tab, more.as_deref())}
+                {read_more(view, more.as_deref())}
             }
         },
     }
 }
 
 /// "En lire 20 de plus", "Lire la suite".
-fn read_more(view: &View, tab: ScansTab, label: Option<&str>) -> Option<Element> {
+fn read_more(view: &View, label: Option<&str>) -> Option<Element> {
     let label = label?;
     let click_view = view.clone();
     Some(rsx! {
         button {
             class: "btn small",
             r#type: "button",
-            onclick: move |_| click_view.update(|_| crate::scans::read_more(tab)),
+            onclick: move |_| click_view.update(|_| crate::scans::read_more()),
             "{label}"
         }
     })
@@ -674,21 +571,6 @@ fn image_cells(view: &View, row: &ImageRow) -> Element {
     }
 }
 
-fn rule_cells(row: &RuleRow) -> Element {
-    let title = format!("{} {}", row.name, row.title);
-    rsx! {
-        span { class: "scn-name", title: "{title}",
-            b { "{row.name}" }
-            {tag(row.tag.as_ref())}
-            span { class: "t", "{row.title}" }
-        }
-        span { class: "scn-who", title: "{row.who}", "{row.who}" }
-        span { class: "scn-num w", "{row.objects}" }
-        span { class: "scn-sev", "{row.severity}" }
-        span { title: "{row.tool}", "{row.tool}" }
-    }
-}
-
 /// "warning", "not checked", and what that means.
 pub(super) fn tag(tag: Option<&(String, String)>) -> Option<Element> {
     let (tag, title) = tag?;
@@ -698,7 +580,7 @@ pub(super) fn tag(tag: Option<&(String, String)>) -> Option<Element> {
 }
 
 /// A folded line: a click shows its rows.
-fn draw_fold(view: &View, tab: ScansTab, fold: &Fold, current: Option<&str>) -> Element {
+fn draw_fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
     let id = fold.group.id();
     let group = fold.group;
     let on = current == Some(id);
@@ -734,7 +616,7 @@ fn draw_fold(view: &View, tab: ScansTab, fold: &Fold, current: Option<&str>) -> 
                     span { "{fold.text}" }
                 }
             }
-            {read_more(view, tab, fold.more.as_deref())}
+            {read_more(view, fold.more.as_deref())}
         }
     }
 }
@@ -910,50 +792,6 @@ fn object_name(view: &View, object: &ObjectRow) -> Element {
                 click_view.update(move |ui| crate::scans::open(ui, &id, key, &kinds))
             },
             "{object.name}"
-        }
-    }
-}
-
-fn rule_panel(view: &View, panel: &RulePanel) -> Element {
-    let catalog = view.catalog();
-    let head = [
-        ("o", catalog.text(keys::OBJECT)),
-        ("k", catalog.text(keys::OBJECT_KIND)),
-        ("k", catalog.column(SortColumn::Namespace)),
-        ("", catalog.text(keys::SAYS)),
-    ];
-    let unchecked = (
-        catalog.text(keys::UNCHECKED),
-        catalog.text(keys::UNCHECKED_TITLE),
-    );
-    let rows = panel.objects.iter().map(|object| {
-        rsx! {
-            tr { key: "{object.id}",
-                th { scope: "row", title: "{object.name}", {object_name(view, object)} }
-                td { class: "q", title: "{object.kind}", "{object.kind}" }
-                td { class: "q", title: "{object.namespace}", "{object.namespace}" }
-                td { class: "says",
-                    {tag(object.unchecked.then_some(&unchecked))}
-                    "{object.says}"
-                }
-            }
-        }
-    });
-    rsx! {
-        div { class: "scn-open whole", role: "listitem",
-            table { class: "scn-t",
-                thead {
-                    tr {
-                        for (index , (class , title)) in head.into_iter().enumerate() {
-                            th { key: "{index}", class: class, scope: "col", "{title}" }
-                        }
-                    }
-                }
-                tbody { {rows} }
-            }
-            if let Some(more) = &panel.more {
-                p { class: "scn-note", "{more}" }
-            }
         }
     }
 }

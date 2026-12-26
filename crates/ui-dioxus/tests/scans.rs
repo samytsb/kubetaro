@@ -10,10 +10,10 @@ use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::scans::{
-    BOTH, CHECKOUT, IMAGES_ONLY, POLICIES_ONLY, reading_report, refused, report, scans_fixture,
-    scans_ui, tab_fixture, tab_ui, workload_scans,
+    BOTH, CHECKOUT, POLICIES_ONLY, reading_report, refused, report, scans_fixture, scans_ui,
+    tab_fixture, tab_ui, workload_scans,
 };
-use kd_ui_dioxus::scans::{Floor, Group, ScansTab, Unfolded};
+use kd_ui_dioxus::scans::{Floor, Group, Unfolded};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -167,7 +167,10 @@ fn the_page_puts_what_has_a_fix_first() {
     quiet(page);
     let bar = text(sidebar(&html));
     in_order(&bar, &["Dimensionnement", "Résultats des scans", "Pods"]);
-    in_order(&bar, &["Images 17", "Règles 6"]);
+    assert!(
+        !html.contains("role=\"tablist\""),
+        "the images, and nothing else"
+    );
 }
 
 #[test]
@@ -228,67 +231,22 @@ fn what_nobody_scanned_is_said_in_its_own_words() {
     quiet(page);
 }
 
+/// The page is about the images: the rules that are broken have a page of their own.
 #[test]
-fn the_rules_have_the_objects_that_break_them() {
-    let on = Unfolded::Rule(
-        kd_api::scans::RuleSource::Policy("kyverno".to_string()),
-        "require-requests-limits".to_string(),
-    );
-    let mut ui = unfolded(on);
-    ui.scans.tab = ScansTab::Rules;
-    let html = page("scans-rules", &report(), &ui);
-    let page = center(&html);
-    in_order(
-        &text(page),
-        &[
-            "4 politiques",
-            "180",
-            "292",
-            "Politiques 4",
-            "require-requests-limits Best Practices",
-            "Kyverno",
-            "Ce que dit la règle",
-            "nightly-export CronJob orders validation error: CPU and memory limits are required.",
-            "avertissement",
-            "Contrôles de Trivy 2",
-            "KSV-0014 Root file system is not read-only checkout-api, catalog, front… 24 Haute Trivy",
-            "112",
-            "Lire la suite",
-            "Kyverno, Trivy Operator",
-        ],
-    );
-    assert!(
-        !page.contains("Avec un correctif"),
-        "a filter of the images"
-    );
-    quiet(page);
-}
-
-/// One tool alone: its part, no tab, and not a word of the other one.
-#[test]
-fn a_tool_alone_shows_its_part_only() {
-    let mut images = report();
-    images.tools = IMAGES_ONLY;
-    images.rules.clear();
-    let html = page("scans-trivy-only", &images, &scans_ui());
+fn a_cluster_with_policies_only_has_no_page_of_scans() {
+    let html = page("scans-images-only", &report(), &scans_ui());
     assert!(!html.contains("role=\"tablist\""), "one part has no tab");
     let said = text(center(&html));
     assert!(
         said.contains("checkout-api") && !said.contains("olitique"),
         "{said}"
     );
-
     let mut rules = report();
     rules.tools = POLICIES_ONLY;
     rules.images.clear();
-    rules
-        .rules
-        .retain(|rule| rule.source != kd_api::scans::RuleSource::Trivy);
-    let html = page("scans-kyverno-only", &rules, &scans_ui());
-    assert!(!html.contains("role=\"tablist\""));
-    let said = text(center(&html));
-    in_order(&said, &["4 politiques", "require-requests-limits"]);
-    assert!(!said.contains("Trivy") && !said.contains("mage"), "{said}");
+    let html = page("scans-policies-only", &rules, &scans_ui());
+    assert!(!html.contains("scan-results"), "no entry");
+    assert!(text(sidebar(&html)).contains("Conformité"));
 }
 
 /// No tool: no entry in the sidebar, and one sentence on the page the palette opened.
@@ -297,7 +255,7 @@ fn without_a_tool_there_is_no_entry_and_the_page_says_why() {
     let none = ScansReport::default();
     let html = page("scans-none", &none, &scans_ui());
     assert!(!html.contains("scan-results"), "no entry");
-    in_order(&text(center(&html)), &["Trivy Operator", "Kyverno"]);
+    in_order(&text(center(&html)), &["Trivy Operator"]);
     let unknown = ScansReport {
         tools_unknown: true,
         ..ScansReport::default()
@@ -337,8 +295,6 @@ fn what_is_being_read_and_what_was_refused_are_said() {
         ],
     );
     assert!(!said.contains("Sans rapport"), "nobody knows");
-    // The rules are there all the same.
-    in_order(&text(sidebar(&html)), &["Images 17", "Règles 6"]);
     // Without the Pods, nothing says what runs.
     let mut blind = report();
     blind.blind = true;

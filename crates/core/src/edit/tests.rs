@@ -384,3 +384,45 @@ fn an_error_answer_keeps_its_causes_and_a_secret_answer_its_fields_only() {
         Some("FieldValueInvalid")
     );
 }
+
+/// Seen on a real cluster (Gatekeeper 3.24.0), beside what the API server says of a missing
+/// right, of a quota and of the security of the Pods.
+#[test]
+fn only_a_webhook_that_says_no_is_no_missing_right() {
+    use http::StatusCode;
+
+    let read_as = |status: u16, kind: &str, message: &str| {
+        let body = json!({"kind": kind, "message": message, "code": status}).to_string();
+        let status = StatusCode::from_u16(status).expect("a status");
+        refusal_status(status, body.as_bytes()).as_u16()
+    };
+    let rule = "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] \
+                the object must have the labels {\"team\"}";
+    assert_eq!(read_as(403, "Status", rule), 400);
+    let silent = "admission webhook \"x.example.com\" denied the request without explanation";
+    assert_eq!(read_as(403, "Status", silent), 400);
+    for (status, message) in [
+        (400, rule),
+        (500, rule),
+        (
+            403,
+            "deployments.apps \"api\" is forbidden: User \"jane\" cannot patch resource \
+             \"deployments\" in API group \"apps\" in the namespace \"payments\"",
+        ),
+        // A name is free text for the server: only its own first words count.
+        (
+            403,
+            "pods is forbidden: User \"admission webhook \"x\" denied the request\" cannot list",
+        ),
+        (403, "admission webhook \"x\" is forbidden"),
+        (403, "pods \"api\" is forbidden: exceeded quota: small"),
+        (403, ""),
+    ] {
+        assert_eq!(read_as(status, "Status", message), status, "{message}");
+    }
+    assert_eq!(read_as(403, "Pod", rule), 403);
+    assert_eq!(
+        refusal_status(StatusCode::FORBIDDEN, b"<html>").as_u16(),
+        403
+    );
+}

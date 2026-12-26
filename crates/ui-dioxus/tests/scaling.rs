@@ -14,7 +14,7 @@ use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::scaling::{
     NO_QUEUE, at_maximum, enough, keda_fails, no_room, not_known, pod_waits, pod_waits_full,
-    pod_waits_stuck, quota, read, reason, refused, serve,
+    pod_waits_stuck, quota, read, reason, refused, ruled_out, serve,
 };
 use kd_ui_dioxus::fixture::{detail_ui, multi_track_pod_chain, resource_detail};
 use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab, why_requested};
@@ -287,6 +287,22 @@ fn a_trigger_of_keda_that_fails() {
         ],
     );
     assert_eq!(marks(&html)[0], "crit cut");
+}
+
+/// The rule is named, and one click opens it on the page "Compliance" (X13).
+#[test]
+fn a_rule_that_refuses_the_pods() {
+    let html = draw("scaling-rule", ruled_out());
+    in_order(
+        &html,
+        &[
+            "la règle require-requests-limits les refuse",
+            "CPU and memory limits are required.",
+            "Le chemin",
+            "Kyverno require-requests-limits",
+            "Ouvrir la règle",
+        ],
+    );
 }
 
 #[test]

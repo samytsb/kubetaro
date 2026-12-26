@@ -22,6 +22,7 @@ pub mod charts;
 pub mod clusters;
 pub mod codes;
 pub mod compare;
+pub mod compliance;
 pub mod connection;
 pub mod create;
 pub mod debug_shell;

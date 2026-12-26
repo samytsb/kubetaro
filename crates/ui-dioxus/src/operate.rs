@@ -87,6 +87,7 @@ pub fn kind_of(action: &ProtectedAction) -> Option<ActionKind> {
         | ProtectedAction::RollBackApplication { .. } => Some(ActionKind::Rollback),
         ProtectedAction::UpgradeRelease { .. } => Some(ActionKind::Upgrade),
         ProtectedAction::OrderRollout { .. } => Some(ActionKind::Rollout),
+        ProtectedAction::OrderPolicy { .. } => Some(ActionKind::Policy),
         _ => None,
     }
 }
@@ -132,6 +133,7 @@ pub fn reads(data: &ProtectedData) -> bool {
             ProtectedAction::OrderRollout { .. } => {
                 facts.is_none_or(|facts| facts.rollout.is_none())
             }
+            ProtectedAction::OrderPolicy { .. } => facts.is_none_or(|facts| facts.policy.is_none()),
             ProtectedAction::RemoveFinalizer { .. } => {
                 facts.is_none_or(|facts| facts.finalizer.is_none())
             }

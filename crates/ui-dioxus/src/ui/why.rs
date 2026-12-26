@@ -1436,6 +1436,7 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                                                 ui.pane.menu = false;
                                                 if let Some(detail) = ui.detail.as_mut() {
                                                     detail.why_menu = false;
+                                                    detail.mode_menu = false;
                                                 }
                                                 chain_click(ui, |_| vec![Effect::CopyChain(CopyFormat::Json)])
                                             })

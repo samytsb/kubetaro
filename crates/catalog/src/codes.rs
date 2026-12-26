@@ -323,6 +323,13 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::WriteRolloutNoStep
         | Code::WriteRolloutHeld
         | Code::WriteRolloutNoPods
+        | Code::WritePolicyNotApplied
+        | Code::WritePolicyModeSame
+        | Code::WritePolicyModeFixed
+        | Code::WriteExceptionsOff
+        | Code::WriteExceptionsNoNamespace
+        | Code::WriteExceptionExists
+        | Code::WriteExceptionGone
         | Code::WriteBeingDeleted => (&[], &[KIND, NAMESPACE, NAME]),
         Code::WriteRolloutUndone => (&[], &[KIND, NAMESPACE, NAME, APPLICATION]),
         Code::WriteFinalizerGone => (&[], &[KIND, NAMESPACE, NAME, FINALIZER]),

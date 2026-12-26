@@ -1,0 +1,41 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: pinnedimagetags
+  annotations:
+    metadata.gatekeeper.sh/title: Require a fixed image tag
+    description: An image has a tag of its own or a digest, never latest.
+spec:
+  crd:
+    spec:
+      names:
+        kind: PinnedImageTags
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package pinnedimagetags
+
+        violation[{"msg": msg}] {
+          container := containers[_]
+          not is_fixed(container.image)
+          msg := sprintf("the image of %v has no tag, or the tag latest: %v", [container.name, container.image])
+        }
+
+        is_fixed(image) {
+          contains(image, "@")
+        }
+
+        is_fixed(image) {
+          parts := split(image, "/")
+          last := parts[count(parts) - 1]
+          contains(last, ":")
+          not endswith(last, ":latest")
+        }
+
+        containers[container] {
+          container := input.review.object.spec.containers[_]
+        }
+
+        containers[container] {
+          container := input.review.object.spec.initContainers[_]
+        }

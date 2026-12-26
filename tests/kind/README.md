@@ -57,9 +57,9 @@ the models of the fixtures of the tests that need no cluster.
 | `kind_argo` | Argo CD 3 | the comparison, a refresh, a sync, what is deployed and was deployed, the way back with and without its prune, its refusal while Argo CD syncs by itself, several sources |
 | `kind_application_sets` | Argo CD 3 | an ApplicationSet that makes its Applications, three that cannot and one that matches nothing, one that goes step by step |
 | `kind_rollouts` | Argo Rollouts 1 | a canary by weights without a router: each order (go on, to the end, pause, abort, retry, restart), those that are refused, a version that changes while the popup is open; analyses that fail, pass and do not decide; a blue-green; Pods that come from a Deployment |
-| `kind_kyverno` | Kyverno 1.19 and 1.20 | the policies of both families on the page of the scans and in the tab of a Deployment and of its Pod; a rule that cannot be computed; a change that a policy refuses |
-| `kind_gatekeeper` | Gatekeeper 3 | templates and constraints in the browser, with the numbers of the audit; a change that a constraint refuses |
-| `kind_trivy` | Trivy Operator 0.37 | the flaws of an old image and their fixes, the checks of its workload, on the page of the scans and in the tab; an image nobody could scan; a report of an exposed secret, written by hand, that is never read |
+| `kind_kyverno` | Kyverno 1.19 and 1.20 | the policies of both families on the page "Compliance" and in the tab of a Deployment and of its Pod; one switched from observing to blocking; a rule that cannot be computed; a change that a policy refuses |
+| `kind_gatekeeper` | Gatekeeper 3 | templates and constraints in the browser, with the numbers of the audit; one on the page "Compliance", with a namespace that is left out and comes back; a change that a constraint refuses |
+| `kind_trivy` | Trivy Operator 0.37 | the flaws of an old image and their fixes, the checks of its workload, on the pages and in the tab; an image nobody could scan; a report of an exposed secret, written by hand, that is never read |
 | `kind_external_secrets` | External Secrets 2 and 3 | a resync that brings a new value; a store that fails, its "Why?" chain, its repair |
 | `kind_cert_manager` | cert-manager, an issuer that signs itself | a Certificate, its issuance, its renewal |
 | `kind_metrics` | metrics-server, Prometheus | the usage now; the curve of a week; what the workloads ask for beside what they used, from an invented week |

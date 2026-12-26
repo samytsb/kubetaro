@@ -25,6 +25,7 @@ mod workloads;
 use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
+use kd_api::compliance::ComplianceTools;
 use kd_api::detail::{ConditionState, ConditionView};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
@@ -100,7 +101,8 @@ pub struct Section<'a> {
 ///   Namespaces, Events, APIServices, FlowSchemas and PriorityLevelConfigurations;
 /// - "Workloads": the page "Right-sizing", then Pods (both are there before the discovery),
 ///   then the workload kinds; between the two, the page of the scans when the cluster has the
-///   reports of a scanner;
+///   reports of a scanner, and the page "Compliance" when it has the rules of Kyverno or of
+///   Gatekeeper, or the results of another tool;
 /// - "Config", "Storage": their kinds;
 /// - "Access control": the page of the access rights, then its kinds;
 /// - "Network": who can talk to whom, its kinds, then the port-forwards;
@@ -113,7 +115,8 @@ pub struct Section<'a> {
 /// section without entry is left out.
 pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
     let fixed = |screen: Screen| Entry { screen, kind: None };
-    let scanned = ScanTools::of(kinds).any();
+    let scanned = ScanTools::of(kinds).images;
+    let ruled = ComplianceTools::of(kinds).any();
     SECTIONS
         .into_iter()
         .filter_map(|category| {
@@ -129,8 +132,10 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                         kind: kinds.by_kind(Kind::Pod).filter(|kind| kind.can_list),
                     };
                     let scans = scanned.then(|| fixed(Screen::Scans));
+                    let rules = ruled.then(|| fixed(Screen::Compliance));
                     std::iter::once(fixed(Screen::Sizing))
                         .chain(scans)
+                        .chain(rules)
                         .chain([pods])
                         .collect()
                 }
@@ -735,10 +740,22 @@ mod tests {
             ),
             ("wgpolicyk8s.io", "policyreports", "PolicyReport"),
             ("openreports.io", "reports", "Report"),
+            ("kyverno.io", "clusterpolicies", "ClusterPolicy"),
+            (
+                "templates.gatekeeper.sh",
+                "constrainttemplates",
+                "ConstraintTemplate",
+            ),
         ] {
+            // The images are on the page of the scans, the rules on their own.
+            let page = if name == "VulnerabilityReport" {
+                Screen::Scans
+            } else {
+                Screen::Compliance
+            };
             assert_eq!(
                 workloads(vec![custom(group, plural, name)]),
-                [Screen::Sizing, Screen::Scans, Screen::Pods],
+                [Screen::Sizing, page, Screen::Pods],
                 "{plural}"
             );
         }

@@ -520,6 +520,27 @@ fn named(refused: &Refused, object: &WriteObject) {
     }
 }
 
+/// Gatekeeper refuses with a 403 of its own: the right is there.
+#[tokio::test]
+async fn a_rule_that_refuses_with_a_403_is_no_missing_right() {
+    let message =
+        "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no";
+    let server = holding(APPLICATION, &application_json());
+    server.always(
+        RouteMatch::new(Method::PATCH, APPLICATION),
+        FakeResponse::kube_status(403, "Forbidden", message),
+    );
+    let refused = send_operation(&server, &application(), &sync(false))
+        .await
+        .expect_err("refused");
+    assert_eq!(
+        (refused.code, refused.status),
+        (Code::WriteInvalid, Some(403))
+    );
+    let said = refused.params.get(param::MESSAGE).map(String::as_str);
+    assert_eq!(said, Some(message));
+}
+
 #[tokio::test]
 async fn a_read_that_fails_changes_nothing() {
     for (response, code) in [

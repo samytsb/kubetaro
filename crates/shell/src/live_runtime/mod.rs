@@ -62,6 +62,7 @@ mod overview_io;
 pub(crate) use self::overview_io::can_i_list_all_namespaces;
 #[cfg(feature = "testkit")]
 pub(crate) use self::overview_io::serve_overview_probes;
+mod compliance_io;
 mod create_io;
 pub(crate) mod create_target;
 mod layout;
@@ -69,6 +70,7 @@ pub(crate) mod login_kubeconfig;
 mod news;
 mod operator_io;
 pub(crate) mod operator_target;
+pub(crate) mod policy_io;
 mod protected_io;
 mod reach_io;
 mod rollout_io;
@@ -102,6 +104,8 @@ mod changes_tests;
 mod clusters_tests;
 #[cfg(all(test, unix))]
 mod compare_tests;
+#[cfg(all(test, unix))]
+mod compliance_tests;
 #[cfg(all(test, unix))]
 mod create_tests;
 #[cfg(all(test, unix))]
@@ -255,6 +259,8 @@ pub(crate) enum EngineInput {
     Upgrade(crate::upgrade::UpgradeInput),
     /// The reports of the scanners and of the policy engines.
     Scans(crate::scans::ScansInput),
+    /// What the reads of the rules answered.
+    Compliance(crate::compliance::ComplianceInput),
     /// A step of the reading of the page that compares two sides.
     Compare(crate::compare::CompareInput),
     /// The log of the incident report.
@@ -384,6 +390,8 @@ pub(crate) enum IoCommand {
     /// The reports of the scanners and of the policy engines to read, or to stop reading
     /// (dropped outside a session too).
     Scans(crate::scans::ScansTask),
+    /// A read of the rules, or its end.
+    Compliance(crate::compliance::ComplianceTask),
     /// What to read for the page that compares two sides, an approval, or to stop (dropped
     /// outside a session too).
     Compare(crate::compare::CompareTask),

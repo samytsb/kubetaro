@@ -67,19 +67,22 @@ pub(crate) struct DeleteTarget {
     pub(crate) force: bool,
 }
 
-/// The target of a delete of `object`, or why there is none (a code and its params).
+/// The target of a delete of `object`, or why there is none (a code and its params). `read`:
+/// the uid a page read itself.
 pub(crate) fn resolve(
     engine: &Engine,
     kinds: &KindHost,
     object: &ObjectKey,
+    read: Option<String>,
 ) -> Result<DeleteTarget, (Code, Params)> {
-    let held = HeldIndex::of(kinds, [object]);
+    let held = HeldIndex::of(kinds, [object]).with_uid(read);
     let uid = uid_of(engine, kinds, object, &held);
     let dependents = Dependents::of(engine, kinds, uid.as_deref());
     resolve_in(engine, kinds, object, &held, &dependents)
 }
 
-/// The uid of `object`: its generic detail, then the engine, then its row.
+/// The uid of `object`: its generic detail, then the engine, then its row, then what a page
+/// read itself.
 pub(super) fn uid_of(
     engine: &Engine,
     kinds: &KindHost,
@@ -104,6 +107,7 @@ pub(super) fn uid_of(
                 .and_then(|held| held.identified)
                 .and_then(|row| row.uid.clone())
         })
+        .or_else(|| held.uid.clone())
 }
 
 /// [`resolve`], for an object of an index already built (a group reads the rows once
@@ -231,7 +235,7 @@ pub(crate) fn resolve_forced(
             held(object, engine.state(), kinds).is_some_and(|held| held.is_deleting(pod.uid))
         })
         .ok_or_else(refused)?;
-    let mut target = resolve(engine, kinds, object)?;
+    let mut target = resolve(engine, kinds, object, None)?;
     if target.uid != pod.uid {
         return Err(refused());
     }

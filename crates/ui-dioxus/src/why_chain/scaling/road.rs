@@ -600,7 +600,14 @@ impl Road<'_> {
                 }
                 Refusal::LimitRange => by("LimitRange"),
                 Refusal::PodSecurity { level } => by(&format!("Pod Security {level}")),
-                Refusal::Webhook { name } => by(&format!("webhook {name}")),
+                Refusal::Webhook { name, rules } => match rules.first() {
+                    Some(rule) => by(&format!(
+                        "{} {}",
+                        crate::compliance::tool_name(rule.tool),
+                        rule.name
+                    )),
+                    None => by(&format!("webhook {name}")),
+                },
                 Refusal::ServiceAccount { name } => words_of(why_keys::LABEL_VALUE)
                     .code("label", &format!("ServiceAccount {name}"))
                     .with("value", self.catalog.text(reach_keys::MISSING)),

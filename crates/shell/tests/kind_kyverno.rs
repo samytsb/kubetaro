@@ -1,4 +1,4 @@
-//! The reports of a real Kyverno, on the page of the scans and in the tab of a workload: a rule
+//! The rules of a real Kyverno, on the page "Compliance" and in the tab of a workload: a rule
 //! that is broken, one about Pods that Kyverno copies to what makes them, one the engine
 //! cannot compute, an object that breaks nothing; and what the app says when a policy refuses
 //! a change.
@@ -13,10 +13,15 @@
 mod kind_support;
 
 use kd_api::codes::param;
-use kd_api::scans::{BrokenRule, FlawSeverity, RuleOutcome, RuleScan, RuleSource, ScansReport};
+use kd_api::compliance::{
+    ComplianceReport, PolicyFinding, PolicyMode, PolicyOrder, PolicyRule, PolicyStance,
+    PolicyUnknown,
+};
+use kd_api::scans::{BrokenRule, FlawSeverity, RuleOutcome, RuleSource};
 use kd_api::{Event, ObjectKey, ProtectedAction, ResourceId};
 use kind_support::drive::{
     LONG, Session, accepts, apply, assert_applied, deployment, field, namespace, until, wants,
+    with_facts,
 };
 use kind_support::{kubectl, pod};
 use serde_json::{Value, json};
@@ -203,8 +208,12 @@ fn reported(ns: &str, kind: &str, name: &str) -> String {
     found.concat()
 }
 
-fn rule_of<'a>(report: &'a ScansReport, policy: &str) -> Option<&'a RuleScan> {
-    report.rules.iter().find(|rule| rule.policy == policy)
+fn rule_of<'a>(report: &'a ComplianceReport, policy: &str) -> Option<&'a PolicyRule> {
+    report.rules.iter().find(|rule| rule.key.name == policy)
+}
+
+fn is_broken(report: &ComplianceReport, policy: &str) -> bool {
+    rule_of(report, policy).is_some_and(|rule| rule.finding.is_broken())
 }
 
 fn assert_kyverno(source: &RuleSource) {
@@ -215,16 +224,20 @@ fn assert_kyverno(source: &RuleSource) {
 }
 
 /// The rule of the page is broken by the Deployment `bare` alone, and says why.
-fn assert_page_rule(rule: &RuleScan, bare: &ObjectKey, message: &str) {
-    assert_kyverno(&rule.source);
-    assert_eq!(rule.title, CATEGORY);
+fn assert_page_rule(rule: &PolicyRule, bare: &ObjectKey, message: &str) {
+    assert_eq!(rule.stance, PolicyStance::One(PolicyMode::Observe));
     assert_eq!(rule.severity, FlawSeverity::Medium);
-    assert_eq!(rule.outcome, RuleOutcome::Fail);
-    assert_eq!(rule.total, 1, "{rule:#?}");
+    let one = PolicyFinding::Objects {
+        total: 1,
+        whole: true,
+    };
+    assert_eq!(rule.finding, one, "{rule:#?}");
+    assert!(rule.unchecked.is_empty(), "{rule:#?}");
     let [object] = rule.objects.as_slice() else {
         panic!("{rule:#?}");
     };
     assert_eq!(object.kind, "Deployment");
+    assert_eq!(object.outcome, RuleOutcome::Fail);
     assert_eq!(object.key.as_ref(), Some(bare));
     assert!(object.message.contains(message), "{}", object.message);
 }
@@ -276,16 +289,20 @@ fn the_page_and_the_tab_say_which_policies_are_broken() {
 
         // The Pods of `bare` break a rule: on the page, that is about `bare`.
         let bare = deployment(&ns, "bare");
-        let report = session.scans_page(&ns, |report| {
-            rule_of(report, &team).is_some() && rule_of(report, &memory).is_some()
+        let report = session.rules_page(&ns, |report| {
+            is_broken(report, &team) && is_broken(report, &memory)
         });
-        assert!(report.tools.policies && !report.tools_unknown && !report.blind);
-        assert!(report.gaps.is_empty() && report.rules_lost.is_none());
+        assert!(report.tools.kyverno && !report.tools_unknown);
+        assert!(report.gaps.is_empty() && report.reports_lost.is_none());
         assert_eq!(report.idle, 0, "a report about what runs was left out");
         let rule = |policy: &str| rule_of(&report, policy).expect("the rule");
         assert_page_rule(rule(&team), &bare, NO_TEAM);
         assert_page_rule(rule(&memory), &bare, NO_MEMORY);
-        assert_eq!(report.rules.len(), 2, "{:#?}", report.rules);
+        // The same by workload: `bare` breaks both, and `good` none.
+        let [debtor] = report.debtors.as_slice() else {
+            panic!("{:#?}", report.debtors);
+        };
+        assert_eq!((debtor.key.as_ref(), debtor.debts.len()), (Some(&bare), 2));
 
         // The tab of the Deployment has both rules, the one of its Pod the rule about Pods.
         let scans = session.scans_tab(&bare, |scans| scans.rules.len() == 2);
@@ -300,6 +317,22 @@ fn the_page_and_the_tab_say_which_policies_are_broken() {
         let good = deployment(&ns, "good");
         let scans = session.scans_tab(&good, |scans| scans.found.policies);
         assert!(scans.rules.is_empty(), "{:#?}", scans.rules);
+
+        // From "observes" to "blocks", after the popup, and nothing else of the rule.
+        let object = rule(&team).key.clone();
+        let mode = PolicyMode::Block;
+        let block = ProtectedAction::OrderPolicy {
+            object: object.clone(),
+            order: PolicyOrder::SetMode { mode },
+        };
+        let popup = session.popup(block, with_facts);
+        assert_applied(&session.press(popup.request));
+        let blocks = PolicyStance::One(mode);
+        let report = session.rules_page(&ns, |report| {
+            rule_of(report, &team).is_some_and(|rule| rule.stance == blocks)
+        });
+        let unchanged = rule_of(&report, &memory).expect("the rule");
+        assert_eq!(unchanged.stance, PolicyStance::One(PolicyMode::Observe));
     }
     session.end(&[]);
 }
@@ -326,9 +359,12 @@ fn a_rule_that_cannot_be_computed_is_not_a_broken_one() {
         found.contains("kd-it-error error").then_some(())
     });
     let mut session = Session::start();
-    let report = session.scans_page(ns, |report| rule_of(report, "kd-it-error").is_some());
+    let not_checked = PolicyFinding::Unknown(PolicyUnknown::NotChecked);
+    let report = session.rules_page(ns, |report| {
+        rule_of(report, "kd-it-error").is_some_and(|rule| rule.finding == not_checked)
+    });
     let rule = rule_of(&report, "kd-it-error").expect("the rule");
-    assert_eq!(rule.outcome, RuleOutcome::Error);
+    assert_eq!((rule.objects.len(), rule.unchecked.len()), (0, 1));
     let bare = deployment(ns, "bare");
     let scans = session.scans_tab(&bare, |scans| !scans.rules.is_empty());
     assert_eq!(scans.rules[0].outcome, RuleOutcome::Error);

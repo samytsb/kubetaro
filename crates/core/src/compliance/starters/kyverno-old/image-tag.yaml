@@ -1,0 +1,38 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-image-tag
+  annotations:
+    policies.kyverno.io/title: Require a fixed image tag
+    policies.kyverno.io/description: An image has a tag of its own or a digest, never latest.
+spec:
+  background: true
+  # Audit observes. Enforce refuses the object.
+  validationFailureAction: Audit
+  rules:
+    - name: has-a-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: An image has no tag.
+        pattern:
+          spec:
+            =(initContainers):
+              - image: "*:*"
+            containers:
+              - image: "*:*"
+    - name: not-latest
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: An image has the tag latest.
+        pattern:
+          spec:
+            =(initContainers):
+              - image: "!*:latest"
+            containers:
+              - image: "!*:latest"

@@ -1,0 +1,21 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-app-label
+  annotations:
+    policies.kyverno.io/title: Require the app name label
+    policies.kyverno.io/description: A workload says which application it belongs to.
+spec:
+  # Audit observes. Warn warns whoever sends the object. Deny refuses it.
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+  validations:
+    - message: The label app.kubernetes.io/name is missing.
+      expression: >-
+        has(object.metadata.labels) &&
+        'app.kubernetes.io/name' in object.metadata.labels

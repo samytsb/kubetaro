@@ -66,7 +66,7 @@ use kd_api::{Code, Kind, Params, UnixMillis};
 use serde_json::{Map, Value, json};
 
 use crate::delete::MAX_STATUS_BODY_BYTES;
-use crate::edit::status_answer;
+use crate::edit::{refusal_status, status_answer};
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 
 /// Each request has this deadline.
@@ -383,16 +383,14 @@ async fn create_job(
     }
     let mut message = None;
     let mut causes = Vec::new();
-    if let Ok(body) = response
-        .into_body()
-        .collect_limited(MAX_STATUS_BODY_BYTES)
-        .await
-        && let Some(answer) = status_answer(&body, false)
-    {
+    let body = response.into_body().collect_limited(MAX_STATUS_BODY_BYTES);
+    let body = body.await.unwrap_or_default();
+    if let Some(answer) = status_answer(&body, false) {
         message = answer.message;
         causes = answer.causes;
     }
-    let (code, extra) = refusal(status, message, Some(Code::TriggerInvalid));
+    let read_as = refusal_status(status, &body);
+    let (code, extra) = refusal(read_as, message, Some(Code::TriggerInvalid));
     let code = code.unwrap_or(Code::TriggerFailed);
     if code != Code::TriggerInvalid {
         causes.clear();

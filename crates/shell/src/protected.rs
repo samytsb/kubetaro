@@ -76,6 +76,7 @@ use std::sync::Arc;
 use kd_api::application::ApplicationRollback;
 use kd_api::argo_rollout::RolloutFacts;
 use kd_api::codes::{CodeFamily, param};
+use kd_api::compliance::PolicyFacts;
 use kd_api::connection::IdentityStatus;
 use kd_api::create::CreateProblem;
 use kd_api::debug_shell::{DebugChoice, DebugRead};
@@ -367,6 +368,8 @@ pub(crate) enum ReadFacts {
     Finalizer(FinalizerFacts),
     /// What an order does to a Rollout.
     Rollout(RolloutFacts),
+    /// What a change of a rule does.
+    Policy(PolicyFacts),
 }
 
 /// Whether the popup of `action` is filled by a read.
@@ -378,6 +381,7 @@ fn needs_facts(action: &ProtectedAction) -> bool {
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
             | ProtectedAction::OrderRollout { .. }
+            | ProtectedAction::OrderPolicy { .. }
     )
 }
 
@@ -704,6 +708,7 @@ impl ProtectedHost {
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
             | ProtectedAction::OrderRollout { .. }
+            | ProtectedAction::OrderPolicy { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -721,7 +726,8 @@ impl ProtectedHost {
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
-            | ProtectedAction::OrderRollout { .. } => match gate.write {
+            | ProtectedAction::OrderRollout { .. }
+            | ProtectedAction::OrderPolicy { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -1131,7 +1137,8 @@ impl ProtectedHost {
             | ProtectedAction::Rollback { ref object, .. }
             | ProtectedAction::RollBackApplication { ref object, .. }
             | ProtectedAction::RemoveFinalizer { ref object, .. }
-            | ProtectedAction::OrderRollout { ref object, .. } => {
+            | ProtectedAction::OrderRollout { ref object, .. }
+            | ProtectedAction::OrderPolicy { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -1374,6 +1381,9 @@ impl ProtectedHost {
                     ReadFacts::Application(facts) => target.application = Some(Box::new(facts)),
                     ReadFacts::Finalizer(facts) => target.finalizer = Some(facts),
                     ReadFacts::Rollout(facts) => target.rollout = Some(Box::new(facts)),
+                    ReadFacts::Policy(facts) => {
+                        target.policy.get_or_insert_default().shown = Some(facts);
+                    }
                 }
                 self.show(pending);
             }
@@ -1541,7 +1551,8 @@ fn still_as_shown(
             | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::RollBackApplication { object, .. }
             | ProtectedAction::RemoveFinalizer { object, .. }
-            | ProtectedAction::OrderRollout { object, .. },
+            | ProtectedAction::OrderRollout { object, .. }
+            | ProtectedAction::OrderPolicy { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
@@ -1551,7 +1562,8 @@ fn still_as_shown(
                     || facts.rollback.is_some()
                     || facts.application.is_some()
                     || facts.finalizer.is_some()
-                    || facts.rollout.is_some();
+                    || facts.rollout.is_some()
+                    || facts.policy.is_some();
                 said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
@@ -1561,6 +1573,8 @@ fn still_as_shown(
                     && write.application == facts.application
                     && write.finalizer == facts.finalizer
                     && write.rollout == facts.rollout
+                    && write.policy.as_ref().and_then(|own| own.shown.as_ref())
+                        == facts.policy.as_deref()
             }
             _ => false,
         },

@@ -226,6 +226,8 @@ pub enum Place {
     Sizing,
     /// On the page of what the scanners found.
     Scans,
+    /// On the page of the rules.
+    Compliance,
     /// On the page of who can talk to whom.
     Talk,
     /// On the page before an upgrade.
@@ -540,6 +542,21 @@ const SCANS: [Shortcut; 3] = [
         Label::Text(kd_catalog::scans::keys::REFRESH),
         Keys::One(Stroke::Char("r")),
         Place::Scans,
+    ),
+];
+
+/// "Conformité": its copy and its refresh (its tabs say their key; j/k, Enter, ← and → work
+/// there as in the lists).
+const COMPLIANCE: [Shortcut; 2] = [
+    line(
+        Label::Text(kd_catalog::scans::keys::COPY),
+        Keys::One(Stroke::Char("y")),
+        Place::Compliance,
+    ),
+    line(
+        Label::Text(kd_catalog::compliance::keys::REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Compliance,
     ),
 ];
 
@@ -965,6 +982,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &SCANS,
         },
+        Group {
+            title: Label::Text(kd_catalog::compliance::keys::TITLE),
+            hint: None,
+            shortcuts: &COMPLIANCE,
+        },
     ],
 ];
 
@@ -1190,6 +1212,13 @@ mod tests {
                 UiState {
                     clock,
                     ..crate::fixture::scans::scans_ui()
+                },
+                List::Pods,
+            )],
+            Place::Compliance => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::compliance::compliance_ui()
                 },
                 List::Pods,
             )],

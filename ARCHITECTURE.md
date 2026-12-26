@@ -130,6 +130,12 @@ scans/        what Trivy Operator and the policy engines wrote, for the page "Sc
               `wire` (what is kept of a report), `runs` (what the Pods the app holds say of who
               runs what), `image` (the name of an image), `board` (the reports brought to what
               runs), `workload` (what is about one). `ExposedSecretReport` is in none of it
+compliance/   the rules of Kyverno (both families) and of Gatekeeper, for the page "Compliance":
+              `read` (their lists, bounded), `kyverno` and `gatekeeper` (what is kept of a rule, in
+              one shape), `exception`, `engine` (the version and the settings of the tools), `board`
+              (the rules brought to the reports of `scans/`: who breaks which, or why nobody knows),
+              `orders` (a mode, an exception: read again, then one change), `starter` (the models of
+              new rules), `refusal` (the rules a message of the API server names)
 clusters/     a cluster that is not open, read once, for the page "All my clusters": `read` (the
               requests: one list of each kind the problems come from), `facts` (the same functions as
               the page "Issues", on what was read)
@@ -445,6 +451,14 @@ The answers go to the UI whole, as one `kd_api::scans::ScansReport` for the page
 `scans/copy.rs` put them in words and in Markdown, `ui/scans.rs` and `ui/scans_tab.rs` draw them.
 `ExposedSecretReport` never gets into the `KindList`: `kinds::tells_secrets_found` leaves it out of
 the discovery, so no list, detail, editor, comparison or tool of the assistant can name it.
+
+Compliance: in kd-shell, `compliance.rs` (private) reads the rules and the reports beside each other,
+and keeps them for 5 minutes; `live_runtime/compliance_io.rs` is the reading, which stops with the page
+or the context. The answer goes to the UI whole, as one `kd_api::compliance::ComplianceReport`. A change
+of mode or an exception is a protected action like the others: the host reads the rule for the popup
+(`kd_api::compliance::PolicyFacts`), and once more when it is confirmed. In the app, `compliance.rs`,
+`compliance/rule.rs`, `compliance/order.rs` and `compliance/copy.rs` put it in words and in Markdown,
+`ui/compliance.rs` and `ui/compliance_orders.rs` draw it.
 
 All my clusters: in kd-shell, `clusters.rs` (public, the handle of the UI) holds what was read of each
 context and what is being done for it. It lives beside the live host, since a pick of another context

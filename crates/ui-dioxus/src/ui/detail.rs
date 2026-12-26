@@ -214,6 +214,9 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let bar = super::actions::bar(view, &key, logs_shown, room, name_width);
     let shown = middle_fit(&name, bar.name_room, NAME_FONT_SIZE, Face::Strong).into_owned();
     let actions = super::actions::buttons(view, &key, &bar);
+    // On a line too short for "Change the mode", its menu opens under the "⋯".
+    let modes = (state.mode_menu && bar.folds(ObjectAction::PolicyMode))
+        .then(|| super::compliance_orders::mode_menu(view, &key));
     let menu = more_menu(view, state, &name, bar.folded);
     let back_view = view.clone();
     rsx! {
@@ -233,7 +236,7 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
                 }
             }
             {meta_line(view, state, detail)}
-            div { class: "dactions", {actions} {menu} }
+            div { class: "dactions", {actions} {menu} {modes} }
         }
     }
 }
@@ -319,6 +322,7 @@ fn more_menu(
                                     if let Some(detail) = ui.detail.as_mut() {
                                         detail.menu = !detail.menu;
                                         detail.why_menu = false;
+                                        detail.mode_menu = false;
                                     }
                                     Vec::new()
                                 },
@@ -446,6 +450,7 @@ pub fn render(view: &View) -> Element {
                         if let Some(detail) = ui.detail.as_mut() {
                             detail.menu = false;
                             detail.why_menu = false;
+                            detail.mode_menu = false;
                         }
                         Vec::new()
                     })
@@ -473,6 +478,10 @@ pub fn render(view: &View) -> Element {
 /// ExternalSecret, a store ("Ready · non"), a kind of the generic browser (the columns
 /// of its row with a tone, or its `Ready` condition).
 fn status_badge(view: &View, detail: &DetailView) -> Element {
+    // A rule has a mode, which says more than what its engine wrote.
+    if let Some(mode) = super::compliance::badge(view, &detail.key) {
+        return mode;
+    }
     let catalog = view.catalog();
     match &detail.header.status {
         DetailStatus::Pod {
@@ -1076,6 +1085,9 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let key = &detail.key;
     if kd_api::helm::is_release(key.kind) {
         return super::helm::overview(view, detail);
+    }
+    if let Some(rule) = super::compliance::overview(view, detail) {
+        return rule;
     }
     let banner = has_chain(key)
         .then(|| super::cause::banner(view, key))

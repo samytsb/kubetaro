@@ -1,0 +1,34 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requiredlabels
+  annotations:
+    metadata.gatekeeper.sh/title: Require labels
+    description: An object has the labels of the list.
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequiredLabels
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            labels:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requiredlabels
+
+        violation[{"msg": msg}] {
+          wanted := input.parameters.labels[_]
+          not has_label(wanted)
+          msg := sprintf("the label %v is missing", [wanted])
+        }
+
+        has_label(wanted) {
+          input.review.object.metadata.labels[wanted]
+        }

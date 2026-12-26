@@ -80,6 +80,9 @@ pub enum Screen {
     /// The page of what Trivy Operator and the policy engines found ("Scan results"), after it
     /// when the cluster has one of them ([`crate::scans`]); the palette opens it anyway.
     Scans,
+    /// The page of the rules of Kyverno and of Gatekeeper ("Compliance"), after the one of the
+    /// scans when the cluster has one of them ([`crate::compliance`]).
+    Compliance,
     /// The page of what the NetworkPolicies let through ("Qui peut parler à qui"), the first
     /// entry of "Network" ([`crate::talk`]).
     Talk,
@@ -146,6 +149,7 @@ impl Screen {
             | Screen::Access
             | Screen::Sizing
             | Screen::Scans
+            | Screen::Compliance
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
@@ -167,6 +171,7 @@ impl Screen {
             | Screen::Access
             | Screen::Sizing
             | Screen::Scans
+            | Screen::Compliance
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
@@ -208,6 +213,7 @@ impl Screen {
                 | Screen::Access
                 | Screen::Sizing
                 | Screen::Scans
+                | Screen::Compliance
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
@@ -593,6 +599,8 @@ pub struct DetailUi {
     pub menu: bool,
     /// The "⋯" menu of the actions of the Why tab is open.
     pub why_menu: bool,
+    /// The menu "Change the mode" of a rule is open ([`crate::compliance::order`]).
+    pub mode_menu: bool,
     /// "Copier la chaîne" (the banner, the menu, `y`) or "Copier le nom" copied:
     /// "Copié dans le presse-papiers" shows until another tab or object.
     pub copied: bool,
@@ -652,6 +660,7 @@ impl DetailUi {
             opened_at: None,
             menu: false,
             why_menu: false,
+            mode_menu: false,
             copied: false,
             failing: false,
             leaving: false,
@@ -889,6 +898,8 @@ pub struct UiState {
     pub upgrade: crate::upgrade::UpgradeUi,
     /// The page "Scan results" ([`crate::scans`]).
     pub scans: crate::scans::ScansUi,
+    /// The page "Compliance" ([`crate::compliance`]).
+    pub compliance: crate::compliance::ComplianceUi,
     /// The page "Compare" ([`crate::compare`]).
     pub compare: crate::compare::CompareUi,
     /// The page "All my clusters" ([`crate::clusters`]).
@@ -1128,6 +1139,7 @@ impl Default for UiState {
             talk: crate::talk::TalkUi::default(),
             upgrade: crate::upgrade::UpgradeUi::default(),
             scans: crate::scans::ScansUi::default(),
+            compliance: crate::compliance::ComplianceUi::default(),
             compare: crate::compare::CompareUi::default(),
             clusters: crate::clusters::ClustersUi::default(),
             shortcuts_open: false,
@@ -1358,6 +1370,7 @@ impl UiState {
         self.talk = crate::talk::TalkUi::default();
         self.upgrade = crate::upgrade::UpgradeUi::default();
         self.scans = crate::scans::ScansUi::default();
+        self.compliance = crate::compliance::ComplianceUi::default();
         self.compare = self.compare.for_new_context();
         self.clusters = self.clusters.for_new_context();
         self.live = LiveUi::default();

@@ -3,6 +3,7 @@
 //! ScaledObject whose trigger fails, a quota that is used up, a Pod that waits for a Node.
 //! Every name is invented.
 
+use kd_api::compliance::{NamedRule, PolicyTool};
 use kd_api::deletion::Said;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindCategory, ResourceId, ResourceKind};
@@ -406,6 +407,42 @@ pub fn keda_fails() -> Scaling {
         down: None,
         unread: Vec::new(),
     }
+}
+
+/// A Deployment whose Pods a rule of Kyverno refuses.
+pub fn ruled_out() -> Scaling {
+    let scaler_key = key(autoscalers(), "shop", "cart");
+    let mut scaler = autoscaler(scaler_key, (2, 12), 4, 6);
+    scaler.metrics = vec![cpu(120, 80, 6)];
+    let refusal = Refusal::Webhook {
+        name: "validate.kyverno.svc-fail".to_string(),
+        rules: vec![NamedRule {
+            tool: PolicyTool::Kyverno,
+            name: "require-requests-limits".to_string(),
+        }],
+    };
+    let mut cause = block(
+        Step::Create,
+        BlockKind::CreationRefused { refusal },
+        BlockGravity::Broken,
+    );
+    cause.said = Some(said(
+        "ReplicaFailure",
+        "FailedCreate",
+        "admission webhook \"validate.kyverno.svc-fail\" denied the request: resource \
+Pod/shop/cart-5f7d-abcde was blocked due to the following policies require-requests-limits: \
+validate-resources: CPU and memory limits are required.",
+        6 * MINUTE,
+    ));
+    let mut scaling = driven(
+        "cart",
+        scaler,
+        (6, 4, 4),
+        Some(cause),
+        StepState::NotReached,
+    );
+    scaling.start = ObjectKey::namespaced(deployments(), "shop", "cart");
+    scaling
 }
 
 /// A Deployment whose Pods a quota refuses.

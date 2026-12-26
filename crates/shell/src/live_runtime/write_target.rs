@@ -44,6 +44,7 @@ use kd_core::workload::{WorkloadChange, WorkloadRequest};
 use serde_json::Value;
 
 use super::held_index::{HeldIndex, HeldRow};
+use super::policy_io::PolicyWrite;
 use crate::kinds::KindHost;
 
 /// The annotation Argo CD sets on what it applies: `<application>:<group>/<kind>:...`.
@@ -84,6 +85,8 @@ pub(crate) struct WriteTarget {
     pub(crate) finalizer: Option<FinalizerFacts>,
     /// What an order does to a Rollout, once it is read.
     pub(crate) rollout: Option<Box<RolloutFacts>>,
+    /// What a change of a rule needs, and what it does once the rule is read.
+    pub(crate) policy: Option<Box<PolicyWrite>>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -139,6 +142,11 @@ impl WriteTarget {
             application: self.application.clone(),
             finalizer: self.finalizer.clone(),
             rollout: self.rollout.clone(),
+            policy: self
+                .policy
+                .as_ref()
+                .and_then(|policy| policy.shown.clone())
+                .map(Box::new),
             notes: self.notes.clone(),
         }
     }
@@ -200,6 +208,7 @@ pub(super) fn resolve_in(
         application: None,
         finalizer: None,
         rollout: None,
+        policy: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

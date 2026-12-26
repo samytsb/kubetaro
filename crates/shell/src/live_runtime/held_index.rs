@@ -26,6 +26,8 @@ pub(crate) struct HeldIndex<'a> {
     /// The names of the HorizontalPodAutoscalers, by namespace and `Reference`
     /// (`Deployment/web`).
     autoscalers: HashMap<(Option<&'a str>, &'a str), BTreeSet<&'a str>>,
+    /// The uid a page read itself, for an index of one object.
+    pub(super) uid: Option<String>,
 }
 
 /// The row of one object (it can sit in two tables).
@@ -60,6 +62,12 @@ impl<'a> HeldRow<'a> {
 }
 
 impl<'a> HeldIndex<'a> {
+    /// The index, with the uid a page read itself: no table holds the object.
+    pub(super) fn with_uid(mut self, uid: Option<String>) -> HeldIndex<'a> {
+        self.uid = uid;
+        self
+    }
+
     /// The index of `objects`: one walk of the rows held.
     pub(crate) fn of<'k>(
         kinds: &'a KindHost,
@@ -70,6 +78,7 @@ impl<'a> HeldIndex<'a> {
         let mut index = HeldIndex {
             rows: HashMap::with_capacity(wanted.len()),
             autoscalers: HashMap::new(),
+            uid: None,
         };
         for (columns, row) in kinds.held_rows() {
             if wanted.contains(&row.key) {

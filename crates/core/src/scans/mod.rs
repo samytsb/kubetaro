@@ -29,5 +29,7 @@ pub use self::read::{
     ImageHead, Lists, MAX_REPORT_BYTES, Missing, ReportKind, ReportKinds, ReportRef, RuleHead, gap,
     read_image, read_lists, read_rules,
 };
+pub(crate) use self::runs::{Named, Runs, key_of};
 pub use self::wire::{About, ImageReport, RuleReport, RuleResult};
+pub(crate) use self::wire::{clean, message};
 pub use self::workload::{Subject, read_workload};

@@ -188,7 +188,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
     let deployments = crate::overview::kinds::deployments();
     let status = &view.frame.status;
     let forwards = !status.forwards.is_empty() || !status.saved_forwards.is_empty();
-    let scanned = kd_api::scans::ScanTools::of(&view.frame.kinds).any();
+    let scanned = kd_api::scans::ScanTools::of(&view.frame.kinds).images;
     super::kinds::tree(&view.frame.kinds)
         .iter()
         .flat_map(|section| {
@@ -207,6 +207,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Access
                 | Screen::Sizing
                 | Screen::Scans
+                | Screen::Compliance
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
@@ -454,6 +455,7 @@ fn list_title(view: &View) -> String {
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
         Screen::Scans => catalog.text(kd_catalog::scans::keys::TITLE),
+        Screen::Compliance => catalog.text(kd_catalog::compliance::keys::TITLE),
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),

@@ -521,9 +521,16 @@ fn each_step_that_blocks_says_what_and_where() {
             Step::Create,
             refusal(Refusal::Webhook {
                 name: "policy.example.com".to_string(),
+                rules: Vec::new(),
             }),
             Broken,
             "Webhook policy.example.com",
+        ),
+        (
+            Step::Create,
+            refusal(refused_by(&["require-owner"])),
+            Broken,
+            "Kyverno require-owner",
         ),
         (
             Step::Create,
@@ -728,4 +735,42 @@ fn a_step_that_failed_is_a_note() {
     assert_eq!(chain.notes.len(), 1);
     assert!(!chain.markdown().contains("auth can-i"));
     assert_eq!(chain.start.kind, Kind::Resource(scaled_objects()));
+}
+
+/// The refusal of the webhook of Kyverno, for these rules.
+fn refused_by(rules: &[&str]) -> Refusal {
+    Refusal::Webhook {
+        name: "validate.kyverno.svc-fail".to_string(),
+        rules: rules
+            .iter()
+            .map(|rule| kd_api::compliance::NamedRule {
+                tool: kd_api::compliance::PolicyTool::Kyverno,
+                name: rule.to_string(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_rule_that_refuses_the_pods_is_named_and_opens() {
+    let chain = |rules: &[&str]| {
+        let refusal = refused_by(rules);
+        draw(stopped(
+            Step::Create,
+            Stops::CreationRefused { refusal },
+            BlockGravity::Broken,
+        ))
+    };
+    let one = chain(&["require-owner"]);
+    assert!(flat(&one.header.headline).contains("la règle require-owner"));
+    let open = one.open.as_ref().expect("a way to the rule");
+    assert_eq!(open.label, "Ouvrir la règle");
+    assert_eq!(
+        crate::compliance::rule_name(&open.target),
+        Some("require-owner")
+    );
+    let two = chain(&["require-owner", "require-limits"]);
+    assert!(flat(&two.header.headline).contains("2 règles"));
+    let cause = two.cause().expect("the cause");
+    assert!(cause.sentence.contains("require-owner, require-limits"));
 }

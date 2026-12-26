@@ -12,7 +12,7 @@ use kd_core::discovery::{DiscoveredResource, build_kind_list};
 use kd_core::engine::EngineChannels;
 use kd_core::kinds::builtin_kinds;
 use kd_core::model::Interner;
-use kd_core::scans::{About, ImageHead, ReportKind, RuleHead};
+use kd_core::scans::{ImageHead, ReportKind};
 use serde_json::json;
 
 use super::*;
@@ -88,32 +88,19 @@ fn serious(critical: u32) -> FlawCounts {
     }
 }
 
-/// `count` images and as many reports about rules, in `shop` and `web` in turn: the StatefulSet
-/// `db-0` has the most of both.
+/// `count` images, in `shop` and `web` in turn: the StatefulSet `db-0` has the most.
 fn lists(count: u32) -> Box<Lists> {
     let mut lists = Lists::default();
     for index in 0..count {
         let namespace = if index % 2 == 0 { "shop" } else { "web" };
         let name = format!("db-{index}");
-        let owner = ("StatefulSet".to_string(), name.clone());
         lists.images.push(ImageHead {
             at: report(ScanRead::Images, namespace, &name),
-            owner: owner.clone(),
+            owner: ("StatefulSet".to_string(), name),
             container: "app".to_string(),
             repository: format!("shop/db-{index}"),
             tag: "1".to_string(),
             counts: serious(1_000 - index),
-            written_at: Some(NOW),
-        });
-        lists.rules.push(RuleHead {
-            at: report(ScanRead::Checks, namespace, &name),
-            about: Some(About {
-                group: None,
-                kind: owner.0,
-                namespace: Some(namespace.to_string()),
-                name: owner.1,
-            }),
-            weight: serious(1_000 - index),
             written_at: Some(NOW),
         });
     }
@@ -240,11 +227,12 @@ impl Bench {
         let reports = reports
             .iter()
             .map(|at| {
-                let whole = match at.kind.read {
-                    ScanRead::Images => Whole::Image(Ok(Default::default())),
-                    _ => Whole::Rules(Ok(RuleReport::default())),
-                };
-                (at.clone(), whole)
+                assert_eq!(
+                    at.kind.read,
+                    ScanRead::Images,
+                    "the rules are of another page"
+                );
+                (at.clone(), Ok(Default::default()))
             })
             .collect();
         self.host.apply(ScansInput::Wholes { id, reports }, NOW);
@@ -332,25 +320,15 @@ fn the_worst_are_read_by_itself_and_the_next_ones_on_a_click() {
     bench.listed(130);
     let (tasks, read) = bench.read_all();
     assert_eq!(count_of(&read, ScanRead::Images), IMAGES);
-    assert_eq!(count_of(&read, ScanRead::Checks), RULES);
-    assert_eq!(tasks, (IMAGES + RULES) / GROUP);
-    // The images first, the worst first.
+    assert_eq!((tasks, read.len()), (IMAGES / GROUP, IMAGES));
+    // The worst first.
     let first: Vec<&str> = read.iter().take(3).map(|at| at.name.as_str()).collect();
     assert_eq!(first, ["db-0", "db-1", "db-2"]);
     let page = bench.page();
     assert_eq!((page.images_read.read, page.images_read.left()), (20, 110));
-    assert_eq!((page.rules_read.read, page.rules_read.left()), (100, 30));
     assert!(!page.reading && !page.reading_whole);
 
-    bench.send(&Command::ReadMoreScans {
-        part: ScanPart::Rules,
-    });
-    let (_, read) = bench.read_all();
-    assert_eq!(read.len(), 30);
-    assert_eq!(count_of(&read, ScanRead::Checks), 30);
-    bench.send(&Command::ReadMoreScans {
-        part: ScanPart::Images,
-    });
+    bench.send(&Command::ReadMoreScans);
     assert_eq!(bench.read_all().1.len(), IMAGES);
 }
 
@@ -405,7 +383,6 @@ fn other_namespaces_are_taken_from_the_lists_of_all_of_them() {
             .iter()
             .all(|scan| scan.runs[0].namespace == "web")
     );
-    assert_eq!(page.rules_read.total, 3);
 }
 
 #[test]
@@ -443,7 +420,7 @@ fn a_list_that_was_refused_is_asked_again_for_the_namespaces_picked() {
 fn reading_again_keeps_the_reports_that_did_not_change() {
     let mut bench = Bench::new(served(true), 4);
     bench.listed(4);
-    assert_eq!(bench.read_all().1.len(), 8);
+    assert_eq!(bench.read_all().1.len(), 4);
     bench.send(&Command::RefreshScans);
     let id = lists_of(&bench.tick(), &[]);
     let mut again = lists(4);
@@ -473,7 +450,7 @@ fn closing_the_page_stops_and_opening_it_again_soon_asks_nothing() {
     assert_eq!(bench.told().0, None);
 
     bench.send(&ask(&[]));
-    assert_eq!(bench.read_all().1.len(), 8, "the whole ones never answered");
+    assert_eq!(bench.read_all().1.len(), 4, "the whole ones never answered");
     bench.send(&Command::LeaveScans);
     bench.host.handle(&ask(&[]), false, NOW + FRESH_MS);
     lists_of(&bench.tick_at(NOW + FRESH_MS), &[]);

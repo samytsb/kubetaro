@@ -1,0 +1,27 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: allowed-registries
+  annotations:
+    policies.kyverno.io/title: Allow known registries only
+    policies.kyverno.io/description: The images come from the registries of the list.
+spec:
+  # Audit observes. Warn warns whoever sends the object. Deny refuses it.
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    # Your registries, each with the slash after it.
+    - name: registries
+      expression: "['registry.example.com/']"
+  validations:
+    - message: An image comes from another registry.
+      expression: >-
+        (object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : []))
+        .all(container,
+          variables.registries.exists(registry, container.image.startsWith(registry)))

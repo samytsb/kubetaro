@@ -90,6 +90,20 @@ impl ReportKinds {
         ReportKinds(trivy.into_iter().chain(policies).flatten().collect())
     }
 
+    /// Those of the images only.
+    #[must_use]
+    pub fn about_images(mut self) -> ReportKinds {
+        self.0.retain(|kind| kind.read == ScanRead::Images);
+        self
+    }
+
+    /// Those about rules only.
+    #[must_use]
+    pub fn about_rules(mut self) -> ReportKinds {
+        self.0.retain(|kind| kind.read != ScanRead::Images);
+        self
+    }
+
     /// The tools they come from.
     pub fn tools(&self) -> ScanTools {
         let has = |read: ScanRead| self.0.iter().any(|kind| kind.read == read);

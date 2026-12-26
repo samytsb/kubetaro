@@ -54,6 +54,7 @@ use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis}
 
 use kd_catalog::Locale;
 
+use crate::compliance::order::PolicyDialog;
 use crate::create::{CreateData, CreateStage, CreateUi};
 use crate::debug_shell::{DebugAsk, Stage as DebugStage};
 use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
@@ -83,6 +84,8 @@ pub struct ProtectedUi {
     pub popup: ConfirmPopup,
     /// The group actions: the dialog of the replicas, the request that waits.
     pub group: GroupUi,
+    /// The form of an exception or of a new rule ([`crate::compliance::order`]).
+    pub policy: Option<Box<PolicyDialog>>,
     /// The editor of "Créer depuis un YAML…", while it is open.
     pub create: Option<CreateUi>,
     /// The image of a debug container that failed, for the field of the next popup
@@ -646,6 +649,13 @@ impl ProtectedData {
                 | Code::WriteRolloutHeld
                 | Code::WriteRolloutNoPods
                 | Code::WriteRolloutUndone
+                | Code::WritePolicyNotApplied
+                | Code::WritePolicyModeSame
+                | Code::WritePolicyModeFixed
+                | Code::WriteExceptionsOff
+                | Code::WriteExceptionsNoNamespace
+                | Code::WriteExceptionExists
+                | Code::WriteExceptionGone
         ) {
             self.toast(Toast::Reason { code, params });
         } else {
@@ -891,6 +901,8 @@ pub enum ActionKind {
     Upgrade,
     /// An order of a Rollout of Argo Rollouts: the popup of the host.
     Rollout,
+    /// The mode or an exception of a rule: the popup of the host.
+    Policy,
 }
 
 /// Why an action is disabled before the host is even asked: an identity not confirmed,
@@ -1535,6 +1547,8 @@ pub enum ProtectedModal {
     },
     /// "Créer depuis un YAML…": its editor, or its popup.
     Create(CreateStage),
+    /// The form of an exception or of a new rule.
+    Policy(Box<PolicyDialog>),
 }
 
 /// The protected dialog to show: the confirmation popup comes over the scale dialog
@@ -1556,6 +1570,9 @@ pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
     }
     if let Some(stage) = crate::create::editor_stage(&ui.protected) {
         return Some(ProtectedModal::Create(stage));
+    }
+    if let Some(form) = &ui.protected.policy {
+        return Some(ProtectedModal::Policy(form.clone()));
     }
     if let Some(dialog) = &ui.protected.scale {
         return Some(ProtectedModal::Scale(dialog.clone()));
@@ -1629,7 +1646,15 @@ pub fn modal_key(
         }
         // The field types every key, and Tab goes round what is not inert.
         (ProtectedModal::Create(_), _) => ProtectedKey::Pass,
+        // The models of a new rule are a list; the rest of both forms is the webview's.
+        (ProtectedModal::Policy(form), _) => policy_key(form, input),
         (ProtectedModal::Group { step, option }, _) => group_key(*step, *option, focus, input),
+        // The list of what a new mode would refuse: its arrows scroll it.
+        (ProtectedModal::Confirm(request), _)
+            if focus == Some(ConfirmButton::Names) && lists(&request.action) && scrolls(input) =>
+        {
+            ProtectedKey::Pass
+        }
         (ProtectedModal::Confirm(_), _) if input.repeat => ProtectedKey::Hold,
         (ProtectedModal::Confirm(_), KeyName::Enter) => match focus {
             Some(ConfirmButton::Cancel) => ProtectedKey::Cancel,
@@ -1644,8 +1669,10 @@ pub fn modal_key(
             | None => ProtectedKey::Hold,
         },
         (ProtectedModal::Confirm(request), KeyName::Tab) => {
-            use ConfirmButton::{Action, Cancel, Option, Terminal};
-            let stops: &[ConfirmButton] = if request.action.option().is_some() {
+            use ConfirmButton::{Action, Cancel, Names, Option, Terminal};
+            let stops: &[ConfirmButton] = if lists(&request.action) {
+                &[Names, Cancel, Action]
+            } else if request.action.option().is_some() {
                 &[Option, Cancel, Action]
             } else if offers_terminal(request) {
                 &[Cancel, Terminal, Action]
@@ -1681,6 +1708,40 @@ pub fn modal_key(
     }
 }
 
+/// Whether the popup of `action` lists what breaks the rule now: a rule that will refuse.
+fn lists(action: &ProtectedAction) -> bool {
+    use kd_api::compliance::{PolicyMode, PolicyOrder};
+    let ProtectedAction::OrderPolicy { order, .. } = action else {
+        return false;
+    };
+    let mode = PolicyMode::Block;
+    *order == PolicyOrder::SetMode { mode }
+}
+
+/// Whether `input` scrolls a box of the popup that has the focus.
+fn scrolls(input: &KeyInput) -> bool {
+    matches!(
+        input.key,
+        KeyName::ArrowUp
+            | KeyName::ArrowDown
+            | KeyName::PageUp
+            | KeyName::PageDown
+            | KeyName::Home
+            | KeyName::End
+    )
+}
+
+/// The key `input`, but Escape, in the form of an exception or of a new rule.
+fn policy_key(form: &PolicyDialog, input: &KeyInput) -> ProtectedKey {
+    match (form, &input.key) {
+        (PolicyDialog::New(_), KeyName::ArrowDown) => ProtectedKey::Move(1),
+        (PolicyDialog::New(_), KeyName::ArrowUp) => ProtectedKey::Move(-1),
+        (PolicyDialog::New(_), KeyName::Char(text)) if text == "j" => ProtectedKey::Move(1),
+        (PolicyDialog::New(_), KeyName::Char(text)) if text == "k" => ProtectedKey::Move(-1),
+        _ => ProtectedKey::Pass,
+    }
+}
+
 /// The stop after `focus` in `stops` (before it with `back`), round and round. None when
 /// the focus is on none of them.
 pub(crate) fn next_stop(
@@ -1703,16 +1764,7 @@ fn group_key(
     focus: Option<ConfirmButton>,
     input: &KeyInput,
 ) -> ProtectedKey {
-    let scrolls = matches!(
-        input.key,
-        KeyName::ArrowUp
-            | KeyName::ArrowDown
-            | KeyName::PageUp
-            | KeyName::PageDown
-            | KeyName::Home
-            | KeyName::End
-    );
-    if scrolls && (focus == Some(ConfirmButton::Names) || step == GroupStep::Result) {
+    if scrolls(input) && (focus == Some(ConfirmButton::Names) || step == GroupStep::Result) {
         return ProtectedKey::Pass;
     }
     if input.repeat {
@@ -1751,6 +1803,10 @@ fn group_key(
 
 /// Moves the keyboard row of the chooser, staying at both ends.
 pub fn move_chooser(ui: &mut ProtectedUi, step: isize) {
+    if ui.policy.is_some() {
+        crate::compliance::order::move_model(ui, step);
+        return;
+    }
     if let Some(chooser) = ui.chooser.as_mut() {
         let last = chooser.containers.len().saturating_sub(1);
         chooser.cursor = chooser.cursor.saturating_add_signed(step).min(last);

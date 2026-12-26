@@ -8,19 +8,19 @@
 //!   [`FRESH_MS`]; other namespaces are taken from the lists of every namespace when there are;
 //! - the lists wait for the Pods: without them nothing says which reports are about what runs,
 //!   and the whole reports of old revisions would be read;
-//! - then the whole reports of the worst are read by itself: [`IMAGES`], and [`RULES`] of the
-//!   policies and of the checks. The next ones wait for a click;
+//! - then the whole reports of the worst are read by itself: [`IMAGES`]. The next ones wait for
+//!   a click;
 //! - reading again keeps the whole reports that did not change since;
 //! - closing the page stops what is being read for it. The tab has a reading of its own.
 
 use std::collections::VecDeque;
 
-use kd_api::scans::{ScanGap, ScanPart, ScanTools, ScansReport, WorkloadScans};
+use kd_api::scans::{ImageFixes, ScanGap, ScanTools, ScansReport, WorkloadScans};
 use kd_api::time::DurationMillis;
 use kd_api::upgrade::GapWhy;
 use kd_api::{Command, Event, EventMessage, Freshness, Generation, Kind, ObjectKey, UnixMillis};
 use kd_core::model::State;
-use kd_core::scans::{Board, Lists, ReportKinds, ReportRef, RuleReport, Subject, Wholes};
+use kd_core::scans::{Board, Lists, ReportKinds, ReportRef, Subject, Wholes};
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
@@ -30,9 +30,6 @@ pub(crate) const FRESH_MS: DurationMillis = 5 * 60_000;
 
 /// The images whose whole report is read by itself, and at each click.
 pub(crate) const IMAGES: usize = 20;
-
-/// The same for the reports of the policies, and for those of the checks of Trivy.
-pub(crate) const RULES: usize = 100;
 
 /// The whole reports of one task: the page is told after each.
 const GROUP: usize = 20;
@@ -71,14 +68,8 @@ pub(crate) enum ScansTask {
     CancelWorkload,
 }
 
-/// A whole report, or why it was not read.
-#[derive(Debug)]
-pub(crate) enum Whole {
-    /// The one of an image.
-    Image(Result<kd_api::scans::ImageFixes, GapWhy>),
-    /// One about rules.
-    Rules(Result<RuleReport, GapWhy>),
-}
+/// The whole report of an image, or why it was not read.
+pub(crate) type Whole = Result<ImageFixes, GapWhy>;
 
 /// What the I/O side answered.
 #[derive(Debug)]
@@ -114,7 +105,7 @@ pub(crate) fn is_scans_command(command: &Command) -> bool {
         command,
         Command::AskScans { .. }
             | Command::RefreshScans
-            | Command::ReadMoreScans { .. }
+            | Command::ReadMoreScans
             | Command::OpenScan { .. }
             | Command::LeaveScans
             | Command::AskWorkloadScans { .. }
@@ -135,13 +126,13 @@ pub(crate) struct Sees<'a> {
 
 impl Sees<'_> {
     /// Whether the cluster said what it serves, or that it will not.
-    fn knows_kinds(&self) -> bool {
+    pub(crate) fn knows_kinds(&self) -> bool {
         let kinds = self.kinds.kinds();
         kinds.discovered_at.is_some() || kinds.failure.is_some()
     }
 
     /// Whether the Pods are there, or will not come.
-    fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.holds_pods
             || self.state.freshness.iter().any(|(scope, freshness)| {
                 scope.kind == Kind::Pod && matches!(freshness, Freshness::Forbidden { .. })
@@ -225,12 +216,9 @@ impl ScansHost {
                 self.due |= self.reading.is_none();
                 self.changed = true;
             }
-            Command::ReadMoreScans { part } if !stale => {
+            Command::ReadMoreScans if !stale => {
                 if let Some(board) = self.board.as_ref().filter(|_| self.asked.is_some()) {
-                    let more = match part {
-                        ScanPart::Images => board.images_to_read(&self.wholes, IMAGES),
-                        ScanPart::Rules => board.rules_to_read(&self.wholes, RULES),
-                    };
+                    let more = board.images_to_read(&self.wholes, IMAGES);
                     self.enqueue(more);
                 }
             }
@@ -373,8 +361,9 @@ impl ScansHost {
         if self.due && ready && self.reading.is_none() {
             self.due = false;
             self.changed = true;
-            let kinds = ReportKinds::of(sees.kinds.kinds());
-            if kinds.tools().any() {
+            // The page "Compliance" reads the ones about rules.
+            let kinds = ReportKinds::of(sees.kinds.kinds()).about_images();
+            if kinds.tools().images {
                 let id = self.next_id();
                 self.reading = Some(id);
                 tasks.push(ScansTask::Lists {
@@ -391,12 +380,9 @@ impl ScansHost {
             self.place = false;
             self.with_pods = sees.holds_pods;
             self.queue.clear();
-            let first = [
-                board.images_to_read(&self.wholes, IMAGES),
-                board.rules_to_read(&self.wholes, RULES),
-            ];
+            let first = board.images_to_read(&self.wholes, IMAGES);
             self.board = Some(board);
-            self.enqueue(first.concat());
+            self.enqueue(first);
         }
         if !ready {
             return;
@@ -486,16 +472,7 @@ impl ScansHost {
                     return;
                 }
                 self.changed = true;
-                for (at, whole) in reports {
-                    match whole {
-                        Whole::Image(read) => {
-                            self.wholes.images.insert(at, read);
-                        }
-                        Whole::Rules(read) => {
-                            self.wholes.rules.insert(at, read);
-                        }
-                    }
-                }
+                self.wholes.images.extend(reports);
             }
             ScansInput::Workload { id, scans } => {
                 if let Some(open) = &mut self.open
@@ -591,7 +568,7 @@ impl ScansHost {
 }
 
 /// Whether what was read at `at` must be read again. The clock may go back.
-fn is_old(at: UnixMillis, now: UnixMillis) -> bool {
+pub(crate) fn is_old(at: UnixMillis, now: UnixMillis) -> bool {
     now < at || now - at >= FRESH_MS
 }
 

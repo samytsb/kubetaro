@@ -26,7 +26,6 @@
 .scn-lede { margin: 0; max-width: 90ch; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }
 .scn-facts { margin: 3px 0 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
 .scn-grid { display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--scn-cols); }
-.scn-rules { --scn-cols: 13px minmax(0, 1.3fr) minmax(0, 1fr) 90px 108px 100px; }
 .scn-head { height: 27px; margin: 12px 0 0; padding: 0 18px; border-bottom: var(--border) solid var(--line); font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
 .scn-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scn-sec { margin: 12px 18px 5px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
@@ -120,7 +119,6 @@
 /* A narrow window: the image and its numbers keep the room. */
 @container (max-width: 1080px) {
   .scn-grid { --scn-cols: 13px minmax(0, 1.3fr) minmax(0, 0.8fr) 62px 56px 150px 84px; column-gap: 10px; }
-  .scn-rules .scn-grid { --scn-cols: 13px minmax(0, 1.4fr) minmax(0, 0.9fr) 60px 82px 78px; }
   .scn-num + .scn-fix, .scn-num + .scn-sev, .scn-head > .scn-after { padding-left: 8px; }
   .use-bar.scn-bar { width: 40px; }
   .scn-open { grid-template-columns: minmax(0, 1fr); }

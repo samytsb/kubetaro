@@ -11,8 +11,7 @@
 
 use crossbeam_channel::Sender;
 use futures_util::{StreamExt, stream};
-use kd_api::scans::ScanRead;
-use kd_core::scans::{ReportRef, gap, read_image, read_lists, read_rules, read_workload};
+use kd_core::scans::{ReportRef, gap, read_image, read_lists, read_workload};
 use tokio::task::AbortHandle;
 
 use super::{ClusterSession, EngineInput};
@@ -28,18 +27,10 @@ pub(super) struct ScansTasks {
     tab: Option<AbortHandle>,
 }
 
-/// Reads one whole report, and keeps what the page needs of it.
+/// Reads the whole report of an image, and keeps what the page needs of it.
 async fn read_whole(session: &ClusterSession, at: ReportRef) -> (ReportRef, Whole) {
-    let whole = match at.kind.read {
-        ScanRead::Images => {
-            let report = read_image(&*session.transport, &at).await;
-            Whole::Image(report.map(|report| report.fixes()))
-        }
-        ScanRead::Checks | ScanRead::Policies => {
-            Whole::Rules(read_rules(&*session.transport, &at).await)
-        }
-    };
-    (at, whole)
+    let report = read_image(&*session.transport, &at).await;
+    (at, report.map(|report| report.fixes()))
 }
 
 impl ScansTasks {

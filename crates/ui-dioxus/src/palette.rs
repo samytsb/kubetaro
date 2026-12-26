@@ -540,7 +540,11 @@ pub fn object_actions_in(
             ObjectAction::ShowValues => RowAction::ShowValues(key.clone()),
             ObjectAction::Edit => RowAction::Edit(key.clone()),
             ObjectAction::CopyChain => RowAction::CopyChain(key.clone()),
-            ObjectAction::Delete | ObjectAction::CopyName => continue,
+            ObjectAction::Delete
+            | ObjectAction::CopyName
+            // The bar of a rule has them: they need what the page read.
+            | ObjectAction::PolicyMode
+            | ObjectAction::PolicyExcept => continue,
         };
         actions.push(row);
     }
@@ -1002,6 +1006,7 @@ fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
         | Screen::Access
         | Screen::Sizing
         | Screen::Scans
+        | Screen::Compliance
         | Screen::Pods
         | Screen::ExternalSecrets
         | Screen::Kind(_) => {}

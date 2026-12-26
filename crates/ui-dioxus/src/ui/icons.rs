@@ -518,6 +518,22 @@ pub fn ban(size: u32) -> Element {
     )
 }
 
+/// A shield, and its check ("Changer le mode").
+pub fn shield(size: u32) -> Element {
+    icon(
+        size,
+        rsx! {
+            path { d: "M8 1.9 13 3.7v4.1c0 3-2.1 5.3-5 6.3-2.9-1-5-3.3-5-6.3V3.7z" }
+            path { d: "m5.8 7.9 1.6 1.6 2.9-3" }
+        },
+    )
+}
+
+/// A plus ("Nouvelle règle…").
+pub fn plus(size: u32) -> Element {
+    icon(size, rsx! { path { d: "M8 3.2v9.6M3.2 8h9.6" } })
+}
+
 /// A lightning bolt ("Déclencher…": a Job now, outside the schedule).
 pub fn zap(size: u32) -> Element {
     icon(size, rsx! { path { d: "M9 2 3.5 9H8l-1 5 5.5-7H8z" } })

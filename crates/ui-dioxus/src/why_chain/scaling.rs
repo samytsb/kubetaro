@@ -7,6 +7,7 @@
 //! sentence with its numbers instead. The whole road, passed steps too, is drawn under it
 //! ([`road`]), with what the blocked step is made of beside it ([`sides`]).
 
+use kd_api::compliance::NamedRule;
 use kd_api::deletion::Said as ClusterSaid;
 use kd_api::resources::ResourceId;
 use kd_api::scaling::{
@@ -14,6 +15,7 @@ use kd_api::scaling::{
     NodeStep, Refusal, RoomHop, Scaling, ScalingBlock, ScalingState, TargetHop, Verdict,
     has_scaling, scaled_jobs,
 };
+use kd_catalog::compliance::keys as rule_words;
 use kd_catalog::reach::keys as reach_keys;
 use kd_catalog::scaling::keys as words;
 use kd_catalog::{CopyList, CopyText};
@@ -120,6 +122,11 @@ fn words_of(key: &'static str) -> Words {
         values: Vec::new(),
         mono: Vec::new(),
     }
+}
+
+/// How many rules refuse.
+fn length(rules: &[NamedRule]) -> u32 {
+    u32::try_from(rules.len()).unwrap_or(u32::MAX)
 }
 
 fn counted(key: &'static str, count: u32) -> Words {
@@ -269,7 +276,11 @@ impl Drawn<'_> {
         whole.nodes_open = true;
         whole.open = root.as_ref().and_then(|node| {
             let target = node.object.clone()?;
-            let label = display_safe(&catalog.open_kind(&node.kind)).into_owned();
+            let label = if crate::compliance::rule_name(&target).is_some() {
+                catalog.text(rule_words::WHY_OPEN)
+            } else {
+                display_safe(&catalog.open_kind(&node.kind)).into_owned()
+            };
             Some(OpenAction { label, target })
         });
         whole.reveal_key = reveal_key_of(&[
@@ -396,7 +407,12 @@ impl Drawn<'_> {
                 Refusal::PodSecurity { level } => {
                     target(words::TITLE_POD_SECURITY).code("level", level)
                 }
-                Refusal::Webhook { name } => target(words::TITLE_WEBHOOK).code("webhook", name),
+                Refusal::Webhook { name, rules } => match rules.first() {
+                    Some(rule) => counted(rule_words::WHY_TITLE, length(rules))
+                        .code("target", self.target())
+                        .code("rule", &rule.name),
+                    None => target(words::TITLE_WEBHOOK).code("webhook", name),
+                },
                 Refusal::ServiceAccount { name } => {
                     target(words::TITLE_ACCOUNT).code("account", name)
                 }
@@ -658,8 +674,20 @@ impl Drawn<'_> {
                     node.object = Some(ObjectKey::cluster(kind, namespace));
                     refused(BlockKind::Refuser, node)
                 }
-                Refusal::Webhook { name } => {
-                    let node = link(CAUSE_ID, "Webhook", safe(name), Tone::Neutral);
+                Refusal::Webhook { name, rules } => {
+                    let node = match rules.first() {
+                        // Its kind is not in the message: the page of the rules finds it.
+                        Some(rule) => WhyNode {
+                            object: Some(crate::compliance::named_rule(&rule.name)),
+                            ..link(
+                                CAUSE_ID,
+                                crate::compliance::tool_name(rule.tool),
+                                safe(&rule.name),
+                                Tone::Neutral,
+                            )
+                        },
+                        None => link(CAUSE_ID, "Webhook", safe(name), Tone::Neutral),
+                    };
                     refused(BlockKind::Refuser, node)
                 }
                 Refusal::ServiceAccount { name } => {
@@ -976,6 +1004,10 @@ impl Drawn<'_> {
                 }
                 Refusal::PodSecurity { level } => {
                     words_of(words::NODE_POD_SECURITY).code("level", level)
+                }
+                Refusal::Webhook { rules, .. } if !rules.is_empty() => {
+                    let names: Vec<&str> = rules.iter().map(|rule| rule.name.as_str()).collect();
+                    counted(rule_words::WHY_NODE, length(rules)).code("rules", &names.join(", "))
                 }
                 Refusal::Webhook { .. } => words_of(words::NODE_WEBHOOK),
                 Refusal::ServiceAccount { .. } => words_of(words::NODE_ACCOUNT),

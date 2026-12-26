@@ -50,13 +50,16 @@ pub fn render(view: &View) -> Element {
         super::access::tabs(view)
     } else if view.ui.screen == Screen::Sizing {
         super::sizing::tabs(view)
-    } else if view.ui.screen == Screen::Scans {
-        super::scans::tabs(view)
+    } else if view.ui.screen == Screen::Compliance {
+        super::compliance::tabs(view)
     } else if view.ui.screen == Screen::Talk {
         super::talk::tabs(view)
     } else if view.ui.screen == Screen::Upgrade {
         super::upgrade::tabs(view)
-    } else if matches!(view.ui.screen, Screen::Compare | Screen::Clusters) {
+    } else if matches!(
+        view.ui.screen,
+        Screen::Scans | Screen::Compare | Screen::Clusters
+    ) {
         None
     } else {
         super::lists::view_tabs(view)
@@ -289,6 +292,7 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
         Screen::Scans => catalog.text(kd_catalog::scans::keys::TITLE),
+        Screen::Compliance => catalog.text(kd_catalog::compliance::keys::TITLE),
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
@@ -384,6 +388,7 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
         | Screen::Access
         | Screen::Sizing
         | Screen::Scans
+        | Screen::Compliance
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare

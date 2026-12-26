@@ -1,0 +1,12 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: PinnedImageTags
+metadata:
+  name: require-image-tag
+spec:
+  # dryrun observes. warn warns whoever sends the object. deny refuses it.
+  enforcementAction: dryrun
+  match:
+    excludedNamespaces: [kube-system, gatekeeper-system]
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
