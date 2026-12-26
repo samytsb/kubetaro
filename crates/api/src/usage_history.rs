@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::codes::{Code, Params};
 use crate::overview::OverviewRange;
+use crate::port_forward::is_port_number;
 use crate::time::{DurationMillis, UnixMillis};
 use crate::usage::Resource;
 
@@ -78,9 +79,11 @@ impl PrometheusTarget {
 
     /// Whether every part can go into a path as it is.
     pub fn is_valid(&self) -> bool {
-        let port = match self.port.parse::<u16>() {
-            Ok(number) => number > 0,
-            Err(_) => is_label(&self.port, 15),
+        // The name of a port has a letter.
+        let port = if self.port.bytes().all(|byte| byte.is_ascii_digit()) {
+            is_port_number(&self.port)
+        } else {
+            is_label(&self.port, 15)
         };
         port && is_label(&self.namespace, 63)
             && is_label(&self.service, 63)
@@ -239,6 +242,8 @@ mod tests {
             "monitoring/prometheus",
             "monitoring/prometheus:",
             "monitoring/prometheus:0",
+            "monitoring/prometheus:+9090",
+            "monitoring/prometheus:70000",
             "monitoring/:9090",
             "/prometheus:9090",
             "Monitoring/prometheus:9090",
