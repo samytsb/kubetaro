@@ -220,7 +220,7 @@ plugins; the shell gets `KUBETARO_RESOLVING_ENV=1`, so rc files can skip slow pa
 reads `--kubeconfig <file>` (repeatable), `--context <name>` and `--log-level`; the
 other flags go to the parser of the UI (R7). `main` then builds
 `LiveConfig::from_process`, the only place that reads `HOME`, `KUBECONFIG`, `SHELL` and
-the `XDG_*` folders. It chooses the app folders first, after moving the folders of the
+the `XDG_*` folders, with the one that finds the downloads folder (D8). It chooses the app folders first, after moving the folders of the
 old name `k8s-desktop` to `kubetaro` (`crates/shell/src/migration.rs`). When the rename fails, the
 old folders serve this run. While an older build holds the old lock, nothing moves and
 the app stops at the instance lock below (`store.locked`, on stderr). `main` then starts
@@ -1777,8 +1777,10 @@ stream has one, RFC 3339 UTC, then the full name of its Pod for a workload) to
 never over a file (`-1`, `-2`…), readable by its owner only (0600), each name part
 kept to the characters of a Kubernetes name and cut so that the name fits 255 bytes.
 A toast says where, with "Afficher dans le Finder" (`open -R <path>`, the path one
-argument, no shell). The folder is given by the app (tests use a temporary one); with
-no Downloads folder the button is off and says why. It writes log lines only, never a
+argument, no shell). The folder is given by the app (tests use a temporary one). On Linux it is
+the one of `XDG_DOWNLOAD_DIR`, in the environment and then in `~/.config/user-dirs.dirs`, before
+`~/Downloads`: its name is often in the language of the user. Only a folder that is there counts;
+with none the button is off and says "Pas de dossier Téléchargements où enregistrer". It writes log lines only, never a
 Secret value.
 
 ## I1 to I8: the Issues screen
