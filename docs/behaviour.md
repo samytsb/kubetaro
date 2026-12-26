@@ -4316,7 +4316,8 @@ closing the dialog stops what is being read ([network.md](network.md)).
   of a token stays. The dialog and the last line of the text say how many values were hidden,
   and the dialog says that this is no guarantee: "relisez le texte avant de le coller".
 - *Neither the address of the API server, nor the account, nor a path of this computer.* The
-  address of the context is hidden where a message of the cluster holds it, and the name of a context that
+  address of the context is hidden where a message of the cluster holds it (`10.0.0.1` in `10.0.0.15`
+  is another one, and stays), and the name of a context that
   `oc login` wrote loses its account. The names of the context, of the namespaces and of the
   objects do get in, and the dialog says so.
 - *A text of the cluster stays a text*: it is in code or escaped, without control nor bidi

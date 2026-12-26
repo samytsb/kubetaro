@@ -578,6 +578,38 @@ fn the_address_of_the_server_is_hidden_wherever_the_cluster_wrote_it() {
     assert!(addresses("").is_empty());
 }
 
+/// The address of the server inside a longer one is another address.
+#[test]
+fn only_the_address_of_the_server_is_hidden() {
+    for (server, text, shown, count) in [
+        (
+            "10.0.0.1:6443",
+            "10.0.0.15 and 110.0.0.1 wait for 10.0.0.1, 10.0.0.1:6443 or 10.0.0.1:64430.",
+            "10.0.0.15 and 110.0.0.1 wait for [REDACTED], [REDACTED] or [REDACTED]:64430.",
+            3,
+        ),
+        (
+            "prod:6443",
+            "production, preprod: no route to prod. admin.prod-eu",
+            "production, preprod: no route to [REDACTED]. admin.[REDACTED]-eu",
+            2,
+        ),
+        // What stands before it is the end of an escape, not of a name.
+        (
+            "10.0.0.1:6443",
+            r"failed\n10.0.0.1 https%3A%2F%2F10.0.0.1%3A6443",
+            r"failed\n[REDACTED] https%3A%2F%2F[REDACTED]%3A6443",
+            2,
+        ),
+        // A name that starts inside one that is skipped.
+        ("prod-prod:6443", "xprod-prod-prod", "xprod-[REDACTED]", 1),
+    ] {
+        let hidden = hide(text, Some(server));
+        assert_eq!(hidden, (shown.to_string(), count));
+        assert_eq!(hide(&hidden.0, Some(server)).1, 0, "nothing more to hide");
+    }
+}
+
 #[test]
 fn the_account_in_the_name_of_a_context_stays_out() {
     assert_eq!(
