@@ -69,7 +69,8 @@ pub fn pod_class(status: &str, severity: Severity, phase: Option<&PodPhase>) -> 
     match phase {
         Some(PodPhase::Running) => PodClass::Running,
         Some(PodPhase::Succeeded) => PodClass::Succeeded,
-        Some(PodPhase::Failed) => PodClass::Failed,
+        // One that is going away does not fail any more.
+        Some(PodPhase::Failed) if status != "Terminating" => PodClass::Failed,
         _ => PodClass::Other,
     }
 }
@@ -325,6 +326,15 @@ mod tests {
         );
         assert_eq!(
             pod_class("Unknown", Severity::Unknown, None),
+            PodClass::Other
+        );
+        // Its containers failed, and it is going away: the list does not count it as failing.
+        assert_eq!(
+            pod_class(
+                "Terminating",
+                Severity::Progressing,
+                Some(&PodPhase::Failed)
+            ),
             PodClass::Other
         );
     }

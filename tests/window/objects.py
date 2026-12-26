@@ -291,10 +291,14 @@ def deletes(window, cluster):
         shown = popup(window, "Supprimer Pod stuck", NAMESPACE)
         press(window, shown, "Supprimer")
         window.see("Suppression demandée : Pod stuck")
-        # Accepted is not gone: Kubernetes waits for the finalizer. (The list says "Terminating" for a
-        # second only: once its container has ended, it has the word of the container, as kubectl.)
-        cluster.wait("the Pod is not being deleted",
-                     lambda: cluster.get("pod", "stuck", NAMESPACE)["metadata"].get("deletionTimestamp"))
+        # Accepted is not gone: Kubernetes waits for the finalizer, also once the container has ended.
+        def ended():
+            pod = cluster.get("pod", "stuck", NAMESPACE)
+            going = pod["metadata"].get("deletionTimestamp")
+            return going and pod["status"].get("phase") in ("Failed", "Succeeded")
+        cluster.wait("the containers of the Pod did not end", ended)
+        window.wait_for("the list does not say Terminating",
+                        lambda: any("stuck" in row and "Terminating" in " ".join(row) for row in window.rows()))
         assert listed(window, "stuck"), "its row went away before it did"
 
     with window.step("why this Pod does not end: nothing is late yet, and nothing red is offered"):

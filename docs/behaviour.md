@@ -3001,7 +3001,8 @@ does not read this chain.
 **B1. What is said.** An object that somebody deleted and that is still there (its
 `metadata.deletionTimestamp` is set) has the "Pourquoi ?" tab whatever its kind, right after
 "Vue d'ensemble" (D3), and "Terminating", Kubernetes' word, beside its kind (D2; the badge of a
-Pod says it already). The tab says since when, what keeps it, and what the app cannot know. It
+Pod says it already, in the list too, until the Pod is gone: `kubectl get pods` prints the word of
+its container again, "Error" or "Completed", once its containers have ended). The tab says since when, what keeps it, and what the app cannot know. It
 takes the place of the other "Pourquoi ?" of the object: once it is being deleted, that is the
 question. Read only: the two actions of B7 and B8 ask first. Once the object is gone, the tab
 says so.

@@ -46,7 +46,9 @@ expected values follow `printPod` of kubectl 1.28 and later
 `SchedulingGated`, init containers (`Init:N/M`, `Init:<reason>`, `Init:Signal:N`,
 `Init:ExitCode:N`), sidecars (`restartPolicy: Always`) counted in READY, regular
 containers read from last to first, `Signal:N` and `ExitCode:N`, `Completed` turned into
-`NotReady` or `Running`, then `Terminating` and `Unknown` (NodeLost) for deleted Pods.
+`NotReady` or `Running`, then `Terminating` and `Unknown` (NodeLost) for deleted Pods. One
+word differs in the app: a deleted Pod whose containers have ended (`terminating-succeeded`)
+is `Terminating`, where kubectl prints the word of its container.
 RESTARTS sums the init containers read while the Pod is initializing; once it is
 initialized (or no init container is pending), only sidecars and regular containers
 count, as kubectl 1.28 and later does.

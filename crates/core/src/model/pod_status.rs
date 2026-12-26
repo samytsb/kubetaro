@@ -2,8 +2,10 @@
 //!
 //! This follows the `printPod` logic of kubectl 1.28 and later
 //! (`k8s.io/kubernetes/pkg/printers/internalversion`): init containers first, then
-//! regular containers from last to first, then deletion. Shared by the table (rows) and
-//! the chain (sibling group counts), which must not depend on the Pod decoder.
+//! regular containers from last to first, then deletion. One case differs: a Pod that is being
+//! deleted and whose containers have ended is `Terminating` here, where kubectl prints the word
+//! of the container. Shared by the table (rows) and the chain (sibling group counts), which
+//! must not depend on the Pod decoder.
 
 use kd_api::UnixMillis;
 use kd_api::rows::{ReadyCount, Severity};
@@ -58,11 +60,8 @@ pub fn display_status(pod: &Pod) -> PodDisplayStatus {
     }
 
     if pod.meta.deleted_at.is_some() {
-        if pod.reason.as_deref() == Some("NodeLost") {
-            status = "Unknown".to_string();
-        } else if !pod.phase.as_ref().is_some_and(|phase| phase.is_terminal()) {
-            status = "Terminating".to_string();
-        }
+        let is_lost = pod.reason.as_deref() == Some("NodeLost");
+        status = if is_lost { "Unknown" } else { "Terminating" }.to_string();
     }
 
     let ready = ReadyCount {
@@ -319,10 +318,11 @@ fn is_failing_reason(reason: &str) -> bool {
 /// The severity of a Pod: the severity of its Status ([`severity_of`]), except that a
 /// Pod whose phase is `Failed` is always failing. A `Failed` Pod that kubectl shows as
 /// `Completed` (its containers exited with 0, for example after a graceful node
-/// shutdown) keeps the severity of `Completed`.
+/// shutdown) keeps the severity of `Completed`, and one that is being deleted the one of
+/// `Terminating`.
 pub fn pod_severity(status: &str, ready: ReadyCount, phase: Option<&PodPhase>) -> Severity {
     let failed = matches!(phase, Some(PodPhase::Failed));
-    if failed && status != "Completed" {
+    if failed && !matches!(status, "Completed" | "Terminating") {
         return Severity::Failing;
     }
     severity_of(status, ready)
@@ -444,6 +444,28 @@ mod tests {
         let mut pod = pod_with(vec![running("app")]);
         pod.meta.deleted_at = Some(1);
         assert_eq!(display_status(&pod).status, "Terminating");
+    }
+
+    /// Its containers ended with an error, and a finalizer keeps it: what it does is going away.
+    #[test]
+    fn a_deleted_pod_whose_containers_ended_is_still_terminating() {
+        let mut ended = running("app");
+        ended.ready = false;
+        ended.state = ContainerState::Terminated {
+            reason: Some(Sym::new("Error")),
+            exit_code: 137,
+            signal: 0,
+        };
+        let mut pod = pod_with(vec![ended]);
+        pod.phase = Some(PodPhase::Failed);
+        assert_eq!(display_status(&pod).status, "Error");
+        pod.meta.deleted_at = Some(1);
+        let status = display_status(&pod);
+        assert_eq!(status.status, "Terminating");
+        assert_eq!(status.severity, Severity::Progressing);
+        // Its Node is lost: nobody knows, as kubectl says.
+        pod.reason = Some(Sym::new("NodeLost"));
+        assert_eq!(display_status(&pod).status, "Unknown");
     }
 
     #[test]

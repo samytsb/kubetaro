@@ -37,7 +37,7 @@ const EXPECTED_SEVERITY: &[(&str, Severity)] = &[
     ("exit-code", Severity::Failing),
     ("signal", Severity::Failing),
     ("terminating", Severity::Progressing),
-    ("terminating-succeeded", Severity::Healthy),
+    ("terminating-succeeded", Severity::Progressing),
     ("node-lost", Severity::Unknown),
     ("evicted", Severity::Failing),
     ("evicted-container-status-unknown", Severity::Failing),
@@ -62,6 +62,10 @@ const EXPECTED_SEVERITY: &[(&str, Severity)] = &[
     ("sidecar-restarts-running", Severity::Healthy),
     ("sidecar-crash-loop", Severity::Failing),
 ];
+
+/// A Pod that is being deleted and whose containers have ended: kubectl prints the word of the
+/// container, the app says that it is terminating.
+const ENDED_AND_KEPT: &str = "terminating-succeeded";
 
 /// One row of `kubectl get pods`, without AGE.
 #[derive(Debug, PartialEq, Eq)]
@@ -140,7 +144,11 @@ fn status_matches_kubectl_get_pods() {
     // Compare every row first, so that one run shows every failing case.
     let mut differences = Vec::new();
     for expected in golden {
-        let computed = computed_row(&expected.name);
+        let mut computed = computed_row(&expected.name);
+        if expected.name == ENDED_AND_KEPT {
+            assert_eq!(computed.status, "Terminating");
+            computed.status.clone_from(&expected.status);
+        }
         if computed != expected {
             differences.push(format!(
                 "{}: kubectl {expected:?}, core {computed:?}",
