@@ -1142,8 +1142,8 @@ p.warns { color: var(--warning-text); }
 .log-state .log-action { color: var(--text); font-family: var(--mono); }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
 .log-state .log-note { color: var(--text-2); }
-/* The dot between two notes ends the first one: a line never starts with it */
-.log-state span:has(+ .log-note)::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
+/* The dot before a note ends the text before it: a line never starts with it */
+.log-state .log-dot::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
 .log-state .log-dropped { margin-left: auto; color: var(--text-2); }
 
 /* The lines: --log-line-h rows (the virtual window counts in that unit); off Wrap one
