@@ -127,17 +127,15 @@ def panel_gives(folder):
 # --- what somebody does ---------------------------------------------------------------------
 
 
-def drop_draft(window):
-    """A step that failed may have left an editor, which asks before it goes."""
-    leave = window.find("Abandonner", role="push button", whole=False)
-    if leave:
-        window.click(leave)
-
-
 def releases(window):
-    drop_draft(window)
+    """The list of the releases. A step that failed may have left an editor: it asks before it goes."""
+    window.click(window.entry("Releases"))
+    leave = window.wait_for(
+        "the release stays open over the list",
+        lambda: window.find("Abandonner", role="push button") or not window.object())
+    if leave is not True:
+        window.click(leave)
     window.go("Releases")
-    drop_draft(window)
 
 
 def says(window, name, text, timeout=60):
@@ -164,6 +162,17 @@ def show_values(window):
     """What was given at the install or the upgrade: the app keeps the part that was read last."""
     window.click("Afficher le contenu", role="push button")
     content(window, "Valeurs définies")
+
+
+def open_deployment(window):
+    """The Deployment of the release that is open, from the objects of its content."""
+    show_values(window)
+    window.see("greeting: one")
+    content(window, "Objets")
+    window.click(window.wait_for("no link to the Deployment", lambda: next(
+        (node for node in window.nodes()
+         if node.role == "link" and node.tip == "Ouvrir Deployment web"), None)))
+    window.see("Deployment dans", SPACES["web"])
 
 
 def editor(window):
@@ -295,17 +304,18 @@ def play(window, cluster):
         window.click("Masquer", role="push button")
         window.gone("greeting: one", FIRST)
 
-    with window.step("open an object of a release: its content is not kept"):
+    with window.step("open an object of a release, then come back to the release"):
         open_release(window, "web")
-        show_values(window)
-        window.see("greeting: one")
-        content(window, "Objets")
-        link = window.wait_for("no link to the Deployment", lambda: next(
-            (node for node in window.nodes()
-             if node.role == "link" and node.tip == "Ouvrir Deployment web"), None))
-        window.click(link)
-        window.see("Deployment dans", SPACES["web"])
+        open_deployment(window)
+        # One press: nobody opened the list of the Deployments (K4, D1).
         window.key("ctrl+bracketleft")
+        window.see("Contenu de la révision 1", "Afficher le contenu")
+        assert "greeting: one" not in window.said(), "the content was kept"
+
+    with window.step("the content of a release is not kept once an object of it was opened"):
+        open_release(window, "web")
+        open_deployment(window)
+        open_release(window, "web")
         window.see("Contenu de la révision 1", "Afficher le contenu")
         assert "greeting: one" not in window.said(), "the content was kept"
 
@@ -349,8 +359,13 @@ def play(window, cluster):
         before = history(cluster, "web")
         prepare(window, "web")
         window.click(editor(window))
+        # The values end with a line break: this is an empty line. `type` cannot write one.
         window.key("ctrl+End")
-        window.type("\n---\ngreeting: three")
+        window.type("---")
+        window.key("Return")
+        window.type("greeting: three")
+        window.wait_for("the second document is not on lines of its own",
+                        lambda: "\n---\ngreeting: three" in editor(window).value)
         press(window, "Voir ce qui change")
         window.see("Les valeurs contiennent un second document YAML, ligne")
         assert history(cluster, "web") == before

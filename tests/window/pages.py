@@ -34,6 +34,7 @@ def play(window, _cluster):
         window.key("ctrl+k")
         window.type("api-s1", pace=25)
         window.see("api-s1")
+        window.shot("the palette after a burst")
         window.key("Escape")
     with window.step("the shortcuts"):
         window.key("question")

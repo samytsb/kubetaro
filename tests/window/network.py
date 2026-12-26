@@ -6,7 +6,7 @@ import re
 import subprocess
 
 from cluster import BUSYBOX
-from window import Failed, clipboard, flat
+from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
@@ -110,30 +110,10 @@ OBJECTS = "".join([
 # --- what the hand does ----------------------------------------------------------------------
 
 
-def plain(text):
-    """`text` without the spaces beside its punctuation: the bus may add some around a word in mono."""
-    return re.sub(r" ?([(),.:/]) ?", r"\1", text)
-
-
-def see_all(window, *texts, timeout=20):
-    """`window.see` with one reading of the page for all the texts; says which ones miss."""
-    missing = list(texts)
-
-    def look():
-        said = plain(window.said())
-        missing[:] = [text for text in texts if plain(text) not in said]
-        return not missing
-
-    try:
-        window.wait_for("the page is not whole", look, timeout)
-    except Failed as error:
-        raise Failed(f"{error}: it does not say {missing}") from error
-
-
 def says_not(window, *texts):
     """None of `texts` is on the page as it is now."""
-    said = plain(window.said())
-    found = [text for text in texts if plain(text) in said]
+    said = window.said()
+    found = [text for text in texts if says(said, text)]
     assert not found, f"the page says {found}: {said}"
 
 
@@ -227,130 +207,133 @@ def talk(window, cluster):
 
     with window.step("the page of who can talk to whom, before a question"):
         window.go(TALK)
-        see_all(window, "Choisissez deux Pods ou workloads pour voir ce que les NetworkPolicies laissent passer")
+        window.see("Choisissez deux Pods ou workloads pour voir ce que les NetworkPolicies laissent passer")
         # E2: the list has the workloads and the Pods without one, not the Pods of a Deployment.
         window.click(re.compile("^De "), role="combo box")
         window.type(f"{HERE}/")
-        see_all(window, front, web, lonely)
+        window.see(front, web, lonely)
         says_not(window, f"{HERE} / front-", visitor)
         window.key("Escape")
         window.gone(web)
 
     with window.step("two workloads that a policy lets talk, on one port (E4)"):
         ask(window, front, web)
-        see_all(window,
-                "Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
-                "Il peut sortir", "aucune policy ne limite sa sortie",
-                "Il peut entrer", "par web-from-front, sur 8080/TCP",
-                "Deployment, kd-win-network, 1 Pod",
-                "Pods role=front du namespace kd-win-network", "laisse passer",
-                "L'app lit les règles, elle n'envoie rien entre les Pods.")
+        window.see("Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
+                   "Il peut sortir", "aucune policy ne limite sa sortie",
+                   "Il peut entrer", "par web-from-front, sur 8080/TCP",
+                   "Deployment, kd-win-network, 1 Pod",
+                   "Pods role=front du namespace kd-win-network", "laisse passer",
+                   "L'app lit les règles, elle n'envoie rien entre les Pods.")
         window.shot("two workloads that a policy lets talk")
 
     with window.step("the same two on a port that is closed, then on the open one (E2)"):
         ask(window, front, web)
         pick(window, "Port", "9090", "9090/TCP")
-        see_all(window,
-                "Les NetworkPolicies ne laissent pas front joindre web sur 9090/TCP",
-                "Une règle le vise presque : elle ouvre 8080/TCP, pas 9090/TCP",
-                "Il ne peut pas entrer", "1 policy, aucune règle pour lui")
+        window.see("Les NetworkPolicies ne laissent pas front joindre web sur 9090/TCP",
+                   "Une règle le vise presque : elle ouvre 8080/TCP, pas 9090/TCP",
+                   "Il ne peut pas entrer", "1 policy, aucune règle pour lui")
         pick(window, "Port", "8080", "8080/TCP")
-        see_all(window, "Les NetworkPolicies laissent front joindre web sur 8080/TCP", "par web-from-front")
+        window.see("Les NetworkPolicies laissent front joindre web sur 8080/TCP", "par web-from-front")
         says_not(window, "Il ne peut pas entrer")
 
     with window.step("a workload that a policy keeps out for its label, then the two swapped (E7)"):
         ask(window, back_, web)
-        see_all(window,
-                "Les NetworkPolicies ne laissent pas back joindre web",
-                "Une règle le vise presque : elle demande le label role=front, back a role=back",
-                "role=back au lieu de front",
-                # The nearest rule is unfolded by itself.
-                "La règle demande", "ne correspond pas")
+        window.see("Les NetworkPolicies ne laissent pas back joindre web",
+                   "Une règle le vise presque : elle demande le label role=front, back a role=back",
+                   "role=back au lieu de front",
+                   # The nearest rule is unfolded by itself.
+                   "La règle demande", "ne correspond pas")
         window.shot("a workload that a policy keeps out")
         window.click("Échanger les deux", role="push button")
-        see_all(window,
-                "Les NetworkPolicies ne laissent pas web joindre back",
-                f"Une règle le vise presque : elle demande le namespace {FAR}, web est dans {HERE}",
-                f"Tous les Pods du namespace {FAR}")
+        window.see("Les NetworkPolicies ne laissent pas web joindre back",
+                   f"Une règle le vise presque : elle demande le namespace {FAR}, web est dans {HERE}",
+                   f"Tous les Pods du namespace {FAR}")
 
     with window.step("a policy that opens to a namespace, and one that stays in its own (E5)"):
         ask(window, visitor, back_)
-        see_all(window, "Les NetworkPolicies laissent visitor joindre back",
-                "par back-from-far, sur tous les ports", f"Deployment, {FAR}, 1 Pod")
+        window.see("Les NetworkPolicies laissent visitor joindre back",
+                   "par back-from-far, sur tous les ports", f"Deployment, {FAR}, 1 Pod")
         # It has the label the policy of `web` wants, in the wrong namespace.
         ask(window, visitor, web)
-        see_all(window, "Les NetworkPolicies ne laissent pas visitor joindre web",
-                f"Une règle le vise presque : elle demande le namespace {HERE}, visitor est dans {FAR}",
-                "La règle ne nomme aucun namespace : elle ne vise que les Pods du sien.")
+        window.see("Les NetworkPolicies ne laissent pas visitor joindre web",
+                   f"Une règle le vise presque : elle demande le namespace {HERE}, visitor est dans {FAR}",
+                   "La règle ne nomme aucun namespace : elle ne vise que les Pods du sien.")
 
     with window.step("an address outside of the cluster (E2)"):
         ask(window, sealed, "203.0.113.9")
-        see_all(window, "Les NetworkPolicies ne laissent pas sealed joindre 203.0.113.9",
-                "adresse hors du cluster", "une adresse n'a pas de policy", "Il ne peut pas sortir")
+        window.see("Les NetworkPolicies ne laissent pas sealed joindre 203.0.113.9",
+                   "adresse hors du cluster", "une adresse n'a pas de policy", "Il ne peut pas sortir")
 
     with window.step("a Pod without a policy gets one: the page says it once it reads again (E3)"):
-        try:
-            ask(window, front, lonely)
-            see_all(window, "Les NetworkPolicies laissent front joindre lonely",
-                    "aucune policy ne limite ce qui entre")
-            cluster.apply(policy("lonely-shut", "lonely", "policyTypes: [Ingress]"), HERE)
-            window.click("Actualiser", role="push button")
-            see_all(window, "Les NetworkPolicies ne laissent pas front joindre lonely",
-                    "Personne : cette policy n'a pas de règle", "lonely-shut")
-            cluster.kubectl("-n", HERE, "delete", "networkpolicy", "lonely-shut")
-            window.key("r")
-            see_all(window, "Les NetworkPolicies laissent front joindre lonely")
-        finally:
-            cluster.kubectl("-n", HERE, "delete", "networkpolicy", "lonely-shut", "--ignore-not-found")
+        ask(window, front, lonely)
+        window.see("Les NetworkPolicies laissent front joindre lonely", "aucune policy ne limite ce qui entre")
+        cluster.apply(policy("lonely-shut", "lonely", "policyTypes: [Ingress]"), HERE)
+        window.click("Actualiser", role="push button")
+        window.see("Les NetworkPolicies ne laissent pas front joindre lonely",
+                   "Personne : cette policy n'a pas de règle", "lonely-shut")
+
+    with window.step("the policy goes away, and the keyboard reads again (E1, E3)"):
+        cluster.kubectl("-n", HERE, "delete", "networkpolicy", "lonely-shut", "--ignore-not-found")
+        ask(window, front, lonely)
+        window.key("r")
+        window.see("Les NetworkPolicies laissent front joindre lonely")
+
+    with window.step("the page keeps the keys after a click on its button to read again (E1)"):
+        ask(window, front, lonely)
+        window.click("Actualiser", role="push button")
+        # The button is off while the page reads: it cannot hold the keys.
+        window.key("x")
+        window.see("Les NetworkPolicies laissent lonely joindre front")
 
     with window.step("around a workload: who may come in, and where it may go (E8)"):
         around(window, web)
-        see_all(window,
-                "1 règle laisse entrer dans web, et il peut aller partout",
-                "Rien d'autre ne peut entrer", "Qui peut entrer", "Où il peut aller",
-                "front, 1 Pod", "8080/TCP",
-                "Partout : aucune NetworkPolicy ne vise la sortie de ces Pods",
-                "Toujours ouvert, quelles que soient les règles")
-        window.shot("around a workload")
-        # Its policy opens over its own list, and Ctrl+[ comes back to the same answer (E1).
+        window.see("1 règle laisse entrer dans web, et il peut aller partout",
+                   "Rien d'autre ne peut entrer", "Qui peut entrer", "Où il peut aller",
+                   "front, 1 Pod", "8080/TCP",
+                   "Partout : aucune NetworkPolicy ne vise la sortie de ces Pods",
+                   "Toujours ouvert, quelles que soient les règles")
+
+    with window.step("a policy opens over its own list, and Ctrl+[ comes back to the same answer (E1, V4)"):
+        around(window, web)
         window.click("web-from-front", role="push button")
         opened(window, "web-from-front")
         assert window.heading() == "NetworkPolicies", window.heading()
         back(window)
         window.wait_for("not back on the page", lambda: window.heading() == TALK)
-        see_all(window, "1 règle laisse entrer dans web, et il peut aller partout")
+        window.see("1 règle laisse entrer dans web, et il peut aller partout")
 
     with window.step("around a Pod that no policy is about"):
         around(window, lonely)
-        see_all(window,
-                "Tout peut entrer dans lonely, et il peut aller partout",
-                "Tout : aucune NetworkPolicy ne vise l'entrée de ces Pods",
-                "Partout : aucune NetworkPolicy ne vise la sortie de ces Pods")
+        window.see("Tout peut entrer dans lonely, et il peut aller partout",
+                   "Tout : aucune NetworkPolicy ne vise l'entrée de ces Pods",
+                   "Partout : aucune NetworkPolicy ne vise la sortie de ces Pods")
         says_not(window, "Rien d'autre ne peut entrer")
 
     with window.step("around a Pod closed both ways, without the DNS (E8, E9)"):
         around(window, sealed)
-        see_all(window,
-                "1 règle laisse entrer dans sealed, et 1 le laisse sortir",
-                "Tout le reste est fermé, dans les deux sens",
-                "aucun Pod n'a ces labels",
-                "Le DNS est fermé à sealed",
-                "Aucune règle ne le laisse joindre coredns sur le port 53.")
+        window.see("1 règle laisse entrer dans sealed, et 1 le laisse sortir",
+                   "Tout le reste est fermé, dans les deux sens",
+                   "aucun Pod n'a ces labels",
+                   "Le DNS est fermé à sealed",
+                   "Aucune règle ne le laisse joindre coredns sur le port 53.")
         window.shot("around a Pod closed both ways")
 
-    with window.step("the rules with the keyboard alone (E1)"):
+    with window.step("a rule folded, unfolded and opened with the keyboard, then back to it (E1)"):
         ask(window, back_, web)
-        see_all(window, "La règle demande")
+        window.see("La règle demande")
         window.key("Left")
         window.gone("La règle demande")
         window.key("Right")
-        see_all(window, "La règle demande")
+        window.see("La règle demande")
         window.key("Return")
         opened(window, "web-from-front")
         back(window)
-        see_all(window, "Les NetworkPolicies ne laissent pas back joindre web", "La règle demande")
+        window.see("Les NetworkPolicies ne laissent pas back joindre web", "La règle demande")
+
+    with window.step("the two ends, the tabs and an end asked again with the keyboard (E1)"):
+        ask(window, back_, web)
         window.key("x")
-        see_all(window, "Les NetworkPolicies ne laissent pas web joindre back")
+        window.see("Les NetworkPolicies ne laissent pas web joindre back")
         window.key("2")
         window.wait_for("2 does not open the second tab", lambda: window.find(
             re.compile("^Pod ou workload "), role="combo box"))
@@ -359,97 +342,106 @@ def talk(window, cluster):
         # Both ends are picked: `/` asks again for the second one.
         window.type(lonely.replace(" ", ""))
         window.key("Return")
-        see_all(window, "Les NetworkPolicies laissent web joindre lonely")
+        window.see("Les NetworkPolicies laissent web joindre lonely")
 
 
 def way(window, cluster):
     with window.step("a Service that answers: nothing stops a request (W4, W7)"):
         why(window, "Services", "front")
-        see_all(window,
-                "front : rien ne bloque sur le chemin vérifié",
-                "Vérifié : Service, EndpointSlice, Pod, NetworkPolicy. L'app n'a envoyé aucune requête au Service.",
-                "1/1 Pods prêts", "Sélectionne app=front", "Adresses prêtes : 1. Pas prêtes : 0", "lu à ")
+        window.see("front : rien ne bloque sur le chemin vérifié",
+                   "Vérifié : Service, EndpointSlice, Pod, NetworkPolicy.",
+                   "L'app n'a envoyé aucune requête au Service.",
+                   "1/1 Pods prêts", "Sélectionne app=front", "Adresses prêtes : 1. Pas prêtes : 0", "lu à ")
         says_not(window, "Cause racine", "En échec", "NetworkPolicy limite")
         window.shot("a Service that answers")
 
     with window.step("a Service whose selector matches no Pod, its chain copied (W3)"):
         why(window, "Services", "nobody")
-        see_all(window, "Le sélecteur de nobody ne correspond à aucun Pod",
-                "Pods tournent dans le namespace, aucun n'a tous ces labels",
-                "Cause racine", f"Service {HERE}/nobody", "spec.selector", "app=nobody", "En échec")
+        window.see("Le sélecteur de nobody ne correspond à aucun Pod",
+                   "Pods tournent dans le namespace, aucun n'a tous ces labels",
+                   "Cause racine", f"Service {HERE}/nobody", "spec.selector", "app=nobody", "En échec")
         window.shot("a Service whose selector matches no Pod")
         window.key("y")
-        see_all(window, "Copié dans le presse-papiers")
+        window.see("Copié dans le presse-papiers")
         window.wait_for("the clipboard does not hold the chain",
                         lambda: "Le sélecteur de nobody ne correspond à aucun Pod" in copied())
 
     with window.step("a selector with a typing error, and one with a label too many (W3)"):
         why(window, "Services", "typo")
-        see_all(window, "Le sélecteur de typo ne correspond à aucun Pod",
-                "1 Pod a app=front, qui ressemble à frontt : front-")
+        window.see("Le sélecteur de typo ne correspond à aucun Pod",
+                   "1 Pod a app=front, qui ressemble à frontt : front-")
         why(window, "Services", "strict")
-        see_all(window, "Le sélecteur de strict ne correspond à aucun Pod",
-                "1 Pod a tous les autres labels, mais pas de label tier : back-")
+        window.see("Le sélecteur de strict ne correspond à aucun Pod",
+                   "1 Pod a tous les autres labels, mais pas de label tier : back-")
 
     with window.step("a Service that sends to a port name nobody has (W3)"):
         why(window, "Services", "named-port")
-        see_all(window, "Aucun Pod de named-port ne déclare de port nommé grpc",
-                "Le port 80 du Service va vers ce nom. Ses Pods déclarent : http 8080/TCP", "En échec")
+        window.see("Aucun Pod de named-port ne déclare de port nommé grpc",
+                   "Le port 80 du Service va vers ce nom. Ses Pods déclarent : http 8080/TCP", "En échec")
 
     with window.step("a port number nobody declares is a lead, not a cause (W4)"):
         lead = ("Le port 80 de number-port va vers 9090, que ses Pods ne déclarent pas (http 8080/TCP). "
                 "Un conteneur peut écouter sans le déclarer")
         why(window, "Services", "number-port")
-        see_all(window, "number-port : rien ne bloque sur le chemin vérifié")
+        window.see("number-port : rien ne bloque sur le chemin vérifié")
         says_not(window, lead, "En échec")
         others(window, 1)
-        see_all(window, lead, "piste probable")
+        window.see(lead, "piste probable")
 
-    with window.step("a Service whose Pods are not ready, then the Pod itself (W3)"):
+    with window.step("a Service whose Pods are not ready (W3)"):
         why(window, "Services", "late")
-        see_all(window, "Aucun Pod de late n'est prêt",
-                "Pas prêt : le Service ne lui envoie aucune requête", "0/1 Pods prêts")
+        window.see("Aucun Pod de late n'est prêt",
+                   "Pas prêt : le Service ne lui envoie aucune requête", "0/1 Pods prêts")
+
+    with window.step("the button of the chain opens the Pod over the list of the Pods (V4, W3)"):
+        why(window, "Services", "late")
         window.click("Ouvrir le Pod", role="push button", whole=False)
         opened(window, re.compile("^late-"))
         assert window.heading() == "Pods", window.heading()
 
-    with window.step("a workload at 0 is a choice; scaled up, the page follows by itself (W2, W4)"):
+    with window.step("a workload at 0 is a choice, not a failure (W4)"):
         why(window, "Services", "asleep")
-        see_all(window, "asleep n'a aucun Pod : Deployment asleep est à 0 réplica", "Ce n'est pas une panne")
+        window.see("asleep n'a aucun Pod : Deployment asleep est à 0 réplica", "Ce n'est pas une panne")
         says_not(window, "En échec")
+
+    with window.step("the button of the chain opens the Deployment over its list, Ctrl+[ comes back (V4, D1)"):
+        why(window, "Services", "asleep")
         window.click("Ouvrir le Deployment", role="push button", whole=False)
-        window.wait_for("the Deployment is not open", lambda: window.heading() == "Deployments")
+        window.wait_for("the list of the Deployments is not under it", lambda: window.heading() == "Deployments")
         opened(window, "asleep")
         back(window)
-        window.wait_for("not back on the Service", lambda: window.heading() == "Services")
-        window.click(re.compile("^Pourquoi"), role="page tab")
-        see_all(window, "Deployment asleep est à 0 réplica")
+        window.wait_for("not back on the Service",
+                        lambda: (window.heading(), window.object()) == ("Services", "asleep"))
+
+    with window.step("the workload scaled up, the page follows by itself (W2)"):
+        why(window, "Services", "asleep")
+        window.see("Deployment asleep est à 0 réplica")
         cluster.kubectl("-n", HERE, "scale", "deployment/asleep", "--replicas=1")
         cluster.ready("deployment", "asleep", HERE)
         # Nobody touches the window: its Pods changed, the way is read again.
-        see_all(window, "asleep : rien ne bloque sur le chemin vérifié", "1/1 Pods prêts", timeout=60)
+        window.see("asleep : rien ne bloque sur le chemin vérifié", "1/1 Pods prêts", timeout=60)
 
     with window.step("an Ingress without a class, to a Service that is not there, then repaired (W3, W4)"):
         no_class = "no-class ne nomme aucune classe et le cluster n'en a pas par défaut"
         why(window, "Ingresses", "no-class")
-        see_all(window, "Le Service absent n'existe pas",
-                f"Une règle envoie vers un Service absent du namespace {HERE}",
-                "envoie vers le port 80", "1 route", "Routes", "absent:80", "En échec")
+        window.see("Le Service absent n'existe pas",
+                   f"Une règle envoie vers un Service absent du namespace {HERE}",
+                   "envoie vers le port 80", "1 route", "Routes", "absent:80", "En échec")
         window.shot("an Ingress to a Service that is not there")
         says_not(window, no_class)
         others(window, 1)
-        see_all(window, no_class)
+        window.see(no_class)
         cluster.apply(service("absent", "app: front"), HERE)
         # W2: read again every 30 s while it is broken.
-        see_all(window, "no-class : rien ne bloque sur le chemin vérifié", timeout=50)
+        window.see("no-class : rien ne bloque sur le chemin vérifié", timeout=50)
         says_not(window, "Le Service absent n'existe pas")
 
     with window.step("an Ingress with an unknown class, a wrong port and no certificate (W3)"):
         why(window, "Ingresses", "wrong-class")
-        see_all(window, "L'IngressClass gone n'existe pas",
-                "Aucun contrôleur ne prend un Ingress dont la classe n'existe pas", "Classe gone", "front:81")
+        window.see("L'IngressClass gone n'existe pas",
+                   "Aucun contrôleur ne prend un Ingress dont la classe n'existe pas", "Classe gone", "front:81")
         others(window, 2)
-        see_all(window, "Le Service front n'a pas de port 81", "Le Secret TLS missing-tls n'existe pas")
+        window.see("Le Service front n'a pas de port 81", "Le Secret TLS missing-tls n'existe pas")
 
     with window.step("the way of a request from the keyboard: filter, j, w, Escape (W1)"):
         # Another list first: the rows, the filter and the selection of the Services start anew.
@@ -462,7 +454,7 @@ def way(window, cluster):
                         lambda: [row[0] for row in window.rows() if row] == ["nobody"])
         window.key("j")
         window.key("w")
-        see_all(window, "Le sélecteur de nobody ne correspond à aucun Pod")
+        window.see("Le sélecteur de nobody ne correspond à aucun Pod")
         window.key("Escape")
         window.wait_for("the list is not back",
                         lambda: [row[0] for row in window.rows() if row] == ["nobody"])
@@ -480,8 +472,8 @@ def links(window):
         opened(window, "lonely")
         window.click("Qui peut lui parler", role="push button")
         window.wait_for("the page is not open", lambda: window.heading() == TALK)
-        see_all(window, "Pod ou workload kd-win-network / lonely",
-                "Tout peut entrer dans lonely, et il peut aller partout")
+        window.see("Pod ou workload kd-win-network / lonely",
+                   "Tout peut entrer dans lonely, et il peut aller partout")
         back(window)
         opened(window, "lonely")
         # Back to the whole list for whoever comes next.
@@ -493,14 +485,14 @@ def links(window):
         window.click(window.row("web"))
         opened(window, "web")
         window.click("Qui peut lui parler", role="push button")
-        see_all(window, "1 règle laisse entrer dans web, et il peut aller partout")
+        window.see("1 règle laisse entrer dans web, et il peut aller partout")
 
     with window.step("from the Service, the policy to check leads to who may come in (W4, E10)"):
         why(window, "Services", "web")
-        see_all(window, "web : rien ne bloque sur le chemin vérifié",
-                "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (web-from-front)")
+        window.see("web : rien ne bloque sur le chemin vérifié",
+                   "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (web-from-front)")
         window.shot("a Service whose Pods have a policy")
         window.click("Voir qui peut entrer", role="push button")
         window.wait_for("the page is not open", lambda: window.heading() == TALK)
-        see_all(window, "1 règle laisse entrer dans web, et il peut aller partout",
-                "Service, kd-win-network, 1 Pod")
+        window.see("1 règle laisse entrer dans web, et il peut aller partout",
+                   "Service, kd-win-network, 1 Pod")

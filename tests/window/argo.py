@@ -148,15 +148,13 @@ def pair(window, label, wanted):
 
 
 def open_list(window, page):
-    """The kinds of Argo are under the caption of their API group, folded when the app starts."""
-    if not window.find(re.compile(rf"^{page}( [\d\s]+)?$"), role="link"):
-        window.click(re.compile(r"^argoproj\.io( [\d\s]+)?$"), role="push button", timeout=60)
+    """The kinds of Argo are in the sidebar once the app knows what the cluster serves."""
+    window.entry(page, timeout=60)
     window.go(page)
 
 
 def is_open(window, name):
-    """The detail of `name` is open: its title is a heading."""
-    window.wait_for(f"{name} is not open", lambda: window.find(name, role="heading"))
+    window.wait_for(f"{name} is not open", lambda: window.object() == name)
 
 
 def open_object(window, page, name):
@@ -473,7 +471,8 @@ def applications(window, cluster):
         window.shot("a way back that Argo CD would refuse")
         # Enter on the row asks for the same: the reason, and no popup.
         window.key("Return")
-        window.see(f"Argo CD synchronise Application argocd/{SHOP} tout seul et annulerait le retour en arrière")
+        window.see("Argo CD synchronise cette Application tout seul et annulerait le retour en arrière : "
+                   "rien n'a été envoyé")
         assert "Action protégée" not in window.said()
         assert last_sync(cluster, SHOP) == before and deployed(cluster, "settings") == "two"
 
@@ -592,8 +591,18 @@ def sets(window, cluster):
         window.click("Synchroniser", role="push button")
         window.see(f"Synchronisation demandée : Application {PROD}")
         wait_deployed(cluster, "settings", "one", PROD)
+
+    with window.step("open an Application of the set and come back"):
+        open_object(window, "ApplicationSets", STEPS)
+        tab(window, "Applications")
+        window.click(window.row(PROD))
+        is_open(window, PROD)
+        # D1: one place back is what was open before it, not the list of its kind, never shown.
         window.key("ctrl+bracketleft")
         is_open(window, STEPS)
+
+    with window.step("once the last step is done, the ApplicationSet waits for nothing"):
+        open_object(window, "ApplicationSets", STEPS)
         window.gone("Synchronisation par étapes", timeout=90)
         open_list(window, "ApplicationSets")
         in_row(window, STEPS, "Up to date")
@@ -630,6 +639,12 @@ def sets(window, cluster):
                 assert witness not in copied and witness not in said, f"{name} shows a password"
             if name == "kd-win-no-repository":
                 window.see("chemins apps/* · révision main", "kd-it.invalid/shop.git")
+
+    with window.step("the address of a generator loses its user name"):
+        open_object(window, "ApplicationSets", "kd-win-no-repository")
+        window.see("kd-it.invalid/shop.git", "Conditions")
+        # G13: in the message under the sentence, and in the conditions, which repeat it.
+        assert "reader:" not in window.said(), "the user name of the address is on the page"
 
     with window.step("generators that find nothing are not an error"):
         open_object(window, "ApplicationSets", "kd-win-empty")

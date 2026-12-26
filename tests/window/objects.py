@@ -17,7 +17,7 @@ import time
 from datetime import UTC, datetime
 
 from cluster import BUSYBOX
-from window import FIELDS, Atspi, Failed, clipboard, flat, open_app, run
+from window import FIELDS, Atspi, Failed, GLib, clipboard, flat, open_app, run
 
 NAMESPACE = "kd-win-objects"
 NODE = "kd-it-control-plane"
@@ -34,7 +34,17 @@ PROTECTED = re.compile("^Action protégée sur kind-kd-it$")
 
 def words(node):
     """Everything an element says, its tooltips too."""
-    return flat(" ".join(text for part in node.all() for text in (part.name, part.value, part.tip) if text))
+    return flat(" ".join(text for part in node.all()
+                         for text in (part.name, part.value, part.tip, own_words(part)) if text))
+
+
+def own_words(node):
+    """The words of a paragraph, asked for again: with a tooltip, the bus names it by its tooltip only."""
+    if node.role == "paragraph":
+        with contextlib.suppress(GLib.Error):
+            held = node.item.get_text_iface()
+            return Atspi.Text.get_text(held, 0, -1) or "" if held is not None else ""
+    return ""
 
 
 def dialog(window, title):
@@ -415,6 +425,7 @@ def edits(window, cluster):
 
 def creates(window, cluster):
     title, text = "Créer depuis un YAML", "Manifestes à créer"
+    leaving = "Abandonner ce texte ?"
 
     def there(kind, name, namespace=NAMESPACE):
         return cluster.get(kind, name, namespace)
@@ -474,8 +485,20 @@ def creates(window, cluster):
         window.see(f"ConfigMap {NAMESPACE}/frozen existe déjà : il n'a pas été modifié")
         assert there("deployment", "typo") is None and there("configmap", "beside") is None
         assert there("configmap", "frozen")["data"]["main"] == "blue"
+        press(window, dialog(window, title), "Annuler")
+        press(window, popup(window, title=leaving), "Abandonner")
+        closed(window, leaving)
+        closed(window, title)
+
+    with window.step("Escape right after a check that is refused: it asks before the text is lost"):
+        free(window)
+        window.palette("depuis un yaml")
+        popup(window, title=title)
+        paste(window, text, config_map("frozen", colour="red").removesuffix("---"))
+        check()
+        window.see(f"ConfigMap {NAMESPACE}/frozen existe déjà")
+        # No click in between: "Vérifier…" was pressed, then dimmed, and the keys are still read (V10, Focus).
         window.key("Escape")
-        leaving = "Abandonner ce texte ?"
         press(window, popup(window, title=leaving), "Abandonner")
         closed(window, leaving)
         closed(window, title)
@@ -504,8 +527,8 @@ def workloads(window, cluster):
         window.shot("the menu of a row")
         window.click("Copier le nom")
         no_menu(window)
-        assert clipboard() == "web", clipboard()
         assert window.find("web", role="heading") is None, "the menu opened the page of its row"
+        assert clipboard() == "web", f"the clipboard has {clipboard()!r}"
 
     with window.step("scale a Deployment from the button at the end of its row"):
         asked = "Mettre à l'échelle Deployment web"
@@ -659,15 +682,22 @@ def node_and_secret(window, cluster):
     with window.step("the values of a Secret hide by themselves: when it is left, when it changes"):
         open_object(window, "Secrets", "door")
         reveal()
-        window.key("Escape")
+        window.click("Retour", role="push button")
         window.click(window.row("door"))
         window.see("Afficher les valeurs")
         assert SPOKEN not in window.said(), "the values still show"
+        time.sleep(GUARD)
         reveal()
         cluster.kubectl("-n", NAMESPACE, "patch", "secret", "door", "--type=merge",
                         "-p", '{"stringData": {"who": "a new porter"}}')
         window.see("Le Secret a changé : valeurs masquées")
         assert SPOKEN not in window.said(), "the values still show"
+
+    with window.step("Escape right after the values of a Secret are shown: back to the list"):
+        open_object(window, "Secrets", "door")
+        reveal()
+        # The button that was pressed gave its place to "Masquer": the keys are still read (V10, Focus).
+        back_to_list(window, "door")
 
 
 # --- why an action is dimmed ---------------------------------------------------------------------
@@ -752,17 +782,22 @@ def dimmed_actions(window, cluster):
         window.wait_for("the action does not say why it is dimmed", lambda: reason in dimmed(window, "Supprimer…"))
         assert cluster.get("clusterrole", "kd-win:odd"), "it is deleted"
 
+    paused = "relancez-le avant de revenir en arrière (kubectl rollout resume deployment/held)"
+
     with window.step("a paused Deployment does not roll back: its versions say why, and the bar too"):
-        reason = "relancez-le avant de revenir en arrière (kubectl rollout resume deployment/held)"
         open_object(window, "Deployments", "held")
-        window.see(f"Son déploiement est en pause : {reason}")
-        window.wait_for("the version is not dimmed with its reason",
-                        lambda: reason in dimmed(window, "Revenir à la version 1…"))
+        window.see(f"Son déploiement est en pause : {paused}")
+        window.wait_for("the version is not dimmed", lambda: dimmed(window, "Revenir à la version 1…"))
         act(window, "Revenir en arrière…")
         window.see(f"Le déploiement de Deployment {NAMESPACE}/held est en pause : rien n'a été envoyé",
                    "Relancez-le d'abord : kubectl rollout resume deployment/held")
         closed(window)
         window.click("Fermer", role="push button")
+
+    with window.step("the version of a paused Deployment is dimmed with its reason, for a screen reader too"):
+        open_object(window, "Deployments", "held")
+        window.wait_for("the version is dimmed without its reason",
+                        lambda: paused in dimmed(window, "Revenir à la version 1…"))
 
     with window.step("the connection goes down: every action of a page is dimmed with the reason"):
         with second_window(window, cluster) as (second, relay):
@@ -773,7 +808,11 @@ def dimmed_actions(window, cluster):
                             lambda: not any(dimmed(second, label) for label in actions))
             relay.cut()
             reason = "Hors ligne : cette action demande une connexion à kind-kd-it"
-            second.wait_for("nothing is dimmed", lambda: dimmed(second, "Supprimer…"), timeout=60)
+            try:
+                second.wait_for("nothing is dimmed", lambda: dimmed(second, "Supprimer…"), timeout=60)
+            finally:
+                # The step takes its picture of the other window.
+                second.shot("a minute without a connection")
             # The badge "offline" takes some of the line: the menu has what left it.
             second.click("Plus d'actions", role="push button")
             why = {label: dimmed(second, label) for label in actions}
@@ -814,6 +853,8 @@ def finalizer(window, cluster):
         press(window, popup(window, *facts), "Retirer")
         window.see("Finalizer retiré : Pod stuck")
         cluster.wait("the Pod is still there", lambda: pod() is None)
+        # The page of the Pod stays open: it says that the Pod is gone, its "Pourquoi" too (B1).
+        window.see("stuck supprimé à ", "Cet objet n'existe plus")
 
 
 def play(window, cluster):

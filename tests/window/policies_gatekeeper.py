@@ -6,13 +6,14 @@ samples are the ones of tests/kind/tools/samples-gatekeeper.yaml, moved to `kd-w
 """
 
 import json
+import re
 import subprocess
 
 from policies_kyverno import (
-    BAD_POD, BREAKS, MODELS, POPUP, REASON, RESPECTS, act, all_say, apply, ask_mode, ask_restart, blocks_first,
-    clear, closed, dialog, dimmed_mode, escape, field, keep_modes, leave_out, listed, new_rule, open_rule, opened,
-    patch, pod, press, refused_creation, refused_restart, removal, reread, restarted, rule, rules, samples, says,
-    section, tab_open, think_again, touched, tried, unfolded, write,
+    BAD_POD, BREAKS, EDITOR, MODELS, POPUP, REASON, RESPECTS, act, all_say, apply, ask_except, ask_mode, ask_restart,
+    blocks_first, closed, dialog, dimmed_mode, drop_text, escape, field, keep_modes, leave_out, listed, new_rule,
+    open_rule, opened, patch, pod, press, refused_creation, refused_restart, removal, reread, restarted, rule, rules,
+    samples, section, tab_open, think_again, touched, tried, unfolded, write,
 )
 from policies_kyverno import deployment as workload
 from window import clipboard
@@ -117,7 +118,7 @@ def play(window, cluster):
         assert not cluster.kubectl("get", TEMPLATES, "-o", "name"), "this cluster has templates already"
         window.go("Conformité")
         window.see("Aucune règle ici pour l'instant", timeout=60)
-        says(window, r"0 règles? de Gatekeeper 3\.24\.")
+        window.see(re.compile(r"0 règles? de Gatekeeper 3\.24\."))
         window.see("Gatekeeper compte des violations, pas des objets, et en liste 20 au plus par règle.",
                    "Les ValidatingAdmissionPolicy de Kubernetes ne sont pas montrées.")
         assert "Kyverno" not in window.said(), "a word about a tool that is not there"
@@ -194,8 +195,11 @@ def play(window, cluster):
         open_rule(window, SCOPED)
         dimmed_mode(window, "Elle a un mode par endroit d'où elle s'applique : son YAML dit lequel.")
 
-    with window.step("create an object that a rule refuses (L8)"):
+    with window.step("create an object that a rule refuses, then leave with Annuler (L8)"):
         refused_creation(window, cluster, NAMESPACE, "gatekeeper", f"[{DENY}] the object must have the labels")
+        window.shot("a creation that a rule refuses")
+        press(window, dialog(window, EDITOR), "Annuler")
+        drop_text(window)
 
     with window.step("read which rules are broken after the audit, in violations (X12)"):
         rules(window)
@@ -213,8 +217,11 @@ def play(window, cluster):
         assert rule(window, WARN, "1 violation", "bare"), "the row does not name the only workload"
         assert rule(window, "disallow-privileged", "bad"), "the privileged Pod is not in the row"
 
-    with window.step("keep the rules that block, that warn, that observe, and copy what is left (X11, X20)"):
+    with window.step("keep the rules that block, that warn, that observe (X11)"):
         keep_modes(window, DENY, WARN, DRYRUN)
+
+    with window.step("copy what the filter keeps (X20)"):
+        rules(window)
         window.click("Avertissent", role="toggle button")
         window.click("Copier en Markdown", role="push button", whole=False)
         window.see("Copié dans le presse-papiers")
@@ -225,13 +232,17 @@ def play(window, cluster):
 
     with window.step("read a rule: its violations, the namespaces it leaves out, its YAML (X13)"):
         open_rule(window, LABEL)
-        says(window, r"\d+ violations? au dernier audit\. Elle observe : rien n'est refusé\.", 60)
+        window.see(re.compile(r"\d+ violations? au dernier audit\. Elle observe : rien n'est refusé\."), timeout=60)
         window.see("Ce que dit Gatekeeper", SAYS[LABEL], "Ce qu'elle vise", "tous, sauf ", *LEFT_OUT,
                    # Those of the model have no reason.
                    "Personne n'a écrit pourquoi.")
         window.shot("a rule of Gatekeeper")
         window.click("YAML", role="page tab")
         window.see("enforcementAction")
+
+    with window.step("a workload that breaks a rule twice: the page says both (X13)"):
+        open_rule(window, "require-requests")
+        window.see(SAYS["require-requests"], "main has no memory request")
 
     with window.step("who has to fix what: a workload, its rules, then its page (X12, X14)"):
         rules(window, "Qui les enfreint")
@@ -241,6 +252,12 @@ def play(window, cluster):
         window.click("Ouvrir le Deployment", role="push button")
         opened(window, "bare")
         assert window.heading() == "Deployments", window.heading()
+
+    with window.step("the page of this workload does not wait for reports that no tool writes here (X1, X9)"):
+        unfolded(window, "bare")
+        window.click("Ouvrir le Deployment", role="push button")
+        opened(window, "bare")
+        window.gone("Lecture des rapports…", timeout=30)
 
     named = f"{KINDS[LABEL]} {LABEL}"
     with window.step("make a rule block: Escape changes nothing, the button does (X16)"):
@@ -319,10 +336,9 @@ def play(window, cluster):
         finally:
             set_mode(cluster, LABEL, "dryrun")
 
-    with window.step("from the row of a workload, only its whole namespace can be left out (X17)"):
-        open_rule(window, WARN)
-        window.click("Exception…", role="push button")
-        whole = f"Faire une exception : KdItReplicas {WARN}"
+    whole = f"Faire une exception : KdItReplicas {WARN}"
+    with window.step("from a workload and its rules, only its whole namespace can be left out (X17)"):
+        ask_except(window, WARN)
         form = dialog(window, whole, only)
         picked = window.find(f"Tout le namespace {NAMESPACE}", role="radio button", whole=False, within=form)
         assert picked and "checked" in picked.states, "the form is not about the namespace"
@@ -331,6 +347,12 @@ def play(window, cluster):
         escape(window, whole)
         kept = cluster.get(resource("KdItReplicas"), WARN)["spec"]["match"]
         assert "excludedNamespaces" not in kept, kept
+
+    with window.step("the page of a rule has the same button at the end of the row of a workload (X17)"):
+        open_rule(window, WARN)
+        window.click("Exception…", role="push button")
+        dialog(window, whole, only)
+        escape(window, whole)
 
     with window.step("a rule keeps the Pods of a workload from coming: Pourquoi names it and opens it (A3, X13)"):
         name = "require-requests"
@@ -344,13 +366,12 @@ def play(window, cluster):
             cluster.wait("its Pods are not refused", lambda: any(
                 one["type"] == "ReplicaFailure" and SAYS[name] in one["message"]
                 for one in cluster.get("deployment", "hungry", NAMESPACE).get("status", {}).get("conditions", [])))
-            clear(window)
             window.go("Deployments")
             window.click(window.row("hungry"))
             opened(window, "hungry")
             window.click("Pourquoi", role="page tab", whole=False, timeout=60)
             window.wait_for("the tab does not open", lambda: tab_open(window, "Pourquoi"))
-            says(window, rf"ne peut pas créer ses Pods\s?: la règle\s?{name}\s?les refuse", 60)
+            window.see(re.compile(rf"ne peut pas créer ses Pods\s?: la règle\s?{name}\s?les refuse"), timeout=60)
             window.see("Cette règle refuse les Pods avant qu'ils existent")
             window.shot("why the Pods do not come")
             window.click("Ouvrir la règle", role="push button")

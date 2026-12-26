@@ -17,6 +17,7 @@ NAMESPACE = "kd-win-policies"
 VALIDATING = "validatingpolicies.policies.kyverno.io"
 CLUSTER_POLICIES = "clusterpolicies.kyverno.io"
 EXCEPTIONS = "policyexceptions.policies.kyverno.io"
+REPORTS = "policyreports.wgpolicyk8s.io"
 
 # The samples that the steps are about.
 TEAM, DENY, WARN = "kd-it-new-team", "kd-it-new-deny", "kd-it-new-warn"
@@ -30,6 +31,7 @@ GUARD = 0.7
 POPUP = "Action protégée sur kind-kd-it"
 EDITOR = "Créer depuis un YAML"
 FOLD = "Modifient ou créent des objets"
+OTHERS = "Règles d'autres outils"
 
 # The five models of "Nouvelle règle": what the form calls them, and the rule each one makes.
 MODELS = {
@@ -143,6 +145,15 @@ def modes(cluster, name):
     return found and found["spec"]["validationActions"]
 
 
+def reported(cluster, policy, name="bare"):
+    """What the reports of Kyverno say of the Deployment `name` for one policy: "fail", "skip"… or None."""
+    for report in json.loads(cluster.kubectl("-n", NAMESPACE, "get", REPORTS, "-o", "json"))["items"]:
+        about = report.get("scope") or {}
+        if (about.get("kind"), about.get("name")) == ("Deployment", name):
+            return next((one["result"] for one in report.get("results") or [] if one["policy"] == policy), None)
+    return None
+
+
 # --- the window -------------------------------------------------------------------------------
 
 
@@ -151,27 +162,8 @@ def words(node):
     return flat(" ".join(text for part in node.all() for text in (part.name, part.value, part.tip) if text))
 
 
-def says(window, pattern, timeout=20):
-    """As `see`, with a pattern: two texts side by side may have no space between them."""
-    window.wait_for(f"the page does not say /{pattern}/", lambda: re.search(pattern, window.said()), timeout)
-
-
-def clear(window):
-    """What a step that failed left over the page goes first: a popup, a form, the editor and its text."""
-    if not (window.steps and window.steps[-1][1]):
-        return
-    for _ in range(5):
-        if window.find("Abandonner", role="push button"):
-            window.click("Abandonner", role="push button")
-        elif window.find("Annuler", role="push button"):
-            window.key("Escape")
-        else:
-            return
-
-
 def rules(window, tab="Règles"):
     """The list of the page, on one of its tabs, with every mode."""
-    clear(window)
     if window.heading() != "Conformité":
         window.go("Conformité")
 
@@ -290,10 +282,21 @@ def unfolded(window, name):
         window.click(row)
 
 
+def ask_except(window, name, workload="bare"):
+    """The "Exception…" of the rule `name`, among the rules that a Deployment breaks (X14, X17)."""
+    unfolded(window, workload)
+
+    def look():
+        for row in window.nodes():
+            if row.role == "table row" and any(node.name == name for node in row.all()):
+                return next((node for node in row.all() if node.name == "Exception…"), None)
+        return None
+    window.click(window.wait_for(f"no exception of {name} for {workload}", look))
+
+
 def opened(window, name):
-    """The page of an object is there. Its name may be cut: it is whole in the tooltip."""
-    window.wait_for(f"the page of {name!r} does not open", lambda: any(
-        node.role == "heading" and name in (node.name, node.tip) for node in window.nodes()))
+    """The page of an object is there."""
+    window.wait_for(f"the page of {name!r} does not open", lambda: window.object() == name)
     time.sleep(GUARD)
 
 
@@ -362,8 +365,7 @@ def paste(window, own_id, text):
 
 
 def drop_text(window):
-    """Leaves the editor of a creation, and the text in it (L8)."""
-    window.key("Escape")
+    """The question of the editor of a creation when somebody leaves it: its text is dropped (L8)."""
     press(window, dialog(window, "Abandonner ce texte ?"), "Abandonner")
     closed(window, EDITOR)
 
@@ -406,7 +408,6 @@ def ask_mode(window, label, *facts):
 
 def ask_restart(window, name="bare"):
     """The popup that restarts a Deployment, from its page."""
-    clear(window)
     window.go("Deployments")
     window.click(window.row(name))
     opened(window, name)
@@ -427,7 +428,6 @@ def refused_restart(window, cluster, namespace, *causes):
 
 def refused_creation(window, cluster, namespace, label, cause):
     """A ConfigMap whose label a rule does not want: said over the text, before any popup."""
-    clear(window)
     window.palette("depuis un yaml")
     editor = dialog(window, EDITOR)
     paste(window, "create-yaml", "apiVersion: v1\nkind: ConfigMap\n"
@@ -436,8 +436,6 @@ def refused_creation(window, cluster, namespace, label, cause):
     window.see("1 problème, rien n'a été créé", f"Le cluster refuse ConfigMap {namespace}/refused", cause)
     assert window.find("Créer ConfigMap refused", role="heading") is None, "the popup opens all the same"
     assert cluster.get("configmap", "refused", namespace) is None, "the ConfigMap is there"
-    window.shot("a creation that a rule refuses")
-    drop_text(window)
 
 
 def leave_out(window, reason):
@@ -483,6 +481,9 @@ def prepare(cluster):
     cluster.kubectl("create", "namespace", NAMESPACE)
     base = samples("samples-kyverno.yaml", NAMESPACE)
     new = samples("samples-kyverno-new.yaml", NAMESPACE)
+    # The exception whose date is past is about `bare` in the sample. Kyverno 1.19 refuses `bare` all the
+    # same, but its reports seem to skip it: nobody would know that it breaks the rule. Another name then.
+    new["kd-it-new-expired"] = new["kd-it-new-expired"].replace("'bare'", "'gone'")
     old = samples("samples-kyverno-old.yaml", NAMESPACE)
     apply(cluster, base["kd-it-kyverno-configmaps"])
     for name in (TEAM, DENY, WARN, ERROR, MUTATE, "kd-it-new-excused", "kd-it-new-expired"):
@@ -498,7 +499,7 @@ def play(window, cluster):
             assert not cluster.kubectl("get", kind, "-o", "name"), "this cluster has rules already"
         window.go("Conformité")
         window.see("Aucune règle ici pour l'instant", timeout=60)
-        says(window, r"0 règles? de Kyverno 1\.19\.")
+        window.see(re.compile(r"0 règles? de Kyverno 1\.19\."))
         window.see("Les ValidatingAdmissionPolicy de Kubernetes ne sont pas montrées.")
         assert "Gatekeeper" not in window.said(), "a word about a tool that is not there"
         assert window.find("Nouvelle règle…", role="push button"), "no way to make a first rule"
@@ -595,7 +596,7 @@ def play(window, cluster):
     with window.step("a rule whose parts have two modes (X13)"):
         open_rule(window, MIXED)
         window.see("Ses parties n'ont pas toutes le même mode.", "refused-label", "memory", timeout=60)
-        says(window, r"Ses parties\s?2")
+        window.see(re.compile(r"Ses parties\s?2"))
 
     with window.step("delete a rule: Escape leaves it, the button takes it away (X15, L8)"):
         name = "allowed-registries"
@@ -611,19 +612,35 @@ def play(window, cluster):
         rules(window)
         window.wait_for("the list still has the rule", lambda: rule(window, name) is None, 60)
 
-    with window.step("create an object that a rule refuses (L8)"):
-        refused_creation(window, cluster, NAMESPACE, "new", "The label kd-it-refuse is not allowed.")
+    with window.step("a rule of Kyverno that was deleted is not a rule of another tool (X11)"):
+        # Its reports stay for minutes. The five rules of the old family are gone too.
+        rules(window)
+        assert OTHERS not in window.said(), "the deleted rules of Kyverno are said to be of another tool"
+
+    refused = "new", "The label kd-it-refuse is not allowed."
+    with window.step("create an object that a rule refuses, then leave with Annuler (L8)"):
+        refused_creation(window, cluster, NAMESPACE, *refused)
+        window.shot("a creation that a rule refuses")
+        press(window, dialog(window, EDITOR), "Annuler")
+        drop_text(window)
+
+    with window.step("Escape leaves the editor too, once the cluster refused its text (L8)"):
+        refused_creation(window, cluster, NAMESPACE, *refused)
+        window.key("Escape")
+        drop_text(window)
 
     with window.step("read which rules are broken, and by whom (X12)"):
+        # The engine first: what the page says is only right or wrong once a report says it.
+        cluster.wait("no report says that bare has no team", lambda: reported(cluster, TEAM) == "fail", 180)
         rules(window)
         broken = [TEAM, *(name for name in MODELS if name != "allowed-registries")]
 
         def all_known():
             rows = listed(window)
             return all(section(rows, name).startswith("Pas respectées") for name in broken) and rows
-        rows = reread(window, "the reports do not say that these rules are broken", all_known)
+        rows = reread(window, "the page does not say that these rules are broken", all_known, 120)
         window.see("Tous les rapports sont lus.")
-        says(window, r"\d+ règles ne sont pas respectées : ")
+        window.see(re.compile(r"\d+ règles ne sont pas respectées : "))
         team = rule(window, TEAM, "Every workload says its team", "1 objet", "Kyverno")
         assert team, "the row does not count the one workload without a team"
         assert "bare" in words(team) and "excused" not in words(team), words(team)
@@ -637,7 +654,7 @@ def play(window, cluster):
         assert section(listed(window), ERROR).startswith("On ne sait pas"), "it is not under its title"
         open_rule(window, ERROR)
         window.see("On ne sait pas qui l'enfreint : son moteur n'a pas pu tout vérifier.")
-        says(window, r"Pas vérifiés\s?\d")
+        window.see(re.compile(r"Pas vérifiés\s?\d"))
         assert "Ne la respectent pas" not in window.said(), "what is not checked is said to break it"
 
     with window.step("keep the rules that block, that warn, that observe (X11)"):
@@ -694,7 +711,7 @@ def play(window, cluster):
                    # The two exceptions of the samples: one is past, and nobody wrote why.
                    "N'agit plus : sa date est passée.", "Personne n'a écrit pourquoi.",
                    "Ce qu'elle vise", timeout=60)
-        says(window, r"Ne la respectent pas\s?1")
+        window.see(re.compile(r"Ne la respectent pas\s?1"))
         assert "orValue" not in window.said(), "the page has a word of CEL"
         window.shot("a rule")
         window.click("YAML", role="page tab")
@@ -712,7 +729,7 @@ def play(window, cluster):
 
     with window.step("who has to fix what: a workload, its rules, then its page (X14)"):
         rules(window, "Qui les enfreint")
-        says(window, r"\d+ workloads? enfrei\w+ au moins une règle")
+        window.see(re.compile(r"\d+ workloads? enfrei\w+ au moins une règle"))
         window.see("Ce qui bloque vient d'abord.")
         unfolded(window, "bare")
         window.see(NO_TEAM, SAYS["require-app-label"], SAYS["require-requests"])
@@ -729,6 +746,13 @@ def play(window, cluster):
 
     block = (f"Passer en mode bloque : ValidatingPolicy {TEAM}", "Observe → Bloque",
              "Ce qui tourne continue de tourner.", "1 objet ne la respecte pas aujourd'hui", "bare")
+    with window.step("the popup that makes a rule block says first what it would refuse (X16)"):
+        open_rule(window, TEAM)
+        said = words(ask_mode(window, "Bloquer…", *block))
+        escape(window)
+        keeps, refuses = said.index("Ce qui tourne continue de tourner."), said.index("1 objet ne la respecte pas")
+        assert refuses < keeps, "it says first that what runs keeps running"
+
     with window.step("make a rule block: Annuler changes nothing, the button does (X16)"):
         open_rule(window, TEAM)
         shown = ask_mode(window, "Bloquer…", *block)
@@ -765,8 +789,8 @@ def play(window, cluster):
     form_title = f"Faire une exception : ValidatingPolicy {TEAM}"
 
     def ask_exception():
-        """The two steps for the workload of the first row: the form with its reason, then the popup."""
-        window.click("Exception…", role="push button")
+        """The two steps, from a workload and the rules it breaks: the form with its reason, then the popup."""
+        ask_except(window, TEAM)
         form = dialog(window, form_title, "Tout le namespace " + NAMESPACE)
         own = window.find("Deployment bare", role="radio button", whole=False, within=form)
         assert own and "checked" in own.states, "the form is not about the workload of the row"
@@ -775,8 +799,13 @@ def play(window, cluster):
         return dialog(window, POPUP, form_title, exception, REASON,
                       "La règle ne s'appliquera plus à ce Deployment ni à ses Pods.")
 
-    with window.step("write an exception for a workload: a reason, two steps, Escape makes none (X17)"):
+    with window.step("the page of a rule has the same button at the end of the row of a workload (X17)"):
         open_rule(window, TEAM)
+        window.click("Exception…", role="push button")
+        dialog(window, form_title, "Deployment bare")
+        escape(window, form_title)
+
+    with window.step("write an exception for a workload: a reason, two steps, Escape makes none (X17)"):
         ask_exception()
         escape(window)
         assert cluster.get(EXCEPTIONS, exception, NAMESPACE) is None, "Escape writes the exception"
@@ -785,6 +814,7 @@ def play(window, cluster):
         made = cluster.wait("no exception", lambda: cluster.get(EXCEPTIONS, exception, NAMESPACE), 20)
         assert made["metadata"]["annotations"]["kubernetes.io/description"] == REASON, made["metadata"]
         assert made["spec"]["policyRefs"] == [{"kind": "ValidatingPolicy", "name": TEAM}], made["spec"]
+        open_rule(window, TEAM)
         window.see(f"« {REASON} »", timeout=60)
 
     with window.step("the exception lets the workload pass, and no other; take it away (X17)"):

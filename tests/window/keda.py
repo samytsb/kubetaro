@@ -10,7 +10,7 @@ import os
 import pathlib
 import re
 
-from capacity import answer, clear, open_object, why
+from capacity import answer, clear, line, open_object, why
 from cluster import BUSYBOX
 from window import clipboard
 
@@ -112,6 +112,11 @@ def hidden(text):
     assert not shown, f"the password of a trigger shows: {shown}"
 
 
+def road(window):
+    """The steps of "Le chemin", each with its mark and all it says."""
+    return [node.words() for node in window.nodes() if node.role == "list item" and node.shown()]
+
+
 def play(window, cluster):
     def replicas(name):
         return cluster.get("deployment", name, NS)["spec"]["replicas"]
@@ -152,6 +157,18 @@ def play(window, cluster):
                    "Les réglages d'un déclencheur peuvent contenir un secret : l'app ne les montre pas.")
         hidden(window.said())
         window.shot("a trigger that fails")
+
+    with window.step("the road does not say that the metric is read when its only trigger fails"):
+        def reads_the_metric():
+            found = cluster.get("hpa", "keda-hpa-silent", NS).get("status", {}).get("conditions", [])
+            return next((one["status"] for one in found if one["type"] == "ScalingActive"), None)
+        cluster.wait("the autoscaler does not say that it reads no metric",
+                     lambda: reads_the_metric() == "False", timeout=120)
+        group(window)
+        why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
+        metric = window.wait_for("no step of the metric",
+                                 lambda: next((words for words in road(window) if "Métrique" in words), None))
+        assert not metric.startswith("Passé"), metric
 
     with window.step("copy that answer: the password of the trigger is not in it"):
         group(window)
@@ -207,9 +224,9 @@ def play(window, cluster):
         window.see("Le chemin", "Bloque ici", "Déclencheurs", "prometheus")
         hidden(window.said())
         # It creates Jobs: no autoscaler and no bounds after KEDA.
-        road = [node.words() for node in window.nodes() if node.role == "list item"]
-        assert any("Bloque ici" in words for words in road), road
-        assert not any("Bornes" in words or "Métrique" in words for words in road), road
+        steps = road(window)
+        assert any("Bloque ici" in words for words in steps), steps
+        assert not any("Bornes" in words or "Métrique" in words for words in steps), steps
         window.shot("a ScaledJob")
 
     with window.step("somebody pauses the ScaledJob, then lets it go"):
@@ -219,6 +236,13 @@ def play(window, cluster):
         answer(window, "KEDA est en pause : orders reste comme il est", timeout=120)
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused-")
         answer(window, FAILS.format(name="orders", kind="ScaledJob"), timeout=120)
+
+    with window.step("a ScaledJob that is not paused any more: its conditions do not say it as a failure"):
+        group(window)
+        open_object(window, "ScaledJob", "orders", "Vue d'ensemble")
+        paused = window.wait_for("no condition 'Paused'", lambda: line(window, "Paused non"))
+        # The message of a condition is written under it in its bad state, and in its tooltip else.
+        assert "is unpaused" not in paused.words(), paused.words()
 
     with window.step("the page follows a trigger that somebody repairs"):
         group(window)

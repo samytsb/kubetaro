@@ -29,7 +29,8 @@ FILTER = re.compile(r"^Filtrer")
 
 
 def clear(window):
-    """Nothing is over the page: a step that failed may have left a popup, or a draft."""
+    """Nothing is over the page, and no editor holds a draft: a step that failed may have left one.
+    `window.clear()` closes what is over the page, and an editor is in it."""
     for _ in range(4):
         there = {node.name for node in window.nodes() if node.role == "push button" and node.shown()}
         over = [name for name in ("Abandonner", "Annuler", "Fermer") if name in there]
@@ -60,9 +61,8 @@ def open_object(window, page, name, tab=None):
 
 
 def titled(window, name):
-    """The title of the detail of `name`: a long name is cut, and whole in its tooltip."""
-    return next((node for node in window.nodes()
-                 if node.role == "heading" and name in (node.name, node.tip)), None)
+    """The object that is open is `name`."""
+    return window.object() == name
 
 
 def why(window, page, name, sentence, timeout=90):
@@ -452,10 +452,13 @@ def right_sizing(window, cluster):
         assert "200m" in copied and "384Mi" in copied, copied
         window.shot("a proposal")
 
+    with window.step("edit from the proposal: the popup says each value before and after"):
+        propose(window)
+        window.shot("the popup of the proposal")
+        window.see("64Mi", "384Mi", "100m", "200m")
+
     with window.step("edit from the proposal: Escape in the popup writes nothing"):
         propose(window)
-        window.see("64Mi", "384Mi")
-        window.shot("the popup of the proposal")
         window.key("Escape")
         window.gone("Modifier Deployment tight")
         assert requests(cluster)["requests"] == {"cpu": "100m", "memory": "64Mi"}, requests(cluster)
@@ -528,7 +531,8 @@ def volumes(window):
         # 1 MiB more an hour, 4 left.
         cell(window, "data", r"^94 %, 60 Mi utilisés sur 64 Mi, reste 4 Mi\. "
              r"Plein dans [2-6] heures environ, au rythme des dernières 24 h$", timeout=90)
-        cell(window, "data", r"^≈ [2-6] heures$")
+        # The cell of "Plein dans" shows "≈ 4 heures": its name is the whole sentence.
+        cell(window, "data", r"^Plein dans [2-6] heures environ, au rythme des dernières 24 h$")
         cell(window, "a-folder", r"^Non mesuré : son stockage ne donne pas ce chiffre")
         cell(window, "waiting", r"^Non mesuré : ce claim n'a pas encore de volume$")
         names = [row[0] for row in window.rows() if row]

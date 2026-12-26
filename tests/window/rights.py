@@ -413,9 +413,12 @@ def raw_rules(window, cluster):
                         lambda: any("secrets" in row and "get, list" in row for row in window.rows()))
         window.click("YAML", role="page tab", whole=False)
         window.see("apiGroups:", "rules:", NAMESPACE)
+        # Escape goes back to the list of its kind, on its row (V4), then the history to the answer (K4).
         window.key("Escape")
-        window.wait_for("the page of the role stays", lambda: window.find("read-secrets", role="heading") is None)
-        # Back on the same answer.
+        window.wait_for("the page of the role stays", lambda: not window.object())
+        assert window.heading() == "Roles", window.heading()
+        assert "selected" in window.row("read-secrets").states, "the row of the role is not selected"
+        window.key("ctrl+bracketleft")
         selected(window, WHO)
         there(window, "marie")
 
@@ -425,8 +428,11 @@ def raw_rules(window, cluster):
         window.wait_for("the binding does not open", lambda: window.find("people-read", role="heading"))
         window.see("Sujets")
         window.wait_for("marie is not among those it names", lambda: any("marie" in row for row in window.rows()))
-        window.key("Escape")
+        # Nobody saw the list of the bindings: one step back in the history is the answer (Q1, K4).
+        window.key("ctrl+bracketleft")
+        window.wait_for("the answer does not come back", lambda: window.heading() == PAGE)
         selected(window, WHO)
+        there(window, "marie")
 
     with window.step("the rights of the ServiceAccount of a Pod, from the page of the Pod"):
         open_object(window, "Pods", "web")
@@ -494,7 +500,7 @@ def what_it_sees(small, reader):
         assert {namespace for namespace, _ in seen} == {SMALL_NAMESPACE}, seen
         there_are = reader.kubectl("get", "pods", "-n", SMALL_NAMESPACE, "-o", "name").split()
         assert len(seen) == len(there_are), (seen, there_are)
-        small.see("Vue limitée à 1 namespace (droits)", "Accès refusé (403) : list pods sur tout le cluster",
+        small.see("Vue limitée à 1 namespace (droits)", "Accès refusé (403) : list, watch pods sur tout le cluster",
                   "à demander à un admin")
         small.click("Copier la commande", role="push button")
         command = clipboard().strip()
@@ -524,12 +530,34 @@ def what_it_sees(small, reader):
         small.gone("dans tous les namespaces")
         every_namespace(small)
 
+    with small.step("a small account: a list that is refused does not say that it is loading"):
+        small.go("Nodes")
+        small.see("Vue limitée : list refusé sur nodes")
+        # Nothing will come: neither the word nor the lines of a list that is on its way.
+        small.gone("Chargement…", timeout=5)
+
+    with small.step("a small account: a refused list opened again gives the same reason"):
+        small.go("Nodes")
+        small.see("Vue limitée : list refusé sur nodes")
+        small.go("Pods")
+        small.go("Nodes")
+        small.see("Vue limitée : list refusé sur nodes")
+        # The server refused the list. It never said that it has no columns for the Nodes.
+        assert "(406)" not in small.said(), "the page says that the server does not give the columns"
+
     for page in OTHERS:
         with small.step(f"a small account: {page} opens"):
             small.go(page)
             if page == "Problèmes":
                 # The Pods it reads have problems: the page still finds them.
                 small.see("ne peut pas télécharger son image", SMALL_NAMESPACE)
+
+    with small.step("a small account: Problèmes does not say that there is no warning, it cannot read them"):
+        may = reader.kubectl("auth", "can-i", "list", "events", "-n", SMALL_NAMESPACE, check=False)
+        assert may.startswith("no"), f"the small account may list the Events: {may}"
+        small.go("Problèmes")
+        small.see("Événements récents")
+        small.gone("Aucun avertissement récent", timeout=5)
 
     with small.step("a small account: the page of the rights never says that nobody has a right"):
         small.go(PAGE)
@@ -565,7 +593,11 @@ def what_it_tries(small, cluster):
         refused("create", "--subresource", "exec")
         open_object(small, "Pods", POD)
         small.click("Shell", role="push button", whole=False)
-        shown = popup(small, PROTECTED, "Ouvrir un shell", POD, SMALL)
+        # The container first, even when there is one only, then the popup (T1).
+        title = small.wait_for("no list of the containers", lambda: small.find(
+            f"Shell {SMALL_NAMESPACE}/{POD}", role="heading"))
+        small.click("app", role="list item", within=title.parent)
+        shown = popup(small, PROTECTED, "Ouvrir un shell", "dans le conteneur app", f"{SMALL_NAMESPACE}/{POD}", SMALL)
         small.click("Ouvrir le shell", role="push button", within=shown)
         no_popup(small, PROTECTED)
         small.see("Ce compte ne peut pas ouvrir de shell ici depuis l'app (403)", "pods/exec")
@@ -579,7 +611,9 @@ def what_it_tries(small, cluster):
         small.wait_for("the editor does not have the keys", lambda: any(
             node.name == "YAML" and node.role in FIELDS and "focused" in node.states for node in small.nodes()))
         small.key("ctrl+Home")
-        small.type("witness: here\n")
+        small.type("witness: here")
+        # A line break in `type` is lost: the key is pressed.
+        small.key("Return")
         small.click("Vérifier…", role="push button")
         small.see(f"Modification de Pod {SMALL_NAMESPACE}/{POD} refusée (403)",
                   "Vérifier les droits avec kubectl auth can-i patch")

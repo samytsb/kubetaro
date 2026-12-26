@@ -25,6 +25,8 @@ NS = "kd-win-pods"
 LOCAL, LOCAL_POD = 18080, 18081
 SERVICE = f"http://127.0.0.1:{LOCAL} vers Service talk, port 80"
 DOWNLOADS = pathlib.Path.home() / "Downloads"
+# How high a line of the logs is, while it is not wrapped (D7).
+LINE = 22
 
 OBJECTS = """
 apiVersion: v1
@@ -300,6 +302,37 @@ def heard(window):
     return {pod: int(number) for pod, number in re.findall(r"\bI am (\S+) (\d+)", drawn(window))}
 
 
+def wide_lines(window):
+    """How many lines of the Pod `wide` are drawn."""
+    return len(re.findall(r"\bwide \d+ 1\.2\.3", drawn(window)))
+
+
+def lines_in_view(window):
+    """Where the first line drawn starts, and where the view ends. The words of a line are on the page
+    even when it is out of sight: its place is what says that somebody can read it. The first element
+    of the logs is an empty room, as high as the lines before those drawn."""
+    logs = next(node for node in window.nodes() if node.role == "log")
+    _, top, _, height = logs.box
+    _, room, _, before = logs.children[0].box
+    return room + before, top + height
+
+
+def see_the_end(window):
+    """The last line of the Pod `wide` is over the bottom edge, and the view is not empty."""
+    see(window, "wide 199 1.2.3")
+    said = {}
+
+    def look():
+        first, edge = lines_in_view(window)
+        said["place"] = f"the last line ends at {first + LINE * wide_lines(window)}, the view at {edge}"
+        # Less than one line of play: a line cut in two is not read.
+        return edge - LINE * 5 < first + LINE * wide_lines(window) < edge + LINE / 2
+    try:
+        window.wait_for("", look, 6)
+    except Failed as error:
+        raise Failed(f"the end of the logs is not in view: {said['place']}") from error
+
+
 def play_logs(window, cluster):
     with window.step("Read the logs of a Pod, pause them, and go on without losing a line"):
         open_logs(window, "Pods", "levels")
@@ -374,21 +407,34 @@ def play_logs(window, cluster):
         window.key("shift+e")
         window.wait_for("the other lines do not come back", lambda: ticks(window))
 
+    # `wide` writes nothing more: no new line comes to put the view right.
+    with window.step("Read the end of the logs of a Pod that says nothing more"):
+        open_logs(window, "Pods", "wide")
+        see_the_end(window)
+        check("pressed" in toggle(window, "Suivre").states, "the logs do not follow")
+
+    with window.step("Show one level of a Pod that says nothing more, then every line again"):
+        open_logs(window, "Pods", "wide")
+        see(window, "wide 199 1.2.3")
+        window.click(re.compile(r"^Erreur\s*0$"), role="toggle button")
+        window.wait_for("the lines without a level stay", lambda: wide_lines(window) == 0)
+        window.click("Tous", role="toggle button")
+        see_the_end(window)
+
     with window.step("Wrap the long lines"):
         open_logs(window, "Pods", "wide")
-
-        def count():
-            return len(re.findall(r"\bwide \d+ 1\.2\.3", drawn(window)))
-
-        window.wait_for("the last line is not there", lambda: "wide 199 1.2.3" in drawn(window))
-        flat = count()
+        see(window, "wide 199 1.2.3")
+        flat = wide_lines(window)
         window.click("Retour à la ligne", role="toggle button")
         # Each line takes several rows then: fewer of them fill the view.
-        window.wait_for("as many lines as before", lambda: 0 < count() < flat * 0.7)
+        window.wait_for("as many lines as before", lambda: 0 < wide_lines(window) < flat * 0.7)
         see(window, "wide 199 1.2.3")
         window.shot("wrapped lines")
+        first, edge = lines_in_view(window)
+        check(first < edge, f"the page is empty: the first line drawn is at {first}, the view ends at {edge}")
         window.click("Retour à la ligne", role="toggle button")
-        window.wait_for("the lines stay wrapped", lambda: count() == flat)
+        window.wait_for("the lines stay wrapped", lambda: wide_lines(window) == flat)
+        see_the_end(window)
 
     with window.step("Read the other container of the Pod"):
         open_logs(window, "Pods", "levels")
@@ -530,7 +576,7 @@ def entries(window):
 def play_shells(window, cluster):
     with window.step("Ask for a shell, and give it up"):
         ask_shell(window, "box", "main")
-        see(window, "Pod box", NS)
+        see(window, f"Pod {NS}/box")
         window.key("Escape")
         gone(window, "Action protégée sur")
         check(tab(window, "box", "main") is None, "a shell is open")
@@ -552,10 +598,12 @@ def play_shells(window, cluster):
         before = entries(window)
         check(len(before) == 8, f"not the pages of the sidebar: {before}")
         # The panel is drawn again at each line, for five seconds.
-        say(window, "for i in 1 2 3 4 5; do echo $i; sleep 1; done")
+        say(window, "for i in 1 2 3 4 5; do echo turn$((i*11)); sleep 1; done")
         for _ in range(8):
             now = entries(window)
             check(now == before, f"the sidebar moves: {before[:2]}, then {now[:2]}")
+        # The five lines did come: the panel was drawn again meanwhile.
+        see(window, "turn55")
 
     with window.step("Open a second shell beside the first: each one keeps its text"):
         shell(window, cluster, "box", "main")

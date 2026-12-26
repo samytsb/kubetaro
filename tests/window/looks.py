@@ -440,11 +440,15 @@ def popups_of_writes(window):
         popup(window, "Supprimer 2 Deployments")
     # The popup, then the checked rows.
     window.key("Escape", "Escape")
-    with window.step("the popup of an edit"):
+    with window.step("the editor opened from a row has the keys"):
         open_page(window, "ConfigMaps")
         window.click("Actions sur colours", role="combo box")
         window.click("Éditer")
         typing(window)
+    with window.step("the popup of an edit"):
+        # A click in the field: the step before says when the keys go elsewhere. The tab has the same name.
+        window.click(window.wait_for("no editor", lambda: next(
+            (node for node in window.nodes() if node.name == "YAML" and node.role in FIELDS), None)))
         # YAML takes its fields in any order: a new first line needs no place to be found in the text.
         window.key("ctrl+Home")
         window.type("immutable: true")
@@ -546,9 +550,11 @@ def overlays(window, label):
         window.key("g", "o")
         settled(window, "Vue d'ensemble", title("Vue d'ensemble"))
         window.key("ctrl+k")
-        popup(window, "Aller à")
+        # The titles of its groups have no element of their own: these are an answer and the foot.
+        popup(window, "Changer de contexte…", "Tous les raccourcis")
         picture(window, f"the palette, {label}")
         window.type("web")
+        # The foot says so only when an object is one of the answers.
         popup(window, "voir dans la liste")
     window.key("Escape")
     with window.step(f"the shortcuts, {label}"):
@@ -618,6 +624,11 @@ def at_this_size(window, label, pod):
         detail(window, None, pod)
         fits(window, settled(window, pod, tab("Vue d'ensemble")))
         rest()
+    with window.step(f"a Pod says what it asks for, {label}"):
+        # M1: that is in the Pod, and needs no second reading of metrics-server. So it is there with the
+        # first number, in an app that just started as well.
+        nodes = settled(window, "the chart of the CPU", tab("Vue d'ensemble", "CPU : Utilisé"))
+        assert says("Demandé : 10m")(nodes), "the chart of the CPU does not say the 10m the Pod asks for"
     with window.step(f"the popup of a delete, {label}"):
         detail(window, None, pod)
         window.key("ctrl+BackSpace")
@@ -694,7 +705,8 @@ def play(window, cluster):
     with window.step("the sidebar shows every page"):
         # The kinds of an operator are folded at the start.
         window.click("external-secrets.io", role="push button", whole=False)
-        window.wait_for("no entry 'SecretStores'", lambda: window.find(entry("SecretStores"), role="link"))
+        # The app has no word of its own for this kind: its entry has the name Kubernetes gives it.
+        window.wait_for("no entry 'SecretStore'", lambda: window.find(entry("SecretStore"), role="link"))
         pages = sidebar(window)
         assert len(pages) > 45, pages
     for page in pages:
@@ -707,10 +719,15 @@ def play(window, cluster):
         pod = cluster.kubectl("-n", NS, "get", "pods", "-l", "app=web,version=two", "-o", "name").split()[0]
         pod = pod.removeprefix("pod/")
         before = held(cluster, pod)
+    # Before anything reads them: the arrows that pass over the tab only offer to do it, a click reads (F2).
+    with look.both("a Pod, its files before they are read", tab("Fichiers", "Lire les fichiers")):
+        detail(window, None, pod)
+        window.click("Logs", role="page tab")
+        window.key("Right")
     overview, events, yaml = ("Vue d'ensemble",), ("Événements",), ("YAML", "apiVersion")
-    logs = ("Logs", "/health")
+    logs, files = ("Logs", "/health"), ("Fichiers", "Propriétaire", "etc")
     for kind, page, name, tabs in (
-        ("a Pod", None, pod, (overview, events, logs, ("Fichiers", "Lire les fichiers"), yaml)),
+        ("a Pod", None, pod, (overview, events, logs, files, yaml)),
         ("a Pod that fails", None, "api-s2", (("Pourquoi",),)),
         ("a Deployment", "Deployments", "web", (overview, events, logs, yaml)),
         ("a Service", "Services", "front", (overview, ("Pourquoi",), events, yaml)),
@@ -721,10 +738,6 @@ def play(window, cluster):
             with look.both(f"{kind}, {shown}", tab(shown, *texts)):
                 detail(window, page, name)
                 window.click(shown, role="page tab", whole=False)
-    with look.both("a Pod, the files of a container", says("Propriétaire", "etc")):
-        detail(window, None, pod)
-        window.click("Fichiers", role="page tab", whole=False)
-        window.click("Lire les fichiers", role="push button", whole=False)
 
     with window.step("the light mode, for the popups"):
         look.be("light")
@@ -743,6 +756,10 @@ def play(window, cluster):
         pages_in(window, language)
     with window.step("the app speaks French again"):
         speak(window, "fr")
+
+    with window.step("the foot forgets a watch that is read again"):
+        # L3: the foot says the state of the connection. A 410 is over as soon as the list was read again.
+        window.wait_for("the foot still says 410 Gone", lambda: not says("410 Gone")(window.nodes()))
 
     left, top, right, bottom = window.frame()
     with window.step("the smallest window"):

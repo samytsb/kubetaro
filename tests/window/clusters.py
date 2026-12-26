@@ -17,7 +17,7 @@ import time
 
 from cluster import BUSYBOX, Cluster
 from rights import GUARD, close_app, dialog, no_popup, second_app, starts, token
-from window import clipboard, flat
+from window import clipboard, flat, says
 
 LEFT, RIGHT = "kd-win-clusters-a", "kd-win-clusters-b"
 ONE, TWO = "kind-kd-it", "kind-kd-it-two"
@@ -28,6 +28,7 @@ COMPARE, ALL = "Comparer", "Tous mes clusters"
 BROKEN = "broken ne peut pas télécharger son image"
 APPROVAL = "Lancer le plugin d'authentification ?"
 PICKER = "Ouvrir un cluster"
+CHOICE = "Quels clusters mettre sur cette page ?"
 
 
 # --- what is compared ---------------------------------------------------------------------------
@@ -178,8 +179,9 @@ def compare_here(window, cluster):
     with window.step("the Secrets are compared by their name: their content is not read"):
         sides(window, LEFT, RIGHT)
         window.click(re.compile("^2 objets pareils"), role="list item")
+        # One line for each kind: "Secrets door".
         window.wait_for("door is not among those that are the same", lambda: window.find(
-            re.compile("^door"), role="list item"))
+            re.compile(r"^Secrets .*\bdoor\b"), role="list item"))
         window.see("leur contenu n'a pas été lu")
         window.click(re.compile("^2 objets pareils"), role="list item")
 
@@ -309,6 +311,17 @@ def filter_contexts(window, text):
         window.type(text)
 
 
+def forget(window, name):
+    """Clicks "Oublier" on the line of the file `name`. The line is one choice of the list: what is in
+    it has no element of its own, so the mouse goes to its right end, where the button is."""
+    file = window.wait_for(f"no line for the file {name}", lambda: next(
+        (node for node in window.nodes() if node.id.startswith("picker-file-") and name in node.name), None))
+    assert "Oublier" in file.name, file
+    left, top, width, height = file.box
+    file.box = (left + width - 60, top, 60, height)
+    window.click(file)
+
+
 def open_now(window):
     """The context that is open, or "": the button at the top of the sidebar has its name."""
     button = window.find(re.compile(" cluster$"), role="combo box")
@@ -364,7 +377,7 @@ def contexts_list(many, folder, marker):
         many.see("Fichiers kubeconfig ouverts dans l'app", "1 contexte", "7 contextes dans 2 fichiers kubeconfig")
         many.wait_for("its context is not in the list", lambda: any(
             context("elsewhere").search(node.name) for node in listed(many)))
-        many.click(re.compile(r"^Oublier .*more\.kubeconfig"), role="push button")
+        forget(many, "more.kubeconfig")
         many.gone("Fichiers kubeconfig ouverts dans l'app")
         many.wait_for("its context stays", lambda: len(listed(many)) == len(CONTEXTS))
         assert (folder / "more.kubeconfig").exists(), "the file is gone from the disk"
@@ -417,7 +430,7 @@ def line(window, name):
 def line_says(window, name, *texts, timeout=60):
     for text in texts:
         window.wait_for(f"the line of {name} does not say {text!r}",
-                        lambda text=text: text in everything(line(window, name)), timeout)
+                        lambda text=text: says(everything(line(window, name)), text), timeout)
 
 
 def press(window, name, *labels):
@@ -429,9 +442,16 @@ def press(window, name, *labels):
 
 
 def all_clusters(window):
+    """The page, with every context of the scenario on it, whatever the steps before did."""
     if window.heading() != ALL:
         window.key("g", "a")
     window.wait_for("the page does not open", lambda: window.heading() == ALL)
+    if window.find(CHOICE, role="heading"):
+        for name in CONTEXTS:
+            if "selected" not in line(window, name).states:
+                window.click(context(name), role="list item")
+        window.click(re.compile(r"^Mettre \d+ clusters sur la page"), role="push button")
+        window.wait_for("the page still asks which clusters", lambda: window.find(CHOICE, role="heading") is None)
 
 
 def approval(window):
@@ -465,14 +485,15 @@ def every_cluster(many, two, marker):
         many.see(PICKER)
         many.click(re.compile(f"^{ALL}"), role="list item")
         many.wait_for("the page does not open", lambda: many.heading() == ALL)
-        many.see("Quels clusters mettre sur cette page ?", "Choisir ne contacte rien.",
+        many.see(CHOICE, "Choisir ne contacte rien.",
                  f"{len(CONTEXTS)} contextes dans le kubeconfig")
         filter_contexts(many, "two")
         many.wait_for("the filter keeps the others", lambda: many.find(context(NOWHERE), role="list item") is None)
         assert many.find(context(TWO), role="list item"), "the filter loses the one it looks for"
         filter_contexts(many, "")
         many.wait_for("the others do not come back", lambda: many.find(context(NOWHERE), role="list item"))
-        many.click("Tout cocher", role="push button")
+        # The name of the button begins with the one of the field that is around it.
+        many.click(re.compile("Tout cocher$"), role="push button")
         many.click(f"Mettre {len(CONTEXTS)} clusters sur la page", role="push button", whole=False)
         many.see("Rien n'est lu avant votre clic", "n'ont pas encore été lus")
         line_says(many, ONE, "ouvert", "En direct")
@@ -548,7 +569,7 @@ def every_cluster(many, two, marker):
         all_clusters(many)
         line_says(many, TWO, "ouvert", "En direct", timeout=30)
         line_says(many, READER, "Lu à moitié.", timeout=5)
-        assert "ouvert" not in line(many, ONE).name.split(), line(many, ONE)
+        assert not says(everything(line(many, ONE)), "ouvert"), line(many, ONE)
 
     with many.step("take a cluster off the page"):
         all_clusters(many)
@@ -570,6 +591,10 @@ def compare_clusters(many):
             from_palette(many, COMPARE)
         if many.find(re.compile(rf"^Côté gauche, .*{LEFT}"), role="combo box") is None:
             choose_side(many, "1", LEFT, LEFT)
+        if many.find(starts(f"Côté droit, {TWO}"), role="combo box"):
+            # From another side: a step of its own chooses the one that was read already.
+            choose_side(many, "2", RIGHT, RIGHT)
+            token(many, f"Côté droit, {RIGHT}")
         choose_side(many, "2", TWO, TWO)
         many.see(f"Lire {TWO} une fois ?")
 
@@ -595,6 +620,17 @@ def compare_clusters(many):
         many.see("10m", "30m")
         alone = many.find(an_object("broken", "Deployment"), role="list item")
         assert alone and re.search(r"absent.*présent", alone.name), alone
+
+    with many.step("choose the cluster that was read once more: the page asks for its namespace again"):
+        if many.find(re.compile(rf"^Côté droit, {TWO}, .* · lu à "), role="combo box") is None:
+            ask_two()
+            many.click("Lire et comparer", role="push button", whole=False)
+            many.see("connexion fermée", timeout=60)
+        choose_side(many, "2", TWO, TWO)
+        # Another of its namespaces is one more "Lire et comparer" (S7).
+        many.see(f"Lire {TWO} une fois ?")
+        assert many.find("Namespace", role="entry"), "the page does not let its namespace be changed"
+        many.key("Escape")
 
     with many.step("a namespace that the other cluster does not have"):
         ask_two()

@@ -180,6 +180,19 @@ def wait_runs(window, *wanted):
     window.wait_for(f"the analyses are not {wanted}", look)
 
 
+def settled(window):
+    """The page has caught up with a Rollout that is healthy: no sentence is left at its top (G9)."""
+    window.gone("En pause à l'étape", "est prête en preview", "la nouvelle version arrivent", timeout=60)
+
+
+def header(window):
+    """What the detail says between the name of the object and its tabs."""
+    nodes = window.nodes()
+    start = next(at for at, node in enumerate(nodes) if node.id == "detail-name")
+    end = next(at for at, node in enumerate(nodes) if at > start and node.role == "page tab list")
+    return [node.name for node in nodes[start + 1:end] if node.name]
+
+
 # --- the scenario -------------------------------------------------------------------------------
 
 def play(window, cluster):
@@ -225,6 +238,11 @@ def canary(window, cluster):
             assert not window.find(action, whole=False), f"« {action} » while no version comes"
         tab(window, "Analyses")
         window.see("Ce Rollout n'a pas d'analyse.")
+
+    with window.step("the header says how the Rollout goes"):
+        open_object(window, "Rollouts", CANARY)
+        # D2: the status comes first in the line of facts, as for every kind that has one.
+        window.wait_for("the header has no phase", lambda: "Healthy" in header(window))
 
     with window.step("a new version stops at the first pause"):
         change(cluster, CANARY, {"template": template(CANARY, "two")})
@@ -354,7 +372,7 @@ def canary(window, cluster):
         send(window, CANARY, FULL)
         wait_pods(cluster, CANARY, three=4)
         healthy(cluster, CANARY)
-        window.gone("En pause à l'étape", timeout=60)
+        settled(window)
         window.see("Healthy", "version 3", "4 Pods prêts sur 4")
         for step in steps(window)[:-1]:
             assert "faite" in step, step
@@ -375,6 +393,8 @@ def canary(window, cluster):
         cluster.wait("the Pods are not new", lambda: len(pods(cluster, CANARY)) == 4
                      and not before.keys() & pods(cluster, CANARY).keys(), 120)
         wait_pods(cluster, CANARY, three=4)
+        healthy(cluster, CANARY)
+        settled(window)
 
     with window.step("the events of the Rollout tell what happened"):
         text = cluster.kubectl("-n", NS, "get", "events", "-o", "json",
@@ -383,6 +403,7 @@ def canary(window, cluster):
         assert reasons, "Argo Rollouts wrote no event"
         open_object(window, "Rollouts", CANARY)
         tab(window, "Événements", key="e")
+        # D4: the tab draws every event. There are more than twenty by now, the first ones included.
         window.see(*sorted(reasons))
 
 
@@ -440,6 +461,8 @@ def analyses(window, cluster):
         send(window, CHECKED, PROMOTE)
         wait_pods(cluster, CHECKED, two=4)
         healthy(cluster, CHECKED)
+        settled(window)
+        window.see("version 2", "4 Pods prêts sur 4")
 
 
 def blue_green(window, cluster):
@@ -465,8 +488,8 @@ def blue_green(window, cluster):
         ask(window, cluster, BLUE, PROMOTE)
         send(window, BLUE, PROMOTE)
         cluster.wait("the active Service did not switch", lambda: sends_to(cluster, "active") == two)
-        window.gone("est prête en preview", timeout=60)
         healthy(cluster, BLUE)
+        settled(window)
 
     with window.step("abort a preview, try it again, and promote it to the end"):
         two = sends_to(cluster, "active")
@@ -486,6 +509,7 @@ def blue_green(window, cluster):
         send(window, BLUE, FULL)
         cluster.wait("the active Service did not switch", lambda: sends_to(cluster, "active") == three)
         healthy(cluster, BLUE)
+        settled(window)
 
 
 def borrowed(window, cluster):
@@ -500,3 +524,4 @@ def borrowed(window, cluster):
         send(window, BORROWED, PROMOTE)
         wait_pods(cluster, BORROWED, two=2)
         healthy(cluster, BORROWED)
+        settled(window)

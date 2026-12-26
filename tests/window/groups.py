@@ -196,8 +196,8 @@ def check_rows(window):
         box(window, "leaf-3", "leaf-1")
         bar(window, "Copier les noms")
         window.see("2 noms copiés")
-        assert clipboard().split() == ["leaf-1", "leaf-3"], clipboard()
         checks(window, "leaf-1", "leaf-3")
+        assert clipboard().splitlines() == ["leaf-1", "leaf-3"], f"the clipboard has {clipboard()!r}"
 
     with window.step("check rows at the keyboard: x, Shift+Down, Shift+Up, then Escape drops them"):
         open_list(window, "ConfigMaps")

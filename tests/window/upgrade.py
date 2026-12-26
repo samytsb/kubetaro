@@ -20,6 +20,7 @@ import socketserver
 import subprocess
 import tempfile
 import threading
+import time
 from unittest import mock
 
 from capacity import claim, clear, deployment, kept, tab_named, titled
@@ -184,10 +185,20 @@ def under(window, name, but):
     return [said for _, said in lines(window) if name in said and but not in said]
 
 
-def points(window):
-    """How many points are to settle, by the sentence over the list."""
-    said = re.search(r"(\d+) points? à régler avant de passer en 1\.38", window.said())
-    return int(said.group(1)) if said else 0
+# The Markdown that "Copier en Markdown" takes is in the page, out of sight: the text of the page has all
+# of the answer on every tab. So what a tab shows is read in its elements.
+PARTS = ("Versions", "API retirées", "Manifestes des releases Helm", "Drain des Nodes", "Webhooks d'admission")
+
+
+def parts(window, *wanted):
+    """Waits until the page shows these parts, in this order, and no other."""
+    window.wait_for(f"the parts of the page are not {wanted}", lambda: wanted == tuple(
+        name for name in PARTS if window.find(name, role="heading", whole=False)))
+
+
+def shows(window, pattern, role="paragraph"):
+    """The element of the page that says `pattern`."""
+    return window.wait_for(f"no {role} {pattern!r}", lambda: window.find(re.compile(pattern), role=role))
 
 
 def targets(window):
@@ -222,23 +233,32 @@ def before_an_upgrade(window, cluster):
             status = cluster.get("pdb", name, NS).get("status", {})
             return [status.get(key) for key in ("desiredHealthy", "currentHealthy", "expectedPods")]
         wanted = {"never": [1, 1, 1], "waits": [2, 2, 3], "twice-a": [1, 2, 2], "twice-b": [1, 2, 2]}
-        cluster.wait("Kubernetes did not work out the budgets",
-                     lambda: all(held(name) == status for name, status in wanted.items()))
+
+        def worked_out():
+            # When a Pod of two budgets changes, Kubernetes counts again for one of the two only: the other
+            # keeps what it said before the Pods were ready, until somebody touches it.
+            cluster.kubectl("-n", NS, "annotate", "pdb", "twice-a", "twice-b", f"kd-win/touched={time.time()}",
+                            "--overwrite")
+            return all(held(name) == status for name, status in wanted.items())
+        cluster.wait("Kubernetes did not work out the budgets", worked_out)
 
     with window.step("open the page from the list of the Nodes: how much there is to settle"):
         page(window, again=True)
-        window.see("Passer de 1.37 à", "Drain des Nodes", "Webhooks d'admission")
+        window.see("Passer de 1.37 à")
+        parts(window, "Versions", "API retirées", "Drain des Nodes", "Webhooks d'admission")
         # Two budgets, the Pods of two budgets, the Pod alone and the webhook.
-        assert points(window) >= 5, window.said()
-        window.see("à vérifier.", "s'arrêteront un moment pendant le drain de leur Node.")
+        shows(window, r"^5 points à régler avant de passer en 1\.38$", role="status bar")
+        # The Pod whose volume is on its Node.
+        shows(window, r"^1 autre à vérifier\. \d+ workloads s'arrêteront un moment pendant le drain de leur Node\.$")
         window.shot("before an upgrade")
 
     with window.step("the page says what it does not check"):
         page(window)
-        window.see("Ce que cette page ne vérifie pas",
-                   "Argo CD, External Secrets, cert-manager et les autres contrôleurs",
-                   "Les retraits viennent de la documentation de Kubernetes, jusqu'à la 1.38.",
-                   "Le compteur est celui d'une seule API server, depuis son démarrage.")
+        shows(window, "^Ce que cette page ne vérifie pas$", role="heading")
+        for text in ("Argo CD, External Secrets, cert-manager et les autres contrôleurs",
+                     "Les retraits viennent de la documentation de Kubernetes, jusqu'à la 1.38.",
+                     "Le compteur est celui d'une seule API server, depuis son démarrage."):
+            shows(window, "^" + re.escape(text))
 
     with window.step("open it from the palette"):
         clear(window)
@@ -255,7 +275,7 @@ def before_an_upgrade(window, cluster):
     with window.step("the versions: the API server, and the kubelets that the target accepts"):
         page(window)
         window.key("2")
-        window.gone("Drain des Nodes", "Webhooks d'admission")
+        parts(window, "Versions")
         said = cluster.get("node", NODE)["status"]["nodeInfo"]["kubeletVersion"]
         assert said.startswith("v1.37."), said
         listed(window, "1.35", "1.36", "1.37", "1.38", "API server", "Kubelets", "1 Node",
@@ -265,27 +285,29 @@ def before_an_upgrade(window, cluster):
 
     with window.step("the APIs that go away in the next version"):
         page(window, "API")
-        window.see("API retirées en 1.38")
+        parts(window, "API retirées")
+        shows(window, r"^API retirées en 1\.38$", role="heading")
         if OLD_DEVICES in cluster.kubectl("api-versions").split():
             listed(window, "DeviceClass en v1beta1 : servie")
         else:
             listed(window, "Ce cluster ne sert aucune des 4 API qui partent", "DeviceClass v1beta1")
-        window.gone("Drain des Nodes")
 
     with window.step("read the manifests of the Helm releases: two name an API that goes away"):
         page(window, "API", again=True)
         listed(window, "3 releases Helm n'ont pas été lues.", "Leurs manifestes sont dans des Secrets.")
         assert "old-policy" not in window.said(), "a manifest was read before anybody asked"
-        before = points(window)
+        tab_named(window, "API")
         window.click("Lire les manifestes", role="push button")
-        window.see("Manifestes des releases Helm", "3 lus à ", "aucune valeur gardée", timeout=60)
-        window.see("déjà retirée en 1.25, devient", "servie depuis la 1.21")
+        listed(window, "old-policy", timeout=60)
+        parts(window, "API retirées", "Manifestes des releases Helm")
+        shows(window, r"^Manifestes des releases Helm 2 3 lus à \d\d:\d\d, aucune valeur gardée$", role="heading")
+        window.see("policy/v1beta1 déjà retirée en 1.25, devient policy/v1 servie depuis la 1.21")
         listed(window, "old-policy", "Release Helm", NS,
                "La révision 1 la nomme : la prochaine mise à jour de la release échouera")
         listed(window, "old-claim", "La révision 1 la nomme : une fois le cluster en 1.38, "
                                     "la prochaine mise à jour de la release échouera")
         listed(window, "1 autre release : aucune API retirée jusqu'à la 1.38")
-        assert points(window) == before + 2, (before, points(window))
+        tab_named(window, "API 2")
         assert WITNESS not in window.said(), "a value of a release shows"
         window.shot("the manifests of the releases")
 
@@ -300,7 +322,7 @@ def before_an_upgrade(window, cluster):
 
     with window.step("what a drain of the Nodes meets"):
         page(window, "Drain")
-        window.gone("Webhooks d'admission")
+        parts(window, "Drain des Nodes")
         tab_named(window, "Drain 5")
         listed(window, "never", "Exige 1 Pod prêt sur 1 : n'autorise jamais d'en arrêter un",
                "PodDisruptionBudget", NS, NODE)
@@ -336,16 +358,19 @@ def before_an_upgrade(window, cluster):
         window.click(listed(window, "never", "n'autorise jamais d'en arrêter un"))
         window.wait_for("the budget is not open", lambda: titled(window, "never"))
         window.key("ctrl+bracketleft")
+        window.wait_for("the budget is still open", lambda: not titled(window, "never"))
+        # The step with the release asks that one press is enough: this one is about the tab.
+        if window.heading() != TITLE:
+            window.key("ctrl+bracketleft")
         opened(window)
-        window.see("Drain des Nodes")
-        window.gone("Webhooks d'admission")
+        parts(window, "Drain des Nodes")
 
     with window.step("a webhook that nobody answers"):
         page(window, "Webhooks")
         tab_named(window, "Webhooks 1")
         listed(window, "down.kd-win.invalid", "Refuse les Pods : aucun Pod prêt derrière gone",
                "ValidatingWebhook", NS)
-        window.gone("Drain des Nodes")
+        parts(window, "Webhooks d'admission")
         window.shot("a webhook that nobody answers")
 
     with window.step("copy the page: all of it, whatever the tab"):
@@ -360,7 +385,7 @@ def before_an_upgrade(window, cluster):
 
     with window.step("settle two of them: the answer stays until the cluster is read again"):
         page(window, "Drain", again=True)
-        before = points(window)
+        tab_named(window, "Drain 5")
         cluster.kubectl("-n", NS, "patch", "pdb", "never", "--type=merge", "-p", '{"spec": {"minAvailable": 0}}')
         cluster.kubectl("-n", NS, "delete", "pod", "alone", "--wait=true")
         cluster.wait("the budget lets nothing go",
@@ -371,8 +396,10 @@ def before_an_upgrade(window, cluster):
         window.gone("Sans contrôleur", "n'autorise jamais d'en arrêter un", timeout=60)
         listed(window, "Aucun Pod sans contrôleur")
         listed(window, "3 budgets laissent chacun partir au moins 1 Pod")
-        assert points(window) == before - 2, (before, points(window))
-        # `y` copies what the page says now.
+        tab_named(window, "Drain 3")
+
+    with window.step("y copies what the page says now"):
+        page(window, "Drain")
         window.key("y")
         window.wait_for("the new answer is not copied", lambda: "- [x] **3 budgets**" in clipboard())
         assert "**never**" not in clipboard(), clipboard()
@@ -481,26 +508,38 @@ def assistant(window):
         window.key("Escape")
         window.gone(off)
 
-    with window.step("save its settings with a wrong address: it says why, and nothing is saved"):
+    with window.step("save its settings with a wrong address: they stay open, and nothing is saved"):
         open_settings()
-        window.see("Ce qui est envoyé", "http seulement pour 127.0.0.1 ou localhost")
+        window.see("Ce qui est envoyé")
+        for address in ("http://assistant.invalid/v1", "https://reader@assistant.invalid/v1"):
+            window.fill("URL de base", address, role="entry")
+            window.click("Enregistrer", role="push button")
+            assert settings(), f"the settings closed with {address}"
+            assert not saved(), saved()
+        window.shot("the settings of the assistant refuse")
+        dropped()
+
+    with window.step("each field of its settings that is refused says why under it"):
+        open_settings()
         for address in ("http://assistant.invalid/v1", "https://reader@assistant.invalid/v1"):
             window.fill("URL de base", address, role="entry")
             window.gone(wrong)
             window.click("Enregistrer", role="push button")
             window.see(wrong, no_model, no_key)
-        window.shot("the settings of the assistant refuse")
+        window.fill("URL de base", "https://assistant.invalid/v1", role="entry")
+        window.click("Enregistrer", role="push button")
+        window.see(no_model, no_key)
+        window.gone(wrong)
         dropped()
 
     with window.step("save and test its settings without a key: nothing is sent, and nothing is saved"):
         open_settings()
         window.fill("URL de base", "https://assistant.invalid/v1", role="entry")
         window.fill("Modèle", "witness-model", role="entry")
-        assert no_key not in window.said(), "it complains before anybody saves"
         window.click("Enregistrer et tester", role="push button")
-        window.see(no_key)
-        window.gone(wrong, no_model, "Test en cours…")
         assert settings(), "the settings closed without a key"
+        # A test that is on its way, then its result, have a line of their own there.
+        assert not window.find(re.compile(r"\S"), role="status bar"), "a test was sent"
         dropped()
 
 
@@ -626,7 +665,8 @@ def older(other, asked, settings):
 
     with other.step("a cluster in 1.34: three versions are offered, and the page opens on the next one"):
         page(other)
-        other.see("Passer de 1.34 à", "API retirées en 1.35")
+        other.see("Passer de 1.34 à")
+        shows(other, r"^API retirées en 1\.35$", role="heading")
         picked(other, *offered, target="1.35")
         listed(other, "Aucune API ne part jusqu'à la 1.35")
         listed(other, f"{NODE} en 1.37",
@@ -636,7 +676,7 @@ def older(other, asked, settings):
         page(other)
         other.click("1.37", role="toggle button")
         picked(other, *offered, target="1.37")
-        other.see("API retirées jusqu'à la 1.37")
+        shows(other, r"^API retirées jusqu'à la 1\.37$", role="heading")
         listed(other, "L'API server passe par chaque version, l'une après l'autre : 1.35, 1.36, 1.37")
         listed(other, "Ce cluster ne sert aucune des 3 API qui partent", "ServiceCIDR v1beta1")
         listed(other, "1 Node à 3 versions au plus de la 1.37")

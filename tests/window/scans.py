@@ -140,6 +140,13 @@ def is_pressed(window, name):
     return button is not None and "pressed" in button.states
 
 
+def copied(window, what, right):
+    """The clipboard, once `right` accepts it: the text may come a moment after the page says so."""
+    window.wait_for(f"the page says that it is copied, the clipboard does not have {what}",
+                    lambda: right(clipboard()), 10)
+    return clipboard()
+
+
 def read_again(window):
     """What was read answers for 5 minutes (X7): this asks the cluster again, and waits."""
     def ready():
@@ -253,9 +260,20 @@ def play(window, cluster):
         window.see("Deployment dans", SPACE, "Règles non respectées")
         tab = window.find("Scans", role="page tab", whole=False)
         assert tab and "selected" in tab.states, "not on its tab"
+        # One press: nobody opened the list of the Deployments (X4, K4).
         window.key("ctrl+bracketleft")
         window.wait_for("the page did not come back", lambda: window.heading() == PAGE)
         window.see(UNFOLDED)
+
+    with window.step("leave the page and open it again: its filter and what is unfolded are kept"):
+        scans(window)
+        window.click("Critiques")
+        window.click(image_row(window, "alpine"))
+        window.see(UNFOLDED)
+        window.go("Pods")
+        window.go(PAGE)
+        window.see(UNFOLDED)
+        assert is_pressed(window, "Critiques"), "the filter is lost"
 
     with window.step("an image without a report: nothing is known of it"):
         scans(window)
@@ -275,21 +293,20 @@ def play(window, cluster):
         scans(window)
         window.key("y")
         window.see("Copié dans le presse-papiers")
-        copied = clipboard()
-        assert copied.startswith(f"# {PAGE}"), copied[:200]
+        text = copied(window, "the page", lambda held: held.startswith(f"# {PAGE}"))
         names = [f"`{name}`" for name, _ in found.worst | found.lesser]
-        for text in (cluster.context, f"- [ ] `{OLD}`", "CVE-", "Sans rapport", *names):
-            assert text in copied, f"{text!r} is not in the copy:\n{copied}"
-        assert WITNESS not in copied, "a secret found in an image is in the copy"
+        for part in (cluster.context, f"- [ ] `{OLD}`", "CVE-", "Sans rapport", *names):
+            assert part in text, f"{part!r} is not in the copy:\n{text}"
+        assert WITNESS not in text, "a secret found in an image is in the copy"
         # The button does the same as the key, with what the page shows now.
         window.click("Critiques")
         window.click("Copier en Markdown", role="push button", whole=False)
         window.see("Copié dans le presse-papiers")
-        copied = clipboard()
-        for name, _ in found.worst:
-            assert f"`{name}`" in copied, f"{name} is not in the copy:\n{copied}"
-        for name, _ in found.lesser:
-            assert f"`{name}`" not in copied, f"{name} has no critical flaw:\n{copied}"
+        # The page said so already for the first copy: only the text tells them apart.
+        copied(window, "the packages with a critical flaw, and these only", lambda held: (
+            held.startswith(f"# {PAGE}")
+            and all(f"`{name}`" in held for name, _ in found.worst)
+            and not any(f"`{name}`" in held for name, _ in found.lesser)))
 
     with window.step("the tab of a Deployment: its flaws and the rules it breaks"):
         found = Found(cluster)
