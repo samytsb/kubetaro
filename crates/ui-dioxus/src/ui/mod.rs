@@ -2661,6 +2661,7 @@ impl Pump {
             data.prune_detail(&ui);
             data.protected.tick(frame.now);
         });
+        stay_on_the_line_read(&mut self.state, &self.data, self.handles);
         crate::clipboard::clear_when_due();
         reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
         // A group action that waited for the checks is asked for now.
@@ -2850,6 +2851,32 @@ fn reopen_detail_after_rebuild(
     for command in commands {
         // A stopped host shows in the sidebar foot.
         let _ = source.send(frame.generation_for(table), command);
+    }
+}
+
+/// The full log buffer dropped its oldest lines: a view that does not follow the end stays
+/// on the line read ([`crate::keys::lines_dropped`]). Under another tab of the drawer too:
+/// the session goes on, and the Logs tab shows again where it was.
+fn stay_on_the_line_read(state: &mut Signal<UiState>, data: &Signal<HostData>, handles: Handles) {
+    let dropped = data.peek().logs.write().take_dropped();
+    if dropped.shown.is_empty() {
+        return;
+    }
+    let mut next = state.peek().clone();
+    let Some(detail) = next.detail.as_mut() else {
+        return;
+    };
+    let effects = crate::keys::lines_dropped(&mut detail.logs, &dropped);
+    let shown = detail.tab == kd_api::detail::DetailTab::Logs;
+    if next != *state.peek() {
+        state.set(next);
+    }
+    for effect in effects {
+        if let Effect::ScrollLogs(top) = effect
+            && shown
+        {
+            scroll_logs_to(handles, top);
+        }
     }
 }
 
