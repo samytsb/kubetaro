@@ -511,6 +511,12 @@ fn no_assistant_code_names_the_past_of_the_usage() {
             "usage_history",
             "UsageHistory",
             "HistoryPoint",
+            // How full the volumes are: only the list on screen has it
+            // (`the_rows_the_assistant_reads_hold_no_volume`).
+            "volume_usage",
+            "VolumeUse",
+            "VolumeMeter",
+            "row.volume",
             "access_rights",
             "AccessReport",
             "SizingReport",

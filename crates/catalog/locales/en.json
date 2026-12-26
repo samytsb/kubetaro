@@ -1917,6 +1917,7 @@
   "column.age": "Age",
   "column.cell": "Column",
   "column.cpu": "CPU",
+  "column.filled": "Used",
   "column.last_success": "Last success",
   "column.memory": "Memory",
   "column.name": "Name",

@@ -11,6 +11,9 @@
 //!   on the cAdvisor metrics every stack keeps (`container_cpu_usage_seconds_total`,
 //!   `container_memory_working_set_bytes`). They go together, and one that fails stops the
 //!   other.
+//! - **The volumes** ([`read_volumes`], M19 to M25) are one request more, for every claim of the
+//!   namespaces shown, on what the kubelet measures (`kubelet_volume_stats_*`). In how long one
+//!   is full is worked out from its answer ([`forecast()`]).
 //! - **Bounded**: an answer is read up to [`MAX_ANSWER_BYTES`] within [`READ_DEADLINE`]. The
 //!   Prometheus is told to give up a little before.
 //! - **No retry** here: the host decides when to ask again.
@@ -19,9 +22,11 @@
 
 mod answer;
 mod find;
+mod forecast;
 mod query;
 #[cfg(test)]
 mod tests;
+mod volumes;
 
 use std::time::Duration;
 
@@ -34,7 +39,12 @@ use kd_api::{Code, Params, UnixMillis};
 use serde::Deserialize;
 
 pub use self::find::find_prometheus;
+pub use self::forecast::{HOUR_MS, forecast};
 pub use self::query::{Grid, Subject, cpu_query, memory_query};
+pub use self::volumes::{
+    ClaimFacts, MAX_VOLUMES_BYTES, MeasuredVolume, MountedClaims, Volumes, VolumesSeen,
+    read_volumes,
+};
 
 pub(crate) use self::answer::reason;
 pub(crate) use self::query::{CONTAINERS, INVENTED, literal, string};
@@ -81,6 +91,15 @@ pub async fn read_history(
     now: UnixMillis,
 ) -> Result<UsageHistory, Unreadable> {
     let grid = Grid::over(range, now);
+    if let Subject::Claim { namespace, name } = subject {
+        let used = volumes::used_query(namespace, name);
+        let (used, _) = curve(transport, target, &used, grid).await?;
+        return Ok(UsageHistory {
+            volume: answer::volume_points(&used),
+            step: grid.step,
+            ..UsageHistory::default()
+        });
+    }
     let cpu = cpu_query(subject, range);
     let memory = memory_query(subject, range);
     let ((cpu, whole_cpu), (memory, whole_memory)) = tokio::try_join!(
@@ -93,6 +112,7 @@ pub async fn read_history(
         containers_only: matches!(subject, Subject::Node { .. }) && !points.is_empty() && !whole,
         points,
         step: grid.step,
+        volume: Vec::new(),
     })
 }
 

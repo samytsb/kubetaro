@@ -129,6 +129,7 @@ fn every_column_has_an_entry(locale: Locale) {
         SortColumn::Restarts,
         SortColumn::Cpu,
         SortColumn::Memory,
+        SortColumn::Filled,
         SortColumn::Node,
         SortColumn::Age,
         SortColumn::Store,

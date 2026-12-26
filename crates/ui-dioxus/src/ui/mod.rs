@@ -670,7 +670,8 @@ pub fn subscribe_overview(
 }
 
 /// Tells the host which past the charts of the CPU and memory show, and when they are gone
-/// ([`crate::usage_history::due`]). Without a Prometheus picked it is told nothing.
+/// ([`crate::usage_history::due`]), and the same for the claims whose volumes show
+/// ([`crate::volume_usage::due`]). Without a Prometheus picked it is told nothing.
 pub fn show_usage_history(
     source: &Source,
     state: &Signal<UiState>,
@@ -680,6 +681,7 @@ pub fn show_usage_history(
     if frame.no_context() {
         return;
     }
+    show_volumes(source, state, data, frame);
     let wanted = crate::usage_history::shown(&state.peek());
     let context_gen = frame.context_gen();
     let sent = data.peek().usage_history_sent.clone();
@@ -694,6 +696,30 @@ pub fn show_usage_history(
     {
         let sent = wanted.map(|wanted| (context_gen, wanted));
         data.with_mut(|data| data.usage_history_sent = sent);
+    }
+}
+
+/// Tells the host which claims show, and when they are gone.
+fn show_volumes(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    let wanted = crate::volume_usage::wanted(&state.peek());
+    let context_gen = frame.context_gen();
+    let sent = data.peek().volumes_sent.clone();
+    let Some(command) = crate::volume_usage::due(sent.as_ref(), context_gen, wanted.as_ref())
+    else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        let sent = wanted.map(|wanted| (context_gen, wanted));
+        data.with_mut(|data| data.volumes_sent = sent);
     }
 }
 
@@ -1108,7 +1134,10 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 let mut data = view.host_data;
                 let asked = data.peek().usage_history_sent.clone();
                 if asked.map(|(_, asked)| asked.prometheus) != target {
-                    data.with_mut(|data| data.usage_history = None);
+                    data.with_mut(|data| {
+                        data.usage_history = None;
+                        data.volumes = None;
+                    });
                 }
                 if let (Some(writer), Some(context)) =
                     (&view.app.preferences, view.frame.context_name())

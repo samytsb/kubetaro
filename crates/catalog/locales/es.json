@@ -1917,6 +1917,7 @@
   "column.age": "Edad",
   "column.cell": "Columna",
   "column.cpu": "CPU",
+  "column.filled": "Ocupación",
   "column.last_success": "Último éxito",
   "column.memory": "Memoria",
   "column.name": "Nombre",

@@ -349,6 +349,7 @@ pub fn column_key(column: SortColumn) -> &'static str {
         SortColumn::Restarts => "column.restarts",
         SortColumn::Cpu => "column.cpu",
         SortColumn::Memory => "column.memory",
+        SortColumn::Filled => "column.filled",
         SortColumn::Node => "column.node",
         SortColumn::Age => "column.age",
         SortColumn::Store => "column.store",

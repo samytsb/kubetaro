@@ -1301,7 +1301,7 @@ fn cluster_wide_errors(status: &HostStatus, kind: Kind) -> usize {
 }
 
 /// Waits until `done` holds, checking every 50 ms; panics with `what` after [`STEP`].
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + STEP;
     while !done() {
         assert!(Instant::now() < deadline, "{what}");

@@ -1917,6 +1917,7 @@
   "column.age": "Alter",
   "column.cell": "Spalte",
   "column.cpu": "CPU",
+  "column.filled": "Belegung",
   "column.last_success": "Letzter Erfolg",
   "column.memory": "Speicher",
   "column.name": "Name",

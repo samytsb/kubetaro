@@ -269,6 +269,14 @@ The app sends these requests for as long as a context is connected, on any scree
     for one hour, every 10 minutes for 24 hours and every hour for 7 days, and stop when you
     leave the object. An answer has 20 s and 1 MiB at most. After a failure they wait 2
     minutes, after a refusal 10.
+  - **How full the volumes are.** While the list of the PersistentVolumeClaims or the detail of
+    one shows, one GET to the same `query_range`, for the last 24 hours of the claims of the
+    namespaces shown (of every namespace above 40): what the kubelets say of the bytes and of
+    the inodes of each volume. It is sent again every 5 minutes, and stops when you leave the
+    list. An answer has 20 s and 8 MiB at most. After a failure it waits 2 minutes, after a
+    refusal 10. The detail of a claim sends one more for its curve, at the pace of the charts
+    above. The queries hold the namespaces shown, and the name of the claim that is open. The
+    kubelets are never asked through the Nodes.
   - The numbers stay in memory. They are never written on disk nor given to the assistant.
 - **"Right-sizing".** Nothing before you open the page, and nothing at all without a Prometheus
   picked above. As it opens:

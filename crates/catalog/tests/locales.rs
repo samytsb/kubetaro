@@ -274,6 +274,7 @@ fn api_keys() -> Vec<&'static str> {
         SortColumn::Restarts,
         SortColumn::Cpu,
         SortColumn::Memory,
+        SortColumn::Filled,
         SortColumn::Node,
         SortColumn::Age,
         SortColumn::Store,

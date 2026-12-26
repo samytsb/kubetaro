@@ -313,6 +313,7 @@ mod tests {
             points,
             step: MINUTE,
             containers_only: false,
+            volume: Vec::new(),
         }
     }
 
@@ -347,6 +348,7 @@ mod tests {
         // The total of the containers of a Node is not what metrics-server measures.
         let alone = UsageHistory {
             containers_only: true,
+            volume: Vec::new(),
             ..kept
         };
         assert_eq!(join(&alone).points.len(), 2);

@@ -1034,6 +1034,11 @@ pub struct HostData {
     /// The last charts the host was asked for: context generation and what they show
     /// ([`crate::usage_history::due`]).
     pub usage_history_sent: Option<(u64, crate::usage_history::Asked)>,
+    /// How full the volumes of the claims are (see [`crate::volume_usage`]).
+    pub volumes: Option<crate::volume_usage::VolumesData>,
+    /// The last claims the host was asked for: context generation and what shows
+    /// ([`crate::volume_usage::due`]).
+    pub volumes_sent: Option<(u64, crate::volume_usage::Asked)>,
     /// The Services that look like a Prometheus, as last listed (see
     /// [`crate::prometheus_setting`]).
     pub prometheus_search: Option<kd_api::usage_history::PrometheusSearch>,
@@ -1206,6 +1211,9 @@ impl HostData {
             }
             event @ Event::UsageHistoryUpdated { .. } => {
                 crate::usage_history::apply(&mut self.usage_history, event);
+            }
+            event @ Event::VolumesUpdated { .. } => {
+                crate::volume_usage::apply(&mut self.volumes, event);
             }
             Event::PrometheusFound { search } => self.prometheus_search = Some(search),
             event @ (Event::PortForwardConfirmation { .. }
