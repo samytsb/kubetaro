@@ -6,6 +6,7 @@
 
 use dioxus::prelude::*;
 use kd_api::clusters::ClusterReading;
+use kd_api::connection::ConnectionState;
 use kd_api::issues::{IssueList, IssueReason};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::clusters::{ClusterState, ClusterStep};
@@ -470,6 +471,29 @@ fn the_open_cluster_is_never_an_old_reading() {
         ],
     );
     assert!(!html.contains(" old\""), "no row is dimmed");
+}
+
+/// What is wrong with the connection of the open cluster is on its row. It is neither a
+/// cluster nobody read, nor one that is up to date.
+#[test]
+fn an_open_cluster_that_is_not_connected_is_not_one_never_read() {
+    let offline = || {
+        let mut host = fixture(true);
+        host.status.connection.state = ConnectionState::Offline;
+        host
+    };
+    let mut ui = ui_of(&[OPEN, "eks-irlande"], Default::default());
+    let html = hosted("clusters-open-offline", offline(), &ui);
+    let own = text(center(&html));
+    assert!(own.contains("« Tout lire » se connecte à chacun"), "{own}");
+    assert!(!own.contains("Le cluster ouvert est déjà à jour"), "{own}");
+
+    with(&mut ui, "eks-irlande", of(irlande()));
+    let html = hosted("clusters-open-offline-read", offline(), &ui);
+    let own = text(center(&html));
+    assert!(own.contains("1 cluster n'a rien à signaler."), "{own}");
+    assert!(!own.contains("Tout lire » se connecte"), "{own}");
+    assert!(!own.contains("pas encore été lu"), "{own}");
 }
 
 /// The page came from another context: only the one it asked for lands on its problems.

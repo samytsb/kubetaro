@@ -956,8 +956,10 @@ fn sub(catalog: &Catalog, rows: &[Row], ui: &ClustersUi, readable: &[String]) ->
         });
     }
     let of = |which: fn(&Count) -> bool| rows.iter().filter(|row| which(&row.count)).count();
-    let never = of(|count| *count == Count::Never);
-    let live = rows.iter().any(|row| row.open);
+    // The open cluster is not there to be read: its row says why it knows nothing of it.
+    let unread = rows.iter().filter(|row| row.count == Count::Never);
+    let never = unread.filter(|row| !row.open).count();
+    let live = rows.iter().any(|row| row.open && row.count != Count::Never);
     if never > 0 && never >= rows.iter().filter(|row| !row.open).count() && !readable.is_empty() {
         let mut text = catalog.text(keys::SUB_READ_ALL);
         if live {
