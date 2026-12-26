@@ -580,9 +580,6 @@ const CURVES: [(&str, &str); 3] = [
     ("sink", "cubic-bezier(.45,0,.12,1)"),
 ];
 
-/// A value of the map that is not one of our names.
-const TRANSPARENT: &str = "transparent";
-
 /// The names the components are written with, then the colour each one takes on slab and on
 /// air. There is no accent: `accent` is an ink, so no blue can show.
 const NAMES: &[(&[&str], &str, &str)] = &[
@@ -598,7 +595,6 @@ const NAMES: &[(&[&str], &str, &str)] = &[
     (&["hover-wash"], "slab-wash", "wash"),
     (&["selection-wash"], "row-cursor", "solid"),
     (&["focus-ring"], "focus", "ink"),
-    (&["focus-halo"], TRANSPARENT, TRANSPARENT),
     (&["s1"], "chart-measured", "ink-3"),
     (&["good"], "mark-good", "good"),
     (&["good-text"], "good", "good"),
@@ -746,11 +742,7 @@ fn push_family(
     for entry in NAMES {
         let new = pick(*entry);
         for old in entry.0 {
-            let _ = if new == TRANSPARENT {
-                writeln!(css, "  --{old}: {TRANSPARENT};")
-            } else {
-                writeln!(css, "  --{old}: var(--r-{new});")
-            };
+            let _ = writeln!(css, "  --{old}: var(--r-{new});");
         }
     }
     let _ = writeln!(css, "  --popover-shadow: {POPOVER_SHADOW};\n}}");
@@ -951,8 +943,8 @@ mod tests {
         };
         let slab = names(".app, .on-slab");
         assert_eq!(slab, names(".on-air"));
-        // The 33 names, and the shadow made from two of them.
-        assert_eq!(slab.len(), 34);
+        // The 32 names, and the shadow made from two of them.
+        assert_eq!(slab.len(), 33);
         let mut once = slab.clone();
         once.sort_unstable();
         once.dedup();

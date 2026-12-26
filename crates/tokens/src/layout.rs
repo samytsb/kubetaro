@@ -51,8 +51,6 @@ pub const BORDER_WIDTH: f32 = 1.0;
 pub const FOCUS_RING_WIDTH: f32 = 2.0;
 /// Gap between the focused element and its ring.
 pub const FOCUS_RING_OFFSET: f32 = 2.0;
-/// Spread of the accent halo around a focused field or chain line.
-pub const FOCUS_HALO_WIDTH: f32 = 3.0;
 
 /// Height of a table row (Triage: 34 px).
 pub const TABLE_ROW_HEIGHT: f32 = crate::room::size::ROW;

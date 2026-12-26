@@ -171,6 +171,14 @@ fn r1_the_stylesheet_wraps_inside_tokens_and_clamps_to_six_lines() {
     assert!(rule(".tip").contains("background: var(--pop)"));
 }
 
+/// A red button shows the focus with the ring of every other one: a rule of its own would
+/// have to draw another.
+#[test]
+fn a_red_button_keeps_the_ring_of_the_focus() {
+    assert!(css_rule(":focus-visible").contains("outline: var(--focus-ring-width) solid"));
+    assert!(!APP_CSS.contains("\n.btn.danger:focus-visible"));
+}
+
 // ------------------------------------------------------------------ R2
 
 #[test]

@@ -83,7 +83,6 @@ fn push_sizes(css: &mut String) {
         ("border", layout::BORDER_WIDTH),
         ("focus-ring-width", layout::FOCUS_RING_WIDTH),
         ("focus-ring-offset", layout::FOCUS_RING_OFFSET),
-        ("focus-halo-width", layout::FOCUS_HALO_WIDTH),
         ("row-h", layout::TABLE_ROW_HEIGHT),
         ("header-row-h", layout::TABLE_HEADER_HEIGHT),
         ("cell-px", layout::TABLE_CELL_PADDING_X),

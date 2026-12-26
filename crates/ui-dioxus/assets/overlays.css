@@ -261,7 +261,6 @@
 .btn.danger { color: var(--on-critical); background: var(--critical); box-shadow: inset 0 0 0 1px var(--critical); }
 .btn.danger .icon { color: inherit; }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--critical) 88%, var(--on-critical)); }
-.btn.danger:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--critical), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
 .btn.danger:disabled { color: var(--text-3); background: color-mix(in srgb, var(--text) 2%, transparent); box-shadow: inset 0 0 0 1px var(--line-strong); }
 /* In a dialog, the red that carries white text (the one of the charts does not). */
 .dialog .btn.danger { color: var(--r-wire); background: var(--r-danger); box-shadow: none; }
@@ -352,7 +351,7 @@
   flex: 0 1000 auto; min-height: 160px; overflow-y: auto; overscroll-behavior: contain;
   border-radius: var(--r-radius-table); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
 }
-.create-text:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 var(--focus-halo-width) var(--focus-halo); }
+.create-text:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
 .create-text > .yaml.yaml-edit, .create-text > .yaml.yaml-edit:focus-within { background: none; box-shadow: none; }
 .create-text .yaml-input::placeholder { color: var(--text-3); }
 .dialog.create > .create-problems { flex: 0 1 auto; min-height: 72px; max-height: 40vh; margin: 0; gap: var(--space-2); overflow-y: auto; overscroll-behavior: contain; }
