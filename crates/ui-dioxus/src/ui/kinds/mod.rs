@@ -425,7 +425,7 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
 /// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` of
-/// an ApplicationSet, `InvalidSpec` and `RolloutAborted` of a Rollout.
+/// an ApplicationSet, `InvalidSpec` of a Rollout.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
@@ -436,7 +436,6 @@ fn true_is_bad(condition_type: &str) -> bool {
                 | "FailureTarget"
                 | "ErrorOccurred"
                 | "InvalidSpec"
-                | "RolloutAborted"
         )
 }
 
