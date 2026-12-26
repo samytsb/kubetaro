@@ -7,19 +7,13 @@ use kd_api::resources::KindList;
 /// The text of the model `id` in `family`. For Gatekeeper it is the model of the rule until the
 /// cluster serves the kind it makes, then the rule itself. `None`: there is no such model.
 pub fn text(id: &str, family: PolicyFamily, kinds: &KindList) -> Option<&'static str> {
-    let starter = kd_core::compliance::starters(family).find(|starter| starter.id == id)?;
-    match starter.rule {
-        Some(rule) if starter.is_ready(kinds) => Some(rule),
-        _ => Some(starter.yaml),
-    }
+    crate::policy_starters::text(id, family, kinds)
 }
 
 /// Whether the rule of the model `id` can be created as it is: always for Kyverno; for
 /// Gatekeeper, once the cluster serves the kind its model makes.
 pub fn is_ready(id: &str, family: PolicyFamily, kinds: &KindList) -> bool {
-    kd_core::compliance::starters(family)
-        .find(|starter| starter.id == id)
-        .is_none_or(|starter| starter.is_ready(kinds))
+    crate::policy_starters::is_ready(id, family, kinds)
 }
 
 #[cfg(test)]

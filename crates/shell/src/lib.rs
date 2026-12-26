@@ -103,7 +103,7 @@ pub mod palette;
 pub mod pod_files;
 // The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).
 pub mod pod_shell;
-// The rules the page "Compliance" starts a new one from (uses kd-core `compliance`).
+// The rules the page "Compliance" starts a new one from (`policy_starters` finds them).
 pub mod policy_models;
 // The upgrade and the roll back of a Helm release (plain data; `helm_changes` holds them).
 pub mod release_changes;
@@ -185,6 +185,8 @@ mod kinds;
 mod live_runtime;
 // The builder of the palette index (reads kd-core state); `palette` is its public face.
 mod palette_build;
+// The models of new rules (uses kd-core `compliance`); `policy_models` is their public face.
+mod policy_starters;
 // The port-forwards of a live host (uses kd-core `port_forward`).
 mod port_forward;
 mod protected;

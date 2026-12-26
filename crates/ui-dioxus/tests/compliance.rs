@@ -299,7 +299,7 @@ fn what_could_not_be_checked_is_not_said_to_break_the_rule() {
     let ui = rule_ui(OLD, REQUESTS);
     let make = || rule_fixture(own.clone(), OLD, REQUESTS);
     let html = both_lights("compliance-rule-unchecked", make, &ui);
-    let said = text(center(&html));
+    let said = text(drawer(&html));
     in_order(
         &said,
         &[
