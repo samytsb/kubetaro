@@ -35,10 +35,11 @@ const MODEL_ID: &str = "kd-as-model";
 /// The id of the key field.
 const KEY_ID: &str = "kd-as-key";
 
-/// Whether the dialog shows: it is open, and no dialog of live mode, of a protected
-/// action or of a port-forward comes over it.
+/// Whether the dialog shows: it is open, and neither the context picker nor a dialog of live
+/// mode, of a protected action or of a port-forward comes over it.
 pub fn shown(view: &View) -> bool {
     view.ui.assistant.settings.is_some()
+        && !view.ui.picker.open
         && crate::live::modal(&view.ui, &view.frame).is_none()
         && !super::protected::dialog_open(view)
 }
@@ -80,6 +81,7 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
         let ui = view.state.peek();
         let data = view.host_data.peek();
         ui.assistant.settings.is_some()
+            && !ui.picker.open
             && crate::live::modal(&ui, &view.frame).is_none()
             && crate::protected::modal(&ui, &data.protected).is_none()
             && data.port_forward.dialog.is_none()

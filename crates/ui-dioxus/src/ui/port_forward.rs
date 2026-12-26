@@ -59,10 +59,11 @@ fn send(source: &Source, frame: &Frame, command: Command) {
     let _ = source.send(frame.generation_for(TableId::Pods), command);
 }
 
-/// The dialog to show: the host sent one, and no dialog of live mode or of a protected
-/// action comes over it.
+/// The dialog to show: the host sent one, and neither the context picker nor a dialog of
+/// live mode or of a protected action comes over it.
 fn shown(view: &View) -> Option<Box<ForwardRequest>> {
-    if crate::live::modal(&view.ui, &view.frame).is_some()
+    if view.ui.picker.open
+        || crate::live::modal(&view.ui, &view.frame).is_some()
         || crate::protected::modal(&view.ui, &view.data.protected).is_some()
     {
         return None;
@@ -77,7 +78,8 @@ pub fn on_modal_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
     let open = {
         let ui = view.state.peek();
         let data = view.host_data.peek();
-        crate::live::modal(&ui, &view.frame).is_none()
+        !ui.picker.open
+            && crate::live::modal(&ui, &view.frame).is_none()
             && crate::protected::modal(&ui, &data.protected).is_none()
             && data.port_forward.dialog.is_some()
     };

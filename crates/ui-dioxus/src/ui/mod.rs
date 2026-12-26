@@ -2636,7 +2636,7 @@ impl Pump {
         let ui = self.state.peek();
         let data = self.data.peek();
         crate::protected::modal(&ui, &data.protected).is_some()
-            || data.port_forward.dialog.is_some()
+            || (data.port_forward.dialog.is_some() && !ui.picker.open)
     }
 
     /// Waits for news from the engine, folds the events into the host data, forgets
