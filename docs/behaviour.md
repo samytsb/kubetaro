@@ -1634,7 +1634,8 @@ ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for a
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
 generic kind its owners, children and the relations of its group (how each is
 related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
-kind); for any other its owner. A state comes from the chain the app holds (its node label and tone), else from
+kind); for any other its owner. When two API groups have a kind of the same name, the link
+opens the one the reference names (its `apiVersion`). A state comes from the chain the app holds (its node label and tone), else from
 the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut

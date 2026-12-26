@@ -665,7 +665,12 @@ fn event_object(object: &Value, context: &RelationContext<'_>) -> Option<Related
         kind_name: safe(kind_name),
         namespace: namespace.map(safe),
         name: safe(name),
-        key: context.key_of(kind_name, namespace, name),
+        key: context.key_in(
+            text_at(object, &["involvedObject", "apiVersion"]),
+            kind_name,
+            namespace,
+            name,
+        ),
     })
 }
 

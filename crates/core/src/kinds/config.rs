@@ -855,7 +855,12 @@ fn scale_target(
         kind_name: kind_name.to_string(),
         namespace: Some(namespace.to_string()),
         name: name.to_string(),
-        key: context.key_of(kind_name, Some(namespace), name),
+        key: context.key_in(
+            text_at(object, &["spec", "scaleTargetRef", "apiVersion"]),
+            kind_name,
+            Some(namespace),
+            name,
+        ),
     }]
 }
 
