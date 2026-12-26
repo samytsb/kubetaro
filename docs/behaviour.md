@@ -1266,7 +1266,8 @@ chips and the pill with "Protégé", L3), the filter row (the tokens, the filter
 "Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge. The
 detail of a row takes the place of the list once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
-over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no strip of figures, no chart, no key-hint
+over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). A deleted row that
+the frozen order keeps greyed is in neither number. No page head, no strip of figures, no chart, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard and in
 the detail of an object (M4). A list without a row says why, once: the filter text finds
 nothing (with what it looks in), the saved view holds nothing, the namespaces hold
