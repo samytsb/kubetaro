@@ -167,6 +167,8 @@
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .side.has-focus .nav-ring { visibility: visible; }
+/* A title has the space between two sections over it: the ring is around its line. */
+.nav-title > .nav-ring { top: 7px; }
 .side .nav:focus-visible, .side .nav-title:focus-visible { outline-offset: 1px; z-index: 1; }
 
 /* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */
@@ -384,6 +386,7 @@
 @media (max-height: 829px) {
   .nav, .app.rail .nav { height: 24px; }
   .nav-title { padding-top: 6px; }
+  .nav-title > .nav-ring { top: 4px; }
   .rail-line { margin: 3px 0; }
   .app.rail .ctx, .app.rail .search { height: 30px; }
   .app.rail .search { margin: 4px 0 2px; }
