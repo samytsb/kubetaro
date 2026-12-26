@@ -66,10 +66,8 @@ pub fn reach_chain(
         ReachState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
             let kind = start_kind(input.key);
-            let namespace = input.key.namespace.as_deref();
-            whole
-                .notes
-                .extend(unread_note(catalog, kind, read, namespace));
+            let place = Where::of(input.key.namespace.as_deref());
+            whole.notes.extend(unread_note(catalog, kind, read, place));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -230,19 +228,37 @@ impl Words {
     }
 }
 
+/// Where a right is asked for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Where<'a> {
+    /// A kind that is in no namespace.
+    Cluster,
+    /// One namespace.
+    Namespace(&'a str),
+    /// Every namespace at once.
+    Every,
+}
+
+impl<'a> Where<'a> {
+    /// In `namespace`, else in none.
+    pub(super) fn of(namespace: Option<&'a str>) -> Where<'a> {
+        namespace.map_or(Where::Cluster, Where::Namespace)
+    }
+}
+
 /// The note of a step that could not be read: the right that is missing and the command that
 /// checks it, or why it failed. `None` for a step that was read, or never asked for.
 pub(super) fn unread_note(
     catalog: &Catalog,
     step: &str,
     read: &ChainRead,
-    namespace: Option<&str>,
+    place: Where<'_>,
 ) -> Option<WhyNote> {
     match read {
         ChainRead::Listed | ChainRead::Loading => None,
         ChainRead::Forbidden { verb, resource } => {
-            let command = match namespace {
-                Some(namespace) => catalog.text_with(
+            let command = match place {
+                Where::Namespace(namespace) => catalog.text_with(
                     kd_catalog::kinds::keys::FORBIDDEN_COMMAND_NAMESPACE,
                     &[
                         ("verb", verb),
@@ -250,8 +266,12 @@ pub(super) fn unread_note(
                         ("namespace", &safe(namespace)),
                     ],
                 ),
-                None => catalog.text_with(
+                Where::Cluster => catalog.text_with(
                     kd_catalog::kinds::keys::FORBIDDEN_COMMAND,
+                    &[("verb", verb), ("resource", resource)],
+                ),
+                Where::Every => catalog.text_with(
+                    kd_catalog::kinds::keys::FORBIDDEN_COMMAND_EVERY_NAMESPACE,
                     &[("verb", verb), ("resource", resource)],
                 ),
             };
@@ -1280,22 +1300,22 @@ impl Way<'_> {
     /// The steps that could not be read, in the order of the way.
     fn unread(&self) -> Vec<WhyNote> {
         let catalog = self.catalog;
-        let namespace = self.reach.start.namespace.as_deref();
+        let place = Where::of(self.reach.start.namespace.as_deref());
         let mut notes: Vec<Option<WhyNote>> = self.unread_gateways();
         if let Some(ingress) = &self.reach.ingress {
             if let Some(read) = &ingress.class_read {
-                notes.push(unread_note(catalog, "IngressClass", read, None));
+                notes.push(unread_note(catalog, "IngressClass", read, Where::Cluster));
             }
             for tls in &ingress.tls {
-                notes.push(unread_note(catalog, "Secret", &tls.read, namespace));
+                notes.push(unread_note(catalog, "Secret", &tls.read, place));
             }
         }
         for hop in &self.reach.services {
-            let namespace = hop.key.namespace.as_deref();
+            let place = Where::of(hop.key.namespace.as_deref());
             if let Some(read) = &hop.grants_read {
-                notes.push(unread_note(catalog, "ReferenceGrant", read, namespace));
+                notes.push(unread_note(catalog, "ReferenceGrant", read, place));
             }
-            notes.push(unread_note(catalog, "Service", &hop.read, namespace));
+            notes.push(unread_note(catalog, "Service", &hop.read, place));
             if !hop.exists {
                 continue;
             }
@@ -1303,24 +1323,19 @@ impl Way<'_> {
                 catalog,
                 "EndpointSlice",
                 &hop.slices.read,
-                namespace,
+                place,
             ));
             if selects(hop) {
-                notes.push(unread_note(catalog, "Pod", &hop.pods.read, namespace));
+                notes.push(unread_note(catalog, "Pod", &hop.pods.read, place));
                 notes.push(unread_note(
                     catalog,
                     "NetworkPolicy",
                     &hop.policies.read,
-                    namespace,
+                    place,
                 ));
             }
             if let Some(read) = &hop.workloads_read {
-                notes.push(unread_note(
-                    catalog,
-                    "Deployment, StatefulSet",
-                    read,
-                    namespace,
-                ));
+                notes.push(unread_note(catalog, "Deployment, StatefulSet", read, place));
             }
         }
         notes.into_iter().flatten().collect()

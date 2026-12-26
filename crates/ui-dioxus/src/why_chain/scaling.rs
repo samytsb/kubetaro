@@ -21,7 +21,7 @@ use kd_catalog::scaling::keys as words;
 use kd_catalog::{CopyList, CopyText};
 
 use super::deletion::total;
-use super::reach::{Said, Words, counted, empty_chain, link, unread_note, words_of};
+use super::reach::{Said, Where, Words, counted, empty_chain, link, unread_note, words_of};
 use super::*;
 
 mod road;
@@ -44,6 +44,9 @@ const CLUSTER_RESOURCES: [&str; 4] = [
     "nodepools.karpenter.sh",
     "nodeclaims.karpenter.sh",
 ];
+
+/// Where the cluster autoscaler writes its state, in a ConfigMap: the only one of the road.
+const AUTOSCALER_NAMESPACE: &str = "kube-system";
 
 /// What the adapter reads.
 #[derive(Debug, Clone, Copy)]
@@ -76,10 +79,10 @@ pub fn scaling_chain(
         ScalingState::Nothing => WhyState::Empty(catalog.text_with(words::NOTHING, &named)),
         ScalingState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
-            let namespace = input.key.namespace.as_deref();
+            let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, namespace));
+                .extend(unread_note(catalog, &step_of(read, &name), read, place));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -485,16 +488,20 @@ impl Drawn<'_> {
             let line = words_of(words::PAUSED_ROLLOUT).code("target", &hop.name);
             WhyNote::from(line.said(self.catalog))
         });
-        let namespace = self.scaling.start.namespace.as_deref();
         let unread = self.scaling.unread.iter().filter_map(|read| {
-            let of_cluster = matches!(read, ChainRead::Forbidden { resource, .. }
-                if CLUSTER_RESOURCES.contains(&resource.as_str()));
-            unread_note(
-                self.catalog,
-                &step_of(read, &safe(self.name())),
-                read,
-                namespace.filter(|_| !of_cluster),
-            )
+            let place = match read {
+                ChainRead::Forbidden { resource, .. } if resource == "configmaps" => {
+                    Where::Namespace(AUTOSCALER_NAMESPACE)
+                }
+                ChainRead::Forbidden { resource, .. }
+                    if CLUSTER_RESOURCES.contains(&resource.as_str()) =>
+                {
+                    Where::Cluster
+                }
+                _ => Where::of(self.scaling.start.namespace.as_deref()),
+            };
+            let step = step_of(read, &safe(self.name()));
+            unread_note(self.catalog, &step, read, place)
         });
         paused.into_iter().chain(unread).collect()
     }

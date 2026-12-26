@@ -16,7 +16,7 @@ use kd_catalog::deletion::{keys as words, waits_key};
 use kd_catalog::reach::keys as reach_keys;
 
 use super::reach::{
-    Said, Words, counted, empty_chain, link, say, say_count, unread_note, words_of,
+    Said, Where, Words, counted, empty_chain, link, say, say_count, unread_note, words_of,
 };
 use super::*;
 
@@ -66,10 +66,10 @@ pub fn deletion_chain(
         DeletionState::Gone => WhyState::Empty(catalog.text(reach_keys::GONE)),
         DeletionState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
-            let namespace = input.key.namespace.as_deref();
+            let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, namespace));
+                .extend(unread_note(catalog, &step_of(read, &name), read, place));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -324,9 +324,11 @@ impl Drawn<'_> {
                 .collect();
             WhyNote::from(say(self.catalog, words::SAID, &values))
         });
-        let namespace = match deletion.kind_name.as_str() {
-            "Namespace" => Some(deletion.object.name.as_str()),
-            _ => deletion.object.namespace.as_deref(),
+        let place = match deletion.kind_name.as_str() {
+            "Namespace" => Where::Namespace(&deletion.object.name),
+            // The objects of the kind it defines.
+            "CustomResourceDefinition" => Where::Every,
+            _ => Where::of(deletion.object.namespace.as_deref()),
         };
         let unread = deletion.unread.iter().filter_map(|read| {
             let of_cluster = matches!(read, ChainRead::Forbidden { resource, .. }
@@ -335,7 +337,7 @@ impl Drawn<'_> {
                 self.catalog,
                 &step_of(read, &safe(&deletion.object.name)),
                 read,
-                namespace.filter(|_| !of_cluster),
+                if of_cluster { Where::Cluster } else { place },
             )
         });
         said.into_iter().chain(unread).collect()
