@@ -617,12 +617,28 @@ fn hide_address(text: &str, address: &str) -> (String, u32) {
     (kept, count)
 }
 
-/// Whether `before` ends with a letter or a digit of a name, and not of an escape (`\n`, `%2F`).
+/// Whether `before` ends with a letter or a digit of a name, and not of an escape: `\n`,
+/// `\u003c`, `%2F`, a colour of a terminal.
 fn ends_in_a_name(before: &str) -> bool {
-    let mut last = before.chars().rev();
-    let name = last.next().is_some_and(char::is_alphanumeric);
-    let (second, third) = (last.next(), last.next());
-    name && second != Some('\\') && third != Some('%')
+    let mark = before.trim_end_matches(char::is_alphanumeric);
+    let word = &before[mark.len()..];
+    let hex = |digits: &str, count| {
+        digits.len() == count && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+    };
+    let escape = match mark.chars().next_back() {
+        Some('\\') => {
+            word.chars().count() == 1
+                || word.strip_prefix('u').is_some_and(|code| hex(code, 4))
+                || word.strip_prefix('x').is_some_and(|code| hex(code, 2))
+        }
+        // `%252F`: encoded twice.
+        Some('%') => hex(word.trim_start_matches("25"), 2) || word == "25",
+        Some('[' | ';') => word
+            .strip_suffix('m')
+            .is_some_and(|colour| colour.bytes().all(|digit| digit.is_ascii_digit())),
+        _ => false,
+    };
+    !word.is_empty() && !escape
 }
 
 /// What names the server in a text: its host with its port, then its host alone, unless it

@@ -601,6 +601,19 @@ fn only_the_address_of_the_server_is_hidden() {
             r"failed\n[REDACTED] https%3A%2F%2F[REDACTED]%3A6443",
             2,
         ),
+        (
+            "10.0.0.1:6443",
+            r"\u003c10.0.0.1\u003e \x2610.0.0.1 \u001b[31m10.0.0.1 [1;31m10.0.0.1 %252F10.0.0.1",
+            r"\u003c[REDACTED]\u003e \x26[REDACTED] \u001b[31m[REDACTED] [1;31m[REDACTED] %252F[REDACTED]",
+            5,
+        ),
+        // A name after an escape, or in a list, is still another one.
+        (
+            "10.0.0.1:6443",
+            r"\n110.0.0.1 %2F110.0.0.1 [110.0.0.1]",
+            r"\n110.0.0.1 %2F110.0.0.1 [110.0.0.1]",
+            0,
+        ),
         // A name that starts inside one that is skipped.
         ("prod-prod:6443", "xprod-prod-prod", "xprod-[REDACTED]", 1),
     ] {
