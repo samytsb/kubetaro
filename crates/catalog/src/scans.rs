@@ -5,12 +5,6 @@
 pub mod keys {
     /// "Scan results".
     pub const TITLE: &str = "scans.title";
-    /// "Images or rules".
-    pub const TABS: &str = "scans.tabs";
-    /// "Images".
-    pub const TAB_IMAGES: &str = "scans.tab.images";
-    /// "Rules".
-    pub const TAB_RULES: &str = "scans.tab.rules";
     /// "All".
     pub const FLOOR_ALL: &str = "scans.floor.all";
     /// "Critical and high".
@@ -175,8 +169,6 @@ pub mod keys {
     pub const LEDE_POLICIES: &str = "scans.lede.policies";
     /// "{count} checks of Trivy fail" (counted).
     pub const LEDE_CHECKS: &str = "scans.lede.checks";
-    /// "{rules}, by {count} objects" (counted): `rules` is [`LEDE_POLICIES`].
-    pub const LEDE_BY: &str = "scans.lede.by";
     /// "No report says that a rule is broken here".
     pub const LEDE_NO_RULE: &str = "scans.lede.no_rule";
     /// "The reports about the rules could not be read".
@@ -185,22 +177,14 @@ pub mod keys {
     pub const FACT_RULES: &str = "scans.fact.rules";
     /// "{count} reports are not read yet: the numbers above can go up." (counted).
     pub const RULES_LEFT: &str = "scans.rules_left";
-    /// "No broken rule read has this severity."
-    pub const NO_RULE_LEFT: &str = "scans.no_rule_left";
     /// "Rule".
     pub const COL_RULE: &str = "scans.col.rule";
     /// "What breaks it".
     pub const COL_BROKEN_BY: &str = "scans.col.broken_by";
-    /// "Objects".
-    pub const COL_OBJECTS: &str = "scans.col.objects";
     /// "Severity".
     pub const COL_SEVERITY: &str = "scans.col.severity";
     /// "Tool".
     pub const COL_TOOL: &str = "scans.col.tool";
-    /// "Policies".
-    pub const SEC_POLICIES: &str = "scans.sec.policies";
-    /// "Checks of Trivy".
-    pub const SEC_CHECKS: &str = "scans.sec.checks";
     /// "Critical".
     pub const SEVERITY_CRITICAL: &str = "scans.severity.critical";
     /// "High".
@@ -229,8 +213,6 @@ pub mod keys {
     pub const MORE_OBJECTS: &str = "scans.more_objects";
     /// "Taken as it is from {tools}."
     pub const LIMIT_FROM: &str = "scans.limit.from";
-    /// "A rule nothing breaks is not listed."
-    pub const LIMIT_LISTED: &str = "scans.limit.listed";
     /// "{count} reports could not be read: rules may be missing here." (counted).
     pub const RULES_LOST: &str = "scans.rules_lost";
     /// "The oldest of its reports is more than 7 days old."
@@ -306,9 +288,6 @@ pub mod keys {
 /// Every key of [`keys`] (counted keys without their suffix).
 pub const ALL_KEYS: &[&str] = &[
     keys::TITLE,
-    keys::TABS,
-    keys::TAB_IMAGES,
-    keys::TAB_RULES,
     keys::FLOOR_ALL,
     keys::FLOOR_SERIOUS,
     keys::FLOOR_CRITICAL,
@@ -390,19 +369,14 @@ pub const ALL_KEYS: &[&str] = &[
     keys::CHANGED_FROM,
     keys::LEDE_POLICIES,
     keys::LEDE_CHECKS,
-    keys::LEDE_BY,
     keys::LEDE_NO_RULE,
     keys::LEDE_RULES_UNREADABLE,
     keys::FACT_RULES,
     keys::RULES_LEFT,
-    keys::NO_RULE_LEFT,
     keys::COL_RULE,
     keys::COL_BROKEN_BY,
-    keys::COL_OBJECTS,
     keys::COL_SEVERITY,
     keys::COL_TOOL,
-    keys::SEC_POLICIES,
-    keys::SEC_CHECKS,
     keys::SEVERITY_CRITICAL,
     keys::SEVERITY_HIGH,
     keys::SEVERITY_MEDIUM,
@@ -417,7 +391,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SAYS,
     keys::MORE_OBJECTS,
     keys::LIMIT_FROM,
-    keys::LIMIT_LISTED,
     keys::RULES_LOST,
     keys::RULES_OLD_TITLE,
     keys::LIMIT_IDLE,

@@ -138,7 +138,7 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::LeaveUpgrade
         | Command::AskScans { .. }
         | Command::RefreshScans
-        | Command::ReadMoreScans { .. }
+        | Command::ReadMoreScans
         | Command::OpenScan { .. }
         | Command::LeaveScans
         | Command::AskWorkloadScans { .. }
@@ -251,7 +251,7 @@ impl<R: TableRow> Table<R> {
             | Command::LeaveUpgrade
             | Command::AskScans { .. }
             | Command::RefreshScans
-            | Command::ReadMoreScans { .. }
+            | Command::ReadMoreScans
             | Command::OpenScan { .. }
             | Command::LeaveScans
             | Command::AskWorkloadScans { .. }

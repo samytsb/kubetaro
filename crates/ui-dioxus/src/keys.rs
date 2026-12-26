@@ -422,7 +422,7 @@ pub enum Effect {
     /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
     /// page ([`crate::sizing::stops`]), on the one of who can talk to whom
     /// ([`crate::talk::stops`]), on the one before an upgrade ([`crate::upgrade::stops`]), on
-    /// the one of the scans ([`crate::scans::stops`]) and on "Compare"
+    /// the ones of the scans and of the rules ([`crate::scans::stops`]) and on "Compare"
     /// ([`crate::compare::stops`]).
     RevealIssue(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
@@ -433,6 +433,8 @@ pub enum Effect {
     CopyCompare,
     /// Copy the tab of the page "Scan results" in Markdown, then say so next to its button.
     CopyScans,
+    /// Copy the tab of the page "Compliance" in Markdown, then say so next to its button.
+    CopyCompliance,
     /// Save the groups of differences the page "Compare" does not show (off the UI thread, in
     /// `preferences.toml` only; a failure is only logged).
     SaveCompareHidden(std::collections::BTreeSet<kd_api::compare::CompareGroup>),
@@ -824,6 +826,9 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
         Region::Table if ui.screen == Screen::Scans => crate::scans::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Compliance => {
+            crate::compliance::list_key(ui, input, cx)
+        }
         Region::Table if ui.screen == Screen::Talk => crate::talk::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Compare => crate::compare::list_key(ui, input, cx),
@@ -932,7 +937,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui
             .detail
             .as_ref()
-            .is_some_and(|detail| detail.menu || detail.why_menu)
+            .is_some_and(|detail| detail.menu || detail.why_menu || detail.mode_menu)
         || ui.picker.open
 }
 
@@ -1081,6 +1086,7 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     {
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
     }
     // The "⋯" of the issue pane closes when the list takes the focus back.
     if !matches!(region, Region::Table | Region::Chain)
@@ -1124,9 +1130,10 @@ fn focus_region_and_reveal(ui: &mut UiState, region: Region, order: &[ChainFocus
 /// unfolded row of a port-forward; whether one was open.
 fn close_menus(ui: &mut UiState) -> bool {
     let detail = ui.detail.as_mut().is_some_and(|detail| {
-        let open = detail.menu || detail.why_menu;
+        let open = detail.menu || detail.why_menu || detail.mode_menu;
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
         open
     });
     let pane = std::mem::replace(&mut ui.pane.menu, false);
@@ -1220,11 +1227,11 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::sizing::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
-    if ui.screen == Screen::Scans
+    if ui.screen == Screen::Compliance
         && ui.detail.is_none()
-        && let Some(tab) = crate::scans::tab_key(input)
+        && let Some(tab) = crate::compliance::tab_key(input)
     {
-        crate::scans::set_tab(ui, tab);
+        crate::compliance::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
     if ui.screen == Screen::Upgrade
@@ -1378,6 +1385,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Access
                     | Screen::Sizing
                     | Screen::Scans
+                    | Screen::Compliance
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
@@ -1416,6 +1424,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Access
                 | Screen::Sizing
                 | Screen::Scans
+                | Screen::Compliance
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
@@ -1454,6 +1463,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Access
         | Screen::Sizing
         | Screen::Scans
+        | Screen::Compliance
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
@@ -1497,6 +1507,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Access
                     | Screen::Sizing
                     | Screen::Scans
+                    | Screen::Compliance
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
@@ -2038,6 +2049,10 @@ pub fn open_detail(
     key: ObjectKey,
     tab: DetailTab,
 ) -> Vec<Effect> {
+    // A rule that a refusal names: the page of the rules knows which object it is.
+    if let Some(name) = crate::compliance::rule_name(&key) {
+        return crate::compliance::find(ui, name);
+    }
     open_drawer(ui, table, key, tab, true)
 }
 
@@ -2197,6 +2212,7 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
         detail.copied = false;
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
     }
     let key = detail.key.clone();
     let comes_with_it = detail.why_comes_with_it();
@@ -2299,7 +2315,7 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
     };
     let table = ui.active_table();
     let tab = detail.tab;
-    if (detail.menu || detail.why_menu) && input.is(&KeyName::Escape) {
+    if (detail.menu || detail.why_menu || detail.mode_menu) && input.is(&KeyName::Escape) {
         // The "⋯" menu closes first, wherever the focus is (the search of the logs
         // keeps its text and its focus); the detail stays.
         let search = tab == DetailTab::Logs && detail.logs.search.focused;
@@ -2507,6 +2523,7 @@ pub fn close_detail_menu(ui: &mut UiState) -> Vec<Effect> {
     if let Some(detail) = ui.detail.as_mut() {
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
     }
     vec![Effect::Focus(FocusTarget::Detail)]
 }

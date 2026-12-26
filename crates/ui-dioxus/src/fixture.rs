@@ -48,6 +48,7 @@ pub mod argo_rollout;
 pub mod changes;
 pub mod clusters;
 pub mod compare;
+pub mod compliance;
 pub mod deletion;
 pub mod fleet;
 pub mod group;

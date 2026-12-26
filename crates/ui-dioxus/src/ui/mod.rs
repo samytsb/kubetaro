@@ -57,6 +57,8 @@ pub mod charts;
 pub mod checks;
 pub mod clusters;
 pub mod compare;
+pub mod compliance;
+pub mod compliance_orders;
 pub mod create;
 mod debug_shell;
 pub mod detail;
@@ -217,8 +219,10 @@ pub struct Handles {
     pub sizing_open: CopyValue<Option<String>>,
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
-    /// The tab the page "Scan results" showed last, and its scroll offset then.
-    pub scans_scroll: CopyValue<(crate::scans::ScansTab, f64)>,
+    /// The scroll offset of the page "Scan results", kept as the one of the Issues screen.
+    pub scans_scroll: CopyValue<f64>,
+    /// The tab the page "Compliance" showed last, and its scroll offset then.
+    pub compliance_scroll: CopyValue<(crate::compliance::ComplianceTab, f64)>,
     /// The two sides the page "Compare" showed last, and its scroll offset then.
     pub compare_scroll: CopyValue<(String, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
@@ -321,7 +325,8 @@ impl Handles {
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
-            scans_scroll: CopyValue::new((crate::scans::ScansTab::Images, 0.0)),
+            scans_scroll: CopyValue::new(0.0),
+            compliance_scroll: CopyValue::new((crate::compliance::ComplianceTab::Rules, 0.0)),
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
@@ -498,6 +503,12 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        subscribe_compliance(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         subscribe_upgrade(
             &self.app.source,
             &self.state,
@@ -516,7 +527,8 @@ impl View {
             &mut self.host_data.clone(),
             self.catalog(),
         );
-        let shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
+        let mut shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
+        shown.extend(settle_rule(&mut self.state.clone(), self.host_data));
         run_effects(shown, self);
     }
 }
@@ -551,7 +563,7 @@ fn overlays(ui: &UiState) -> [bool; 24] {
         ui.detail.is_some(),
         ui.detail
             .as_ref()
-            .is_some_and(|detail| detail.menu || detail.why_menu),
+            .is_some_and(|detail| detail.menu || detail.why_menu || detail.mode_menu),
         ui.row_menu.is_some(),
         ui.assistant.open,
         ui.assistant.settings.is_some(),
@@ -647,6 +659,20 @@ pub fn resolve_show_pending(state: &mut Signal<UiState>, frame: &Frame) -> Vec<E
             crate::palette::resolve_show_pending(&mut next, view, filtered)
         }
     };
+    if next != *state.peek() {
+        state.set(next);
+    }
+    effects
+}
+
+/// Opens the rule that "Why?" named, once the page "Compliance" was read
+/// ([`crate::compliance::settle`]); returns its effects.
+fn settle_rule(state: &mut Signal<UiState>, data: Signal<HostData>) -> Vec<Effect> {
+    if state.peek().compliance.finding.is_none() {
+        return Vec::new();
+    }
+    let mut next = state.peek().clone();
+    let effects = crate::compliance::settle(&mut next, data.peek().compliance.as_deref());
     if next != *state.peek() {
         state.set(next);
     }
@@ -965,6 +991,36 @@ pub fn subscribe_scans(
     }
 }
 
+/// Asks the host for the rules while the page "Compliance" or the detail of a rule is open, and
+/// says when they are left ([`crate::compliance::subscription`]).
+pub fn subscribe_compliance(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let context_gen = frame.context_gen();
+    let wanted = crate::compliance::wanted(&state.peek(), &frame.kinds);
+    let command = crate::compliance::subscription(
+        data.peek().compliance_sent.as_ref(),
+        context_gen,
+        wanted.as_ref(),
+    );
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if let Some(command) = command
+        && source
+            .send(frame.generation_for(TableId::Pods), command)
+            .is_ok()
+    {
+        data.with_mut(|data| {
+            data.compliance_sent = wanted.map(|wanted| (context_gen, wanted));
+        });
+    }
+}
+
 /// Asks the host for the answer of the page "Before an upgrade" while it is open, again when
 /// its target changes, and says when it is left ([`crate::upgrade::subscription`]).
 pub fn subscribe_upgrade(
@@ -1278,6 +1334,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::CopyCompare => compare::copy(view),
             Effect::CopyScans => scans::copy(view),
+            Effect::CopyCompliance => compliance::copy(view),
             Effect::Clusters(ask) => clusters::run(view, ask),
             Effect::PickContext(name) => {
                 // Another way than the page "All my clusters": it lands where it always did.
@@ -2084,6 +2141,7 @@ fn screen(view: &View) -> Element {
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
         Screen::Scans => scans::screen(view),
+        Screen::Compliance => compliance::screen(view),
         Screen::Talk => talk::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Compare => compare::screen(view),
@@ -2426,6 +2484,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Scans && next.focus == Region::Table {
         next.scans.stops = scans::stops(view);
     }
+    if next.screen == Screen::Compliance && next.focus == Region::Table {
+        next.compliance.stops = compliance::stops(view);
+    }
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
@@ -2443,6 +2504,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
     next.scans.stops = Vec::new();
+    next.compliance.stops = Vec::new();
     next.talk.stops = Vec::new();
     next.upgrade.shown = None;
     next.compare.shown = None;
@@ -2530,6 +2592,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &mut view.host_data.clone(),
         &view.frame,
     );
+    subscribe_compliance(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     subscribe_upgrade(
         &view.app.source,
         &state,
@@ -2544,7 +2612,8 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     );
     clusters::after_change(state);
     narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
-    let shown = resolve_show_pending(&mut state, &view.frame);
+    let mut shown = resolve_show_pending(&mut state, &view.frame);
+    shown.extend(settle_rule(&mut state, view.host_data));
     run_effects(shown, view);
     handled
 }
@@ -2612,6 +2681,7 @@ impl Pump {
         // The host created the Job of a trigger: the drawer of its CronJob opens it.
         effects.extend(open_triggered_job(&mut self.state, &mut self.data));
         effects.extend(resolve_show_pending(&mut self.state, &frame));
+        effects.extend(settle_rule(&mut self.state, self.data));
         effects.extend(dropped);
         effects.extend(asked);
         effects.extend(take_shells(source, &mut self.state));
@@ -2627,6 +2697,7 @@ impl Pump {
                 Effect::RevealRow { table, index } => {
                     reveal_row(&frame, self.state, self.handles, table, index);
                 }
+                Effect::RevealIssue(key) => reveal_issue(self.handles, &key),
                 Effect::Focus(target) => focus(self.handles, target),
                 Effect::SaveNamespaces(namespaces) => {
                     save_namespaces(self.preferences.as_ref(), &frame, &namespaces);
@@ -2656,6 +2727,7 @@ impl Pump {
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
         subscribe_talk(source, &self.state, &mut self.data, &frame);
         subscribe_scans(source, &self.state, &mut self.data, &frame);
+        subscribe_compliance(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)

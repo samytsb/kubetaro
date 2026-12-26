@@ -1,21 +1,12 @@
 //! The rules a refusal of the cluster names: Kyverno and Gatekeeper write them in the message of
 //! their webhook, each in its own way.
 
-use kd_api::compliance::PolicyTool;
+use kd_api::compliance::{NamedRule, PolicyTool};
 
 use crate::scans::clean;
 
 /// The most rules taken from one message.
 const MAX_RULES: usize = 10;
-
-/// A rule a refusal names. The message has its name only: neither its kind nor its namespace.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct NamedRule {
-    /// Who refused.
-    pub tool: PolicyTool,
-    /// The name of the rule.
-    pub name: String,
-}
 
 /// Whether `text` can be the name of an object.
 fn is_name(text: &str) -> bool {

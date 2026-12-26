@@ -1136,6 +1136,12 @@ pub struct HostData {
     /// What that page asked last, with its context generation
     /// ([`crate::scans::subscription`]).
     pub scans_sent: Option<(u64, crate::scans::Asked)>,
+    /// The last answer of the page "Compliance" (`ComplianceUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub compliance: Option<Box<kd_api::compliance::ComplianceReport>>,
+    /// What that page asked last, with its context generation
+    /// ([`crate::compliance::subscription`]).
+    pub compliance_sent: Option<(u64, crate::compliance::Asked)>,
     /// What the scanners say of the object of the tab "Scans" (`WorkloadScansUpdated`).
     pub workload_scans: Option<Box<kd_api::scans::WorkloadScans>>,
     /// The object that tab asked about last ([`crate::scans::tab::subscription`]).
@@ -1174,6 +1180,7 @@ impl HostData {
             Event::CompareUpdated { report } => self.compare = Some(report),
             Event::IncidentUpdated { facts } => self.incident = Some(facts),
             Event::ScansUpdated { report } => self.scans = Some(report),
+            Event::ComplianceUpdated { report } => self.compliance = Some(report),
             Event::WorkloadScansUpdated { scans } => self.workload_scans = Some(scans),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),

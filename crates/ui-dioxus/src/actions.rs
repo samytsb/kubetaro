@@ -28,6 +28,8 @@
 //!   "Réessayer…" once it was aborted, "Redémarrer…";
 //! - a Helm release: "Mettre à jour…" and "Revenir en arrière…", once `helm` was found on this
 //!   computer ([`crate::release_changes`]);
+//! - a rule of Kyverno or of Gatekeeper: "Changer le mode" and "Faire une exception…", which
+//!   only its bar has ([`crate::compliance::order`]);
 //! - an Argo CD Application, an ExternalSecret, a Certificate: what their operator carries
 //!   out ([`crate::operate`]).
 //!
@@ -132,6 +134,12 @@ pub enum ObjectAction {
     /// An order of a Rollout of Argo Rollouts ("Promouvoir…", "Abandonner…"): the
     /// confirmation popup of the host (protected, [`crate::argo_rollout`]).
     Rollout(RolloutOrder),
+    /// "Changer le mode" of a rule: the menu of its modes, then the confirmation popup of the
+    /// host (protected, [`crate::compliance::order`]).
+    PolicyMode,
+    /// "Faire une exception…" of a rule: its form, then the confirmation popup of the host
+    /// (protected).
+    PolicyExcept,
     /// "Afficher les valeurs": one read of the values of a Secret, in its detail.
     ShowValues,
     /// "Éditer" (⌘E): the YAML tab of the detail in edit mode; its "Vérifier…" opens the
@@ -178,6 +186,8 @@ impl ObjectAction {
             | ObjectAction::Resync
             | ObjectAction::Renew
             | ObjectAction::Rollout(_)
+            | ObjectAction::PolicyMode
+            | ObjectAction::PolicyExcept
             | ObjectAction::Edit
             | ObjectAction::Delete => Place::Bar,
             ObjectAction::ShowValues => Place::Body,
@@ -203,6 +213,7 @@ impl ObjectAction {
             ObjectAction::Resync => Some(ActionKind::Resync),
             ObjectAction::Renew => Some(ActionKind::Renew),
             ObjectAction::Rollout(_) => Some(ActionKind::Rollout),
+            ObjectAction::PolicyMode | ObjectAction::PolicyExcept => Some(ActionKind::Policy),
             ObjectAction::Edit => Some(ActionKind::Edit),
             ObjectAction::Delete => Some(ActionKind::Delete),
             ObjectAction::Logs
@@ -236,6 +247,8 @@ impl ObjectAction {
             | ObjectAction::Resync
             | ObjectAction::Renew
             | ObjectAction::Rollout(_)
+            | ObjectAction::PolicyMode
+            | ObjectAction::PolicyExcept
             | ObjectAction::ShowValues
             | ObjectAction::CopyName => None,
         }
@@ -459,7 +472,8 @@ pub fn block(
         | ActionKind::Sync
         | ActionKind::Resync
         | ActionKind::Renew
-        | ActionKind::Rollout) => write_block(frame, data, key, kind),
+        | ActionKind::Rollout
+        | ActionKind::Policy) => write_block(frame, data, key, kind),
     }
 }
 
@@ -590,6 +604,7 @@ fn close_menus(ui: &mut UiState) {
     if let Some(detail) = ui.detail.as_mut() {
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
     }
 }
 

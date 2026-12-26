@@ -392,16 +392,13 @@ The app sends these requests for as long as a context is connected, on any scree
     assistant. The names leave the app when you copy the page.
 - **"Scan results", and the tab "Scans" of a workload.** Only when the cluster serves the reports of
   Trivy Operator or of a policy engine: otherwise nothing is sent. GETs only, all to your cluster.
-  - Opening the page sends a LIST of each kind of report it serves: `vulnerabilityreports` and
-    `configauditreports` of `aquasecurity.github.io`, `policyreports` and `clusterpolicyreports` of
-    `wgpolicyk8s.io`, the same of `openreports.io`. They are asked for as a `Table`, without the
-    objects, in pages of 500, 40 at most and 60 s for each. With namespaces picked, each list is sent
-    in each of them, 4 at a time.
-  - Then one `GET` of each whole report it reads by itself: 20 of images, 100 of policies and 100
-    checks at most, 4 at a time, 8 MiB each. The button sends the next ones, and unfolding an image
-    sends its own.
-  - The tab of a workload sends the same lists in its namespace, then a `GET` of the reports of its
-    containers and of its rules.
+  - Opening the page sends a LIST of `vulnerabilityreports` of `aquasecurity.github.io`, asked for as a
+    `Table`, without the objects, in pages of 500, 40 at most and 60 s. With namespaces picked, the list
+    is sent in each of them, 4 at a time.
+  - Then one `GET` of each whole report it reads by itself: 20 at most, 4 at a time, 8 MiB each. The
+    button sends the next ones, and unfolding an image sends its own.
+  - The tab of a workload sends in its namespace a LIST of each kind of report the cluster serves (the one
+    above and those of "Compliance"), then a `GET` of the reports of its containers and of its rules.
   - It does so when the page or the tab opens, when you press "Read the reports again" and when you
     open it more than 5 minutes after the last reading. Nothing is watched, and a reading stops when
     you leave.
@@ -409,6 +406,30 @@ The app sends these requests for as long as a context is connected, on any scree
     any other part of the app, the assistant included.
   - Nothing is sent to Trivy, to Kyverno or to a vulnerability database. A link to one of those
     opens in your browser, and only when you click it.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. It leaves the app when you copy the page.
+- **"Compliance".** Only when the cluster serves the rules of Kyverno or of Gatekeeper, or reports about
+  rules: otherwise nothing is sent. All to your cluster, GETs only until you confirm a change.
+  - Opening the page sends a LIST of each kind of rule it serves: the policies of `kyverno.io` and of
+    `policies.kyverno.io`, their `policyexceptions`, the `constrainttemplates` of
+    `templates.gatekeeper.sh`, and each kind of `constraints.gatekeeper.sh`, 200 at most. They are whole
+    objects, in pages of 500, 40 at most and 60 s for each, 4 lists at a time. With namespaces picked, what
+    lives in a namespace is listed in each of them.
+  - It also sends a LIST of the Deployments with the label of each engine, to know its version, whether its
+    parts run and whether Kyverno takes exceptions.
+  - Beside them, a LIST of each kind of report about rules: `configauditreports` of
+    `aquasecurity.github.io`, `policyreports` and `clusterpolicyreports` of `wgpolicyk8s.io`, the same of
+    `openreports.io`, as a `Table` and with the limits of "Scan results". Then one `GET` of each whole report
+    it reads by itself: 100 with broken rules and 40 others at most, for the policies and for the checks of
+    Trivy apart. The button sends the next ones.
+  - It does so when the page opens, when you press "Read the rules again" and when you open it more than 5
+    minutes after the last reading. The rules alone are read again after a change. Nothing is watched, and a
+    reading stops when you leave.
+  - The mode and the exceptions: one `GET` of the rule when the popup opens (and, for an exception of Kyverno,
+    a LIST of its Deployments), the same again when you confirm, then one change. It is a `PATCH` of the
+    rule for its mode and for an exception of Gatekeeper, and a `POST` of one `PolicyException` for Kyverno. It
+    carries the uid and the `resourceVersion` that were read. Nothing is sent twice.
+  - The models of rules are in the app: none is downloaded.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. It leaves the app when you copy the page.
 - **"Compare".** For each of the two namespaces you choose, the page sends GETs only, in pages of

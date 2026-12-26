@@ -5,7 +5,7 @@
 use kd_api::compare::{CompareRequest, ComparedPlace};
 use kd_api::resources::{KindListCell, ResourceId};
 use kd_api::scans::{
-    ContainerFinding, FlawSeverity, RuleSource, ScanRead, ScansReport, TRIVY_GROUP, WorkloadScans,
+    ContainerFinding, FlawSeverity, ScanRead, ScansReport, TRIVY_GROUP, WorkloadScans,
 };
 use kd_api::upgrade::GapWhy;
 use kd_api::{Command, Event, EventMessage, Kind, ObjectKey};
@@ -231,24 +231,9 @@ fn the_page_and_the_tab_read_the_reports_when_they_open() {
     assert_eq!(api.runs[0].kind, "Deployment");
     let fixes = api.fixes.as_ref().expect("its report was read");
     assert_eq!(fixes.fixable.critical, 1);
-    let [rule] = report.rules.as_slice() else {
-        panic!("one rule is broken: {report:?}");
-    };
-    assert_eq!(rule.policy, "require-probes");
-    assert_eq!(rule.source, RuleSource::Policy("kyverno".to_string()));
-    let [gap] = report.gaps.as_slice() else {
-        panic!("the checks are refused: {report:?}");
-    };
-    assert_eq!((gap.read, gap.why), (ScanRead::Checks, GapWhy::Forbidden));
-    assert_eq!(gap.user.as_deref(), Some("jane"));
-    assert_eq!(
-        gap.command,
-        Some(format!(
-            "kubectl auth can-i list configauditreports.aquasecurity.github.io \
-             --all-namespaces --context={CONTEXT}"
-        ))
-    );
-    assert_eq!(asked(&server).len(), 3 + 2, "three lists, two reports");
+    // The rules are on the page "Compliance", which reads them itself.
+    assert_eq!((report.rules.len(), report.gaps.len()), (0, 0));
+    assert_eq!(asked(&server).len(), 1 + 1, "one list, one report");
     send(&host, Command::LeaveScans);
 
     let key = ObjectKey {
@@ -266,7 +251,12 @@ fn the_page_and_the_tab_read_the_reports_when_they_open() {
     };
     assert_eq!(flaws.flaws[0].severity, FlawSeverity::Critical);
     assert_eq!(scans.rules[0].message, "probes are required");
-    assert_eq!(asked(&server).len(), 2 * 5, "those of its namespace");
+    let [gap] = scans.gaps.as_slice() else {
+        panic!("the checks are refused: {scans:?}");
+    };
+    assert_eq!((gap.read, gap.why), (ScanRead::Checks, GapWhy::Forbidden));
+    assert_eq!(gap.user.as_deref(), Some("jane"));
+    assert_eq!(asked(&server).len(), 2 + 5, "those of its namespace");
     host.shutdown().expect("host stops");
 }
 

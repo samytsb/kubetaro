@@ -1,5 +1,5 @@
-//! The page "Scan results" in Markdown (X8 of `docs/behaviour.md`): the tab that shows, with its
-//! filters, as a list of tasks. Every name and every text of the cluster is escaped.
+//! The page "Scan results" in Markdown (X8 of `docs/behaviour.md`): with its filters, as
+//! a list of tasks. Every name and every text of the cluster is escaped.
 
 use kd_api::UnixMillis;
 use kd_api::scans::ScansReport;
@@ -7,12 +7,12 @@ use kd_catalog::Catalog;
 use kd_catalog::scans::keys;
 use kd_catalog::upgrade::{markdown_code, markdown_text};
 
-use super::{GapText, Group, ImageRow, Line, Note, ObjectRow, RuleRow, ScansUi, Words};
+use super::{GapText, Group, ImageRow, Line, Note, ObjectRow, ScansUi, Words};
 
 /// The most packages and the most objects written under a task.
 const MAX_INSIDE: usize = 20;
 
-/// The tab that shows, in Markdown. `context` is the name of the cluster. `None`: there is
+/// The page, in Markdown. `context` is the name of the cluster. `None`: there is
 /// nothing to copy.
 pub fn markdown(
     catalog: &Catalog,
@@ -34,24 +34,10 @@ pub fn markdown(
         all: true,
     };
     let shown = words.shown(report, &ui)?.page()?;
-    let title = format!(
-        "# {}: {}",
-        markdown_text(&catalog.text(keys::TITLE)),
-        markdown_text(&catalog.text(shown.tab.key()))
-    );
+    let title = format!("# {}", markdown_text(&catalog.text(keys::TITLE)));
     let mut blocks = vec![title];
     if let (Some(context), Some(at)) = (context, report.read_at) {
-        let moment = format!("{} {}", catalog.date(at, now), catalog.time(at));
-        let head = catalog.text_segments(
-            keys::MARKDOWN_HEAD,
-            &[("context", context), ("datetime", &moment)],
-        );
-        let bold = |text: &str| format!("**{}**", markdown_text(text));
-        let head = head.iter().map(|segment| match segment.text == context {
-            true => bold(context),
-            false => markdown_text(&segment.text),
-        });
-        blocks.push(head.collect());
+        blocks.push(moment(catalog, context, at, now));
     }
     let mut lede = vec![format!("**{}.**", markdown_text(&shown.lede))];
     lede.extend(shown.facts.iter().map(|fact| markdown_text(fact)));
@@ -72,7 +58,6 @@ pub fn markdown(
             }
             Line::Image(row) if task => list.push(image(catalog, row)),
             Line::Image(row) => list.push(format!("- {}", markdown_code(&row.title))),
-            Line::Rule(row) => list.push(rule(row)),
             Line::Fold(fold) => {
                 flush(&mut list, &mut blocks);
                 task = false;
@@ -99,7 +84,22 @@ pub fn markdown(
     Some(blocks.join("\n\n") + "\n")
 }
 
-fn gap(gap: &GapText) -> String {
+/// The line of the cluster and of the moment of the reading.
+pub(crate) fn moment(catalog: &Catalog, context: &str, at: UnixMillis, now: UnixMillis) -> String {
+    let moment = format!("{} {}", catalog.date(at, now), catalog.time(at));
+    let head = catalog.text_segments(
+        keys::MARKDOWN_HEAD,
+        &[("context", context), ("datetime", &moment)],
+    );
+    let bold = |text: &str| format!("**{}**", markdown_text(text));
+    let head = head.iter().map(|segment| match segment.text == context {
+        true => bold(context),
+        false => markdown_text(&segment.text),
+    });
+    head.collect()
+}
+
+pub(crate) fn gap(gap: &GapText) -> String {
     let command = gap.command.as_deref().map(markdown_code);
     format!(
         "- **{}** {} {}",
@@ -160,40 +160,5 @@ fn image(catalog: &Catalog, row: &ImageRow) -> String {
         lines.push("  - …".to_string());
     }
     lines.extend(panel.notes.iter().map(|own| format!("  - {}", note(own))));
-    lines.join("\n")
-}
-
-fn rule(row: &RuleRow) -> String {
-    let title = match row.title.as_str() {
-        "" => String::new(),
-        title => format!(" {}", markdown_text(title)),
-    };
-    let tag = row.tag.as_ref().map(|(tag, _)| markdown_text(tag));
-    let about: Vec<String> = [
-        Some(markdown_text(&row.severity)),
-        Some(row.tool.clone()),
-        tag,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let mut lines = vec![format!(
-        "- [ ] {}{title} ({})",
-        markdown_code(&row.name),
-        about.join(", ")
-    )];
-    if let Some(panel) = &row.panel {
-        for own in panel.objects.iter().take(MAX_INSIDE) {
-            lines.push(format!(
-                "  - {} {}: {}",
-                markdown_text(&own.kind),
-                object(own),
-                markdown_text(&own.says)
-            ));
-        }
-        if panel.objects.len() > MAX_INSIDE || panel.more.is_some() {
-            lines.push("  - …".to_string());
-        }
-    }
     lines.join("\n")
 }

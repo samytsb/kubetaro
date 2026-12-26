@@ -734,6 +734,16 @@ pub struct PolicyFacts {
     pub place: ExceptionPlace,
 }
 
+/// A rule that a refusal of the cluster names. The message has its name only: neither its kind
+/// nor its namespace.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NamedRule {
+    /// Who refused.
+    pub tool: PolicyTool,
+    /// The name of the rule.
+    pub name: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

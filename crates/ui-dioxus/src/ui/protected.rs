@@ -291,6 +291,7 @@ pub fn cancel(view: &View) {
     view.update(|ui| {
         ui.protected.chooser = None;
         ui.protected.scale = None;
+        ui.protected.policy = None;
         ui.protected.group.scale = None;
         ui.protected.popup = crate::protected::ConfirmPopup::default();
         vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
@@ -564,6 +565,7 @@ pub fn dialogs(view: &View) -> Element {
         Some(ProtectedModal::GroupScale(dialog)) => super::group::scale_dialog(view, &dialog),
         Some(ProtectedModal::Group { step, .. }) => super::group::dialog(view, step),
         Some(ProtectedModal::Create(stage)) => super::create::dialog(view, stage),
+        Some(ProtectedModal::Policy(form)) => super::compliance_orders::dialog(view, &form),
         None => rsx! {},
     }
 }
@@ -701,7 +703,10 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         )),
         _ => None,
     };
+    let (policy_rows, policy_notes) = super::compliance_orders::popup(view, request).unzip();
     let notes = match write {
+        // It says what it read of the rule.
+        _ if policy_notes.is_some() => policy_notes,
         Some(write) => Some(write_notes(view, &request.action, write)),
         None if drain => Some(effect_note(catalog.text(keys::DRAIN_EFFECT))),
         None => None,
@@ -826,7 +831,8 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
         | ProtectedAction::Renew { .. }
         | ProtectedAction::Rollback { .. }
         | ProtectedAction::RollBackApplication { .. }
-        | ProtectedAction::OrderRollout { .. }) => operated
+        | ProtectedAction::OrderRollout { .. }
+        | ProtectedAction::OrderPolicy { .. }) => operated
             .map(|texts| super::operate::submit(view, &texts, action))
             .unwrap_or_default(),
         // It evicts the Pods of the Node: the danger style, like a delete.
@@ -940,6 +946,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
                 {rollback_rows}
                 {application_rows}
                 {order_rows}
+                {policy_rows}
                 {super::why_deletion::recap_rows(view, request)}
                 div { class: "recap-row",
                     dt { "{labels[3]}" }
@@ -1595,6 +1602,7 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
                             ui.pane.menu = false;
                             if let Some(detail) = ui.detail.as_mut() {
                                 detail.why_menu = false;
+                                detail.mode_menu = false;
                             }
                             exec_click(ui, pod)
                         })

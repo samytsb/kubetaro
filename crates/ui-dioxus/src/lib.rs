@@ -116,6 +116,7 @@ pub mod clipboard;
 pub mod clusters;
 pub mod columns;
 pub mod compare;
+pub mod compliance;
 pub mod create;
 pub mod debug_shell;
 pub mod deletion;

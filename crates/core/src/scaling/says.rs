@@ -183,7 +183,10 @@ pub(super) fn refusal(message: &str) -> Refusal {
     let webhook = quoted_after(message, "admission webhook ")
         .or_else(|| quoted_after(message, "failed calling webhook "));
     if let Some(name) = webhook {
-        return Refusal::Webhook { name: safe(name) };
+        return Refusal::Webhook {
+            name: safe(name),
+            rules: crate::compliance::refused_by(message),
+        };
     }
     if message.contains("error looking up service account")
         && let Some(name) = quoted_after(message, "serviceaccount ")
@@ -287,6 +290,8 @@ pub(super) fn missing_request(message: &str) -> Option<MissingRequest> {
 
 #[cfg(test)]
 mod tests {
+    use kd_api::compliance::PolicyTool;
+
     use super::*;
 
     fn reason(count: u32, why: NodeCause, detail: Option<&str>) -> NodeReason {
@@ -458,10 +463,22 @@ mod tests {
             assert_eq!(
                 refusal(message),
                 Refusal::Webhook {
-                    name: "policy.example.com".to_string()
+                    name: "policy.example.com".to_string(),
+                    rules: Vec::new(),
                 }
             );
         }
+        // The rule that refused is named: "Why?" opens it.
+        let constraint = "Error creating: admission webhook \"validation.gatekeeper.sh\" denied \
+                          the request: [allowed-registries] container <web> has an invalid image";
+        let Refusal::Webhook { rules, .. } = refusal(constraint) else {
+            panic!("a webhook");
+        };
+        assert_eq!(rules.len(), 1);
+        assert_eq!(
+            (rules[0].tool, rules[0].name.as_str()),
+            (PolicyTool::Gatekeeper, "allowed-registries")
+        );
         assert_eq!(
             refusal(
                 "pods \"w\" is forbidden: error looking up service account shop/web: \

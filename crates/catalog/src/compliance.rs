@@ -328,7 +328,8 @@ pub mod keys {
     /// "What runs keeps running. What does not respect it will be refused at its next change, or
     /// when its Pods are made again: a restart, a new version, a drained Node.".
     pub const EFFECT_BLOCK: &str = "compliance.popup.effect.block";
-    /// "An object that breaks it already can still be changed: only what is new is refused.".
+    /// "What runs keeps running, and what breaks it already can still be changed. What is new
+    /// will be refused, and so will Pods made again: a restart, a new version, a drained Node.".
     pub const EFFECT_TOLERATES: &str = "compliance.popup.effect.tolerates";
     /// "Nothing is refused: whoever sends an object that does not respect it reads a warning.".
     pub const EFFECT_WARN: &str = "compliance.popup.effect.warn";
@@ -424,6 +425,12 @@ pub mod keys {
     pub const NEW_READY: &str = "compliance.new.ready";
     /// "Open the YAML".
     pub const OPEN_YAML: &str = "compliance.new.open";
+    /// "{target} cannot create its Pods: {count} rules refuse them" (counted).
+    pub const WHY_TITLE: &str = "compliance.why.title";
+    /// "{count} rules refuse the Pods before they exist: {rules}" (counted).
+    pub const WHY_NODE: &str = "compliance.why.node";
+    /// "Open the rule".
+    pub const WHY_OPEN: &str = "compliance.why.open";
 }
 
 /// Every key of these texts (the counted ones without `.one` and `.other`).
@@ -632,6 +639,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NEW_TEMPLATE,
     keys::NEW_READY,
     keys::OPEN_YAML,
+    keys::WHY_TITLE,
+    keys::WHY_NODE,
+    keys::WHY_OPEN,
 ];
 
 /// The texts of the popup of an order.
@@ -661,11 +671,9 @@ pub fn order(order: &PolicyOrder) -> OrderTexts {
             keys::SUBMIT_OBSERVE,
             keys::APPLIED_OBSERVE,
         ),
-        PolicyOrder::Except { .. } => (
-            keys::TITLE_EXCEPT,
-            keys::SUBMIT_EXCEPT,
-            keys::APPLIED_EXCEPT,
-        ),
+        PolicyOrder::Except { .. } => {
+            (keys::TITLE_EXCEPT, keys::SUBMIT_EXCEPT, keys::APPLIED_EXCEPT)
+        }
         PolicyOrder::Unexcept { .. } => (
             keys::TITLE_UNEXCEPT,
             keys::SUBMIT_UNEXCEPT,

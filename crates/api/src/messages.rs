@@ -33,7 +33,7 @@ use crate::reach::ReachState;
 use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
 use crate::scaling::ScalingState;
-use crate::scans::{ScanPart, ScansReport, WorkloadScans};
+use crate::scans::{ScansReport, WorkloadScans};
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::sizing::SizingReport;
@@ -540,11 +540,8 @@ pub enum Command {
     },
     /// Lists the reports again.
     RefreshScans,
-    /// Reads the next whole reports of a part of the page, on a click of the user.
-    ReadMoreScans {
-        /// The part.
-        part: ScanPart,
-    },
+    /// Reads the next whole reports of the images, on a click of the user.
+    ReadMoreScans,
     /// Reads the whole report of the unfolded image, when it was not read.
     OpenScan {
         /// The image, as the page names it.

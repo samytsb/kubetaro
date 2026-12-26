@@ -23,6 +23,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::compliance::NamedRule;
 use crate::deletion::Said;
 use crate::key::{Kind, ObjectKey};
 use crate::resources::ResourceId;
@@ -379,6 +380,9 @@ pub enum Refusal {
     Webhook {
         /// Its name.
         name: String,
+        /// The rules it applied, when it is that of Kyverno or of Gatekeeper.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rules: Vec<NamedRule>,
     },
     /// The ServiceAccount of the Pods does not exist.
     ServiceAccount {

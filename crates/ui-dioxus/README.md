@@ -126,8 +126,10 @@ hidden groups, another cluster before it is read, its login, its failure and aft
 room (`scaling-maximum`, `scaling-no-room`, `scaling-keda`, `scaling-pod`...), by day and by night,
 and in every language.
 `tests/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
-one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-rules`,
-`scans-refused`, `scans-tab`...), by day and by night, and at 1100 x 700 in every language.
+one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-refused`,
+`scans-tab`...), by day and by night, and at 1100 x 700 in every language.
+`tests/compliance.rs` writes the page of the rules, a rule, who breaks them and the popups
+(`compliance`, `compliance-rule`, `compliance-who`, `compliance-popup-block`...) the same way.
 `tests/clusters.rs` writes the page of all the clusters: the choice, nothing read yet, a login, an
 approval, readings that are whole, in part, failed or old, its line in the context picker
 (`clusters`, `clusters-choose`, `clusters-login`, `clusters-approval`, `clusters-picker`...), by day
@@ -281,12 +283,19 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   `r` reads both sides again. The host is told when the page is left (`compare::subscription`).
 - **Scan results** (`Screen::Scans`, `src/scans.rs` + `src/ui/scans.rs` + `assets/scans.css`; X1 to
   X8 of `docs/behaviour.md`): an entry after "Right-sizing" when the cluster has the reports of
-  Trivy Operator or of a policy engine, else the palette alone opens it. Main bar tabs Images and
-  Rules (`1`, `2`), the severities and "With a fix" (`f`) in the filter row, one sentence, then one
-  row of 34 px per image or per rule; what has nothing to install is folded with its number. `y`
-  copies the tab in Markdown (`scans::copy`), `r` reads again. The host is told when the page is
+  Trivy Operator, else the palette alone opens it. The severities and "With a fix" (`f`) in the filter
+  row, one sentence, then one row of 34 px per image; what has nothing to install is folded with its
+  number. `y` copies the page in Markdown (`scans::copy`), `r` reads again. The host is told when the page is
   left (`scans::subscription`). The tab "Scans" of a detail (`c`, X9; `src/scans/tab.rs` +
   `src/ui/scans_tab.rs`) shows with `DetailUi::scanned`.
+- **Compliance** (`Screen::Compliance`, `src/compliance.rs` + `src/ui/compliance.rs` +
+  `assets/compliance.css`; X11 to X20 of `docs/behaviour.md`): an entry after "Scan results" when the
+  cluster has Kyverno, Gatekeeper or the checks of Trivy. Main bar tabs Rules and Who breaks them (`1`,
+  `2`), the modes in the filter row, one row of 34 px per rule or per workload. A rule opens as a detail
+  of its own (`compliance/rule.rs`). The mode, an exception and a new rule are in `compliance/order.rs`,
+  drawn by `ui/compliance_orders.rs`. The host is told when the page is left
+  (`compliance::subscription`). `compliance::named_rule` is the key of a rule known by its name only: a
+  refusal in "Why?" opens it.
 - **All my clusters** (`Screen::Clusters`, `src/clusters.rs` + `src/ui/clusters.rs` +
   `assets/clusters.css`; Z1 to Z12 of `docs/behaviour.md`): no entry in the sidebar, the line at the top
   of the context picker (`ui::clusters::wall`), the palette and G then A open it, also before any context
@@ -511,11 +520,17 @@ src/
                groups, the current row), the question sent, the other cluster, the answer in words,
                its Markdown, its keys
   compare/tests.rs  its tests
-  scans.rs     the page "Scan results" as plain data: ScansUi (tab, filters, current row, unfolded
-               one, open groups), what is asked, the images and the rules in words, its keys
+  scans.rs     the page "Scan results" as plain data: ScansUi (filters, current row, unfolded one,
+               open groups), what is asked, the images in words, its keys
   scans/tab.rs   the tab "Scans" of a workload: what it asks, its containers and its rules in words
   scans/copy.rs  the page in Markdown
   scans/tests.rs  their tests
+  compliance.rs  the page "Compliance" as plain data: ComplianceUi (tab, filter, current row, open
+               groups), what is asked, the rules and who breaks them in words, its keys
+  compliance/rule.rs   a rule that is open, in words
+  compliance/order.rs  its mode, its exceptions and a new rule: the forms and what the popup says
+  compliance/copy.rs   the page in Markdown
+  compliance/tests.rs  their tests
   clusters.rs  the page "All my clusters" as plain data: ClustersUi (the contexts, what was read of
                them, the choice, where a click goes), the rows in words, the sentence, its keys
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame

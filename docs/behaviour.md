@@ -13,9 +13,9 @@ go away, A1 to A9 for a workload that does not scale, Q1 to Q8 for the access ri
 G7 for what an Argo CD Application deploys and deployed, G8 to G15 for the Rollouts of Argo
 Rollouts and the ApplicationSets, U1 to U9 for the page before an
 upgrade, S1 to S10 for the page that compares two sides, X1 to X10 for what the scanners and the
-policy engines found, Z1 to Z12 for the page of all the clusters, C1 to C6 for the cluster assistant, N1
-for the newer versions of the app, Y1 to Y9 for the incident report. A change to a
-rule is written here first.
+policy engines found, X11 to X20 for the rules of the cluster, Z1 to Z12 for the page of all the
+clusters, C1 to C6 for the cluster assistant, N1 for the newer versions of the app, Y1 to Y9 for the
+incident report. A change to a rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
 from the language button of the sidebar foot or `--lang` (R7); the labels quoted here
@@ -445,13 +445,16 @@ neither touches a cluster), and the protected actions: "Créer depuis un YAML…
 "Supprimer…", "Éditer",
 "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Mettre à jour…" (a Helm release, H5), "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
-"Resynchroniser…", "Renouveler…", "Envoyer un fichier…" (F8), "Retirer ce finalizer…" (B7),
+"Resynchroniser…", "Renouveler…", "Bloquer…", "Avertir…" or "Observer…" (the mode of a rule,
+X16), "Faire une exception…" and its "Retirer…" (X17), "Envoyer un fichier…" (F8),
+"Retirer ce finalizer…" (B7),
 "Forcer la suppression…" (B8), and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
 action, identity), then "Annuler" and the action button ("Supprimer", "Drainer dans
 un terminal", "Retirer" and "Forcer la suppression" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Mettre à jour", "Cordonner",
 "Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
-"Resynchroniser", "Renouveler", "Envoyer", "Ouvrir le shell"). Nothing is
+"Resynchroniser", "Renouveler", "Bloquer", "Avertir", "Observer", "Faire l'exception", "Envoyer", "Ouvrir
+le shell"). Nothing is
 typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
@@ -3081,7 +3084,9 @@ a workload scaled to 0), both in amber and never red; among equals, the first on
 autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
 raw message. A lead is a "Cause probable": one metric of several that is not read, another
 autoscaler on the same workload that no condition reports, an autoscaler that no controller
-answered for. The tolerance (10 % when nothing else is set) is said, never a block.
+answered for. The tolerance (10 % when nothing else is set) is said, never a block. When a rule of
+Kyverno or of Gatekeeper refuses the Pods, the title and the road name the rule, and "Ouvrir la règle"
+opens it (X13).
 
 **A4. When nothing blocks.** The answer is a sentence with its numbers, never "tout va bien"
 alone: "3 Pods suffisent : 41 % pour une cible de 70 %". So are a metric over its target by less
@@ -3779,13 +3784,14 @@ copy either.
 (`VulnerabilityReport`) and its checks of the configuration (`ConfigAuditReport`). Kyverno, and
 the other engines that share its format, write the policies that are broken (`PolicyReport` and
 `ClusterPolicyReport`, of `wgpolicyk8s.io` or `openreports.io`). The app scans nothing and judges
-nothing: it brings these reports to what runs, and shows them on one page for the cluster and in
-one tab for a workload. It only reads: no exception is written, no policy is changed.
-- Each tool works alone. With only one of them, only its part shows. The tab of the page that has
-  nothing behind it does not exist.
-- With none, the sidebar has no entry, a workload has no tab, and nothing is asked of the cluster.
-  The palette still opens the page, which says in one sentence what it reads. When the cluster did
-  not say what it serves, the page says that instead.
+nothing: it brings these reports to what runs. The images are on the page "Résultats des scans",
+the rules on the page "Conformité" (X11), and a workload has both in one tab (X9). The page of the
+scans and the tab only read. The rules can be changed, on "Conformité" and nowhere else (X15).
+- Each tool works alone. With only one of them, only its part shows.
+- Without a report of the images, the sidebar has no "Résultats des scans". With none of the tools, a
+  workload has no tab, and nothing is asked of the cluster. The palette still opens the page, which
+  says in one sentence what it reads. When the cluster did not say what it serves, the page says that
+  instead.
 - Trivy's adapter also writes its findings as policy reports. Those are left out: they are the same
   ones, twice.
 
@@ -3815,14 +3821,14 @@ no badge. The page says which of these it is:
   says it.
 
 **X4. The page.** "Résultats des scans" is in "Workloads", after "Dimensionnement", when the
-cluster has one of the tools. Its tabs are "Images" and "Règles" (`1` and `2`), each with its
-number. It takes the namespaces of the lists (V3).
+cluster has the reports of Trivy Operator about the images. It takes the namespaces of the lists
+(V3).
 - The severities are "Tout", "Critiques et hautes" and "Critiques"; `f` keeps what has a fix. An
   image whose whole report is not read yet stays, since nobody knows.
 - `j` `k` and the arrows move from row to row, → and Enter unfold, ← folds. One row is unfolded at
   a time. Enter or a click on a workload opens it on its tab "Scans"; ⌘[ comes back.
-- The tab, the filters, the current row and what is unfolded are kept while the context stays
-  open. Another context starts afresh.
+- The filters, the current row and what is unfolded are kept while the context stays open. Another
+  context starts afresh.
 
 **X5. What can be settled comes first.** A vulnerability is not a problem of the cluster: it is in
 no count of "Problèmes", and its colours are those of the text. The images are in this order, and
@@ -3845,19 +3851,17 @@ only the first ones are not folded:
   and their number is said. Without the right to list the Pods, the page says that it cannot tell
   what runs, and shows the images of every report.
 
-**X6. The rules.** The policies come first, then the checks of Trivy, each with the number of
-objects that break it and the first of them. Unfolded, a rule lists its objects with what the
-engine says of each.
+**X6. The rules that are broken.** They are on the page "Conformité" (X11 to X14), and in the tab of
+a workload (X9). There, the policies come first, then the checks of Trivy, with what the engine says
+of each.
 - "avertissement" is a rule whose author only warns. "pas vérifié" is one the engine could not check:
   nothing is known of the object, and it is not counted as broken.
 - An object that belongs to a workload is said by its workload, once.
-- A rule nothing breaks is not listed.
 
-**X7. How much is read.** The reports are huge, so the page asks for their columns first: they
-have the counts, but neither the fixes nor the rules. Then it reads whole reports by itself, the
-worst first: 20 images, 100 reports about policies and 100 checks of Trivy. "En lire 20 de plus"
-reads the next ones. The page says how many are left, and the numbers it gives are those of what
-was read.
+**X7. How much is read.** The reports are huge, so the page asks for their columns first: they have
+the counts, but not the fixes. Then it reads 20 whole reports by itself, the worst first. "En lire
+20 de plus" reads the next ones. The page says how many are left, and the numbers it gives are those
+of what was read.
 - Nothing is watched. What was read answers for 5 minutes; "Relire les rapports" (`r`) reads again,
   and keeps the whole reports that did not change.
 - Leaving the page stops what is being read.
@@ -3867,10 +3871,9 @@ was read.
 - A part that is refused says so, with the command that checks the right and "Copier". The other
   parts still show.
 
-**X8. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filters: the
-cluster and the time, the sentence, then a list of tasks with what to update, or the rules with
-their objects, 20 for each at most. What was not read is in it. Every name and every text of the
-cluster is escaped.
+**X8. The copy.** "Copier en Markdown" (`y`) copies the page, with its filters: the cluster and the
+time, the sentence, then a list of tasks with what to update, 20 for each at most. What was not read
+is in it. Every name and every text of the cluster is escaped.
 
 **X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job,
 a CronJob and a Rollout have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
@@ -3885,6 +3888,126 @@ are folded under it, with their number. Then the rules that the workload, or a P
 when its address is https and on one of these sites: avd.aquasec.com, nvd.nist.gov, www.cve.org,
 github.com, osv.dev, security-tracker.debian.org, ubuntu.com, access.redhat.com, pkg.go.dev. Any
 other address is not a link. The app itself asks none of them anything.
+
+## X11 to X20: the rules of the cluster
+
+**X11. The page "Conformité".** It has every rule of Kyverno and of Gatekeeper in one list, broken
+or not, and the ways to manage them. It is after "Résultats des scans" when the cluster has one of
+the tools, or the checks of Trivy. Without any of them there is no entry, and nothing is asked. The
+palette still opens the page, which says what it reads. With one tool, there is not a word about the
+other.
+- Both families of Kyverno are read: `kyverno.io` and `policies.kyverno.io`. For Gatekeeper, a rule
+  is a constraint, whatever its template.
+- The tabs are "Règles" and "Qui les enfreint" (`1` and `2`), each with its number. The filter keeps
+  the rules that block, that warn or that observe. The namespaces are those of the lists (V3): the
+  rules stay all there, and only who breaks them is cut to the namespaces.
+- `j` `k` and the arrows move, Enter opens the rule, → and ← unfold and fold, `y` copies the page,
+  `r` reads again.
+- The checks of Trivy are under a fold: Trivy only observes, so they have no mode, no exception and
+  no action, and the page says why. The rules of another engine that writes policy reports are under
+  a fold of their own, for the same reason.
+- Outside the page: the `ValidatingAdmissionPolicy` of Kubernetes, and the page says so.
+
+**X12. The order, and no score.** What blocks comes first, since it is what stops an update. The
+sections are "Pas respectées", "Pas prêtes ou pas appliquées", "On ne sait pas" and "Respectées".
+Inside, what blocks comes before what warns and what observes, then the most broken. There is no
+percentage, no grade, no green and no red anywhere.
+- "No result" is never "respected". A rule nobody is known to break is respected only when a report,
+  or the audit of Gatekeeper, says that it was checked. If not, the page gives the reason: it is
+  only checked when an object arrives, the audit has not looked at it yet, no report speaks of it,
+  the cluster keeps no report, some reports are not read yet, they could not be read, its engine
+  says that it is not ready, or its engine does not apply it any more.
+- Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
+  appliquée", whatever their mode, with what to do about it.
+- A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
+  without a mode.
+- Gatekeeper counts violations, not objects, and lists 20 of them for each rule at most. The number
+  is its own, the page says "violations", and it never adds them to the objects of Kyverno.
+- When the part of an engine that looks at what arrives, or at what exists, does not run, the page
+  says it at the top: its rules check nothing new, or its numbers are old.
+
+**X13. The rule.** Enter or a click opens it like any object: its mode in one sentence, the objects
+that break it with what the engine says, its exceptions, what it applies to, its parts when they do
+not have the same mode, who manages it, and its YAML. An object opens its workload, on a click.
+- The page has no word of CEL or of Rego: they are in the YAML.
+- What an engine says goes through the care of every message of the cluster (R1, X2). The credential
+  of a registry that a rule names is a name, never its content.
+- Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
+  sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
+  do nothing.
+- "Pourquoi ?" (A3) names the rule when it is Kyverno or Gatekeeper that refuses the Pods of a
+  workload, and "Ouvrir la règle" opens it. The message has the name only: when two rules have it,
+  the page shows them and opens none.
+
+**X14. "Qui les enfreint".** The same rules, by namespace and by workload: who has to fix what. For
+each workload, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once.
+What has no namespace is under a title of its own.
+
+**X15. The changes.** The page changes the mode (X16), makes an exception and removes it (X17), and
+creates a rule (X18). "Éditer" and "Supprimer…" are those of every object (L8). Each one goes
+through the simple popup (L8), one rule at a time.
+- The app reads the rule when the popup opens, and once more on the confirmation. It sends exactly
+  one change, with the uid and the `resourceVersion` it just read. When the rule is not the one the
+  popup showed any more, nothing is sent, and the app says it. The audit of Gatekeeper writes the
+  status of a rule every minute: the `generation` says whether the rule itself changed.
+- The popup says who would undo the change: Argo CD, with its Application, Flux, or a Helm release.
+  It says when the rule is in the namespace of the engine itself.
+- Nothing is sent when the rule is being deleted, or when its engine does not apply it any more.
+- A missing right is said with the command that checks it (L8). The rules are read again after a
+  change. The reports are not: the engines take minutes to write them.
+- The assistant has none of these orders.
+
+**X16. The mode.** It is said in the words of the app, whatever the engine: "bloque", "avertit" and
+"observe". Kyverno calls them `Deny` or `Enforce`, `Warn`, `Audit`; Gatekeeper `deny`, `warn`,
+`dryrun`.
+- To "bloque", the popup first says what the rule would refuse: the number, then the workloads that
+  do not respect it today. It says that what runs keeps running, and that these ones are refused at
+  their next change, or when their Pods are made again. A rule of Kyverno may let what breaks it
+  already be changed (`allowExistingViolations`): the popup says so, and that the Pods made again are
+  refused all the same. When nobody knows who breaks the rule, it says that, and why.
+- The namespaces with a mode of their own keep it, and the popup names them.
+- A rule with several parts of different modes is said "Bloque en partie", and the change gives them
+  all the same one.
+- The mode cannot be changed, with the reason, when the rule has none, when it only looks at what
+  exists already, when it has one for each place it applies from, or when the app does not know it.
+
+**X17. The exceptions.** For Kyverno, an exception is an object: the app creates a `PolicyException`
+for a workload and its Pods, or for a namespace. Gatekeeper only knows how to leave out whole
+namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and the form says so.
+- A reason is asked for, and the form does not go on without one. It stays in the cluster: in the
+  annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
+  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
+- It is two steps: the form, then the popup with what is about to change.
+- The app does not offer an exception that would do nothing: when Kyverno takes none, the button is
+  dimmed with the setting to change. When the settings could not be read, the popup says that it may
+  do nothing.
+- "Retirer…" is on each exception. For Kyverno it deletes the object, for Gatekeeper it removes the
+  namespace and its reason. An exception of Kyverno that is about several rules says which other
+  ones.
+- An exception has no end date. The one that a condition of its YAML gives is shown.
+
+**X18. A new rule.** "Nouvelle règle…" has five models, written by us, for each family the cluster
+serves: no privileged container, known registries, CPU and memory asked for, a mandatory label, a
+fixed image tag. Nothing is downloaded. Each one starts in "observe": creating it refuses nothing.
+- A model opens in the editor of "Créer depuis un YAML…" (L8), to be read and changed first. An
+  empty YAML is there too.
+- With Gatekeeper a rule is two objects. The template opens first; once it is in the cluster, the
+  same model opens the rule itself.
+
+**X19. How much is read.** Nothing before the page opens. Then the rules, their exceptions, the
+templates of Gatekeeper and the Deployments of the engines; and beside them the lists of the
+reports, as in X7, with 100 whole reports with broken rules and 40 others, the policies and the
+checks of Trivy apart. The button reads the next ones, and the page says how many are left.
+- What was read answers for 5 minutes. Nothing is watched, and leaving the page stops what is being
+  read.
+- At most 200 kinds of rules of Gatekeeper are read, and 1 000 rows show: a last line says what is
+  not there.
+- A part that is refused says so, with the command that checks the right and "Copier". The other
+  parts still show, and the rules without their reports say that nobody knows who breaks them.
+
+**X20. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filter: the
+cluster and the time, the sentence, then each rule with its mode and who breaks it, or each workload
+with the rules it breaks. Every name and every text of the cluster is escaped.
 
 ## Z1 to Z12: all my clusters
 

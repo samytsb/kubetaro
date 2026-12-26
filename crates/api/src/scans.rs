@@ -376,17 +376,6 @@ pub enum ScanRead {
     Policies,
 }
 
-/// A part of the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ScanPart {
-    /// The images and their flaws.
-    #[default]
-    Images,
-    /// The rules that are broken.
-    Rules,
-}
-
 /// The tools whose reports the cluster can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ScanTools {
@@ -488,7 +477,8 @@ pub struct ScansReport {
     pub images_total: u32,
     /// The whole reports of the images.
     pub images_read: ScanProgress,
-    /// The rules that are broken: the policies first, then the checks of Trivy, the ones most
+    /// The rules that are broken, for the page "Compliance" ([`crate::compliance`]); the page of
+    /// the images has none: the policies first, then the checks of Trivy, the ones most
     /// objects break first. Cut at [`SCANS_MAX_ROWS`].
     pub rules: Vec<RuleScan>,
     /// The whole reports about rules.

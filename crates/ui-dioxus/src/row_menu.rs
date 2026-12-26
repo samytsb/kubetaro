@@ -204,6 +204,7 @@ pub(crate) fn close_other_menus(ui: &mut UiState) {
     if let Some(detail) = ui.detail.as_mut() {
         detail.menu = false;
         detail.why_menu = false;
+        detail.mode_menu = false;
     }
     ui.namespace_menu = None;
     ui.access.menu = None;

@@ -74,6 +74,12 @@ pub fn detail_rollout_reason_id(order: RolloutOrder) -> &'static str {
     }
 }
 
+/// The id of the hidden reason of "Changer le mode" on the bar of a rule.
+pub const DETAIL_MODE_REASON_ID: &str = "detail-mode-reason";
+
+/// The id of the hidden reason of "Faire une exception…" on the bar of a rule.
+pub const DETAIL_EXCEPT_REASON_ID: &str = "detail-except-reason";
+
 /// The id of the hidden reason of "Éditer" on the bar of the detail.
 pub const DETAIL_EDIT_REASON_ID: &str = "detail-edit-reason";
 
@@ -98,6 +104,9 @@ pub fn reason_id(surface: Surface, action: ObjectAction) -> &'static str {
         (Surface::Detail, ObjectAction::Resync) => DETAIL_RESYNC_REASON_ID,
         (Surface::Detail, ObjectAction::Renew) => DETAIL_RENEW_REASON_ID,
         (Surface::Detail, ObjectAction::Rollout(order)) => detail_rollout_reason_id(order),
+        // Only the bar of the detail of a rule has them.
+        (_, ObjectAction::PolicyMode) => DETAIL_MODE_REASON_ID,
+        (_, ObjectAction::PolicyExcept) => DETAIL_EXCEPT_REASON_ID,
         (Surface::Detail, ObjectAction::Edit) => DETAIL_EDIT_REASON_ID,
         (Surface::Detail, _) => DETAIL_DELETE_REASON_ID,
         (Surface::Row, ObjectAction::Shell) => super::row_menu::EXEC_REASON_ID,
@@ -147,6 +156,8 @@ pub(super) fn label(view: &View, action: ObjectAction) -> String {
         ObjectAction::Resync => catalog.text(operated::RESYNC_ACTION),
         ObjectAction::Renew => catalog.text(operated::RENEW_ACTION),
         ObjectAction::Rollout(order) => catalog.text(kd_catalog::argo_rollout::order(order).action),
+        ObjectAction::PolicyMode => catalog.text(kd_catalog::compliance::keys::ACTION_MODE),
+        ObjectAction::PolicyExcept => catalog.text(kd_catalog::compliance::keys::ACTION_EXCEPT),
         ObjectAction::Edit => catalog.text(keys::EDIT_ACTION),
         ObjectAction::Delete => catalog.text(keys::DELETE_ACTION),
         ObjectAction::ShowValues => catalog.text(keys::SECRET_VALUES_SHOW),
@@ -181,6 +192,8 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
             RolloutOrder::Abort => icons::ban,
             RolloutOrder::Retry | RolloutOrder::Restart => icons::restart,
         },
+        ObjectAction::PolicyMode => icons::shield,
+        ObjectAction::PolicyExcept => icons::arrow_out,
         ObjectAction::Edit => icons::pencil,
         ObjectAction::Delete => icons::trash,
         ObjectAction::ShowValues | ObjectAction::CopyName | ObjectAction::CopyChain => {
@@ -191,7 +204,7 @@ pub(super) fn icon_of(action: ObjectAction) -> Option<fn(u32) -> Element> {
 }
 
 /// An action of the bar, and the reason it is disabled with.
-type Offered = (ObjectAction, Option<String>);
+pub(super) type Offered = (ObjectAction, Option<String>);
 
 /// The actions of the line of a detail: those it has room for, and those that go into its
 /// "⋯".
@@ -204,12 +217,22 @@ pub(super) struct Bar {
     pub name_room: f64,
 }
 
+impl Bar {
+    /// Whether `action` left the line for the "⋯".
+    pub fn folds(&self, action: ObjectAction) -> bool {
+        self.folded.iter().any(|(folded, _)| *folded == action)
+    }
+}
+
 /// The least a name keeps before an action leaves the line for it (about 28 letters of the
 /// title of a detail); a shorter name keeps its own width.
 const NAME_FLOOR: f64 = 300.0;
 
 /// The font size of an action of a detail (the role `nav`; `.dactions .btn`, app.css).
 const ACTION_FONT_SIZE: f64 = 12.8;
+
+/// The width the chevron of an action that opens a menu adds to it.
+const MENU_CHEVRON: f64 = 17.0;
 
 /// The width of an action on the line: its paddings, its icon, its word, its keycap and the
 /// gaps between them (`.dactions .btn` and `.kbd`, app.css).
@@ -252,6 +275,7 @@ pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_widt
             (action, reason)
         })
         .collect();
+    let offered = super::compliance::offered(view, key, offered);
     // Some orders of a Rollout are never on the line.
     let own: Vec<ObjectAction> = offered.iter().map(|(action, _)| *action).collect();
     let on_line: Vec<usize> = (0..offered.len())
@@ -259,7 +283,11 @@ pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_widt
         .collect();
     let widths: Vec<f64> = own
         .iter()
-        .map(|action| action_width(&label(view, *action), action.keycap()))
+        .map(|action| {
+            let menu = *action == ObjectAction::PolicyMode;
+            let chevron = if menu { MENU_CHEVRON } else { 0.0 };
+            action_width(&label(view, *action), action.keycap()) + chevron
+        })
         .collect();
     let line_widths: Vec<f64> = on_line.iter().map(|index| widths[*index]).collect();
     let common = offered
@@ -316,6 +344,8 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
     // The one a Rollout needs now, then the one that ends it.
     let promote = order(RolloutOrder::Promote).or_else(|| order(RolloutOrder::Retry));
     let abort = order(RolloutOrder::Abort).or_else(|| order(RolloutOrder::Restart));
+    let mode = button_for(ObjectAction::PolicyMode);
+    let except = button_for(ObjectAction::PolicyExcept);
     let edit = button_for(ObjectAction::Edit);
     let delete = button_for(ObjectAction::Delete);
     rsx! {
@@ -335,6 +365,8 @@ pub(super) fn buttons(view: &View, key: &ObjectKey, bar: &Bar) -> Element {
         {renew}
         {promote}
         {abort}
+        {mode}
+        {except}
         {edit}
         {delete}
     }
@@ -372,6 +404,9 @@ pub(super) fn folded_item(
                 "aria-describedby": described,
                 onclick: move |_| {
                     let key = target.clone();
+                    if super::compliance_orders::clicked(&click_view, &key, action) {
+                        return;
+                    }
                     click_view
                         .update(move |ui| {
                             crate::actions::click(ui, Surface::Detail, &key, action)
@@ -413,15 +448,25 @@ fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<Str
     let title = reason.clone();
     let click_view = view.clone();
     let target = key.clone();
+    // Its menu opens under it ([`super::compliance_orders::mode_menu`]).
+    let menu = action == ObjectAction::PolicyMode;
+    let detail = view.ui.detail.as_ref();
+    let open = menu && detail.is_some_and(|detail| detail.mode_menu);
+    let expanded = menu.then_some(if open { "true" } else { "false" });
+    let modes = open.then(|| super::compliance_orders::mode_menu(view, key));
     rsx! {
-        span { class: "dact", title: title,
+        span { class: if menu { "dact rul-modes" } else { "dact" }, title: title,
             button {
                 class: "{class}",
                 r#type: "button",
                 disabled: disabled,
+                "aria-expanded": expanded,
                 "aria-describedby": described,
                 onclick: move |_| {
                     let key = target.clone();
+                    if super::compliance_orders::clicked(&click_view, &key, action) {
+                        return;
+                    }
                     click_view
                         .update(move |ui| {
                             crate::actions::click(ui, Surface::Detail, &key, action)
@@ -429,6 +474,9 @@ fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<Str
                 },
                 {icon}
                 "{text}"
+                if menu {
+                    {icons::chevron(12)}
+                }
                 if let Some(keycap) = keycap {
                     span { class: "kbd", "{keycap}" }
                 }
@@ -436,6 +484,7 @@ fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<Str
             if let Some(reason) = reason {
                 span { id: id, class: "protected-reason vh", "{reason}" }
             }
+            {modes}
         }
     }
 }

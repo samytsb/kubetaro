@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use kd_api::resources::ResourceId;
-use kd_api::scans::{ContainerFinding, ScansLost, WorkloadScans, flaw_link};
+use kd_api::scans::{ContainerFinding, ScanTools, WorkloadScans, flaw_link};
 use kd_api::view::NamespaceFilter;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
@@ -36,7 +36,6 @@ fn names(page: &Page) -> Vec<String> {
         .iter()
         .filter_map(|line| match line {
             Line::Image(row) => Some(row.name.clone()),
-            Line::Rule(row) => Some(row.name.clone()),
             _ => None,
         })
         .collect()
@@ -176,7 +175,6 @@ fn no_report_is_never_said_to_be_nothing() {
     let page = shown(&none, &ScansUi::default());
     assert_eq!(page.lede, words.text(keys::LEDE_UNREADABLE));
     assert_eq!(folds(&page), [(Group::Refused, 17)], "not \"no report\"");
-    assert_eq!(tab_count(&none, ScansTab::Images), Some(17), "what runs");
     assert!(page.gaps[0].command.as_deref().is_some_and(|command| {
         command.starts_with("kubectl auth can-i list vulnerabilityreports")
     }));
@@ -211,14 +209,6 @@ fn a_refused_list_is_not_a_missing_report() {
     assert_eq!(front.fix, FixCell::Text(words.text(keys::CELL_UNREAD)));
     let panel = front.panel.as_ref().expect("unfolded");
     assert_eq!(panel.notes[0].strong, words.text(keys::REFUSED));
-
-    own.images.clear();
-    own.images_total = 0;
-    assert_eq!(tab_count(&own, ScansTab::Images), None);
-    assert_eq!(tab_count(&own, ScansTab::Rules), Some(6));
-    own.gaps.clear();
-    assert_eq!(tab_count(&own, ScansTab::Images), Some(0), "nothing runs");
-    assert_eq!(tab_count(&reading_report(), ScansTab::Images), None);
 
     // The same in the tab of a workload, for its images and for its rules.
     let mut own = workload_scans();
@@ -341,85 +331,17 @@ fn the_name_of_an_image_is_read_as_its_registry_its_name_and_its_tag() {
     );
 }
 
+/// The page is about the images: the rules have a page of their own.
 #[test]
-fn the_rules_are_the_policies_then_the_checks_of_trivy() {
-    let ui = ScansUi {
-        tab: ScansTab::Rules,
-        ..ScansUi::default()
-    };
-    let page = shown(&report(), &ui);
-    let sections: Vec<(&str, usize)> = page
-        .lines
-        .iter()
-        .filter_map(|line| match line {
-            Line::Section(title, count) => Some((title.as_str(), *count)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(sections, [("Politiques", 4), ("Contrôles de Trivy", 2)]);
-    assert!(
-        plain_spaces(&page.lede).starts_with("4 politiques"),
-        "{}",
-        page.lede
-    );
-    assert!(matches!(page.lines.last(), Some(Line::Left(_, Some(_)))));
-    let row = |name: &str| {
-        page.lines
-            .iter()
-            .find_map(|line| match line {
-                Line::Rule(row) if row.name == name => Some(row),
-                _ => None,
-            })
-            .expect("the rule")
-    };
-    assert_eq!(row("KSV-0014").who, "checkout-api, catalog, front…");
-    assert_eq!(row("require-requests-limits").tool, "Kyverno");
-    assert!(row("require-pod-probes").tag.is_some(), "it only warns");
-    // A severity keeps the rules of this one.
-    let high = ScansUi {
-        floor: Floor::Serious,
-        ..ui
-    };
-    assert_eq!(
-        names(&shown(&report(), &high)),
-        ["disallow-capabilities-strict", "KSV-0014"]
-    );
-}
-
-/// Whole reports that could not be read are not "no rule is broken".
-#[test]
-fn rules_that_were_not_read_are_said() {
+fn a_cluster_without_the_reports_of_the_images_has_nothing_here() {
     let words = catalog();
-    let ui = ScansUi {
-        tab: ScansTab::Rules,
-        ..ScansUi::default()
-    };
-    let mut own = report();
-    own.rules.clear();
-    own.rules_read = kd_api::scans::ScanProgress { read: 3, total: 3 };
-    assert_eq!(shown(&own, &ui).lede, words.text(keys::LEDE_NO_RULE));
-    own.rules_lost = Some(ScansLost {
-        count: 3,
-        why: GapWhy::Forbidden,
-    });
-    let page = shown(&own, &ui);
-    assert_eq!(page.lede, words.text(keys::LEDE_RULES_UNREADABLE));
-    assert_eq!(page.facts.len(), 2, "how many, and why");
-}
-
-/// Each tool alone has its part, and nothing of the other one.
-#[test]
-fn a_tool_that_is_not_there_has_no_tab() {
-    assert_eq!(ScansTab::of(BOTH), [ScansTab::Images, ScansTab::Rules]);
-    assert_eq!(ScansTab::of(IMAGES_ONLY), [ScansTab::Images]);
-    assert_eq!(ScansTab::of(POLICIES_ONLY), [ScansTab::Rules]);
-    assert_eq!(ScansTab::of(ScanTools::default()), []);
     let mut own = report();
     own.tools = POLICIES_ONLY;
-    let page = shown(&own, &ScansUi::default());
-    assert_eq!(page.tab, ScansTab::Rules, "whatever the tab before");
+    assert!(matches!(
+        self::page(&words, &own, &ScansUi::default(), SCANS_NOW),
+        Some(Shown::Nothing(..))
+    ));
     // Neither: a sentence, not an empty list. Not known: another one.
-    let words = catalog();
     let mut none = ScansReport::default();
     let said = |report: &ScansReport| match self::page(&words, report, &ScansUi::default(), 0) {
         Some(Shown::Nothing(_, note)) => note,
@@ -523,8 +445,6 @@ fn the_keys_move_unfold_and_open() {
     assert!(ui.scans.fixable);
     assert_eq!(press(&mut ui, &KeyInput::char("y")), [Effect::CopyScans]);
     assert_eq!(press(&mut ui, &KeyInput::char("r")), refresh());
-    press(&mut ui, &KeyInput::char("2"));
-    assert_eq!(ui.scans.tab, ScansTab::Rules);
     // Enter on a workload opens it on what the scanners say of it.
     ui.scans = ScansUi {
         unfolded: Some(Unfolded::Image(CHECKOUT.to_string())),
@@ -557,7 +477,9 @@ fn an_object_that_runs_nothing_opens_on_its_overview() {
 fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     let words = catalog();
     let mut own = report();
-    own.rules[0].objects[0].message = "a [link](https://evil.example) <b>".to_string();
+    let hostile = "a [link](https://evil.example) <b>";
+    let fixes = own.images[0].fixes.as_mut().expect("read");
+    fixes.updates[1].worst.id = hostile.to_string();
     let copied = copy::markdown(
         &words,
         &own,
@@ -567,26 +489,23 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     )
     .expect("a page");
     let copied = plain_spaces(&copied);
-    assert!(
-        copied.starts_with("# Résultats des scans: Images\n\n"),
-        "{copied}"
-    );
+    assert!(copied.starts_with("# Résultats des scans\n\n"), "{copied}");
     assert!(copied.contains("**prod-eu**"));
     assert!(copied.contains("- [ ] `ghcr.io/shop/checkout-api:2.14.3`"));
     assert!(copied.contains("`openssl` `3.0.11-1` → `3.0.14-1` (CVE-2026-31789)"));
     // Without a report: said, and never as something done.
     assert!(copied.contains("## Sans rapport (2)"));
     assert!(!copied.contains("[x]"));
-    let rules = ScansUi {
-        tab: ScansTab::Rules,
-        ..ScansUi::default()
-    };
-    let copied = copy::markdown(&words, &own, &rules, None, SCANS_NOW).expect("a page");
-    assert!(copied.contains("- [ ] `require-requests-limits`"));
     assert!(!copied.contains("[link](https://evil.example)"), "{copied}");
     assert!(!copied.contains("<b>"));
     assert_eq!(
-        copy::markdown(&words, &reading_report(), &rules, None, SCANS_NOW),
+        copy::markdown(
+            &words,
+            &reading_report(),
+            &ScansUi::default(),
+            None,
+            SCANS_NOW
+        ),
         None
     );
 }

@@ -26,6 +26,8 @@ pub enum FrameIcon {
     Sizing,
     /// What the scanners found: the frame of a scan, and its line.
     Scans,
+    /// The rules of the cluster: a shield, and a check.
+    Compliance,
     /// Who can talk to whom: one arrow each way.
     Talk,
     /// Nodes.
@@ -134,6 +136,7 @@ impl FrameIcon {
             Screen::Access => FrameIcon::Rights,
             Screen::Sizing => FrameIcon::Sizing,
             Screen::Scans => FrameIcon::Scans,
+            Screen::Compliance => FrameIcon::Compliance,
             Screen::Talk => FrameIcon::Talk,
             Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Compare => FrameIcon::Compare,
@@ -234,6 +237,10 @@ impl FrameIcon {
             FrameIcon::Scans => &[
                 "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2",
                 "M7 12h10",
+            ],
+            FrameIcon::Compliance => &[
+                "M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.7 0C7.500 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.200-2.700a1.200 1.200 0 0 1 1.600 0C14.500 3.800 17 5 19 5a1 1 0 0 1 1 1z",
+                "m9 12 2 2 4-4",
             ],
             FrameIcon::Talk => &["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"],
             FrameIcon::Changes => &[

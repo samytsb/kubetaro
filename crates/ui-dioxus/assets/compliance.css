@@ -1,0 +1,118 @@
+/* The page "Compliance" (X11 to X20 of docs/behaviour.md, src/ui/compliance.rs), a rule opened,
+   and what changes it (src/ui/compliance_orders.rs). It is built on the rows of the page "Scan
+   results" (scans.css). A rule that is broken is not a breakdown: ink and steel only. */
+.center.scn.rul { --scn-cols: 128px minmax(0, 1.45fr) minmax(0, 1fr) 118px 84px 92px; }
+.rul .scn-row::after { left: 12px; }
+.rul-mode { display: flex; align-items: center; gap: 8px; color: var(--text-3); }
+.rul-mode > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rul-mode .icon { flex: none; }
+.rul-mode.block { font-weight: 600; color: var(--text); }
+.rul-mode.warn { color: var(--text-2); }
+.rul-mode.off { font-weight: 540; color: var(--warning-text); }
+.rul-n { text-align: right; color: var(--text-3); }
+.rul-n b { font-weight: 600; color: var(--text); }
+.rul-why { color: var(--text-2); }
+.rul-ex { text-align: right; color: var(--text-2); }
+.rul-ex.z { color: var(--text-3); }
+.rul-tool { padding-left: 14px; }
+.rul .scn-row > .rul-mode, .rul .scn-row > .rul-tool { min-width: 0; }
+/* The checks of another tool: they unfold, and have no mode. */
+.rul .scn-row.rul-other { --scn-cols: 13px minmax(0, 1.45fr) minmax(0, 1fr) 118px 84px 92px; }
+.rul .rul-other::after { left: 39px; }
+/* By workload. */
+.center.scn.rul-by { --scn-cols: 13px minmax(0, 1fr) minmax(0, 1.7fr) 92px; }
+.rul-by .scn-row::after { left: 39px; }
+.rul-broken { display: flex; gap: 16px; }
+.rul-broken > span { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-2); }
+.rul-broken > span.block { font-weight: 540; color: var(--text); }
+.rul-broken .icon { color: var(--text-3); }
+.rul-broken .block .icon { color: var(--text); }
+.rul-obj { margin: 10px 0 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); }
+/* The tables: who breaks a rule, the rules a workload breaks, the parts of a rule. */
+.rul-t td, .rul-t tbody th { height: 34px; border-bottom: 1px solid var(--r-slab-line-soft); }
+.rul-t tbody tr:last-child > * { border-bottom: 0; }
+.rul-t tr:has(> .says) > :not(.says) { padding-block: 8px; }
+.rul-t .says { padding-block: 8px; }
+.rul-t .r { width: 24%; }
+.rul-t .m { width: 148px; }
+.rul-t .act { width: 104px; padding-right: 0; text-align: right; }
+.rul-t tr:has(> .says) > td.act { padding-block: 5px; }
+.rul-t .btn { height: 24px; padding: 0 9px; }
+/* A rule opened. */
+.rul-lede { margin: 18px 0 0; max-width: 90ch; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }
+.rul-says { margin: 4px 0 0; max-width: 90ch; font-size: 13px; line-height: 19px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
+.rul-says + .ov, .rul-lede + .ov { padding-top: 24px; }
+.sec .rul-c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* As many buttons as rows: only the one of the row looked at shows, over the end of its message,
+   which has the whole width otherwise. */
+.ov-main .rul-t .act { position: relative; width: 0; padding-inline: 0; }
+.ov-main .rul-t .act .btn { position: absolute; top: 5px; right: 0; opacity: 0; background: linear-gradient(var(--r-slab-wash-2), var(--r-slab-wash-2)), var(--app); box-shadow: 0 0 0 8px var(--app); }
+.ov-main .rul-t tr:is(:hover, :focus-within, :has(.on)) .act .btn { opacity: 1; }
+.ov-main .rul-t { width: calc(100% + 6px); margin-left: -6px; }
+.ov-main .rul-t th:first-child { padding-left: 6px; }
+.rul-more { padding: 10px 0 0; color: var(--text-3); }
+.rul-none { margin: 0; font-size: 12.8px; line-height: 19px; color: var(--text-3); text-wrap: pretty; }
+.okv + .rul-none { margin-top: 8px; }
+.rul-exc { padding: 10px 0; border-top: 1px solid var(--r-slab-line-soft); font-size: 12.8px; line-height: 19px; color: var(--text-2); }
+.rul-exc:first-child { padding-top: 0; border-top: 0; }
+.rul-exc p { margin: 0; overflow-wrap: anywhere; }
+.rul-exc .top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rul-exc b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; color: var(--text); }
+.rul-exc .q { color: var(--text-3); }
+.rul-exc .off { font-weight: 540; color: var(--warning-text); }
+.rul-lnk { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: var(--r-radius-tag); background: none; font: inherit; font-size: 12.5px; color: var(--text-2); text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.rul-lnk:hover { color: var(--text); text-decoration-color: currentColor; }
+.ometa .rul-mode { display: inline-flex; font-weight: 540; color: var(--text); }
+.ometa .rul-mode.off { color: var(--warning-text); }
+/* "Change the mode": its menu, under its button or under the "⋯". */
+.dact.rul-modes { position: relative; }
+.rul-modes .chev { display: inline-flex; margin-left: 2px; }
+.dactions .rul-pmenu { top: calc(100% + 6px); bottom: auto; right: 0; left: auto; z-index: 30; width: 372px; }
+.dactions .rul-modes .rul-pmenu { left: 0; right: auto; }
+.pmenu-item.rul-pmode { height: auto; align-items: flex-start; gap: 10px; padding: 8px 10px; text-align: left; white-space: normal; }
+.rul-pmode .icon { flex: none; margin-top: 2px; }
+.rul-pmode > span { flex: 1; min-width: 0; }
+.rul-pmode b { display: block; font-weight: 560; line-height: 18px; color: var(--text); }
+.rul-pmode small { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-3); text-wrap: pretty; }
+.rul-pmode i { flex: none; font-style: normal; font-size: 12px; line-height: 18px; color: var(--text-3); }
+.pmenu-item.rul-pmode:disabled b { color: var(--text-2); }
+/* The popup of an order, the form of an exception and of a new rule. */
+.dialog.protected-confirm.rul-pop, .dialog.protected-confirm:has(.rul-effect) { width: 560px; top: 9%; max-height: calc(88% - var(--space-6)); overflow-y: auto; overscroll-behavior: contain; }
+.rul-now { flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-control); background: var(--well); overflow: hidden; }
+.rul-now .cap { margin: 0; padding: 9px 12px 7px; font-size: 12.5px; font-weight: 540; color: var(--text); }
+.rul-now ul { margin: 0; padding: 0 12px 8px; list-style: none; max-height: 158px; overflow-y: auto; overscroll-behavior: contain; }
+.rul-now li { display: grid; grid-template-columns: minmax(0, 1fr) 96px 110px; align-items: center; gap: 12px; height: 25px; border-top: 1px solid var(--r-slab-line-soft); font-size: 12.5px; font-stretch: 91%; color: var(--text-3); }
+.rul-now li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rul-now li b { font-weight: 540; color: var(--text); }
+.rul-now .rest { margin: 0; padding: 0 12px 9px; font-size: 12.5px; color: var(--text-3); }
+.dialog .write-notes.rul-undo { background: var(--warning-wash); box-shadow: none; }
+.rul-arrow { color: var(--text-3); }
+.rul-form { display: flex; flex-direction: column; gap: 10px; margin: 2px 0; }
+.rul-for { display: flex; flex-direction: column; gap: 6px; }
+.rul-pick { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 10px; align-items: start; padding: 8px 12px; border: 0; border-radius: var(--r-radius-control); background: var(--well); font: inherit; font-size: 13px; line-height: 19px; text-align: left; color: var(--text); cursor: pointer; }
+.rul-pick:hover { background: var(--hover-wash); }
+.rul-pick i { width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 75%, transparent); }
+.rul-pick.on i { box-shadow: inset 0 0 0 4.5px var(--btn-bg); }
+.rul-pick small { grid-column: 2; font-size: 12.5px; color: var(--text-3); }
+.rul-pick small:empty { display: none; }
+.rul-lab { display: block; margin: 0 0 5px; font-size: 12.5px; color: var(--text-3); }
+.dialog p.rul-lab { margin: 0; color: var(--text-2); }
+.rul-field { display: block; width: 100%; min-height: 54px; padding: 6px 10px; border: 0; border-radius: var(--r-radius-control); box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--well); font: inherit; font-size: 13px; line-height: 20px; color: var(--text); caret-color: var(--accent); resize: none; -webkit-user-select: text; user-select: text; }
+.rul-field:focus-visible { outline: none; box-shadow: 0 0 0 var(--focus-ring-width) var(--r-focus); }
+.pf-fields.rul-fields .pf-field { grid-template-columns: 110px 190px minmax(0, 1fr); }
+.rul-select.lsel { justify-self: start; }
+.segm.rul-tools { align-self: flex-start; margin-left: 0; }
+.rul-models { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; border-radius: var(--r-radius-row); outline: none; }
+.rul-model { display: grid; padding: 8px 10px; border-radius: var(--r-radius-row); font-size: 13px; line-height: 19px; color: var(--text); cursor: pointer; }
+.rul-model:hover { background: var(--hover-wash); }
+.rul-model b { font-weight: 560; }
+.rul-model small { font-size: 12.5px; color: var(--text-3); }
+.rul-model.on { background: var(--r-row-cursor); }
+.rul-models:focus-visible .rul-model.on { box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+/* A narrow window: the rule and who breaks it keep the room. */
+@container (max-width: 1080px) {
+  .rul .scn-grid { --scn-cols: 104px minmax(0, 1.6fr) minmax(0, 0.8fr) 96px 62px 80px; column-gap: 10px; }
+  .rul .scn-row.rul-other { --scn-cols: 13px minmax(0, 1.6fr) minmax(0, 0.8fr) 96px 62px 80px; }
+  .center.scn.rul-by .scn-grid { --scn-cols: 13px minmax(0, 1fr) minmax(0, 1.4fr) 80px; }
+  .rul-tool { padding-left: 6px; }
+}

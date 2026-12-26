@@ -1,7 +1,7 @@
-//! The page "Scan results" (X1 to X8 of `docs/behaviour.md`), without drawing: its tabs, its
-//! filters, what it asks the host, its lines with their words, its current row and its keys. It
-//! is drawn by [`crate::ui::scans`]. The tab "Scans" of a workload is in [`tab`], its Markdown
-//! in [`copy`].
+//! The page "Scan results" (X1 to X8 of `docs/behaviour.md`), without drawing: its filters, what
+//! it asks the host, its lines with their words, its current row and its keys. It is drawn by
+//! [`crate::ui::scans`]. The tab "Scans" of a workload is in [`tab`], the Markdown of the page in
+//! [`copy`]. The rules that are broken are on the page "Compliance" ([`crate::compliance`]).
 //!
 //! The core brings the reports to what runs ([`kd_api::scans`]); the page puts them in words
 //! ([`page`]). Nothing here says that something is safe: an image without a report is listed as
@@ -9,21 +9,20 @@
 //!
 //! # Keys, while the page has the focus
 //!
-//! `1` and `2` the tabs, `j` `k` and the arrows the rows, Enter and → unfold and ← folds, Enter
-//! on a workload opens it, `f` keeps what has a fix, `y` copies the page, `r` reads again.
+//! `j` `k` and the arrows the rows, Enter and → unfold and ← folds, Enter on a workload opens it,
+//! `f` keeps what has a fix, `y` copies the page, `r` reads again.
 
 pub mod copy;
 pub mod tab;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use kd_api::codes::param;
 use kd_api::detail::DetailTab;
 use kd_api::resources::KindList;
 use kd_api::scans::{
-    FlawCounts, FlawPlace, FlawSeverity, ImageFixes, ImageScan, PackageUpdate, RuleObject,
-    RuleOutcome, RuleScan, RuleSource, SCAN_OLD_MS, ScanDoubt, ScanGap, ScanPart, ScanRead,
-    ScanTools, ScansReport,
+    FlawCounts, FlawPlace, FlawSeverity, ImageFixes, ImageScan, PackageUpdate, RuleOutcome,
+    RuleSource, SCAN_OLD_MS, ScanDoubt, ScanGap, ScanRead, ScansReport,
 };
 use kd_api::upgrade::GapWhy;
 use kd_api::view::TableId;
@@ -42,45 +41,10 @@ const PAGE: usize = 10;
 /// The reports of images read at each click, as the host does.
 const MORE_IMAGES: u32 = 20;
 
-/// Most names of a cell: the others are counted.
-const MAX_NAMES: usize = 3;
-
 /// Most characters of the digest of an image that show.
 const DIGEST: usize = "@sha256:".len() + 12;
 
 // ---------------------------------------------------------------- what the UI owns
-
-/// The tabs of the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ScansTab {
-    /// The images that run, and their vulnerabilities.
-    #[default]
-    Images,
-    /// The rules that are broken.
-    Rules,
-}
-
-impl ScansTab {
-    /// The tabs of a cluster that has `tools`, in order (keys `1` and `2`).
-    pub fn of(tools: ScanTools) -> Vec<ScansTab> {
-        let served = [
-            (tools.images, ScansTab::Images),
-            (tools.rules(), ScansTab::Rules),
-        ];
-        served
-            .into_iter()
-            .filter_map(|(is, tab)| is.then_some(tab))
-            .collect()
-    }
-
-    /// Its title.
-    pub fn key(self) -> &'static str {
-        match self {
-            ScansTab::Images => keys::TAB_IMAGES,
-            ScansTab::Rules => keys::TAB_RULES,
-        }
-    }
-}
 
 /// The severities the page keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,14 +68,6 @@ impl Floor {
             Floor::All => keys::FLOOR_ALL,
             Floor::Serious => keys::FLOOR_SERIOUS,
             Floor::Critical => keys::FLOOR_CRITICAL,
-        }
-    }
-
-    fn keeps(self, severity: FlawSeverity) -> bool {
-        match self {
-            Floor::All => true,
-            Floor::Serious => severity <= FlawSeverity::High,
-            Floor::Critical => severity == FlawSeverity::Critical,
         }
     }
 
@@ -207,29 +163,11 @@ fn is_refused(image: &ImageScan, gaps: &[ScanGap]) -> bool {
     image.counts.is_none() && image.doubt.is_none() && gaps.iter().any(here)
 }
 
-/// The number of a tab. `None`: a zero there would only say that nothing was read.
-pub fn tab_count(report: &ScansReport, tab: ScansTab) -> Option<usize> {
-    let refused = |images: bool| {
-        let mut gaps = report.gaps.iter();
-        gaps.any(|gap| (gap.read == ScanRead::Images) == images)
-    };
-    let (count, unknown) = match tab {
-        ScansTab::Images => (report.images_total as usize, refused(true)),
-        ScansTab::Rules => {
-            let unknown = refused(false) || report.rules_lost.is_some();
-            (report.rules.len(), unknown)
-        }
-    };
-    (report.read_at.is_some() && (count > 0 || !unknown)).then_some(count)
-}
-
 /// What is unfolded on the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unfolded {
     /// An image, by its name.
     Image(String),
-    /// A rule, by who wrote it and its name.
-    Rule(RuleSource, String),
 }
 
 impl Unfolded {
@@ -237,10 +175,6 @@ impl Unfolded {
     pub fn id(&self) -> String {
         match self {
             Unfolded::Image(image) => format!("scn-image-{image}"),
-            Unfolded::Rule(RuleSource::Trivy, policy) => format!("scn-check-{policy}"),
-            Unfolded::Rule(RuleSource::Policy(engine), policy) => {
-                format!("scn-policy-{engine}-{policy}")
-            }
         }
     }
 }
@@ -248,8 +182,6 @@ impl Unfolded {
 /// What the UI owns about the page.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ScansUi {
-    /// The tab the user went to ([`shown_tab`] is the one that shows).
-    pub tab: ScansTab,
     /// The severities.
     pub floor: Floor,
     /// Only the images with a fix.
@@ -262,16 +194,6 @@ pub struct ScansUi {
     pub groups: BTreeSet<Group>,
     /// The rows on screen ([`stops`]), there while a key is handled only.
     pub stops: Vec<Stop>,
-}
-
-/// The tab that shows: the one the user went to when the cluster has it.
-pub fn shown_tab(tools: ScanTools, ui: &ScansUi) -> ScansTab {
-    let tabs = ScansTab::of(tools);
-    tabs.iter()
-        .copied()
-        .find(|tab| *tab == ui.tab)
-        .or(tabs.first().copied())
-        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- what is asked
@@ -289,10 +211,7 @@ pub struct Asked {
 pub fn wanted(ui: &UiState) -> Option<Asked> {
     (ui.screen == Screen::Scans).then(|| Asked {
         namespaces: ui.namespace.iter().map(str::to_string).collect(),
-        image: match &ui.scans.unfolded {
-            Some(Unfolded::Image(image)) => Some(image.clone()),
-            _ => None,
-        },
+        image: (ui.scans.unfolded.as_ref()).map(|Unfolded::Image(image)| image.clone()),
     })
 }
 
@@ -458,40 +377,6 @@ pub struct ImagePanel {
     pub more: Option<String>,
 }
 
-/// A rule.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuleRow {
-    /// Its DOM key.
-    pub id: String,
-    /// What is unfolded with it.
-    pub on: Unfolded,
-    /// Its name.
-    pub name: String,
-    /// Its title.
-    pub title: String,
-    /// "warning", "not checked", and what that means.
-    pub tag: Option<(String, String)>,
-    /// The first objects that break it.
-    pub who: String,
-    /// How many there are.
-    pub objects: String,
-    /// How bad it is to break it.
-    pub severity: String,
-    /// Who wrote it.
-    pub tool: String,
-    /// The objects, once unfolded.
-    pub panel: Option<RulePanel>,
-}
-
-/// What is under an unfolded rule.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RulePanel {
-    /// The objects.
-    pub objects: Vec<ObjectRow>,
-    /// "And 14 other objects."
-    pub more: Option<String>,
-}
-
 /// A folded line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fold {
@@ -516,8 +401,6 @@ pub enum Line {
     Section(String, usize),
     /// An image.
     Image(Box<ImageRow>),
-    /// A rule.
-    Rule(Box<RuleRow>),
     /// A folded line.
     Fold(Fold),
     /// A sentence.
@@ -540,8 +423,6 @@ pub struct GapText {
 /// The page in words.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
-    /// The tab.
-    pub tab: ScansTab,
     /// The answer in one sentence.
     pub lede: String,
     /// The sentences under it.
@@ -579,7 +460,7 @@ fn number(count: usize) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX)
 }
 
-fn safe(text: &str) -> String {
+pub(crate) fn safe(text: &str) -> String {
     display_safe(text).into_owned()
 }
 
@@ -599,16 +480,16 @@ pub fn page(
 }
 
 /// The words of the page and of the tab.
-struct Words<'a> {
-    catalog: &'a Catalog,
-    now: UnixMillis,
+pub(crate) struct Words<'a> {
+    pub(crate) catalog: &'a Catalog,
+    pub(crate) now: UnixMillis,
     /// Every row is unfolded: the page is copied.
-    all: bool,
+    pub(crate) all: bool,
 }
 
 impl Words<'_> {
     fn shown(&self, report: &ScansReport, ui: &ScansUi) -> Option<Shown> {
-        if !report.tools.any() {
+        if !report.tools.images {
             let note = if report.tools_unknown {
                 keys::TOOLS_UNKNOWN
             } else {
@@ -618,43 +499,28 @@ impl Words<'_> {
                 .then(|| Shown::Nothing(self.text(keys::EMPTY), self.text(note)));
         }
         report.read_at?;
-        let tab = shown_tab(report.tools, ui);
-        let gaps = report
-            .gaps
-            .iter()
-            .filter(|gap| (gap.read == ScanRead::Images) == (tab == ScansTab::Images))
-            .map(|gap| self.gap(gap))
-            .collect();
-        let page = match tab {
-            ScansTab::Images => Page {
-                tab,
-                lede: self.images_lede(report),
-                facts: self.images_facts(report),
-                gaps,
-                lines: self.images(report, ui),
-                limits: self.images_limits(report),
-            },
-            ScansTab::Rules => Page {
-                tab,
-                lede: self.rules_lede(report),
-                facts: self.rules_facts(report),
-                gaps,
-                lines: self.rules(report, ui),
-                limits: self.rules_limits(report),
-            },
+        let page = Page {
+            lede: self.images_lede(report),
+            facts: self.images_facts(report),
+            gaps: (report.gaps.iter())
+                .filter(|gap| gap.read == ScanRead::Images)
+                .map(|gap| self.gap(gap))
+                .collect(),
+            lines: self.images(report, ui),
+            limits: self.images_limits(report),
         };
         Some(Shown::Page(Box::new(page)))
     }
 
-    fn text(&self, key: &str) -> String {
+    pub(crate) fn text(&self, key: &str) -> String {
         self.catalog.text(key)
     }
 
-    fn with(&self, key: &str, values: &[(&str, &str)]) -> String {
+    pub(crate) fn with(&self, key: &str, values: &[(&str, &str)]) -> String {
         self.catalog.text_with(key, values)
     }
 
-    fn counted(&self, key: &str, count: u32, values: &[(&str, &str)]) -> String {
+    pub(crate) fn counted(&self, key: &str, count: u32, values: &[(&str, &str)]) -> String {
         self.catalog.text_count(key, u64::from(count), values)
     }
 
@@ -666,7 +532,7 @@ impl Words<'_> {
         })
     }
 
-    fn num(&self, count: u32) -> Num {
+    pub(crate) fn num(&self, count: u32) -> Num {
         Num {
             text: self.catalog.count(u64::from(count)),
             quiet: count == 0,
@@ -674,7 +540,7 @@ impl Words<'_> {
     }
 
     /// Why something was not read.
-    fn why(&self, why: GapWhy, user: Option<&str>) -> String {
+    pub(crate) fn why(&self, why: GapWhy, user: Option<&str>) -> String {
         match (why, user) {
             (GapWhy::Forbidden, Some(user)) => {
                 self.with(why_keys::WHY_REFUSED, &[(param::USER, &safe(user))])
@@ -724,7 +590,7 @@ impl Words<'_> {
             .collect()
     }
 
-    fn severity(&self, severity: FlawSeverity) -> String {
+    pub(crate) fn severity(&self, severity: FlawSeverity) -> String {
         self.text(match severity {
             FlawSeverity::Critical => keys::SEVERITY_CRITICAL,
             FlawSeverity::High => keys::SEVERITY_HIGH,
@@ -1115,118 +981,8 @@ impl Words<'_> {
         limits
     }
 
-    // ------------------------------------------------------------ the rules
-
-    fn rules_lede(&self, report: &ScansReport) -> String {
-        let broken = |rule: &&RuleScan| rule.outcome != RuleOutcome::Error;
-        let policies: Vec<&RuleScan> = report
-            .rules
-            .iter()
-            .filter(|rule| rule.source != RuleSource::Trivy)
-            .filter(broken)
-            .collect();
-        if !policies.is_empty() {
-            let count = number(policies.len());
-            let rules = self.catalog.text_count(keys::LEDE_POLICIES, count, &[]);
-            // An object that breaks two of them counts once, so all of them must be there.
-            let whole = policies
-                .iter()
-                .all(|rule| rule.total as usize <= rule.objects.len());
-            if !whole {
-                return rules;
-            }
-            let objects: HashSet<(&str, Option<&str>, &str)> = policies
-                .iter()
-                .flat_map(|rule| &rule.objects)
-                .filter(|object| object.outcome != RuleOutcome::Error)
-                .map(|object| (&*object.kind, object.namespace.as_deref(), &*object.name))
-                .collect();
-            let count = number(objects.len());
-            return self
-                .catalog
-                .text_count(keys::LEDE_BY, count, &[("rules", &rules)]);
-        }
-        let checks = report.rules.iter().filter(broken).count();
-        if checks > 0 {
-            return self
-                .catalog
-                .text_count(keys::LEDE_CHECKS, number(checks), &[]);
-        }
-        let refused = report.gaps.iter().any(|gap| gap.read != ScanRead::Images);
-        self.text(if refused || report.rules_lost.is_some() {
-            keys::LEDE_RULES_UNREADABLE
-        } else {
-            keys::LEDE_NO_RULE
-        })
-    }
-
-    fn rules_facts(&self, report: &ScansReport) -> Vec<String> {
-        let mut facts = Vec::new();
-        if report.rules_read.left() > 0 {
-            let values = [report.rules_read.read, report.rules_read.total]
-                .map(|count| self.catalog.count(u64::from(count)));
-            let values = [("read", &*values[0]), ("total", &*values[1])];
-            facts.push(self.with(keys::FACT_RULES, &values));
-        }
-        if let Some(lost) = &report.rules_lost {
-            facts.push(self.counted(keys::RULES_LOST, lost.count, &[]));
-            facts.push(self.why(lost.why, None));
-        }
-        facts
-    }
-
-    fn rules(&self, report: &ScansReport, ui: &ScansUi) -> Vec<Line> {
-        let mut lines = Vec::new();
-        for (title, trivy) in [(keys::SEC_POLICIES, false), (keys::SEC_CHECKS, true)] {
-            let rules: Vec<&RuleScan> = report
-                .rules
-                .iter()
-                .filter(|rule| (rule.source == RuleSource::Trivy) == trivy)
-                .filter(|rule| ui.floor.keeps(rule.severity))
-                .collect();
-            if !rules.is_empty() {
-                lines.push(Line::Section(self.text(title), rules.len()));
-                let rows = rules.into_iter().map(|rule| self.rule(rule, ui));
-                lines.extend(rows.map(|row| Line::Rule(Box::new(row))));
-            }
-        }
-        if lines.is_empty() && !report.rules.is_empty() {
-            lines.push(Line::Text(self.text(keys::NO_RULE_LEFT)));
-        }
-        let left = report.rules_read.left();
-        if left > 0 {
-            let more = (!report.reading_whole).then(|| self.text(keys::READ_NEXT));
-            lines.push(Line::Left(self.counted(keys::RULES_LEFT, left, &[]), more));
-        }
-        lines
-    }
-
-    fn rule(&self, rule: &RuleScan, ui: &ScansUi) -> RuleRow {
-        let on = Unfolded::Rule(rule.source.clone(), rule.policy.clone());
-        let names: Vec<String> = rule
-            .objects
-            .iter()
-            .take(MAX_NAMES)
-            .map(|object| safe(&object.name))
-            .collect();
-        let rest = (rule.total as usize) > names.len();
-        let open = self.all || ui.unfolded.as_ref() == Some(&on);
-        RuleRow {
-            id: on.id(),
-            name: safe(&rule.policy),
-            title: safe(&rule.title),
-            tag: self.outcome(rule.outcome),
-            who: names.join(", ") + if rest { "…" } else { "" },
-            objects: self.catalog.count(u64::from(rule.total)),
-            severity: self.severity(rule.severity),
-            tool: tool(&rule.source),
-            panel: open.then(|| self.rule_panel(rule, &on)),
-            on,
-        }
-    }
-
     /// The tag of a rule that is not plainly broken, and what it means.
-    fn outcome(&self, outcome: RuleOutcome) -> Option<(String, String)> {
+    pub(crate) fn outcome(&self, outcome: RuleOutcome) -> Option<(String, String)> {
         let (tag, title) = match outcome {
             RuleOutcome::Fail => return None,
             RuleOutcome::Warn => (keys::WARNS, keys::WARNS_TITLE),
@@ -1234,60 +990,13 @@ impl Words<'_> {
         };
         Some((self.text(tag), self.text(title)))
     }
-
-    fn rule_panel(&self, rule: &RuleScan, on: &Unfolded) -> RulePanel {
-        let row = |object: &RuleObject| {
-            let namespace = object.namespace.as_deref().unwrap_or_default();
-            ObjectRow {
-                id: format!("{}/{}/{namespace}/{}", on.id(), object.kind, object.name),
-                name: safe(&object.name),
-                kind: safe(&object.kind),
-                namespace: safe(namespace),
-                key: object.key.clone(),
-                says: safe(&object.message),
-                unchecked: object.outcome == RuleOutcome::Error,
-            }
-        };
-        let more = (rule.total as usize).saturating_sub(rule.objects.len());
-        RulePanel {
-            objects: rule.objects.iter().map(row).collect(),
-            more: (more > 0).then(|| {
-                self.catalog
-                    .text_count(keys::MORE_OBJECTS, number(more), &[])
-            }),
-        }
-    }
-
-    fn rules_limits(&self, report: &ScansReport) -> Vec<String> {
-        let mut tools: Vec<String> = report
-            .rules
-            .iter()
-            .filter(|rule| rule.source != RuleSource::Trivy)
-            .map(|rule| tool(&rule.source))
-            .filter(|tool| tool != "–")
-            .collect::<BTreeSet<String>>()
-            .into_iter()
-            .collect();
-        if report.tools.checks {
-            tools.push(TRIVY_OPERATOR.to_string());
-        }
-        let mut limits = Vec::new();
-        if !tools.is_empty() {
-            limits.push(self.with(keys::LIMIT_FROM, &[("tools", &tools.join(", "))]));
-        }
-        limits.push(self.text(keys::LIMIT_LISTED));
-        if report.idle > 0 {
-            limits.push(self.counted(keys::LIMIT_IDLE, report.idle, &[]));
-        }
-        limits
-    }
 }
 
 /// The name of the tool that writes about the images. Never translated.
 const TRIVY_OPERATOR: &str = "Trivy Operator";
 
 /// Who wrote a rule, as people write it: `kyverno` is Kyverno.
-fn tool(source: &RuleSource) -> String {
+pub(crate) fn tool(source: &RuleSource) -> String {
     let engine = match source {
         RuleSource::Trivy => return "Trivy".to_string(),
         RuleSource::Policy(engine) => safe(engine),
@@ -1360,10 +1069,6 @@ pub fn stops(page: &Page) -> Vec<Stop> {
                 let runs = row.panel.as_ref().map(|panel| &panel.runs);
                 (&row.id, &row.on, runs)
             }
-            Line::Rule(row) => {
-                let objects = row.panel.as_ref().map(|panel| &panel.objects);
-                (&row.id, &row.on, objects)
-            }
             Line::Fold(fold) => {
                 stops.push(Stop {
                     id: fold.group.id().to_string(),
@@ -1406,17 +1111,6 @@ pub fn current_id(page: &Page, ui: &ScansUi) -> Option<String> {
     let stops = stops(page);
     let at = current(&stops, ui.selected.as_ref());
     stops.get(at).map(|stop| stop.id.clone())
-}
-
-/// Shows a tab.
-pub fn set_tab(ui: &mut UiState, tab: ScansTab) {
-    if ui.scans.tab != tab {
-        ui.scans.tab = tab;
-        ui.scans.selected = None;
-        ui.scans.unfolded = None;
-        // "Copied" was about the other tab.
-        ui.live.copied = None;
-    }
 }
 
 /// Keeps the severities of `floor`.
@@ -1472,18 +1166,13 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshScans)
 }
 
-/// Reads the next whole reports of the tab.
-pub fn read_more(tab: ScansTab) -> Vec<Effect> {
-    send(Command::ReadMoreScans {
-        part: match tab {
-            ScansTab::Images => ScanPart::Images,
-            ScansTab::Rules => ScanPart::Rules,
-        },
-    })
+/// Reads the next whole reports.
+pub fn read_more() -> Vec<Effect> {
+    send(Command::ReadMoreScans)
 }
 
-/// The tab of a digit key, by the character it produces or by its place (AZERTY).
-pub fn tab_key(input: &KeyInput) -> Option<ScansTab> {
+/// The digit of a key, by the character it produces or by its place (AZERTY).
+pub(crate) fn digit(input: &KeyInput) -> Option<u8> {
     if input.command || input.alt {
         return None;
     }
@@ -1491,11 +1180,7 @@ pub fn tab_key(input: &KeyInput) -> Option<ScansTab> {
         KeyName::Char(text) => text.parse::<u8>().ok(),
         _ => None,
     };
-    match produced.or(input.digit)? {
-        1 => Some(ScansTab::Images),
-        2 => Some(ScansTab::Rules),
-        _ => None,
-    }
+    produced.or(input.digit)
 }
 
 /// Keys while the page has the focus (see the module documentation).
@@ -1505,10 +1190,6 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
             return KeyOutcome::handled(crate::keys::close_detail(ui));
         }
         return KeyOutcome::ignored();
-    }
-    if let Some(tab) = tab_key(input) {
-        set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());

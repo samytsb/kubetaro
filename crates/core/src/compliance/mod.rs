@@ -33,5 +33,5 @@ pub use self::board::{ComplianceBoard, Listed};
 pub use self::exception::also_covered;
 pub use self::orders::{OrderContext, read_order, send_order};
 pub use self::read::{Definitions, NotRead, PolicyKind, PolicyKinds, gap, read_definitions};
-pub use self::refusal::{NamedRule, refused_by};
+pub use self::refusal::refused_by;
 pub use self::starter::{STARTERS, Starter, starters};
