@@ -2101,6 +2101,27 @@ mod tests {
         crate::protected::action_guarded(&ui_of(dom), &data.peek().protected)
     }
 
+    /// The picker over a dialog: the rest of the window stays out of reach (the search row
+    /// opens the palette, which closes the picker: the dialog would come back over it). With no
+    /// dialog under it, the sidebar can be used.
+    #[test]
+    fn the_sidebar_is_inert_while_the_picker_covers_a_dialog() {
+        let parts = ["class=\"search\"", "class=\"side-nav\"", "class=\"more\""];
+        let inert = |html: &str, part: &str| {
+            let tag = &html[html.find(part).expect(part)..];
+            tag[..tag.find('>').expect("its end")].contains("inert")
+        };
+        let open = |view: &View| view.update(|ui| crate::keys::open_picker(ui, None));
+        let (_, over_popup, mut dom) = over_a_popup();
+        let html = act(&mut dom, &over_popup, open);
+        assert!(parts.iter().all(|part| inert(&html, part)), "{html}");
+        let source = Source::fixture(crate::fixture::screen_two());
+        let app = app(source, UiState::default());
+        let mut dom = window(&app);
+        let html = act(&mut dom, &app, open);
+        assert!(!parts.iter().any(|part| inert(&html, part)), "{html}");
+    }
+
     /// A popup that comes back from under another dialog waits again too.
     #[test]
     fn the_popup_that_comes_back_from_under_another_dialog_waits_again() {

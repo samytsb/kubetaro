@@ -291,7 +291,8 @@ Over the scrim of a dialog four things stay at full contrast: the strip of the t
 lights, the context switcher, the language button and the pill, so that you always read
 which cluster is open and "Protégé". The switcher and the language button stay usable; the
 pill is inert, like the rest of the main panel. The picker takes the place of the dialog while
-it is open; closed without another context, it gives the dialog back.
+it is open, and the rest of the sidebar stays inert; closed without another context, it gives
+the dialog back.
 
 "Redirections de port", the last entry of "Network" in the sidebar, opens the page of
 the port-forwards of the context (L8); the entry shows the number running. The top

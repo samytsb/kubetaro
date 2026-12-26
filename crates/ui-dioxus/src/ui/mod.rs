@@ -1857,7 +1857,11 @@ pub fn App() -> Element {
             {sidebar::render(&view)}
             // The context picker fills the main panel (frame A7): no main bar.
             if view.ui.picker.open {
-                div { class: "main triage on-slab", "inert": inert, {picker::render(&view)} }
+                div {
+                    class: "main triage on-slab",
+                    "inert": dialog_shown(&view).then_some("true"),
+                    {picker::render(&view)}
+                }
             } else {
                 div { class: main_class, "inert": inert,
                     {mainbar::render(&view)}
@@ -1985,16 +1989,28 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
 /// assistant, the command
 /// palette or the shortcuts sheet): the main panel, the entries of the sidebar and the
 /// parts of its foot but the language button (rule L4). The focus stays in the dialog.
+///
+/// The open context picker takes the place of the dialog, and nothing else can be used: the
+/// palette would close it, and the dialog come back over the palette.
 pub fn behind_inert(view: &View) -> Option<&'static str> {
-    (modal(&view.ui, &view.frame).is_some()
+    let waits = || {
+        let mut under = view.clone();
+        under.ui.picker.open = false;
+        dialog_shown(&under)
+    };
+    (dialog_shown(view) || (view.ui.picker.open && waits())).then_some("true")
+}
+
+/// Whether a dialog is on screen, with its scrim.
+fn dialog_shown(view: &View) -> bool {
+    modal(&view.ui, &view.frame).is_some()
         || protected::dialog_open(view)
         || diagnostic_shown(view)
         || incident_shown(view)
         || assistant_settings::shown(view)
         || prometheus_setting::shown(view)
         || view.ui.palette.open
-        || view.ui.shortcuts_open)
-        .then_some("true")
+        || view.ui.shortcuts_open
 }
 
 /// Whether the preview of the diagnostic report shows: it is open, and neither the
