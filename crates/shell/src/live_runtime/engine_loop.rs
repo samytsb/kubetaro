@@ -47,6 +47,7 @@ use crate::protected::{
 };
 use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
+use crate::scaling::ScalingHost;
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,
@@ -185,6 +186,8 @@ pub(crate) struct EngineLoop {
     reach: ReachHost,
     /// What keeps the object of the detail that is being deleted.
     deletion: DeletionHost,
+    /// The road of a scale-up from the object of the open detail, and the room for a Pod.
+    scaling: ScalingHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
     /// How full the volumes of the claims are, while they show.
@@ -282,6 +285,7 @@ impl EngineLoop {
             rollout: RolloutHost::new(),
             reach: ReachHost::new(),
             deletion: DeletionHost::new(),
+            scaling: ScalingHost::new(),
             usage_history: UsageHistoryHost::new(),
             volume_usage: VolumeUsageHost::new(),
             volume_watch: VolumeWatch::default(),
@@ -447,6 +451,11 @@ impl EngineLoop {
         }
         let generation = self.engine.generation();
         let deletion_sent = self.deletion.flush(generation, &self.channels);
+        let kinds = self.kinds.kinds();
+        if let Some(task) = self.scaling.tick(now, connected, state, kinds) {
+            let _ = self.io.send(IoCommand::Scaling(task));
+        }
+        let scaling_sent = self.scaling.flush(generation, &self.channels);
         if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::UsageHistory(task));
         }
@@ -522,6 +531,7 @@ impl EngineLoop {
             || rollout_sent
             || reach_sent
             || deletion_sent
+            || scaling_sent
             || history_sent
             || volumes_sent
             || access_sent
@@ -813,6 +823,9 @@ impl EngineLoop {
                 if let Some(task) = self.deletion.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Deletion(task));
                 }
+                if let Some(task) = self.scaling.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Scaling(task));
+                }
             }
         }
     }
@@ -1088,6 +1101,7 @@ impl EngineLoop {
                 self.rollout.session_ended();
                 self.reach.session_ended();
                 self.deletion.session_ended();
+                self.scaling.session_ended();
                 self.usage_history.session_ended();
                 self.volume_usage.session_ended();
                 self.volume_watch.session_ended();
@@ -1110,6 +1124,7 @@ impl EngineLoop {
                     self.rollout.kind_feed(feed);
                     self.reach.kind_feed(feed, now);
                     self.deletion.kind_feed(feed, now);
+                    self.scaling.kind_feed(feed, now);
                 }
                 self.kinds.apply(input);
                 if namespaces {
@@ -1162,6 +1177,7 @@ impl EngineLoop {
                     self.rollout.acted(now);
                     self.reach.acted(now);
                     self.deletion.acted(now);
+                    self.scaling.acted(now);
                 }
                 if matches!(input, ProtectedInput::Delete { .. }) {
                     self.deletion.acted(now);
@@ -1175,6 +1191,12 @@ impl EngineLoop {
                 }
             }
             EngineInput::Deletion(input) => self.deletion.apply(input, self.engine.state(), now),
+            EngineInput::Scaling(input) => {
+                let (state, kinds) = (self.engine.state(), self.kinds.kinds());
+                if let Some(task) = self.scaling.apply(input, state, kinds, now) {
+                    let _ = self.io.send(IoCommand::Scaling(task));
+                }
+            }
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::VolumeUsage(input) => self.volume_usage.apply(input, now),
             EngineInput::VolumeWatch(input) => self.volume_watch.apply(input, now),
@@ -1296,6 +1318,7 @@ impl EngineLoop {
                     self.rollout.session_ended();
                     self.reach.session_ended();
                     self.deletion.session_ended();
+                    self.scaling.session_ended();
                     self.usage_history.session_ended();
                     self.volume_usage.session_ended();
                     self.volume_watch.session_ended();

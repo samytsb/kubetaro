@@ -1821,7 +1821,7 @@ pub fn drawer_double_click(ui: &mut UiState) -> Vec<Effect> {
 }
 
 /// The object whose "Why?" is read from its summary (an Application, a Certificate, an object
-/// that is being deleted)
+/// that is being deleted, a Pod that waits for room)
 /// when the chain keys apply to it: the Why tab of its detail, or the pane of the
 /// Issues screen. `None`: the keys apply to the chain of the core
 /// ([`crate::state::ChainUi`]).
@@ -1874,11 +1874,16 @@ pub(crate) fn toggle_other_leads(ui: &mut UiState) {
 }
 
 /// The tab "Open <kind> ↵" of a "Why?" shows: the Why tab of a Pod that keeps a Service from
-/// answering, where the explanation goes on; the Overview of any other object.
+/// answering, or that a scale-up waits for, where the explanation goes on; the Overview of any
+/// other object.
 pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
     let leaving = ui.detail.as_ref().is_some_and(|detail| detail.leaving);
-    let from_a_way =
-        !leaving && summary_target(ui).is_some_and(|start| kd_api::reach::has_reach(start.kind));
+    let goes_on = |kind: Kind| {
+        kd_api::reach::has_reach(kind)
+            || kd_api::scaling::has_scaling(kind)
+            || kd_api::scaling::may_scale(kind)
+    };
+    let from_a_way = !leaving && summary_target(ui).is_some_and(|start| goes_on(start.kind));
     if from_a_way && target.kind == Kind::Pod {
         DetailTab::Why
     } else {
@@ -2436,8 +2441,9 @@ pub fn copy_detail_chain(ui: &mut UiState, known: bool) -> Vec<Effect> {
         return vec![Effect::CopyDetailChain];
     }
     let key = detail.key.clone();
-    // The Why tab of an object that is being deleted shows no chain to wait for.
-    let why = !detail.leaving && detail.tabs().contains(&DetailTab::Why);
+    // The Why tab of an object that is being deleted, or of a Pod that waits for room, shows no
+    // chain to wait for.
+    let why = !detail.leaving && !detail.waits && detail.tabs().contains(&DetailTab::Why);
     let table = ui.active_table();
     let mut effects = if why {
         select_tab(ui, table, DetailTab::Why)

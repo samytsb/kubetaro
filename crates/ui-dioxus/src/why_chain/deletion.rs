@@ -758,7 +758,7 @@ impl Drawn<'_> {
 }
 
 /// `count` and `more`, as a number of the catalog.
-fn total(count: usize, more: u32) -> u32 {
+pub(super) fn total(count: usize, more: u32) -> u32 {
     u32::try_from(count)
         .unwrap_or(u32::MAX)
         .saturating_add(more)

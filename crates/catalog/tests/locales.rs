@@ -323,6 +323,7 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend(kd_catalog::changes::all_keys());
     keys.extend_from_slice(kd_catalog::deletion::ALL_KEYS);
     keys.extend(kd_catalog::deletion::known_keys());
+    keys.extend_from_slice(kd_catalog::scaling::ALL_KEYS);
     keys.extend(api_keys());
     keys
 }

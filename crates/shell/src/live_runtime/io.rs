@@ -81,6 +81,7 @@ use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
 use super::reach_io::ReachTasks;
 use super::rollout_io::RolloutTasks;
+use super::scaling_io::ScalingTasks;
 use super::second_cluster::SecondCluster;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
@@ -211,6 +212,8 @@ struct Io {
     reach: ReachTasks,
     /// The read of what keeps an object being deleted.
     deletion: DeletionTasks,
+    /// The read of the road of a scale-up.
+    scaling: ScalingTasks,
     /// The read of the Prometheus of the cluster.
     usage_history: UsageHistoryTasks,
     /// The reading of the volumes of the claims.
@@ -257,6 +260,7 @@ impl Io {
         let rollout = RolloutTasks::new(context.inputs.clone());
         let reach = ReachTasks::new(context.inputs.clone());
         let deletion = DeletionTasks::new(context.inputs.clone());
+        let scaling = ScalingTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let volume_usage = VolumeUsageTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
@@ -302,6 +306,7 @@ impl Io {
             rollout,
             reach,
             deletion,
+            scaling,
             usage_history,
             volume_usage,
             access,
@@ -733,6 +738,7 @@ impl Io {
         self.rollout.cancel();
         self.reach.cancel();
         self.deletion.cancel();
+        self.scaling.cancel();
         self.usage_history.cancel();
         self.volume_usage.end_session();
         self.access.cancel();
@@ -819,6 +825,9 @@ impl Io {
                     }
                     Some(IoCommand::Deletion(task)) => {
                         self.deletion.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Scaling(task)) => {
+                        self.scaling.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::UsageHistory(task)) => {
                         self.usage_history

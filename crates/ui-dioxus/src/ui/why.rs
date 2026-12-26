@@ -1,8 +1,9 @@
 //! The shared "Why?" component: one look for the issue pane of the Issues screen and the
 //! Why tab of a detail, whatever the object. It draws the model of [`crate::why_chain`], filled by one of
-//! its five adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
+//! its six adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
 //! Application, a cert-manager Certificate, the way of a request (a Service, an Ingress, an
-//! HTTPRoute), what keeps an object that is being deleted (any kind).
+//! HTTPRoute), what keeps an object that is being deleted (any kind), the road of a scale-up (an
+//! autoscaler, an object of KEDA, a workload they drive).
 //!
 //! Top to bottom: the header (an eyebrow with the severity and "since HH:MM", the cause
 //! as a 17 px sentence, "Root cause" and "Affected"), a "Why" rule with the live
@@ -61,10 +62,11 @@ use crate::keys::{
 };
 use crate::state::{Region, Screen};
 use crate::why_chain::{
-    ArgoInput, CertInput, DeletionInput, DocumentView, Gravity, NodeIcon, NodeInput, OtherLeads,
-    OtherRow, Place, ReachInput, STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode,
-    WhyState, WhyStep, argo_chain, cert_chain, deletion_chain, document_chain, double_click_object,
-    focus_order, gravity_text, node_chain, node_objects, reach_chain, steps, waiting_heading,
+    ArgoInput, CertInput, DeletionInput, DocumentView, Gravity, HELD_CAUSE, NodeIcon, NodeInput,
+    OtherLeads, OtherRow, Place, ReachInput, STEPS_ACROSS, ScalingInput, WhyChain, WhyEdge,
+    WhyGroup, WhyLine, WhyNode, WhyState, WhyStep, argo_chain, cert_chain, deletion_chain,
+    document_chain, double_click_object, focus_order, gravity_text, node_chain, node_objects,
+    reach_chain, scaling_chain, steps, waiting_heading,
 };
 
 /// Where the component is drawn.
@@ -114,6 +116,9 @@ enum Source {
     Reach(ObjectKey),
     /// An object that is being deleted, whatever its kind, from what the host read of it.
     Deletion(ObjectKey),
+    /// An autoscaler, an object of KEDA or a workload, from the road of a scale-up the host
+    /// followed; a Pod that waits for room, from its end.
+    Scaling(ObjectKey),
     /// The issue highlighted on the Issues screen.
     Issue,
 }
@@ -124,12 +129,14 @@ fn summary_source(key: ObjectKey) -> Option<Source> {
         Kind::Resource(id) if id == argo::applications() => Some(Source::Argo(key)),
         Kind::Resource(id) if id == cert_manager::certificates() => Some(Source::Cert(key)),
         kind if kd_api::reach::has_reach(kind) => Some(Source::Reach(key)),
+        kind if kd_api::scaling::has_scaling(kind) => Some(Source::Scaling(key)),
         _ => None,
     }
 }
 
 /// Whether the "Why?" of `key` comes with its detail (an Application, a Certificate, a
-/// Service, an Ingress, an HTTPRoute): the Why tab of its detail draws it, with nothing asked for.
+/// Service, an Ingress, an HTTPRoute, an autoscaler, an object of KEDA): the Why tab of its
+/// detail draws it, with nothing asked for.
 pub fn has_summary_why(key: &ObjectKey) -> bool {
     summary_source(key.clone()).is_some()
 }
@@ -137,11 +144,15 @@ pub fn has_summary_why(key: &ObjectKey) -> bool {
 /// The surface of this render and its adapter: the Why tab when a drawer is open, the
 /// issue pane on the Issues screen. `None`: no "Why?" here (a generic kind has none:
 /// its relations are in "Related"). An object that is being deleted has one "Why?": what
-/// keeps it.
+/// keeps it. A workload has one once its scale-up is followed, and so has a Pod that waits for
+/// room on a Node.
 fn source(view: &View) -> Option<(Surface, Source)> {
     if let Some(detail) = &view.ui.detail {
         if super::detail::leaving(view) {
             return Some((Surface::Detail, Source::Deletion(detail.key.clone())));
+        }
+        if super::detail::scales(view) || super::detail::waits(view) {
+            return Some((Surface::Detail, Source::Scaling(detail.key.clone())));
         }
         return match detail.key.kind {
             Kind::Resource(_) => summary_source(detail.key.clone()).map(|s| (Surface::Detail, s)),
@@ -236,6 +247,17 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
             DeletionInput {
                 key: &key,
                 state: crate::deletion::state_of(&view.data.deletion, &key),
+            },
+            view.ui.why.expanded_for(&key),
+            view.ui.why.leads_for(&key),
+            context,
+            now,
+        ),
+        Source::Scaling(key) => scaling_chain(
+            catalog,
+            ScalingInput {
+                key: &key,
+                state: crate::scaling::state_of(&view.data.scaling, &key),
             },
             view.ui.why.expanded_for(&key),
             view.ui.why.leads_for(&key),
@@ -375,8 +397,8 @@ fn cursor(view: &View) -> Option<ChainFocus> {
     if issue_document(&view.ui) {
         return view.ui.issues.cursor;
     }
-    let leaving = super::detail::leaving(view);
-    let own = view.ui.detail.as_ref().filter(|_| leaving);
+    let comes_with_it = super::detail::leaving(view) || super::detail::waits(view);
+    let own = view.ui.detail.as_ref().filter(|_| comes_with_it);
     match own
         .map(|detail| detail.key.clone())
         .or_else(|| summary_target(&view.ui))
@@ -386,13 +408,15 @@ fn cursor(view: &View) -> Option<ChainFocus> {
     }
 }
 
-/// Whether the Why tab of an Application, a Certificate, a Service, an Ingress or an
-/// HTTPRoute gets its red dot: its "Why?" has a cause (a proven one for the last three).
-/// `None` for any other object.
+/// Whether the Why tab of an Application, a Certificate, a Service, an Ingress, an HTTPRoute,
+/// an autoscaler or an object of KEDA gets its red dot: its "Why?" has a cause (a proven one
+/// for all but the first two, and for a scale-up a broken one). `None` for any other object.
 pub fn summary_has_cause(view: &View) -> Option<bool> {
     let detail = view.ui.detail.as_ref()?;
-    if let Source::Reach(key) = summary_source(detail.key.clone())? {
-        return Some(crate::reach::fails(&view.data.reach, &key));
+    match summary_source(detail.key.clone())? {
+        Source::Reach(key) => return Some(crate::reach::fails(&view.data.reach, &key)),
+        Source::Scaling(key) => return Some(crate::scaling::fails(&view.data.scaling, &key)),
+        _ => {}
     }
     Some(
         shown_chain(view)
@@ -419,9 +443,15 @@ fn body(view: &View) -> Element {
             }
         },
         Some((surface, WhyState::Shown(chain))) => {
-            // What each finalizer waits for, under what keeps the object.
-            let leaving = surface == Surface::Detail && super::detail::leaving(view);
-            let tail = leaving.then(|| super::why_deletion::sections(view));
+            // What each finalizer waits for, under what keeps the object; else the road of a
+            // scale-up, or the room a Pod waits for.
+            let tail = (surface == Surface::Detail).then(|| {
+                if super::detail::leaving(view) {
+                    super::why_deletion::sections(view)
+                } else {
+                    super::why_scaling::sections(view)
+                }
+            });
             shown_with(view, surface, &chain, header(view, &chain), rsx! { {tail} })
         }
     }
@@ -860,6 +890,7 @@ fn node_icon(icon: NodeIcon) -> Element {
         NodeIcon::Certificate => icons::certificate(13),
         NodeIcon::Acme => icons::file_text(13),
         NodeIcon::Finalizer => icons::lock(13),
+        NodeIcon::Scaler => icons::scale(13),
         NodeIcon::Other => icons::layers(13),
     }
 }
@@ -1029,10 +1060,14 @@ fn raw_box(head: &str, message: &str, node: &WhyNode, line: Line) -> Element {
         "tip raw-tip"
     };
     let mut class = String::from("raw");
-    if matches!(
-        node.tone,
-        kd_catalog::Tone::Good | kd_catalog::Tone::Neutral
-    ) {
+    // A limit, or somebody's choice, is no error: neither are its words.
+    let is_held = node.tags.iter().any(|tag| tag.class == HELD_CAUSE);
+    if is_held
+        || matches!(
+            node.tone,
+            kd_catalog::Tone::Good | kd_catalog::Tone::Neutral
+        )
+    {
         class.push_str(" neutral");
     }
     if clamped {

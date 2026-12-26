@@ -52,6 +52,7 @@ pub mod helm;
 pub mod helm_change;
 pub mod overview;
 pub mod reach;
+pub mod scaling;
 pub mod sizing;
 pub mod talk;
 pub mod upgrade;

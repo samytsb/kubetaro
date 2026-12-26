@@ -254,6 +254,34 @@ The app sends these requests for as long as a context is connected, on any scree
   - They are sent again when the object changes, 3 s apart at least, and every 30 s while it is
     there. They stop when you leave it, and what was refused is not asked again while it stays
     open. There is no watch.
+- **Opening a HorizontalPodAutoscaler, a ScaledObject, a ScaledJob, a Deployment, a StatefulSet, a
+  ReplicaSet or a Rollout** follows the road of a scale-up, to say which step blocks. The app
+  changes nothing, and asks the metrics to no one but the autoscaler that already read them.
+  - An autoscaler: one `GET` of it, one of the workload it names, and one `LIST` of the
+    autoscalers of its namespace (`limit=500`), to find another one of the same workload. When
+    KEDA owns it, one `GET` of the ScaledObject.
+  - A workload: one `GET` of it and the same `LIST`. When no autoscaler names it and the cluster
+    serves KEDA, one `LIST` of the ScaledObjects of its namespace (`limit=500`): KEDA removes the
+    autoscaler of one that is paused.
+  - A ScaledObject: one `GET` of it, one of its autoscaler and one of its workload. A ScaledJob:
+    one `GET`.
+  - Only when a metric cannot be read: one `GET` of its APIService (`v1beta1.metrics.k8s.io`, or
+    the one of the custom or the external metrics).
+  - Only when a trigger of KEDA fails: one `LIST` of the Events of the ScaledObject or the
+    ScaledJob (`fieldSelector=involvedObject.uid=<uid>&limit=100`). The metadata of a trigger,
+    which can hold a connection string, is dropped with the answer; its values are taken out of
+    every message shown. No TriggerAuthentication and no Secret is read.
+  - Only when Pods are asked for and not created: one `LIST` of the Events of a StatefulSet, or
+    of the ReplicaSets of the namespace (`limit=500`) for a Rollout or a paused Deployment.
+  - Only when a Pod waits for room on a Node, for that one or from its own detail: one `LIST` of
+    its Events, then, when the cluster serves Karpenter, one of the NodePools (`limit=50`) and
+    one of the NodeClaims (`limit=200`), else one `GET` of the ConfigMap
+    `kube-system/cluster-autoscaler-status`, of which only the groups of Nodes are kept. When
+    several wait, only the one that waits for the longest is asked about.
+  - They are sent again when the Pods or one of these objects change, 3 s apart at least, and
+    every 30 s while an autoscaler drives the workload or something blocks. A workload that
+    nothing drives and that lacks no Pod is read once. They stop when you leave it, and what was
+    refused is not asked again while it stays open. There is no watch.
 - **"Prometheus history…", off until you pick a Service.** For each context on its own:
   - Opening the setting LISTs the Services of the cluster once, names and labels with their
     ports, in pages of 500, 10 pages at most, to propose those that look like a Prometheus.

@@ -9,7 +9,7 @@ Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header
 frame, M1 to M25 for the CPU and memory used and asked for and for how full the volumes are, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
-go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
+go away, A1 to A9 for a workload that does not scale, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
 upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
 for the newer versions of the app. A change to a
@@ -104,7 +104,7 @@ drawn.
 
 **R9. One "Why?" for every object.** The Why tab of the detail drawer (`w`) and the
 pane of the Issues screen draw one component (`ui::why`) from one model
-(`why_chain`), filled by one of five adapters, whatever the object:
+(`why_chain`), filled by one of six adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
@@ -157,7 +157,9 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision;
 - the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7;
-- what keeps an object that is being deleted, whatever its kind: rules B1 to B9.
+- what keeps an object that is being deleted, whatever its kind: rules B1 to B9;
+- the road of a scale-up, for an autoscaler, an object of KEDA, a workload they drive and a Pod
+  that waits for room: rules A1 to A9.
 
 The cause comes first and the start last. A step is what stands between two named edges:
 one object, or siblings (the resources of an Application, a group and its members). In the
@@ -1521,6 +1523,9 @@ Certificate whose "Why?" has a cause. It then carries a red dot, named "En éche
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
 whether it stops; its dot is lit by a proven problem only (W4). An object that is being
 deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A
+HorizontalPodAutoscaler, a ScaledObject and a ScaledJob always have it as well; a Deployment, a
+StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once they lack Pods, a
+Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
 relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
@@ -1537,8 +1542,8 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing; the one of a
-Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so is what keeps an
-object that is being deleted (B6). The tab
+Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so are what keeps an
+object that is being deleted (B6) and the road of a scale-up (A8). The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
 most, so that its lines stay readable.
 
@@ -1639,7 +1644,8 @@ it; what was read stays shown meanwhile. Gone from the list, the detail says so.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
-reads what keeps it (B6).
+reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
+for room reads the road of its scale-up (A8).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
@@ -3029,6 +3035,90 @@ ExternalSecret, a Namespace, a PersistentVolumeClaim, an Application or a Certif
 reads for the Issues or the dashboard (I3). The other kinds are not there, a
 CustomResourceDefinition or a PersistentVolume for instance: only their detail says it.
 
+## A1 to A9: a workload that does not scale
+
+**A1. What is followed.** The "Pourquoi ?" of a HorizontalPodAutoscaler, of a ScaledObject and of
+a ScaledJob of KEDA, and of a workload one of them drives, follows a scale-up from the metric to
+the Nodes and names the step that blocks. So does the one of a Deployment, a StatefulSet, a
+ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room or because they
+are refused. The detail of a Pod that waits for room on a Node says the last step: the NodePool or
+the NodeClaim it waits for, else the Pod itself, then the room (A5). When the chain of the core
+holds another cause (a Secret that is missing), that chain stays and the room is under it. An
+object that is being deleted has the "Pourquoi ?" of its deletion instead (B1). Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
+Rollout is named and its Pods are followed, nothing more (its page is the one of Argo).
+
+**A2. The road.** Always in the order in which the controllers work, whatever blocks:
+1. KEDA, when a ScaledObject owns the autoscaler: ready, paused, in fallback, its triggers;
+2. the workload: it exists, it is not scaled to 0 (which turns the autoscaler off), no other
+   autoscaler counts the same Pods;
+3. the metric: it can be read;
+4. what is asked for now, against the target;
+5. the bounds: the minimum and the maximum;
+6. the pace: the policies and the stabilization window;
+7. the creation of the Pods: a quota, an admission webhook, a Pod of a StatefulSet that the next
+   ones wait for;
+8. the room on the Nodes, and whether something adds a Node (A5).
+
+"Le chemin" draws them under the chain, one line per step: its mark, its name, what it says, its
+numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
+is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
+a "?" when it is not known, an empty ring when it was not reached because one before it stops the
+autoscaler. The line between two marks is dashed after the step that stops. The metric has a small
+bar with its target as a tick. What the blocked step is made of stands beside the road, under it
+when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
+when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be
+missing for a reason of their own.
+
+**A3. What blocks.** The first one is the cause, the others are in "Autres pistes" (R2): what is
+proven goes before a lead; then what is broken, what is a limit, and what somebody chose (a pause,
+a workload scaled to 0), both in amber and never red; among equals, the first one on the road. What an
+autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
+raw message. A lead is a "Cause probable": one metric of several that is not read, another
+autoscaler on the same workload that no condition reports, an autoscaler that no controller
+answered for. The tolerance (10 % when nothing else is set) is said, never a block.
+
+**A4. When nothing blocks.** The answer is a sentence with its numbers, never "tout va bien"
+alone: "3 Pods suffisent : 41 % pour une cible de 70 %". So are a metric over its target by less
+than the tolerance, a scale-up under way, and KEDA that sees nothing to do. When nothing explains
+the missing Pods, the page says so and what was checked; when a step could not be read, it says
+"rien ne bloque dans ce qui a pu être lu", never more. No dot on the tab, and no issue in
+"Problèmes".
+
+**A5. No room on the Nodes.** The message of the scheduler is read into its reasons, each with how
+many Nodes give it: CPU, memory, another resource, the number of Pods, a taint, the affinity, the
+spread, a cordoned Node, the zone or the limit of a volume, a claim, a port. A Node can give two
+reasons, so they add up to more than the Nodes. A reason the app does not know is shown as it is.
+Then whether something adds a Node, from what the cluster-autoscaler or Karpenter says of the Pod
+that waits for the longest: one is on its way; it started and is stuck, with the step (launch,
+registration, initialization) and the condition of its NodeClaim; none would help, and why; every
+group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
+sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
+nothing will add a Node.
+
+**A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
+message, and the autoscaler KEDA made. The metadata of a trigger can hold a connection string
+that somebody typed: it is dropped when it is read, its values are taken out of every message, and
+neither is ever on screen, in the copy, in a log or in the diagnostic report. A
+TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob
+says its triggers and its pause; it creates Jobs, so the road ends there.
+
+**A7. It does not go down either.** One line, when the metrics are well under their target and the
+Pods are still there: they are at the minimum, the scale-down is off, the window has not passed
+(5 minutes when nothing else is set), or the count rounds up to as many Pods.
+
+**A8. What is read, and when.** Nothing in a list. Opening the detail reads the road once, with the
+limits written in [network.md](network.md) and no new watch; the Pods are those the app follows. A
+Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
+objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
+or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
+read stays, with "lu à HH:MM". A step that is refused (403) names the missing right and its
+`kubectl auth can-i` command, proves nothing, hides nothing else and is not asked again while the
+detail stays open.
+
+**A9. What it never says.** The app does not ask a metric itself: it shows what the autoscaler read
+last. It does not guess when the next Pod comes, nor what a right target would be. The assistant
+does not read this chain.
+
 ## Q1 to Q8: the access rights
 
 **Q1. The page.** "Droits d'accès" is the first entry of "Contrôle d'accès" in the sidebar, and
@@ -3728,9 +3818,11 @@ request), `latest` and `dismissed`. No table until the switch is used.
   its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
   an Application or a Certificate is the Why tab of its detail (from the palette,
   "Pourquoi ça échoue ?"); `w` in their table does nothing. An object that is being deleted has
-  its own (B1), and asks for no chain.
-- `w` works on the selected row of the Pods, ESO, Services, Ingresses and HTTPRoutes lists,
-  and in their detail.
+  its own (B1), and asks for no chain. A Pod opened from the road of a scale-up, or from the way
+  of a request, opens on its Why tab.
+- `w` works on the selected row of the Pods, ESO, Services, Ingresses, HTTPRoutes,
+  HorizontalPodAutoscalers, ScaledObjects and ScaledJobs lists, and in their detail; on a workload
+  that has the tab (A1), in its detail.
   Switching screens closes the detail; the chain of the External Secrets list stays
   with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de
