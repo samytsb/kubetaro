@@ -19,6 +19,7 @@ use super::ports::PortSet;
 use super::read::{ObjectFacts, PodFacts, ServicePort, TalkFacts};
 use crate::model::pod::ContainerPort;
 use crate::model::{Pod, State};
+use crate::reach::pods_read;
 use crate::usage::workloads_of;
 use crate::workload_pods::pods_of;
 
@@ -237,20 +238,27 @@ pub(super) fn resolve(
         // Service, which has none then.
         resolved.side.state = SideState::Known;
         resolved.side.judged = Some(clean(pod.meta.name.as_str()));
-    } else if let Some(ObjectFacts::Workload { template }) = object {
-        resolved.parties = vec![Party::Pod(Box::new(PodParty {
-            namespace: namespace.to_string(),
-            namespace_labels,
-            ..template.clone()
-        }))];
     } else if resolved.side.state == SideState::Known {
-        resolved.side.state = match (key.kind, state.pods.get(key)) {
-            (Kind::Pod, Some(_)) => SideState::Ended,
-            (Kind::Pod, None) => SideState::Gone,
-            _ if object.is_some() => SideState::NoPods,
-            _ => SideState::Unread {
+        resolved.side.state = match (object, pods_read(state, key.namespace.as_deref())) {
+            _ if state.pods.contains_key(key) => SideState::Ended,
+            // Whatever the Pods are, it selects none.
+            (Some(ObjectFacts::Service { selector, .. }), _) if selector.is_empty() => {
+                SideState::NoPods
+            }
+            (Some(ObjectFacts::Service { .. }), ChainRead::Listed) => SideState::NoPods,
+            (Some(ObjectFacts::Workload { template }), ChainRead::Listed) => {
+                resolved.parties = vec![Party::Pod(Box::new(PodParty {
+                    namespace: namespace.to_string(),
+                    namespace_labels,
+                    ..template.clone()
+                }))];
+                SideState::Known
+            }
+            (None, ChainRead::Listed) if key.kind == Kind::Pod => SideState::Gone,
+            (None, ChainRead::Listed) => SideState::Unread {
                 read: ChainRead::Loading,
             },
+            (_, read) => SideState::Unread { read },
         };
     }
     if let Some(Party::Pod(pod)) = resolved.parties.first() {
@@ -399,6 +407,19 @@ pub fn choices(state: &State) -> Vec<ObjectKey> {
     choices.sort_by(|a, b| (&a.namespace, &a.name, a.kind).cmp(&(&b.namespace, &b.name, b.kind)));
     choices.truncate(TALK_MAX_CHOICES);
     choices
+}
+
+/// How each list of Pods the app follows was read, by namespace (`None`: the one of the whole
+/// cluster). When it changes, an answer and the choices may be other ones.
+pub fn pods_lists(state: &State) -> BTreeMap<Option<String>, ChainRead> {
+    let scopes = state.freshness.keys();
+    scopes
+        .filter(|scope| scope.kind == Kind::Pod)
+        .map(|scope| {
+            let read = pods_read(state, scope.namespace.as_deref());
+            (scope.namespace.clone(), read)
+        })
+        .collect()
 }
 
 /// The workload the user knows a Pod by: the Deployment rather than its ReplicaSet.

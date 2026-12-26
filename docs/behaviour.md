@@ -3342,6 +3342,9 @@ peut entrer", for the Service it is about.
 - A list refused (403) or cut (more than 500 policies in a namespace) leaves its half "Pas sûr",
   unless a rule already refuses, and "Réponse incomplète" names the right that misses, with the
   `kubectl auth can-i` to copy.
+- An end whose Pods the app was refused, or does not follow, is not known: "api n'a pas pu être lu",
+  never "Aucun Pod derrière api" nor "0 Pod", for a workload that has a template too. A right that
+  misses is named the same way.
 - The app counts the policies of other kinds without reading them: AdminNetworkPolicy and its
   successors, those of Calico, of Antrea, of Istio, of Amazon, of Google and of OVN. When there are
   some for an end, "Réponse incomplète" says how many, and the sentence ends with ", mais d'autres

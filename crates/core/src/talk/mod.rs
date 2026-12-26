@@ -43,7 +43,7 @@ use self::evaluate::{
 };
 use crate::model::State;
 
-pub use self::ends::choices;
+pub use self::ends::{choices, pods_lists};
 pub use self::read::{OtherKinds, TalkFacts, Wanted, read, read_pods};
 
 /// An answer, with what it rests on.

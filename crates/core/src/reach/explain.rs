@@ -16,7 +16,7 @@ use kd_api::{Kind, ObjectKey};
 use super::gateway_breaks::{backend_breaks, route_breaks};
 use super::read::{
     IngressFacts, ReachFacts, ServiceFacts, ServiceRead, SliceFacts, SpaceFacts, SpaceWorkloads,
-    WorkloadFacts,
+    WorkloadFacts, forbidden,
 };
 use crate::model::pod::ContainerPort;
 use crate::model::pod_status::display_status;
@@ -526,6 +526,16 @@ fn declared_text(port: &ContainerPort) -> String {
     }
 }
 
+/// How the Pods of `namespace` (`None`: of the whole cluster) were read: a Pod that is not held
+/// proves nothing unless they were listed.
+pub(crate) fn pods_read(state: &State, namespace: Option<&str>) -> ChainRead {
+    match state.freshness_for(Kind::Pod, namespace) {
+        Freshness::Forbidden { .. } => forbidden("list", "pods"),
+        Freshness::Untracked => ChainRead::Loading,
+        _ => ChainRead::Listed,
+    }
+}
+
 /// The Pods the selector of `service` matches, and those that run among them.
 fn pods_hop<'a>(
     service: &ObjectKey,
@@ -533,18 +543,9 @@ fn pods_hop<'a>(
     state: &'a State,
 ) -> (PodsHop, Vec<&'a Pod>) {
     let namespace = service.namespace.as_deref();
-    let freshness = state.freshness_for(Kind::Pod, namespace);
-    let read = match freshness {
-        Freshness::Forbidden { .. } => ChainRead::Forbidden {
-            verb: "list".to_string(),
-            resource: "pods".to_string(),
-        },
-        Freshness::Untracked => ChainRead::Loading,
-        _ => ChainRead::Listed,
-    };
     let mut hop = PodsHop {
-        live: freshness.is_live(),
-        read,
+        live: state.freshness_for(Kind::Pod, namespace).is_live(),
+        read: pods_read(state, namespace),
         ..PodsHop::default()
     };
     if hop.read != ChainRead::Listed {
