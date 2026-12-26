@@ -163,6 +163,17 @@ enum Attempt {
     },
 }
 
+/// What is left of a command read while no session runs ([`Io::idle`]).
+enum Idle {
+    /// Stop everything.
+    Shutdown,
+    /// An answer of the UI: what it does depends on what the host waits for. Each loop names
+    /// every one of them, so that a new one is decided in each.
+    Connection(ConnectionCommand),
+    /// Nothing.
+    Done,
+}
+
 /// Where the session is after the store decision.
 struct Decided {
     /// The confirmed identity, if any (RBAC messages name the user).
@@ -450,6 +461,59 @@ impl Io {
         let _ = self.inputs.send(EngineInput::Connection(update));
     }
 
+    /// Handles a command read while no session runs: what needs a session is refused or left
+    /// out (the engine thread asks again once connected), what runs without one runs.
+    fn idle(&mut self, command: Option<IoCommand>) -> Idle {
+        match command {
+            None | Some(IoCommand::Shutdown) => return Idle::Shutdown,
+            Some(IoCommand::Connection(command)) => return Idle::Connection(command),
+            Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
+            Some(IoCommand::Protected(task)) => self.protected_task(*task),
+            Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
+            Some(IoCommand::PortForward(task)) => self.forward_task(task),
+            Some(IoCommand::Interest(interest)) => self.interest = interest,
+            Some(_) => {}
+        }
+        Idle::Done
+    }
+
+    /// Waits for `future`, during which `source` may run its plugin; `None` on shutdown.
+    async fn while_idle<T>(
+        &mut self,
+        source: &Arc<dyn CredentialSource>,
+        future: impl Future<Output = T>,
+    ) -> Option<T> {
+        tokio::pin!(future);
+        loop {
+            // Result first. The credential source publishes a failed progress and sets
+            // the result in one synchronous step on this current-thread runtime, so by
+            // the time the UI shows that Failed (sent by the progress follower) and the
+            // user answers Retry, `future` is ready. Biased, it wins: the attempt ends
+            // and `wait_for_retry` reads the Retry. Unbiased, the Retry could be read
+            // here first and dropped below, and the click lost.
+            let command = tokio::select! {
+                biased;
+                result = &mut future => return Some(result),
+                command = self.commands.recv() => command,
+            };
+            match self.idle(command) {
+                Idle::Shutdown => return None,
+                Idle::Done => {}
+                Idle::Connection(command) => match command {
+                    ConnectionCommand::Cancel => source.cancel(),
+                    ConnectionCommand::RunLoginInTerminal { .. } => refuse_login_in_terminal(),
+                    ConnectionCommand::AddPluginFolder { path } => {
+                        self.add_plugin_folder(&path);
+                    }
+                    // No approval is asked, and no failure is on screen.
+                    ConnectionCommand::ApprovePlugin { .. }
+                    | ConnectionCommand::RejectPlugin { .. }
+                    | ConnectionCommand::Retry => {}
+                },
+            }
+        }
+    }
+
     /// Waits for "Réessayer" (or the automatic delay); returns `false` on shutdown.
     /// `offers_login`: the failure on screen offers "Lancer dans un terminal"
     /// ([`ConnectionFailure::login_in_terminal`], set by this host).
@@ -457,30 +521,32 @@ impl Io {
         let delay = tokio::time::sleep(self.config.tuning.reconnect_after);
         tokio::pin!(delay);
         loop {
-            tokio::select! {
+            let command = tokio::select! {
                 () = &mut delay, if automatic => return true,
-                command = self.commands.recv() => match command {
-                    None | Some(IoCommand::Shutdown) => return false,
-                    Some(IoCommand::Connection(ConnectionCommand::Retry)) => {
+                command = self.commands.recv() => command,
+            };
+            match self.idle(command) {
+                Idle::Shutdown => return false,
+                Idle::Done => {}
+                Idle::Connection(command) => match command {
+                    ConnectionCommand::Retry => {
                         self.user_retry();
                         return true;
                     }
-                    Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal {
-                        language,
-                    })) => self.login_in_terminal(offers_login, &language),
+                    ConnectionCommand::RunLoginInTerminal { language } => {
+                        self.login_in_terminal(offers_login, &language);
+                    }
                     // "Ajouter un dossier…": a new attempt at once, as "Réessayer".
-                    Some(IoCommand::Connection(ConnectionCommand::AddPluginFolder { path })) => {
+                    ConnectionCommand::AddPluginFolder { path } => {
                         if self.add_plugin_folder(&path) {
                             self.user_retry();
                             return true;
                         }
                     }
-                    Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                    Some(IoCommand::Protected(task)) => self.protected_task(*task),
-                    Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
-                    Some(IoCommand::PortForward(task)) => self.forward_task(task),
-                    Some(IoCommand::Interest(interest)) => self.interest = interest,
-                    Some(_) => {}
+                    // No plugin runs and no approval is asked.
+                    ConnectionCommand::ApprovePlugin { .. }
+                    | ConnectionCommand::RejectPlugin { .. }
+                    | ConnectionCommand::Cancel => {}
                 },
             }
         }
@@ -627,17 +693,16 @@ impl Io {
             Err(attempt) => return attempt,
         }
 
-        let eso = discover_eso(&*transport).await;
-        let _ = self
-            .inputs
-            .send(EngineInput::Connection(ConnectionUpdate::EsoApi(
-                eso_state(&eso),
-            )));
+        let Some(eso) = self.while_idle(&source, discover_eso(&*transport)).await else {
+            return Attempt::Shutdown;
+        };
+        self.update(ConnectionUpdate::EsoApi(eso_state(&eso)));
         // The release of the ESO controller, for the diagnostic report (best effort, in
         // the background: the watches do not wait for it).
         if eso == EsoApi::Absent {
-            let update = ConnectionUpdate::EsoRelease(kd_api::connection::EsoRelease::NotFound);
-            let _ = self.inputs.send(EngineInput::Connection(update));
+            self.update(ConnectionUpdate::EsoRelease(
+                kd_api::connection::EsoRelease::NotFound,
+            ));
         } else {
             let release_transport = Arc::clone(&transport);
             let inputs = self.inputs.clone();
@@ -930,34 +995,43 @@ impl Io {
         if let Some(env) = &self.env {
             return Some(env.clone());
         }
-        let reading = read_plugin_env(&self.config.env).fuse();
+        // Its own copy: the commands read meanwhile change `self`.
+        let source = self.config.env.clone();
+        let reading = read_plugin_env(&source).fuse();
         tokio::pin!(reading);
         let read = loop {
             tokio::select! {
                 read = &mut reading => break read,
                 command = self.commands.recv() => match command {
-                    None | Some(IoCommand::Shutdown) => return None,
-                    Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
+                    // No session and no environment yet: the actions are refused.
                     Some(IoCommand::Protected(task)) => protected_io::refuse(&self.inputs, *task),
                     Some(IoCommand::SecretValues(task)) => {
                         secret_values_io::refuse(&self.inputs, task);
                     }
-                    // No session and no environment yet: a start is refused, a stop runs.
+                    // A start is refused too, a stop runs.
                     Some(IoCommand::PortForward(task)) => self.forwards.execute(task, None, None),
-                    Some(IoCommand::Interest(interest)) => self.interest = interest,
-                    Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal { .. })) => {
-                        refuse_login_in_terminal();
-                    }
-                    // For this attempt already: its plugin is looked for once the
-                    // environment is read.
-                    Some(IoCommand::Connection(ConnectionCommand::AddPluginFolder { path })) => {
-                        if add_plugin_folder(&mut self.config.settings.extra_path, &path)
-                            == Some(true)
-                        {
-                            self.new_plugin_folder = true;
-                        }
-                    }
-                    Some(_) => {}
+                    command => match self.idle(command) {
+                        Idle::Shutdown => return None,
+                        Idle::Done => {}
+                        Idle::Connection(command) => match command {
+                            ConnectionCommand::RunLoginInTerminal { .. } => {
+                                refuse_login_in_terminal();
+                            }
+                            // For this attempt already: its plugin is looked for once the
+                            // environment is read.
+                            ConnectionCommand::AddPluginFolder { path } => {
+                                let folders = &mut self.config.settings.extra_path;
+                                if add_plugin_folder(folders, &path) == Some(true) {
+                                    self.new_plugin_folder = true;
+                                }
+                            }
+                            // No plugin runs, no approval is asked, no failure is on screen.
+                            ConnectionCommand::ApprovePlugin { .. }
+                            | ConnectionCommand::RejectPlugin { .. }
+                            | ConnectionCommand::Cancel
+                            | ConnectionCommand::Retry => {}
+                        },
+                    },
                 },
             }
         };
@@ -1037,40 +1111,13 @@ impl Io {
         // After "Réessayer" the plugin runs again; otherwise a latched failure is given
         // back as it is.
         let retry = std::mem::take(&mut self.retry);
-        let result = {
-            let current = if retry {
-                source.refresh(RefreshReason::UserRetry)
-            } else {
-                source.current()
-            }
-            .fuse();
-            tokio::pin!(current);
-            loop {
-                // Result first ([`Io::confirm_identity`] says why): a Retry that answers
-                // this attempt's Failed stays queued for `wait_for_retry`.
-                tokio::select! {
-                    biased;
-                    result = &mut current => break result,
-                    command = self.commands.recv() => match command {
-                        None | Some(IoCommand::Shutdown) => return Ok(None),
-                        Some(IoCommand::Connection(ConnectionCommand::Cancel)) => source.cancel(),
-                        Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                        Some(IoCommand::Protected(task)) => self.protected_task(*task),
-                        Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
-                        Some(IoCommand::PortForward(task)) => self.forward_task(task),
-                        Some(IoCommand::Interest(interest)) => self.interest = interest,
-                        Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal {
-                            ..
-                        })) => refuse_login_in_terminal(),
-                        Some(IoCommand::Connection(ConnectionCommand::AddPluginFolder {
-                            path,
-                        })) => {
-                            self.add_plugin_folder(&path);
-                        }
-                        Some(_) => {}
-                    },
-                }
-            }
+        let current = if retry {
+            source.refresh(RefreshReason::UserRetry)
+        } else {
+            source.current()
+        };
+        let Some(result) = self.while_idle(&source, current).await else {
+            return Ok(None);
         };
         match result {
             Ok(_) => Ok(Some(source)),
@@ -1117,9 +1164,14 @@ impl Io {
             failure
         };
         loop {
-            match self.commands.recv().await {
-                None | Some(IoCommand::Shutdown) => return Ok(false),
-                Some(IoCommand::Connection(ConnectionCommand::ApprovePlugin { fingerprint }))
+            let command = self.commands.recv().await;
+            let command = match self.idle(command) {
+                Idle::Shutdown => return Ok(false),
+                Idle::Done => continue,
+                Idle::Connection(command) => command,
+            };
+            match command {
+                ConnectionCommand::ApprovePlugin { fingerprint }
                     if fingerprint == approval.fingerprint.0 =>
                 {
                     self.update(ConnectionUpdate::Approval(None));
@@ -1129,30 +1181,26 @@ impl Io {
                     tracing::info!(plugin = %approval.plugin, "exec plugin approved");
                     return Ok(true);
                 }
-                Some(IoCommand::Connection(ConnectionCommand::RejectPlugin { fingerprint }))
+                ConnectionCommand::RejectPlugin { fingerprint }
                     if fingerprint == approval.fingerprint.0 =>
                 {
                     self.update(ConnectionUpdate::Approval(None));
                     return Err(rejected());
                 }
-                Some(IoCommand::Connection(ConnectionCommand::Cancel)) => {
+                ConnectionCommand::Cancel => {
                     self.update(ConnectionUpdate::Approval(None));
                     return Err(rejected());
                 }
-                Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                Some(IoCommand::Protected(task)) => self.protected_task(*task),
-                Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
-                Some(IoCommand::PortForward(task)) => self.forward_task(task),
-                Some(IoCommand::Interest(interest)) => self.interest = interest,
-                Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal { .. })) => {
-                    refuse_login_in_terminal();
-                }
+                ConnectionCommand::RunLoginInTerminal { .. } => refuse_login_in_terminal(),
                 // Used from the next attempt: this approval is for the program found
                 // without it.
-                Some(IoCommand::Connection(ConnectionCommand::AddPluginFolder { path })) => {
+                ConnectionCommand::AddPluginFolder { path } => {
                     self.add_plugin_folder(&path);
                 }
-                Some(_) => {}
+                // The answer to another approval, or no failure on screen.
+                ConnectionCommand::ApprovePlugin { .. }
+                | ConnectionCommand::RejectPlugin { .. }
+                | ConnectionCommand::Retry => {}
             }
         }
     }
@@ -1189,34 +1237,9 @@ impl Io {
         source: &Arc<dyn CredentialSource>,
         transport: &Arc<dyn ApiTransport>,
     ) -> Result<bool, Attempt> {
-        let review = self_subject_review(&**transport).fuse();
-        tokio::pin!(review);
-        let result = loop {
-            // Result first. The credential source publishes a failed progress and sets
-            // the result in one synchronous step on this current-thread runtime, so by
-            // the time the UI shows that Failed (sent by the progress follower) and the
-            // user answers Retry, `review` is ready. Biased, it wins: the attempt ends
-            // and `wait_for_retry` reads the Retry. Unbiased, the Retry could be read
-            // here first and dropped below, and the click lost.
-            tokio::select! {
-                biased;
-                result = &mut review => break result,
-                command = self.commands.recv() => match command {
-                    None | Some(IoCommand::Shutdown) => return Ok(false),
-                    Some(IoCommand::Detail(action)) => detail_io::refuse(&self.inputs, action),
-                    Some(IoCommand::Protected(task)) => self.protected_task(*task),
-                    Some(IoCommand::SecretValues(task)) => self.secret_values_task(task),
-                    Some(IoCommand::PortForward(task)) => self.forward_task(task),
-                    Some(IoCommand::Interest(interest)) => self.interest = interest,
-                    Some(IoCommand::Connection(ConnectionCommand::RunLoginInTerminal { .. })) => {
-                        refuse_login_in_terminal();
-                    }
-                    Some(IoCommand::Connection(ConnectionCommand::AddPluginFolder { path })) => {
-                        self.add_plugin_folder(&path);
-                    }
-                    Some(_) => {}
-                },
-            }
+        let review = self_subject_review(&**transport);
+        let Some(result) = self.while_idle(source, review).await else {
+            return Ok(false);
         };
         let check = match result {
             Ok(check) => Some(check),
