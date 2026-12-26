@@ -4014,7 +4014,7 @@
   "palette.group.namespaces": "Namespace von {list}",
   "palette.group.resources": "Ressourcen",
   "palette.hint.actions": "Aktionen",
-  "palette.hint.show_in_list": "in der Liste zeigen",
+  "palette.hint.show_in_list": "in Liste zeigen",
   "palette.indexing": "Lese, was die App im Speicher hat…",
   "palette.language": "Sprache…",
   "palette.light_auto": "Automatischer Modus (wie das System)",
