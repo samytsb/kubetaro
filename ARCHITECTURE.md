@@ -107,6 +107,11 @@ upgrade/      what stands between the cluster and another version of Kubernetes,
               (the lists, in pages, up to a limit, one refusal being one check less), `calls`
               (the counter of the deprecated APIs in `/metrics`, as a stream), `drain` (what a
               drain meets), `answer` (all of it for one target)
+compare/      two namespaces side by side, of one cluster or of two, for the page "Compare":
+              `read` (one side: its lists, in pages, the Secrets as a table without their content),
+              `reduce` and `facts` (each object as a map of facts, a value somebody typed as a mark
+              only), `rules` (the defaults and the labels left out, the fields that may be shown),
+              `pair` (which object is which)
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -376,6 +381,14 @@ which the page does not wait for; the manifests of the Helm releases when the us
 Another target is worked out from what was read. The answer goes to the UI whole, as one
 `kd_api::upgrade::UpgradeReport`. In the app, `upgrade.rs` puts it in words and in Markdown, and
 `ui/upgrade.rs` draws it.
+
+Compare: in kd-shell, `compare.rs` (private) holds the two sides of the page, the last answer for 5
+minutes and where the other cluster stands; `live_runtime/compare_io.rs` is the reading. Another
+cluster gets a connection of its own (`live_runtime/second_cluster.rs`): the same kubeconfig files,
+environment and approvals as a session, no store, no fingerprint and no last context. It is dropped,
+and so closed, before the page is told. The answer goes to the UI whole, as one
+`kd_api::compare::CompareReport`. In the app, `compare.rs` puts it in words and in Markdown, and
+`ui/compare.rs` draws it.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

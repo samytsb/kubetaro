@@ -111,6 +111,10 @@ and the popup that takes it back (`application-resources`, `application-history`
 `tests/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
 nothing, a refusal, its tabs and unfolded rows (`upgrade`, `upgrade-calm`, `upgrade-refused`...),
 by day and by night, and at 1100 x 700 in every language.
+`tests/compare.rs` writes the page that compares two sides: two namespaces, the menu of a side, the
+hidden groups, another cluster before it is read, its login, its failure and after (`compare`,
+`compare-menu`, `compare-hidden`, `compare-ask`, `compare-clusters`...), by day and by night, and at
+1100 x 700 in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -226,6 +230,14 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   read, the versions on a line, then one row of 34 px per thing to settle or to check. `y` copies
   the whole page in Markdown (`upgrade::markdown`), `r` reads the cluster again. The host is asked
   only while the page shows (`upgrade::subscription`).
+- **Compare** (`Screen::Compare`, `src/compare.rs` + `src/ui/compare.rs` + `assets/compare.css`; S1
+  to S10 of `docs/behaviour.md`): no entry in the sidebar, the filter row of the Namespaces and the
+  palette open it. The groups of differences in the filter row (a click hides one, kept in
+  `preferences.toml`), the names of the two sides over their columns with the menu of each (`1`, `2`),
+  then one row of 34 px per object that is not the same. Another cluster is only named by the menu: a
+  panel asks before it is read (`compare::read`), and the plugin that waits is approved in the dialog
+  of the live mode (`compare::approval`). `y` copies the page in Markdown (`compare::markdown`),
+  `r` reads both sides again. The host is told when the page is left (`compare::subscription`).
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -431,6 +443,10 @@ src/
   upgrade.rs   the page before an upgrade as plain data: UpgradeUi (tab, target, current row, what
                is unfolded), the question sent, the answer in words, its Markdown, its keys
   upgrade/tests.rs  its tests
+  compare.rs   the page "Compare" as plain data: CompareUi (the two sides, the menu, the hidden
+               groups, the current row), the question sent, the other cluster, the answer in words,
+               its Markdown, its keys
+  compare/tests.rs  its tests
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -564,6 +580,8 @@ src/
                  Overview, and the rows of the popup that takes it back
     upgrade.rs   the page before an upgrade: tabs, target, sentence, versions, rows, and its
                  button on the list of the Nodes
+    compare.rs   the page "Compare": groups, the two sides and their menu, the question before
+                 another cluster, rows, and its button on the list of the Namespaces
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -629,6 +647,7 @@ assets/access.css    the page of the access rights: tokens, answer, rows, folded
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
+assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;
