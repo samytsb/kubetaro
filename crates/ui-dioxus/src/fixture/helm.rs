@@ -121,6 +121,7 @@ fn list_of(rows: &[(&str, &str, &str, u32, i64, Severity)]) -> (Fixture, UiState
             marks: Default::default(),
             labels: Vec::new(),
             owners: Vec::new(),
+            volume: None,
             meters: Default::default(),
             deleted: false,
         });

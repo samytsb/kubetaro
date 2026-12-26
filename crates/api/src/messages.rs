@@ -38,6 +38,7 @@ use crate::talk::{TalkQuery, TalkReport};
 use crate::upgrade::{Minor, UpgradeReport};
 use crate::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
+use crate::volume_usage::{ClaimVolume, VolumesState};
 
 /// The generations a message refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -451,6 +452,26 @@ pub enum Command {
     },
     /// The charts are gone: nothing more is read.
     HideUsageHistory,
+    /// The list of the PersistentVolumeClaims shows, or the detail of one: how full they are is
+    /// read from `prometheus`, then again at a slow pace ([`crate::volume_usage`]). Replaces the
+    /// one before. Never sent without a Service the user picked.
+    ShowVolumes {
+        /// The Service to ask.
+        prometheus: PrometheusTarget,
+        /// The namespaces shown; empty: all of them.
+        namespaces: Vec<String>,
+        /// The claim of the open detail.
+        claim: Option<ObjectKey>,
+    },
+    /// Neither the list nor the detail of a claim shows: nothing more is read. Never stale.
+    HideVolumes,
+    /// The Prometheus of the context, for the volumes nearly full of the issue list
+    /// ([`crate::issues`]): a light request every 10 minutes, whatever shows. Sent once per
+    /// context when the user picked one, then when it changes.
+    WatchVolumes {
+        /// The Service to ask; `None`: nothing more is asked, and those issues go.
+        prometheus: Option<PrometheusTarget>,
+    },
     /// Lists the Services that look like a Prometheus, once
     /// ([`Event::PrometheusFound`]).
     FindPrometheus,
@@ -1121,6 +1142,15 @@ pub enum Event {
         range: OverviewRange,
         /// Where it stands.
         history: HistoryState,
+    },
+    /// Where the reading of the volumes stands ([`Command::ShowVolumes`]): sent at once, then
+    /// each time it is read. The numbers of the list are in its rows
+    /// ([`crate::resources::GenericRow::volume`]).
+    VolumesUpdated {
+        /// Where it stands.
+        state: VolumesState,
+        /// The volume of the claim asked for.
+        claim: Option<Box<ClaimVolume>>,
     },
     /// The answer to [`Command::FindPrometheus`]: that it is searching, then what it found.
     PrometheusFound {

@@ -1,0 +1,22 @@
+/* How full the volumes of the claims are (src/ui/volume_usage.rs): the cells of their list, the
+   word over it and the first lines of the detail. The bars and the charts are those of the CPU
+   and memory (app.css, .use-*). */
+.cell.vol-cell { gap: 10px; }
+.vol-cell .of { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.vol-cell b { min-width: 38px; font-weight: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.vol-cell.near b { color: var(--warning-text); font-weight: 560; }
+.use-bar.vol-near i { background: var(--r-amber); }
+.vol-soon { font-variant-numeric: tabular-nums; }
+.vol-word {
+  flex: 0 1 auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; background: none; font: inherit; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); cursor: pointer;
+}
+.vol-word .k { color: var(--text-2); }
+.vol-word:hover .k { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.vol-none .vol-word { font-size: inherit; font-stretch: inherit; vertical-align: bottom; }
+.vol-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0 0 2px; }
+.vol-now b { font-size: 22px; font-weight: 560; letter-spacing: -0.01em; color: var(--text); font-variant-numeric: tabular-nums; }
+.vol-now .of { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.vol-now.near b { color: var(--warning-text); }
+.vol-when { margin: 0 0 12px; color: var(--text); }
+.use-chart.vol-chart .plot { height: 132px; }

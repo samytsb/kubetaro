@@ -1042,8 +1042,12 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
         },
         DetailSummary::Keys(keys_summary) => keys_part(view, key, keys_summary),
         DetailSummary::Other => rsx! {},
-        // The key fields of its kind, the part of its group, its conditions.
+        // How full its volume is, for a claim, beside the Pods that mount it; then the key fields
+        // of its kind, the part of its group, its conditions.
         DetailSummary::Resource(summary) => rsx! {
+            if key.kind == kd_api::Kind::Resource(crate::volume_usage::claims()) {
+                {super::volume_usage::section(view, key)}
+            }
             div { class: "osec ogeneric", {super::kinds::summary(view, summary)} }
         },
     };
