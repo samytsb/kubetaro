@@ -458,6 +458,31 @@ impl KindHost {
         }
     }
 
+    /// Another user signed in: the rows and the object of the open detail were read with the
+    /// rights of the one before. The tables stay, and the next session reads all of it again.
+    pub(crate) fn forget_rows(&mut self) {
+        for cache in self.caches.values_mut() {
+            cache.rows.clear();
+            cache.listing = None;
+            cache.mode = None;
+            cache.status = None;
+        }
+        self.revision += 1;
+        if let Some(detail) = &mut self.detail {
+            detail.object = None;
+            detail.events.clear();
+            detail.dirty = true;
+        }
+        // An empty list that is still read.
+        self.browser.apply(KindFeed::ListStarted);
+        self.browser.apply(KindFeed::ListDone {
+            mode: KindMode::Loading { received: 0 },
+        });
+        if !self.connected {
+            self.browser.apply(KindFeed::Status(KindStatus::Offline));
+        }
+    }
+
     /// Whether `release` is the one open in the detail and its history holds `revision`.
     pub(crate) fn shows_revision(&self, release: &ObjectKey, revision: u32) -> bool {
         kd_api::helm::is_release(release.kind)
@@ -2044,6 +2069,69 @@ mod tests {
         kinds.set_connected(true);
         listed(&mut kinds, &table, &body);
         assert_eq!(shown(&mut kinds), (KindStatus::Ok, 1));
+    }
+
+    /// The rows one user could read are not shown to another one, whose list is refused.
+    #[test]
+    fn the_rows_of_another_user_go_before_the_next_list() {
+        let (mut kinds, engine, channels) = host();
+        let view = channels.kind_view();
+        let deployments = ResourceId::of("apps", "deployments");
+        let table = TableRef {
+            kind: deployments,
+            namespace: None,
+        };
+        let body = server_table(
+            &[("Name", "string", 0)],
+            vec![(
+                json!(["api"]),
+                metadata("api", "payments", "uid-api", None, NOW),
+            )],
+        );
+        let message = CommandMessage {
+            generation: Generation::default(),
+            body: Command::OpenKind { kind: deployments },
+        };
+        assert!(kinds.intercept(&message, NOW));
+        let mut now = NOW;
+        let mut shown = |kinds: &mut KindHost| {
+            kinds.tick(now, &engine, &channels);
+            now += kd_core::table::PUBLISH_INTERVAL_MS;
+            let loaded = view.load();
+            (loaded.status.clone(), loaded.table.row_count())
+        };
+        listed(&mut kinds, &table, &body);
+        assert_eq!(shown(&mut kinds), (KindStatus::Ok, 1));
+        let api = ObjectKey::namespaced(Kind::Resource(deployments), "payments", "api");
+        let message = CommandMessage {
+            generation: Generation::default(),
+            body: Command::OpenDetail { key: api.clone() },
+        };
+        kinds.engine_command(&message, &engine, NOW);
+        kinds.apply(KindInput::Detail {
+            request: kinds.last_request,
+            outcome: ObjectOutcome::Found(json!({"metadata": {"name": "api"}})),
+            events: Vec::new(),
+        });
+        assert!(kinds.detail_object(&api).is_some());
+
+        kinds.set_connected(false);
+        kinds.forget_rows();
+        assert_eq!(kinds.detail_object(&api), None);
+        assert_eq!(shown(&mut kinds), (KindStatus::Offline, 0));
+        assert!(view.load().table_format, "its columns stay");
+
+        kinds.set_connected(true);
+        let started = started(&kinds.take_actions());
+        assert!(started.contains(&table), "{started:?}");
+        let refused = KindStatus::Forbidden {
+            verb: "list".to_string(),
+        };
+        kinds.apply(KindInput::Feed {
+            table,
+            feed: KindFeed::Status(refused.clone()),
+        });
+        assert_eq!(shown(&mut kinds), (refused, 0));
     }
 
     /// Two namespaces picked on a kind whose list of every namespace is refused: one

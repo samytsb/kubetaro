@@ -920,8 +920,7 @@ impl EngineLoop {
         }
     }
 
-    /// Unchecks every row: they were checked to act as another identity. A new engine
-    /// starts without checks, but a host without a cache keeps its engine.
+    /// Unchecks every row: they were checked to act as another identity.
     fn clear_checks(&mut self) {
         for table in [TableId::Pods, TableId::ExternalSecrets] {
             let checked = self.engine.checked(table);
@@ -1478,6 +1477,7 @@ impl EngineLoop {
                 let previous = self.connection.identity.user();
                 if previous.is_some() && previous != identity.user() {
                     self.clear_checks();
+                    self.kinds.forget_rows();
                 }
                 self.connection.identity = identity.clone();
                 Some(ConnectionEvent::IdentityChecked { identity })

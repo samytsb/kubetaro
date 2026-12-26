@@ -1124,6 +1124,56 @@ fn the_store_follows_the_confirmed_identity() {
     assert_eq!(stores, 2, "one store per confirmed identity");
 }
 
+/// "Réessayer" in a running session runs the plugin again, for example after a login as
+/// somebody else: the session of another user starts over, with a store of its own.
+#[test]
+fn new_credentials_of_another_user_start_a_session_of_their_own() {
+    let fixture = Fixture::new();
+    let pods = dataset_pods(4);
+    let server = pods_cluster("bob", &pods[..1]);
+    // alice signs in, then renews her credentials once.
+    for _ in 0..2 {
+        server.on(
+            RouteMatch::post(REVIEW_PATH),
+            FakeResponse::json(
+                201,
+                r#"{"status":{"userInfo":{"username":"alice","groups":["system:authenticated"]}}}"#,
+            ),
+        );
+    }
+    server.on(
+        RouteMatch::get("/api/v1/pods").query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "v1", &pods)),
+    );
+    let host = start_live(fixture.config(None), &server);
+    approve_plugin(&host);
+    wait_live(&host, |status| {
+        status.connection.identity.user() == Some("alice") && status.object_count(Kind::Pod) == 4
+    });
+
+    host.events().drain();
+    host.answer(ConnectionCommand::Retry).expect("answer sent");
+    let states = states_until(&host, |state| *state == ConnectionState::Connected);
+    assert!(
+        !states.contains(&ConnectionState::Starting),
+        "her own session goes on: {states:?}"
+    );
+
+    host.answer(ConnectionCommand::Retry).expect("answer sent");
+    wait_live(&host, |status| {
+        matches!(
+            &status.connection.identity,
+            IdentityStatus::Different { user, .. } if user == "bob"
+        ) && status.object_count(Kind::Pod) == 1
+    });
+    assert!(
+        host.wait_for(STEP, |_| pod_names(&host) == names(&pods[..1])),
+        "{:?}",
+        pod_names(&host)
+    );
+    host.shutdown().expect("host stops");
+}
+
 #[test]
 fn a_rejected_plugin_never_runs_and_contexts_are_read_without_network() {
     let fixture = Fixture::new();

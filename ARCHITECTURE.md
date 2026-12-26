@@ -327,7 +327,8 @@ plugin, cancel, retry).
         |      shown live with "Cancel"; failures carry the re-login command and       |
         |      the stderr of the run that failed (in the failed state itself)          |
         |   4. transport (hyper + rustls, auth layer) and SelfSubjectReview: the store |
-        |      moves to the sub-partition of the confirmed identity                    |
+        |      moves to the sub-partition of the confirmed identity. Asked again after |
+        |      each renewal of the credentials: another user starts a new attempt      |
         |   5. ESO discovery, then the watches (watch::watch, at most 6 LISTs at once, |
         |      the Pods first); a refused cluster-wide watch falls back to             |
         |      per-namespace watches within the namespace cap                          |

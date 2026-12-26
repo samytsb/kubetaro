@@ -271,7 +271,10 @@ It never hides a question: while a login waits, a plugin approval is asked or th
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
 New credentials do not end the connection: while they are renewed, what was read stays (the
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
-nothing, then goes on. When they cannot be renewed, the connection is lost.
+nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
+app asks the cluster whose they are before it says "Connecté" again. Those of another user start
+the connection over: the lists and the open detail are read again as that user, and the foot
+says it as for a cache that belonged to another identity.
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the

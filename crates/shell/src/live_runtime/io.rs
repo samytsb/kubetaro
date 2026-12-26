@@ -17,6 +17,10 @@
 //! The assistant runs beside (`super::assistant_io`): its service task is spawned once,
 //! and the reads of its questions use the transport of the session while one runs.
 //!
+//! While the session runs, step 4 is asked again each time the credentials were renewed
+//! (`renewed_as_another`): those of another user end the session, and the next attempt
+//! moves the store.
+//!
 //! A network failure is tried again after [`crate::live::LiveTuning::reconnect_after`];
 //! a credential failure waits for "Réessayer" (an exec plugin that failed or went
 //! interactive is never run again by itself). The plugin of a retry runs in step 3 of
@@ -42,8 +46,8 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use futures_util::FutureExt;
@@ -101,6 +105,10 @@ use crate::live::{LiveConfig, PluginEnv};
 use crate::protected::ProtectedTask;
 use crate::secret_values::SecretValuesTask;
 
+/// The pause before a running session asks again whose its new credentials are, while the
+/// server gives no answer.
+const REVIEW_AGAIN: Duration = Duration::from_secs(5);
+
 /// The longest `installHint` kept (it comes from the kubeconfig).
 const MAX_INSTALL_HINT: usize = 300;
 
@@ -154,7 +162,7 @@ enum Attempt {
     /// Stop everything.
     Shutdown,
     /// The session ended to connect again at once ("Ajouter un dossier…" after its
-    /// plugin was not found).
+    /// plugin was not found, or another user signed in).
     Again,
     /// The attempt failed; `automatic`: try again by itself after a while.
     Failed {
@@ -207,9 +215,6 @@ struct Io {
     /// its program in the folders it was built with, so the next attempt builds it
     /// again.
     new_plugin_folder: bool,
-    /// The credentials were obtained and the session runs (the progress of a refresh
-    /// then goes back to "connected").
-    connected: Arc<AtomicBool>,
     decided: Option<Decided>,
     /// The latest namespaces of interest from the engine thread.
     interest: Interest,
@@ -321,7 +326,6 @@ impl Io {
             source: None,
             retry: false,
             new_plugin_folder: false,
-            connected: Arc::new(AtomicBool::new(false)),
             decided: None,
             interest: Interest::default(),
             context_namespace: None,
@@ -437,13 +441,9 @@ impl Io {
         loop {
             let (failure, automatic) = match self.attempt().await {
                 Attempt::Shutdown => break,
-                Attempt::Again => {
-                    self.connected.store(false, Ordering::SeqCst);
-                    continue;
-                }
+                Attempt::Again => continue,
                 Attempt::Failed { failure, automatic } => (failure, automatic),
             };
-            self.connected.store(false, Ordering::SeqCst);
             tracing::info!(code = %failure.code, automatic, "connection failed");
             let offers_login = failure.login_in_terminal;
             self.update(ConnectionUpdate::State(ConnectionState::Failed { failure }));
@@ -692,6 +692,8 @@ impl Io {
             Ok(false) => return Attempt::Shutdown,
             Err(attempt) => return attempt,
         }
+        // Every renewal after the review counts: it can bring another user.
+        let progress = source.progress();
 
         let Some(eso) = self.while_idle(&source, discover_eso(&*transport)).await else {
             return Attempt::Shutdown;
@@ -733,12 +735,18 @@ impl Io {
             EsoApi::Served { .. } | EsoApi::Unknown => {}
         }
 
-        self.connected.store(true, Ordering::SeqCst);
         self.update(ConnectionUpdate::State(ConnectionState::Connected));
         let identity = self
             .decided
             .as_ref()
             .and_then(|decided| decided.identity.clone());
+        let another_user = renewed_as_another(
+            progress,
+            Arc::clone(&transport),
+            identity.clone(),
+            self.inputs.clone(),
+            REVIEW_AGAIN,
+        );
         let transport_for_session = Arc::clone(&transport);
         let mut detail = DetailTasks::new(
             Arc::clone(&transport),
@@ -808,7 +816,7 @@ impl Io {
         self.helm_session
             .send_replace(self.helm_session_of(&target));
         let ended = self
-            .session(&mut watches, &mut detail, &mut kinds, &source)
+            .session(&mut watches, &mut detail, &mut kinds, &source, another_user)
             .await;
         for readings in [probes, usage].into_iter().flatten() {
             readings.abort();
@@ -862,15 +870,17 @@ impl Io {
         self.usage_namespaces.send_replace(plan.tracked().to_vec());
     }
 
-    /// Runs the watches until shutdown (or [`Attempt::Again`]), handling the commands of
-    /// the UI.
+    /// Runs the watches until shutdown (or [`Attempt::Again`], once `another_user` ends),
+    /// handling the commands of the UI.
     async fn session(
         &mut self,
         watches: &mut WatchSet,
         detail: &mut DetailTasks,
         kinds: &mut super::kinds_io::KindTasks,
         source: &Arc<dyn CredentialSource>,
+        another_user: impl Future<Output = ()>,
     ) -> Attempt {
+        tokio::pin!(another_user);
         loop {
             tokio::select! {
                 command = self.commands.recv() => match command {
@@ -985,6 +995,10 @@ impl Io {
                     Some(IoCommand::Connection(_)) => {}
                 },
                 note = watches.next_note() => watches.handle_note(note),
+                () = &mut another_user => {
+                    tracing::info!("another user signed in: the session starts over");
+                    return Attempt::Again;
+                }
             }
         }
     }
@@ -1223,14 +1237,14 @@ impl Io {
         spawn_progress_follower(
             source.progress(),
             self.inputs.clone(),
-            Arc::clone(&self.connected),
             target.name.clone(),
             relogin,
         );
     }
 
-    /// SelfSubjectReview, then the store decision (once per process). `Ok(false)` on
-    /// shutdown; `Err` with the attempt outcome on a failure that stops the attempt.
+    /// SelfSubjectReview, then the store decision (unless the identity is the one of the
+    /// session before). `Ok(false)` on shutdown; `Err` with the attempt outcome on a failure
+    /// that stops the attempt.
     async fn confirm_identity(
         &mut self,
         target: &Target,
@@ -1265,28 +1279,34 @@ impl Io {
                 let _ = inputs.send(EngineInput::Connection(update));
             }
         });
-        // A forward is never made again as somebody else, even when the user of the first
-        // session stays the one shown.
-        let user = match &check {
-            Some(IdentityCheck::Confirmed(identity)) => Some(identity.username.clone()),
-            _ => None,
-        };
-        let _ = self.inputs.send(EngineInput::PortForward(
-            crate::port_forward::ForwardInput::SignedIn { user },
-        ));
-        if self.decided.is_none() {
-            self.decide_store(check);
-        }
-        Ok(true)
-    }
-
-    /// Opens the sub-partition of the identity and tells the UI
-    /// whether the cache shown at startup was this identity's own.
-    fn decide_store(&mut self, check: Option<IdentityCheck>) {
         let confirmed = match &check {
             Some(IdentityCheck::Confirmed(identity)) => Some(identity.clone()),
             _ => None,
         };
+        // A forward is never made again as somebody else.
+        let user = confirmed.as_ref().map(|identity| identity.username.clone());
+        let _ = self.inputs.send(EngineInput::PortForward(
+            crate::port_forward::ForwardInput::SignedIn { user },
+        ));
+        if self
+            .decided
+            .as_ref()
+            .is_none_or(|decided| decided.identity != confirmed)
+        {
+            self.decide_store(check.as_ref(), confirmed);
+        }
+        Ok(true)
+    }
+
+    /// Opens the sub-partition of the identity `confirmed` by `check` and tells the UI
+    /// whether what it shows was this identity's own: the cache of the start, then the data
+    /// of the session before.
+    fn decide_store(
+        &mut self,
+        check: Option<&IdentityCheck>,
+        confirmed: Option<ConfirmedIdentity>,
+    ) {
+        let before = self.decided.take();
         let sub = match (&confirmed, &self.key) {
             (Some(identity), Some(key)) => identity.sub_partition(key),
             _ => UNCONFIRMED_SUB.to_string(),
@@ -1298,14 +1318,18 @@ impl Io {
             self.layout.store_file(partition, &sub)
         });
         let env_differs = self.partition.as_ref().is_some_and(|(_, differs)| *differs);
-        let moved = target_store != self.startup.store;
+        // Another identity never goes on with the engine of the one before, stored or not.
+        let moved = before.is_some() || target_store != self.startup.store;
         if moved {
             let _ = self.inputs.send(EngineInput::Rebuild {
                 store: target_store,
             });
         }
-        let hidden = self.had_cache && (moved || env_differs);
-        let identity = match (&confirmed, &check) {
+        let hidden = match before {
+            Some(before) => before.identity.is_some(),
+            None => self.had_cache && (moved || env_differs),
+        };
+        let identity = match (&confirmed, check) {
             (Some(identity), _) if hidden => IdentityStatus::Different {
                 user: identity.username.clone(),
                 groups: identity.groups.clone(),
@@ -1348,8 +1372,54 @@ pub(super) fn transport_to(
     }
 }
 
+/// Follows the renewals of the credentials of a running session, whose user is `user`. After
+/// each one the cluster is asked whose they are, and only then is the session said to be
+/// connected again: what was confirmed as `user` waits for the answer (asked again after
+/// `pause` while there is none). Ends when it is somebody else.
+async fn renewed_as_another(
+    mut progress: watch::Receiver<AuthProgress>,
+    transport: Arc<dyn ApiTransport>,
+    user: Option<ConfirmedIdentity>,
+    inputs: Sender<EngineInput>,
+    pause: Duration,
+) {
+    while progress.changed().await.is_ok() {
+        // `Failed` waits for the next renewal: the progress follower says it.
+        while matches!(*progress.borrow_and_update(), AuthProgress::Idle) {
+            let confirmed = match self_subject_review(&*transport).await {
+                Ok(IdentityCheck::Confirmed(identity)) => Some(identity),
+                Ok(IdentityCheck::Unavailable) => None,
+                Err(error) if gives_no_answer(error.code()) => {
+                    tokio::time::sleep(pause).await;
+                    continue;
+                }
+                Err(_) => None,
+            };
+            if progress.has_changed().unwrap_or(false) {
+                // Renewed again meanwhile: the answer may be about the ones before.
+                continue;
+            }
+            if confirmed != user {
+                return;
+            }
+            let connected = ConnectionUpdate::State(ConnectionState::Connected);
+            let _ = inputs.send(EngineInput::Connection(connected));
+            break;
+        }
+    }
+}
+
+/// Whether a review that failed with `code` says nothing of the user: the server was not
+/// reached, is too busy, or refused credentials that are renewed.
+fn gives_no_answer(code: Code) -> bool {
+    is_network_code(code)
+        || code == Code::WatchThrottled
+        || code.family() == kd_api::codes::CodeFamily::Auth
+}
+
 /// Sends the progress of a credential source to the engine thread as connection states,
-/// until the engine thread is gone or the source is dropped.
+/// until the engine thread is gone or the source is dropped. The credentials obtained are
+/// not one: the attempt goes on, or [`renewed_as_another`] says that the session does.
 ///
 /// The watch keeps only the latest value, so this task may never see a `Connecting`
 /// (a plugin that prints and exits at once, a busy machine): the stderr of a failure
@@ -1357,19 +1427,13 @@ pub(super) fn transport_to(
 fn spawn_progress_follower(
     mut progress: watch::Receiver<AuthProgress>,
     inputs: Sender<EngineInput>,
-    connected: Arc<AtomicBool>,
     context: String,
     relogin: Option<Relogin>,
 ) {
     tokio::spawn(async move {
         while progress.changed().await.is_ok() {
             let state = match &*progress.borrow_and_update() {
-                AuthProgress::Idle => {
-                    if !connected.load(Ordering::SeqCst) {
-                        continue;
-                    }
-                    ConnectionState::Connected
-                }
+                AuthProgress::Idle => continue,
                 AuthProgress::Connecting {
                     plugin,
                     stderr_tail,
@@ -1483,7 +1547,7 @@ pub(super) fn failed_stderr_tail(source: &dyn CredentialSource, error: &AuthErro
 }
 
 /// The longest wait for the release of the ESO controller.
-const ESO_RELEASE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+const ESO_RELEASE_DEADLINE: Duration = Duration::from_secs(15);
 
 /// What the diagnostic report says of the ESO API.
 fn eso_state(eso: &EsoApi) -> kd_api::connection::EsoApiState {
@@ -1645,8 +1709,8 @@ fn takes_context(code: Code) -> bool {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::time::Duration;
 
+    use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
     use kd_core::live::{
         AuthSpec, BoxFuture, ClusterTarget, ContextSpec, Credentials, ExecEnvVar,
         ExecInteractiveMode, ExecSpec,
@@ -1761,13 +1825,7 @@ mod tests {
             .exec
             .as_ref()
             .map(|exec| Relogin::of(exec, &ResolvedEnv::empty()));
-        spawn_progress_follower(
-            source.progress(),
-            inputs,
-            Arc::new(AtomicBool::new(false)),
-            target.name.clone(),
-            relogin,
-        );
+        spawn_progress_follower(source.progress(), inputs, target.name.clone(), relogin);
         engine
     }
 
@@ -1818,6 +1876,47 @@ mod tests {
         // The race did happen: the follower sent the failure and nothing before it.
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(engine.try_recv().is_err(), "the follower saw only `Failed`");
+    }
+
+    /// A renewed session is connected again once the server said whose the credentials are:
+    /// a server that does not answer is asked again, and another user is never said to be
+    /// connected in the session of the first.
+    #[tokio::test]
+    async fn a_renewed_session_goes_on_only_as_the_same_user() {
+        let review = RouteMatch::post("/apis/authentication.k8s.io/v1/selfsubjectreviews");
+        let signed_in = |user: &str| {
+            let body = format!(r#"{{"status":{{"userInfo":{{"username":"{user}"}}}}}}"#);
+            FakeResponse::json(201, &body)
+        };
+        let server = FakeApiServer::new();
+        let unreachable = TransportError::Timeout {
+            server: "payments.eks.test".to_string(),
+        };
+        server.on(review.clone(), FakeResponse::fail(unreachable));
+        server.on(review.clone(), FakeResponse::status(429));
+        server.on(review.clone(), signed_in("jane"));
+        server.always(review, signed_in("bob"));
+        let (renewals, progress) = watch::channel(AuthProgress::Idle);
+        let (inputs, engine) = crossbeam_channel::unbounded();
+        let another_user = tokio::spawn(renewed_as_another(
+            progress,
+            Arc::new(server.clone()),
+            Some(ConfirmedIdentity::new("jane", [])),
+            inputs,
+            Duration::from_millis(1),
+        ));
+
+        renewals.send_replace(AuthProgress::Idle);
+        assert_eq!(next_state(&engine).await, ConnectionState::Connected);
+        assert_eq!(server.requests().len(), 3, "asked until it answered");
+        assert!(!another_user.is_finished());
+
+        renewals.send_replace(AuthProgress::Idle);
+        tokio::time::timeout(Duration::from_secs(10), another_user)
+            .await
+            .expect("the session of jane ends")
+            .expect("no panic");
+        assert!(engine.try_recv().is_err(), "nothing said for bob");
     }
 
     /// The banner built from the error `current` returned has the stderr before the
