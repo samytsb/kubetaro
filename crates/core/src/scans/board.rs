@@ -10,7 +10,7 @@ use kd_api::UnixMillis;
 use kd_api::resources::KindList;
 use kd_api::scans::{
     ImageFixes, ImageScan, RuleObject, RuleScan, RuleSource, SCAN_OLD_MS, SCANS_MAX_OBJECTS,
-    SCANS_MAX_ROWS, ScanDoubt, ScanProgress, ScanRead, ScanRun, ScansReport,
+    SCANS_MAX_ROWS, ScanDoubt, ScanProgress, ScanRead, ScanRun, ScansLost, ScansReport,
 };
 use kd_api::upgrade::GapWhy;
 
@@ -66,6 +66,16 @@ pub struct Board {
     rules: Vec<RuleHead>,
     runs: Runs,
     idle: u32,
+}
+
+/// The whole reports `failed` for these reasons. `None`: none did.
+fn lost<'a>(failed: impl Iterator<Item = &'a GapWhy>) -> Option<ScansLost> {
+    let mut failed = failed.copied();
+    let why = failed.next()?;
+    Some(ScansLost {
+        count: number(failed.count().saturating_add(1)),
+        why,
+    })
 }
 
 fn number(count: usize) -> u32 {
@@ -373,6 +383,7 @@ impl Board {
                 rules().filter(|at| wholes.rules.contains_key(at)).count(),
                 rules().count(),
             ),
+            rules_lost: lost(rules().filter_map(|at| wholes.rules.get(at)?.as_ref().err())),
             idle: self.idle,
             blind: self.runs.is_blind(),
             ..ScansReport::default()

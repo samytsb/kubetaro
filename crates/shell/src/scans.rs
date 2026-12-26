@@ -1,5 +1,5 @@
 //! The host side of what the scanners and the policy engines wrote ([`kd_api::scans`], X1 to
-//! X12): when the reports are read, and what the page and the tab are told. Private: it uses
+//! X10): when the reports are read, and what the page and the tab are told. Private: it uses
 //! kd-core.
 //!
 //! The live host owns one [`ScansHost`] on its engine thread. Nothing is read until the page or

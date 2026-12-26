@@ -458,6 +458,15 @@ impl ScanProgress {
     }
 }
 
+/// Whole reports that could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScansLost {
+    /// How many.
+    pub count: u32,
+    /// Why, for the first of them.
+    pub why: GapWhy,
+}
+
 /// What the page shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ScansReport {
@@ -484,6 +493,8 @@ pub struct ScansReport {
     pub rules: Vec<RuleScan>,
     /// The whole reports about rules.
     pub rules_read: ScanProgress,
+    /// Those of them that could not be read: a rule they name is not in `rules`.
+    pub rules_lost: Option<ScansLost>,
     /// The reports of what has no Pod any more (the ReplicaSets of old revisions, the Jobs that
     /// ended): they are left out.
     pub idle: u32,

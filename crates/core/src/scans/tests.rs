@@ -727,6 +727,15 @@ async fn a_policy_has_the_workloads_behind_each_once() {
     assert_eq!(object.message, "limits are required");
     assert!(!format!("{page:?}").contains("AKIA"));
     assert!(!format!("{page:?}").contains("never shown"));
+    // A report that could not be read is said: without it, no rule is not good news.
+    assert_eq!(page.rules_lost, None);
+    for whole in wholes.rules.values_mut() {
+        *whole = Err(GapWhy::Forbidden);
+    }
+    let page = self::page(&board, &wholes);
+    assert!(page.rules.is_empty());
+    let lost = page.rules_lost.expect("said");
+    assert_eq!((lost.count, lost.why), (2, GapWhy::Forbidden));
 }
 
 #[tokio::test(start_paused = true)]
