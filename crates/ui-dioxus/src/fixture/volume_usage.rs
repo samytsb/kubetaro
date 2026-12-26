@@ -316,11 +316,10 @@ pub fn claims() -> (Fixture, UiState) {
             row.volume = Some(claim.volume);
         }
     }
-    let measured = claims.iter().filter(|claim| claim.volume.meter().is_some());
     fixture.data.volumes = Some(VolumesData {
         state: VolumesState::Read {
             at: NOW,
-            measured: u32::try_from(measured.count()).unwrap_or(0),
+            none_measured: false,
         },
         claim: None,
     });

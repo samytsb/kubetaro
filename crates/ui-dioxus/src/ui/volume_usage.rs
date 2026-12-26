@@ -124,9 +124,13 @@ pub fn list_word(view: &View) -> Element {
         (Some(_), Some(VolumesState::Failed { code, params })) => {
             (keys::WORD_FAILED, Some(reason_text(view, *code, params)))
         }
-        (Some(_), Some(VolumesState::Read { measured: 0, .. })) => {
-            (keys::WORD_NONE, Some(catalog.text(keys::NO_MEASURE)))
-        }
+        (
+            Some(_),
+            Some(VolumesState::Read {
+                none_measured: true,
+                ..
+            }),
+        ) => (keys::WORD_NONE, Some(catalog.text(keys::NO_MEASURE))),
         _ => return rsx! {},
     };
     let name = catalog.text(keys::WORD);
@@ -520,9 +524,13 @@ fn notes(
                 said.push(catalog.text(keys::EMPTY));
             }
         }
-        (None, Some(VolumesState::Read { measured: 0, .. })) => {
-            said.push(catalog.text(keys::NO_MEASURE));
-        }
+        (
+            None,
+            Some(VolumesState::Read {
+                none_measured: true,
+                ..
+            }),
+        ) => said.push(catalog.text(keys::NO_MEASURE)),
         (None, _) if refusal.is_none() => said.push(catalog.text(history_keys::READING)),
         (None, _) => {}
     }

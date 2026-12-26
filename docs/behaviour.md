@@ -2509,7 +2509,8 @@ block device, whose Pod alone knows what it holds; its storage driver gives no m
 just started. A driver that gives a size without what is used and what is free is not measured
 either. hostPath volumes are never measured by the kubelet. The reason about the Pods is only
 given when the app holds them. When the Prometheus keeps the measure of no volume at all, there is
-no column, and the word over the list says so.
+no column, and the word over the list says so. Only a request for every namespace can tell: with
+namespaces picked, a claim without a number has its dash and its reason, whatever the others have.
 
 **M21. The disk behind.** A volume that is a folder of a disk shared with others (`local`, NFS, some
 provisioners) is measured as that whole disk, the same for every claim on it. The app says it when

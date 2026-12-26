@@ -176,7 +176,11 @@ fn a_volume_nearly_full_is_measured_by_the_kubelet_and_kept_by_prometheus() {
     let (state, shown) = session.answer("the volumes", pick, |(state, _)| {
         *state != VolumesState::Reading
     });
-    let VolumesState::Read { measured: 1, .. } = state else {
+    let VolumesState::Read {
+        none_measured: false,
+        ..
+    } = state
+    else {
         panic!("{state:?}");
     };
     let shown = shown.expect("the claim asked for");

@@ -81,9 +81,17 @@ pub fn usage_columns(frame: &Frame, kind_view: &KindView) -> bool {
 }
 
 /// Whether the table of `kind_view` has the columns of how full the volumes are: the claims, once
-/// a Prometheus is `picked` and gave a number (M19, M20).
+/// a Prometheus is `picked` and answered, unless it measures no volume at all (M19, M20).
 pub fn volume_columns(kind_view: &KindView, picked: bool, volumes: Option<&VolumesData>) -> bool {
-    let measured = |data: &VolumesData| matches!(data.state, VolumesState::Read { measured, .. } if measured > 0);
+    let measured = |data: &VolumesData| {
+        matches!(
+            data.state,
+            VolumesState::Read {
+                none_measured: false,
+                ..
+            }
+        )
+    };
     kind_view.kind == Some(crate::volume_usage::claims())
         && picked
         // The numbers read before stay for a while when a reading fails.
