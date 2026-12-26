@@ -88,6 +88,7 @@ Evidence and freshness edge cases:
 |---|---|
 | `namespace-named-secret` | the name must follow the kind word; `Secret payments/db` never names Secret `payments` |
 | `key-name-with-dot` | `config.json` is one key name, it does not name key `config` |
+| `key-read-twice`, `config-map-key-read-twice` | one absent key read by a variable and by a volume: found by the one the message names |
 | `external-secrets-forbidden` | ExternalSecrets forbidden (403): the writer is inferred from the Secret ownerReference, the verdict is probable, the label is not live |
 | `absent-untracked-scope` | a Secret missing from an untracked scope shows "absent ?", never "absent (404)" |
 
