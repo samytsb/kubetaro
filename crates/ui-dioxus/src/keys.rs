@@ -202,7 +202,7 @@ impl KeyInput {
     /// Reads a Dioxus keyboard event.
     pub fn from_dioxus(key: &Key, code: Code, modifiers: Modifiers) -> KeyInput {
         KeyInput {
-            key: key_name(key),
+            key: key_name(&named(key, code)),
             digit: physical_digit(code),
             bracket_key: code == Code::BracketLeft,
             shift: modifiers.contains(Modifiers::SHIFT),
@@ -220,6 +220,16 @@ impl KeyInput {
     /// Whether this is `key` with no command or Alt modifier.
     pub(crate) fn is(&self, key: &KeyName) -> bool {
         !self.command && !self.alt && &self.key == key
+    }
+}
+
+/// The key, `Tab` also when it has no name: on Linux, Shift+Tab is a key of its own
+/// (`ISO_Left_Tab`) that WebKitGTK gives as `Unidentified`, with the place of Tab.
+pub(crate) fn named(key: &Key, code: Code) -> Key {
+    if *key == Key::Unidentified && code == Code::Tab {
+        Key::Tab
+    } else {
+        key.clone()
     }
 }
 
@@ -2863,5 +2873,17 @@ mod tests {
             Modifiers::SHIFT,
         );
         assert!(shift_r.is_char("R"));
+    }
+
+    /// GTK has a key of its own for Shift+Tab, which WebKitGTK gives without a name.
+    #[test]
+    fn shift_tab_is_read_from_the_place_of_its_key() {
+        for key in [Key::Tab, Key::Unidentified] {
+            let input = KeyInput::from_dioxus(&key, Code::Tab, Modifiers::SHIFT);
+            assert_eq!(input.key, KeyName::Tab, "{key:?}");
+            assert!(input.shift);
+        }
+        let other = KeyInput::from_dioxus(&Key::Unidentified, Code::F13, Modifiers::empty());
+        assert_eq!(other.key, KeyName::Other);
     }
 }

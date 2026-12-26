@@ -488,6 +488,17 @@ fn the_field_is_drawn_with_the_text_it_holds() {
     }
 }
 
+/// WebKitGTK gives no name to the key of Shift+Tab: its place says what it is.
+#[test]
+fn shift_tab_goes_back_in_the_program_on_every_system() {
+    let mut stage = stage();
+    let mut page = Page::new(stage.fixture, stage.ui);
+    for key in [Key::Tab, Key::Unidentified] {
+        assert!(!page.key(key, KeyCode::Tab, Modifiers::SHIFT));
+    }
+    assert_eq!(stage.shown.typed(), b"\x1b[Z\x1b[Z");
+}
+
 /// A picture in the clipboard: the paste writes nothing, and the key after it is a key.
 #[test]
 fn a_paste_of_nothing_leaves_the_next_key_alone() {

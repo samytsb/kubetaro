@@ -31,7 +31,7 @@ use tokio::sync::Notify;
 use super::debug_shell::check_command;
 use super::{View, icons};
 use crate::debug_shell::{next, step_line};
-use crate::keys::{KeyInput, KeyName};
+use crate::keys::{KeyInput, KeyName, named};
 use crate::shell_panel::screen::{
     PROBE_CELLS, ROW_PX, Scroll, Selection, fits, look, notch_pixels, point_at, scrolled,
     wheel_lines,
@@ -635,7 +635,7 @@ fn Screen(
                             digit: input.digit,
                             repeat: event.is_auto_repeating(),
                             composing: event.is_composing(),
-                            ..TerminalKey::new(event.key(), event.modifiers())
+                            ..TerminalKey::new(named(&event.key(), event.code()), event.modifiers())
                         };
                         let act = press(&key, modes, runs);
                         if !matches!(act, Press::Field | Press::System) {
