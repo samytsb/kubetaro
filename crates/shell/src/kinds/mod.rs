@@ -153,10 +153,11 @@ pub(crate) enum KindInput {
 }
 
 /// The cache of one running table.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct TableCache {
     columns: Vec<ColumnDef>,
     primary: usize,
+    /// The server gives the columns of the kind. Nothing says that it does not before they come.
     table_format: bool,
     mode: Option<KindMode>,
     status: Option<KindStatus>,
@@ -165,6 +166,21 @@ struct TableCache {
     listing: Option<BTreeMap<ObjectKey, GenericRow>>,
     /// When to stop it, once left.
     stop_at: Option<UnixMillis>,
+}
+
+impl Default for TableCache {
+    fn default() -> Self {
+        TableCache {
+            columns: Vec::new(),
+            primary: 0,
+            table_format: true,
+            mode: None,
+            status: None,
+            rows: BTreeMap::new(),
+            listing: None,
+            stop_at: None,
+        }
+    }
 }
 
 /// The generic detail open now.
@@ -1280,10 +1296,7 @@ fn namespace_names(cache: &TableCache) -> Option<Vec<String>> {
 /// columns of the first that has some, the first refusal or failure, and a mode once
 /// each of them is listed (a snapshot when one is).
 fn merged_cache<'a>(caches: impl Iterator<Item = &'a TableCache>) -> TableCache {
-    let mut merged = TableCache {
-        table_format: true,
-        ..TableCache::default()
-    };
+    let mut merged = TableCache::default();
     let mut modes = Some(KindMode::Watching);
     let mut status: Option<KindStatus> = None;
     let mut columns_set = false;
@@ -2132,6 +2145,41 @@ mod tests {
             feed: KindFeed::Status(refused.clone()),
         });
         assert_eq!(shown(&mut kinds), (refused, 0));
+    }
+
+    /// A refused list has no columns yet: opened again, it does not say that the server gives
+    /// none.
+    #[test]
+    fn a_refused_list_opened_again_says_nothing_of_its_columns() {
+        let (mut kinds, engine, channels) = host();
+        let view = channels.kind_view();
+        let nodes = ResourceId::of("", "nodes");
+        let refused = KindStatus::Forbidden {
+            verb: "list".to_string(),
+        };
+        let mut now = NOW;
+        let mut open = |kinds: &mut KindHost, kind: ResourceId| {
+            let message = CommandMessage {
+                generation: Generation::default(),
+                body: Command::OpenKind { kind },
+            };
+            assert!(kinds.intercept(&message, now));
+            kinds.apply(KindInput::Feed {
+                table: TableRef {
+                    kind: nodes,
+                    namespace: None,
+                },
+                feed: KindFeed::Status(refused.clone()),
+            });
+            kinds.tick(now, &engine, &channels);
+            now += kd_core::table::PUBLISH_INTERVAL_MS;
+            let shown = view.load();
+            (shown.kind, shown.status.clone(), shown.table_format)
+        };
+        let first = open(&mut kinds, nodes);
+        assert_eq!(first, (Some(nodes), refused.clone(), true));
+        open(&mut kinds, ResourceId::of("apps", "deployments"));
+        assert_eq!(open(&mut kinds, nodes), first);
     }
 
     /// Two namespaces picked on a kind whose list of every namespace is refused: one
