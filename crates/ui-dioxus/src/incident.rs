@@ -618,7 +618,7 @@ fn hide_address(text: &str, address: &str) -> (String, u32) {
 }
 
 /// Whether `before` ends with a letter or a digit of a name, and not of an escape: `\n`,
-/// `\u003c`, `%2F`, a colour of a terminal.
+/// `\u003c`, `%2F`, an ANSI colour.
 fn ends_in_a_name(before: &str) -> bool {
     let mark = before.trim_end_matches(char::is_alphanumeric);
     let word = &before[mark.len()..];
