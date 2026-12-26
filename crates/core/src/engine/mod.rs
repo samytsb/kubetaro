@@ -692,17 +692,23 @@ impl Engine {
 
     /// The store was found damaged after it opened (a `quick_check` run by the shell on
     /// another thread, a purge step, a save): renames its file, opens a new empty one at the same
-    /// path with a notice, and writes the current state into
-    /// it, so the next start still shows the cache. The overview history of the damaged
-    /// file is lost.
+    /// path with a notice, and writes the current state and what changed into
+    /// it at once (as the app closes, no other save comes), so the next start still shows
+    /// them. The overview history of the damaged file is lost.
     pub fn store_damaged(&mut self, now: UnixMillis) {
         if let Err(error) = self.rebuild_store(now) {
             tracing::warn!(error = %error, "damaged store not rebuilt");
             return;
         }
-        if let Some(store) = self.persistence.store_mut()
-            && let Err(error) = store.save_state(&self.state, now)
-        {
+        let Some(store) = self.persistence.store_mut() else {
+            return;
+        };
+        let writes = self.changes.recorder.take_writes(true);
+        let saved = store
+            .save_state(&self.state, now)
+            .and_then(|()| store.write_changes(&writes));
+        if let Err(error) = saved {
+            self.changes.recorder.put_back(&writes);
             tracing::warn!(
                 code = error.code().as_str(),
                 "state not written to the rebuilt store"
