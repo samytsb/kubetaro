@@ -602,9 +602,14 @@ fn a_port_forward_comes_back_when_its_pod_is_replaced() {
 
     // Its Pod is replaced: the same address answers again, by itself.
     kubectl(&["-n", ns, "delete", "pod", &first[0]]);
-    let answers = until("the new Pod to answer", LONG, || get(local));
-    assert_ne!(answers, first[0]);
-    assert_eq!(state(&session), Some(ForwardState::Active));
+    // The one that was deleted may answer a moment more, until its node stops it.
+    let answers = until("the new Pod to answer", LONG, || {
+        get(local).filter(|answers| *answers != first[0])
+    });
+    assert!(pods_of(ns, "web").contains(&answers), "{answers}");
+    until("the row to say so", LONG, || {
+        (state(&session) == Some(ForwardState::Active)).then_some(())
+    });
 
     session.send(Command::StopPortForward { id });
     until("the end of the forward", LONG, || {
