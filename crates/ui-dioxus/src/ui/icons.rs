@@ -396,6 +396,19 @@ pub fn eye(size: u32) -> Element {
     )
 }
 
+/// An eye that is struck: something the user hides.
+pub fn eye_off(size: u32) -> Element {
+    icon24(
+        size,
+        rsx! {
+            path { d: "M10.7 5.1a10.7 10.7 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.700 10.700 0 0 1-1.400 2.500" }
+            path { d: "M14.100 14.200a3 3 0 0 1-4.200-4.300" }
+            path { d: "M17.500 17.500a10.750 10.750 0 0 1-15.400-5.200 1 1 0 0 1 0-.700 10.700 10.700 0 0 1 4.400-5.100" }
+            path { d: "m2 2 20 20" }
+        },
+    )
+}
+
 /// A pulse line: "Pourquoi ça échoue ?".
 pub fn activity(size: u32) -> Element {
     icon24(

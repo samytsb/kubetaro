@@ -226,6 +226,8 @@ pub enum Place {
     Sizing,
     /// On the page before an upgrade.
     Upgrade,
+    /// On the page "Compare".
+    Compare,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -529,6 +531,25 @@ const UPGRADE: [Shortcut; 4] = [
     ),
 ];
 
+/// The page "Compare".
+const COMPARE: [Shortcut; 3] = [
+    line(
+        Label::Text(kd_catalog::compare::keys::SHORTCUT_SIDES),
+        Keys::Each(&[Stroke::Char("1"), Stroke::Char("2")]),
+        Place::Compare,
+    ),
+    line(
+        Label::Text(kd_catalog::compare::keys::REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Compare,
+    ),
+    line(
+        Label::Text(kd_catalog::compare::keys::COPY),
+        Keys::One(Stroke::Char("y")),
+        Place::Compare,
+    ),
+];
+
 /// "Pourquoi" (Pods, External Secrets, Services, Ingresses and HTTPRoutes: the other generic
 /// lists have no chain; the Why of an Application or a Certificate is in its detail, `w` there).
 const WHY: [Shortcut; 2] = [
@@ -825,6 +846,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &UPGRADE,
         },
+        Group {
+            title: Label::Text(kd_catalog::compare::keys::TITLE),
+            hint: None,
+            shortcuts: &COMPARE,
+        },
     ],
     &[
         Group {
@@ -1069,6 +1095,14 @@ mod tests {
                     ..crate::fixture::upgrade::upgrade_ui()
                 };
                 ui.upgrade.shown = Some(crate::fixture::upgrade::shown(&ui.upgrade));
+                vec![(ui, List::Pods)]
+            }
+            Place::Compare => {
+                let mut ui = UiState {
+                    clock,
+                    ..crate::fixture::compare::compare_ui()
+                };
+                ui.compare.shown = Some(crate::fixture::compare::shown(&ui.compare));
                 vec![(ui, List::Pods)]
             }
             Place::Overview => vec![(overview(clock), List::Pods)],
@@ -1379,6 +1413,7 @@ mod tests {
                 Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::rights::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::upgrade::keys::SHORTCUT_TABS),
+                Label::Text(kd_catalog::compare::keys::SHORTCUT_SIDES),
             ]
         );
         assert_eq!(COLUMNS.len(), 3);

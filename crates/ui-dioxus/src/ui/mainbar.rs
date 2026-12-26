@@ -52,6 +52,8 @@ pub fn render(view: &View) -> Element {
         super::sizing::tabs(view)
     } else if view.ui.screen == Screen::Upgrade {
         super::upgrade::tabs(view)
+    } else if view.ui.screen == Screen::Compare {
+        None
     } else {
         super::lists::view_tabs(view)
     };
@@ -283,6 +285,7 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
+        Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::TITLE),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -369,9 +372,12 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
     let kind_view = &view.frame.kind_view;
     let screen = view.ui.screen;
     let count = match screen {
-        Screen::Issues | Screen::Changes | Screen::Access | Screen::Sizing | Screen::Upgrade => {
-            None
-        }
+        Screen::Issues
+        | Screen::Changes
+        | Screen::Access
+        | Screen::Sizing
+        | Screen::Upgrade
+        | Screen::Compare => None,
         Screen::Overview => cluster_count(view),
         Screen::Pods => Some(list_count(view, &view.frame.pods)),
         Screen::ExternalSecrets => Some(list_count(view, &view.frame.external_secrets)),

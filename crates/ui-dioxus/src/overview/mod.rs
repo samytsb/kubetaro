@@ -184,6 +184,11 @@ pub mod kinds {
         ResourceId::of("", "nodes")
     }
 
+    /// Namespaces.
+    pub fn namespaces() -> ResourceId {
+        ResourceId::of("", "namespaces")
+    }
+
     /// Deployments.
     pub fn deployments() -> ResourceId {
         ResourceId::of("apps", "deployments")

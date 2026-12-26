@@ -80,6 +80,9 @@ pub enum Screen {
     /// The page "Before an upgrade" ([`crate::upgrade`]). It has no entry of its own: the list
     /// of the Nodes and the palette open it ([`Screen::entry`]).
     Upgrade,
+    /// The page "Compare" ([`crate::compare`]). It has no entry of its own either: the list of
+    /// the Namespaces and the palette open it.
+    Compare,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -113,10 +116,12 @@ impl Screen {
     ];
 
     /// The screen whose entry of the sidebar is lit while this one shows: itself, but for the
-    /// page "Before an upgrade", which belongs to the Nodes.
+    /// page "Before an upgrade", which belongs to the Nodes, and for "Compare", which belongs to
+    /// the Namespaces.
     pub fn entry(self) -> Screen {
         match self {
             Screen::Upgrade => Screen::Kind(crate::overview::kinds::nodes()),
+            Screen::Compare => Screen::Kind(crate::overview::kinds::namespaces()),
             screen => screen,
         }
     }
@@ -131,6 +136,7 @@ impl Screen {
             | Screen::Access
             | Screen::Sizing
             | Screen::Upgrade
+            | Screen::Compare
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -148,6 +154,7 @@ impl Screen {
             | Screen::Access
             | Screen::Sizing
             | Screen::Upgrade
+            | Screen::Compare
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -181,6 +188,7 @@ impl Screen {
                 | Screen::Access
                 | Screen::Sizing
                 | Screen::Upgrade
+                | Screen::Compare
                 | Screen::Overview
                 | Screen::PortForwards
         )
@@ -811,6 +819,8 @@ pub struct UiState {
     pub sizing: crate::sizing::SizingUi,
     /// The page "Before an upgrade" ([`crate::upgrade`]).
     pub upgrade: crate::upgrade::UpgradeUi,
+    /// The page "Compare" ([`crate::compare`]).
+    pub compare: crate::compare::CompareUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -1042,6 +1052,7 @@ impl Default for UiState {
             access: crate::access::AccessUi::default(),
             sizing: crate::sizing::SizingUi::default(),
             upgrade: crate::upgrade::UpgradeUi::default(),
+            compare: crate::compare::CompareUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1107,6 +1118,7 @@ impl UiState {
         // belong to the screen they opened on.
         self.namespace_menu = None;
         self.access.menu = None;
+        self.compare.menu = None;
         self.columns.menu = None;
         self.row_menu = None;
         // A group action not asked for yet was about the list that is left.
@@ -1266,6 +1278,7 @@ impl UiState {
         self.access = self.access.for_new_context();
         self.sizing = crate::sizing::SizingUi::default();
         self.upgrade = crate::upgrade::UpgradeUi::default();
+        self.compare = self.compare.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();

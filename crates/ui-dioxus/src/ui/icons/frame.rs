@@ -102,6 +102,8 @@ pub enum FrameIcon {
     NewVersion,
     /// The page before an upgrade of the cluster.
     Upgrade,
+    /// The page "Compare": two panes side by side.
+    Compare,
     /// The light of the day.
     Sun,
     /// The light of the night.
@@ -126,6 +128,7 @@ impl FrameIcon {
             Screen::Access => FrameIcon::Rights,
             Screen::Sizing => FrameIcon::Sizing,
             Screen::Upgrade => FrameIcon::Upgrade,
+            Screen::Compare => FrameIcon::Compare,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -381,6 +384,10 @@ impl FrameIcon {
                 "m16 12-4-4-4 4",
                 "M12 16V8",
             ],
+            FrameIcon::Compare => &[
+                "M5 4h3.5A1.5 1.5 0 0 1 10 5.5v13A1.5 1.5 0 0 1 8.5 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4z",
+                "M15.5 4H19a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20h-3.5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15.5 4z",
+            ],
             FrameIcon::Sun => &[
                 "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
                 "M12 2v2M12 20v2M2 12h2M20 12h2",
@@ -462,6 +469,7 @@ mod tests {
             Fold,
             Notice,
             NewVersion,
+            Compare,
         ];
         let shapes: HashSet<&[&str]> = all.iter().map(|icon| icon.paths()).collect();
         assert_eq!(shapes.len(), all.len());

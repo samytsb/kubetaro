@@ -1,4 +1,4 @@
-//! A connection to a cluster that is not the open one, for one reading (S6 to S8 of
+//! A connection to a cluster that is not the open one, for one reading (S7 and S8 of
 //! `docs/behaviour.md`).
 //!
 //! - It is made like the one of a session: the same kubeconfig files, the same environment and

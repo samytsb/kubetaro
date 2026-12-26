@@ -175,7 +175,7 @@ pub fn model(view: &View) -> Model {
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
-/// before. The page before an upgrade, which has no entry, comes last. None before the first
+/// before. The page before an upgrade and "Compare", which have no entry, come last. None before the first
 /// pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
@@ -198,8 +198,8 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
-                // The page before an upgrade is not in the sidebar (see below).
-                Screen::Access | Screen::Sizing | Screen::Upgrade => (&[], false),
+                // The last two are not in the sidebar (see below).
+                Screen::Access | Screen::Sizing | Screen::Upgrade | Screen::Compare => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -221,17 +221,31 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 keys,
             }
         })
-        // The one page the sidebar does not have.
-        .chain(std::iter::once(GoToView {
-            item: GoToItem {
-                screen: Screen::Upgrade,
-                label: view.catalog().text(kd_catalog::upgrade::keys::TITLE),
-                suggested: false,
-            },
-            icon: FrameIcon::Upgrade,
-            count: None,
-            keys: &[],
-        }))
+        // The pages the sidebar does not have.
+        .chain(
+            [
+                (
+                    Screen::Upgrade,
+                    kd_catalog::upgrade::keys::TITLE,
+                    FrameIcon::Upgrade,
+                ),
+                (
+                    Screen::Compare,
+                    kd_catalog::compare::keys::TITLE,
+                    FrameIcon::Compare,
+                ),
+            ]
+            .map(|(screen, title, icon)| GoToView {
+                item: GoToItem {
+                    screen,
+                    label: view.catalog().text(title),
+                    suggested: false,
+                },
+                icon,
+                count: None,
+                keys: &[],
+            }),
+        )
         .collect()
 }
 
@@ -413,6 +427,7 @@ fn list_title(view: &View) -> String {
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
+        Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use kd_api::Code;
+use kd_api::compare::CompareGroup;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::AssistantPrefs;
 use kd_shell::new_version::{NewVersionPrefs, Version};
@@ -360,6 +361,35 @@ fn the_last_image_of_a_debug_container_is_kept() {
         assert_eq!(loaded.debug_image(), "busybox:1.36", "{text}");
         assert_eq!(loaded.language, Locale::Fr, "{text}");
     }
+}
+
+/// The groups hidden on the page "Compare" round-trip by name; the file has none while every
+/// group shows, and a name the app does not know leaves the others.
+#[test]
+fn the_groups_hidden_in_a_comparison_are_kept() {
+    let dir = scratch("preferences-compare");
+    let path = dir.join("preferences.toml");
+    let writer = PreferencesWriter::new(path.clone());
+    let keep = |groups: &[CompareGroup]| {
+        let groups = groups.iter().copied().collect();
+        if let Some(write) = writer.set_compare_hidden(&groups) {
+            write.join().expect("the writer thread");
+        }
+        assert_eq!(settings::load_preferences(&path).compare_hidden, groups);
+        std::fs::read_to_string(&path).unwrap_or_default()
+    };
+    let text = keep(&[CompareGroup::Resources, CompareGroup::Replicas]);
+    assert!(
+        text.contains("\ncompare_hidden = [\"replicas\", \"resources\"]\n"),
+        "{text}"
+    );
+    assert!(!keep(&[]).contains("\ncompare_hidden ="));
+
+    let text = "language = \"fr\"\ncompare_hidden = [\"colour\", 3, \"volumes\"]\n";
+    std::fs::write(&path, text).expect("write");
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(loaded.compare_hidden, [CompareGroup::Volumes].into());
+    assert_eq!(loaded.language, Locale::Fr);
 }
 
 /// `[new_version]` is absent until the switch is used, then reads back as written, value by

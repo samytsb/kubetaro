@@ -1,0 +1,162 @@
+/* The page "Compare" (S1 to S10 of docs/behaviour.md): two sides, always in the same two
+   columns under their names, one row per object that is not the same. */
+.center.cmp {
+  --cmp-cols: 13px minmax(0, 1fr) 176px minmax(0, 1.06fr) minmax(0, 1.06fr);
+  display: block; padding: 0 0 28px; overflow-x: hidden; overflow-y: auto; container-type: inline-size;
+  scroll-padding-top: calc(var(--fbar-h) + 58px);
+}
+.center.cmp > .fbar { position: sticky; top: 0; z-index: 4; background: var(--app); }
+.center.cmp > .fbar .copied { flex: none; white-space: nowrap; }
+.cmp-grid { display: grid; grid-template-columns: var(--cmp-cols); column-gap: 14px; align-items: center; }
+
+/* ---------- What is shown ---------- */
+.cmp-show { flex: none; margin-right: 4px; color: var(--text-3); }
+/* More groups than the row can hold: they scroll, and never pass under what is on its right. */
+.cmp-groups { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.cmp-chip {
+  flex: none; height: var(--r-size-chip); display: inline-flex; align-items: center; gap: 6px; padding: 0 9px;
+  border: 0; border-radius: var(--r-radius-control); background: var(--r-slab-wash-2);
+  font: inherit; font-weight: 540; color: var(--text); white-space: nowrap; cursor: pointer;
+}
+.cmp-chip:hover { background: var(--r-slab-wash-3); }
+.cmp-chip .c { font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cmp-chip.off { background: none; box-shadow: inset 0 0 0 1px var(--line); font-weight: 440; color: var(--text-3); }
+.cmp-chip.off:hover { background: var(--hover-wash); color: var(--text); }
+.btn.cmp-quiet { background: transparent; }
+.btn.cmp-quiet:hover { background: var(--hover-wash); }
+.cmp-read { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cmp-again {
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.cmp-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.cmp-again:disabled { opacity: 0.45; cursor: default; }
+
+/* ---------- The answer ---------- */
+.cmp-lede { margin: 0; padding: 14px 18px 0; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; }
+.cmp-sub { margin: 3px 0 0; padding: 0 18px; font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+.cmp-gaps { margin: 10px 18px 0; padding: 9px 12px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
+.cmp-gap { display: flex; align-items: center; gap: 14px; }
+.cmp-gap + .cmp-gap { margin-top: 7px; }
+.cmp-gap > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cmp-gap b { font-weight: 540; color: var(--warning-text); }
+.cmp-gap code { font-family: var(--mono); font-size: 12px; font-stretch: 100%; color: var(--text); white-space: pre-wrap; }
+.cmp-gap .btn, .cmp-gap .copied { flex: none; }
+
+/* ---------- The two sides: their names stay over their columns ---------- */
+.cmp-sides {
+  position: sticky; top: var(--fbar-h); z-index: 3; height: 58px; margin: 8px 0 0; padding: 0 18px;
+  border-bottom: var(--border) solid var(--line); background: var(--app); font-size: 12px; font-stretch: 89%; color: var(--text-3);
+}
+.cmp-sides.alone { top: 0; margin-top: 0; }
+.cmp-sides > .h { align-self: end; padding-bottom: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-side { position: relative; min-width: 0; margin-left: -10px; }
+.cmp-side > button {
+  width: 100%; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0;
+  border-radius: var(--r-radius-control); background: none; font: inherit; text-align: left; cursor: pointer;
+}
+.cmp-side > button:hover, .cmp-side.open > button { background: var(--hover-wash); }
+.cmp-side .t { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; white-space: nowrap; }
+.cmp-side .t > span { overflow: hidden; text-overflow: ellipsis; }
+.cmp-side .big { font-size: 15px; font-weight: 560; font-stretch: 95%; letter-spacing: -0.006em; line-height: 19px; color: var(--text); }
+.cmp-side .small { font-size: 12px; font-stretch: 91%; line-height: 16px; color: var(--text-2); }
+.cmp-side .chev { flex: none; display: flex; color: var(--text-3); }
+
+/* ---------- The rows ---------- */
+.cmp-sec { height: 34px; display: flex; align-items: flex-end; gap: var(--space-2); margin: 10px 0 0; padding: 0 18px 7px; font-size: 13.5px; font-weight: 560; font-stretch: 95%; color: var(--text); white-space: nowrap; }
+.cmp-sec .c { font-size: 12.5px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cmp-row, .cmp-fold {
+  position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
+  font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
+.cmp-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.cmp-row:hover, .cmp-fold:hover { background: var(--hover-wash); }
+.cmp-row.still { cursor: default; }
+.cmp-row.on, .cmp-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.cmp-row.on::after, .cmp-row.open::after, .cmp-row:has(+ .cmp-row.on)::after, .cmp-row:not(:has(+ .cmp-row))::after { display: none; }
+.cmp-row > span, .cmp-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cmp-row > .cmp-chev, .cmp-fold > .cmp-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
+.cmp-row.open > .cmp-chev, .cmp-fold.open > .cmp-chev { transform: rotate(90deg); }
+.cmp-name b { font-weight: 540; color: var(--text); }
+.cmp-name .k { margin-left: 8px; color: var(--text-3); }
+.cmp-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; line-height: 17px; color: var(--text-2); }
+.cmp-what, .cmp-what b { font-weight: inherit; color: var(--text); }
+.cmp-what .mono { font-size: 11.6px; font-stretch: 100%; }
+.cmp-what .muted { color: var(--text-3); }
+.cmp-v { color: var(--text-2); }
+.cmp-v b { font-weight: 540; color: var(--text); }
+.cmp-v.mono { font-size: 11.6px; font-stretch: 100%; }
+.cmp-v.mono b { font-weight: 500; }
+.cmp-v.none { color: var(--text-3); }
+.cmp-more { padding: 6px 18px 4px 45px; font-size: 12px; font-stretch: 91%; color: var(--text-3); }
+
+/* ---------- An unfolded row: every line that differs, under the same two names ---------- */
+.cmp-open { margin: 2px 6px 12px; padding: 6px 0 10px; border-radius: var(--r-radius-table); background: var(--r-slab-wash); }
+.cmp-line { min-height: 28px; padding: 0 12px; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp-line:hover { background: var(--hover-wash); }
+.cmp-line .l { grid-column: 2 / 4; }
+.cmp-line .l b { font-weight: 540; color: var(--text); }
+.cmp-line .l .muted { margin-left: 4px; color: var(--text-3); }
+.cmp-line .l .mono { font-size: 11.6px; font-weight: 500; font-stretch: 100%; color: var(--text); }
+.cmp-acts { margin-top: 8px; padding: 0 12px; }
+.cmp-acts .btn { justify-self: start; min-width: 0; max-width: 100%; margin-left: -10px; overflow: hidden; text-overflow: ellipsis; }
+.cmp-acts .btn.on { box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.cmp-acts .l { grid-column: 2 / 4; font-size: 12px; font-stretch: 91%; color: var(--text-3); }
+.cmp-acts .cmp-v { font-size: 12.5px; font-stretch: 89%; }
+
+.cmp-fold { display: flex; align-items: center; gap: 14px; }
+.cmp-fold .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cmp-fold b { font-weight: 540; color: var(--text); }
+.cmp-fold .m { margin-left: 10px; color: var(--text-3); }
+.cmp-row + .cmp-fold, .cmp-open + .cmp-fold { margin-top: 14px; }
+.cmp-in { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); column-gap: 14px; padding: 5px 18px 5px 45px; font-size: 12.5px; font-stretch: 89%; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.cmp-in b { font-weight: 540; color: var(--text); }
+
+/* ---------- What the page does not say ---------- */
+.cmp-not { margin: 24px 18px 0; padding: 14px 0 0; border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-3); }
+.cmp-not h2 { margin: 0 0 5px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text-2); }
+.cmp-not p { margin: 0 0 5px; max-width: 120ch; }
+
+/* ---------- The choice of a side ---------- */
+.cmp-menu { width: 340px; top: calc(100% + 4px); }
+/* The last column ends with the page: its menu ends with it. */
+.cmp-side.end .cmp-menu { left: auto; right: 0; }
+.cmp-menu .ns-list .option { flex: none; }
+.cmp-menu .ns-list .option .name { flex: 0 1 auto; white-space: nowrap; }
+.cmp-menu .g { padding: 9px 10px 3px; font-size: 11.5px; font-weight: 560; font-stretch: 95%; color: var(--text-3); }
+.cmp-menu .hint { margin-left: auto; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-stretch: 91%; color: var(--text-3); }
+.cmp-menu .foot { margin: 0; padding: 8px 10px 4px; border-top: var(--border) solid var(--line); font-size: 12px; font-stretch: 91%; line-height: 1.45; color: var(--text-3); white-space: normal; }
+
+/* ---------- Before another cluster is read ---------- */
+.cmp-ask { width: 520px; max-width: calc(100% - 36px); margin: 72px auto 0; }
+.cmp-ask h2 { margin: 0; font: 560 17px/23px var(--r-font); font-stretch: 98%; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
+.cmp-ask p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.cmp-ask p.note { color: var(--warning-text); }
+.cmp-ask .field { margin: 20px 0 0; display: grid; grid-template-columns: 116px minmax(0, 1fr); row-gap: 9px; align-items: baseline; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.cmp-ask .field .own { min-width: 0; overflow-wrap: anywhere; }
+.cmp-ask .field b { font-weight: 540; color: var(--text); }
+.cmp-ask .field .host { margin-left: 8px; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+.cmp-ask .field input {
+  height: 30px; width: 240px; max-width: 100%; box-sizing: border-box; padding: 0 9px; border: 0; border-radius: var(--r-radius-control);
+  background: var(--hover-wash); font: inherit; color: var(--text); caret-color: var(--accent); -webkit-user-select: text; user-select: text;
+}
+.cmp-ask .field input:focus { outline: none; box-shadow: 0 0 0 2px var(--r-focus); }
+.cmp-ask .acts { margin: 22px 0 0; display: flex; align-items: center; gap: 12px; }
+
+/* Where the connection to the other cluster stands. */
+.banner.cmp-state { margin: 14px 18px 0; }
+
+/* ---------- Before the first answer ---------- */
+.cmp-wait { padding-top: var(--space-6); }
+.cmp-bar { height: 34px; display: grid; grid-template-columns: 13px minmax(0, 1fr) 186px; column-gap: 14px; align-items: center; margin: 0 6px; padding: 0 12px; }
+
+/* A narrow window: the groups keep the room of the row, the values the one of the page. */
+@container (max-width: 1120px) {
+  .cmp-show, .cmp-label { display: none; }
+}
+@container (max-width: 1080px) {
+  .cmp-grid { --cmp-cols: 13px minmax(0, 0.95fr) 134px minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; }
+  .cmp-row::after { left: 35px; }
+  .cmp-fold { gap: 10px; }
+  .cmp-in, .cmp-more { padding-left: 41px; }
+}

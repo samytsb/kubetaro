@@ -26,6 +26,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Access
         | Screen::Sizing
         | Screen::Upgrade
+        | Screen::Compare
         | Screen::Overview
         | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),
@@ -487,6 +488,9 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
             div { class: "fbar-right",
                 if view.ui.screen == Screen::Kind(crate::overview::kinds::nodes()) {
                     {super::upgrade::nodes_button(view)}
+                }
+                if view.ui.screen == Screen::Kind(crate::overview::kinds::namespaces()) {
+                    {super::compare::namespaces_button(view)}
                 }
                 if let Some(pending) = row.pending {
                     span {

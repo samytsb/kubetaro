@@ -53,6 +53,7 @@ pub mod cert_manager;
 pub mod changes;
 pub mod charts;
 pub mod checks;
+pub mod compare;
 pub mod create;
 mod debug_shell;
 pub mod detail;
@@ -204,6 +205,8 @@ pub struct Handles {
     pub sizing_open: CopyValue<Option<String>>,
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
+    /// The two sides the page "Compare" showed last, and its scroll offset then.
+    pub compare_scroll: CopyValue<(String, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
     /// what changed, of the access rights, of the right-sizing or of the page "Before an
     /// upgrade", the last one mounted.
@@ -297,6 +300,7 @@ impl Handles {
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
+            compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
@@ -456,6 +460,12 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        subscribe_compare(
+            &self.app.source,
+            &mut self.state.clone(),
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
@@ -472,13 +482,14 @@ impl View {
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
 /// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 21] {
+fn overlays(ui: &UiState) -> [bool; 22] {
     [
         ui.palette.open,
         ui.shortcuts_open,
         ui.language_menu.open,
         ui.namespace_menu.is_some(),
         ui.access.menu.is_some(),
+        ui.compare.menu.is_some(),
         ui.columns.menu.is_some(),
         ui.more_menu,
         ui.diagnostic.is_some(),
@@ -812,6 +823,47 @@ pub fn subscribe_upgrade(
     }
 }
 
+/// Asks the host for the two sides of the page "Compare" while it is open, again when one
+/// changes, and says when it is left ([`crate::compare::subscription`]). The exec plugin of the
+/// other cluster that waits for an answer is taken from its report here too.
+pub fn subscribe_compare(
+    source: &Source,
+    state: &mut Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    let mut ui = state.peek().clone();
+    crate::compare::follow(&mut ui, data.peek().compare.as_deref());
+    if ui.compare != state.peek().compare {
+        state.set(ui);
+    }
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::compare::query(&state.peek(), frame.open_context());
+    let sent = crate::compare::subscription(
+        data.peek().compare_sent.as_ref(),
+        frame.context_gen(),
+        wanted,
+    );
+    let Some((command, next)) = sent else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        data.with_mut(|data| {
+            // What was being read is given up with the page: coming back asks again.
+            if next.is_none() {
+                data.compare.take_if(|report| report.reading);
+            }
+            data.compare_sent = next;
+        });
+    }
+}
+
 /// Narrows the issue list to the namespaces picked for every list and to the search of
 /// the Issues screen (its titles in the language of the UI, from `catalog`), when they
 /// changed ([`HostData::narrow_issues`]), then keeps the highlight of the Issues screen
@@ -996,6 +1048,12 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     let _ = writer.set_sidebar(sidebar);
                 }
             }
+            Effect::SaveCompareHidden(hidden) => {
+                if let Some(writer) = &view.app.preferences {
+                    // On a thread of its own, the other preferences stay.
+                    let _ = writer.set_compare_hidden(&hidden);
+                }
+            }
             Effect::SaveNotifications(on) => {
                 crate::notify::save(view.app.preferences.as_ref(), on);
             }
@@ -1037,6 +1095,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
             Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
+            Effect::CopyCompare => compare::copy(view),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
@@ -1153,7 +1212,7 @@ async fn scroll_sidebar(
     Ok(())
 }
 
-/// Scrolls the page (Issues, what changed, the access rights, right-sizing, before an upgrade) so
+/// Scrolls the page (Issues, what changed, the access rights, right-sizing, before an upgrade, "Compare") so
 /// that its row (or group
 /// header) `key` is visible, at the nearest edge below the filter row, without animation (best
 /// effort).
@@ -1211,6 +1270,10 @@ fn reveal_namespace_row(view: &View, index: usize) {
     let ui = view.state.peek().clone();
     if ui.access.menu.is_some() {
         access::reveal_choice(view, index);
+        return;
+    }
+    if ui.compare.menu.is_some() {
+        compare::reveal_choice(view, index);
         return;
     }
     let Some(menu) = ui.namespace_menu.as_ref() else {
@@ -1806,6 +1869,7 @@ fn screen(view: &View) -> Element {
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
         Screen::Upgrade => upgrade::screen(view),
+        Screen::Compare => compare::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -1904,6 +1968,9 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     }
     // So do those of the page of the access rights.
     if access::menu_key(view, event, &input) {
+        return;
+    }
+    if compare::menu_key(view, event, &input) {
         return;
     }
     // So does the column chooser, and the menu of a row.
@@ -2129,6 +2196,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
+    if next.screen == Screen::Compare && next.focus == Region::Table {
+        next.compare.shown = Some(compare::shown(view));
+    }
     // And those of the two tabs of an Application.
     argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
@@ -2137,6 +2207,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
     next.upgrade.shown = None;
+    next.compare.shown = None;
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
     }
@@ -2205,6 +2276,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     subscribe_upgrade(
         &view.app.source,
         &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_compare(
+        &view.app.source,
+        &mut state,
         &mut view.host_data.clone(),
         &view.frame,
     );
@@ -2319,6 +2396,7 @@ impl Pump {
         subscribe_access(source, &self.state, &mut self.data, &frame);
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
+        subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
             // The host answered the confirmation: the focus goes back to its region.

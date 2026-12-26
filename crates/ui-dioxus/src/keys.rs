@@ -415,13 +415,18 @@ pub enum Effect {
     /// Scroll the row (or group header) with this key into view, at the nearest edge below
     /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
     /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
-    /// page ([`crate::sizing::stops`]) and on the one before an upgrade
-    /// ([`crate::upgrade::stops`]).
+    /// page ([`crate::sizing::stops`]), on the one before an upgrade
+    /// ([`crate::upgrade::stops`]) and on "Compare" ([`crate::compare::stops`]).
     RevealIssue(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
     CopySizing,
     /// Copy the page "Before an upgrade" in Markdown, then say so next to its button.
     CopyUpgrade,
+    /// Copy the page "Compare" in Markdown, then say so next to its button.
+    CopyCompare,
+    /// Save the groups of differences the page "Compare" does not show (off the UI thread, in
+    /// `preferences.toml` only; a failure is only logged).
+    SaveCompareHidden(std::collections::BTreeSet<kd_api::compare::CompareGroup>),
     /// Open this context (Enter or a click in the picker, a context of the palette):
     /// the pick path of rule L2 ([`crate::live::choose_context`]), which starts the
     /// host of a launch with `--context`, or asks first when a dialog or a chain is
@@ -808,6 +813,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Compare => crate::compare::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
         }
@@ -902,6 +908,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui.language_menu.open
         || ui.namespace_menu.is_some()
         || ui.access.menu.is_some()
+        || ui.compare.menu.is_some()
         || ui.columns.menu.is_some()
         || ui.more_menu
         || ui.pane.menu
@@ -1191,6 +1198,12 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::upgrade::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Compare
+        && ui.detail.is_none()
+        && let Some(side) = crate::compare::side_key(input)
+    {
+        return KeyOutcome::handled(crate::compare::toggle_menu(ui, side));
+    }
     if ui.screen != Screen::Overview
         && !ui.list_covered()
         && let Some(index) = crate::lists::digit(input)
@@ -1329,6 +1342,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Access
                     | Screen::Sizing
                     | Screen::Upgrade
+                    | Screen::Compare
                     | Screen::PortForwards
             ) =>
         {
@@ -1363,6 +1377,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Access
                 | Screen::Sizing
                 | Screen::Upgrade
+                | Screen::Compare
                 | Screen::PortForwards
         )
 }
@@ -1397,6 +1412,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Access
         | Screen::Sizing
         | Screen::Upgrade
+        | Screen::Compare
         | Screen::PortForwards => return None,
         Screen::Issues => {
             if ui.issues.header.is_some() {
@@ -1436,6 +1452,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Access
                     | Screen::Sizing
                     | Screen::Upgrade
+                    | Screen::Compare
                     | Screen::PortForwards
             ) =>
         {
