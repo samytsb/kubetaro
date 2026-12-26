@@ -71,6 +71,23 @@ fn severity_comes_from_availability_and_status() {
         Severity::Unknown
     );
 
+    // An old revision, at zero by design, is not above the ones that work.
+    let replica_set = |desired: i64, ready: i64| {
+        severity(
+            "replicasets",
+            &["Name", "Desired", "Current", "Ready"],
+            vec![
+                text("web-54bc594d6f"),
+                CellValue::Integer(desired),
+                CellValue::Integer(desired),
+                CellValue::Integer(ready),
+            ],
+        )
+    };
+    assert_eq!(replica_set(0, 0), Severity::Healthy);
+    assert_eq!(replica_set(1, 0), Severity::Failing);
+    assert_eq!(replica_set(1, 1), Severity::Healthy);
+
     assert_eq!(
         severity(
             "statefulsets",
