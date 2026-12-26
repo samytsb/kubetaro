@@ -250,11 +250,11 @@ class Window:
         return found[nth] if len(found) > nth else None
 
     def rows(self):
-        """The rows of the table, as lists of the words of their cells: the first is the name."""
-        return [
-            [cell.words() or cell.tip for cell in row.children if cell.role == "table cell"]
-            for row in self.nodes() if row.role == "table row" and row.shown()
-        ]
+        """The rows of the table, as lists of the words of their cells: the first is the name.
+        The row of the titles is not one of them."""
+        rows = [[cell.words() or cell.tip for cell in row.children if cell.role == "table cell"]
+                for row in self.nodes() if row.role == "table row" and row.shown()]
+        return [row for row in rows if row]
 
     def row(self, name, timeout=WAIT):
         """The row of the object `name`, as an element: it has the box to check it and its menu."""
@@ -382,9 +382,20 @@ class Window:
         time.sleep(SETTLE)
 
     def type(self, text, pace=90):
-        """Types `text`, one key every `pace` ms: 90 is somebody who types well, 25 is a burst."""
-        run("xdotool", "type", "--clearmodifiers", "--delay", str(pace), "--", text)
+        """Types `text`, one key every `pace` ms: 90 is somebody who types well, 25 is a burst.
+        A line break is the key Return: `xdotool type` loses it."""
+        first, *lines = text.split("\n")
+        self._type_line(first, pace)
+        for line in lines:
+            run("xdotool", "key", "--clearmodifiers", "Return")
+            time.sleep(pace / 1000)
+            self._type_line(line, pace)
         time.sleep(SETTLE)
+
+    @staticmethod
+    def _type_line(line, pace):
+        if line:
+            run("xdotool", "type", "--clearmodifiers", "--delay", str(pace), "--", line)
 
     def fill(self, name, text, **where):
         """Puts `text` in the field named `name`, in the place of what it holds."""
