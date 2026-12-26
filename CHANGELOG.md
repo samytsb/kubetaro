@@ -4,6 +4,31 @@ Every release of Kubetaro, newest first. Versions follow
 [Semantic Versioning](https://semver.org/), and commits follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## 0.7.0 - 2026-12-26
+
+### Features
+
+- **core:** Say what the NetworkPolicies let through between two ends ([2e2a1c5](https://github.com/samytsb/kubetaro/commit/2e2a1c568b328d78c287b63101ab964a7b36f07d))
+- **core:** Count the policies of Cilium as well as the NetworkPolicies ([c3f293c](https://github.com/samytsb/kubetaro/commit/c3f293c0b44534f1f3396b3c6390eea6ebc8cc88))
+- **shell:** Answer who can talk to whom on demand ([7ecf0d9](https://github.com/samytsb/kubetaro/commit/7ecf0d98b58bdfc18ce643f44fa9f44d67eabd95))
+- **compare:** Compare two namespaces, of one cluster or of two ([8dd3cca](https://github.com/samytsb/kubetaro/commit/8dd3cca43f3d43992cb8a0aa5adc586cf76750dd))
+- **catalog:** Word who can talk to whom in five languages ([3ebcbe0](https://github.com/samytsb/kubetaro/commit/3ebcbe03579698efbfd230d3405666098576af9b))
+- **ui:** Show who can talk to whom ([9c61af7](https://github.com/samytsb/kubetaro/commit/9c61af78097d44bf48f613bae00dfaac2c13ce8e))
+- Say why a deleted object is still there ([aea99c4](https://github.com/samytsb/kubetaro/commit/aea99c46aae739c6a7b1fc35edb0d15ba3c9d422))
+- **ui:** Show what keeps an object that does not go away ([1536092](https://github.com/samytsb/kubetaro/commit/15360922589fb529637809b79b17cea92a5f5c73))
+- **compare:** The page that puts two sides next to each other ([fb5000e](https://github.com/samytsb/kubetaro/commit/fb5000ee6e5b8d6e8d529263ce4c0470e656dd89))
+
+### Bug fixes
+
+- **shell:** Read the open object again when it changes in the cluster ([a289228](https://github.com/samytsb/kubetaro/commit/a28922861d902e0bebc3a8b4c246fa78a8ef5b9c))
+- **core:** Do not count the noise of a rate as one thousandth of a core more ([7834f2b](https://github.com/samytsb/kubetaro/commit/7834f2b471f45fd3524fbb907c46e684c48e15aa))
+- **ui:** Keep saying that nothing is related, above the link to the network ([57ce405](https://github.com/samytsb/kubetaro/commit/57ce4058b42da6f536a3251eb3ef168dd2287d5c))
+- **shell:** Force only the Pod that was read ([94fbac6](https://github.com/samytsb/kubetaro/commit/94fbac66d0e85244282841e5e23d2e6c8fe978f9))
+- Compare two sides without a false "the same" ([30e452b](https://github.com/samytsb/kubetaro/commit/30e452b873252be954498a7b4ce856de63f0d4ad))
+- Judge names, releases and defaults of Compare with both sides ([0593a22](https://github.com/samytsb/kubetaro/commit/0593a226344676a6db09306474086bc907f271e7))
+
+[Full diff](https://github.com/samytsb/kubetaro/compare/v0.6.0...v0.7.0)
+
 ## 0.6.0 - 2026-12-25
 
 ### Features
