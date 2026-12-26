@@ -294,6 +294,7 @@ async fn an_exception_of_kyverno_is_one_object_where_kyverno_takes_it() {
         (new.namespace.as_str(), new.version.as_str()),
         ("shop", "v1")
     );
+    assert_eq!(new.name, "validatingpolicy.host.shop.deployment.api");
     assert_eq!(change.method, Method::POST);
     assert_eq!(
         change.path,

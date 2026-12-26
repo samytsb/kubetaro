@@ -209,17 +209,17 @@ pub(super) fn workload_of_filters(block: &Value) -> Option<ExceptionCovers> {
     })
 }
 
-/// The name of the exception of `rule` for `target`: always the same, so a second one is refused.
+/// The name of the exception of `rule` for `target`: always the same, so a second one is
+/// refused. Two rules can have one name, so it has the kind and the namespace of the rule, and
+/// a `.` between its parts: a namespace has none.
 fn name_for(rule: &WriteObject, target: &ExceptionFor) -> String {
-    let mut name = match &target.workload {
-        Some((kind, workload)) => format!(
-            "{}-{}-{}-{workload}",
-            rule.name,
-            target.namespace,
-            kind.to_ascii_lowercase()
-        ),
-        None => format!("{}-{}", rule.name, target.namespace),
-    };
+    let mut parts = vec![rule.kind_name.to_ascii_lowercase()];
+    parts.extend(rule.namespace.clone());
+    parts.extend([rule.name.clone(), target.namespace.clone()]);
+    if let Some((kind, workload)) = &target.workload {
+        parts.extend([kind.to_ascii_lowercase(), workload.clone()]);
+    }
+    let mut name = parts.join(".");
     name.truncate(MAX_NAME);
     name.trim_end_matches(['-', '.']).to_string()
 }

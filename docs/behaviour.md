@@ -3995,6 +3995,9 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
   the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
 - It is two steps: the form, then the popup with what is about to change.
+- The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
+  of what it covers. The same exception is refused the second time, and another rule of that name
+  has its own.
 - The app does not offer an exception that would do nothing: when Kyverno takes none, the button is
   dimmed with the setting to change. When the settings could not be read, the popup says that it may
   do nothing.

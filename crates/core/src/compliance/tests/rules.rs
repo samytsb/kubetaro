@@ -430,7 +430,7 @@ fn an_exception_is_for_its_workload_and_no_other() {
     let old = rule_object(KYVERNO_OLD_GROUP, "Policy", Some("shop"));
     let api = target(Some(("Deployment", "api")));
     let (new, object) = exception_of(&old, "v2", "shop", &api, "why").expect("an exception");
-    assert_eq!(new.name, "host-network-shop-deployment-api");
+    assert_eq!(new.name, "policy.shop.host-network.shop.deployment.api");
     assert_eq!(
         object["spec"]["exceptions"][0]["policyName"],
         "shop/host-network"
@@ -449,6 +449,49 @@ fn an_exception_is_for_its_workload_and_no_other() {
         Some(("DaemonSet", "api-frontend1")),
     ));
     assert_eq!(also_covered(&state, &api), ["DaemonSet api-frontend1"]);
+}
+
+#[test]
+fn the_exceptions_of_two_rules_never_have_the_same_name() {
+    let name = |rule: WriteObject, namespace: &str| {
+        let target = ExceptionFor {
+            namespace: namespace.to_string(),
+            workload: None,
+        };
+        let made = exception_of(&rule, "v1", "security", &target, "why");
+        made.expect("an exception").0.name
+    };
+    let called = |name: &str| WriteObject {
+        name: name.to_string(),
+        ..rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None)
+    };
+    let names = || {
+        [
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None),
+                "shop",
+            ),
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "Policy", Some("shop")),
+                "shop",
+            ),
+            name(
+                rule_object(KYVERNO_OLD_GROUP, "Policy", Some("web")),
+                "shop",
+            ),
+            name(rule_object(KYVERNO_GROUP, "ValidatingPolicy", None), "shop"),
+            name(
+                rule_object(KYVERNO_GROUP, "ImageValidatingPolicy", None),
+                "shop",
+            ),
+            name(called("a-b"), "c"),
+            name(called("a"), "b-c"),
+        ]
+    };
+    let different: std::collections::BTreeSet<String> = names().into_iter().collect();
+    assert_eq!(different.len(), names().len(), "{different:?}");
+    // The same exception has the same name: the server refuses to make it twice.
+    assert_eq!(names(), names());
 }
 
 #[test]
