@@ -405,6 +405,30 @@ fn code_entries_are_lists_and_other_entries_are_texts() {
 // ---------------------------------------------------------------- (8) locale rules
 
 #[test]
+fn a_number_with_a_decimal_has_the_plural_of_its_language() {
+    use PluralForm::{One, Other};
+    let cases = [
+        (Locale::En, [Other, Other, One, Other, Other]),
+        (Locale::Fr, [One, One, One, One, Other]),
+        (Locale::Es, [Other, Other, One, Other, Other]),
+        (Locale::De, [Other, Other, One, Other, Other]),
+        (Locale::Pt, [One, One, One, One, Other]),
+    ];
+    for (locale, expected) in cases {
+        let forms = [0.0, 0.5, 1.0, 1.5, 2.0].map(|shown| locale.plural_form_of(shown));
+        assert_eq!(forms, expected, "{locale}");
+    }
+    let english = Catalog::english_utc();
+    let cores = |shown, value| {
+        english.text_amount(kd_catalog::room::keys::CORES, shown, &[("value", value)])
+    };
+    assert_eq!(
+        [cores(1.0, "1"), cores(1.5, "1.5")],
+        ["1 core", "1.5 cores"]
+    );
+}
+
+#[test]
 fn plural_forms_follow_cldr() {
     use PluralForm::{One, Other};
     let cases = [

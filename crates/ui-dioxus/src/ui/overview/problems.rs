@@ -182,7 +182,7 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
                     "aria-label": "{say}",
                     onmouseenter: enter(page.view, mark),
                     onmouseleave: leave(page.view),
-                    onclick: opens(page.view, Target::Issue(issue.id.clone())),
+                    onclick: opens(page.view, Target::issue(issue)),
                     span { class: if *index == 0 { "pb-n first" } else { "pb-n" }, "{rank}" }
                     span { class: "pb-t", "{title}" }
                     span { class: "pb-o", "{object}" }
@@ -376,7 +376,7 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
             rows.into_iter()
                 .map(|(index, issue)| Entry {
                     mark: of_issue(issue),
-                    target: Some(Target::Issue(issue.id.clone())),
+                    target: Some(Target::issue(issue)),
                     say: Row::of(page, index, issue).say(),
                 })
                 .chain(all)

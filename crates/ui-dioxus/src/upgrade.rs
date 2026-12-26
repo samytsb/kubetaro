@@ -1493,6 +1493,8 @@ pub fn set_tab(ui: &mut UiState, tab: UpgradeTab) {
 /// Picks a target.
 pub fn set_target(ui: &mut UiState, target: Minor) {
     ui.upgrade.target = Some(target);
+    // "Copied" was about the other version.
+    ui.live.copied = None;
 }
 
 /// Unfolds the row `id`, or folds it. It becomes the current one.

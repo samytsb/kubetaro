@@ -635,7 +635,7 @@ fn answer(view: &View, page: &Page, about: &str) -> Element {
         }
     };
     rsx! {
-        {gaps(view, &page.gaps)}
+        {gaps(view, &page.gaps, "rgt-command")}
         {top}
         if has_rows {
             div { class: "rgt-head", "aria-hidden": "true",
@@ -654,8 +654,9 @@ fn answer(view: &View, page: &Page, about: &str) -> Element {
     }
 }
 
-/// Why the answer is not whole, each reason with the command that checks it.
-pub(super) fn gaps(view: &View, gaps: &[GapText]) -> Element {
+/// Why the answer is not whole, each reason with the command that checks it. `prefix`: of
+/// the ids of the commands, one for each page.
+pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Element {
     if gaps.is_empty() {
         return rsx! {};
     }
@@ -666,10 +667,13 @@ pub(super) fn gaps(view: &View, gaps: &[GapText]) -> Element {
         .iter()
         .enumerate()
         .map(|(index, gap)| {
-            let id = format!("rgt-command-{index}");
-            let copied = super::banner::copied_text(view, &id);
+            let id = format!("{prefix}-{index}");
+            let command = gap.command.as_deref();
+            let copied =
+                command.and_then(|command| super::banner::copied_text(view, &id, command));
             let click_view = view.clone();
             let click_id = id.clone();
+            let click_text = command.unwrap_or_default().to_string();
             let text = &gap.text;
             rsx! {
                 div { key: "{index}", class: "rgt-gap",
@@ -691,7 +695,7 @@ pub(super) fn gaps(view: &View, gaps: &[GapText]) -> Element {
                         button {
                             class: "btn small",
                             r#type: "button",
-                            onclick: move |_| super::banner::copy_command(&click_view, &click_id),
+                            onclick: move |_| super::banner::copy_command(&click_view, &click_id, &click_text),
                             "{copy}"
                         }
                     }

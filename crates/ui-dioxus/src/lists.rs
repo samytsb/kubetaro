@@ -203,6 +203,10 @@ pub fn set_namespace(ui: &mut UiState, namespace: NamespaceFilter) -> Vec<Effect
         .map(|(table, command)| Effect::Send { table, command })
         .collect();
     effects.push(Effect::SaveNamespaces(namespace.clone()));
+    if ui.namespace != namespace {
+        // "Copied" was about what the other namespaces showed.
+        ui.live.copied = None;
+    }
     ui.namespace = namespace;
     effects
 }

@@ -21,14 +21,8 @@ fn label_text(view: &View, label: Label) -> String {
         Label::Text(key) => catalog.text(key),
         Label::GoTo(screen) => {
             let name = match screen {
-                Screen::Issues => catalog.text(kd_catalog::issues::keys::TITLE),
-                Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
-                Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
-                Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
-                Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
                 Screen::Overview => catalog.text(ov_keys::NAV),
-                Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
-                _ => catalog.text(keys::NAV_PODS),
+                screen => super::mainbar::screen_title(view, screen),
             };
             catalog.text_with(keys::SHORTCUTS_GO_TO, &[("screen", &name)])
         }
@@ -195,5 +189,52 @@ pub fn render(view: &View) -> Element {
                 "{note}"
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use kd_catalog::Catalog;
+
+    use super::*;
+    use crate::source::Source;
+    use crate::state::UiState;
+    use crate::ui::{App, AppContext};
+
+    /// Two sequences that go to two pages do not say the same one.
+    #[test]
+    fn each_sequence_that_goes_to_a_page_names_it() {
+        let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+            source: Source::fixture(crate::fixture::screen_two()),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial: UiState {
+                shortcuts_open: true,
+                ..UiState::default()
+            },
+            downloads: None,
+        });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let names: Vec<&str> = html
+            .split(">Aller à ")
+            .skip(1)
+            .map(|line| &line[..line.find('<').expect("the end of the label")])
+            .collect();
+        let mut screens: Vec<Screen> = Vec::new();
+        for group in COLUMNS.iter().flat_map(|groups| groups.iter()) {
+            for shortcut in group.shortcuts {
+                if let Label::GoTo(screen) = shortcut.label
+                    && !screens.contains(&screen)
+                {
+                    screens.push(screen);
+                }
+            }
+        }
+        let pages: BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(pages.len(), screens.len(), "{names:?}");
+        assert!(pages.contains("Tous mes clusters"), "{names:?}");
     }
 }

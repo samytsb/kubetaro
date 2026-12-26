@@ -256,7 +256,7 @@ fn modes(view: &View) -> Element {
 /// "Copy as Markdown", then that it is copied.
 fn copy_button(view: &View) -> Element {
     let label = view.catalog().text(scan_keys::COPY);
-    let copied = super::banner::copied_text(view, MARKDOWN_ID);
+    let copied = super::banner::copied_text(view, MARKDOWN_ID, &reading(view));
     let source = clipboard::COPIES_IN_WEBVIEW
         .then(|| markdown(view, &view.ui))
         .flatten();
@@ -300,10 +300,19 @@ pub fn copy(view: &View) {
     } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
         return;
     }
-    view.update(|ui| {
-        ui.live.copied = Some(MARKDOWN_ID.to_string());
-        Vec::new()
-    });
+    note_copy(view);
+}
+
+/// The page is in the clipboard: its button says so.
+pub(super) fn note_copy(view: &View) {
+    super::banner::note_copied(view, MARKDOWN_ID, &reading(view));
+}
+
+/// What the page shows, for its note ([`crate::state::CopiedText`]): when the rules were read,
+/// and how many whole reports since.
+fn reading(view: &View) -> String {
+    let read = report(view).map(|report| (report.read_at, report.reports_read));
+    format!("{read:?}")
 }
 
 /// "Read at 14:06" and the button that reads again.
@@ -1067,7 +1076,6 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
                 }
             }
         });
-        let reason = own.reason.as_ref().map(|reason| format!("« {reason} »"));
         rsx! {
             div { key: "{index}", class: "rul-exc",
                 div { class: "top",
@@ -1075,7 +1083,7 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
                     span { class: "q", "{own.place}" }
                     {button}
                 }
-                match reason {
+                match &own.reason {
                     Some(reason) => rsx! {
                         p { class: "selectable", "{reason}" }
                     },

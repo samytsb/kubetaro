@@ -234,7 +234,8 @@ chosen.
 a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
-the last context before its start returns (P1). When a dialog (plugin approval) or the
+the last context before its start returns (P1). When a dialog (plugin approval, the popup or
+the form of an action, a port-forward; the picker covers it, L3) or the
 chain of an object is on screen (the Why tab of a drawer), while a group action, a creation
 or a shell (T6) runs, or while the editor of "Créer depuis un YAML…" holds a text
 (L8, the dialog then says what is lost), a confirmation comes first:
@@ -296,7 +297,9 @@ strip over the list only. Beside "Hors ligne · cache local" they are a dot in t
 Over the scrim of a dialog four things stay at full contrast: the strip of the traffic
 lights, the context switcher, the language button and the pill, so that you always read
 which cluster is open and "Protégé". The switcher and the language button stay usable; the
-pill is inert, like the rest of the main panel.
+pill is inert, like the rest of the main panel. The picker takes the place of the dialog while
+it is open, and the rest of the sidebar stays inert; closed without another context, it gives
+the dialog back.
 
 "Redirections de port", the last entry of "Network" in the sidebar, opens the page of
 the port-forwards of the context (L8); the entry shows the number running. The top
@@ -338,7 +341,8 @@ while the panel is open. The "⋯" menu of the foot lists "Créer depuis un YAML
 "Réglages de l'assistant…" (C2), "Historique Prometheus…" (M7) and "Rapport de
 diagnostic…", then, where the system shows
 notifications, the switch "Notifier les nouveaux problèmes" (I8), and the switch "Signaler les
-nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Over the connection,
+nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Opening it closes
+the context picker, as the language menu does. Over the connection,
 the foot shows a newer version of the app once that switch is on (N1).
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
@@ -466,8 +470,9 @@ typed in the popup.
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
 between the two buttons (three for a shell, T1; and the box to tick, when there is one) and stay in the popup. A button that cannot act (the request is
 on its way) is dimmed, the red one too. The action button ignores every click
-and key for 500 ms after the popup opened, and it sends once: a second press does
-nothing. The host still checks the confirmation: it must answer the request it has
+and key for 500 ms after the popup opened, or came back from under the context picker or
+another dialog, and it sends once: a second press does nothing.
+The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
 the popup showed (for a delete, the same object and uid too; for an edit, the same
 object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend, a
@@ -2088,7 +2093,9 @@ wrong, and since when. From top to bottom:
   sentence of cause, then its buttons. The cause is the sentence of the chain the issue
   already carries (I4), never a new request; it is left out when there is none or when it
   says the title again. "Pourquoi ? `w`" opens the Issues screen on that issue, "280 Pods en
-  échec" the Pods on their view "En échec"; it shows only when some fail.
+  échec" the Pods on their view "En échec"; it shows only when some fail. The Issues screen is
+  then on "Ouverts", its search empty; namespaces that would hide the issue are widened for this
+  time, the saved choice stays (Z11).
 - The title is on one line. A long one is written a little smaller, then on two lines; what
   is still longer ends with an ellipsis, whole in its tooltip and for a screen reader. It is
   never under the picture.
@@ -2106,7 +2113,8 @@ wrong, and since when. From top to bottom:
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
   (O5).
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
-  more namespaces, five and "n autres", which opens the table); "Place libre" (cores, memory and
+  more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
+  is not counted); "Place libre" (cores, memory and
   Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
   inside it is "utilisé", M5); and a last line with the volume claims and the Services.
 
@@ -2338,7 +2346,9 @@ of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
 
 **M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
-for and its limit are written instead. Nothing when nothing is known.
+for and its limit are written instead. Nothing when nothing is known. Here as everywhere, the
+word after an amount agrees with the number as it is written: "1,5 cœur" in French, "1.5 cores"
+in English, "2 cœurs" for 1 960 thousandths.
 
 **M4. "Consommation".** In the Overview of a Pod (after its cause), of a Node and of a
 workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job), before the rest: two
@@ -4016,7 +4026,8 @@ for a workload and its Pods, or for a namespace. Gatekeeper only knows how to le
 namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and the form says so.
 - A reason is asked for, and the form does not go on without one. It stays in the cluster: in the
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
-  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
+  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."; a reason
+  is between the quotes of the language.
 - It is two steps: the form, then the popup with what is about to change.
 - The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
   of what it covers. The same exception is refused the second time, and another rule of that name

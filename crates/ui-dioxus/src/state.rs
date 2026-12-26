@@ -771,9 +771,20 @@ pub struct LiveUi {
     /// The context the user picked while a dialog or a chain was open: the
     /// confirmation dialog asks before switching.
     pub confirm_switch: Option<String>,
-    /// A command was copied from the banner or the access line ("Copié dans le
-    /// presse-papiers" next to its button), by the id of its element.
-    pub copied: Option<String>,
+    /// The last text copied from the page, for "Copié dans le presse-papiers" next to its
+    /// button.
+    pub copied: Option<CopiedText>,
+}
+
+/// A text copied from the page. The note next to its button is about this text: another one
+/// that takes its place is not in the clipboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedText {
+    /// The id of the element that showed it.
+    pub id: String,
+    /// The text. For a page copied in Markdown, too long to write again at each render, the
+    /// reading it shows; what changes the page itself clears the note.
+    pub text: String,
 }
 
 /// The whole UI state.
@@ -1217,6 +1228,8 @@ impl UiState {
         self.chain_owner = owner;
         // An enlarged panel of shells would hide it.
         self.shells.tall = false;
+        // "Copied" was about the page that is left.
+        self.live.copied = None;
         // The popovers of the namespace token and of the columns, and the menu of a row,
         // belong to the screen they opened on.
         self.namespace_menu = None;

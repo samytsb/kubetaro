@@ -44,17 +44,17 @@ pub fn stops(view: &View) -> Vec<Stop> {
 /// Copies the YAML of the unfolded row, once it is there.
 pub fn copy(view: &View) {
     let ui = view.state.peek().clone();
-    let there = page_of(view, &ui).is_some_and(|page| {
-        page.lines.iter().any(|line| match line {
-            Line::Row(row) => row
-                .panel
-                .as_ref()
-                .is_some_and(|panel| matches!(panel.side, Side::Yaml(_))),
-            _ => false,
+    let text = page_of(view, &ui).and_then(|page| {
+        page.lines.iter().find_map(|line| match line {
+            Line::Row(row) => match &row.panel.as_ref()?.side {
+                Side::Yaml(lines) => Some(yaml_text(lines)),
+                _ => None,
+            },
+            _ => None,
         })
     });
-    if there {
-        super::banner::copy_command(view, YAML_ID);
+    if let Some(text) = text {
+        super::banner::copy_command(view, YAML_ID, &text);
     }
 }
 
@@ -373,9 +373,12 @@ fn troubles(view: &View, troubles: &[Trouble], prefix: &str) -> Element {
         .enumerate()
         .map(|(index, trouble)| {
             let id = format!("{prefix}-{index}");
-            let copied = super::banner::copied_text(view, &id);
+            let command = trouble.command.as_deref();
+            let copied =
+                command.and_then(|command| super::banner::copied_text(view, &id, command));
             let click_view = view.clone();
             let click_id = id.clone();
+            let click_text = command.unwrap_or_default().to_string();
             let text = &trouble.text;
             rsx! {
                 div { key: "{index}", class: "rsz-gap",
@@ -397,7 +400,7 @@ fn troubles(view: &View, troubles: &[Trouble], prefix: &str) -> Element {
                         button {
                             class: "btn small",
                             r#type: "button",
-                            onclick: move |_| super::banner::copy_command(&click_view, &click_id),
+                            onclick: move |_| super::banner::copy_command(&click_view, &click_id, &click_text),
                             "{copy}"
                         }
                     }
@@ -754,6 +757,12 @@ fn cells(view: &View, cells: &Cells) -> Element {
     }
 }
 
+/// The YAML as one text.
+fn yaml_text(lines: &[(String, bool)]) -> String {
+    let lines: Vec<&str> = lines.iter().map(|(line, _)| line.as_str()).collect();
+    lines.join("\n")
+}
+
 /// The YAML with its two buttons, or why there is none.
 fn draw_side(view: &View, row: &Row, side: &Side) -> Element {
     let lines = match side {
@@ -770,7 +779,7 @@ fn draw_side(view: &View, row: &Row, side: &Side) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::YAML);
     let copy_label = catalog.text(keys::COPY);
-    let copied = super::banner::copied_text(view, YAML_ID);
+    let copied = super::banner::copied_text(view, YAML_ID, &yaml_text(lines));
     let last = lines.len().saturating_sub(1);
     let text = lines.iter().enumerate().map(|(index, (line, changed))| {
         let end = if index == last { "" } else { "\n" };

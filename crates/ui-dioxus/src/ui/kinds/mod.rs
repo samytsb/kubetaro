@@ -582,6 +582,28 @@ mod tests {
         }
     }
 
+    /// The button of a CustomResourceDefinition opens the list its entry of the sidebar opens.
+    #[test]
+    fn the_table_of_a_definition_is_the_one_of_the_sidebar() {
+        let secrets = ResourceKind {
+            kind: Kind::ExternalSecret,
+            ..custom("external-secrets.io", "externalsecrets", "ExternalSecret")
+        };
+        let stores = ResourceKind {
+            kind: Kind::SecretStore,
+            ..custom("external-secrets.io", "secretstores", "SecretStore")
+        };
+        for (kind, screen) in [
+            (&secrets, Screen::ExternalSecrets),
+            (&stores, Screen::Kind(stores.id)),
+        ] {
+            let mut ui = crate::state::UiState::default();
+            let _ = cluster::open_table(&mut ui, kind);
+            assert_eq!(ui.screen, screen, "{}", kind.name);
+            assert_eq!(ui.sidebar_cursor, screen, "{}", kind.name);
+        }
+    }
+
     /// The tree of the sidebar is the Lens one: "Cluster" (the dashboard, Issues, then
     /// its kinds), "Workloads" (Pods first), "Config", "Network" (its kinds, then the
     /// port-forwards), "Custom resources" (the CRDs first, then the kinds by group). Each

@@ -526,13 +526,14 @@ impl View {
             &self.frame,
         );
         clusters::after_change(self.state);
-        narrow_issues(
+        let moved = narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
             self.catalog(),
         );
         let mut shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
         shown.extend(settle_rule(&mut self.state.clone(), self.host_data));
+        shown.extend(moved.map(Effect::RevealIssue));
         run_effects(shown, self);
     }
 }
@@ -1117,7 +1118,8 @@ pub(crate) fn narrow_issues(
 }
 
 /// Keeps the highlight of the Issues screen on an issue of its tab when a new list
-/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to.
+/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to, while
+/// the list is on screen: elsewhere the rows are not in the page.
 pub(crate) fn reconcile_issues(
     state: &mut Signal<UiState>,
     data: &Signal<HostData>,
@@ -1126,10 +1128,11 @@ pub(crate) fn reconcile_issues(
     let mut next = state.peek().clone();
     let moved = crate::issues::reconcile(&mut next, data.shown_issues());
     let moved = crate::clusters::show_awaited(&mut next, data.shown_issues()).or(moved);
+    let listed = next.screen == Screen::Issues && next.detail.is_none();
     if next != *state.peek() {
         state.set(next);
     }
-    moved
+    moved.filter(|_| listed)
 }
 
 /// Sends the `StartLogs` the UI waits to send, once the detail of its Pod is there
@@ -1469,15 +1472,21 @@ fn reveal_issue(handles: Handles, key: &str) {
 
 /// [`reveal_issue`], with the row `second` that stays under the filter row.
 fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
-    let item = handles.issue_rows.read().get(key).cloned();
-    let scroller = handles.table.peek().clone();
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
-    let (Some(item), Some(scroller)) = (item, scroller) else {
+    let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
+    let bar = handles.filter_row.peek().clone();
+    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
+    let key = key.to_string();
     spawn(async move {
-        let _ = scroll_below(&item, &scroller, &bars).await;
+        // A row the same change adds is mounted once it is drawn: before the page answers.
+        if scroller.get_scroll_offset().await.is_err() {
+            return;
+        }
+        let item = handles.issue_rows.read().get(&key).cloned();
+        if let Some(item) = item {
+            let _ = scroll_below(&item, &scroller, &bars).await;
+        }
     });
 }
 
@@ -1860,7 +1869,11 @@ pub fn App() -> Element {
             {sidebar::render(&view)}
             // The context picker fills the main panel (frame A7): no main bar.
             if view.ui.picker.open {
-                div { class: "main triage on-slab", "inert": inert, {picker::render(&view)} }
+                div {
+                    class: "main triage on-slab",
+                    "inert": dialog_shown(&view).then_some("true"),
+                    {picker::render(&view)}
+                }
             } else {
                 div { class: main_class, "inert": inert,
                     {mainbar::render(&view)}
@@ -1988,16 +2001,28 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
 /// assistant, the command
 /// palette or the shortcuts sheet): the main panel, the entries of the sidebar and the
 /// parts of its foot but the language button (rule L4). The focus stays in the dialog.
+///
+/// The open context picker takes the place of the dialog, and nothing else can be used: the
+/// palette would close it, and the dialog come back over the palette.
 pub fn behind_inert(view: &View) -> Option<&'static str> {
-    (modal(&view.ui, &view.frame).is_some()
+    let waits = || {
+        let mut under = view.clone();
+        under.ui.picker.open = false;
+        dialog_shown(&under)
+    };
+    (dialog_shown(view) || (view.ui.picker.open && waits())).then_some("true")
+}
+
+/// Whether a dialog is on screen, with its scrim.
+fn dialog_shown(view: &View) -> bool {
+    modal(&view.ui, &view.frame).is_some()
         || protected::dialog_open(view)
         || diagnostic_shown(view)
         || incident_shown(view)
         || assistant_settings::shown(view)
         || prometheus_setting::shown(view)
         || view.ui.palette.open
-        || view.ui.shortcuts_open)
-        .then_some("true")
+        || view.ui.shortcuts_open
 }
 
 /// Whether the preview of the diagnostic report shows: it is open, and neither the
@@ -2019,9 +2044,10 @@ fn nothing_comes_first(view: &View) -> bool {
 
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
 /// it opens that context ([`open_context`]: the host of a launch with `--context`; on
-/// fixed data the switch is only recorded), or asks first when a dialog or a chain is
-/// open or a group action runs (rule L2); the picker closes, or stays while a pick that cannot start leaves no
-/// context open. The open context, or one whose auth is not supported, only closes the
+/// fixed data the switch is only recorded), or asks first when a dialog (the picker may
+/// cover it) or a chain is open or a group action runs (rule L2); the picker closes, or
+/// stays while a pick that cannot start leaves no context open. The open context, or one
+/// whose auth is not supported, only closes the
 /// picker; a host that never read its kubeconfig has no open context
 /// ([`Frame::kubeconfig_unread`]): a pick of its context starts a new host.
 pub fn pick_context(view: &View, name: &str) {
@@ -2034,6 +2060,11 @@ pub fn pick_context(view: &View, name: &str) {
         });
     // What a running group did not send yet would never be sent.
     let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
+        || crate::protected::dialog_waits(
+            &view.state.peek().protected,
+            &view.host_data.peek().protected,
+        )
+        || view.host_data.peek().port_forward.dialog.is_some()
         || view.host_data.peek().protected.group.runs()
         || !view.frame.changing.is_empty()
         || crate::create::holds(
@@ -2623,9 +2654,10 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     clusters::after_change(state);
-    narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
+    let moved = narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let mut shown = resolve_show_pending(&mut state, &view.frame);
     shown.extend(settle_rule(&mut state, view.host_data));
+    shown.extend(moved.map(Effect::RevealIssue));
     run_effects(shown, view);
     handled
 }
@@ -2648,7 +2680,7 @@ impl Pump {
         let ui = self.state.peek();
         let data = self.data.peek();
         crate::protected::modal(&ui, &data.protected).is_some()
-            || data.port_forward.dialog.is_some()
+            || (data.port_forward.dialog.is_some() && !ui.picker.open)
     }
 
     /// What the user looks at in the logs of the drawer.
@@ -2715,8 +2747,8 @@ impl Pump {
         let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
         let dropped = drop_vanished_namespaces(&mut self.state, &frame);
-        narrow_issues(&mut self.state, &mut self.data, &self.catalog);
-        if let Some(key) = reconcile_issues(&mut self.state, &self.data) {
+        let moved = narrow_issues(&mut self.state, &mut self.data, &self.catalog);
+        if let Some(key) = reconcile_issues(&mut self.state, &self.data).or(moved) {
             reveal_issue(self.handles, &key);
         }
         // The host accepted a delete: its detail, if open, goes back to its list. And

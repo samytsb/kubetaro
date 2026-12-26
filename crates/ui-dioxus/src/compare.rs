@@ -467,6 +467,8 @@ pub fn pick(ui: &mut UiState, pick: Pick, open: Option<&ContextEntry>) -> Vec<Ef
     compare.typed = None;
     compare.selected = None;
     compare.unfolded.clear();
+    // "Copied" was about the other two sides.
+    ui.live.copied = None;
     close_menu(ui)
 }
 
@@ -505,6 +507,7 @@ pub fn cancel(ui: &mut UiState) -> Vec<Effect> {
     let before = compare.before.take();
     compare.right = before.filter(|own| Some(own.namespace.as_str()) != left);
     compare.typed = None;
+    ui.live.copied = None;
     vec![Effect::Focus(FocusTarget::of_region(Region::Table))]
 }
 
@@ -1813,6 +1816,8 @@ pub fn toggle_group(ui: &mut UiState, group: CompareGroup) -> Vec<Effect> {
     if !hidden.remove(&group) {
         hidden.insert(group);
     }
+    // "Copied" was about the page with the other groups.
+    ui.live.copied = None;
     vec![Effect::SaveCompareHidden(hidden.clone())]
 }
 

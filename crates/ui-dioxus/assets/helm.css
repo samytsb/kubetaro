@@ -99,8 +99,6 @@
 .hu-obj .edit-changes { padding: 0 0 var(--space-3) 23px; }
 .hu-body .edit-changes ul { max-height: none; }
 .hu-body .edit-change { padding: 3px 0; }
-/* `.path` is also the one of "Why?" (app.css). */
-.hu-body .edit-change .path { display: block; margin: 0; }
 .hu-body .edit-change .path, .hu-body .edit-change .values { font-size: 12px; }
 .hu-body .edit-change .values:not(.masked) .after { color: var(--text); font-weight: 500; }
 .hu-same { margin: 10px 0 0; font-size: 12.5px; color: var(--text-3); }

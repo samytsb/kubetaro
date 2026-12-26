@@ -590,8 +590,9 @@ fn file_line(
     let catalog = view.catalog();
     let source = &view.frame.kubeconfig;
     let shown = display_safe(&source.shown(&file.path)).into_owned();
-    // The folder with its last `/`, then the file name.
-    let (folder, name) = shown.split_at(shown.rfind('/').map_or(0, |at| at + 1));
+    // The folder with its last separator (`\` too on Windows), then the file name.
+    let cut = shown.rfind(std::path::is_separator);
+    let (folder, name) = shown.split_at(cut.map_or(0, |at| at + 1));
     let (state, warning, tip) = match &file.state {
         AddedState::Read { contexts } if contexts.is_empty() => {
             (catalog.text(keys::CONTEXT_FILE_NO_NEW), false, None)
@@ -788,10 +789,14 @@ mod tests {
     use std::sync::Arc;
 
     use dioxus::dioxus_core::ScopeId;
+    use dioxus::html::{Code as KeyCode, Location, SerializedKeyboardData};
+    use kd_api::port_forward::{ForwardKind, ForwardRequest};
     use kd_catalog::Catalog;
 
     use super::*;
     use crate::keys::{Effect, FocusTarget, KeyInput, KeyName};
+    use crate::protected::ConfirmButton;
+    use crate::protected::fixture::{exec_confirmation, popup_open};
     use crate::source::{Fixture, HostData, Source};
     use crate::state::{Screen, UiState};
     use crate::ui::{App, AppContext, Handles, WashTracker};
@@ -1951,5 +1956,224 @@ mod tests {
             std::fs::read_dir(files.path()).expect("the folder").count(),
             1
         );
+    }
+
+    /// The picker opened over a dialog (the settings of the assistant, a port-forward, the
+    /// popup of a protected action) is the only thing on screen, and works: nothing is
+    /// inert over it, the dialog hears no key. The dialog comes back once it closes.
+    #[test]
+    fn the_picker_opened_over_a_dialog_takes_its_place() {
+        let key = |name: &str| {
+            KeyboardEvent::new(
+                Rc::new(KeyboardData::new(SerializedKeyboardData::new(
+                    Key::Character(name.to_string()),
+                    KeyCode::Unidentified,
+                    Location::Standard,
+                    false,
+                    Modifiers::empty(),
+                    false,
+                ))),
+                false,
+            )
+        };
+        type Takes = fn(&View, &KeyboardEvent, &KeyInput) -> bool;
+        let popup = |data: &mut HostData| {
+            data.protected.confirmation = Some(Box::new(exec_confirmation(6)));
+        };
+        let forward = |data: &mut HostData| {
+            data.port_forward.dialog = Some(Box::new(ForwardRequest {
+                request: 1,
+                context: "prod".to_string(),
+                identity: "jane".to_string(),
+                object: crate::fixture::detail_pod(),
+                kind: ForwardKind::Pod,
+                ports: Vec::new(),
+                remote_port: None,
+                local_port: None,
+                free_local: 8081,
+            }));
+        };
+        let settings = |ui: &mut UiState| {
+            ui.assistant.settings = Some(crate::assistant::SettingsDraft::default());
+        };
+        type Dialog<'a> = (
+            &'a str,
+            &'a dyn Fn(&mut HostData),
+            &'a dyn Fn(&mut UiState),
+            Takes,
+        );
+        let dialogs: [Dialog; 3] = [
+            (
+                ">Ouvrir le shell<",
+                &popup,
+                &|_| {},
+                crate::ui::protected::on_modal_key,
+            ),
+            (
+                ">Démarrer<",
+                &forward,
+                &|_| {},
+                crate::ui::port_forward::on_modal_key,
+            ),
+            (
+                "assistant-settings",
+                &|_| {},
+                &settings,
+                crate::ui::assistant_settings::on_modal_key,
+            ),
+        ];
+        for (dialog, data, ui, takes) in dialogs {
+            let mut fixture = crate::fixture::screen_two();
+            data(&mut fixture.data);
+            let mut initial = UiState::default();
+            ui(&mut initial);
+            let app = app(Source::fixture(fixture), initial);
+            let mut dom = window(&app);
+            assert!(dioxus_ssr::render(&dom).contains(dialog), "{dialog}");
+            let html = act(&mut dom, &app, |view| {
+                view.update(|ui| crate::keys::open_picker(ui, None));
+            });
+            assert!(!html.contains(dialog), "{dialog}");
+            let main = &html[html
+                .find("<div class=\"main triage on-slab\"")
+                .expect("the picker")..];
+            let main = &main[..main.find('>').expect("its end")];
+            assert!(!main.contains("inert"), "{dialog}: {main}");
+            let _ = act(&mut dom, &app, |view| {
+                let heard = takes(view, &key("p"), &KeyInput::char("p"));
+                assert!(!heard, "{dialog} keeps the keys");
+            });
+            let html = act(&mut dom, &app, |view| {
+                view.update(crate::keys::close_picker);
+            });
+            assert!(html.contains(dialog), "{dialog}");
+        }
+    }
+
+    /// The popup of a protected action that comes back from under the picker is as it was
+    /// when it opened: "Annuler" has the focus, and its action button waits for its guard
+    /// (the second click on a row of the picker falls on it).
+    #[test]
+    fn the_popup_that_comes_back_from_under_the_picker_waits_again() {
+        let mut fixture = crate::fixture::screen_two();
+        fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(6)));
+        let mut initial = popup_open(UiState::default(), 6);
+        initial.protected.popup.focus = Some(ConfirmButton::Action);
+        let app = app(Source::fixture(fixture), initial);
+        let mut dom = window(&app);
+        let guarded = |dom: &VirtualDom| {
+            let data: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
+            crate::protected::action_guarded(&ui_of(dom), &data.peek().protected)
+        };
+        let _ = act(&mut dom, &app, |view| view.update(|_| Vec::new()));
+        assert!(!guarded(&dom), "it has been open for long enough");
+        let _ = act(&mut dom, &app, |view| {
+            view.update(|ui| crate::keys::open_picker(ui, None));
+        });
+        let _ = act(&mut dom, &app, |view| {
+            view.update(crate::keys::close_picker);
+        });
+        assert!(guarded(&dom));
+        let popup = ui_of(&dom).protected.popup;
+        assert_eq!(popup.focus, Some(ConfirmButton::Cancel));
+        assert!(popup.opened_at.is_some(), "its guard ends");
+    }
+
+    /// Fixed data with the popup of an exec, and the window on it once its guard is over.
+    fn over_a_popup() -> (Arc<Fixture>, AppContext, VirtualDom) {
+        let mut fixture = crate::fixture::screen_two();
+        fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(6)));
+        let source = Source::fixture(fixture);
+        let Source::Fixture(held) = &source else {
+            unreachable!("a fixture source");
+        };
+        let held = Arc::clone(held);
+        let app = app(source, popup_open(UiState::default(), 6));
+        let mut dom = window(&app);
+        let _ = act(&mut dom, &app, |view| view.update(|_| Vec::new()));
+        assert!(!guarded(&dom), "it has been open for long enough");
+        (held, app, dom)
+    }
+
+    /// Whether the action button of the popup waits.
+    fn guarded(dom: &VirtualDom) -> bool {
+        let data: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
+        crate::protected::action_guarded(&ui_of(dom), &data.peek().protected)
+    }
+
+    /// The picker over a dialog: the rest of the window stays out of reach (the search row
+    /// opens the palette, which closes the picker: the dialog would come back over it). With no
+    /// dialog under it, the sidebar can be used.
+    #[test]
+    fn the_sidebar_is_inert_while_the_picker_covers_a_dialog() {
+        let parts = ["class=\"search\"", "class=\"side-nav\"", "class=\"more\""];
+        let inert = |html: &str, part: &str| {
+            let tag = &html[html.find(part).expect(part)..];
+            tag[..tag.find('>').expect("its end")].contains("inert")
+        };
+        let open = |view: &View| view.update(|ui| crate::keys::open_picker(ui, None));
+        let (_, over_popup, mut dom) = over_a_popup();
+        let html = act(&mut dom, &over_popup, open);
+        assert!(parts.iter().all(|part| inert(&html, part)), "{html}");
+        let source = Source::fixture(crate::fixture::screen_two());
+        let app = app(source, UiState::default());
+        let mut dom = window(&app);
+        let html = act(&mut dom, &app, open);
+        assert!(!parts.iter().any(|part| inert(&html, part)), "{html}");
+    }
+
+    /// Another context picked over a dialog asks first (rule L2): the popup may have been
+    /// answered already. "Annuler" gives the popup back.
+    #[test]
+    fn a_context_picked_over_a_dialog_asks_first() {
+        let pick = |dom: &mut VirtualDom, app: &AppContext| {
+            let _ = act(dom, app, |view| {
+                view.update(|ui| crate::keys::open_picker(ui, None));
+            });
+            act(dom, app, |view| {
+                crate::ui::pick_context(view, "prod-eu-west")
+            })
+        };
+        let (held, over_popup, mut dom) = over_a_popup();
+        let html = pick(&mut dom, &over_popup);
+        assert!(html.contains("dialog confirm-switch"), "{html}");
+        assert!(held.switched_contexts().is_empty());
+        let html = act(&mut dom, &over_popup, |view| {
+            view.update(|ui| {
+                ui.live.confirm_switch = None;
+                Vec::new()
+            });
+        });
+        assert!(html.contains(">Ouvrir le shell<"), "{html}");
+        assert!(guarded(&dom));
+
+        let mut ui = UiState::default();
+        ui.protected.scale = Some(crate::protected::ScaleDialog {
+            object: crate::fixture::detail_pod(),
+            value: "3".to_string(),
+            current: Some(2),
+            typed: true,
+        });
+        let app = app(Source::fixture(crate::fixture::screen_two()), ui);
+        let html = pick(&mut window(&app), &app);
+        assert!(html.contains("dialog confirm-switch"), "{html}");
+    }
+
+    /// A popup that comes back from under another dialog waits again too.
+    #[test]
+    fn the_popup_that_comes_back_from_under_another_dialog_waits_again() {
+        let (_, app, mut dom) = over_a_popup();
+        let mut ask = |name: Option<&str>| {
+            let name = name.map(ToString::to_string);
+            act(&mut dom, &app, |view| {
+                view.update(|ui| {
+                    ui.live.confirm_switch = name;
+                    Vec::new()
+                });
+            })
+        };
+        assert!(!ask(Some("prod-eu-west")).contains(">Ouvrir le shell<"));
+        assert!(ask(None).contains(">Ouvrir le shell<"));
+        assert!(guarded(&dom));
     }
 }

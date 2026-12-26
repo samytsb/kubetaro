@@ -117,25 +117,25 @@ fn silent(page: &Page<'_>, free: &Free) -> Option<String> {
 /// CPU, memory, Pod places.
 fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
     let catalog = page.catalog();
-    // The number, and the count that rules the words around it.
+    // The number, and what the words around it agree with.
     let cores = |milli: u64| {
+        let exact = milli as f64 / 1_000.0;
         // Under ten cores the first decimal counts.
-        let whole = milli / 1_000;
         let value = if milli < 10_000 && !milli.is_multiple_of(1_000) {
-            catalog.percent_number(milli as f64 / 1_000.0)
+            catalog.percent_number(exact)
         } else {
-            catalog.count(whole)
+            catalog.count(milli / 1_000)
         };
-        (value, whole.max(u64::from(milli > 0)))
+        (value, usage::written(exact))
     };
     let named_cores = |milli: u64| {
-        let (value, count) = cores(milli);
-        catalog.text_count(keys::CORES, count, &[("value", &value)])
+        let (value, shown) = cores(milli);
+        catalog.text_amount(keys::CORES, shown, &[("value", &value)])
     };
     let memory = |mib: u64| usage::memory(catalog, mib);
     let places = |count: u64| catalog.count(count);
     let left = cores(free.cpu.left());
-    let say_cpu = catalog.text_with(keys::FREE_CPU, &[("value", &left.0)]);
+    let say_cpu = catalog.text_amount(keys::FREE_CPU, left.1, &[("value", &left.0)]);
     vec![
         meter(
             page,
@@ -150,26 +150,28 @@ fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
             let value = memory(left);
             let say = catalog.text_with(keys::FREE_MEMORY, &[("value", &value)]);
             // The words follow the number as it is written: "11 Ti libres".
-            let count = usage::in_unit(left).0 as u64;
+            let shown = usage::written(usage::in_unit(left).0);
             let name = catalog.text(keys::MEMORY);
-            meter(page, name, &free.memory, &memory, count, say)
+            meter(page, name, &free.memory, &memory, shown, say)
         },
         {
             let count = free.pods.left();
-            let say = catalog.text_with(keys::FREE_PODS, &[("value", &places(count))]);
-            meter(page, pods_word(catalog), &free.pods, &places, count, say)
+            let shown = count as f64;
+            let say = catalog.text_amount(keys::FREE_PODS, shown, &[("value", &places(count))]);
+            let name = pods_word(catalog);
+            meter(page, name, &free.pods, &places, shown, say)
         },
     ]
 }
 
-/// The meter `name` of `amounts`, written by `text`; `count` rules the word "free", `say` is
-/// the sentence about what is free.
+/// The meter `name` of `amounts`, written by `text`; the word "free" agrees with `shown`, `say`
+/// is the sentence about what is free.
 fn meter(
     page: &Page<'_>,
     name: String,
     amounts: &Amounts,
     text: &dyn Fn(u64) -> String,
-    count: u64,
+    shown: f64,
     say: String,
 ) -> Meter {
     let catalog = page.catalog();
@@ -193,7 +195,7 @@ fn meter(
     let note = (!notes.is_empty()).then(|| notes.join(". "));
     Meter {
         name,
-        word: catalog.text_count(keys::FREE_WORD, count, &[]),
+        word: catalog.text_amount(keys::FREE_WORD, shown, &[]),
         asked: share(amounts.asked),
         used: amounts.used.map(share),
         closed: share(amounts.closed),

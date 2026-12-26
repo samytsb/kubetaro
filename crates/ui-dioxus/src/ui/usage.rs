@@ -102,12 +102,22 @@ fn cores(catalog: &Catalog, milli: u32) -> String {
     }
 }
 
+/// `value` rounded as it is written: with its first decimal under ten. The words around a
+/// number agree with this one.
+pub fn written(value: f64) -> f64 {
+    if value < 10.0 {
+        (value * 10.0).round() / 10.0
+    } else {
+        value.round()
+    }
+}
+
 /// An amount in a sentence: "120m", "1,5 cœur", "812 Mi".
 pub(crate) fn full(catalog: &Catalog, resource: Resource, amount: u32) -> String {
     match resource {
-        Resource::Cpu if amount >= 1_000 => catalog.text_count(
+        Resource::Cpu if amount >= 1_000 => catalog.text_amount(
             room::keys::CORES,
-            u64::from(amount / 1_000),
+            written(f64::from(amount) / 1_000.0),
             &[("value", &cores(catalog, amount))],
         ),
         _ => short(catalog, resource, amount),
@@ -1088,6 +1098,23 @@ mod tests {
         let memory = |amount| short(&catalog, Resource::Memory, amount);
         assert_eq!(memory(5), "5\u{a0}Mi");
         assert_eq!(memory(1_536), "1,5\u{a0}Gi");
+    }
+
+    /// The word after the cores agrees with the number that is written.
+    #[test]
+    fn a_core_and_a_half_is_plural_where_the_language_says_so() {
+        let words = |locale| {
+            let catalog = Catalog::french_utc().with_locale(locale);
+            [1_000, 1_500, 1_960].map(|amount| full(&catalog, Resource::Cpu, amount))
+        };
+        assert_eq!(
+            words(kd_catalog::Locale::Fr),
+            ["1 cœur", "1,5 cœur", "2 cœurs"]
+        );
+        assert_eq!(
+            words(kd_catalog::Locale::En),
+            ["1 core", "1.5 cores", "2 cores"]
+        );
     }
 
     #[test]

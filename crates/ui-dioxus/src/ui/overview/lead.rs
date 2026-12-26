@@ -1008,7 +1008,7 @@ fn discs(page: &Page<'_>, plot: &Plot, causes: &[Cause]) -> Element {
                 "aria-label": "{label}",
                 onmouseenter: enter(page.view, mark),
                 onmouseleave: leave(page.view),
-                onclick: opens(page.view, Target::Issue(issue.id.clone())),
+                onclick: opens(page.view, Target::issue(issue)),
                 span { "{rank}" }
             }
         })

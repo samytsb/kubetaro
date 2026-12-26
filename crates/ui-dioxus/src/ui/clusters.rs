@@ -487,10 +487,12 @@ fn said_line(view: &View, command_id: &str, line: usize, said: &Said) -> Element
 
 /// A login that waits for the user, or why a cluster could not be read, with what to do.
 fn login(view: &View, command_id: &str, banner: &Banner) -> Element {
-    let copied = super::banner::copied_text(view, command_id);
+    let command = banner.command.as_ref().map(|command| command.mono.as_str());
+    let copied = command.and_then(|command| super::banner::copied_text(view, command_id, command));
     let copy = view.catalog().text(common::ACTION_COPY_COMMAND);
     let copy_view = view.clone();
     let copy_id = command_id.to_string();
+    let copy_text = command.unwrap_or_default().to_string();
     rsx! {
         p { class: "clu-said",
             b { "{banner.title}" }
@@ -524,7 +526,7 @@ fn login(view: &View, command_id: &str, banner: &Banner) -> Element {
                     r#type: "button",
                     onclick: move |event| {
                         event.stop_propagation();
-                        super::banner::copy_command(&copy_view, &copy_id);
+                        super::banner::copy_command(&copy_view, &copy_id, &copy_text);
                     },
                     "{copy}"
                 }

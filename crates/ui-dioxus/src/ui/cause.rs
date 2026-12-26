@@ -124,7 +124,7 @@ fn detail_banner(
     rsx! {
         div { class: "pbanner dbanner", role: "status",
             p { class: "lede", "{title}" }
-            div { class: "path",
+            div { class: "cause-path",
                 {items.into_iter()}
                 span { class: "step own", "{this}" }
             }

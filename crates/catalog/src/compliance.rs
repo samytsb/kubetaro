@@ -248,6 +248,8 @@ pub mod keys {
     pub const EXC_WRITTEN: &str = "compliance.exception.written";
     /// "Nobody wrote why.".
     pub const EXC_NO_REASON: &str = "compliance.exception.no_reason";
+    /// "“{reason}”": what somebody wrote, between the quotes of the language.
+    pub const EXC_REASON: &str = "compliance.exception.reason";
     /// "Until {time}.".
     pub const EXC_ENDS: &str = "compliance.exception.ends";
     /// "Does nothing: Kyverno takes no exception on this cluster.".
@@ -559,6 +561,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::EXC_EVERYTHING,
     keys::EXC_WRITTEN,
     keys::EXC_NO_REASON,
+    keys::EXC_REASON,
     keys::EXC_ENDS,
     keys::EXC_OFF,
     keys::EXC_ELSEWHERE,

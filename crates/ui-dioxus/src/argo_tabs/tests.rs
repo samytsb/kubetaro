@@ -342,3 +342,19 @@ fn the_keys_skip_the_titles_of_the_steps_and_open_an_application() {
         ("tenant-boreal", DetailTab::Overview)
     );
 }
+
+#[test]
+fn an_application_the_set_deleted_leaves_the_keys_on_the_first_one() {
+    let detail =
+        crate::fixture::application_set::detail(crate::fixture::application_set::by_steps());
+    let rows = crate::ui::application_set::rows(&detail);
+    let first = rows[0].1.1.clone();
+    let mut ui = list(
+        detail.key.clone(),
+        DetailTab::Applications,
+        Drawn::Made(rows),
+    );
+    ui.detail.as_mut().expect("a detail").argo.made = Some((None, "gone".to_string()));
+    press(&mut ui, KeyName::Enter);
+    assert_eq!(ui.detail.as_ref().expect("a detail").key.name, first);
+}

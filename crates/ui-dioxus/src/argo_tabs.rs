@@ -308,6 +308,18 @@ pub fn cursor(rows: &[Row<'_>], resource: Option<&Named>) -> Option<usize> {
     found.or(first.then_some(0))
 }
 
+/// The place of the cursor in the Applications of an ApplicationSet, by the namespace and
+/// the name of each: the one it was put on, else the first one.
+pub fn made_cursor<'a>(
+    mut names: impl Iterator<Item = (Option<&'a str>, &'a str)>,
+    made: Option<&MadeName>,
+) -> usize {
+    made.and_then(|(namespace, name)| {
+        names.position(|own| own == (namespace.as_deref(), name.as_str()))
+    })
+    .unwrap_or(0)
+}
+
 /// The version chosen: the one asked for, else the newest.
 pub fn chosen(depth: &ApplicationDepth, version: Option<u64>) -> Option<&DeployedVersion> {
     version
@@ -504,10 +516,10 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
             KeyOutcome::handled(reveal_at(&mut tabs.runs_at, to, RUN_ROW))
         }
         Drawn::Made(rows) => {
-            let at = rows
+            let names = rows
                 .iter()
-                .position(|(_, name, _)| Some(name) == tabs.made.as_ref())
-                .unwrap_or(0);
+                .map(|(_, (namespace, name), _)| (namespace.as_deref(), name.as_str()));
+            let at = made_cursor(names, tabs.made.as_ref());
             if input.is(&KeyName::Enter) {
                 let Some(key) = rows.get(at).and_then(|(_, _, key)| key.clone()) else {
                     return KeyOutcome::handled(Vec::new());

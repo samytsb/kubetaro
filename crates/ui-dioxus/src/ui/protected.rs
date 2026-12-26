@@ -40,9 +40,9 @@ use crate::keys::{Effect, FocusTarget, KeyInput};
 use crate::protected::{
     ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedData, ProtectedKey,
     ProtectedModal, ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands,
-    exec_block, exec_click, forget_on_navigation, held_replicas, leave_group, modal, modal_key,
-    move_chooser, offers_terminal, open_pending_exec, popup_guard_end, prefill_scale, press_action,
-    press_terminal, reconcile_popup, write_in_flight,
+    exec_block, exec_click, forget_on_navigation, held_replicas, hide_popup, leave_group, modal,
+    modal_key, move_chooser, offers_terminal, open_pending_exec, popup_guard_end, prefill_scale,
+    press_action, press_terminal, reconcile_popup, write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -96,6 +96,9 @@ pub fn after_change(
     let forget_create = crate::create::reconcile(&mut next.protected, &mut protected);
     let now = next.clock.now();
     reconcile_popup(&mut next.protected, &protected, now);
+    if next.picker.open || crate::live::modal(&next, frame).is_some() {
+        hide_popup(&mut next.protected);
+    }
     let other_dialog =
         crate::live::modal(&next, frame).is_some() || modal(&next, &protected).is_some();
     crate::port_forward::reconcile(
@@ -169,9 +172,10 @@ pub fn after_change(
 }
 
 /// Whether a protected dialog or the port-forward dialog is on screen (the window
-/// under it is inert).
+/// under it is inert). The context picker takes their place while it is open.
 pub fn dialog_open(view: &View) -> bool {
-    crate::live::modal(&view.ui, &view.frame).is_none()
+    !view.ui.picker.open
+        && crate::live::modal(&view.ui, &view.frame).is_none()
         && (modal(&view.ui, &view.data.protected).is_some()
             || view.data.port_forward.dialog.is_some())
 }
@@ -1677,7 +1681,10 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     let code_text = banner.code.as_str();
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let close_label = catalog.text(keys::ACTION_CLOSE);
-    let copied = super::banner::copied_text(view, crate::protected::EXEC_COMMAND_ID);
+    let copied = command.as_deref().and_then(|command| {
+        super::banner::copied_text(view, crate::protected::EXEC_COMMAND_ID, command)
+    });
+    let copy_text = command.clone().unwrap_or_default();
     let copy_view = view.clone();
     let close_view = view.clone();
     rsx! {
@@ -1720,7 +1727,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                     button {
                         class: "btn primary",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, crate::protected::EXEC_COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, crate::protected::EXEC_COMMAND_ID, &copy_text),
                         "{copy_label}"
                     }
                 }

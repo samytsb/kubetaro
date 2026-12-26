@@ -1018,6 +1018,13 @@ impl Catalog {
         self.text_with(&format!("{key}.{form}"), &all)
     }
 
+    /// The text of a counted key whose number is one of `values`, already written: the form
+    /// follows `shown`, that number after it was rounded ([`Locale::plural_form_of`]).
+    pub fn text_amount(&self, key: &str, shown: f64, values: &[(&str, &str)]) -> String {
+        let form = self.locale.plural_form_of(shown).suffix();
+        self.text_with(&format!("{key}.{form}"), values)
+    }
+
     /// The text of a UI key cut at each placeholder: the template text in plain
     /// segments, each placeholder value in a mono segment (context and object names are
     /// drawn in mono). The typography of the locale (French spacing) is applied to the

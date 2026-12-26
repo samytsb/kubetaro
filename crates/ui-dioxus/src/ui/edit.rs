@@ -239,7 +239,10 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
         .collect();
     let reload = crate::edit::offers_reload(*code).then(|| catalog.text(keys::EDIT_RELOAD));
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
-    let copied = super::banner::copied_text(view, EDIT_COMMAND_ID);
+    let copied = command
+        .as_deref()
+        .and_then(|command| super::banner::copied_text(view, EDIT_COMMAND_ID, command));
+    let copy_text = command.clone().unwrap_or_default();
     let code_text = code.as_str();
     let note = *code == Code::EditNoChange;
     let (class, role) = if note {
@@ -277,7 +280,7 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, EDIT_COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, EDIT_COMMAND_ID, &copy_text),
                         "{copy_label}"
                     }
                 }
