@@ -67,6 +67,8 @@ pub struct RowMeta {
     pub owners: Vec<OwnerLink>,
     /// `metadata.creationTimestamp`.
     pub created_at: Option<UnixMillis>,
+    /// `metadata.deletionTimestamp`.
+    pub deleting_at: Option<UnixMillis>,
     /// The annotation `deployment.kubernetes.io/revision` of a Deployment.
     pub revision: Option<u32>,
 }
@@ -420,6 +422,10 @@ fn row_meta(wire: WireMeta) -> RowMeta {
             .creation_timestamp
             .as_deref()
             .and_then(|text| parse_rfc3339_millis(text).ok()),
+        deleting_at: wire
+            .deletion_timestamp
+            .as_deref()
+            .and_then(|text| parse_rfc3339_millis(text).ok()),
         revision: wire.annotations.1,
     }
 }
@@ -640,6 +646,7 @@ impl TableConverter {
             cells,
             primary_cells: u16::try_from(self.primary).unwrap_or(u16::MAX),
             created_at: raw.meta.created_at,
+            deleting_at: raw.meta.deleting_at,
             severity,
             marks,
             labels: raw.meta.labels.clone(),

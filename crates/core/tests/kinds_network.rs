@@ -229,6 +229,7 @@ fn a_service_shows_its_ports_and_selected_pods() {
         cells: Vec::new(),
         primary_cells: 0,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Healthy,
         marks: Default::default(),
         labels: vec![("kubernetes.io/service-name".to_string(), "web".to_string())],

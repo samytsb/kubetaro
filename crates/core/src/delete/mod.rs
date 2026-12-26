@@ -14,6 +14,7 @@
 //!     name: "api-0".to_string(),
 //!     uid: "0b7c1d4e-0000-4000-8000-000000000001".to_string(),
 //!     kind_name: "Pod".to_string(),
+//!     force: false,
 //! };
 //! match delete_object(&*transport, &request).await {
 //!     DeleteOutcome::Requested { status } => { let _ = status; }
@@ -28,7 +29,8 @@
 //!   [`ResourceSpec`] (the name, the namespace, and the group, version and plural from
 //!   discovery checked first: an invalid one sends nothing and answers
 //!   `protected.invalid_target`), never a collection path, never
-//!   `deletecollection`, no `dryRun`, no `gracePeriodSeconds`. Built with
+//!   `deletecollection`, no `dryRun`, and no `gracePeriodSeconds` but the 0 of
+//!   [`DeleteRequest::force`] (a Pod whose Node does not answer). Built with
 //!   `kube::core::Request::delete`, `Accept: application/json`, and the body exactly
 //!   `{"propagationPolicy":"Background","preconditions":{"uid":"<uid>"}}`: the
 //!   dependents are deleted by the garbage collector in the background, and the uid
@@ -97,6 +99,9 @@ pub struct DeleteRequest {
     pub uid: String,
     /// The real kind name (`Deployment`), for the parameters.
     pub kind_name: String,
+    /// Delete it at once (`gracePeriodSeconds: 0`), as `kubectl delete --force` does: the API
+    /// server forgets the Pod without waiting for its Node.
+    pub force: bool,
 }
 
 impl DeleteRequest {
@@ -133,6 +138,7 @@ impl DeleteRequest {
         spec.object_path(namespace, &self.name).ok()?;
         let collection = spec.collection_path(namespace).ok()?;
         let params = DeleteParams {
+            grace_period_seconds: self.force.then_some(0),
             propagation_policy: Some(PropagationPolicy::Background),
             preconditions: Some(Preconditions {
                 uid: Some(self.uid.clone()),

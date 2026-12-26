@@ -1,7 +1,8 @@
 //! What the refresh, the sync and the rollback of an Argo CD Application, the resync of an
-//! ExternalSecret and the renewal of a Certificate need before their popup opens. Private:
-//! it reads the engine and the generic browser. Nothing here sends a request (what a sync
-//! or a rollback does is read next, by the I/O side, while its popup is open).
+//! ExternalSecret, the renewal of a Certificate, and a finalizer taken away need before their
+//! popup opens. Private: it reads the engine and the generic browser. Nothing here sends a
+//! request (what a sync, a rollback or a finalizer does is read next, by the I/O side, while
+//! its popup is open).
 //!
 //! - The kind comes from discovery ([`KindHost::kind_of_key`]). An unknown kind, a kind the
 //!   action does not apply to, a scope that does not match the key, or a name that cannot
@@ -23,7 +24,7 @@ use super::write_target::WriteTarget;
 use crate::kinds::KindHost;
 
 /// Whether `action` is one an operator carries out (the rollback of a Deployment is not:
-/// Kubernetes does it): its target comes from here, not from
+/// Kubernetes does it), or a finalizer taken away: its target comes from here, not from
 /// [`super::write_target`].
 pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
     matches!(
@@ -33,6 +34,7 @@ pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
             | ProtectedAction::RollBackApplication { .. }
+            | ProtectedAction::RemoveFinalizer { .. }
     )
 }
 
@@ -58,12 +60,9 @@ pub(super) fn resolve_in(
     let applies = is_operator_action(action) && action.has_valid_target();
     let Some(kind) = kinds
         .kind_of_key(object)
-        .filter(|kind| applies && kind.namespaced)
+        .filter(|kind| applies && kind.namespaced == object.namespace.is_some())
     else {
-        return Err((
-            Code::ProtectedInvalidTarget,
-            params(object.kind.as_str(), object),
-        ));
+        return Err(refused(object));
     };
     let mut target = WriteTarget {
         group: kind.group.clone(),
@@ -78,6 +77,7 @@ pub(super) fn resolve_in(
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         notes: Vec::new(),
     };
     if target.object().path().is_none() {
@@ -97,6 +97,14 @@ pub(super) fn resolve_in(
         target.notes.push(WriteNote::NoPeriodicRefresh);
     }
     Ok(target)
+}
+
+/// Why an action that does not apply to `object` has no target.
+pub(crate) fn refused(object: &ObjectKey) -> (Code, Params) {
+    (
+        Code::ProtectedInvalidTarget,
+        params(object.kind.as_str(), object),
+    )
 }
 
 /// The `kind`, `namespace` and `name` of a refusal.

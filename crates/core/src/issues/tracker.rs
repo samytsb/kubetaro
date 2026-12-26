@@ -10,9 +10,10 @@ use kd_api::issues::{
     ISSUES_REFRESH_MS, Issue, IssueCounts, IssueId, IssueList, IssueReason, IssueSeverity,
     IssueSource, ResolvedIssue, issue_order,
 };
-use kd_api::overview::KindReadings;
+use kd_api::overview::{DeletingObject, KindReadings};
 use kd_api::{ObjectKey, Scope, UnixMillis};
 
+use super::deletion::stuck_issues;
 use super::merge::{ChainCache, MergeStats, merge};
 use super::{Draft, open_places, phase_one, pod_freshness, unreadable_sources};
 use crate::model::State;
@@ -36,7 +37,7 @@ const MIN_COMPUTES_BEFORE_RESOLVED: u32 = 2;
 pub const RESOLVE_AFTER_MS: kd_api::time::DurationMillis = 60_000;
 
 /// The source an issue of `reason` comes from (`None`: a merged issue whose cause is
-/// no issue of its own).
+/// no issue of its own, or an object of any source that does not go away).
 fn source_of(reason: IssueReason) -> Option<IssueSource> {
     use IssueReason as R;
     Some(match reason {
@@ -60,7 +61,7 @@ fn source_of(reason: IssueReason) -> Option<IssueSource> {
         | R::ApplicationOutOfSync
         | R::ApplicationProgressing
         | R::ApplicationSuspended => IssueSource::Applications,
-        R::ChainCause | R::Unknown => return None,
+        R::StuckDeletion | R::ChainCause | R::Unknown => return None,
     })
 }
 
@@ -115,6 +116,7 @@ pub struct IssueMemory {
     started_at: Option<UnixMillis>,
     seen: HashMap<IssueId, Seen>,
     resolved: VecDeque<ResolvedIssue>,
+    namespaces: Vec<DeletingObject>,
 }
 
 /// The issue list of one engine.
@@ -138,6 +140,8 @@ pub struct IssueTracker {
     open: Vec<Issue>,
     /// The open issues gone since, waiting [`RESOLVE_AFTER_MS`] before they resolve.
     leaving: Vec<Leaving>,
+    /// The Namespaces that are being deleted.
+    namespaces: Vec<DeletingObject>,
     /// Phase 2 left chains to compute (budget spent): recompute after the throttle.
     chains_pending: bool,
     /// Newest first.
@@ -168,6 +172,7 @@ impl IssueTracker {
             seen: HashMap::new(),
             open: Vec::new(),
             leaving: Vec::new(),
+            namespaces: Vec::new(),
             chains_pending: false,
             resolved: VecDeque::new(),
             list: IssueList::empty(now),
@@ -201,6 +206,12 @@ impl IssueTracker {
     /// Records that the readings changed.
     pub fn note_readings(&mut self) {
         self.changed = true;
+    }
+
+    /// Takes the Namespaces that are being deleted.
+    pub fn note_namespaces(&mut self, deleting: Vec<DeletingObject>) {
+        self.changed |= deleting != self.namespaces;
+        self.namespaces = deleting;
     }
 
     /// Records that everything may have changed (a new state).
@@ -282,6 +293,7 @@ impl IssueTracker {
             started_at: Some(self.started_at),
             seen: self.seen.clone(),
             resolved: self.resolved.clone(),
+            namespaces: self.namespaces.clone(),
         }
     }
 
@@ -292,6 +304,7 @@ impl IssueTracker {
         }
         self.seen = memory.seen;
         self.resolved = memory.resolved;
+        self.namespaces = memory.namespaces;
         self.changed = true;
     }
 
@@ -312,7 +325,8 @@ impl IssueTracker {
         self.revision += 1;
 
         let started = Instant::now();
-        let drafts = phase_one(state, readings, now);
+        let mut drafts = phase_one(state, readings, now);
+        drafts.extend(stuck_issues(state, readings, &self.namespaces, now));
         let phase_one_done = Instant::now();
         let (drafts, stats) = merge(drafts, state, &mut self.cache, ISSUES_MAX_CHAINS, now);
         self.chains_pending = stats.pending() > 0;

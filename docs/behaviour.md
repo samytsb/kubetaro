@@ -8,9 +8,11 @@ views, their tokens, the detail, their search, their columns, the menu of a row 
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
 frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
-"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), Q1 to Q8 for the access rights, E1 to
-E12 for who can talk to whom, G1 to G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
-upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1 for the newer versions of the app. A change to a
+"Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
+go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
+G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
+upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
+for the newer versions of the app. A change to a
 rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -102,7 +104,7 @@ drawn.
 
 **R9. One "Why?" for every object.** The Why tab of the detail drawer (`w`) and the
 pane of the Issues screen draw one component (`ui::why`) from one model
-(`why_chain`), filled by one of four adapters, whatever the object:
+(`why_chain`), filled by one of five adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
@@ -154,7 +156,8 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   from its expiry and whose renewal is not overdue has one quiet line. Its key/value
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision;
-- the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7.
+- the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7;
+- what keeps an object that is being deleted, whatever its kind: rules B1 to B9.
 
 The cause comes first and the start last. A step is what stands between two named edges:
 one object, or siblings (the resources of an Application, a group and its members). In the
@@ -438,10 +441,11 @@ neither touches a cluster), and the protected actions: "Créer depuis un YAML…
 "Supprimer…", "Éditer",
 "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Mettre à jour…" (a Helm release, H5), "Cordonner…" or "Décordonner…", "Drainer…",
 "Déclencher…", "Suspendre…" or "Reprendre…", "Actualiser…", "Synchroniser…",
-"Resynchroniser…", "Renouveler…", "Envoyer un fichier…" (F8), and exec. Each one asks for a confirmation
+"Resynchroniser…", "Renouveler…", "Envoyer un fichier…" (F8), "Retirer ce finalizer…" (B7),
+"Forcer la suppression…" (B8), and exec. Each one asks for a confirmation
 in a popup, on every context alike: the recap of the host (context, namespace, object,
-action, identity), then "Annuler" and the action button ("Supprimer" and "Drainer dans
-un terminal" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Mettre à jour", "Cordonner",
+action, identity), then "Annuler" and the action button ("Supprimer", "Drainer dans
+un terminal", "Retirer" and "Forcer la suppression" in red, "Appliquer", "Mettre à l'échelle", "Redémarrer", "Revenir en arrière", "Mettre à jour", "Cordonner",
 "Décordonner", "Créer le Job", "Suspendre", "Reprendre", "Actualiser", "Synchroniser",
 "Resynchroniser", "Renouveler", "Envoyer", "Ouvrir le shell"). Nothing is
 typed in the popup.
@@ -453,8 +457,8 @@ and key for 500 ms after the popup opened, and it sends once: a second press doe
 nothing. The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
 the popup showed (for a delete, the same object and uid too; for an edit, the same
-object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend or a
-trigger, the same object and uid, for a scale the same count, and for a trigger the
+object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend, a
+trigger or a finalizer, the same object and uid, for a scale the same count, and for a trigger the
 same Job name), and the reasons that refuse the action are checked again. The popup is 460
 px wide, 560 px for the list of changes of an edit or of a rollback and for a group. The pill of the top bar says so with "Protégé"
 and its lock (L3); its tooltip reads
@@ -500,7 +504,8 @@ object changed since it was shown: nothing was deleted), any other failure and n
 answer are a banner that stays until "Fermer", with "Réponse du cluster : …" when the
 cluster said why. The object then goes away through the watch: with finalizers it stays
 a while (the Pods list shows "Terminating", a generic table the server's columns, a
-frozen order its "supprimé" mark); nothing is removed ahead of the watch.
+frozen order its "supprimé" mark), and its "Pourquoi ?" says what keeps it (B1); nothing is
+removed ahead of the watch.
 
 *Edit (the host side).* Every kind with a YAML tab can be edited; the server decides
 what may change. When the host answers a YAML tab, it keeps the object it read for that
@@ -1503,7 +1508,8 @@ redémarrages" for a Pod that restarted), "Pod dans payments" (the namespace is 
 the list of the object with the namespace of every list set to it, as the token sets it,
 V3; none for a cluster-scoped object), "Nœud kwok-node-4307", "Prêts 0/1", "Créé il y a
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
-its key count; any kind: its namespace and its age). It is the same on every tab.
+its key count; any kind: its namespace and its age), and "Terminating" once it is being
+deleted (B1). It is the same on every tab.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
@@ -1513,7 +1519,8 @@ ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
-whether it stops; its dot is lit by a proven problem only (W4). A
+whether it stops; its dot is lit by a proven problem only (W4). An object that is being
+deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
 relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
@@ -1530,7 +1537,8 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing; the one of a
-Service, an Ingress or an HTTPRoute is read when the detail opens (W2). The tab
+Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so is what keeps an
+object that is being deleted (B6). The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
 most, so that its lines stay readable.
 
@@ -1630,7 +1638,8 @@ list (one GET and its Events, one at a time, every 2 s at most), so that every t
 it; what was read stays shown meanwhile. Gone from the list, the detail says so.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
-also reads what stands on the way of a request (W2).
+also reads what stands on the way of a request (W2). Opening an object that is being deleted
+reads what keeps it (B6).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
@@ -1809,7 +1818,7 @@ ready, a Deployment without an available replica, a Node NotReady, an Applicatio
 Degraded or Missing, a Certificate not ready or expired); Needs attention (a Deployment
 partly unavailable, Pods unschedulable for more than 5 minutes, a pending claim, an
 Application OutOfSync, a Certificate within 7 days of its end or past its renewal
-time); Watching, its own tab (an ExternalSecret late, a Certificate 7 to 30 days from
+time, an object that should have gone 15 minutes ago, B9); Watching, its own tab (an ExternalSecret late, a Certificate 7 to 30 days from
 its end, an Application Progressing or Suspended, Pods unschedulable for less than 5
 minutes). Resolved today: an open issue seen in two recomputes that has been gone for a
 minute without coming back, dated from the recompute that first missed it. It has not
@@ -2835,6 +2844,102 @@ Without a break, the page lists what was checked and says so; it never says that
 answers. A TLS Secret is a name and whether it exists, read without its contents. The assistant
 does not read this chain.
 
+## B1 to B9: an object that does not go away
+
+**B1. What is said.** An object that somebody deleted and that is still there (its
+`metadata.deletionTimestamp` is set) has the "Pourquoi ?" tab whatever its kind, right after
+"Vue d'ensemble" (D3), and "Terminating", Kubernetes' word, beside its kind (D2; the badge of a
+Pod says it already). The tab says since when, what keeps it, and what the app cannot know. It
+takes the place of the other "Pourquoi ?" of the object: once it is being deleted, that is the
+question. Read only: the two actions of B7 and B8 ask first. Once the object is gone, the tab
+says so.
+
+**B2. When it is stuck.** An object is stuck 2 minutes after the time Kubernetes set for it to
+go, the end of its grace period: before, it takes the time it takes. The tab is there from the
+first second, names what the object waits for, says that nothing is late, marks no cause and no
+severity, and offers neither of the red actions. The request is dated from that time less the grace period of the
+object ("Suppression demandée il y a 2d14h"); a Pod also shows its grace period ("Délai
+d'arrêt 30s, passé depuis 17m").
+
+**B3. What keeps it.** In this order: what is broken and proven, what is broken and likely, what
+only waits. The first one is the cause, the others are in "Autres pistes" (R2):
+- a Namespace: an API that does not answer (its condition
+  `NamespaceDeletionDiscoveryFailure` names the group; the APIService says why and which
+  Service serves it), a deletion that fails (`NamespaceDeletionContentFailure`, but not when it
+  only says that objects remain), the objects it still holds (`NamespaceContentRemaining`: how
+  many of each kind in "Ce qui reste", and their names, those a finalizer keeps first);
+- a PersistentVolumeClaim: the Pods that use it, those that ended too, since only their deletion
+  frees it; a Pod that waits for a Node does not;
+- a CustomResourceDefinition: the objects of its kind, or their deletion that fails;
+- a PersistentVolume: the claim it is still bound to, or its disk that could not be deleted;
+- a Pod: its Node that does not answer or does not exist any more; else the containers its Node
+  has not said stopped;
+- an object deleted in the foreground: the objects it owns that ask to go first
+  (`blockOwnerDeletion`), for the kinds whose children the app knows (ReplicaSets, Jobs, Pods,
+  CertificateRequests);
+- an Argo CD Application: what its `DeletionError` condition says;
+- a finalizer whose controller does not run (B5), then the finalizers for which nothing says
+  more.
+
+Each object named opens with ↵ or a double click. The last thing the cluster said is wrong with
+the object since its deletion was asked for (a Warning Event, a condition that is `False`) is a
+line under the chain when it is not the cause.
+
+**B4. Finalizers.** Each finalizer has its section under the chain: who removes it ("Retiré
+par") and what stays behind when it is taken away by hand ("À la main"), one plain sentence
+each. The app knows those of Kubernetes, of cloud load balancers and disks, of Argo CD, External
+Secrets, Flux, Karpenter, cert-manager and the AWS load balancer controller
+(`KnownFinalizer`). For any other it says "Inconnu de l'app", shows its name as it is, and its
+domain as a hint of who may have put it there, never as an answer. 10 finalizers at most, then
+their number. The one a Namespace keeps in its spec (`kubernetes`) is not a step: it goes with
+what the Namespace holds, nobody removes it alone, and the app never offers to.
+
+**B5. A controller that does not run.** Said only from a fact: Pods with the label of its usual
+install, none of them ready. It is a "Cause probable", never a certain one, since another
+copy may do the work. No Pod with that label is said as such ("il n'est plus là, ou il est
+installé autrement") and is a lead too. For a controller inside Kubernetes, or one that nothing
+names the same way everywhere, and when the app does not follow the Pods of every namespace, the
+section says that the app cannot see whether it runs.
+
+**B6. What is read, and when.** Nothing in a list. Opening the detail of an object that is being
+deleted reads it once, then what its kind needs, with the limits written in
+[network.md](network.md) and no new watch; the Pods and the Events are those the app holds. It
+is read again when its row changes, after a confirmed action, and every 30 s while the object is
+there, since what keeps it goes elsewhere in the cluster, never twice in 3 s. Of a Pod, an
+ExternalSecret, a store or a Secret that the app watches itself, the change that counts is that
+it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
+that change drops what was read at once, with the actions it offered, and the object is read
+again without waiting for the 30 s. Leaving the detail stops everything; offline, what was read
+stays, with "lu à HH:MM". Only names, kinds, dates, finalizers and conditions are kept: a Secret
+and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
+and its `kubectl auth can-i` command, hides nothing else and is not asked again while the detail
+stays open.
+
+**B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
+finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
+"Retirer ce finalizer…", in red, is offered once the object is stuck and goes through the popup
+of L8: the finalizer, what keeps the object after it ("Restera"), what stays behind, and that a
+finalizer cannot be put back on an object that is being deleted. The host reads the object when
+the popup opens and again when it is confirmed; nothing is sent when nobody deletes the object
+any more, when the finalizer is gone, or when what remains is no longer what the popup said. One
+finalizer at a time, never a group, never from the palette or the assistant.
+
+**B8. Forcing a Pod.** "Forcer la suppression…", in red, is offered only for a Pod that is stuck,
+whose Node does not answer or does not exist, and that no finalizer keeps (it would stay all the
+same). The popup of L8 names the Node, says that the containers may still run there and that a
+StatefulSet could start a second Pod on the same disk. The host sends the `DELETE` of L8 with a
+grace period of 0. Its target is the Pod that was read, by its uid: the host opens no popup when
+the Pod it holds under that name is another one, or is not being deleted any more, since a
+StatefulSet gives the name of a Pod that went to the next one.
+
+**B9. In "Problèmes".** 15 minutes after the time it had to go, an object that is still there is
+one row of "À surveiller" among the open issues, "… reste bloqué en Terminating", dated from that
+time, and one of "Résolus aujourd'hui" once it is gone: a Pod, an
+ExternalSecret, a Namespace, a PersistentVolumeClaim, an Application or a Certificate. ↵, `w` and
+"Ouvrir" lead to its "Pourquoi ?". It costs no request: these are the kinds the app already
+reads for the Issues or the dashboard (I3). The other kinds are not there, a
+CustomResourceDefinition or a PersistentVolume for instance: only their detail says it.
+
 ## Q1 to Q8: the access rights
 
 **Q1. The page.** "Droits d'accès" is the first entry of "Contrôle d'accès" in the sidebar, and
@@ -3488,7 +3593,8 @@ request), `latest` and `dismissed`. No table until the switch is used.
   the chain (R3), not to another row. On the External Secrets list the selection keeps asking for the chain of
   its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
   an Application or a Certificate is the Why tab of its detail (from the palette,
-  "Pourquoi ça échoue ?"); `w` in their table does nothing.
+  "Pourquoi ça échoue ?"); `w` in their table does nothing. An object that is being deleted has
+  its own (B1), and asks for no chain.
 - `w` works on the selected row of the Pods, ESO, Services, Ingresses and HTTPRoutes lists,
   and in their detail.
   Switching screens closes the detail; the chain of the External Secrets list stays

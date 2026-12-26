@@ -30,7 +30,8 @@
 //!
 //! The `Table` probes keep, besides their counts, a bounded list of the objects
 //! concerned (pending claims, `NotReady` nodes, Deployments with unavailable replicas,
-//! Applications and Certificates that need attention): the issue list of the host is
+//! Applications and Certificates that need attention, and those that are being deleted with
+//! the claims that are): the issue list of the host is
 //! built from them ([`crate::issues`]), never from a request of its own.
 //!
 //! Secrets are never probed: the app never lists them cluster-wide on its own. Their count comes from the per-namespace metadata watches of the engine
@@ -70,9 +71,10 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::fleet::NodeAllocatable;
 use kd_api::overview::{
-    ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeploymentCounts,
-    EndpointCounts, KindReadings, NamespaceCount, NodeCounts, OVERVIEW_MAX_APPLICATIONS,
-    OVERVIEW_MAX_CERTIFICATES, OVERVIEW_MAX_NOT_READY_NODES, OVERVIEW_MAX_PENDING_CLAIMS,
+    ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeletingObject,
+    DeploymentCounts, EndpointCounts, KindReadings, NamespaceCount, NodeCounts,
+    OVERVIEW_MAX_APPLICATIONS, OVERVIEW_MAX_CERTIFICATES, OVERVIEW_MAX_DELETING,
+    OVERVIEW_MAX_NOT_READY_NODES, OVERVIEW_MAX_PENDING_CLAIMS,
     OVERVIEW_MAX_UNAVAILABLE_DEPLOYMENTS, OVERVIEW_TOP_NAMESPACES, PvcCounts, Reading,
     ServiceCounts, UnavailableDeployment,
 };
@@ -1212,6 +1214,7 @@ struct TableTally {
     applications: ApplicationCounts,
     application_rows: Vec<ApplicationReading>,
     certificates: CertificateCounts,
+    deleting: Vec<DeletingObject>,
 }
 
 impl TableTally {
@@ -1232,6 +1235,7 @@ impl TableTally {
             applications: ApplicationCounts::default(),
             application_rows: Vec::new(),
             certificates: CertificateCounts::default(),
+            deleting: Vec::new(),
         }
     }
 
@@ -1242,6 +1246,7 @@ impl TableTally {
         }
         for row in &page.rows {
             self.add_row(row);
+            self.add_deleting(row);
         }
     }
 
@@ -1323,6 +1328,25 @@ impl TableTally {
             Probe::Applications => self.add_application(row),
             Probe::Certificates => self.add_certificate(row),
             _ => {}
+        }
+    }
+
+    /// Keeps the object of `row` when it is being deleted, of the kinds whose issues say
+    /// that it does not go away.
+    fn add_deleting(&mut self, row: &RawRow) {
+        let id = match self.probe {
+            Probe::PersistentVolumeClaims => ResourceId::of("", "persistentvolumeclaims"),
+            Probe::Applications => argo::applications(),
+            Probe::Certificates => cert_manager::certificates(),
+            _ => return,
+        };
+        if let Some(at) = row.meta.deleting_at.filter(|_| !row.meta.name.is_empty()) {
+            let key = ObjectKey {
+                kind: Kind::Resource(id),
+                namespace: row.meta.namespace.clone(),
+                name: row.meta.name.clone(),
+            };
+            self.deleting.push(DeletingObject { key, at });
         }
     }
 
@@ -1499,6 +1523,9 @@ impl TableTally {
     }
 
     fn finish(mut self) -> ProbeValue {
+        let mut deleting = std::mem::take(&mut self.deleting);
+        deleting.sort_by(|a, b| (a.at, &a.key).cmp(&(b.at, &b.key)));
+        deleting.truncate(OVERVIEW_MAX_DELETING);
         match self.probe {
             Probe::Nodes => {
                 self.nodes.not_ready_nodes.sort();
@@ -1548,6 +1575,7 @@ impl TableTally {
                 self.claims
                     .pending_claims
                     .truncate(OVERVIEW_MAX_PENDING_CLAIMS);
+                self.claims.deleting = deleting;
                 ProbeValue::Claims(self.claims)
             }
             Probe::Services => ProbeValue::Services(self.services),
@@ -1564,6 +1592,7 @@ impl TableTally {
                 self.applications
                     .attention
                     .truncate(OVERVIEW_MAX_APPLICATIONS);
+                self.applications.deleting = deleting;
                 ProbeValue::Applications {
                     counts: self.applications,
                     rows: self.application_rows,
@@ -1582,6 +1611,7 @@ impl TableTally {
                 self.certificates
                     .attention
                     .truncate(OVERVIEW_MAX_CERTIFICATES);
+                self.certificates.deleting = deleting;
                 ProbeValue::Certificates(self.certificates)
             }
             _ => ProbeValue::Count(0),
@@ -1754,6 +1784,40 @@ mod tests {
         assert_eq!(counts.top_namespaces[0].namespace, "checkout");
         assert_eq!(counts.top_namespaces[0].count, 4);
         assert_eq!(counts.top_namespaces[1].namespace, "search");
+    }
+
+    #[test]
+    fn the_objects_that_are_being_deleted_are_kept_the_oldest_first() {
+        let row = |name: &str, at: Option<&str>| {
+            json!({"cells": [name, "Bound"], "object": {"kind": "PartialObjectMetadata",
+                "metadata": {"name": name, "namespace": "shop", "deletionTimestamp": at}}})
+        };
+        let body = json!({"kind": "Table", "metadata": {}, "columnDefinitions": [
+                {"name": "Name", "type": "string"}, {"name": "Status", "type": "string"}],
+            "rows": [row("kept", None), row("late", Some("2026-12-26T10:00:00Z")),
+                row("early", Some("2026-12-25T10:00:00Z"))]})
+        .to_string();
+        let names = |deleting: Vec<DeletingObject>| {
+            let name = |object: DeletingObject| (object.key.name, object.at);
+            deleting.into_iter().map(name).collect::<Vec<_>>()
+        };
+        let expected = [
+            ("early".to_string(), 1_798_192_800_000),
+            ("late".to_string(), 1_798_279_200_000),
+        ];
+        for probe in [
+            Probe::PersistentVolumeClaims,
+            Probe::Applications,
+            Probe::Certificates,
+        ] {
+            let deleting = match tally(probe, body.as_bytes()) {
+                ProbeValue::Claims(counts) => counts.deleting,
+                ProbeValue::Applications { counts, .. } => counts.deleting,
+                ProbeValue::Certificates(counts) => counts.deleting,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(names(deleting), expected, "{probe:?}");
+        }
     }
 
     #[test]

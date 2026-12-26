@@ -51,6 +51,10 @@
 //! - the rollback of a Deployment goes that way too: the read says the version it goes back
 //!   to and what it changes, and the confirmed rollback sends that version. The one of an
 //!   Argo CD Application too, with the prune as its option.
+//! - a finalizer taken away from an object that is being deleted goes that way too: the read
+//!   says what keeps the object after it, and the confirmed change takes that one away. It and
+//!   the forced delete of a Pod (a delete with a grace period of 0) are answered only when the
+//!   page of the deletion offers them ([`crate::deletion`]).
 //! - [`Command::ChangeProtectedOption`] turns the hard refresh or the prune of the pending
 //!   popup on or off: the same popup with a new number, and nothing is resolved again.
 //! - a drain of a Node is an exec of `kubectl drain` in the system terminal
@@ -74,6 +78,7 @@ use kd_api::codes::{CodeFamily, param};
 use kd_api::connection::IdentityStatus;
 use kd_api::create::CreateProblem;
 use kd_api::debug_shell::{DebugChoice, DebugRead};
+use kd_api::deletion::FinalizerFacts;
 use kd_api::edit::{EditCause, EditFacts};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
@@ -357,6 +362,8 @@ pub(crate) enum ReadFacts {
     Rollback(RollbackFacts),
     /// The version an Application goes back to, and the one in place.
     Application(ApplicationRollback),
+    /// The finalizer taken away, and what keeps the object after it.
+    Finalizer(FinalizerFacts),
 }
 
 /// Whether the popup of `action` is filled by a read.
@@ -366,6 +373,7 @@ fn needs_facts(action: &ProtectedAction) -> bool {
         ProtectedAction::Sync { .. }
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
+            | ProtectedAction::RemoveFinalizer { .. }
     )
 }
 
@@ -646,7 +654,9 @@ impl ProtectedHost {
         };
         let context_params = || Params::from([(param::CONTEXT.to_string(), context.to_string())]);
         match action {
-            ProtectedAction::Delete { .. } if !gate.connected => {
+            ProtectedAction::Delete { .. } | ProtectedAction::ForceDelete { .. }
+                if !gate.connected =>
+            {
                 Some((Code::ProtectedOffline, context_params()))
             }
             ProtectedAction::SendFile { .. }
@@ -660,10 +670,12 @@ impl ProtectedHost {
             | ProtectedAction::UpgradeRelease { .. }
             | ProtectedAction::RollBackRelease { .. } => None,
             // Resolved only for a request: a confirm sends the target its popup showed.
-            ProtectedAction::Delete { .. } => match gate.delete {
-                Some(Err((code, params))) => Some((*code, params.clone())),
-                _ => None,
-            },
+            ProtectedAction::Delete { .. } | ProtectedAction::ForceDelete { .. } => {
+                match gate.delete {
+                    Some(Err((code, params))) => Some((*code, params.clone())),
+                    _ => None,
+                }
+            }
             ProtectedAction::Edit { .. } if !gate.connected => {
                 Some((Code::ProtectedOffline, context_params()))
             }
@@ -686,6 +698,7 @@ impl ProtectedHost {
             | ProtectedAction::Renew { .. }
             | ProtectedAction::Rollback { .. }
             | ProtectedAction::RollBackApplication { .. }
+            | ProtectedAction::RemoveFinalizer { .. }
                 if !gate.connected =>
             {
                 Some((Code::ProtectedOffline, context_params()))
@@ -701,7 +714,8 @@ impl ProtectedHost {
             | ProtectedAction::Resync { .. }
             | ProtectedAction::Renew { .. }
             | ProtectedAction::Rollback { .. }
-            | ProtectedAction::RollBackApplication { .. } => match gate.write {
+            | ProtectedAction::RollBackApplication { .. }
+            | ProtectedAction::RemoveFinalizer { .. } => match gate.write {
                 Some(Err((code, params))) => Some((*code, params.clone())),
                 _ => None,
             },
@@ -819,8 +833,8 @@ impl ProtectedHost {
             return false;
         };
         let target = match (action, gate.delete) {
-            (ProtectedAction::Delete { .. }, Some(Ok(target))) => Some(target.clone()),
-            (ProtectedAction::Delete { object }, _) => {
+            (action, Some(Ok(target))) if action.is_delete() => Some(target.clone()),
+            (ProtectedAction::Delete { object } | ProtectedAction::ForceDelete { object }, _) => {
                 self.outbox.push_back(Event::ActionUnavailable {
                     action: action.clone(),
                     code: Code::ProtectedInvalidTarget,
@@ -1066,7 +1080,7 @@ impl ProtectedHost {
                 let id = self.next_id();
                 vec![ProtectedTask::ChangeRelease { id, action }]
             }
-            ProtectedAction::Delete { object } => {
+            ProtectedAction::Delete { object } | ProtectedAction::ForceDelete { object } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = target.filter(|target| {
                     target.name == object.name && target.namespace == object.namespace
@@ -1109,7 +1123,8 @@ impl ProtectedHost {
             | ProtectedAction::Resync { ref object }
             | ProtectedAction::Renew { ref object }
             | ProtectedAction::Rollback { ref object, .. }
-            | ProtectedAction::RollBackApplication { ref object, .. } => {
+            | ProtectedAction::RollBackApplication { ref object, .. }
+            | ProtectedAction::RemoveFinalizer { ref object, .. } => {
                 // The uid sent is the one the popup showed (`still_as_shown` checked it).
                 let Some(target) = write.filter(|target| {
                     target.name == object.name && object.namespace == target.namespace
@@ -1350,6 +1365,7 @@ impl ProtectedHost {
                     ReadFacts::Sync(facts) => target.sync = Some(facts),
                     ReadFacts::Rollback(facts) => target.rollback = Some(Box::new(facts)),
                     ReadFacts::Application(facts) => target.application = Some(Box::new(facts)),
+                    ReadFacts::Finalizer(facts) => target.finalizer = Some(facts),
                 }
                 self.show(pending);
             }
@@ -1485,12 +1501,16 @@ fn still_as_shown(
     let same_context = gate.context == Some(pending.context.as_str());
     let same_identity = gate.identity.user() == Some(pending.identity.as_str());
     let same_object = match (&pending.action, &pending.delete) {
-        (ProtectedAction::Delete { object }, Some(facts)) => target.is_some_and(|target| {
+        (
+            ProtectedAction::Delete { object } | ProtectedAction::ForceDelete { object },
+            Some(facts),
+        ) => target.is_some_and(|target| {
             target.name == object.name
                 && target.namespace == object.namespace
                 && target.uid == facts.uid
+                && target.force == matches!(pending.action, ProtectedAction::ForceDelete { .. })
         }),
-        (ProtectedAction::Delete { .. }, None) => false,
+        (ProtectedAction::Delete { .. } | ProtectedAction::ForceDelete { .. }, None) => false,
         (ProtectedAction::Edit { object }, _) => match (&pending.edit, edit) {
             (Some(facts), Some(edit)) => {
                 edit.name == object.name
@@ -1511,7 +1531,8 @@ fn still_as_shown(
             | ProtectedAction::Resync { object }
             | ProtectedAction::Renew { object }
             | ProtectedAction::Rollback { object, .. }
-            | ProtectedAction::RollBackApplication { object, .. },
+            | ProtectedAction::RollBackApplication { object, .. }
+            | ProtectedAction::RemoveFinalizer { object, .. },
             _,
         ) => match (&pending.write, write) {
             (Some(facts), Some(write)) => {
@@ -1519,7 +1540,8 @@ fn still_as_shown(
                 let said = !needs_facts(&pending.action)
                     || facts.sync.is_some()
                     || facts.rollback.is_some()
-                    || facts.application.is_some();
+                    || facts.application.is_some()
+                    || facts.finalizer.is_some();
                 said && write.name == object.name
                     && object.namespace == write.namespace
                     && write.uid == facts.uid
@@ -1527,6 +1549,7 @@ fn still_as_shown(
                     && write.sync == facts.sync
                     && write.rollback == facts.rollback
                     && write.application == facts.application
+                    && write.finalizer == facts.finalizer
             }
             _ => false,
         },

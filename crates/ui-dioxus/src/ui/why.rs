@@ -1,8 +1,8 @@
 //! The shared "Why?" component: one look for the issue pane of the Issues screen and the
 //! Why tab of a detail, whatever the object. It draws the model of [`crate::why_chain`], filled by one of
-//! its four adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
+//! its five adapters: the chain of the core (a Pod, an ExternalSecret), an Argo CD
 //! Application, a cert-manager Certificate, the way of a request (a Service, an Ingress, an
-//! HTTPRoute).
+//! HTTPRoute), what keeps an object that is being deleted (any kind).
 //!
 //! Top to bottom: the header (an eyebrow with the severity and "since HH:MM", the cause
 //! as a 17 px sentence, "Root cause" and "Affected"), a "Why" rule with the live
@@ -61,10 +61,10 @@ use crate::keys::{
 };
 use crate::state::{Region, Screen};
 use crate::why_chain::{
-    ArgoInput, CertInput, DocumentView, Gravity, NodeIcon, NodeInput, OtherLeads, OtherRow, Place,
-    ReachInput, STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode, WhyState, WhyStep,
-    argo_chain, cert_chain, document_chain, double_click_object, focus_order, gravity_text,
-    node_chain, node_objects, reach_chain, steps, waiting_heading,
+    ArgoInput, CertInput, DeletionInput, DocumentView, Gravity, NodeIcon, NodeInput, OtherLeads,
+    OtherRow, Place, ReachInput, STEPS_ACROSS, WhyChain, WhyEdge, WhyGroup, WhyLine, WhyNode,
+    WhyState, WhyStep, argo_chain, cert_chain, deletion_chain, document_chain, double_click_object,
+    focus_order, gravity_text, node_chain, node_objects, reach_chain, steps, waiting_heading,
 };
 
 /// Where the component is drawn.
@@ -112,6 +112,8 @@ enum Source {
     Cert(ObjectKey),
     /// A Service, an Ingress or an HTTPRoute, from the way of a request the host followed.
     Reach(ObjectKey),
+    /// An object that is being deleted, whatever its kind, from what the host read of it.
+    Deletion(ObjectKey),
     /// The issue highlighted on the Issues screen.
     Issue,
 }
@@ -134,9 +136,13 @@ pub fn has_summary_why(key: &ObjectKey) -> bool {
 
 /// The surface of this render and its adapter: the Why tab when a drawer is open, the
 /// issue pane on the Issues screen. `None`: no "Why?" here (a generic kind has none:
-/// its relations are in "Related").
+/// its relations are in "Related"). An object that is being deleted has one "Why?": what
+/// keeps it.
 fn source(view: &View) -> Option<(Surface, Source)> {
     if let Some(detail) = &view.ui.detail {
+        if super::detail::leaving(view) {
+            return Some((Surface::Detail, Source::Deletion(detail.key.clone())));
+        }
         return match detail.key.kind {
             Kind::Resource(_) => summary_source(detail.key.clone()).map(|s| (Surface::Detail, s)),
             _ => Some((Surface::Detail, Source::Document)),
@@ -225,6 +231,17 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
             )
         }
         Source::Issue => issue_model(view)?,
+        Source::Deletion(key) => deletion_chain(
+            catalog,
+            DeletionInput {
+                key: &key,
+                state: crate::deletion::state_of(&view.data.deletion, &key),
+            },
+            view.ui.why.expanded_for(&key),
+            view.ui.why.leads_for(&key),
+            context,
+            now,
+        ),
         Source::Reach(key) => {
             let detail = view.data.detail.as_deref();
             let events = detail
@@ -358,7 +375,12 @@ fn cursor(view: &View) -> Option<ChainFocus> {
     if issue_document(&view.ui) {
         return view.ui.issues.cursor;
     }
-    match summary_target(&view.ui) {
+    let leaving = super::detail::leaving(view);
+    let own = view.ui.detail.as_ref().filter(|_| leaving);
+    match own
+        .map(|detail| detail.key.clone())
+        .or_else(|| summary_target(&view.ui))
+    {
         Some(key) => view.ui.why.cursor_for(&key),
         None => view.ui.chain.cursor,
     }
@@ -396,7 +418,12 @@ fn body(view: &View) -> Element {
                 {state_line(&line)}
             }
         },
-        Some((surface, WhyState::Shown(chain))) => shown(view, surface, &chain),
+        Some((surface, WhyState::Shown(chain))) => {
+            // What each finalizer waits for, under what keeps the object.
+            let leaving = surface == Surface::Detail && super::detail::leaving(view);
+            let tail = leaving.then(|| super::why_deletion::sections(view));
+            shown_with(view, surface, &chain, header(view, &chain), rsx! { {tail} })
+        }
     }
 }
 
@@ -428,11 +455,6 @@ fn headline(segments: &[TextSegment]) -> Element {
     rsx! {
         {parts.into_iter()}
     }
-}
-
-/// A chain: the header, the trace, what follows it, the actions.
-fn shown(view: &View, surface: Surface, chain: &WhyChain) -> Element {
-    shown_with(view, surface, chain, header(view, chain), rsx! {})
 }
 
 /// A chain under `head` (its header, or the header of an issue), `tail` after the
@@ -664,7 +686,7 @@ fn header(view: &View, chain: &WhyChain) -> Element {
         catalog.text(keys::CHAIN_ROOT_CAUSE)
     };
     let affected = catalog.text(why_keys::AFFECTED);
-    let kv = head.cause.is_some() || head.affected.is_some();
+    let kv = head.cause.is_some() || head.affected.is_some() || !head.rows.is_empty();
     rsx! {
         div { class: "why-head",
             if let Some((gravity, text)) = eyebrow {
@@ -692,6 +714,12 @@ fn header(view: &View, chain: &WhyChain) -> Element {
                         div { class: "why-kv-row",
                             dt { "{affected}" }
                             dd { "{count}" }
+                        }
+                    }
+                    for (index , (label , value)) in head.rows.iter().enumerate() {
+                        div { key: "{index}", class: "why-kv-row",
+                            dt { "{label}" }
+                            dd { "{value}" }
                         }
                     }
                 }
@@ -831,6 +859,7 @@ fn node_icon(icon: NodeIcon) -> Element {
         NodeIcon::Condition => icons::alert_triangle(13),
         NodeIcon::Certificate => icons::certificate(13),
         NodeIcon::Acme => icons::file_text(13),
+        NodeIcon::Finalizer => icons::lock(13),
         NodeIcon::Other => icons::layers(13),
     }
 }
@@ -1278,6 +1307,10 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
     let json_view = view.clone();
     let menu_view = view.clone();
     let with_json = chain.json;
+    // The cause of an issue about an object that does not go away: what keeps it.
+    let issue_tab = (surface == Surface::Issue)
+        .then(|| shown_issue(view).map(crate::issues::opened_on))
+        .flatten();
     // ↵ says what Enter does on a node; a quiet "Why?" has no node to take the cursor.
     let enter = chain.nodes().next().is_some();
     rsx! {
@@ -1299,7 +1332,8 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                                         } else {
                                             ui.active_table()
                                         };
-                                        let tab = opened_tab(ui, &target);
+                                        let tab = issue_tab
+                                            .unwrap_or_else(|| opened_tab(ui, &target));
                                         crate::keys::open_detail(ui, table, target, tab)
                                     },
                                 )
@@ -1526,6 +1560,13 @@ pub fn issue_full_why(view: &View) -> FullWhy {
         return FullWhy::None;
     };
     let key = &issue.cause.key;
+    // What keeps an object from going is read in its own detail.
+    if crate::issues::opened_on(issue) == DetailTab::Why {
+        return match view.ui.issues.tab {
+            crate::issues::IssueTab::Resolved => FullWhy::None,
+            _ => FullWhy::Offer,
+        };
+    }
     if issue.chain.is_some() || !crate::issues::has_full_why(key) {
         return FullWhy::None;
     }

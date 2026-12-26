@@ -132,6 +132,17 @@ impl DetailTab {
             .collect()
     }
 
+    /// The tabs of an object of `kind` that is being deleted: those of
+    /// [`DetailTab::for_kind`] and Why, which says what keeps it ([`crate::deletion`]),
+    /// whatever its kind.
+    pub fn for_deleted(kind: Kind) -> Vec<DetailTab> {
+        let own = DetailTab::for_kind(kind);
+        DetailTab::ALL
+            .into_iter()
+            .filter(|tab| *tab == DetailTab::Why || own.contains(tab))
+            .collect()
+    }
+
     /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
     /// Pod and an ExternalSecret (the chain of the core), an Argo CD Application and a
     /// cert-manager Certificate (read from their detail), a Service, an Ingress and an
@@ -1016,6 +1027,20 @@ mod tests {
             assert!(!DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
         }
         // Only while the object fails.
+        assert_eq!(
+            DetailTab::for_deleted(resource("", "persistentvolumeclaims")),
+            vec![
+                DetailTab::Overview,
+                DetailTab::Why,
+                DetailTab::Events,
+                DetailTab::Yaml
+            ],
+            "whatever the kind"
+        );
+        assert_eq!(
+            DetailTab::for_deleted(Kind::Pod),
+            DetailTab::for_kind(Kind::Pod)
+        );
         assert_eq!(
             DetailTab::for_object(Kind::Pod, false),
             [

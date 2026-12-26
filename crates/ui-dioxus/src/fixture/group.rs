@@ -146,6 +146,7 @@ pub(super) fn list(
             primary_cells: shown,
             cells,
             created_at: Some(NOW - age),
+            deleting_at: None,
             severity: Severity::Healthy,
             marks: Default::default(),
             labels: Vec::new(),

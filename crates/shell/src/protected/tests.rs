@@ -10,6 +10,7 @@ use super::*;
 
 mod application;
 mod create;
+mod finalizer;
 mod group;
 mod operator;
 mod rollback;
@@ -382,6 +383,7 @@ fn pod_target() -> DeleteTarget {
             owner_kind: "ReplicaSet".to_string(),
             owner_name: "api-7d9f8b6c5".to_string(),
         }],
+        force: false,
     }
 }
 
@@ -954,6 +956,7 @@ fn deployment_target() -> WriteTarget {
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         notes: vec![
             kd_api::protected::WriteNote::Autoscaler {
                 name: "api".to_string(),
@@ -1274,6 +1277,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         notes: Vec::new(),
     };
     let resolved = Ok(target.clone());
@@ -1298,6 +1302,7 @@ fn a_trigger_sends_the_job_its_popup_named() {
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         ..target.clone()
     };
     assert!(!still_as_shown(&pending, None, None, Some(&later), &gate));

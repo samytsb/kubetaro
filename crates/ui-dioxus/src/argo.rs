@@ -93,6 +93,7 @@ mod tests {
             resource_version: None,
             primary_cells: 3,
             created_at: None,
+            deleting_at: None,
             severity: kd_api::rows::Severity::Unknown,
             marks: Default::default(),
             labels: Vec::new(),

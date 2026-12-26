@@ -215,6 +215,7 @@ impl Releases {
             primary_cells: u16::try_from(cells.len()).unwrap_or(u16::MAX),
             cells,
             created_at: None,
+            deleting_at: None,
             severity,
             marks,
             labels: latest.labels.clone(),

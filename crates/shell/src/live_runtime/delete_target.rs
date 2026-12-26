@@ -21,6 +21,7 @@ use kd_core::model::Uid;
 use serde_json::Value;
 
 use super::held_index::{Dependents, HeldIndex};
+use crate::deletion::{ForcedPod, held};
 use crate::kinds::KindHost;
 
 /// The group of the CustomResourceDefinitions.
@@ -62,6 +63,8 @@ pub(crate) struct DeleteTarget {
     pub(crate) kind_name: String,
     /// What deleting it does.
     pub(crate) consequences: Vec<DeleteConsequence>,
+    /// Delete it at once, without waiting for its Node.
+    pub(crate) force: bool,
 }
 
 /// The target of a delete of `object`, or why there is none (a code and its params).
@@ -131,6 +134,7 @@ pub(super) fn resolve_in(
         name: object.name.clone(),
         uid: String::new(),
         kind_name: kind.name.clone(),
+        force: false,
     }
     .build()
     .is_some();
@@ -201,7 +205,44 @@ pub(super) fn resolve_in(
         uid,
         kind_name: kind.name.clone(),
         consequences,
+        force: false,
     })
+}
+
+/// The target of the forced delete of the Pod `object`: the one of its delete, at once.
+///
+/// `read` is the Pod whose deletion was read ([`crate::deletion::DeletionHost::forced`]).
+/// Nothing is forced without it, nor when the app does not hold that very Pod any more, being
+/// deleted: a StatefulSet gives the name of a Pod that went to the next one.
+pub(crate) fn resolve_forced(
+    engine: &Engine,
+    kinds: &KindHost,
+    object: &ObjectKey,
+    read: Option<ForcedPod<'_>>,
+) -> Result<DeleteTarget, (Code, Params)> {
+    let refused = || {
+        (
+            Code::ProtectedInvalidTarget,
+            params(object.kind.as_str(), object),
+        )
+    };
+    let pod = read
+        .filter(|pod| {
+            held(object, engine.state(), kinds).is_some_and(|held| held.is_deleting(pod.uid))
+        })
+        .ok_or_else(refused)?;
+    let mut target = resolve(engine, kinds, object)?;
+    if target.uid != pod.uid {
+        return Err(refused());
+    }
+    target.force = true;
+    target.consequences.insert(
+        0,
+        DeleteConsequence::Forced {
+            node: pod.node.to_string(),
+        },
+    );
+    Ok(target)
 }
 
 impl DeleteTarget {
@@ -215,6 +256,7 @@ impl DeleteTarget {
             name: self.name.clone(),
             uid: self.uid.clone(),
             kind_name: self.kind_name.clone(),
+            force: self.force,
         }
     }
 }

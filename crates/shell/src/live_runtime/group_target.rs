@@ -291,6 +291,8 @@ impl Notes {
                     self.owning += 1;
                     self.dependents = self.dependents.saturating_add(known.unwrap_or(0));
                 }
+                // One object at a time only.
+                DeleteConsequence::Forced { .. } => {}
             }
         }
     }

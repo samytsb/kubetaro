@@ -99,6 +99,7 @@ fn upsert(name: &str) -> KindFeed {
         cells: Vec::new(),
         primary_cells: 0,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Unknown,
         marks: ViewMarks::default(),
         labels: Vec::new(),

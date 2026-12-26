@@ -268,6 +268,8 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
         ProtectedAction::RollBackApplication { prune: true, .. } => {
             "protected.action.roll_back_application_prune"
         }
+        ProtectedAction::RemoveFinalizer { .. } => "protected.action.remove_finalizer",
+        ProtectedAction::ForceDelete { .. } => "protected.action.force_delete",
         ProtectedAction::Drain { .. } => "protected.action.drain",
     }
 }
@@ -310,6 +312,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.rollback_to",
     "protected.action.roll_back_application",
     "protected.action.roll_back_application_prune",
+    "protected.action.remove_finalizer",
+    "protected.action.force_delete",
     "protected.action.drain",
     "exec.shell.settings",
     "exec.shell.sh",
@@ -496,6 +500,13 @@ mod tests {
                 object: pod.clone(),
                 version: 12,
                 prune: true,
+            },
+            ProtectedAction::RemoveFinalizer {
+                object: pod.clone(),
+                finalizer: "example.com/cleanup".to_string(),
+            },
+            ProtectedAction::ForceDelete {
+                object: pod.clone(),
             },
             ProtectedAction::Drain {
                 object: pod,

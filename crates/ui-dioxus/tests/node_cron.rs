@@ -134,6 +134,7 @@ fn fixture_of(key: ObjectKey, fields: Vec<SummaryField>, column: &str, cell: Cel
         cells: vec![CellValue::Text(key.name.clone()), cell],
         primary_cells: 2,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Healthy,
         marks: Default::default(),
         labels: Vec::new(),

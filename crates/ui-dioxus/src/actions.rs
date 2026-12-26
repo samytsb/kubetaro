@@ -833,6 +833,7 @@ mod tests {
             cells: vec![CellValue::Text(key.name.clone()), cell],
             primary_cells: 2,
             created_at: None,
+            deleting_at: None,
             severity: kd_api::rows::Severity::Healthy,
             marks: Default::default(),
             labels: Vec::new(),

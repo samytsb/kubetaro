@@ -56,12 +56,14 @@ use crossbeam_channel::Sender;
 use kd_api::application::ApplicationRollback;
 use kd_api::codes::param;
 use kd_api::debug_shell::{DebugEnd, DebugRead};
+use kd_api::deletion::FinalizerFacts;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::rollout::RollbackFacts;
 use kd_api::text::display_safe;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::Locale;
 use kd_core::delete::{DeleteOutcome, delete_object};
+use kd_core::deletion::send_removal;
 use kd_core::edit::{EditOutcome, send_edit};
 use kd_core::identity::CanICheck;
 use kd_core::operate::{OperatorChange, send_operation};
@@ -74,6 +76,7 @@ use tokio::task::JoinHandle;
 
 use super::create_target::CreateTarget;
 use super::delete_target::DeleteTarget;
+use super::deletion_io;
 use super::edit_target::EditTarget;
 use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
@@ -550,6 +553,11 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Finalizer(shown) => deletion_io::removal_answer(
+                    send_removal(&*session.transport, &target.object(), &shown).await,
+                    &target,
+                    &session,
+                ),
                 Sent::Application { shown, prune, user } => application_io::rollback_answer(
                     kd_core::application::send_rollback(
                         &*session.transport,
@@ -626,6 +634,11 @@ impl ProtectedTasks {
                         application_io::rollback_read(&target, version, &session).await;
                     (status, facts.map(ReadFacts::Application))
                 }
+                ProtectedAction::RemoveFinalizer { finalizer, .. } => {
+                    let (status, facts) =
+                        deletion_io::finalizer_read(&target, &finalizer, &session).await;
+                    (status, facts.map(ReadFacts::Finalizer))
+                }
                 _ => {
                     let (status, facts) = operator_io::sync_read(&target, &session).await;
                     (status, facts.map(ReadFacts::Sync))
@@ -692,6 +705,8 @@ enum Sent {
     Operation(OperatorChange),
     /// The rollback of a Deployment, as its popup showed it.
     Rollback(Box<RollbackFacts>),
+    /// One finalizer taken away, as its popup showed it.
+    Finalizer(FinalizerFacts),
     /// The rollback of an Application, as its popup showed it.
     Application {
         /// The version that comes back, and the one in place.
@@ -757,6 +772,11 @@ fn write_of(
             Code::WriteNoAnswer,
             Sent::Rollback(target.rollback.clone()?),
         ),
+        ProtectedAction::RemoveFinalizer { .. } => (
+            "finalizer removal",
+            Code::WriteNoAnswer,
+            Sent::Finalizer(target.finalizer.clone()?),
+        ),
         ProtectedAction::RollBackApplication { prune, .. } => (
             if *prune {
                 "application rollback with prune"
@@ -775,6 +795,7 @@ fn write_of(
         | ProtectedAction::UpgradeRelease { .. }
         | ProtectedAction::RollBackRelease { .. }
         | ProtectedAction::Delete { .. }
+        | ProtectedAction::ForceDelete { .. }
         | ProtectedAction::Edit { .. }
         | ProtectedAction::Drain { .. } => return None,
     })

@@ -307,6 +307,9 @@ pub struct GenericRow {
     pub primary_cells: u16,
     /// `metadata.creationTimestamp`.
     pub created_at: Option<UnixMillis>,
+    /// `metadata.deletionTimestamp`: the object is being deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleting_at: Option<UnixMillis>,
     /// Severity from the hook of the kind ([`Severity::Unknown`] by default).
     pub severity: Severity,
     /// The saved views the row belongs to, from the hook of the kind (by default its
@@ -912,6 +915,7 @@ mod tests {
             cells: vec![CellValue::Text("1/1".to_string())],
             primary_cells: 1,
             created_at: None,
+            deleting_at: None,
             severity: Severity::Unknown,
             marks: Default::default(),
             labels: Vec::new(),

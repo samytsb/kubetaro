@@ -116,6 +116,7 @@ fn list_of(rows: &[(&str, &str, &str, u32, i64, Severity)]) -> (Fixture, UiState
             primary_cells: 4,
             cells,
             created_at: None,
+            deleting_at: None,
             severity: *severity,
             marks: Default::default(),
             labels: Vec::new(),

@@ -118,6 +118,9 @@ compare/      two namespaces side by side, of one cluster or of two, for the pag
               `reduce` and `facts` (each object as a map of facts, a value somebody typed as a mark
               only), `rules` (the defaults and the labels left out, the fields that may be shown),
               `pair` (which object is which)
+deletion/     why an object that is being deleted is still there: `read` (the object, then what its
+              kind needs), `controllers` (who removes each finalizer, and whether it runs),
+              `explain` (what keeps it, first to last), `remove` (one finalizer taken away)
 issues/       the issue list of the Issues screen: phase 1 groups the failing Pods by
               owner and reason and reads the ESO objects and the periodic readings;
               phase 2 merges the issues whose chains (computed from the state only, at
@@ -381,6 +384,14 @@ namespaces into groups and says which one is asked next; `live_runtime/sizing_io
 reading, one group at a time, which stops with the page or the context. kd-core works the values
 out, and the UI gets one `kd_api::sizing::SizingReport`. In the app, `sizing.rs` puts it in words,
 `ui/sizing.rs` draws it, and `sizing/draft.rs` writes the values into the YAML of the editor.
+
+An object that does not go away: in kd-core, `deletion/` reads what keeps an object that is being
+deleted (`read`), explains it with the Pods the engine holds (`explain`, pure) and takes one
+finalizer away after its popup (`remove`); `issues/deletion.rs` makes one issue of it from what is
+read already. In kd-shell, `deletion.rs` (private) says when to read the object open in the detail,
+`live_runtime/deletion_io.rs` is the reading, and the UI gets `kd_api::deletion::DeletionState`. In
+the app, `why_chain/deletion.rs` makes a chain of it for the shared "Why?", and `ui/why_deletion.rs`
+draws the section of each finalizer.
 
 Argo CD Applications: `kd_api::application::ApplicationDepth` travels in the summary of the
 detail, so its two tabs ask for nothing. Going back to a version is one more protected action

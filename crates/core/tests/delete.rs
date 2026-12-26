@@ -34,6 +34,7 @@ fn request(
         name: name.to_string(),
         uid: UID.to_string(),
         kind_name: kind_name.to_string(),
+        force: false,
     }
 }
 
@@ -54,6 +55,32 @@ fn failure(outcome: DeleteOutcome) -> (Code, kd_api::Params, Option<u16>) {
         } => (code, params, status),
         DeleteOutcome::Requested { status } => panic!("requested ({status})"),
     }
+}
+
+#[tokio::test]
+async fn a_forced_delete_asks_for_no_grace_and_keeps_the_uid() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::new(Method::DELETE, "/api/v1/namespaces/payments/pods/api-0"),
+        FakeResponse::json(200, r#"{"kind":"Pod","apiVersion":"v1","metadata":{}}"#),
+    );
+    let forced = DeleteRequest {
+        force: true,
+        ..pod()
+    };
+    let outcome = delete_object(&server, &forced).await;
+    assert_eq!(outcome, DeleteOutcome::Requested { status: 200 });
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let body: serde_json::Value = serde_json::from_slice(&sent[0].body).expect("a JSON body");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "gracePeriodSeconds": 0,
+            "propagationPolicy": "Background",
+            "preconditions": {"uid": UID},
+        })
+    );
 }
 
 #[tokio::test]

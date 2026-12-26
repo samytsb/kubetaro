@@ -587,6 +587,9 @@ pub struct DetailUi {
     /// ([`FOLLOW_DEBOUNCE`]): the selection of a generic list moved the drawer, and its
     /// detail is a request to the cluster. `None`: asked for already.
     pub due: Option<(Instant, TableId)>,
+    /// The object is being deleted: its Why tab says what keeps it, whatever its kind (noted
+    /// with [`DetailUi::failing`]).
+    pub leaving: bool,
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
@@ -622,6 +625,7 @@ impl DetailUi {
             why_menu: false,
             copied: false,
             failing: false,
+            leaving: false,
             due: None,
             edit: None,
             release: crate::release_changes::ReleasePage::default(),
@@ -643,15 +647,25 @@ impl DetailUi {
         }
     }
 
+    /// Whether its "Why?" comes with its detail, with no chain asked for: an object of the
+    /// generic browser, and any object that is being deleted.
+    pub fn why_comes_with_it(&self) -> bool {
+        self.leaving || matches!(self.key.kind, kd_api::Kind::Resource(_))
+    }
+
     /// The tabs of the object, in order, as [`DetailUi::failing`] last noted it.
     pub fn tabs(&self) -> Vec<DetailTab> {
-        self.tabs_when(self.failing)
+        self.tabs_when(self.failing, self.leaving)
     }
 
     /// The tabs of the object, in order, when it fails or not: Why only for a kind with
     /// a cause analysis, while it fails, or while it is the tab shown (the tab never
-    /// goes away under the user when the object recovers).
-    pub fn tabs_when(&self, failing: bool) -> Vec<DetailTab> {
+    /// goes away under the user when the object recovers). An object that is being deleted
+    /// (`leaving`) has it whatever its kind.
+    pub fn tabs_when(&self, failing: bool, leaving: bool) -> Vec<DetailTab> {
+        if leaving {
+            return DetailTab::for_deleted(self.key.kind);
+        }
         DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)
     }
 }
@@ -1400,6 +1414,20 @@ mod tests {
         assert_eq!(Region::from_digit(4), Some(Region::Detail));
         assert_eq!(Region::from_digit(0), None);
         assert_eq!(Region::from_digit(5), None);
+    }
+
+    /// An object that is being deleted has its "Why?" whatever its kind, after its Overview,
+    /// and nothing is asked for it.
+    #[test]
+    fn an_object_being_deleted_has_its_why() {
+        for kind in [Kind::ConfigMap, Kind::Secret, Kind::Pod] {
+            let object = ObjectKey::namespaced(kind, "default", "api");
+            let mut detail = DetailUi::new(object, DetailTab::Overview, Region::Table);
+            assert!(!detail.tabs().contains(&DetailTab::Why));
+            detail.leaving = true;
+            assert_eq!(detail.tabs()[..2], [DetailTab::Overview, DetailTab::Why]);
+            assert!(detail.why_comes_with_it());
+        }
     }
 
     #[test]

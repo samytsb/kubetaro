@@ -661,6 +661,7 @@ mod tests {
                 .collect(),
             primary_cells: 0,
             created_at: Some(created_at),
+            deleting_at: None,
             severity,
             marks: Default::default(),
             labels: Vec::new(),

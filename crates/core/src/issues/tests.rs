@@ -7,8 +7,8 @@ use kd_api::issues::{
     ISSUES_INTERVAL_MS, ISSUES_REFRESH_MS, IssueArea, IssueReason, IssueSeverity, IssueSource,
 };
 use kd_api::overview::{
-    ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeploymentCounts,
-    KindReadings, NodeCounts, PvcCounts, Reading, UnavailableDeployment,
+    ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeletingObject,
+    DeploymentCounts, KindReadings, NodeCounts, PvcCounts, Reading, UnavailableDeployment,
 };
 use kd_api::resources::cert_manager::certificates;
 use kd_api::{Code, Freshness, Kind, ObjectKey, UnixMillis};
@@ -1810,4 +1810,80 @@ fn readings_that_say_the_same_give_the_same_issues() {
     );
     b.nodes = Reading::Forbidden { at: NOW };
     assert_ne!(IssueReadings::of(&a), IssueReadings::of(&b));
+}
+
+/// One open issue per object that does not go away, 15 minutes after it had to be gone:
+/// from the watches, the readings and the table of the Namespaces.
+#[test]
+fn an_object_that_does_not_go_away_needs_attention_after_15_minutes() {
+    let state = state(
+        r#"
+now: 1794643200000
+pods:
+  - meta: { name: on-dead-node, namespace: shop, deleted_at: 1794642300000 }
+    phase: Running
+  - meta: { name: leaving, namespace: shop, deleted_at: 1794642300001 }
+    phase: Running
+external_secrets:
+  - meta: { name: api, namespace: payments, deleted_at: 1794600000000 }
+"#,
+    );
+    let deleting = |key: ObjectKey| DeletingObject {
+        key,
+        at: NOW - 60 * 60_000,
+    };
+    let claim = resource_key("", "persistentvolumeclaims", Some("shop"), "data");
+    let app = resource_key("argoproj.io", "applications", Some("argocd"), "checkout");
+    let cert = resource_key("cert-manager.io", "certificates", Some("shop"), "tls");
+    let namespace = resource_key("", "namespaces", None, "legacy");
+    let readings = KindReadings {
+        persistent_volume_claims: ready(PvcCounts {
+            deleting: vec![deleting(claim.clone())],
+            ..PvcCounts::default()
+        }),
+        applications: ready(ApplicationCounts {
+            deleting: vec![deleting(app.clone())],
+            ..ApplicationCounts::default()
+        }),
+        certificates: ready(CertificateCounts {
+            deleting: vec![deleting(cert.clone())],
+            ..CertificateCounts::default()
+        }),
+        ..KindReadings::default()
+    };
+    let mut tracker = IssueTracker::new(NOW);
+    tracker.recompute(&state, &readings, NOW);
+    assert!(!tracker.due(NOW + ISSUES_INTERVAL_MS));
+    tracker.note_namespaces(vec![deleting(namespace.clone())]);
+    assert!(tracker.due(NOW + ISSUES_INTERVAL_MS));
+    // An engine made again keeps the Namespaces it was told.
+    let mut next = IssueTracker::new(NOW);
+    next.restore(tracker.memory());
+    next.recompute(&state, &readings, NOW);
+
+    let open = &next.list().open;
+    let external_secret = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "api");
+    let expected = [
+        (pod("shop", "on-dead-node"), "Pod", IssueArea::Workloads),
+        (
+            external_secret,
+            "ExternalSecret",
+            IssueArea::ExternalSecrets,
+        ),
+        (namespace, "Namespace", IssueArea::Cluster),
+        (claim, "PersistentVolumeClaim", IssueArea::Storage),
+        (app, "Application", IssueArea::ArgoCd),
+        (cert, "Certificate", IssueArea::CertManager),
+    ];
+    for (key, kind, area) in &expected {
+        let issue = find(open, key, IssueReason::StuckDeletion);
+        assert_eq!(issue.severity, IssueSeverity::NeedsAttention);
+        assert_eq!((issue.cause.kind.as_str(), issue.area), (*kind, *area));
+        assert_eq!(issue.cause.state.as_deref(), Some("Terminating"));
+        assert_eq!(issue.affected.count, 1);
+        assert!(!issue.since_observed);
+    }
+    let stuck = |issue: &&Issue| issue.reason == IssueReason::StuckDeletion;
+    let stuck = open.iter().filter(stuck).count();
+    assert_eq!(stuck, expected.len(), "not the one of 14 min 59 s");
 }

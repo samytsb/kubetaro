@@ -59,6 +59,7 @@ pub mod codes;
 pub mod compare;
 pub mod create;
 pub mod debug_shell;
+pub mod deletion;
 pub mod detail;
 pub mod format;
 pub mod group;
@@ -769,6 +770,9 @@ impl Catalog {
             kd_api::ProtectedAction::RollBackRelease { revision, .. } => {
                 self.text_with(key, &[("revision", &revision.to_string())])
             }
+            kd_api::ProtectedAction::RemoveFinalizer { finalizer, .. } => {
+                self.text_with(key, &[("finalizer", finalizer)])
+            }
             kd_api::ProtectedAction::UpgradeRelease { .. }
             | kd_api::ProtectedAction::Delete { .. }
             | kd_api::ProtectedAction::Edit { .. }
@@ -782,6 +786,7 @@ impl Catalog {
             | kd_api::ProtectedAction::Renew { .. }
             | kd_api::ProtectedAction::Rollback { .. }
             | kd_api::ProtectedAction::RollBackApplication { .. }
+            | kd_api::ProtectedAction::ForceDelete { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }
