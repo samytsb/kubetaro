@@ -308,6 +308,7 @@ mod tests {
             DeploymentUnavailable,
             NodeNotReady,
             ClaimPending,
+            VolumeNearlyFull,
             CertificateNotReady,
             CertificateRenewalOverdue,
             CertificateExpired,

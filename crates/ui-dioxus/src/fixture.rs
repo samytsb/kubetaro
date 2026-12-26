@@ -59,6 +59,7 @@ pub mod talk;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
+pub mod volume_usage;
 
 /// 13/11/2026 18:31 UTC: when the cached state was observed.
 pub const CACHE_AT: UnixMillis = 1_794_594_660_000;

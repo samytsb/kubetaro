@@ -15,6 +15,7 @@ use kd_api::{ObjectKey, Scope, UnixMillis};
 
 use super::deletion::stuck_issues;
 use super::merge::{ChainCache, MergeStats, merge};
+use super::volumes::{FullVolume, full_volumes};
 use super::{Draft, open_places, phase_one, pod_freshness, unreadable_sources};
 use crate::model::State;
 
@@ -37,7 +38,8 @@ const MIN_COMPUTES_BEFORE_RESOLVED: u32 = 2;
 pub const RESOLVE_AFTER_MS: kd_api::time::DurationMillis = 60_000;
 
 /// The source an issue of `reason` comes from (`None`: a merged issue whose cause is
-/// no issue of its own, or an object of any source that does not go away).
+/// no issue of its own, an object of any source that does not go away, or a volume the
+/// Prometheus measured).
 fn source_of(reason: IssueReason) -> Option<IssueSource> {
     use IssueReason as R;
     Some(match reason {
@@ -61,7 +63,7 @@ fn source_of(reason: IssueReason) -> Option<IssueSource> {
         | R::ApplicationOutOfSync
         | R::ApplicationProgressing
         | R::ApplicationSuspended => IssueSource::Applications,
-        R::StuckDeletion | R::ChainCause | R::Unknown => return None,
+        R::StuckDeletion | R::VolumeNearlyFull | R::ChainCause | R::Unknown => return None,
     })
 }
 
@@ -117,6 +119,7 @@ pub struct IssueMemory {
     seen: HashMap<IssueId, Seen>,
     resolved: VecDeque<ResolvedIssue>,
     namespaces: Vec<DeletingObject>,
+    volumes: Option<Vec<FullVolume>>,
 }
 
 /// The issue list of one engine.
@@ -142,6 +145,8 @@ pub struct IssueTracker {
     leaving: Vec<Leaving>,
     /// The Namespaces that are being deleted.
     namespaces: Vec<DeletingObject>,
+    /// The volumes nearly full; `None` while nobody can tell.
+    volumes: Option<Vec<FullVolume>>,
     /// Phase 2 left chains to compute (budget spent): recompute after the throttle.
     chains_pending: bool,
     /// Newest first.
@@ -173,6 +178,7 @@ impl IssueTracker {
             open: Vec::new(),
             leaving: Vec::new(),
             namespaces: Vec::new(),
+            volumes: None,
             chains_pending: false,
             resolved: VecDeque::new(),
             list: IssueList::empty(now),
@@ -212,6 +218,18 @@ impl IssueTracker {
     pub fn note_namespaces(&mut self, deleting: Vec<DeletingObject>) {
         self.changed |= deleting != self.namespaces;
         self.namespaces = deleting;
+    }
+
+    /// Takes the volumes nearly full. `None`: nobody can tell any more (no Prometheus is picked,
+    /// or it does not answer). Their issues then go without a word: nothing says they cleared.
+    pub fn note_volumes(&mut self, volumes: Option<Vec<FullVolume>>) {
+        self.changed |= volumes != self.volumes;
+        if volumes.is_none() {
+            let other = |issue: &Issue| issue.reason != IssueReason::VolumeNearlyFull;
+            self.open.retain(other);
+            self.leaving.retain(|leaving| other(&leaving.issue));
+        }
+        self.volumes = volumes;
     }
 
     /// Records that everything may have changed (a new state).
@@ -294,6 +312,7 @@ impl IssueTracker {
             seen: self.seen.clone(),
             resolved: self.resolved.clone(),
             namespaces: self.namespaces.clone(),
+            volumes: self.volumes.clone(),
         }
     }
 
@@ -305,6 +324,7 @@ impl IssueTracker {
         self.seen = memory.seen;
         self.resolved = memory.resolved;
         self.namespaces = memory.namespaces;
+        self.volumes = memory.volumes;
         self.changed = true;
     }
 
@@ -327,6 +347,10 @@ impl IssueTracker {
         let started = Instant::now();
         let mut drafts = phase_one(state, readings, now);
         drafts.extend(stuck_issues(state, readings, &self.namespaces, now));
+        drafts.extend(full_volumes(
+            state,
+            self.volumes.as_deref().unwrap_or_default(),
+        ));
         let phase_one_done = Instant::now();
         let (drafts, stats) = merge(drafts, state, &mut self.cache, ISSUES_MAX_CHAINS, now);
         self.chains_pending = stats.pending() > 0;

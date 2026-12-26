@@ -22,6 +22,9 @@ mod row;
 mod sanitize;
 mod table;
 
+/// What [`KindBrowser::set_volumes`] fills the rows of the claims with.
+pub use crate::usage_history::VolumesSeen;
+
 pub use self::browser::{KindBrowser, KindFeed, Published};
 pub(crate) use self::detail::tabs_of;
 pub use self::detail::{ObjectState, resource_detail_view};

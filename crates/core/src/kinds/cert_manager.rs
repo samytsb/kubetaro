@@ -673,6 +673,7 @@ mod tests {
                 uid: owner.to_string(),
                 controller: true,
             }],
+            volume: None,
             meters: Default::default(),
             deleted: false,
         }

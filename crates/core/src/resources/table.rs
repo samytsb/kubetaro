@@ -665,6 +665,7 @@ impl TableConverter {
             marks,
             labels: raw.meta.labels.clone(),
             owners: raw.meta.owners.clone(),
+            volume: None,
             meters: Default::default(),
             deleted: false,
         }

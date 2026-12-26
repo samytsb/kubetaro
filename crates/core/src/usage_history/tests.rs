@@ -518,3 +518,31 @@ async fn a_search_that_fails_says_why() {
         assert!(refused.params.is_empty());
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_curve_of_a_claim_is_one_request_for_the_bytes_used() {
+    let key = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "persistentvolumeclaims")),
+        "shop",
+        "data-db-0",
+    );
+    let subject = Subject::of(&key, "PersistentVolumeClaim").expect("a claim");
+    let server = FakeApiServer::new();
+    let end = 1_794_681_060;
+    let bytes = 6 * 1024 * 1024 * 1024_u64;
+    let answer = curve(json!({}), &[(end - 60, "1"), (end, &bytes.to_string())]);
+    server.always(RouteMatch::get(PATH), answer);
+    let history = read(&server, &subject).await.expect("a curve");
+    assert!(history.points.is_empty() && !history.containers_only);
+    let used: Vec<u64> = history.volume.iter().map(|point| point.used).collect();
+    // More than 4 GiB: a number of bytes, not of MiB.
+    assert_eq!(used, [1, bytes]);
+    let [request] = server.requests().try_into().expect("one request");
+    assert_eq!(
+        request.query_value("query").as_deref(),
+        Some(
+            "max by (cluster) (kubelet_volume_stats_used_bytes{namespace=\"shop\", \
+             persistentvolumeclaim=\"data-db-0\"})"
+        )
+    );
+}

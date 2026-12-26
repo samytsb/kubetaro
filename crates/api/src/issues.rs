@@ -19,8 +19,8 @@
 //!
 //! # Where the issues come from
 //!
-//! The host computes the list from what it already holds, never from a request of its
-//! own (phase 1), then merges the issues that share a root cause (phase 2):
+//! The host computes the list from what it already holds (phase 1; only the volumes nearly full
+//! have a request of their own), then merges the issues that share a root cause (phase 2):
 //!
 //! - **Pods** (watch): failing Pods grouped by their controller owner (a ReplicaSet
 //!   named `<deployment>-<pod-template-hash>` whose Pods carry that hash label is
@@ -34,6 +34,9 @@
 //!   **PersistentVolumeClaims**, Argo CD **Applications** and cert-manager
 //!   **Certificates**: the periodic readings of the live host
 //!   ([`crate::overview::KindReadings`]).
+//! - **Volumes nearly full** ([`IssueReason::VolumeNearlyFull`]): the one source the host asks
+//!   for, a light request every 10 minutes to the Prometheus the user picked
+//!   ([`crate::Command::WatchVolumes`]); nothing is asked without one.
 //! - **Warning Events** (watch) give the earliest `since` and the [`Issue::warnings`] of
 //!   the issues whose objects they name; they never make an issue on their own.
 //!
@@ -50,11 +53,11 @@
 //! - [`IssueSeverity::Critical`]: failing Pods (any reason but `Unschedulable`), an
 //!   ExternalSecret that fails, a store not ready, a Deployment without an available
 //!   replica, a Node `NotReady`, an Application `Degraded` or `Missing`, a Certificate
-//!   not ready or expired.
+//!   not ready or expired, a volume 97 % full.
 //! - [`IssueSeverity::NeedsAttention`]: a Deployment partly unavailable, Pods
 //!   unschedulable for more than [`UNSCHEDULABLE_ATTENTION_MS`], a pending claim, an
 //!   Application `OutOfSync`, a Certificate that expires within 7 days or whose renewal
-//!   is overdue.
+//!   is overdue, a volume 90 % full.
 //! - [`IssueSeverity::Watching`] (its own tab, not "Open"): an ExternalSecret late, a
 //!   Certificate that expires in 7 to 30 days, an Application `Progressing` or
 //!   `Suspended`, Pods unschedulable for less than [`UNSCHEDULABLE_ATTENTION_MS`].
@@ -73,6 +76,7 @@ use crate::codes::Code;
 use crate::freshness::Freshness;
 use crate::key::ObjectKey;
 use crate::time::{DurationMillis, UnixMillis};
+use crate::volume_usage::{Filled, VolumeLimit};
 
 /// Shortest time between two [`crate::Event::IssuesUpdated`] (the list is sent only
 /// when it changed); also the shortest time between two recomputes.
@@ -214,6 +218,9 @@ pub enum IssueReason {
     NodeNotReady,
     /// A PersistentVolumeClaim `Pending`: "{name} is waiting for a volume".
     ClaimPending,
+    /// The volume of a PersistentVolumeClaim is nearly full ([`IssueFacts::volume`]): "{name} is
+    /// {percent} full".
+    VolumeNearlyFull,
     /// A Certificate with `Ready` not `True` (not expired): "{name} cannot renew".
     CertificateNotReady,
     /// A ready Certificate within 7 days of its end whose renewal time passed: "{name}
@@ -264,6 +271,7 @@ impl IssueReason {
             IssueReason::DeploymentUnavailable => "deployment_unavailable",
             IssueReason::NodeNotReady => "node_not_ready",
             IssueReason::ClaimPending => "claim_pending",
+            IssueReason::VolumeNearlyFull => "volume_nearly_full",
             IssueReason::CertificateNotReady => "certificate_not_ready",
             IssueReason::CertificateRenewalOverdue => "certificate_renewal_overdue",
             IssueReason::CertificateExpired => "certificate_expired",
@@ -325,6 +333,15 @@ impl ReplicaCount {
     }
 }
 
+/// What a volume nearly full is out of: its bytes or its inodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VolumeFill {
+    /// The fuller of the two.
+    pub limit: VolumeLimit,
+    /// How much of it.
+    pub filled: Filled,
+}
+
 /// The numbers and names a title, the eyebrow or the one-node "Why?" needs, besides the
 /// cause object. Every field is optional: only the reason of the issue sets its own.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -356,6 +373,10 @@ pub struct IssueFacts {
     /// The health status of an Application (`Healthy`, `Degraded`, `Missing`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
+    /// How full the volume of a claim is. Only here: [`IssueObject::state`] and
+    /// [`IssueObject::message`], which the assistant reads, never say it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<VolumeFill>,
     /// The chain rule of the cause of a [`IssueReason::ChainCause`] issue (a `rule.*`
     /// code), for its title.
     #[serde(skip_serializing_if = "Option::is_none")]

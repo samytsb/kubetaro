@@ -89,6 +89,7 @@ use super::sizing_io::SizingTasks;
 use super::talk_io::TalkTasks;
 use super::upgrade_io::UpgradeTasks;
 use super::usage_history_io::UsageHistoryTasks;
+use super::volume_usage_io::VolumeUsageTasks;
 use super::watches::{EsoApi, WatchSet, discover_eso};
 use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, Interest, IoCommand};
 use crate::exec_run::{ExecEnvironment, find_kubectl, run_login};
@@ -214,6 +215,8 @@ struct Io {
     deletion: DeletionTasks,
     /// The read of the Prometheus of the cluster.
     usage_history: UsageHistoryTasks,
+    /// The reading of the volumes of the claims.
+    volume_usage: VolumeUsageTasks,
     /// The read of the roles and the bindings.
     access: AccessTasks,
     talk: TalkTasks,
@@ -258,6 +261,7 @@ impl Io {
         let reach = ReachTasks::new(context.inputs.clone());
         let deletion = DeletionTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
+        let volume_usage = VolumeUsageTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
         let talk = TalkTasks::new(context.inputs.clone());
         let sizing = SizingTasks::new(context.inputs.clone());
@@ -303,6 +307,7 @@ impl Io {
             reach,
             deletion,
             usage_history,
+            volume_usage,
             access,
             talk,
             sizing,
@@ -734,6 +739,7 @@ impl Io {
         self.reach.cancel();
         self.deletion.cancel();
         self.usage_history.cancel();
+        self.volume_usage.end_session();
         self.access.cancel();
         self.talk.cancel();
         self.sizing.cancel();
@@ -825,6 +831,13 @@ impl Io {
                     Some(IoCommand::UsageHistory(task)) => {
                         self.usage_history
                             .execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::VolumeUsage(task)) => {
+                        self.volume_usage
+                            .execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::VolumeWatch(task)) => {
+                        self.volume_usage.watch(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Applications(keys)) => {
                         let session = self.cluster_session.as_ref();

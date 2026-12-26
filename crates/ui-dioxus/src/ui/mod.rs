@@ -101,6 +101,7 @@ pub mod talk;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
+pub mod volume_usage;
 pub mod why;
 mod why_deletion;
 
@@ -672,7 +673,8 @@ pub fn subscribe_overview(
 }
 
 /// Tells the host which past the charts of the CPU and memory show, and when they are gone
-/// ([`crate::usage_history::due`]). Without a Prometheus picked it is told nothing.
+/// ([`crate::usage_history::due`]), and the same for the claims whose volumes show
+/// ([`crate::volume_usage::due`]). Without a Prometheus picked it is told nothing.
 pub fn show_usage_history(
     source: &Source,
     state: &Signal<UiState>,
@@ -682,6 +684,8 @@ pub fn show_usage_history(
     if frame.no_context() {
         return;
     }
+    watch_volumes(source, state, data, frame);
+    show_volumes(source, state, data, frame);
     let wanted = crate::usage_history::shown(&state.peek());
     let context_gen = frame.context_gen();
     let sent = data.peek().usage_history_sent.clone();
@@ -696,6 +700,54 @@ pub fn show_usage_history(
     {
         let sent = wanted.map(|wanted| (context_gen, wanted));
         data.with_mut(|data| data.usage_history_sent = sent);
+    }
+}
+
+/// Tells the host which Prometheus to ask for the volumes nearly full, once per context and when
+/// it changes.
+fn watch_volumes(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    let picked = state.peek().prometheus.clone();
+    let context_gen = frame.context_gen();
+    let sent = data.peek().volumes_watched.clone();
+    let Some(command) = crate::volume_usage::watch_due(sent.as_ref(), context_gen, picked.as_ref())
+    else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        data.with_mut(|data| data.volumes_watched = Some((context_gen, picked)));
+    }
+}
+
+/// Tells the host which claims show, and when they are gone.
+fn show_volumes(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    let wanted = crate::volume_usage::wanted(&state.peek());
+    let context_gen = frame.context_gen();
+    let sent = data.peek().volumes_sent.clone();
+    let Some(command) = crate::volume_usage::due(sent.as_ref(), context_gen, wanted.as_ref())
+    else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        let sent = wanted.map(|wanted| (context_gen, wanted));
+        data.with_mut(|data| data.volumes_sent = sent);
     }
 }
 
@@ -1110,7 +1162,10 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 let mut data = view.host_data;
                 let asked = data.peek().usage_history_sent.clone();
                 if asked.map(|(_, asked)| asked.prometheus) != target {
-                    data.with_mut(|data| data.usage_history = None);
+                    data.with_mut(|data| {
+                        data.usage_history = None;
+                        data.volumes = None;
+                    });
                 }
                 if let (Some(writer), Some(context)) =
                     (&view.app.preferences, view.frame.context_name())
@@ -2095,7 +2150,8 @@ fn columns_menu_key(view: &View, event: &KeyboardEvent, input: &KeyInput) -> boo
         }
         // A chooser whose list left the screen (a detail in its place) holds nothing.
         (crate::columns::has_chooser(ui.screen) && !ui.list_covered())
-            .then(|| crate::columns::menu_rows(crate::columns::shown_list(&ui, &view.frame)))
+            .then(|| crate::columns::shown_list(&ui, &view.frame, view.data.volumes.as_ref()))
+            .map(crate::columns::menu_rows)
     };
     let Some(rows) = rows else {
         view.update(crate::columns::close_menu);

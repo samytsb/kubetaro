@@ -358,6 +358,7 @@ fn uid_row(
         marks: Default::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        volume: None,
         meters: Default::default(),
         deleted: false,
     }
@@ -777,4 +778,153 @@ async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
         );
         assert!(server.unmatched().is_empty(), "{plural}");
     }
+}
+
+/// The volumes of the claims fill their rows, whatever comes first, sort them the fullest
+/// first, and never count as a change of the objects.
+#[test]
+fn the_claims_show_how_full_their_volumes_are() {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use kd_api::volume_usage::{Unmeasured, VolumeUse};
+
+    use crate::model::State;
+    use crate::usage_history::{MeasuredVolume, MountedClaims, Volumes, VolumesSeen};
+
+    const GI: u64 = 1 << 30;
+    let mut kind = deployments();
+    kind.id = kd_api::ResourceId::of("", "persistentvolumeclaims");
+    kind.kind = kd_api::Kind::Resource(kind.id);
+    kind.name = "PersistentVolumeClaim".to_string();
+    kind.group = String::new();
+    kind.plural = "persistentvolumeclaims".to_string();
+    let columns = |names: &[&str]| -> Vec<kd_api::resources::ColumnDef> {
+        names
+            .iter()
+            .map(|name| kd_api::resources::ColumnDef {
+                name: name.to_string(),
+                column_type: ColumnType::String,
+                format: String::new(),
+                priority: 0,
+            })
+            .collect()
+    };
+    let row = |name: &str, status: &str, capacity: &str| kd_api::resources::GenericRow {
+        cells: [name, status, capacity]
+            .map(|text| CellValue::Text(text.to_string()))
+            .to_vec(),
+        ..uid_row(&kind, "shop", name, name)
+    };
+    let measured = |used: u64, size: u64| MeasuredVolume {
+        used: used * GI,
+        size: Some(size * GI),
+        capacity: size * GI,
+        inodes: None,
+        forecast: None,
+    };
+    let claim = |name: &str| ("shop".to_string(), name.to_string());
+    let seen = |full: u64| VolumesSeen {
+        volumes: Some(Arc::new(Volumes {
+            at: 1,
+            namespaces: Vec::new(),
+            measured: HashMap::from([
+                (claim("half"), measured(5, 10)),
+                (claim("full"), measured(full, 10)),
+                (claim("disk"), measured(100, 500)),
+            ]),
+        })),
+        mounted: Arc::new(MountedClaims::of(&State::default(), None)),
+    };
+
+    let cell = KindViewCell::default();
+    let mut browser = KindBrowser::new();
+    browser.open(kind.clone(), NamespaceFilter::all());
+    browser.apply(KindFeed::ListStarted);
+    browser.apply(KindFeed::Columns {
+        columns: columns(&["Name", "Status", "Capacity"]),
+        primary: 3,
+        table_format: true,
+    });
+    browser.apply(KindFeed::Rows(vec![
+        row("half", "Bound", "10Gi"),
+        row("silent", "Bound", "10Gi"),
+    ]));
+    browser.publish(&cell, 1_000, true);
+    assert!(
+        cell.load()
+            .table
+            .rows
+            .iter()
+            .all(|row| row.volume.is_none())
+    );
+
+    browser.set_volumes(seen(9));
+    browser.apply(KindFeed::Rows(vec![
+        row("full", "Bound", "10Gi"),
+        row("disk", "Bound", "10Gi"),
+        row("idle", "Bound", "10Gi"),
+        row("wait", "Pending", ""),
+    ]));
+    browser.apply(KindFeed::ListDone {
+        mode: KindMode::Watching,
+    });
+    let message = CommandMessage {
+        generation: Generation {
+            context_gen: 0,
+            view_gen: 0,
+        },
+        body: Command::SetSort {
+            table: TableId::Resources,
+            sort: SortSpec {
+                column: SortColumn::Filled,
+                direction: SortDirection::Descending,
+            },
+        },
+    };
+    browser.handle_command(&message);
+    browser.publish(&cell, 2_000, true);
+    let shown: Vec<(String, Option<Unmeasured>, Option<u32>, bool)> = cell
+        .load()
+        .table
+        .rows
+        .iter()
+        .map(|row| match row.volume.expect("the volumes were read") {
+            VolumeUse::Measured(meter) => (
+                row.key.name.clone(),
+                None,
+                meter.permille(),
+                meter.shared_disk,
+            ),
+            VolumeUse::Unmeasured { why } => (row.key.name.clone(), Some(why), None, false),
+        })
+        .collect();
+    let without = |name: &str, why| (name.to_string(), Some(why), None, false);
+    assert_eq!(
+        shown,
+        [
+            ("full".to_string(), None, Some(900), false),
+            ("half".to_string(), None, Some(500), false),
+            ("disk".to_string(), None, Some(200), true),
+            without("idle", Unmeasured::Unmounted),
+            without("silent", Unmeasured::Unmounted),
+            without("wait", Unmeasured::Unbound),
+        ]
+    );
+
+    // A new reading: published, and only the rows that moved are other ones.
+    browser.set_volumes(seen(9));
+    assert!(!browser.publish(&cell, 3_000, true).rows);
+    browser.set_volumes(seen(10));
+    assert!(browser.publish(&cell, 4_000, true).rows);
+    // The Prometheus is gone.
+    browser.set_volumes(VolumesSeen::default());
+    browser.publish(&cell, 5_000, true);
+    assert!(
+        cell.load()
+            .table
+            .rows
+            .iter()
+            .all(|row| row.volume.is_none())
+    );
 }

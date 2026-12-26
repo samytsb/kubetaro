@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use kd_api::UnixMillis;
 use kd_api::text::display_safe;
-use kd_api::usage_history::HistoryPoint;
+use kd_api::usage_history::{HistoryPoint, VolumePoint};
 use serde::Deserialize;
 
 /// The most characters of the reason a Prometheus gives.
@@ -106,7 +106,7 @@ fn curve_of(series: Vec<WireSeries>) -> Answer {
 }
 
 /// The numbers of one series; what is not one (`NaN`, `+Inf`) is a hole.
-fn points(values: &[(f64, String)]) -> Curve {
+pub(super) fn points(values: &[(f64, String)]) -> Curve {
     values
         .iter()
         .filter_map(|(seconds, value)| {
@@ -143,6 +143,21 @@ pub(super) fn merge(cpu: &Curve, memory: &Curve) -> Vec<HistoryPoint> {
             Some(whole(bytes / (1024.0 * 1024.0)));
     }
     points.into_values().collect()
+}
+
+/// The points of the bytes used on a volume, the oldest first.
+pub(super) fn volume_points(used: &Curve) -> Vec<VolumePoint> {
+    used.iter()
+        .map(|(at, bytes)| VolumePoint {
+            at: *at,
+            used: whole_bytes(*bytes),
+        })
+        .collect()
+}
+
+/// The nearest whole number of bytes; `as` keeps a number too large at the largest one.
+pub(super) fn whole_bytes(value: f64) -> u64 {
+    value.round() as u64
 }
 
 /// The nearest whole number; a number too large for it is the largest one (`as` saturates).

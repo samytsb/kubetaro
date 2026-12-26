@@ -165,4 +165,6 @@ pub mod text;
 pub mod ui;
 pub mod upgrade;
 pub mod usage_history;
+pub mod volume_usage;
+pub mod volume_words;
 pub mod why_chain;

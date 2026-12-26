@@ -88,6 +88,22 @@ impl Engine {
         self.pods_seen().1 != PodList::Missing
     }
 
+    /// The namespaces whose Pods the engine holds; `None`: every one.
+    pub fn namespaces_of_pods(&self) -> Option<std::collections::HashSet<String>> {
+        let mut held = std::collections::HashSet::new();
+        for (scope, freshness) in &self.state.freshness {
+            let holds = matches!(
+                freshness,
+                Freshness::Live | Freshness::PossiblyStale { .. } | Freshness::Cache { .. }
+            );
+            if scope.kind != Kind::Pod || !holds {
+                continue;
+            }
+            held.insert(scope.namespace.as_ref()?.to_string());
+        }
+        Some(held)
+    }
+
     /// The host has no connection (or has one again): without the Nodes, the seats are then
     /// given from the Pods of the cache.
     pub fn note_offline(&mut self, offline: bool) {

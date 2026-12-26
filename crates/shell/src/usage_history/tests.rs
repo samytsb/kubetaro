@@ -37,6 +37,7 @@ fn history() -> UsageHistory {
         }],
         step: 60_000,
         containers_only: false,
+        volume: Vec::new(),
     }
 }
 

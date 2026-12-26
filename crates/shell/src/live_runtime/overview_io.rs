@@ -7,7 +7,8 @@
 //!
 //! The readings of metrics-server ([`kd_core::usage::run_usage`]) are another task of the
 //! session, with the same rules: they start once discovery said that the cluster serves
-//! them, and go to the engine thread as [`EngineInput::Usage`].
+//! them, or when a slow look finds them later, and go to the engine thread as
+//! [`EngineInput::Usage`].
 
 use std::sync::Arc;
 use std::time::Duration;

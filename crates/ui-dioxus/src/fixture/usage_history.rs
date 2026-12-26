@@ -66,6 +66,7 @@ fn history_of(key: ObjectKey, range: OverviewRange, now: &Usage, since: UnixMill
             points,
             step,
             containers_only: false,
+            volume: Vec::new(),
         }),
         failed: None,
     }

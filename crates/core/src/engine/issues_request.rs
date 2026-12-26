@@ -16,7 +16,7 @@ use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 use kd_api::overview::DeletingObject;
 
 use super::Engine;
-use crate::issues::{IssueMemory, IssueTracker};
+use crate::issues::{FullVolume, IssueMemory, IssueTracker};
 
 /// The tracker and the subscription.
 #[derive(Debug)]
@@ -59,6 +59,11 @@ impl Engine {
     /// away are issues.
     pub fn note_deleting_namespaces(&mut self, deleting: Vec<DeletingObject>) {
         self.issues.tracker.note_namespaces(deleting);
+    }
+
+    /// Takes the volumes nearly full, which are issues; `None` while nobody can tell.
+    pub fn note_full_volumes(&mut self, volumes: Option<Vec<FullVolume>>) {
+        self.issues.tracker.note_volumes(volumes);
     }
 
     /// Recomputes the list when due; sends it when subscribed and due.

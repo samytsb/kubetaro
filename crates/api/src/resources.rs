@@ -50,6 +50,7 @@ use crate::rows::Severity;
 use crate::time::UnixMillis;
 use crate::usage::Meters;
 use crate::view::{HasKey, ListView, NamespaceFilter, TableId, TableSnapshot, ViewMarks};
+use crate::volume_usage::VolumeUse;
 
 /// Most rows a table is watched with; above, the table is a snapshot with "Rafraîchir".
 pub const WATCH_ROW_LIMIT: usize = 5_000;
@@ -324,6 +325,10 @@ pub struct GenericRow {
     /// other kinds.
     #[serde(default, skip_serializing_if = "Meters::is_empty")]
     pub meters: Meters,
+    /// How full the volume of a PersistentVolumeClaim is. `None` for the other kinds, and until
+    /// the Prometheus of the context was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<VolumeUse>,
     /// Deleted while the order is frozen.
     pub deleted: bool,
 }
@@ -928,6 +933,7 @@ mod tests {
             marks: Default::default(),
             labels: Vec::new(),
             owners: Vec::new(),
+            volume: None,
             meters: Default::default(),
             deleted: false,
         };

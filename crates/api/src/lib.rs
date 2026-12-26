@@ -54,6 +54,7 @@ pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 pub mod view;
+pub mod volume_usage;
 
 pub use chain::ChainDocument;
 pub use changes::{ChangeList, ChangeQuery};
