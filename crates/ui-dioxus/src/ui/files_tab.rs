@@ -40,7 +40,7 @@ pub fn render(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Ele
         }
     };
     rsx! {
-        div { class: "files",
+        div { class: "pod-files",
             {bar(view, state, detail)}
             {body}
             {strip(view, files, &state.key)}
