@@ -95,6 +95,8 @@ mod create_tests;
 #[cfg(all(test, unix))]
 mod debug_tests;
 #[cfg(all(test, unix))]
+mod detail_follow_tests;
+#[cfg(all(test, unix))]
 mod detail_tests;
 #[cfg(all(test, unix))]
 mod fleet_tests;

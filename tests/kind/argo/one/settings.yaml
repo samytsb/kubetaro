@@ -1,0 +1,7 @@
+# The first version the Application of the tests deploys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+data:
+  version: one

@@ -1,0 +1,12 @@
+# The project of the Applications of the tests: any source, this cluster only. The core
+# install of Argo CD has no server, which is what makes the project `default`.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: kd-it
+  namespace: argocd
+spec:
+  sourceRepos: ["*"]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "kd-it-*"
