@@ -1040,7 +1040,7 @@ impl Io {
     }
 
     /// Computes the partition key again with the resolved environment and saves the
-    /// fingerprint for the next session.
+    /// fingerprint for the next session ([`LiveConfig::keep_last_opened`]).
     fn recheck_partition(&mut self, target: &Target, env: &ResolvedEnv) {
         if self.partition.is_some() {
             return;
@@ -1050,7 +1050,8 @@ impl Io {
         };
         match partition_after_env(key, &target.spec, self.startup.saved.as_ref(), env) {
             Ok(resolved) => {
-                if let Some(tag) = &target.tag
+                if self.config.keep_last_opened
+                    && let Some(tag) = &target.tag
                     && let Err(error) = self.layout.save_fingerprint(tag, &resolved.fingerprint)
                 {
                     tracing::warn!(error = %error.kind(), "fingerprint not saved");

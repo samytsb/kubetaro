@@ -27,6 +27,7 @@
 //! - "Annuler" and shutdown are read while the plugin of a "Réessayer" runs, and "Annuler"
 //!   while the auth layer runs the plugin again on a 401.
 //! - A shutdown never waits for the ESO discovery.
+//! - A host that is not the app (`kd probe`) dates no opening for the picker.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -2949,6 +2950,21 @@ fn a_shutdown_does_not_wait_for_the_eso_discovery() {
         "the shutdown waited {:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn a_host_that_is_not_the_app_dates_no_opening_for_the_picker() {
+    let fixture = Fixture::new();
+    let contexts = fixture.dirs().data.join("contexts");
+    for (keep_last_opened, files) in [(false, 0), (true, 1)] {
+        let mut config = fixture.config(Some("token-context"));
+        config.keep_last_opened = keep_last_opened;
+        let host = start_live(config, &pods_cluster("dev", &[]));
+        wait_live(&host, |_| true);
+        host.shutdown().expect("host stops");
+        let dated = std::fs::read_dir(&contexts).map_or(0, Iterator::count);
+        assert_eq!(dated, files, "keep_last_opened: {keep_last_opened}");
+    }
 }
 
 #[test]
