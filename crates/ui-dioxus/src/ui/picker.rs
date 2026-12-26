@@ -2122,6 +2122,43 @@ mod tests {
         assert!(!parts.iter().any(|part| inert(&html, part)), "{html}");
     }
 
+    /// Another context picked over a dialog asks first (rule L2): the popup may have been
+    /// answered already. "Annuler" gives the popup back.
+    #[test]
+    fn a_context_picked_over_a_dialog_asks_first() {
+        let pick = |dom: &mut VirtualDom, app: &AppContext| {
+            let _ = act(dom, app, |view| {
+                view.update(|ui| crate::keys::open_picker(ui, None));
+            });
+            act(dom, app, |view| {
+                crate::ui::pick_context(view, "prod-eu-west")
+            })
+        };
+        let (held, over_popup, mut dom) = over_a_popup();
+        let html = pick(&mut dom, &over_popup);
+        assert!(html.contains("dialog confirm-switch"), "{html}");
+        assert!(held.switched_contexts().is_empty());
+        let html = act(&mut dom, &over_popup, |view| {
+            view.update(|ui| {
+                ui.live.confirm_switch = None;
+                Vec::new()
+            });
+        });
+        assert!(html.contains(">Ouvrir le shell<"), "{html}");
+        assert!(guarded(&dom));
+
+        let mut ui = UiState::default();
+        ui.protected.scale = Some(crate::protected::ScaleDialog {
+            object: crate::fixture::detail_pod(),
+            value: "3".to_string(),
+            current: Some(2),
+            typed: true,
+        });
+        let app = app(Source::fixture(crate::fixture::screen_two()), ui);
+        let html = pick(&mut window(&app), &app);
+        assert!(html.contains("dialog confirm-switch"), "{html}");
+    }
+
     /// A popup that comes back from under another dialog waits again too.
     #[test]
     fn the_popup_that_comes_back_from_under_another_dialog_waits_again() {

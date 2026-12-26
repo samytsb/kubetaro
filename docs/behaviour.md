@@ -234,7 +234,8 @@ chosen.
 a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
-the last context before its start returns (P1). When a dialog (plugin approval) or the
+the last context before its start returns (P1). When a dialog (plugin approval, the popup or
+the form of an action, a port-forward; the picker covers it, L3) or the
 chain of an object is on screen (the Why tab of a drawer), while a group action, a creation
 or a shell (T6) runs, or while the editor of "Créer depuis un YAML…" holds a text
 (L8, the dialog then says what is lost), a confirmation comes first:

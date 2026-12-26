@@ -2032,9 +2032,10 @@ fn nothing_comes_first(view: &View) -> bool {
 
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
 /// it opens that context ([`open_context`]: the host of a launch with `--context`; on
-/// fixed data the switch is only recorded), or asks first when a dialog or a chain is
-/// open or a group action runs (rule L2); the picker closes, or stays while a pick that cannot start leaves no
-/// context open. The open context, or one whose auth is not supported, only closes the
+/// fixed data the switch is only recorded), or asks first when a dialog (the picker may
+/// cover it) or a chain is open or a group action runs (rule L2); the picker closes, or
+/// stays while a pick that cannot start leaves no context open. The open context, or one
+/// whose auth is not supported, only closes the
 /// picker; a host that never read its kubeconfig has no open context
 /// ([`Frame::kubeconfig_unread`]): a pick of its context starts a new host.
 pub fn pick_context(view: &View, name: &str) {
@@ -2047,6 +2048,11 @@ pub fn pick_context(view: &View, name: &str) {
         });
     // What a running group did not send yet would never be sent.
     let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
+        || crate::protected::dialog_waits(
+            &view.state.peek().protected,
+            &view.host_data.peek().protected,
+        )
+        || view.host_data.peek().port_forward.dialog.is_some()
         || view.host_data.peek().protected.group.runs()
         || !view.frame.changing.is_empty()
         || crate::create::holds(

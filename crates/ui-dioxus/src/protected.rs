@@ -1089,6 +1089,17 @@ pub fn pending_request(data: &ProtectedData) -> Option<u64> {
     })
 }
 
+/// Whether a dialog of a protected action is open, be it under the context picker: its popup,
+/// its form or the chooser. The editor of "Créer depuis un YAML…" counts by what it holds
+/// ([`crate::create::holds`]).
+pub fn dialog_waits(ui: &ProtectedUi, data: &ProtectedData) -> bool {
+    pending_request(data).is_some()
+        || ui.policy.is_some()
+        || ui.scale.is_some()
+        || ui.group.scale.is_some()
+        || ui.chooser.is_some()
+}
+
 /// Keeps the popup state with the request of the host: a new request opens a new
 /// popup at `now`, "Annuler" focused, nothing sent; no request closes it. A new request
 /// about the same thing (its box was ticked, what it reads came) is the same popup: the
