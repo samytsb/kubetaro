@@ -567,7 +567,8 @@ fn choice_row(view: &View, index: usize, keyboard: bool, choice: Choice) -> Elem
         None => label.clone(),
     };
     let class = match (keyboard, &pick) {
-        (_, Pick::Nothing) => "option fixed",
+        (true, Pick::Nothing) => "option sel fixed",
+        (false, Pick::Nothing) => "option fixed",
         (true, _) => "option sel",
         (false, _) => "option",
     };
