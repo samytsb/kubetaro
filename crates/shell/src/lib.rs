@@ -114,6 +114,7 @@ pub mod stories;
 pub mod app_startup;
 pub mod cli;
 pub mod diagnostic;
+pub mod incident;
 pub mod live;
 pub mod lock;
 pub mod logging;
@@ -163,6 +164,8 @@ mod sizing;
 mod upgrade;
 // Two namespaces, of one cluster or of two, side by side (uses kd-core `compare`).
 mod compare;
+// What the incident report is told (uses kd-core `incident`); `incident` is its public face.
+mod incident_host;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
 // The change of a release being prepared and those that run (uses kd-core `helm`);

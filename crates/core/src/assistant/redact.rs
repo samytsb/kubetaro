@@ -47,13 +47,24 @@ pub fn redact(text: &str) -> Redacted {
 
 /// Each kept line, redacted, with the values hidden in it (a PEM block keeps one line).
 fn redact_lines(text: &str) -> Vec<(String, u32)> {
+    redact_numbered(text)
+        .into_iter()
+        .map(|(_, line)| (line.text, line.hidden))
+        .collect()
+}
+
+/// [`redact`], line by line: each line it keeps with its number in `text`, from 0. A PEM
+/// block keeps one line.
+pub fn redact_numbered(text: &str) -> Vec<(usize, Redacted)> {
     let mut scanner = StderrScanner::with_rule(OpaqueRule::Segments);
     text.split('\n')
-        .filter_map(|line| {
+        .enumerate()
+        .filter_map(|(number, line)| {
             let before = line.matches(MARKER).count();
-            scanner.redact_line(line).map(|out| {
-                let hidden = out.matches(MARKER).count().saturating_sub(before);
-                (out, u32::try_from(hidden).unwrap_or(u32::MAX))
+            scanner.redact_line(line).map(|text| {
+                let hidden = text.matches(MARKER).count().saturating_sub(before);
+                let hidden = u32::try_from(hidden).unwrap_or(u32::MAX);
+                (number, Redacted { text, hidden })
             })
         })
         .collect()

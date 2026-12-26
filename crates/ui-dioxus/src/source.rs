@@ -1097,6 +1097,9 @@ pub struct HostData {
     pub upgrade: Option<Box<kd_api::upgrade::UpgradeReport>>,
     /// The question of that page in force ([`crate::upgrade::subscription`]).
     pub upgrade_sent: Option<crate::upgrade::Sent>,
+    /// What the incident report is written with (`IncidentUpdated`): of the report whose
+    /// number it carries.
+    pub incident: Option<Box<kd_api::incident::IncidentFacts>>,
     /// What the page "Compare" has on its two sides (`CompareUpdated`), kept once the page is
     /// closed: coming back shows it at once.
     pub compare: Option<Box<kd_api::compare::CompareReport>>,
@@ -1134,6 +1137,7 @@ impl HostData {
             Event::TalkUpdated { report } => self.talk = Some(report),
             Event::UpgradeUpdated { report } => self.upgrade = Some(report),
             Event::CompareUpdated { report } => self.compare = Some(report),
+            Event::IncidentUpdated { facts } => self.incident = Some(facts),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

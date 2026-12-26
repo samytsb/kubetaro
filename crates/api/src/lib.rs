@@ -30,6 +30,7 @@ pub mod freshness;
 pub mod group;
 pub mod helm;
 pub mod helm_change;
+pub mod incident;
 pub mod issues;
 pub mod key;
 pub mod messages;

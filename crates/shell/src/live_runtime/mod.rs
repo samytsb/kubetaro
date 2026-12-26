@@ -46,6 +46,7 @@ mod held_index;
 #[cfg(all(test, unix))]
 mod helm_change_tests;
 mod helm_io;
+mod incident_io;
 mod io;
 mod kinds_io;
 mod talk_io;
@@ -106,6 +107,8 @@ mod detail_tests;
 mod fleet_tests;
 #[cfg(all(test, unix))]
 mod helm_tests;
+#[cfg(all(test, unix))]
+mod incident_tests;
 #[cfg(all(test, unix))]
 mod launch_tests;
 #[cfg(all(test, unix))]
@@ -229,6 +232,8 @@ pub(crate) enum EngineInput {
     Upgrade(crate::upgrade::UpgradeInput),
     /// A step of the reading of the page that compares two sides.
     Compare(crate::compare::CompareInput),
+    /// The log of the incident report.
+    Incident(crate::incident_host::IncidentInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -343,6 +348,8 @@ pub(crate) enum IoCommand {
     /// What to read for the page that compares two sides, an approval, or to stop (dropped
     /// outside a session too).
     Compare(crate::compare::CompareTask),
+    /// The log to read for the incident report, or to stop.
+    Incident(crate::incident_host::IncidentTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),
