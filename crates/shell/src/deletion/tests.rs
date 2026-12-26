@@ -302,9 +302,15 @@ fn a_missing_right_is_asked_again_only_by_another_session() {
     let mut desk = Desk::new(FakeResponse::kube_status(403, "Forbidden", "no"));
     assert!(desk.run(DUE, deleting()));
     assert_eq!(said(&mut desk.host), ["reading", "unread"]);
-    assert!(!desk.run(DUE + 10 * AGAIN_MS, deleting()));
+    let acted = DUE + 10 * AGAIN_MS;
+    assert!(!desk.run(acted, deleting()));
+    // Somebody acts on it: it is read again, and says the same without asking.
+    desk.host.acted(acted);
+    assert!(desk.run(acted + SETTLE_MS, deleting()));
+    assert_eq!(desk.server.requests().len(), 1);
     desk.host.session_ended();
     assert!(desk.run(DUE + 11 * AGAIN_MS, deleting()));
+    assert_eq!(desk.server.requests().len(), 2);
 }
 
 #[test]

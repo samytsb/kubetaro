@@ -318,6 +318,24 @@ async fn offline_nothing_is_read_and_a_new_session_reads_again() {
     assert!(desk.tick(NOW + READ_INTERVAL_MS).is_some());
 }
 
+#[tokio::test]
+async fn a_refused_start_is_asked_once_while_its_detail_is_open() {
+    let mut desk = Desk::new(hpa_key(), &[false]);
+    desk.server = FakeApiServer::new();
+    let refused = FakeResponse::kube_status(403, "Forbidden", "no");
+    desk.server.always(RouteMatch::get(HPA), refused);
+    desk.read(NOW).await;
+    assert_eq!(desk.said(), ["reading", "unread"]);
+    // Somebody acts on it: the road is read again, and says the same without asking.
+    let acted = NOW + READ_INTERVAL_MS;
+    desk.host.acted(acted);
+    desk.read(acted + SETTLE_MS).await;
+    assert_eq!(desk.server.requests().len(), 1);
+    desk.host.session_ended();
+    desk.read(acted + AGAIN_MS).await;
+    assert_eq!(desk.server.requests().len(), 2);
+}
+
 /// The kinds of a cluster are given with each read: a later discovery counts.
 #[tokio::test]
 async fn the_kinds_the_cluster_serves_go_with_the_read() {
