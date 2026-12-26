@@ -102,7 +102,10 @@ HTTPRoute, broken at each place and whole (`reach-label`, `reach-not-ready`,
 `reach-route-refused`...), by day and by night. `tests/access.rs` writes the access rights: who
 has a right, the rights of an account, an answer that misses something, the popovers
 (`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
-in every language. `tests/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
+in every language. `tests/talk.rs` writes who can talk to whom: a way that is open, closed, not
+known or refused by Cilium, what goes around one Pod, the popovers and the links that lead there
+(`talk-blocked`, `talk-allowed`, `talk-unsure`, `talk-cilium`, `talk-around`...), by day and by
+night, and at 1100 x 700 in every language. `tests/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
 raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-raise`,
 `sizing-lower`, `sizing-incomplete`, `sizing-empty`...), by day and by night, and in small windows.
 `tests/application.rs` writes what an Argo CD Application deploys and deployed,
@@ -216,6 +219,14 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   user. The answer is one sentence, then rows of 34 px with the role and the binding behind
   each. The host is asked only while the page shows (`access::subscription`); `r` reads the
   roles again.
+- **Who can talk to whom** (`Screen::Talk`, `src/talk.rs` + `src/talk/words.rs` +
+  `src/ui/talk.rs` + `assets/talk.css`; E1 to E12 of `docs/behaviour.md`): what the NetworkPolicies
+  and the policies of Cilium let through. Two tabs (keys 1 and 2): between two Pods, with the two
+  ends (`/`, `x` swaps them) and the port (`p`), and around one. A sentence, the way with its two
+  gates, then rows of 34 px, one per rule, that unfold into what the rule asks for beside what the
+  other end has. "Related" of a Pod, a workload and a Service leads there, and so does the line of a
+  NetworkPolicy in a "Why". The host is asked only while the page shows (`talk::subscription`); `r`
+  reads the policies again.
 - **Right-sizing** (`Screen::Sizing`, `src/sizing.rs` + `src/ui/sizing.rs` +
   `assets/sizing.css`; M11 to M18 of `docs/behaviour.md`): what the workloads ask for beside what
   they used over 7 days. Three tabs (keys 1 to 3), the namespace token of every list; a sentence,
@@ -436,6 +447,10 @@ src/
                current row, popover), the question sent, the answer in words, the rows of the
                popovers, its keys, the subscription
   access/tests.rs  its tests
+  talk.rs      the page of who can talk to whom as plain data: TalkUi (tab, ends, port, current
+               row, what is unfolded, popover), the question sent, the rows of the popovers, its keys
+  talk/words.rs  its answer in words: the sentence, the gates, the rules, what misses
+  talk/tests.rs  its tests
   sizing.rs    the right-sizing page as plain data: SizingUi (tab, current row, unfolded one), what
                is asked, the sentence, the rows, the containers and the notes in words, its keys
   sizing/draft.rs  the values proposed, written into the YAML of the editor
@@ -574,6 +589,8 @@ src/
                  changed just before"
     access.rs    the page of the access rights: tabs, filter row and its popovers, what could
                  not be read, sentence, rows, and the links "Its rights"
+    talk.rs      the page of who can talk to whom: tabs, ends and port with their popovers, way,
+                 rules, and the links "Who may talk to it" and "See who may come in"
     sizing.rs    the right-sizing page: tabs, filter row, what could not be read, sentence, rows
                  with their bars, the containers and the YAML of the unfolded one
     argo_tabs.rs the tabs "Resources" and "History" of an Application, their short form in its
@@ -644,6 +661,7 @@ assets/issues.css    the Issues screen: rows, healthy strip, events, pane; appen
 assets/changes.css   the page of what changed: rows, line of time, gaps; appended after it
 assets/access.css    the page of the access rights: tokens, answer, rows, folded lines; appended
                      after it
+assets/talk.css      the page of who can talk to whom: ends, gates, rules; appended after it
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it

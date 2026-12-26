@@ -121,6 +121,9 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::AskAccess { .. }
         | Command::RefreshAccess
         | Command::LeaveAccess
+        | Command::AskTalk { .. }
+        | Command::RefreshTalk
+        | Command::LeaveTalk
         | Command::AskSizing { .. }
         | Command::RefreshSizing
         | Command::ReadMoreSizing
@@ -216,6 +219,9 @@ impl<R: TableRow> Table<R> {
             | Command::AskAccess { .. }
             | Command::RefreshAccess
             | Command::LeaveAccess
+            | Command::AskTalk { .. }
+            | Command::RefreshTalk
+            | Command::LeaveTalk
             | Command::AskSizing { .. }
             | Command::RefreshSizing
             | Command::ReadMoreSizing

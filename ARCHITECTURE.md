@@ -94,6 +94,12 @@ access_rights/ who can do what, for the page "Access rights", worked out from th
               bindings alone: `rules` (what one rule gives, as the API server reads it), `who`
               (the accounts that hold a right), `account` (the rights of an account by role,
               the sensitive ones first), `read` (their lists, in pages, up to a limit)
+talk/         what the NetworkPolicies let through between two ends, for the page "Who can talk
+              to whom", without a request but those of `read`: `policy` and `cilium` (the policies
+              of Kubernetes and of Cilium, read into one form), `ports` (sets of ports), `ends`
+              (the Pods behind a workload or a Service, the plugin, the DNS), `evaluate` (one half
+              against the other end, held between what is open for sure and what may be),
+              `around` (every rule of one end, and the Pods it lets through now)
 sizing/       what the workloads ask for beside what they used over 7 days, for the page
               "Right-sizing": `workloads` (the workloads and their Pods, from the state),
               `query` and `answer` (the three questions to the Prometheus and what it says),
@@ -361,6 +367,14 @@ bindings, for 5 minutes, and the question of the page; `live_runtime/access_io.r
 which stops with the page or the context. The answer is worked out in kd-core and goes to the UI
 whole, as one `kd_api::access::AccessReport` with what could not be read. In the app, `access.rs`
 puts it in words and `ui/access.rs` draws it.
+
+Who can talk to whom: in kd-shell, `talk.rs` (private) holds what was read of the policies for 5
+minutes and the question of the page, and asks for what a new question misses;
+`live_runtime/talk_io.rs` is the reading, one at a time, which stops with the page or the context.
+The answer is worked out in kd-core, from what was read and from the Pods the engine watches, and
+goes to the UI whole, as one `kd_api::talk::TalkReport` with what could not be read. In the app,
+`talk.rs` holds the question and the keys, `talk/words.rs` puts the answer in words and
+`ui/talk.rs` draws it.
 
 Right-sizing: in kd-shell, `sizing.rs` (private) holds what was read for an hour, cuts the
 namespaces into groups and says which one is asked next; `live_runtime/sizing_io.rs` is the

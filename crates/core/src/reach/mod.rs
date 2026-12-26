@@ -45,4 +45,5 @@ mod versions;
 
 pub use self::explain::{explain, needs_workloads, pods_mark};
 pub use self::read::{ReachFacts, ReadOutcome, Refusals, WorkloadFacts, read, read_workloads};
+pub(crate) use self::read::{Reader, Step, resource_name, spec};
 pub use self::versions::GatewayVersions;

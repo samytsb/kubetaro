@@ -224,6 +224,8 @@ pub enum Place {
     Rights,
     /// On the page of what the workloads ask for and use.
     Sizing,
+    /// On the page of who can talk to whom.
+    Talk,
     /// On the page before an upgrade.
     Upgrade,
     /// On the page "Compare".
@@ -503,6 +505,31 @@ const SIZING: [Shortcut; 3] = [
         Label::Text(kd_catalog::sizing::keys::SHORTCUT_REFRESH),
         Keys::One(Stroke::Char("r")),
         Place::Sizing,
+    ),
+];
+
+/// "Qui peut parler à qui": its tabs, its ends, its port and its refresh (j/k, Enter, ← and →
+/// work there as in the lists and on Issues).
+const TALK: [Shortcut; 4] = [
+    line(
+        Label::Text(kd_catalog::talk::keys::SHORTCUT_TABS),
+        Keys::Span(&[Stroke::Char("1"), Stroke::Char("2")]),
+        Place::Talk,
+    ),
+    line(
+        Label::Text(kd_catalog::talk::keys::SHORTCUT_FIND),
+        Keys::One(Stroke::Char("/")),
+        Place::Talk,
+    ),
+    line(
+        Label::Text(kd_catalog::talk::keys::SHORTCUT_PORT),
+        Keys::One(Stroke::Char("p")),
+        Place::Talk,
+    ),
+    line(
+        Label::Text(kd_catalog::talk::keys::SHORTCUT_REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Talk,
     ),
 ];
 
@@ -794,7 +821,8 @@ const OVERVIEW: [Shortcut; 8] = [
     ),
 ];
 
-/// The three columns of the sheet: "Partout", "Vue d'ensemble" and "Dimensionnement"; "Listes",
+/// The three columns of the sheet: "Partout", "Vue d'ensemble", "Dimensionnement" and "Qui peut
+/// parler à qui"; "Listes",
 /// "Pourquoi", "Problèmes", "Ce qui a changé", "Droits d'accès" and "Avant une mise à jour";
 /// "Objet", "Logs", "Fichiers" and "Application Argo CD".
 pub const COLUMNS: [&[Group]; 3] = [
@@ -813,6 +841,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             title: Label::Text(kd_catalog::sizing::keys::TITLE),
             hint: None,
             shortcuts: &SIZING,
+        },
+        Group {
+            title: Label::Text(kd_catalog::talk::keys::TITLE),
+            hint: None,
+            shortcuts: &TALK,
         },
     ],
     &[
@@ -1086,6 +1119,13 @@ mod tests {
                 UiState {
                     clock,
                     ..crate::fixture::sizing::sizing_ui()
+                },
+                List::Pods,
+            )],
+            Place::Talk => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::talk::talk_ui()
                 },
                 List::Pods,
             )],
@@ -1408,6 +1448,7 @@ mod tests {
             [
                 Label::Text(kd_catalog::overview::keys::RANGE_LABEL),
                 Label::Text(kd_catalog::sizing::keys::SHORTCUT_TABS),
+                Label::Text(kd_catalog::talk::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::lists::keys::SHORTCUTS_VIEWS),
                 Label::Text(kd_catalog::issues::keys::SHORTCUT_TABS),
                 Label::Text(kd_catalog::changes::keys::SHORTCUT_TABS),
@@ -1476,6 +1517,7 @@ mod tests {
             screen: Screen::Pods,
             detail: None,
             access: None,
+            talk: None,
         });
         press(&mut ui, list, &[Stroke::Command("[")]);
         assert!(ui.detail.is_none(), "⌘[ goes back to the list");

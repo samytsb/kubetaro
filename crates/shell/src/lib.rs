@@ -153,6 +153,8 @@ mod group;
 // The roles and the bindings behind the page of the access rights (uses kd-core
 // `access_rights`).
 mod access;
+// What the network policies let through between two ends (uses kd-core `talk`).
+mod talk;
 // What the workloads ask for beside what they used over 7 days (uses kd-core `sizing`).
 mod sizing;
 // What to settle before an upgrade of the cluster (uses kd-core `upgrade`).

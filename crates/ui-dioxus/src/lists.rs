@@ -78,6 +78,7 @@ pub fn views(screen: Screen, kind_views: &[ListView]) -> Vec<ListView> {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
         | Screen::Overview
@@ -453,7 +454,13 @@ pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<b
         return false;
     }
     match screen {
-        Screen::Overview | Screen::PortForwards | Screen::Upgrade | Screen::Compare => false,
+        // The two ends of the page "Who can talk to whom" and the two sides of "Compare" say
+        // their namespace.
+        Screen::Overview
+        | Screen::PortForwards
+        | Screen::Talk
+        | Screen::Upgrade
+        | Screen::Compare => false,
         Screen::Issues | Screen::Sizing | Screen::Pods | Screen::ExternalSecrets => true,
         Screen::Changes | Screen::Access | Screen::Kind(_) => namespaced.unwrap_or(true),
     }

@@ -53,6 +53,7 @@ use crate::secret_values::{
 use crate::settings::Settings;
 use crate::sizing::{SizingHost, is_sizing_command};
 use crate::status_parts::{cached_count, object_counts, scope_states};
+use crate::talk::{TalkHost, is_talk_command};
 use crate::upgrade::{UpgradeHost, is_upgrade_command};
 use crate::usage_history::{UsageHistoryHost, is_usage_history_command};
 
@@ -183,6 +184,8 @@ pub(crate) struct EngineLoop {
     usage_history: UsageHistoryHost,
     /// The access rights.
     access: AccessHost,
+    /// Who can talk to whom.
+    talk: TalkHost,
     /// What the workloads ask for beside what they used.
     sizing: SizingHost,
     /// What to settle before an upgrade.
@@ -271,6 +274,7 @@ impl EngineLoop {
             reach: ReachHost::new(),
             usage_history: UsageHistoryHost::new(),
             access: AccessHost::new(),
+            talk: TalkHost::new(),
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
             compare: CompareHost::new(),
@@ -417,6 +421,17 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Access(task));
         }
         let access_sent = self.access.flush(self.engine.generation(), &self.channels);
+        if self.talk.is_open() {
+            let sees = crate::talk::Sees {
+                state: self.engine.state(),
+                holds_pods: self.engine.holds_pods(),
+                kinds: &self.kinds,
+            };
+            if let Some(task) = self.talk.tick(connected, sees, now) {
+                let _ = self.io.send(IoCommand::Talk(task));
+            }
+        }
+        let talk_sent = self.talk.flush(self.engine.generation(), &self.channels);
         if self.sizing.is_open() {
             let sees = crate::sizing::Sees {
                 state: self.engine.state(),
@@ -467,6 +482,7 @@ impl EngineLoop {
             || reach_sent
             || history_sent
             || access_sent
+            || talk_sent
             || sizing_sent
             || upgrade_sent
             || compare_sent
@@ -515,6 +531,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.access.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Access(task));
+            }
+            return;
+        }
+        if is_talk_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.talk.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Talk(task));
             }
             return;
         }
@@ -976,6 +999,7 @@ impl EngineLoop {
                 self.reach.session_ended();
                 self.usage_history.session_ended();
                 self.access.session_ended();
+                self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
                 self.compare.session_ended();
@@ -1048,6 +1072,7 @@ impl EngineLoop {
             }
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::Access(input) => self.access.apply(input, now),
+            EngineInput::Talk(input) => self.talk.apply(input),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
             EngineInput::Compare(input) => self.compare.apply(input, now),
@@ -1165,6 +1190,7 @@ impl EngineLoop {
                     self.reach.session_ended();
                     self.usage_history.session_ended();
                     self.access.session_ended();
+                    self.talk.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
                     self.compare.session_ended();

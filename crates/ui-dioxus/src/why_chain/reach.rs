@@ -146,6 +146,7 @@ impl From<Said> for WhyNote {
         WhyNote {
             text: said.text,
             cluster: said.cluster,
+            service: None,
         }
     }
 }
@@ -184,6 +185,7 @@ fn unread_note(
             Some(WhyNote {
                 text: catalog.text_with(reach_keys::FORBIDDEN, &values),
                 cluster: vec![command.clone(), resource.clone()],
+                service: None,
             })
         }
         ChainRead::Failed { code } => {
@@ -1187,7 +1189,11 @@ impl Way<'_> {
             if hop.policies.more > 0 {
                 names.push_str(&format!(" +{}", hop.policies.more));
             }
-            notes.push(say(catalog, reach_keys::POLICIES, &[("names", &names)]).into());
+            // Who may come in through them has a page of its own.
+            notes.push(WhyNote {
+                service: Some(hop.key.clone()),
+                ..WhyNote::from(say(catalog, reach_keys::POLICIES, &[("names", &names)]))
+            });
         }
         notes
     }

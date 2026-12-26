@@ -298,7 +298,7 @@ fn tab_cycles_through_the_open_regions() {
 
 /// The cursor of the sidebar walks the tree of Lens with j and k: each section title,
 /// then its entries ("Cluster": the dashboard, Issues; "Workloads": the sizing, Pods; "Network":
-/// the port-forwards; "Access control": the access rights, before the discovery); j only moves the cursor, Enter shows the
+/// who can talk to whom, the port-forwards; "Access control": the access rights, before the discovery); j only moves the cursor, Enter shows the
 /// entry under it.
 #[test]
 fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
@@ -316,6 +316,8 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
         SidebarStop::Section(KindCategory::Network)
     );
     press(&mut ui, &view, KeyInput::char("j"));
+    assert_eq!(ui.sidebar_cursor, Screen::Talk);
+    press(&mut ui, &view, KeyInput::char("j"));
     assert_eq!(ui.sidebar_cursor, Screen::PortForwards);
     assert_eq!(ui.screen, Screen::Pods, "j only moves the cursor");
     for _ in 0..3 {
@@ -332,7 +334,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
 
     press(&mut ui, &view, KeyInput::command_digit(1));
     let mut walked = vec![ui.sidebar_cursor.clone()];
-    for _ in 0..10 {
+    for _ in 0..11 {
         press(&mut ui, &view, KeyInput::char("k"));
         walked.push(ui.sidebar_cursor.clone());
     }
@@ -340,6 +342,7 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
         walked,
         vec![
             Screen::PortForwards.into(),
+            Screen::Talk.into(),
             SidebarStop::Section(KindCategory::Network),
             Screen::Pods.into(),
             Screen::Sizing.into(),
@@ -475,12 +478,19 @@ fn a_section_folds_and_opens_from_the_keyboard() {
     press_and_sync(&mut ui, key(KeyName::Enter));
     assert!(!ui.kinds.folded.contains(&KindCategory::Network), "opened");
     press_and_sync(&mut ui, KeyInput::char("j"));
+    assert_eq!(
+        ui.sidebar_cursor,
+        Screen::Talk,
+        "the page comes before the kinds"
+    );
+    press_and_sync(&mut ui, KeyInput::char("j"));
     assert_eq!(ui.sidebar_cursor, services);
     press_and_sync(&mut ui, key(KeyName::Enter));
     assert_eq!(ui.screen, services);
 
     // Back on the title: ← folds (the kind on screen keeps its entry), → opens.
     press_and_sync(&mut ui, KeyInput::command_digit(1));
+    press_and_sync(&mut ui, KeyInput::char("k"));
     press_and_sync(&mut ui, KeyInput::char("k"));
     assert_eq!(ui.sidebar_cursor, title);
     press_and_sync(&mut ui, key(KeyName::ArrowLeft));

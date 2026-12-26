@@ -50,6 +50,8 @@ pub fn render(view: &View) -> Element {
         super::access::tabs(view)
     } else if view.ui.screen == Screen::Sizing {
         super::sizing::tabs(view)
+    } else if view.ui.screen == Screen::Talk {
+        super::talk::tabs(view)
     } else if view.ui.screen == Screen::Upgrade {
         super::upgrade::tabs(view)
     } else if view.ui.screen == Screen::Compare {
@@ -284,6 +286,7 @@ pub(super) fn screen_title(view: &View, screen: Screen) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::TITLE),
@@ -376,6 +379,7 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare => None,
         Screen::Overview => cluster_count(view),

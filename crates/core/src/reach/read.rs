@@ -54,7 +54,7 @@ const CLASS_ANNOTATION: &str = "kubernetes.io/ingress.class";
 const DEFAULT_CLASS_ANNOTATION: &str = "ingressclass.kubernetes.io/is-default-class";
 
 /// The answer of one step: what it says, or why it could not be read.
-pub(super) type Step<T> = Result<T, ChainRead>;
+pub(crate) type Step<T> = Result<T, ChainRead>;
 
 /// The reads the cluster refused (403) since the detail opened, each with its namespace
 /// (`None` for a kind without one): each is asked once.
@@ -311,7 +311,7 @@ fn forbidden(verb: &str, resource: &str) -> ChainRead {
     }
 }
 
-pub(super) fn spec(kind: Kind, group: &str, plural: &str, namespaced: bool) -> ResourceSpec {
+pub(crate) fn spec(kind: Kind, group: &str, plural: &str, namespaced: bool) -> ResourceSpec {
     ResourceSpec {
         kind,
         group: group.to_string(),
@@ -323,7 +323,7 @@ pub(super) fn spec(kind: Kind, group: &str, plural: &str, namespaced: bool) -> R
 }
 
 /// `plural.group`, as `kubectl auth can-i` takes it.
-fn resource_name(spec: &ResourceSpec) -> String {
+pub(crate) fn resource_name(spec: &ResourceSpec) -> String {
     if spec.group.is_empty() {
         spec.plural.clone()
     } else {
@@ -331,9 +331,11 @@ fn resource_name(spec: &ResourceSpec) -> String {
     }
 }
 
-pub(super) struct Reader<'a> {
-    transport: &'a dyn ApiTransport,
-    pub(super) refused: &'a Refusals,
+/// Asks one thing at a time, and says of each how it ended.
+pub(crate) struct Reader<'a> {
+    pub(crate) transport: &'a dyn ApiTransport,
+    /// What is not asked again.
+    pub(crate) refused: &'a Refusals,
 }
 
 impl Reader<'_> {
@@ -498,7 +500,7 @@ impl Reader<'_> {
     }
 
     /// GETs one object: `None` when it does not exist.
-    pub(super) async fn object(
+    pub(crate) async fn object(
         &self,
         spec: &ResourceSpec,
         namespace: Option<&str>,
@@ -672,7 +674,7 @@ impl Reader<'_> {
     }
 
     /// One page of a list, and whether the cluster holds more.
-    pub(super) async fn list<T: DeserializeOwned>(
+    pub(crate) async fn list<T: DeserializeOwned>(
         &self,
         spec: &ResourceSpec,
         namespace: Option<&str>,

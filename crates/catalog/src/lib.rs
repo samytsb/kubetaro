@@ -80,6 +80,7 @@ pub mod room;
 pub mod sizing;
 pub mod strings;
 pub mod tables;
+pub mod talk;
 pub mod template;
 pub mod upgrade;
 pub mod usage;
