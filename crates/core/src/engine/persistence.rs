@@ -99,7 +99,8 @@ impl Persistence {
 
     /// Writes the pending changes when [`FLUSH_INTERVAL_MS`] elapsed since the last write
     /// (`force` ignores the interval). On failure the store is dropped: the app goes on
-    /// in memory only, and the error is returned for the notice.
+    /// in memory only, and the error is returned for the notice. A damaged store stays: the
+    /// engine takes it out to rebuild it.
     pub(crate) fn flush_due(&mut self, now: UnixMillis, force: bool) -> Result<(), StoreError> {
         let interval_elapsed = is_due(self.last_flush_at, now, FLUSH_INTERVAL_MS);
         if self.batch.is_empty() || !(force || interval_elapsed) {
@@ -112,6 +113,7 @@ impl Persistence {
         self.last_flush_at = Some(now);
         match self.batch.flush(store, now) {
             Ok(_) => Ok(()),
+            Err(StoreError::Corrupt) => Err(StoreError::Corrupt),
             Err(error) => {
                 self.store = None;
                 self.batch = SnapshotBatch::new();

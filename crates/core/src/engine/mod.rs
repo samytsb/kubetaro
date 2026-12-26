@@ -691,7 +691,7 @@ impl Engine {
     }
 
     /// The store was found damaged after it opened (a `quick_check` run by the shell on
-    /// another thread, a purge step): renames its file, opens a new empty one at the same
+    /// another thread, a purge step, a save): renames its file, opens a new empty one at the same
     /// path with a notice, and writes the current state into
     /// it, so the next start still shows the cache. The overview history of the damaged
     /// file is lost.
@@ -844,13 +844,17 @@ impl Engine {
         self.outbox.send_summary(generation, kpis, segments);
     }
 
-    /// Writes the store batch when due; a failure leaves the engine in memory only,
-    /// with a notice.
+    /// Writes the store batch when due. A damaged file is rebuilt; another failure leaves
+    /// the engine in memory only, with a notice.
     fn flush_store(&mut self, now: UnixMillis, force: bool) {
-        if let Err(error) = self.persistence.flush_due(now, force) {
-            let mut params = Params::new();
-            params.insert(kd_api::codes::param::AT.to_string(), now.to_string());
-            self.send_notice(error.code(), params);
+        match self.persistence.flush_due(now, force) {
+            Ok(()) => {}
+            Err(StoreError::Corrupt) => self.store_damaged(now),
+            Err(error) => {
+                let mut params = Params::new();
+                params.insert(kd_api::codes::param::AT.to_string(), now.to_string());
+                self.send_notice(error.code(), params);
+            }
         }
     }
 }
