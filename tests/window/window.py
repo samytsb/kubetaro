@@ -32,6 +32,16 @@ TOASTS = ("status bar", "notification")
 LINES = ("heading", "paragraph", "section", "table cell", "list item", "description value", *TOASTS)
 # The roles whose text is what somebody typed, beside their name.
 FIELDS = ("entry", "text", "password text", "terminal")
+# What is around the whole page: it has the focus with every element, and the sidebar in its text.
+AROUND = ("scroll pane", "document web")
+# The copies that the page keeps for the clipboard and that nobody sees, as its text has them: the
+# Markdown of a page, up to "Lu à 21:50" that comes after it, the Markdown and the JSON of a chain,
+# which end the text of the page, and the command of a deletion that waits.
+HIDDEN = (
+    re.compile(r"(?<!\S)# [^#]*?[Ll]u le \d.*?(?=Lu à \d|Lecture d)"),
+    re.compile(r'### [^#]*? ?: `.*?(?:"conclusion_updated_at": \S+ \} \}|$)'),
+    re.compile(r"kubectl patch .*? -p '\[.*?\]'"),
+)
 # What goes over the page and takes its keys.
 OVER = ("dialog", "alert", "menu")
 # The buttons that close what is open and do nothing else, in the languages of the app. Whole names:
@@ -53,6 +63,7 @@ class Node:
 
     - `role`: "push button", "link", "table row", "table cell", "page tab", "entry"…
     - `name`: its `aria-label`, or its words; `tip`: its description, mostly the tooltip.
+    - `text`: its words, when `name` does not say them: an `aria-label` or a tooltip hides them.
     - `value`: what a field holds.
     - `states`: "selected", "checked", "focused", "expanded" or "folded", "pressed", "disabled".
     - `id`: its id in the page. `parent` and `children`: the elements around it.
@@ -62,7 +73,7 @@ class Node:
         self.item, self.role, self.name, self.box, self.states = item, role, name, box, states
         self.parent, self.children = parent, []
         self.depth = parent.depth + 1 if parent else 0
-        self.tip, self.value, self.id = "", "", ""
+        self.tip, self.text, self.value, self.id = "", "", "", ""
         if parent:
             parent.children.append(self)
 
@@ -104,8 +115,15 @@ class Node:
             return self.name
         return flat(" ".join(child.words() for child in self.children))
 
+    def said(self):
+        """Everything it says with what is in it, the fields and the tooltips too, on one line."""
+        return flat(" ".join(
+            text for node in self.all() for text in (node.name, node.text, node.value, node.tip) if text))
+
     def __str__(self):
         parts = [f"{'  ' * self.depth}{self.role} {self.name!r}"]
+        if self.text:
+            parts.append(f"text={self.text!r}")
         if self.value:
             parts.append(f"value={self.value!r}")
         if self.tip and self.tip != self.name:
@@ -132,6 +150,13 @@ def says(said, text):
     if isinstance(text, re.Pattern):
         return text.search(said) is not None
     return re.sub(r"\s+", "", text) in re.sub(r"\s+", "", said)
+
+
+def drawn(text):
+    """The text of a part of the page, without the copies that nobody sees."""
+    for copy in HIDDEN:
+        text = copy.sub(" ", text)
+    return text
 
 
 def programs():
@@ -299,7 +324,7 @@ class Window:
         try:
             item.clear_cache_single()
             role, name = item.get_role_name(), item.get_name() or ""
-            words = item.get_text_iface() if role in FIELDS or not name else None
+            words = item.get_text_iface() if role not in AROUND or not name else None
             text = flat(Atspi.Text.get_text(words, 0, -1) or "") if words is not None else ""
             box = (0, 0, 0, 0)
             place = item.get_component_iface()
@@ -315,6 +340,7 @@ class Window:
             node = Node(item, role, flat(name) or text, box, states, parent)
             node.tip = flat(item.get_description() or "")
             node.value = text if role in FIELDS else ""
+            node.text = text if role not in FIELDS and text != node.name else ""
             attributes = item.get_attributes() or {}
             node.id = attributes.get("html-id") or attributes.get("id") or ""
             node.attributes = attributes
@@ -421,21 +447,21 @@ class Window:
         """Everything the page says, on one line, without the sidebar: it names every page.
 
         A word in a plain `span` of a flex box has no element of its own in WebKitGTK: only the
-        element around the whole page has it. So this is the text of that element, then the names
-        and the values, which are not in it.
+        element around the whole page has it. So this is the text of that element without its hidden
+        copies, then the names, the words under them and the values, which are not in it. The README
+        says what nobody can read there.
         """
         nodes = self.nodes()
         bar = self._sidebar(nodes)
-        whole = max((node.name for node in nodes if node.role == "section"), key=len, default="")
-        # Two copies of a chain, Markdown and JSON, that nobody sees: they are there to be copied.
-        whole = re.sub(r'### [^#]*?"conclusion_updated_at": \S+ \} \}', " ", whole)
+        whole = drawn(max((node.name for node in nodes if node.role == "section"), key=len, default=""))
         if bar is not None and not sidebar:
             foot = [node.name for node in bar.all() if node.name and node.role in ("section", "paragraph", "link")]
             _, found, after = whole.partition(foot[-1]) if foot else ("", "", "")
             whole = after if found else whole
         return flat(" ".join([whole, *(
             text for node in nodes if sidebar or bar is None or not node.inside(bar)
-            for text in (node.name, node.value) if text and not (bar is not None and bar.inside(node))
+            for text in (drawn(node.name) if node.role == "section" else node.name, node.text, node.value)
+            if text and not (bar is not None and bar.inside(node))
         )]))
 
     @staticmethod
@@ -579,8 +605,7 @@ class Window:
 
     @staticmethod
     def _focus(nodes):
-        # The page and what holds it say that they have the keys, whatever has them inside.
-        held = [node for node in nodes if "focused" in node.states and node.role not in ("scroll pane", "document web")]
+        held = [node for node in nodes if "focused" in node.states and node.role not in AROUND]
         return held[-1] if held else None
 
     @staticmethod
