@@ -24,7 +24,10 @@
 //!   shows the cache at once, and another identity hides it.
 //! - A plugin that fails when the auth layer runs it again on a 401 shows its stderr, its
 //!   re-login command and the context in every failed banner.
-//! - "Annuler" and shutdown are read while the plugin of a "Réessayer" runs.
+//! - "Annuler" and shutdown are read while the plugin of a "Réessayer" runs, and "Annuler"
+//!   while the auth layer runs the plugin again on a 401.
+//! - A shutdown never waits for the ESO discovery.
+//! - A host that is not the app (`kd probe`) dates no opening for the picker.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -1121,6 +1124,56 @@ fn the_store_follows_the_confirmed_identity() {
     assert_eq!(stores, 2, "one store per confirmed identity");
 }
 
+/// "Réessayer" in a running session runs the plugin again, for example after a login as
+/// somebody else: the session of another user starts over, with a store of its own.
+#[test]
+fn new_credentials_of_another_user_start_a_session_of_their_own() {
+    let fixture = Fixture::new();
+    let pods = dataset_pods(4);
+    let server = pods_cluster("bob", &pods[..1]);
+    // alice signs in, then renews her credentials once.
+    for _ in 0..2 {
+        server.on(
+            RouteMatch::post(REVIEW_PATH),
+            FakeResponse::json(
+                201,
+                r#"{"status":{"userInfo":{"username":"alice","groups":["system:authenticated"]}}}"#,
+            ),
+        );
+    }
+    server.on(
+        RouteMatch::get("/api/v1/pods").query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "v1", &pods)),
+    );
+    let host = start_live(fixture.config(None), &server);
+    approve_plugin(&host);
+    wait_live(&host, |status| {
+        status.connection.identity.user() == Some("alice") && status.object_count(Kind::Pod) == 4
+    });
+
+    host.events().drain();
+    host.answer(ConnectionCommand::Retry).expect("answer sent");
+    let states = states_until(&host, |state| *state == ConnectionState::Connected);
+    assert!(
+        !states.contains(&ConnectionState::Starting),
+        "her own session goes on: {states:?}"
+    );
+
+    host.answer(ConnectionCommand::Retry).expect("answer sent");
+    wait_live(&host, |status| {
+        matches!(
+            &status.connection.identity,
+            IdentityStatus::Different { user, .. } if user == "bob"
+        ) && status.object_count(Kind::Pod) == 1
+    });
+    assert!(
+        host.wait_for(STEP, |_| pod_names(&host) == names(&pods[..1])),
+        "{:?}",
+        pod_names(&host)
+    );
+    host.shutdown().expect("host stops");
+}
+
 #[test]
 fn a_rejected_plugin_never_runs_and_contexts_are_read_without_network() {
     let fixture = Fixture::new();
@@ -2070,6 +2123,78 @@ fn the_warning_events_of_the_fallback_outlive_a_relist_of_the_eso_events() {
     host.shutdown().expect("host stops");
 }
 
+/// The line of the namespace cap goes with the namespace that was too many; the one of the
+/// rights of the same kind stays.
+#[test]
+fn the_cap_line_goes_once_every_namespace_fits_again() {
+    // Its Pod refusals would be counted by the tests of the refusal logs.
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve_events(&server, &[]);
+    server.always(RouteMatch::get("/api/v1/pods"), refused("pods"));
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &[fallback_pod("payments", "api-0", 1)],
+    );
+    for plural in ["secrets", "configmaps"] {
+        serve(
+            &server,
+            &format!("/api/v1/namespaces/payments/{plural}"),
+            "PartialObjectMetadataList",
+            "meta.k8s.io/v1",
+            &[],
+        );
+    }
+    let mut config = fixture.config(None);
+    config.settings.namespace_cap = 1;
+    let host = start_live(config, &server);
+    approve_plugin(&host);
+    let select = |key: Option<ObjectKey>| {
+        host.commands()
+            .send(
+                generation_of(&host.pods().load()),
+                Command::Select {
+                    table: kd_api::TableId::Pods,
+                    key,
+                },
+            )
+            .expect("command sent");
+    };
+    // Whether a kind has a rights line, and a cap line.
+    let lines = |status: &HostStatus, kind: Kind| {
+        let limits = limits_of(status, kind);
+        let cap = |limit: &kd_api::connection::AccessLimit| {
+            matches!(
+                limit.reason,
+                kd_api::connection::AccessLimitReason::NamespaceCap { .. }
+            )
+        };
+        (
+            limits.iter().any(|limit| !cap(limit)),
+            limits.iter().any(cap),
+        )
+    };
+    wait_live(&host, |status| lines(status, Kind::Pod) == (true, false));
+
+    // `payments`, the namespace of the context, then the one of the selected Pod.
+    select(Some(ObjectKey::namespaced(Kind::Pod, "web", "front-0")));
+    let capped = host.wait_for(STEP, |status| {
+        lines(status, Kind::Pod) == (true, true) && lines(status, Kind::Secret) == (false, true)
+    });
+    assert!(capped, "{:?}", host.connection().limits);
+
+    select(None);
+    let fits = host.wait_for(STEP, |status| {
+        lines(status, Kind::Pod) == (true, false) && lines(status, Kind::Secret) == (false, false)
+    });
+    assert!(fits, "{:?}", host.connection().limits);
+    host.shutdown().expect("host stops");
+}
+
 /// The Secrets of a namespace that leaves the namespaces of interest (the selected Pod
 /// moved) are forgotten by the engine with their watch: never counted or shown as
 /// current, never "possibly stale".
@@ -2872,46 +2997,127 @@ fn a_plugin_that_fails_on_the_401_refresh_shows_its_stderr() {
     host.shutdown().expect("host stops");
 }
 
+/// The lines of a plugin that waits for the user, longer than a test step. The `PATH` of
+/// plugins is the fixture folder only: `sleep` by its full path.
+const WAITING_PLUGIN: &str = "echo 'waiting for the browser sign-in' >&2\nexec /bin/sleep 600\n";
+
+/// Whether the plugin of [`WAITING_PLUGIN`] runs.
+fn plugin_waits(status: &HostStatus) -> bool {
+    matches!(
+        &status.connection.state,
+        ConnectionState::Connecting { stderr_tail, .. }
+            if stderr_tail.iter().any(|line| line == "waiting for the browser sign-in")
+    )
+}
+
+/// Whether "Annuler" stopped the plugin.
+fn plugin_cancelled(status: &HostStatus) -> bool {
+    matches!(
+        &status.connection.state,
+        ConnectionState::Failed { failure } if failure.code == Code::AuthPluginCancelled
+    )
+}
+
+#[test]
+fn a_plugin_that_runs_again_on_a_401_can_be_cancelled() {
+    let fixture = Fixture::new();
+    let ran = fixture.root().join("ran");
+    // Run 1 gives a token, run 2 waits for the user.
+    fixture.set_plugin(&format!(
+        "if [ ! -f '{ran}' ]; then : > '{ran}'; echo '{credential}'; exit 0; fi\n{WAITING_PLUGIN}",
+        ran = ran.display(),
+        credential = plugin_credential(),
+    ));
+    let mut config = fixture.config(None);
+    // Longer than a test step: only "Annuler" ends the run in time.
+    config.tuning.plugin_timeout = Duration::from_secs(120);
+    let server = pods_cluster("dev", &[]);
+    // The review refuses the token of run 1: the auth layer runs the plugin again.
+    server.on(
+        RouteMatch::post(REVIEW_PATH),
+        FakeResponse::kube_status(401, "Unauthorized", "Unauthorized"),
+    );
+    let host = start_live(config, &server);
+    approve_plugin(&host);
+    assert!(host.wait_for(STEP, plugin_waits), "{:?}", host.connection());
+    host.answer(ConnectionCommand::Cancel).expect("answer sent");
+    assert!(
+        host.wait_for(STEP, plugin_cancelled),
+        "{:?}",
+        host.connection()
+    );
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_shutdown_does_not_wait_for_the_eso_discovery() {
+    const ESO_PATH: &str = "/apis/external-secrets.io";
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    // Too late for this test, not never: a host that waits for it fails the test.
+    server.on(
+        RouteMatch::get(ESO_PATH),
+        FakeResponse::status(404).delay(STEP),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    assert!(
+        host.wait_for(STEP, |_| !server.requests_to(ESO_PATH).is_empty()),
+        "{:?}",
+        host.connection()
+    );
+    let started = Instant::now();
+    host.shutdown().expect("host stops");
+    assert!(
+        started.elapsed() < STEP / 2,
+        "the shutdown waited {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_host_that_is_not_the_app_dates_no_opening_for_the_picker() {
+    let fixture = Fixture::new();
+    let contexts = fixture.dirs().data.join("contexts");
+    for (keep_last_opened, files) in [(false, 0), (true, 1)] {
+        let mut config = fixture.config(Some("token-context"));
+        config.keep_last_opened = keep_last_opened;
+        let host = start_live(config, &pods_cluster("dev", &[]));
+        wait_live(&host, |_| true);
+        host.shutdown().expect("host stops");
+        let dated = std::fs::read_dir(&contexts).map_or(0, Iterator::count);
+        assert_eq!(dated, files, "keep_last_opened: {keep_last_opened}");
+    }
+}
+
 #[test]
 fn cancel_and_shutdown_are_read_while_a_retried_plugin_runs() {
-    const WAITING: &str = "waiting for the browser sign-in";
     let fixture = Fixture::new();
-    // The `PATH` of plugins is the fixture folder only: `sleep` by its full path.
-    fixture.set_plugin(&format!("echo '{WAITING}' >&2\nexec /bin/sleep 600\n"));
+    fixture.set_plugin(WAITING_PLUGIN);
     let mut config = fixture.config(None);
     // Longer than a test step: only "Annuler" or shutdown ends a run in time.
     config.tuning.plugin_timeout = Duration::from_secs(120);
     let server = pods_cluster("dev", &[]);
     let host = start_live(config, &server);
     approve_plugin(&host);
-    let running = |status: &HostStatus| {
-        matches!(
-            &status.connection.state,
-            ConnectionState::Connecting { stderr_tail, .. }
-                if stderr_tail.iter().any(|line| line == WAITING)
-        )
-    };
-    let cancelled = |status: &HostStatus| {
-        matches!(
-            &status.connection.state,
-            ConnectionState::Failed { failure } if failure.code == Code::AuthPluginCancelled
-        )
-    };
-    assert!(host.wait_for(STEP, running), "{:?}", host.connection());
-    host.answer(ConnectionCommand::Cancel).expect("answer sent");
-    assert!(host.wait_for(STEP, cancelled), "{:?}", host.connection());
-    // "Réessayer" runs the plugin again, and "Annuler" still stops it.
-    host.answer(ConnectionCommand::Retry).expect("answer sent");
-    assert!(host.wait_for(STEP, running), "{:?}", host.connection());
+    assert!(host.wait_for(STEP, plugin_waits), "{:?}", host.connection());
     host.answer(ConnectionCommand::Cancel).expect("answer sent");
     assert!(
-        host.wait_for(STEP, cancelled),
+        host.wait_for(STEP, plugin_cancelled),
+        "{:?}",
+        host.connection()
+    );
+    // "Réessayer" runs the plugin again, and "Annuler" still stops it.
+    host.answer(ConnectionCommand::Retry).expect("answer sent");
+    assert!(host.wait_for(STEP, plugin_waits), "{:?}", host.connection());
+    host.answer(ConnectionCommand::Cancel).expect("answer sent");
+    assert!(
+        host.wait_for(STEP, plugin_cancelled),
         "the cancel of a retried run is read: {:?}",
         host.connection()
     );
     // Quitting (or opening another context) never waits for a retried run.
     host.answer(ConnectionCommand::Retry).expect("answer sent");
-    assert!(host.wait_for(STEP, running), "{:?}", host.connection());
+    assert!(host.wait_for(STEP, plugin_waits), "{:?}", host.connection());
     let started = Instant::now();
     host.shutdown().expect("host stops");
     assert!(

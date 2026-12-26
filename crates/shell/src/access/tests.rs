@@ -309,3 +309,63 @@ fn when_everything_is_read_a_new_namespace_asks_for_nothing() {
     assert_eq!(bench.tick(true), None);
     assert_eq!(bench.send(&secrets_of(&["b"]), NOW), None);
 }
+
+/// Ten namespaces are read at most: the one looked at now is always one of them, whatever was
+/// looked at before.
+#[test]
+fn a_namespace_left_out_of_a_reading_is_read_when_it_is_asked_again() {
+    let mut bench = Bench::new();
+    let mut read: Vec<String> = Vec::new();
+    let ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    for namespace in ten.into_iter().chain(["z"]).chain(ten) {
+        let bot = rights_of(Account::service_account(namespace, "bot"));
+        if let Some((id, namespaces)) = bench.send(&bot, NOW) {
+            assert!(namespaces.len() <= MAX_NAMESPACES);
+            bench.answer(id, refused(), NOW);
+            assert_eq!(bench.tick(true), None, "one reading is enough");
+            read = namespaces;
+        }
+        assert!(
+            read.iter().any(|own| own == namespace),
+            "{namespace} is not in {read:?}"
+        );
+    }
+}
+
+#[test]
+fn a_reading_starts_with_every_namespace_of_the_question() {
+    let mut bench = Bench::new();
+    for namespace in ["a", "b", "c", "x", "y", "z"] {
+        let (id, _) = bench
+            .send(&secrets_of(&[namespace]), NOW)
+            .expect("a reading");
+        bench.answer(id, refused(), NOW);
+        assert_eq!(bench.tick(true), None);
+    }
+    // "Refresh" on the last one.
+    let (id, namespaces) = bench.send(&Command::RefreshAccess, NOW).expect("a reading");
+    assert_eq!(namespaces.first().map(String::as_str), Some("z"));
+    assert_eq!(namespaces.len(), 6);
+    bench.answer(id, refused(), NOW);
+    assert_eq!(bench.tick(true), None);
+
+    // Three that were read, and seven new ones: the ten of them.
+    let picked = ["x", "y", "z", "n1", "n2", "n3", "n4", "n5", "n6", "n7"];
+    let (_, namespaces) = bench.send(&secrets_of(&picked), NOW).expect("a reading");
+    assert_eq!(namespaces, picked);
+}
+
+#[test]
+fn a_namespace_whose_reading_was_stopped_is_read_when_the_page_opens_again() {
+    let mut bench = Bench::new();
+    let (id, _) = bench.send(&secrets_of(&["a"]), NOW).expect("a reading");
+    bench.answer(id, refused(), NOW);
+    assert_eq!(bench.tick(true), None);
+    bench.send(&secrets_of(&["z"]), NOW).expect("a reading");
+    assert_eq!(
+        bench.host.handle(&Command::LeaveAccess, false, NOW),
+        Some(AccessTask::Cancel),
+    );
+    let (_, namespaces) = bench.send(&secrets_of(&["z"]), NOW).expect("a reading");
+    assert_eq!(namespaces.first().map(String::as_str), Some("z"));
+}

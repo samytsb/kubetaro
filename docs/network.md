@@ -189,7 +189,8 @@ The app sends these requests for as long as a context is connected, on any scree
   - The numbers stay in memory, for an hour at most.
   - The past before that comes from your Prometheus, only if you pick one ([below](#what-you-start-yourself)).
 - **Discovery and identity.** GETs for discovery and the server version, and one `POST`
-  of a `SelfSubjectReview` per connection attempt to learn who you are. The API server
+  of a `SelfSubjectReview` per connection attempt, and one after each renewal of the
+  credentials (every 5 s until the server answers), to learn who you are. The API server
   stores nothing for it.
 - **The ESO version, for the diagnostic report.** One metadata LIST per connection of
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is

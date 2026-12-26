@@ -269,6 +269,12 @@ folded sidebar the foot is the assistant icon, the mark of the state (the dot or
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
+New credentials do not end the connection: while they are renewed, what was read stays (the
+values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
+nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
+app asks the cluster whose they are before it says "Connecté" again. Those of another user start
+the connection over: the lists and the open detail are read again as that user, and the foot
+says it as for a cache that belonged to another identity.
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
@@ -425,11 +431,11 @@ Secrets): "Vue limitée à N namespaces (droits)" with the refusal, the `kubectl
 can-i` command in mono, "Copier la commande" and "à demander à un admin"; "N namespaces
 sur M (plafond)" with "Choisir…", which opens the namespace popover of the list (V3):
 the namespaces picked there are watched first, right after the context's default
-namespace; or an unreadable kind with its refusal and
-"non lisible : droits insuffisants". A refused cluster-wide watch is tried again every
-30 to 60 s (after a lost connection, first a few times within about 15 s: a restarting
-API server refuses for a moment). Once it lists, the line goes and the kind is read
-cluster-wide again; while it is still refused, nothing on screen changes.
+namespace, and the line goes once every namespace fits under the cap; or an unreadable
+kind with its refusal and "non lisible : droits insuffisants". A refused cluster-wide
+watch is tried again every 30 to 60 s (after a lost connection, first a few times within
+about 15 s: a restarting API server refuses for a moment). Once it lists, the line goes and
+the kind is read cluster-wide again; while it is still refused, nothing on screen changes.
 
 **L7. Text.** Every word of L1 to L6 comes from kd-catalog. Every string from the
 cluster or a plugin (context, server, user, plugin, URL, device code, stderr, command,
@@ -804,7 +810,7 @@ the popup showed, in the order of the list, 4 at most in flight, 30 s each, no r
 request on a collection. The popup then shows "7 sur 12", a thin bar, how many were not
 accepted so far, and "Arrêter" (focused, its own 500 ms; Escape does the same): what is not sent yet is not
 sent, what is sent cannot be cancelled. "Arrêter" is dimmed once everything was sent. A lost
-connection, an identity change or four requests in a row without an answer stop it the same
+connection (not a renewal of the credentials, L3), an identity change or four requests in a row without an answer stop it the same
 way, and it never starts again by itself. So does one request that finds the cluster out of
 reach (no route, no TLS, no credentials): its object is counted as not sent, never as refused.
 A refusal (a 403, a conflict) does not stop it. A

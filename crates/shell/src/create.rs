@@ -184,6 +184,17 @@ impl CreateHost {
         self.checking.is_some() || self.running.is_some()
     }
 
+    /// Whether requests are still to send: a check or a creation neither stopped nor all sent.
+    pub(crate) fn sends(&self) -> bool {
+        self.checking
+            .as_ref()
+            .is_some_and(|checking| !checking.ended && checking.next < checking.objects.len())
+            || self
+                .running
+                .as_ref()
+                .is_some_and(|running| !running.ended && !running.queue.is_empty())
+    }
+
     /// The session changed: a check or a creation that is not for this one stops here, even
     /// if its session comes back before the next request.
     pub(crate) fn watch(&mut self, gate: &Gate<'_>) {

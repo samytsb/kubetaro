@@ -11,8 +11,6 @@
 //!   of the context are read by themselves: a question about another one reads again;
 //! - an old answer stays on the page while a new reading runs.
 
-use std::collections::BTreeSet;
-
 use kd_api::access::{AccessAnswer, AccessQuery, AccessReport, Account, AccountKind};
 use kd_api::time::DurationMillis;
 use kd_api::{Code, Command, Event, EventMessage, Generation, UnixMillis};
@@ -82,8 +80,9 @@ pub(crate) struct AccessHost {
     /// The question of the page, while it is open.
     query: Option<AccessQuery>,
     kept: Option<Kept>,
-    /// The namespaces asked for by themselves since the page opened.
-    asked: BTreeSet<String>,
+    /// The namespaces the last reading asked for by themselves, those of its question first:
+    /// [`MAX_NAMESPACES`] at most.
+    asked: Vec<String>,
     /// A reading must start as soon as the host is connected.
     due: bool,
     /// The number of the reading in flight.
@@ -123,7 +122,11 @@ impl AccessHost {
                 self.outbox = None;
                 self.changed = false;
                 self.due = false;
-                self.reading.take().map(|_| AccessTask::Cancel)
+                self.reading.take().map(|_| {
+                    // Stopped before it read them.
+                    self.asked.clear();
+                    AccessTask::Cancel
+                })
             }
             _ => None,
         }
@@ -137,9 +140,9 @@ impl AccessHost {
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
     }
 
-    /// The namespaces the question is about, those of `sees` too, that were not asked for
-    /// by themselves.
-    fn not_asked(&self, sees: Sees<'_>) -> Vec<String> {
+    /// The namespaces a reading must hold, without a duplicate: those the question picks or the
+    /// one of its account, then the one of the context. [`MAX_NAMESPACES`] at most.
+    fn wanted(&self, sees: Sees<'_>) -> Vec<String> {
         let picked: &[String] = match &self.query {
             Some(AccessQuery::Who { namespaces, .. }) => namespaces,
             Some(AccessQuery::Account { account, .. })
@@ -154,15 +157,12 @@ impl AccessHost {
             .iter()
             .map(String::as_str)
             .chain(sees.context_namespace)
-            .take(MAX_NAMESPACES)
         {
-            if !namespace.is_empty()
-                && !self.asked.contains(namespace)
-                && !wanted.iter().any(|own| own == namespace)
-            {
+            if !namespace.is_empty() && !wanted.iter().any(|own| own == namespace) {
                 wanted.push(namespace.to_string());
             }
         }
+        wanted.truncate(MAX_NAMESPACES);
         wanted
     }
 
@@ -170,15 +170,18 @@ impl AccessHost {
     /// out what the page must be told.
     pub(crate) fn tick(&mut self, connected: bool, sees: Sees<'_>) -> Option<AccessTask> {
         self.query.as_ref()?;
-        let not_asked = self.not_asked(sees);
-        // Some of the cluster was refused, and nobody asked for these namespaces.
+        let wanted = self.wanted(sees);
+        // Some of the cluster was refused: only the namespaces asked for were read.
         let refused = self.kept.as_ref().is_some_and(|kept| {
             kept.reading
                 .gaps
                 .iter()
                 .any(|gap| gap.list.is_namespaced() && gap.code == Code::AccessForbidden)
         });
-        if refused && !not_asked.is_empty() && self.reading.is_none() {
+        let missing = wanted
+            .iter()
+            .any(|namespace| !self.asked.contains(namespace));
+        if refused && missing && self.reading.is_none() {
             self.due = true;
         }
         let task = (self.due && connected && self.reading.is_none()).then(|| {
@@ -187,11 +190,14 @@ impl AccessHost {
             self.last_id += 1;
             self.reading = Some(self.last_id);
             // Those of this question first, then the ones read before.
-            let mut namespaces = not_asked;
-            let before: Vec<String> = self.asked.iter().cloned().collect();
-            self.asked.extend(namespaces.iter().cloned());
-            namespaces.extend(before);
+            let mut namespaces = wanted;
+            for namespace in std::mem::take(&mut self.asked) {
+                if !namespaces.contains(&namespace) {
+                    namespaces.push(namespace);
+                }
+            }
             namespaces.truncate(MAX_NAMESPACES);
+            self.asked.clone_from(&namespaces);
             AccessTask::Read {
                 id: self.last_id,
                 namespaces,

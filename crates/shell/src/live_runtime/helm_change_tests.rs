@@ -28,7 +28,9 @@ use super::protected_tests::{
     CAPTURING, CONTEXT, base64, capture_turn, captured_logs, is_protected_answer,
     kubeconfig_with_a_colon, next_matching, send,
 };
-use super::tests::{Fixture, STEP, dataset_pods, pods_cluster, start_live, wait_live};
+use super::tests::{
+    Fixture, STEP, approve_plugin, dataset_pods, pods_cluster, start_live, wait_live,
+};
 use crate::live::LiveHost;
 use crate::release_changes::ReleaseChanges;
 
@@ -428,6 +430,26 @@ fn an_upgrade_is_simulated_confirmed_then_run_with_the_same_values_and_chart() {
         }),
         "the app wrote by itself"
     );
+}
+
+/// The page of a release asks for `helm` once, when it opens: opened from the rows that stay
+/// on screen while no session runs, it gets its answer with the next session.
+#[test]
+fn helm_is_looked_for_once_a_session_runs() {
+    let fixture = Fixture::new();
+    install(&fixture);
+    let server = pods_cluster("jane", &[]);
+    let host = start_live(fixture.config(None), &server);
+    assert!(
+        host.wait_for(STEP, |status| status.connection.approval.is_some()),
+        "{:?}",
+        host.connection()
+    );
+    let releases = host.releases();
+    releases.look();
+    approve_plugin(&host);
+    until("helm", || releases.program() == HelmProgram::Found);
+    host.shutdown().expect("host stops");
 }
 
 #[test]

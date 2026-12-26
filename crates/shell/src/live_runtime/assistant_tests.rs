@@ -36,7 +36,10 @@ use super::tests::{
     Fixture, STEP, fake_server, pods_cluster, serve, serve_events, start_live, wait_live,
 };
 use crate::app_key_store::AppKeyStore;
-use crate::assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore, UnavailableKeyStore};
+use crate::assistant::{
+    ApiKey, ApiKeyStore, AssistantPrefs, KeyPlace, KeyStoreError, MemoryKeyStore,
+    UnavailableKeyStore,
+};
 use crate::generation_of;
 use crate::live::LiveHost;
 use crate::settings::PreferencesWriter;
@@ -1624,6 +1627,80 @@ fn an_external_secret_without_a_store_has_none_in_a_list() {
             (json!("own"), json!(null)),
         ]
     );
+    host.shutdown().expect("host stops");
+}
+
+/// A key store that waits for the user, as a Keychain prompt does.
+#[derive(Debug)]
+struct WaitingKeyStore {
+    /// Told of each read.
+    asked: crossbeam_channel::Sender<()>,
+    /// A read waits until its other end is dropped.
+    answered: crossbeam_channel::Receiver<()>,
+}
+
+impl ApiKeyStore for WaitingKeyStore {
+    fn read(&self) -> Result<Option<ApiKey>, KeyStoreError> {
+        let _ = self.asked.send(());
+        let _ = self.answered.recv();
+        Ok(ApiKey::new(KEY).ok())
+    }
+
+    fn save(&self, _key: &ApiKey) -> Result<(), KeyStoreError> {
+        Ok(())
+    }
+
+    fn forget(&self) -> Result<(), KeyStoreError> {
+        Ok(())
+    }
+
+    fn place(&self) -> KeyPlace {
+        KeyPlace::Keychain
+    }
+}
+
+/// "Arrêter" ends a question whose key is not read yet (C6), and the next question runs: the
+/// late answer of the key store sends nothing.
+#[test]
+fn a_question_that_waits_for_the_key_store_stops_at_once() {
+    // Not while another test reads the captured logs (it counts the turns logged).
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = values_cluster(true);
+    serve_the_answer(&server);
+    let (asked, reads) = crossbeam_channel::unbounded();
+    let (user, answered) = crossbeam_channel::bounded(0);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(preferences(&fixture, true));
+    config.key_store = Arc::new(WaitingKeyStore { asked, answered });
+    let host = start_live(config, &server);
+    // Dropped before the host, which waits for the thread of the read, when a check fails.
+    let user = user;
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 2);
+    let mut seen: Vec<EventMessage> = Vec::new();
+    let turn = AssistantTurn(1);
+    send(
+        &host,
+        Command::AssistantAsk {
+            turn,
+            text: QUESTION.to_string(),
+            focus: None,
+            language: "en".to_string(),
+        },
+    );
+    reads.recv_timeout(STEP).expect("the key is read");
+    send(&host, Command::AssistantStop { turn });
+    assert_eq!(
+        next_matching(&host, &mut seen, ended(turn)),
+        Event::AssistantTurnEnded {
+            turn,
+            end: TurnEnd::Stopped
+        }
+    );
+
+    drop(user);
+    ask(&host, &mut seen, 2, QUESTION, None);
+    assert_eq!(server.requests_to(CHAT_PATH).len(), 1);
     host.shutdown().expect("host stops");
 }
 
