@@ -51,7 +51,12 @@ pub fn depth(detail: &DetailView) -> Option<&ApplicationDepth> {
 }
 
 /// The count of the items of `tab`, for its button. None: a tab without one.
-pub(super) fn count(detail: &DetailView, tab: DetailTab) -> Option<usize> {
+pub(super) fn count(view: &View, detail: &DetailView, tab: DetailTab) -> Option<usize> {
+    match tab {
+        DetailTab::Analyses => return super::argo_rollout::count(view, detail),
+        DetailTab::Applications => return super::application_set::count(detail),
+        _ => {}
+    }
     let depth = depth(detail)?;
     match tab {
         DetailTab::Resources => Some(depth.resource_count()),
@@ -65,7 +70,21 @@ pub(super) fn note(view: &View, ui: &mut UiState) {
     let Some(state) = ui.detail.as_mut() else {
         return;
     };
-    let Some(depth) = super::detail::shown_detail(view, state).and_then(depth) else {
+    let Some(detail) = super::detail::shown_detail(view, state) else {
+        return;
+    };
+    match state.tab {
+        DetailTab::Analyses => {
+            state.argo.drawn = Drawn::Runs(super::argo_rollout::names(view, detail));
+            return;
+        }
+        DetailTab::Applications => {
+            state.argo.drawn = Drawn::Made(super::application_set::rows(detail));
+            return;
+        }
+        _ => {}
+    }
+    let Some(depth) = depth(detail) else {
         return;
     };
     state.argo.drawn = match state.tab {
@@ -165,7 +184,7 @@ fn took(view: &View, version: &DeployedVersion) -> Option<String> {
 
 /// The class of a dot, or of a state, by how it goes. Nothing for one that goes well and
 /// for one nobody knows.
-fn tone(severity: Severity) -> &'static str {
+pub(super) fn tone(severity: Severity) -> &'static str {
     match severity {
         Severity::Failing => "crit",
         Severity::Warning => "warn",
@@ -180,17 +199,20 @@ fn sync_tone(sync: &str) -> &'static str {
 }
 
 /// A line over the rows: what it is, in bold, then what it means.
-fn say(lead: String, rest: &str, warns: bool) -> Element {
+pub(super) fn say(lead: String, rest: &str, warns: bool) -> Element {
     rsx! {
         p { class: if warns { "ag-say warn" } else { "ag-say" }, role: "note",
-            b { "{lead}" }
-            " {rest}"
+            if !lead.is_empty() {
+                b { "{lead}" }
+                " "
+            }
+            "{rest}"
         }
     }
 }
 
 /// The place of the rows when there is none.
-fn nothing(line: String) -> Element {
+pub(super) fn nothing(line: String) -> Element {
     rsx! {
         div { class: "ag-state", role: "status", "{line}" }
     }
@@ -198,7 +220,7 @@ fn nothing(line: String) -> Element {
 
 /// The scrolled rows of `list`: `spacers` are the heights of those not drawn. Another
 /// `id` starts at its own scroll.
-fn scroller(
+pub(super) fn scroller(
     view: &View,
     list: List,
     id: &str,
@@ -845,7 +867,7 @@ fn back_button(view: &View, key: &ObjectKey, id: u64, disabled: bool, note: &str
 // ------------------------------------------------------------------ in the Overview
 
 /// A link at the right of a title of the Overview, to a tab.
-fn tab_link(view: &View, label: String, tab: DetailTab) -> Element {
+pub(super) fn tab_link(view: &View, label: String, tab: DetailTab) -> Element {
     let link_view = view.clone();
     rsx! {
         button {

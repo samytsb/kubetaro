@@ -14,7 +14,7 @@ use kd_api::argo_rollout::{
     RunPhase, RunsRefused, StepKind, VersionNumber,
 };
 use kd_api::rows::Severity;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{HASH_LABEL, Place, array, is_true, number, revision, said, templates, text, time};
 use crate::confirmed::{MAX_OBJECT_BYTES, Refused, WriteObject, read_json};
@@ -40,6 +40,29 @@ pub fn asks_for_analyses(rollout: &Value) -> bool {
         || named("blueGreen/postPromotionAnalysis")
         || array(rollout, "/spec/strategy/canary/steps")
             .any(|step| step.get("analysis").is_some_and(Value::is_object))
+}
+
+/// What `rollout` says of its versions and of its analyses: they are worth reading again when
+/// it changes. `None` when there is nothing to read: no version in progress and no analysis in
+/// its strategy.
+pub fn runs_stamp(rollout: &Value) -> Option<String> {
+    let place = Place::of(rollout);
+    if !place.in_progress && !asks_for_analyses(rollout) {
+        return None;
+    }
+    let status = |name: &str| rollout.pointer(&format!("/status/{name}"));
+    let said = json!([
+        place.current,
+        place.stable,
+        place.done,
+        place.aborted,
+        status("phase"),
+        status("canary/currentStepAnalysisRunStatus"),
+        status("canary/currentBackgroundAnalysisRunStatus"),
+        status("blueGreen/prePromotionAnalysisRunStatus"),
+        status("blueGreen/postPromotionAnalysisRunStatus"),
+    ]);
+    Some(said.to_string())
 }
 
 /// Reads the versions and the analyses of the Rollout `object`. `served`: the cluster serves

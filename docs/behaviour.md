@@ -10,7 +10,8 @@ frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Hel
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
 go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
-G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
+G7 for what an Argo CD Application deploys and deployed, G8 to G15 for the Rollouts of Argo
+Rollouts and the ApplicationSets, U1 to U9 for the page before an
 upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
 for the newer versions of the app. A change to a
 rule is written here first.
@@ -765,7 +766,7 @@ applications.argoproj.io`, `patch externalsecrets.external-secrets.io`, `update
 certificates.cert-manager.io --subresource=status`, or `get` when the read was refused), a
 conflict, a 400 or 422, any other failure and no answer in 30 s. A 403 on the read of a sync
 closes its popup and shows the same banner. An Application goes back to a version of its
-history from its "Historique" tab only (G6). One log line per request: the action, the
+history from its "Historique" tab only (G6), and the orders of a Rollout are in G11. One log line per request: the action, the
 object, the status and the code. The assistant never proposes, prepares or sends any of
 them.
 
@@ -1135,7 +1136,7 @@ StatefulSet after its other actions; "port local sur 127.0.0.1", or the reason i
 dimmed), Mettre à l'échelle… (a Deployment, StatefulSet or ReplicaSet: its drawer and
 the dialog of the replicas; protected, L8), Redémarrer… (a Deployment, StatefulSet
 or DaemonSet; protected, L8) and Revenir en arrière… (a Deployment; protected, L8), Actualiser… and Synchroniser… (an Application),
-Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
+Resynchroniser… (an ExternalSecret), Renouveler… (a Certificate), the orders of a Rollout (G11), all protected, then for every object of a listed kind Éditer (`⌘E`, a pencil icon,
 "protégée · demande une confirmation"; its drawer on the YAML tab in edit mode, L8)
 and last Supprimer… (`⌘⌫`, a trash icon, "protégée · demande une confirmation";
 protected, L8). ⌘↵ shows the object in its
@@ -1484,7 +1485,8 @@ l'échelle…", a Deployment, a StatefulSet or a DaemonSet "Redémarrer…", and
 en arrière…" (L8), before "Éditer"; so
 have an Application "Actualiser…" and "Synchroniser…", an ExternalSecret "Resynchroniser…"
 and a Certificate "Renouveler…" (L8); an Application goes back to a version from its
-"Historique" tab (G6), not from the line. "Supprimer…", with a trash icon and its label in
+"Historique" tab (G6), not from the line. A Rollout has "Logs `l`", then the orders of where
+it stands (G11). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
@@ -1514,7 +1516,8 @@ deleted (B1). It is the same on every tab.
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
 Pods), "Fichiers" (a Pod, F1), "YAML". An Application has "Ressources" and "Historique",
-each with its count, before "Événements" (G1). "Pourquoi" is there only while the object fails, and only on a Pod, an
+each with its count, before "Événements" (G1); a Rollout has "Analyses" there (G10), and an
+ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
@@ -3246,6 +3249,109 @@ The names there open like the rows of G2.
   the text and goes back to the rows, Escape clears it.
 - Enter opens the resource, or the popup of G6. A version that cannot come back says why in a
   toast.
+
+## G8 to G15: Rollouts and ApplicationSets
+
+**G8. Everything from the Kubernetes API.** A Rollout of Argo Rollouts (1.6 and later) and an
+ApplicationSet of Argo CD (2.x and 3.x) are read as any other object. The app runs no plugin of
+kubectl, and contacts neither the dashboard of Argo Rollouts nor an Argo CD server. A cluster
+that serves neither kind shows nothing of them and gets no request for them. Their phases,
+conditions and messages are the words of their controllers, never translated.
+
+**G9. Where a Rollout stands.** Its list has the columns "Phase", "Step" (`5/8`) and "Weight (%)".
+Its Overview begins with one sentence, then what it means for the traffic; a healthy Rollout has
+neither.
+- *The sentence* says the step, how many there are, since when, and what ends the wait: a promotion,
+  or the time when a pause ends by itself. It also says an analysis or an experiment that runs, the
+  Pods it waits for, `spec.paused`, a spec the controller refuses, a new version that did not come
+  in time. What the controller says comes under it, word for word, when it is degraded.
+- *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
+  analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir
+  l'analyse" are under the sentence.
+- *"Étapes"* is one column a step, as high as the weight it leaves, then the end. What is done
+  is a full line, what comes a dashed one, the current step a full disc, the one where it was aborted
+  a cross. The weight wanted and the weight in place are above it. More steps than fit scroll
+  sideways. A canary without steps says that it replaces its Pods as a Deployment does.
+- *A weight is not always traffic.* With a traffic router it is the share of the requests, as the
+  router was told. Without one it is the share of the Pods, and the app says "des Pods", never "du
+  trafic". The weight in place is the one of the status; when nothing says it, it is "—". A
+  `maxTrafficWeight` that is not 100 is shown in percent too.
+- *A blue-green* has no steps and no weight to follow: "Preview" and "Active", and whether the new
+  version has the traffic.
+- *"Versions"* has the new one, then the one to go back to: number, images, Pods and how many are
+  ready. A number that is not known is replaced by the hash of its ReplicaSet.
+- `workloadRef`: the Pod template is in a Deployment, and the properties name it.
+
+**G10. The analyses.** They are the AnalysisRuns of the version its
+manifest asks for: the 4 newest ones in the
+Overview, all of them (50 at most, then how many more) in the tab "Analyses". `j` `k`, the arrows, the
+page keys, Home and End choose one; its metrics are on the right, the ones that did not pass first.
+- A metric has its name, the kind of its provider, how its last 30 measurements ended (a tick, a
+  cross, a dash for neither yes nor no), how many failed and how many may, and what the controller
+  says.
+- *The values measured, the arguments, the queries and the addresses are never shown*, logged or
+  given to the assistant: they can hold a password. The foot of the tab says so. The YAML tab shows
+  the object as the cluster holds it.
+- A Rollout with nothing in progress and no analysis in its strategy sends no request for
+  them, and the tab says that it has none.
+
+**G11. The orders of a Rollout.** Each one opens the popup of L8, and sends what `kubectl argo
+rollouts` sends. The orders are those of where the Rollout stands; Edit and Delete come after them.
+
+| The Rollout | On the line | In "⋯" too |
+|---|---|---|
+| a version comes | "Promouvoir…", "Abandonner…" | "Promouvoir jusqu'au bout…", "Redémarrer…" |
+| aborted | "Réessayer…" | "Redémarrer…" |
+| held by `spec.paused`, nothing comes | "Promouvoir…" | "Redémarrer…" |
+| nothing comes | "Redémarrer…" | |
+
+- They are in the menu of a row and in the palette too. They have no key of their own.
+- *The popup* reads the Rollout (one GET) and says the versions, the step and the weight before and
+  after, and what happens to the traffic: whether it moves, where the Rollout stops next or that it
+  goes to the end by itself, which checks are skipped, that the manifest still asks for the new
+  version after an abort. Its rows are there while it reads, so that nothing moves.
+- *The button* reads the Rollout again. A promotion leaves only if it still does what the popup
+  said, and carries the `resourceVersion` read. An abort, a retry and a restart ask only for the same
+  Rollout and the same version, because the controller writes in between: an abort is not refused
+  because a step ended.
+- *Nothing is sent, and the popup says why*: the Rollout is being deleted, no version comes, the
+  version was aborted (promote), was not aborted (retry), its manifest holds it (promote to the
+  end), it asks for no Pod (restart).
+- *Argo CD.* When the manifest holds `paused: true` and the Application puts back what changes
+  (`selfHeal`), a promotion would be undone at once: it is refused, and the Application is named.
+  When the Applications may not be read, the promotion is sent.
+- An undo is not there: the version asked for is the one of the manifest, or of Git. The assistant
+  never proposes, prepares or sends an order. The log line has the order, the object, the status and
+  the code.
+
+**G12. The logs of a Rollout.** The Logs tab and "Logs `l`" are those of a Deployment (D7): the
+Pods the app already watches, whose ReplicaSet is one of the Rollout, both versions together.
+
+**G13. Why an ApplicationSet creates nothing.** Its Overview begins with one sentence, then what it
+means for its Applications, then the reason and the message of Argo CD, word for word, with "Copier
+le message".
+- It tells apart a generator that cannot be read, a template that does not fit the parameters,
+  Applications that are not valid, one that could not be written, generators that match nothing
+  (Argo CD has no error for it), an ApplicationSet no controller has read, and a step that waits.
+- When a generator or the template fails, Argo CD creates and changes nothing: the Applications
+  already there stay as they were, and the sentence counts them. The generator is named only when
+  there is one, because the message does not say which.
+- "Générateurs" has the kind of each, its repository, project or organisation, the paths and
+  the revision, how many elements a list has, and whether labels filter it. The parameters, the
+  elements, the values and the Helm values of the template are never shown, logged or given to the
+  assistant: they can hold a password. An address loses its user name and its password.
+
+**G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
+health, message, the ones to look at first. A click or Enter opens the Application. They come from
+`status.resources` of the ApplicationSet: the app sends nothing for them. Argo CD writes it since its
+version 2.12: before, the app says so rather than "none". 1 000 at most, then how many more; only
+the rows in view are drawn.
+
+**G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
+how many it takes at a time. One line says which step waits for which, and the names that are not
+healthy yet. The Applications no step takes come last: Argo CD does not sync them. When the steps
+are written and nothing says that Argo CD follows them, a line says that progressive syncs are
+off until they are turned on in Argo CD.
 
 ## U1 to U9: before an upgrade
 

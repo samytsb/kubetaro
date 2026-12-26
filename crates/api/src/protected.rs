@@ -3,7 +3,8 @@
 //! drain of one Node, and the suspend (or resume) and the trigger of one CronJob; and
 //! the requests an operator carries out: the refresh and the sync of one Argo CD
 //! Application, the resync of one ExternalSecret, the renewal of one cert-manager
-//! Certificate; the rollback of one Deployment, and of one Argo CD Application; and the
+//! Certificate; the rollback of one Deployment, and of one Argo CD Application; the orders
+//! of a Rollout of Argo Rollouts; and the
 //! upgrade and the roll back of one Helm release, which `helm` does.
 //!
 //! # What the UI sends and receives
@@ -107,6 +108,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::application::ApplicationRollback;
+use crate::argo_rollout::{ROLLOUTS, RolloutFacts, RolloutOrder};
 use crate::debug_shell::DebugFacts;
 use crate::deletion::FinalizerFacts;
 use crate::edit::EditFacts;
@@ -195,6 +197,20 @@ pub fn is_external_secret(kind: Kind) -> bool {
 /// Whether `kind` is the Deployment: it can be rolled back.
 pub fn is_deployment(kind: Kind) -> bool {
     apps_kind(kind, &[DEPLOYMENTS])
+}
+
+/// Whether `kind` is the Rollout of Argo Rollouts: it takes the orders of its plugin.
+pub fn is_argo_rollout(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(APPLICATIONS.0, ROLLOUTS))
+}
+
+/// Whether `kind` is the ApplicationSet of Argo CD. No action of its own: its detail lists the
+/// Applications it made.
+pub fn is_application_set(kind: Kind) -> bool {
+    kind == Kind::Resource(ResourceId::of(
+        APPLICATIONS.0,
+        crate::application_set::APPLICATION_SETS,
+    ))
 }
 
 /// Whether `kind` is the Certificate of cert-manager: it can be renewed.
@@ -334,6 +350,17 @@ pub enum ProtectedAction {
         /// turned it on in the popup.
         prune: bool,
     },
+    /// Give one order to a Rollout of Argo Rollouts ("Promouvoir…", "Promouvoir jusqu'au
+    /// bout…", "Abandonner…", "Réessayer…", "Redémarrer…"), as `kubectl argo rollouts` does:
+    /// the popup reads the Rollout and says what happens to the traffic; once confirmed, one
+    /// more read, then the JSON merge `PATCH`es of the plugin, on the subresource `status`
+    /// (`kd_core::argo_rollout`).
+    OrderRollout {
+        /// The Rollout.
+        object: ObjectKey,
+        /// The order.
+        order: RolloutOrder,
+    },
     /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
     /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
     /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
@@ -441,6 +468,7 @@ impl ProtectedAction {
             | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::RollBackApplication { object, .. }
             | ProtectedAction::RemoveFinalizer { object, .. }
+            | ProtectedAction::OrderRollout { object, .. }
             | ProtectedAction::ForceDelete { object }
             | ProtectedAction::Drain { object, .. } => object,
         }
@@ -505,6 +533,11 @@ impl ProtectedAction {
             }
             ProtectedAction::Rollback { object, .. } => {
                 is_deployment(object.kind) && object.namespace.is_some() && !object.name.is_empty()
+            }
+            ProtectedAction::OrderRollout { object, .. } => {
+                is_argo_rollout(object.kind)
+                    && object.namespace.is_some()
+                    && !object.name.is_empty()
             }
             ProtectedAction::RemoveFinalizer { object, finalizer } => {
                 object.kind != Kind::Owner && !object.name.is_empty() && !finalizer.is_empty()
@@ -585,6 +618,7 @@ impl ProtectedAction {
                 | ProtectedAction::Rollback { .. }
                 | ProtectedAction::RollBackApplication { .. }
                 | ProtectedAction::RemoveFinalizer { .. }
+                | ProtectedAction::OrderRollout { .. }
         )
     }
 }
@@ -723,6 +757,10 @@ pub struct WriteFacts {
     /// for the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finalizer: Option<FinalizerFacts>,
+    /// What an order does to a Rollout, read from it when the popup opens. `None` while that
+    /// read is awaited (nothing can be confirmed yet), and for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<Box<RolloutFacts>>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,

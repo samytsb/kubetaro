@@ -8,12 +8,17 @@
 //! the index of the host ([`seen`]), for the kinds it already reads; a resource whose state
 //! nobody told the app has none, and is never taken for healthy.
 //!
+//! The analyses of a Rollout ([`crate::argo_rollout`]) and the Applications of an
+//! ApplicationSet ([`crate::application_set`]) are lists of the same kind: their cursor,
+//! their scroll and their keys are here too.
+//!
 //! The reducer does not see the detail: [`Drawn`] tells it what the tab shows, for the time
 //! of one key ([`crate::ui::argo_tabs::note`]).
 
 use std::collections::HashMap;
 
 use kd_api::application::{ApplicationDepth, DeployedResource, DeployedVersion};
+use kd_api::application_set::MadeApplication;
 use kd_api::detail::DetailTab;
 use kd_api::protected::ProtectedAction;
 use kd_api::resources::KindList;
@@ -27,6 +32,9 @@ use crate::state::{Region, UiState};
 
 /// The height of a row, in pixels (`--row-h`).
 pub const ROW: f64 = 34.0;
+
+/// The height of an analysis of a Rollout in its list, in pixels (`.arx-item`, rollouts.css).
+pub const RUN_ROW: f64 = 52.0;
 
 /// How many resources the Overview shows, the ones to look at first.
 pub const FEW_RESOURCES: usize = 5;
@@ -67,6 +75,14 @@ impl Named {
     }
 }
 
+/// What names an Application an ApplicationSet made: its namespace, and its name.
+pub type MadeName = (Option<String>, String);
+
+/// The name of `application`.
+pub fn made_name(application: &MadeApplication) -> MadeName {
+    (application.namespace.clone(), application.name.clone())
+}
+
 /// Where the rows of a tab are scrolled.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Scrolled {
@@ -86,9 +102,14 @@ pub enum Drawn {
     Resources(Vec<(Named, Option<ObjectKey>)>),
     /// The versions, each with why it cannot come back.
     Versions(Vec<(u64, Option<(Code, Params)>)>),
+    /// The names of the analyses of a Rollout.
+    Runs(Vec<String>),
+    /// The Applications of an ApplicationSet, each with its place among the rows (the titles
+    /// of the steps are rows too) and the object it opens.
+    Made(Vec<(usize, MadeName, Option<ObjectKey>)>),
 }
 
-/// What the UI owns about the two tabs.
+/// What the UI owns about these tabs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArgoTabs {
     /// Only the resources to look at.
@@ -101,21 +122,33 @@ pub struct ArgoTabs {
     pub resource: Option<Named>,
     /// The version chosen; `None`: the one in place.
     pub version: Option<u64>,
+    /// The analysis chosen; `None`: the newest.
+    pub run: Option<String>,
+    /// The Application under the keyboard cursor; `None`: the first one.
+    pub made: Option<MadeName>,
     /// The rows of the resources.
     pub resources_at: Scrolled,
     /// The rows of the versions.
     pub versions_at: Scrolled,
+    /// The analyses.
+    pub runs_at: Scrolled,
+    /// The rows of the Applications.
+    pub made_at: Scrolled,
     /// What is on screen, while a key is applied; [`Drawn::Nothing`] otherwise.
     pub drawn: Drawn,
 }
 
-/// Which of the two lists.
+/// Which of the lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
     /// What the Application deploys.
     Resources,
     /// What it deployed.
     Versions,
+    /// The analyses of a Rollout.
+    Runs,
+    /// The Applications of an ApplicationSet.
+    Made,
 }
 
 impl ArgoTabs {
@@ -124,6 +157,8 @@ impl ArgoTabs {
         match list {
             List::Resources => self.resources_at,
             List::Versions => self.versions_at,
+            List::Runs => self.runs_at,
+            List::Made => self.made_at,
         }
     }
 
@@ -131,6 +166,8 @@ impl ArgoTabs {
         match list {
             List::Resources => &mut self.resources_at,
             List::Versions => &mut self.versions_at,
+            List::Runs => &mut self.runs_at,
+            List::Made => &mut self.made_at,
         }
     }
 }
@@ -358,6 +395,13 @@ pub fn choose(ui: &mut UiState, id: u64) {
     }
 }
 
+/// The analysis `name` was clicked.
+pub fn choose_run(ui: &mut UiState, name: String) {
+    if let Some(tabs) = tabs(ui) {
+        tabs.run = Some(name);
+    }
+}
+
 /// The rows of `list` were scrolled to `top`.
 pub fn scrolled(ui: &mut UiState, list: List, top: f64) {
     if let Some(tabs) = tabs(ui) {
@@ -374,7 +418,7 @@ pub fn measured(ui: &mut UiState, list: List, height: f64) {
 
 // ------------------------------------------------------------------ the keys
 
-/// Keys of the two tabs. Escape, the letters of the tabs and the arrows between them are
+/// Keys of these tabs. Escape, the letters of the tabs and the arrows between them are
 /// read before ([`crate::keys`]), unless the filter is being typed.
 pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
     let table = ui.active_table();
@@ -448,6 +492,45 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
             tabs.version = rows.get(to).map(|(id, _)| *id);
             KeyOutcome::handled(reveal(&mut tabs.versions_at, to))
         }
+        Drawn::Runs(names) => {
+            let at = names
+                .iter()
+                .position(|name| Some(name) == tabs.run.as_ref())
+                .unwrap_or(0);
+            let Some(to) = moved(input, Some(at), names.len(), tabs.runs_at) else {
+                return KeyOutcome::ignored();
+            };
+            tabs.run = names.get(to).cloned();
+            KeyOutcome::handled(reveal_at(&mut tabs.runs_at, to, RUN_ROW))
+        }
+        Drawn::Made(rows) => {
+            let at = rows
+                .iter()
+                .position(|(_, name, _)| Some(name) == tabs.made.as_ref())
+                .unwrap_or(0);
+            if input.is(&KeyName::Enter) {
+                let Some(key) = rows.get(at).and_then(|(_, _, key)| key.clone()) else {
+                    return KeyOutcome::handled(Vec::new());
+                };
+                let list = crate::palette::list_screen(&key, kinds);
+                return KeyOutcome::handled(crate::drawer::open_object(
+                    ui,
+                    list,
+                    key,
+                    DetailTab::Overview,
+                ));
+            }
+            let Some(to) = moved(input, Some(at), rows.len(), tabs.made_at) else {
+                return KeyOutcome::ignored();
+            };
+            let Some((place, name, _)) = rows.get(to) else {
+                return KeyOutcome::handled(Vec::new());
+            };
+            tabs.made = Some(name.clone());
+            // The first one shows the title of its step too.
+            let place = if to == 0 { 0 } else { *place };
+            KeyOutcome::handled(reveal(&mut tabs.made_at, place))
+        }
     }
 }
 
@@ -489,12 +572,17 @@ fn moved(input: &KeyInput, at: Option<usize>, count: usize, area: Scrolled) -> O
 
 /// Scrolls just enough to show the row `at`.
 fn reveal(area: &mut Scrolled, at: usize) -> Vec<Effect> {
-    let top = at as f64 * ROW;
-    let shown = area.height.max(ROW);
+    reveal_at(area, at, ROW)
+}
+
+/// [`reveal`], for rows of `height` pixels.
+fn reveal_at(area: &mut Scrolled, at: usize, height: f64) -> Vec<Effect> {
+    let top = at as f64 * height;
+    let shown = area.height.max(height);
     let scroll = if top < area.top {
         top
-    } else if top + ROW > area.top + shown {
-        top + ROW - shown
+    } else if top + height > area.top + shown {
+        top + height - shown
     } else {
         return Vec::new();
     };

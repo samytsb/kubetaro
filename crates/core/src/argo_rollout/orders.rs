@@ -59,6 +59,25 @@ pub struct Patches {
     pub whole: Option<Value>,
 }
 
+/// Why a confirmed order did not go through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderRefused {
+    /// The refusal.
+    pub refused: Refused,
+    /// The request refused was the change of the subresource `status`: its right is another
+    /// one than the right of the object.
+    pub on_status: bool,
+}
+
+impl From<Refused> for OrderRefused {
+    fn from(refused: Refused) -> Self {
+        Self {
+            refused,
+            on_status: false,
+        }
+    }
+}
+
 /// Reads what `order` does to the Rollout `object`, for its popup.
 pub async fn read_order(
     transport: &dyn ApiTransport,
@@ -77,7 +96,7 @@ pub async fn send_order(
     order: RolloutOrder,
     shown: &RolloutFacts,
     at: UnixMillis,
-) -> Result<u16, Refused> {
+) -> Result<u16, OrderRefused> {
     let rollout = read_object(transport, object).await?;
     let facts = checked(transport, object, &rollout, order).await?;
     let same = match order {
@@ -86,7 +105,7 @@ pub async fn send_order(
         RolloutOrder::Restart => true,
     };
     if !same {
-        return Err(refused(object, Code::WriteConflict));
+        return Err(refused(object, Code::WriteConflict).into());
     }
     let patches = patches(&rollout, order, at)
         .ok_or_else(|| refused(object, Code::ProtectedInvalidTarget))?;
@@ -107,13 +126,16 @@ pub async fn send_order(
                 spec = None;
                 send(&path, patches.whole.as_ref().unwrap_or(status)).await?
             }
-            sent => sent?,
+            sent => sent.map_err(|refused| OrderRefused {
+                refused,
+                on_status: true,
+            })?,
         });
     }
     if let Some(spec) = &spec {
         answer = Some(send(&path, spec).await?);
     }
-    answer.ok_or_else(|| refused(object, Code::WriteRolloutNoStep))
+    answer.ok_or_else(|| refused(object, Code::WriteRolloutNoStep).into())
 }
 
 fn refused(object: &WriteObject, code: Code) -> Refused {
@@ -254,6 +276,7 @@ fn facts(rollout: &Value, place: &Place, order: RolloutOrder) -> RolloutFacts {
         revision: revision(rollout),
         canary: place.canary,
         by_pods: place.canary && place.router.is_none(),
+        max_weight: place.max_weight,
         switched: place.in_progress
             && text(rollout, "/status/blueGreen/activeSelector").as_deref()
                 == Some(place.current.as_str()),

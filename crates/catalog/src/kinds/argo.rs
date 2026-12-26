@@ -22,6 +22,7 @@ pub const KEYS: &[&str] = &[
     "kinds.label.argoproj.io.applications",
     "kinds.label.argoproj.io.applicationsets",
     "kinds.label.argoproj.io.appprojects",
+    "kinds.label.argoproj.io.rollouts",
     "kinds.field.argo_project",
     "kinds.field.argo_destination",
     "kinds.field.argo_source",

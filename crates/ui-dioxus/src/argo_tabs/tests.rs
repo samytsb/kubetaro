@@ -282,3 +282,49 @@ fn enter_on_a_version_asks_or_says_why_not() {
     assert_eq!(chosen(&depth, Some(12)).map(|version| version.id), Some(12));
     assert_eq!(chosen(&depth, Some(99)).map(|version| version.id), Some(14));
 }
+
+/// The detail of `object` open on `tab`, which draws `drawn`.
+fn list(object: ObjectKey, tab: DetailTab, drawn: Drawn) -> UiState {
+    let mut ui = detail_ui(object, tab);
+    ui.detail.as_mut().expect("a detail").argo.drawn = drawn;
+    ui
+}
+
+#[test]
+fn the_keys_choose_an_analysis_and_enter_does_nothing() {
+    let names = ["c", "b", "a"].map(str::to_string).to_vec();
+    let rollout = crate::fixture::argo_rollout::rollout();
+    let mut ui = list(rollout, DetailTab::Analyses, Drawn::Runs(names));
+    assert!(letter(&mut ui, "j").handled);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("b"));
+    press(&mut ui, KeyName::End);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("a"));
+    press(&mut ui, KeyName::ArrowUp);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("b"));
+    assert!(!press(&mut ui, KeyName::Enter).handled);
+    // One that is not there any more: the newest again.
+    ui.detail.as_mut().expect("a detail").argo.run = Some("z".to_string());
+    letter(&mut ui, "j");
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("b"));
+}
+
+#[test]
+fn the_keys_skip_the_titles_of_the_steps_and_open_an_application() {
+    let detail =
+        crate::fixture::application_set::detail(crate::fixture::application_set::by_steps());
+    let rows = crate::ui::application_set::rows(&detail);
+    let places: Vec<usize> = rows.iter().map(|(place, ..)| *place).collect();
+    assert_eq!(places, [1, 2, 4, 5, 7]);
+    let object = detail.key.clone();
+    let mut ui = list(object, DetailTab::Applications, Drawn::Made(rows));
+    letter(&mut ui, "j");
+    letter(&mut ui, "j");
+    let made = tabs_of(&ui).made.clone().expect("an Application");
+    assert_eq!(made.1, "tenant-boreal");
+    press(&mut ui, KeyName::Enter);
+    let open = ui.detail.as_ref().expect("a detail");
+    assert_eq!(
+        (open.key.name.as_str(), open.tab),
+        ("tenant-boreal", DetailTab::Overview)
+    );
+}

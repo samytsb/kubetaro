@@ -50,7 +50,7 @@ mod tests;
 
 use kd_api::argo_rollout::{
     MAX_PODS, MAX_STEPS, Plan, ROLLOUTS, RolloutDepth, RolloutPhase, RolloutPod, RolloutStep,
-    StepKind, VersionRole, VersionSide, Why,
+    StepKind, VersionRole, VersionSide, Why, percent,
 };
 use kd_api::key::{Kind, ObjectKey};
 use kd_api::resources::ResourceId;
@@ -59,8 +59,8 @@ use kd_api::text::display_safe;
 use kd_api::{UnixMillis, rows::Severity};
 use serde_json::{Value, json};
 
-pub use self::orders::{Patches, patches, read_order, send_order};
-pub use self::runs::{asks_for_analyses, read_runs};
+pub use self::orders::{OrderRefused, Patches, patches, read_order, send_order};
+pub use self::runs::{asks_for_analyses, read_runs, runs_stamp};
 use crate::auth::sanitize::REDACTED;
 use crate::model::pod_status::display_status;
 use crate::model::time::parse_rfc3339_millis;
@@ -246,11 +246,15 @@ pub(crate) fn step_cell(rollout: &Value) -> Value {
     json!(format!("{}/{count}", (done + 1).min(count)))
 }
 
-/// The cell "Weight" of the list: the weight in place; none for a blue-green.
+/// The cell "Weight" of the list: the weight in place, in percent; none for a blue-green.
 pub(crate) fn weight_cell(rollout: &Value) -> Value {
-    Place::of(rollout)
-        .actual
-        .map_or(Value::Null, |weight| json!(weight))
+    let place = Place::of(rollout);
+    match place.actual {
+        None => Value::Null,
+        // A number without a decimal, but for a whole that is not 100.
+        Some(weight) if place.max_weight == 100 => json!(weight),
+        Some(weight) => json!(percent(weight, place.max_weight)),
+    }
 }
 
 /// The steps of the canary of `rollout`, each with the weight it leaves.

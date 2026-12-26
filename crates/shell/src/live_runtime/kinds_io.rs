@@ -364,6 +364,8 @@ pub(crate) fn serve_discovery_with(
             serde_json::json!({"metadata": {"name": "argoproj.io"}, "versions": [
                 {"version": "v1alpha1", "resources": [
                     resource("applications", "Application", "Namespaced"),
+                    resource("analysisruns", "AnalysisRun", "Namespaced"),
+                    resource("rollouts", "Rollout", "Namespaced"),
                 ]}
             ]}),
         );

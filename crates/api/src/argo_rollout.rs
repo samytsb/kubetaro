@@ -40,6 +40,15 @@ pub const MAX_RUNS: usize = 50;
 /// Most measurements of one metric kept, the last ones.
 pub const MAX_MEASUREMENTS: usize = 30;
 
+/// `weight` in percent of `whole` (`maxTrafficWeight`, 100 for most Rollouts), with one
+/// decimal at most.
+pub fn percent(weight: u32, whole: u32) -> f64 {
+    if whole == 0 || whole == 100 {
+        return f64::from(weight);
+    }
+    (f64::from(weight) * 1_000.0 / f64::from(whole)).round() / 10.0
+}
+
 /// The phase of a Rollout (`status.phase`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -310,6 +319,14 @@ impl RolloutDepth {
             _ => None,
         }
     }
+
+    /// The weight that stands for all of it: [`percent`] needs it.
+    pub const fn whole(&self) -> u32 {
+        match self.plan {
+            Plan::Canary { max_weight, .. } => max_weight,
+            Plan::BlueGreen | Plan::None => 100,
+        }
+    }
 }
 
 /// How an analysis, a metric or a measurement ended.
@@ -562,6 +579,9 @@ pub struct RolloutFacts {
     /// The weight of the new version now and after.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<(u32, u32)>,
+    /// The weight that stands for all the traffic ([`percent`]).
+    #[serde(default)]
+    pub max_weight: u32,
     /// The step where the Rollout then waits for a promotion again; `None`: it goes to the
     /// end by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -618,6 +638,17 @@ mod tests {
         assert_eq!(at(8, 8), Some((8, 8)));
         assert_eq!(at(0, 0), None);
         assert_eq!(RolloutDepth::default().step(), None);
+    }
+
+    #[test]
+    fn a_weight_is_said_in_percent_whatever_the_whole_is() {
+        assert_eq!((percent(20, 100), percent(0, 100)), (20.0, 0.0));
+        // `maxTrafficWeight: 1000`.
+        assert_eq!((percent(250, 1_000), percent(1_000, 1_000)), (25.0, 100.0));
+        assert_eq!(percent(5, 1_000), 0.5);
+        assert_eq!(percent(1, 3), 33.3);
+        // A whole nobody wrote is not a division by zero.
+        assert_eq!(percent(20, 0), 20.0);
     }
 
     #[test]

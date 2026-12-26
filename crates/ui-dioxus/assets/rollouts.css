@@ -1,0 +1,139 @@
+/* ---------- A Rollout of Argo Rollouts (src/ui/argo_rollout.rs) ---------- */
+/* What is said first: a sentence, what it means, what the controller says. */
+.pbanner.arx-banner .lede { max-width: 84ch; }
+.pbanner.arx-banner > .arx-sub {
+  margin: 6px 0 0; max-width: 76ch; font-size: 13px; line-height: 19px; color: var(--text-2); text-wrap: pretty;
+}
+.pbanner.arx-banner > .arx-raw { margin: 10px 0 0; max-width: 960px; }
+.arx-raw {
+  margin: 0; padding: 9px 12px; border-radius: var(--r-radius-table); background: var(--r-slab-wash);
+  font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere;
+}
+.arx-go { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+
+/* The steps: one column each, as high as the weight it leaves. More than fit: they scroll. */
+.arx-now { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 12.5px; font-weight: 440; letter-spacing: 0; color: var(--text-3); }
+.arx-now b { font-weight: 560; color: var(--text); font-variant-numeric: tabular-nums; }
+.arx-room { container-type: inline-size; overflow: auto hidden; overscroll-behavior-x: contain; }
+.arx-stairs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px, 1fr); margin: 0; padding: 0; list-style: none; }
+.arx-step { min-width: 0; }
+.arx-plot { position: relative; height: 104px; margin-top: 18px; border-bottom: var(--border) solid var(--line); }
+.arx-fill { position: absolute; inset: auto 0 0; border-top: 2px solid var(--text); background: var(--r-slab-wash-2); }
+.arx-rise { position: absolute; left: -1px; width: 2px; background: var(--text); }
+.arx-step.next .arx-fill { border-top: 1.5px dashed var(--text-3); background: none; }
+.arx-step.next .arx-rise { width: 0; border-left: 1.5px dashed var(--text-3); background: none; }
+.arx-step.now .arx-plot { background: var(--r-slab-wash); }
+.arx-w {
+  position: absolute; left: 8px; font-size: 12px; font-weight: 560; line-height: 16px; color: var(--text); font-variant-numeric: tabular-nums;
+  white-space: nowrap; transform: translateY(-3px);
+}
+.arx-step.next .arx-w { font-weight: 440; color: var(--text-3); }
+.arx-lab { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 7px; padding: 9px 8px 4px 0; font-size: 12.5px; font-stretch: 91%; line-height: 18px; }
+.arx-n {
+  width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--r-slab-wash-2);
+  font-size: 11px; font-weight: 560; font-variant-numeric: tabular-nums; color: var(--text-2);
+}
+.arx-step.now .arx-n { background: var(--text); color: var(--r-slab); }
+.arx-step.next .arx-n { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-3); }
+.arx-step.stop .arx-n { background: var(--r-alarm); color: var(--r-on-alarm); }
+.arx-lab b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; color: var(--text); }
+.arx-lab small {
+  grid-column: 2; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  font-size: 12px; line-height: 15px; overflow-wrap: anywhere; color: var(--text-3);
+}
+.arx-step.next .arx-lab b { font-weight: 440; color: var(--text-2); }
+.arx-step.stop .arx-lab small { font-weight: 540; color: var(--critical-text); }
+/* Little room: what a step does goes under its number. */
+@container (max-width: 760px) {
+  .arx-stairs { grid-auto-columns: minmax(68px, 1fr); }
+  .arx-lab { display: block; }
+  .arx-lab b { display: block; margin-top: 5px; }
+}
+
+/* The versions: the one that comes, the one to go back to. */
+.arx-ver {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px; gap: 0 16px; align-items: start; padding: 12px 0;
+  border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12.8px;
+}
+.arx-ver:first-child { padding-top: 0; border-top: 0; }
+.arx-who { min-width: 0; }
+.arx-who b { display: block; font-weight: 560; color: var(--text); }
+.arx-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-3); }
+.arx-what { min-width: 0; }
+.arx-img { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; line-height: 20px; color: var(--text); }
+.arx-pods { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 5px; font-size: 12.5px; color: var(--text-2); }
+.arx-pods > span:not(:only-child) { margin-left: 5px; }
+.arx-pod { width: 11px; height: 11px; border-radius: 50%; background: var(--text-3); }
+.arx-pod.wait { background: none; box-shadow: inset 0 0 0 1.75px var(--r-amber); }
+.arx-pod.bad { background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
+.arx-tr { text-align: right; }
+.arx-tr b { display: block; font-size: 17px; font-weight: 590; line-height: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.arx-tr span { font-size: 12.5px; color: var(--text-3); }
+
+/* An analysis in a list: a dot, its name, how it goes, and a line under them. */
+.arx-run, .arx-item { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 0 10px; align-items: center; font-size: 12.8px; }
+.arx-run { min-height: 30px; }
+.arx-run small, .arx-item small { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-3); }
+.arx-run small { margin: -3px 0 6px; }
+.arx-run .rlink {
+  justify-self: start; max-width: 100%; padding: 0; border: 0; overflow: hidden; background: none; color: var(--text); font: inherit; font-weight: 540;
+  text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px;
+}
+.arx-run .rlink:hover { text-decoration-color: currentColor; }
+.arx-run .s, .arx-item .s { color: var(--text-2); }
+.arx-run .s.crit, .arx-item .s.crit, .arx-metric .top .s.crit { font-weight: 540; color: var(--critical-text); }
+.arx-run .s.warn, .arx-item .s.warn, .arx-metric .top .s.warn { font-weight: 540; color: var(--warning-text); }
+.arx-dot { flex: none; width: 7px; height: 7px; margin: 0 1px; border-radius: 50%; background: var(--text-3); }
+.arx-dot.crit { background: var(--r-row-ember); box-shadow: 0 0 7px 1px var(--r-row-ember-halo); }
+.arx-dot.warn { background: none; box-shadow: inset 0 0 0 1.5px var(--warning-text); }
+.arx-dot.wait { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+
+/* The tab: the analyses at the left, the metrics of the one chosen at the right. */
+.arx-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+.arx-list { min-height: 0; display: flex; flex-direction: column; padding-top: 6px; border-right: var(--border) solid var(--line); }
+.arx-item { height: 52px; margin: 0 6px; padding: 6px 14px 6px 18px; grid-template-rows: 20px 18px; border-radius: var(--r-radius-row); cursor: pointer; }
+.arx-item:hover { background: var(--hover-wash); }
+.arx-item.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.arx-item b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; color: var(--text); }
+.ag-one.arx-one .sub { margin-bottom: 4px; }
+.arx-one .arx-object { margin: 0 0 16px; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-3); overflow-wrap: anywhere; }
+.arx-one > .arx-raw { margin: 0 0 16px; }
+.arx-metric { padding: 14px 0; border-top: var(--border) solid var(--r-slab-line-soft); }
+.arx-metric .top { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.arx-metric .top b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; color: var(--text); }
+.arx-metric .top .k { flex: none; font-size: 12.5px; color: var(--text-3); }
+.arx-metric .top .s { flex: none; margin-left: auto; font-size: 12.8px; }
+.arx-metric .top .s:not(.crit, .warn) { color: var(--text-2); }
+.arx-marks { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 19px; font-size: 12.5px; color: var(--text-3); }
+.arx-marks > span:not(:only-child) { margin-left: 6px; }
+.arx-m { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; background: var(--r-slab-wash-2); color: var(--text-2); }
+.arx-m.bad { background: var(--r-alarm); color: var(--r-on-alarm); }
+.arx-metric .msg { margin: 9px 0 0 19px; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+
+/* ---------- An ApplicationSet of Argo CD (src/ui/application_set.rs) ---------- */
+.aps-gen { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 16px; padding: 7px 0; border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12.8px; }
+.aps-gen:first-child { padding-top: 0; border-top: 0; }
+.aps-gen b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; color: var(--text); }
+.aps-gen.nested b { padding-left: 14px; font-weight: 440; }
+.aps-gen span { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.aps-gen .mono { font-size: 12px; line-height: 18px; }
+.aps-gen small { grid-column: 2; font-size: 12.5px; line-height: 18px; color: var(--text-3); overflow-wrap: anywhere; }
+.ag-few-row > .aps-sync { text-align: left; }
+.aps-grid { grid-template-columns: minmax(180px, 1.2fr) 128px 128px 128px minmax(0, 1.4fr); }
+.aps-grid.flat { grid-template-columns: minmax(180px, 1.2fr) 128px 128px minmax(0, 1.4fr); }
+.aps-grid > .aps-wait { color: var(--text); }
+.aps-stage { display: flex; align-items: flex-end; gap: 10px; height: 34px; padding: 0 24px 6px; font-size: 13px; line-height: 18px; }
+.aps-stage b { flex: none; font-weight: 560; color: var(--text); }
+.aps-stage span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-3); }
+
+/* Less room. */
+@container (max-width: 1000px) {
+  .arx-cols { grid-template-columns: 280px minmax(0, 1fr); }
+  .aps-grid { grid-template-columns: minmax(160px, 1.2fr) 112px 112px 112px minmax(0, 1.2fr); }
+  .aps-grid.flat { grid-template-columns: minmax(160px, 1.2fr) 112px 112px minmax(0, 1.2fr); }
+}
+@container (max-width: 780px) {
+  .arx-cols { grid-template-columns: 240px minmax(0, 1fr); }
+  .aps-grid { grid-template-columns: minmax(150px, 1fr) 112px 112px 112px; }
+  .aps-grid.flat { grid-template-columns: minmax(150px, 1fr) 112px 112px; }
+}

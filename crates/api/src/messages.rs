@@ -653,6 +653,13 @@ pub enum Event {
         /// Where its versions stand.
         state: RolloutState,
     },
+    /// The analyses and the versions of the Rollout of Argo Rollouts open in the detail
+    /// ([`crate::argo_rollout`]): sent when they are read, then each time they are read again.
+    /// Never sent for a Rollout with nothing in progress and no analysis.
+    RolloutRunsUpdated {
+        /// The Rollout and what was read.
+        update: crate::argo_rollout::RolloutRunsUpdate,
+    },
     /// The way of a request to the Service, or through the Ingress or the HTTPRoute, open in the
     /// detail ([`crate::reach`]): sent when it opens, once it is read, then each time it is
     /// read again.
@@ -1935,6 +1942,7 @@ mod tests {
                 rollback: None,
                 application: None,
                 finalizer: None,
+                rollout: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

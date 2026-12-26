@@ -111,6 +111,10 @@ raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-rai
 `tests/application.rs` writes what an Argo CD Application deploys and deployed,
 and the popup that takes it back (`application-resources`, `application-history`,
 `application-popup`...), by day and by night, and at 1100 x 760 in every language.
+`tests/argo_rollout.rs` writes a Rollout and an ApplicationSet: a canary that waits, aborted, a
+blue-green, the analyses, the popup of an order, a generator that fails, the steps
+(`rollout-canary`, `rollout-aborted`, `rollout-popup-promote`, `application-set-steps`...), by day
+and by night, in German and at 1100 x 700.
 `tests/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
 nothing, a refusal, its tabs and unfolded rows (`upgrade`, `upgrade-calm`, `upgrade-refused`...),
 by day and by night, and at 1100 x 700 in every language.
@@ -556,6 +560,11 @@ src/
                `docs/behaviour.md`): ArgoTabs (filter, rows chosen, scrolls), the rows and their
                order, what is refused, the keys
   argo_tabs/tests.rs  its tests
+  argo_rollout.rs what a Rollout of Argo Rollouts says (G8 to G12), as plain data: the orders of
+               where it stands, its sentence, its steps, its analyses, the rows and the lines of
+               the popup of an order; argo_rollout/tests.rs, its tests
+  application_set.rs why an ApplicationSet creates nothing, and its Applications by step (G13 to
+               G15), as plain data; application_set/tests.rs, its tests
   cert_manager.rs  the Certificates as plain data: the counts of their sidebar entry,
                expiry windows, tones
   why_chain.rs the one model of the shared "Why?" and its adapters (the chain of
@@ -567,6 +576,8 @@ src/
                chain, the multi-track chain and S4, the twelve contexts of the picker
   fixture/helm.rs      invented Helm releases
   fixture/argo.rs      an invented Application: its resources, its versions, its popup
+  fixture/argo_rollout.rs  an invented Rollout: a canary that waits, aborted, a blue-green
+  fixture/application_set.rs  two invented ApplicationSets: one that fails, one by steps
   fixture/overview.rs  the Overview data of the fixtures (summary and series)
   fixture/fleet.rs     the Nodes and Pods of the fixtures, and the pages of a review
   ui/
@@ -598,6 +609,9 @@ src/
                  rules, and the links "Who may talk to it" and "See who may come in"
     sizing.rs    the right-sizing page: tabs, filter row, what could not be read, sentence, rows
                  with their bars, the containers and the YAML of the unfolded one
+    argo_rollout.rs a Rollout in its Overview (sentence, steps, versions, analyses), the tab
+                 "Analyses", and what the popup of an order adds
+    application_set.rs an ApplicationSet in its Overview, and the tab "Applications"
     argo_tabs.rs the tabs "Resources" and "History" of an Application, their short form in its
                  Overview, and the rows of the popup that takes it back
     upgrade.rs   the page before an upgrade: tabs, target, sentence, versions, rows, and its
@@ -673,6 +687,8 @@ assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; a
 assets/deletion.css  the sections of the finalizers of an object that is being deleted; appended
                      after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
+assets/rollouts.css  a Rollout and an ApplicationSet: steps, versions, analyses, generators;
+                     appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it

@@ -179,6 +179,9 @@ mod protected;
 // The way of a request from the Service or the Ingress open in the detail (uses kd-core
 // `reach`).
 mod reach;
+// The analyses of the Rollout of Argo Rollouts open in the detail (uses kd-core
+// `argo_rollout`).
+mod argo_runs;
 // The versions of the Deployment open in the detail (uses kd-core `rollout`).
 mod rollout;
 // The CPU and memory of the past, read from the Prometheus of the cluster (uses kd-core

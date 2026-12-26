@@ -397,6 +397,11 @@ fn the_cells_of_the_list_read_the_strategy_and_the_status_only() {
     };
     assert_eq!(cells(&canary()), (json!("5/8"), json!(20)));
     assert_eq!(cells(&blue_green()), (Value::Null, Value::Null));
+    // The column says percent, whatever the whole is.
+    let mut thousand = canary();
+    thousand["spec"]["strategy"]["canary"]["trafficRouting"]["maxTrafficWeight"] = json!(1_000);
+    thousand["status"]["canary"]["weights"]["canary"]["weight"] = json!(125);
+    assert_eq!(cells(&thousand), (json!("5/8"), json!(12.5)));
 }
 
 #[test]

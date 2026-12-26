@@ -279,6 +279,16 @@ async fn the_popup_says_what_happens_to_the_traffic() {
     assert_eq!((promote.revision, promote.stops_at), (Some(13), Some(5)));
     assert!(promote.canary && !promote.by_pods && !promote.skips_analyses);
 
+    // `maxTrafficWeight`: the popup knows what the whole is.
+    let thousand = with(
+        canary(),
+        "/spec/strategy/canary/trafficRouting/maxTrafficWeight",
+        json!(1000),
+    );
+    let full = shown(&thousand, RolloutOrder::PromoteFull).await;
+    assert_eq!((full.weight, full.max_weight), (Some((20, 1000)), 1000));
+    assert_eq!(promote.max_weight, 100);
+
     let full = shown(&canary(), RolloutOrder::PromoteFull).await;
     assert_eq!((full.weight, full.stops_at), (Some((20, 100)), None));
     assert!(full.skips_analyses);
@@ -339,7 +349,8 @@ async fn each_refusal_sends_nothing() {
         // The popup was opened before: the button is refused too.
         let button = send_order(&server, &object(), order, &RolloutFacts::default(), NOW)
             .await
-            .expect_err("no order");
+            .expect_err("no order")
+            .refused;
         for refused in [popup, button] {
             assert_eq!(refused.code, code, "{order:?}");
             assert_eq!(
@@ -361,7 +372,7 @@ async fn a_rollout_that_moved_since_the_popup_is_not_promoted() {
         let refused = send_order(&server, &object(), RolloutOrder::Promote, &facts, NOW)
             .await
             .expect_err("a conflict");
-        assert_eq!(refused.code, Code::WriteConflict);
+        assert_eq!(refused.refused.code, Code::WriteConflict);
         assert!(changes(&server).is_empty());
     }
     // An abort is about the version, not about its step.
@@ -378,7 +389,7 @@ async fn a_rollout_that_moved_since_the_popup_is_not_promoted() {
     )
     .await
     .expect_err("another version");
-    assert_eq!(refused.code, Code::WriteConflict);
+    assert_eq!(refused.refused.code, Code::WriteConflict);
 }
 
 #[tokio::test]
@@ -396,8 +407,9 @@ async fn a_refused_change_is_said_and_not_sent_to_the_object() {
     let refused = send_order(&server, &object(), RolloutOrder::Abort, &facts, NOW)
         .await
         .expect_err("refused");
+    assert!(refused.on_status, "the right of rollouts/status");
     assert_eq!(
-        (refused.code, refused.status),
+        (refused.refused.code, refused.refused.status),
         (Code::WriteForbidden, Some(403))
     );
     assert_eq!(changes(&server).len(), 1);
