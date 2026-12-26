@@ -692,6 +692,9 @@ fn now(view: &View, breaking: &Breaking) -> Element {
             if let Some(more) = &breaking.more {
                 p { class: "rest", "{more}" }
             }
+            for (index , line) in breaking.skipped.iter().enumerate() {
+                p { key: "{index}", class: "rest", "{line}" }
+            }
         }
     }
 }

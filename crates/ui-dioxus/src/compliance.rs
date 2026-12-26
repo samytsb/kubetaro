@@ -583,6 +583,7 @@ impl<'a> Reader<'a> {
             PolicyUnknown::NeverAudited => keys::UNKNOWN_NEVER_AUDITED,
             PolicyUnknown::NotChecked => keys::UNKNOWN_NOT_CHECKED,
             PolicyUnknown::NoReport => keys::UNKNOWN_NO_REPORT,
+            PolicyUnknown::Skipped => keys::UNKNOWN_SKIPPED,
             PolicyUnknown::NotAllRead => keys::UNKNOWN_NOT_ALL_READ,
             PolicyUnknown::ListCut => keys::UNKNOWN_LIST_CUT,
             PolicyUnknown::NoReports => keys::UNKNOWN_NO_REPORTS,

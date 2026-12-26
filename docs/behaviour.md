@@ -3964,9 +3964,9 @@ percentage, no grade, no green and no red anywhere.
 - "No result" is never "respected". A rule nobody is known to break is respected only when a report,
   or the audit of Gatekeeper, says that it was checked. If not, the page gives the reason: it is
   only checked when an object arrives, the audit has not looked at it yet, no report speaks of it,
-  the cluster keeps no report, some reports are not read yet, they could not be read, its engine
-  says that it is not ready, its engine could not check everything, or its engine does not apply it
-  any more.
+  the reports only speak of objects that its engine left out, the cluster keeps no report, some
+  reports are not read yet, they could not be read, its engine says that it is not ready, its engine
+  could not check everything, or its engine does not apply it any more.
 - Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
@@ -3981,6 +3981,11 @@ that break it with what the engine says, its exceptions, what it applies to, its
 not have the same mode, who manages it, and its YAML. An object opens its workload, on a click.
 - The objects that the engine could not check are in a part of their own, with its message: nothing
   is known of them, so they are in no count and in no list of who breaks the rule.
+- Its engine can also leave objects out: an exception covers them, or a condition of the rule passes
+  them over. The page says how many the reports it read name, next to what is respected, since they
+  may break the rule. It names the exception when the engine does and when it is one of this rule,
+  and says when its date is past: the reports of Kyverno can go on with it, while Kyverno refuses
+  what arrives.
 - A workload that breaks a rule of Gatekeeper several times has one row with all the reasons. The
   title of the table counts the rows, and the sentence above counts the violations (X12).
 - The page has no word of CEL or of Rego: they are in the YAML.
@@ -4024,7 +4029,8 @@ through the simple popup (L8), one rule at a time.
   do not respect it today. It says that what runs keeps running, and that these ones are refused at
   their next change, or when their Pods are made again. A rule of Kyverno may let what breaks it
   already be changed (`allowExistingViolations`): the popup says so, and that the Pods made again are
-  refused all the same. When nobody knows who breaks the rule, it says that, and why.
+  refused all the same. When nobody knows who breaks the rule, it says that, and why. It says how
+  many objects its engine left out, as the page does (X13).
 - The namespaces with a mode of their own keep it, and the popup names them.
 - A rule with several parts of different modes is said "Bloque en partie", and the change gives them
   all the same one.

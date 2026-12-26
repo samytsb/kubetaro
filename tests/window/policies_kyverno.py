@@ -723,6 +723,15 @@ def play(window, cluster):
         window.click("YAML", role="page tab")
         window.see("orValue")
 
+    with window.step("a rule says how many workloads an exception kept out of its reports (X13)"):
+        cluster.wait("no report leaves out the workload of the exception",
+                     lambda: reported(cluster, TEAM, "excused") == "skip", 180)
+        rules(window)
+        reread(window, "the rule is not there any more", lambda: rule(window, TEAM))
+        open_rule(window, TEAM)
+        window.see(re.compile(r"Dans les rapports lus, 1 objet n'a pas été vérifié : "
+                              r"l'exception \S+/kd-it-new-excused l'a laissé de côté\."), timeout=60)
+
     with window.step("from a rule to the workload that breaks it, and back (X9, X13)"):
         open_rule(window, TEAM)
         window.click("bare", role="push button")

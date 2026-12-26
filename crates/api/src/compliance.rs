@@ -330,6 +330,8 @@ pub enum PolicyUnknown {
     NotChecked,
     /// No report that was read speaks of it.
     NoReport,
+    /// Those that do only speak of objects its engine left out ([`PolicyRule::skipped`]).
+    Skipped,
     /// Reports with broken rules were not read yet: they may speak of it.
     NotAllRead,
     /// The constraint lists fewer violations than it counts, and none of the listed ones is in
@@ -436,6 +438,20 @@ pub struct PolicyRule {
     /// The first ones its engine could not check: nothing is known of them, and they are in no
     /// count.
     pub unchecked: Vec<RuleObject>,
+    /// Those its engine left out, by what it names.
+    pub skipped: Vec<PolicySkipped>,
+}
+
+/// Objects an engine did not check because it left them out: whether they break the rule is not
+/// known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicySkipped {
+    /// How many, in the reports that were read.
+    pub objects: u32,
+    /// The exception the engine names, `namespace/name`. `None`: it names none of this rule.
+    pub exception: Option<String>,
+    /// The end of this exception has passed.
+    pub ended: bool,
 }
 
 // ---------------------------------------------------------------- the exceptions

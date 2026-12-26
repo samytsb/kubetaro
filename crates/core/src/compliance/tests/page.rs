@@ -427,7 +427,7 @@ async fn each_rule_of_kyverno_has_who_breaks_it_or_why_nobody_knows() {
     let owed = |debtor: &Debtor| debtor.debts.iter().any(|debt| debt.rule == wrong.key);
     assert!(!report.debtors.iter().any(owed));
     // Skipped is not checked.
-    assert_eq!(finding(&report, "unseen"), unknown(PolicyUnknown::NoReport));
+    assert_eq!(finding(&report, "unseen"), unknown(PolicyUnknown::Skipped));
     let names: Vec<&str> = report
         .rules
         .iter()
@@ -590,6 +590,127 @@ async fn a_rule_of_kyverno_that_was_deleted_is_not_one_of_another_tool() {
     // It may be there: the app could not read the rules.
     let refused = FakeResponse::kube_status(403, "Forbidden", "no");
     assert_eq!(others(refused).await, ["labels", "shell"]);
+}
+
+/// The reports left them out: they are not checked, and the page says why when it can.
+#[tokio::test(start_paused = true)]
+async fn what_an_engine_left_out_is_counted_with_the_exception_it_names() {
+    const HOST: &str = "KyvernoValidatingPolicy";
+    let skip = "rule is skipped due to policy exception:";
+    let exception = |name: &str, spec: Value| {
+        json!({"kind": "PolicyException", "metadata": {"name": name, "namespace": "shop",
+            "uid": UID}, "spec": spec})
+    };
+    let mut db = json!({
+        "kind": "PolicyReport", "metadata": {"name": "r", "namespace": "shop"},
+        "scope": {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db",
+            "namespace": "shop"},
+        "results": [
+            {"source": HOST, "policy": "host", "result": "pass"},
+            {"source": "kyverno", "policy": "labels", "rule": "team", "result": "skip",
+                "properties": {"exceptions": "known"}},
+            {"source": "kyverno", "policy": "requests", "rule": "cpu", "result": "skip",
+                "message": "preconditions not met"},
+            // One part of it was checked.
+            {"source": "kyverno", "policy": "parts", "rule": "a", "result": "skip"},
+            {"source": "kyverno", "policy": "parts", "rule": "b", "result": "pass"},
+        ],
+    });
+    db["results"][0]["properties"] = Value::Null;
+    let of = |about, results: &[(&str, &str, &str, &str)]| report(about, results);
+    let ended = format!("{skip} shop/ended");
+    let kinds = served(true, false);
+    let policies = ["labels", "requests", "parts"].map(|name| cluster_policy(name, "Audit"));
+    let at = |name: &str| format!("{REPORTS}/namespaces/shop/policyreports/{name}");
+    let server = server(vec![
+        (format!("{OLD}/v1/clusterpolicies"), list_of(&policies)),
+        (
+            format!("{NEW}/validatingpolicies"),
+            list_of(&[validating_policy("host", json!(["Deny"]))]),
+        ),
+        (
+            format!("{NEW}/policyexceptions"),
+            list_of(&[exception(
+                "ended",
+                json!({"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}],
+                    "expiresAt": "2026-12-01T00:00:00Z"}),
+            )]),
+        ),
+        (
+            format!("{OLD}/v2/policyexceptions"),
+            list_of(&[exception(
+                "known",
+                json!({"exceptions": [{"policyName": "labels", "ruleNames": ["*"]}],
+                    "match": {"any": []}}),
+            )]),
+        ),
+        (
+            format!("{REPORTS}/policyreports"),
+            heads(&[
+                ("api", ("Deployment", "api"), 0),
+                ("pod", ("Pod", "api-5d8f7c9b6-xk2lp"), 0),
+                ("gateway", ("Deployment", "api-gateway"), 1),
+                ("db", ("StatefulSet", "db"), 0),
+                ("gone", ("Pod", "old-1"), 0),
+            ]),
+        ),
+        (format!("{REPORTS}/clusterpolicyreports"), heads(&[])),
+        (
+            at("api"),
+            of(("Deployment", "api"), &[(HOST, "host", "skip", &ended)]),
+        ),
+        (
+            at("pod"),
+            of(
+                ("Pod", "api-5d8f7c9b6-xk2lp"),
+                &[(HOST, "host", "skip", &ended)],
+            ),
+        ),
+        (
+            at("gateway"),
+            of(
+                ("Deployment", "api-gateway"),
+                &[
+                    (HOST, "host", "skip", &format!("{skip} shop/of-witness")),
+                    ("kyverno", "labels", "fail", "the label team is missing"),
+                    ("kyverno", "labels", "skip", ""),
+                ],
+            ),
+        ),
+        (at("db"), FakeResponse::json(200, &db.to_string())),
+        (
+            at("gone"),
+            of(("Pod", "old-1"), &[(HOST, "host", "skip", &ended)]),
+        ),
+    ]);
+    let found = read_definitions(&server, &PolicyKinds::of(&kinds), &[]).await;
+    assert_eq!(found.missing, []);
+    let read = reports(&server, &kinds, 100).await;
+    let report = page(&found, &read, &kinds);
+    let skipped = |name: &str| {
+        let rule = report.rules.iter().find(|rule| rule.key.name == name);
+        let own = rule.expect("the rule").skipped.iter();
+        own.map(|own| (own.objects, own.exception.as_deref(), own.ended))
+            .collect::<Vec<_>>()
+    };
+    // The Deployment and its Pod are one. An exception the app does not know is not named.
+    assert_eq!(
+        skipped("host"),
+        [(1, Some("shop/ended"), true), (1, None, false)]
+    );
+    assert_eq!(
+        finding(&report, "host"),
+        PolicyFinding::Respected { at: None }
+    );
+    assert!(!format!("{report:?}").contains("witness"));
+    // What breaks another part of the rule is counted there.
+    assert_eq!(skipped("labels"), [(1, Some("shop/known"), false)]);
+    assert_eq!(skipped("requests"), [(1, None, false)]);
+    assert_eq!(
+        finding(&report, "requests"),
+        PolicyFinding::Unknown(PolicyUnknown::Skipped)
+    );
+    assert_eq!(skipped("parts"), []);
 }
 
 #[test]

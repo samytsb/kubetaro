@@ -145,6 +145,8 @@ pub mod keys {
     pub const UNKNOWN_NOT_CHECKED: &str = "compliance.unknown.not_checked";
     /// "no report speaks of it".
     pub const UNKNOWN_NO_REPORT: &str = "compliance.unknown.no_report";
+    /// "the reports only speak of objects left out".
+    pub const UNKNOWN_SKIPPED: &str = "compliance.unknown.skipped";
     /// "some reports are not read yet".
     pub const UNKNOWN_NOT_ALL_READ: &str = "compliance.unknown.not_all_read";
     /// "none listed here, and the list is cut".
@@ -185,6 +187,13 @@ pub mod keys {
     pub const RULE_VIOLATIONS: &str = "compliance.rule.violations";
     /// "Everything it checked respects it.".
     pub const RULE_RESPECTED: &str = "compliance.rule.respected";
+    /// "In the reports read, {count} objects were not checked: its engine left them out."
+    /// (counted).
+    pub const RULE_SKIPPED: &str = "compliance.rule.skipped";
+    /// The same with what left them out: "the exception {name} left them out." (counted).
+    pub const RULE_SKIPPED_EXCEPT: &str = "compliance.rule.skipped_except";
+    /// The same: "the exception {name} left them out, though its end has passed." (counted).
+    pub const RULE_SKIPPED_ENDED: &str = "compliance.rule.skipped_ended";
     /// "Nobody knows who breaks it: {why}.".
     pub const RULE_UNKNOWN: &str = "compliance.rule.unknown";
     /// "It blocks: what does not respect it is refused.".
@@ -512,6 +521,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::UNKNOWN_NEVER_AUDITED,
     keys::UNKNOWN_NOT_CHECKED,
     keys::UNKNOWN_NO_REPORT,
+    keys::UNKNOWN_SKIPPED,
     keys::UNKNOWN_NOT_ALL_READ,
     keys::UNKNOWN_LIST_CUT,
     keys::UNKNOWN_NO_REPORTS,
@@ -532,6 +542,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::RULE_OBJECTS,
     keys::RULE_VIOLATIONS,
     keys::RULE_RESPECTED,
+    keys::RULE_SKIPPED,
+    keys::RULE_SKIPPED_EXCEPT,
+    keys::RULE_SKIPPED_ENDED,
     keys::RULE_UNKNOWN,
     keys::NOW_BLOCK,
     keys::NOW_PART,

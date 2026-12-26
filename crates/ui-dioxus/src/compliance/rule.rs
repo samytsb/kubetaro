@@ -7,7 +7,7 @@ use kd_api::UnixMillis;
 use kd_api::compliance::{
     ComplianceReport, ExceptionCovers, ExceptionFor, ExceptionPlace, ExceptionWorks, PolicyDoes,
     PolicyException, PolicyFinding, PolicyHealth, PolicyManager, PolicyOverride, PolicyPart,
-    PolicyRule, PolicyStance, PolicyTargets,
+    PolicyRule, PolicySkipped, PolicyStance, PolicyTargets,
 };
 use kd_catalog::Catalog;
 use kd_catalog::compliance::keys;
@@ -77,6 +77,8 @@ pub struct Card {
     pub mode: Mode,
     /// The answer in one or two sentences.
     pub lede: String,
+    /// How many objects its engine left out, and what left them out.
+    pub skipped: Vec<String>,
     /// What it checks, by whoever wrote it.
     pub says: String,
     /// "What Kyverno says".
@@ -160,6 +162,7 @@ impl Reader<'_> {
         Card {
             mode: self.mode(rule),
             lede: self.lede(rule, tool),
+            skipped: self.skipped(rule),
             says: safe(if rule.says.is_empty() {
                 &rule.title
             } else {
@@ -205,6 +208,20 @@ impl Reader<'_> {
             }
         };
         format!("{found} {now}")
+    }
+
+    /// "In the reports read, 1 object was not checked: the exception team/old left it out."
+    pub(super) fn skipped(&self, rule: &PolicyRule) -> Vec<String> {
+        let own = |skipped: &PolicySkipped| {
+            let name = safe(skipped.exception.as_deref().unwrap_or_default());
+            let key = match (&skipped.exception, skipped.ended) {
+                (None, _) => keys::RULE_SKIPPED,
+                (Some(_), false) => keys::RULE_SKIPPED_EXCEPT,
+                (Some(_), true) => keys::RULE_SKIPPED_ENDED,
+            };
+            self.words.counted(key, skipped.objects, &[("name", &name)])
+        };
+        rule.skipped.iter().map(own).collect()
     }
 
     /// What the rule does now.

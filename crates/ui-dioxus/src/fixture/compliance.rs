@@ -100,6 +100,7 @@ fn rule(family: PolicyFamily, name: &str, title: &str, mode: PolicyMode) -> Poli
         finding: PolicyFinding::Respected { at: None },
         objects: Vec::new(),
         unchecked: Vec::new(),
+        skipped: Vec::new(),
     }
 }
 

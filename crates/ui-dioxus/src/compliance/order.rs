@@ -358,6 +358,8 @@ pub struct Breaking {
     pub objects: Vec<(String, String, String)>,
     /// "and 12 more".
     pub more: Option<String>,
+    /// How many objects its engine left out: they may be refused too.
+    pub skipped: Vec<String>,
 }
 
 /// What the popup of an order says beside the recap of every popup.
@@ -471,13 +473,18 @@ impl Reader<'_> {
 
     /// Who breaks the rule now, by what the page read: what "Block" would refuse.
     fn breaking(&self, rule: Option<&PolicyRule>) -> Breaking {
-        let only = |title: String| Breaking {
-            title,
-            ..Breaking::default()
-        };
         let Some(rule) = rule else {
             let why = self.text(keys::UNKNOWN_READING);
-            return only(self.with(keys::NOW_UNKNOWN, &[("why", &why)]));
+            return Breaking {
+                title: self.with(keys::NOW_UNKNOWN, &[("why", &why)]),
+                ..Breaking::default()
+            };
+        };
+        let skipped = self.skipped(rule);
+        let only = |title: String| Breaking {
+            title,
+            skipped: skipped.clone(),
+            ..Breaking::default()
         };
         let title = match rule.finding {
             PolicyFinding::Objects { total, .. } => {
@@ -509,6 +516,7 @@ impl Reader<'_> {
             title,
             objects: rule.objects.iter().map(row).collect(),
             more,
+            skipped,
         }
     }
 
