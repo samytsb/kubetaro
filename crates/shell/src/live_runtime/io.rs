@@ -1375,7 +1375,7 @@ pub(super) fn transport_to(
 /// Follows the renewals of the credentials of a running session, whose user is `user`. After
 /// each one the cluster is asked whose they are, and only then is the session said to be
 /// connected again: what was confirmed as `user` waits for the answer (asked again after
-/// `pause` while there is none). Ends when it is somebody else.
+/// `pause` while none is sure). Ends when it is somebody else.
 async fn renewed_as_another(
     mut progress: watch::Receiver<AuthProgress>,
     transport: Arc<dyn ApiTransport>,
@@ -1386,19 +1386,18 @@ async fn renewed_as_another(
     while progress.changed().await.is_ok() {
         // `Failed` waits for the next renewal: the progress follower says it.
         while matches!(*progress.borrow_and_update(), AuthProgress::Idle) {
-            let confirmed = match self_subject_review(&*transport).await {
-                Ok(IdentityCheck::Confirmed(identity)) => Some(identity),
-                Ok(IdentityCheck::Unavailable) => None,
-                Err(error) if gives_no_answer(error.code()) => {
-                    tokio::time::sleep(pause).await;
-                    continue;
-                }
-                Err(_) => None,
-            };
-            if progress.has_changed().unwrap_or(false) {
-                // Renewed again meanwhile: the answer may be about the ones before.
+            let review = self_subject_review(&*transport).await;
+            let no_answer = matches!(&review, Err(error) if gives_no_answer(error.code()));
+            // Renewed again meanwhile, maybe by the review itself: the answer may be about the
+            // ones before.
+            if no_answer || progress.has_changed().unwrap_or(false) {
+                tokio::time::sleep(pause).await;
                 continue;
             }
+            let confirmed = match review {
+                Ok(IdentityCheck::Confirmed(identity)) => Some(identity),
+                Ok(IdentityCheck::Unavailable) | Err(_) => None,
+            };
             if confirmed != user {
                 return;
             }
@@ -1709,6 +1708,7 @@ fn takes_context(code: Code) -> bool {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
     use kd_core::live::{
@@ -1917,6 +1917,67 @@ mod tests {
             .expect("the session of jane ends")
             .expect("no panic");
         assert!(engine.try_recv().is_err(), "nothing said for bob");
+    }
+
+    /// A plugin whose tokens are over as soon as they are given: it runs again at each
+    /// request, the first [`ShortLived::RUNS`] ones.
+    struct ShortLived {
+        progress: watch::Sender<AuthProgress>,
+        runs: AtomicUsize,
+    }
+
+    impl ShortLived {
+        const RUNS: usize = 20;
+    }
+
+    impl CredentialSource for ShortLived {
+        fn current(&self) -> BoxFuture<'_, Result<Credentials, AuthError>> {
+            if self.runs.fetch_add(1, Ordering::Relaxed) < Self::RUNS {
+                self.progress.send_replace(AuthProgress::Idle);
+            }
+            Box::pin(async { Ok(Credentials::anonymous()) })
+        }
+
+        fn refresh(&self, _reason: RefreshReason) -> BoxFuture<'_, Result<Credentials, AuthError>> {
+            self.current()
+        }
+
+        fn cancel(&self) {}
+
+        fn progress(&self) -> watch::Receiver<AuthProgress> {
+            self.progress.subscribe()
+        }
+    }
+
+    /// The review itself can run the login plugin: the next one waits, or the plugin would
+    /// run without end.
+    #[tokio::test]
+    async fn a_review_that_renews_the_credentials_is_not_sent_again_at_once() {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::post("/apis/authentication.k8s.io/v1/selfsubjectreviews"),
+            FakeResponse::json(201, r#"{"status":{"userInfo":{"username":"jane"}}}"#),
+        );
+        let source = Arc::new(ShortLived {
+            progress: watch::channel(AuthProgress::Idle).0,
+            runs: AtomicUsize::new(0),
+        });
+        let (inputs, _engine) = crossbeam_channel::unbounded();
+        let another_user = renewed_as_another(
+            source.progress(),
+            Arc::new(AuthorizedTransport::new(
+                Arc::new(server.clone()),
+                source.clone(),
+            )),
+            Some(ConfirmedIdentity::new("jane", [])),
+            inputs,
+            Duration::from_secs(3_600),
+        );
+        source.progress.send_replace(AuthProgress::Idle);
+        tokio::time::timeout(Duration::from_millis(100), another_user)
+            .await
+            .expect_err("it goes on with the session");
+        assert_eq!(server.requests().len(), 1);
     }
 
     /// The banner built from the error `current` returned has the stderr before the
