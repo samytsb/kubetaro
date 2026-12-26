@@ -153,12 +153,13 @@ impl ResourceSpec {
 }
 
 /// One segment of a path that needs no escape: 1 to 253 visible ASCII characters, none of
-/// which ends the segment or starts an escape, and not a relative segment.
+/// which ends the segment (for some proxies, `\` is a `/`) or starts an escape, and not a
+/// relative segment.
 fn check_segment(name: &str) -> Result<(), ResourcePathError> {
     let valid_length = !name.is_empty() && name.len() <= 253;
     let valid_characters = name
         .bytes()
-        .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'/' | b'%' | b'?' | b'#'));
+        .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'/' | b'\\' | b'%' | b'?' | b'#'));
     if valid_length && valid_characters && name != "." && name != ".." {
         Ok(())
     } else {

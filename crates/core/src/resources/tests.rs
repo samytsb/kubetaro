@@ -600,6 +600,7 @@ async fn an_object_whose_name_holds_a_colon_is_read() {
         ".",
         "..",
         "../secrets",
+        "..\\secrets",
         "a/b",
         "a%2fb",
         "a?x",
