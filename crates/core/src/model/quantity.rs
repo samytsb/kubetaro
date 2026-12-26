@@ -21,6 +21,13 @@ pub fn memory_mib(text: &str) -> Option<u32> {
     Quantity::parse(text)?.rounded_up(1, MIB)
 }
 
+/// A quantity of storage in bytes (`10Gi` is 10737418240).
+pub fn bytes(text: &str) -> Option<u64> {
+    let quantity = Quantity::parse(text)?;
+    let above = quantity.digits.checked_mul(quantity.scale)?;
+    u64::try_from(above.div_ceil(quantity.divisor)).ok()
+}
+
 /// One number over another one, exactly: how far a metric is from its target, or what is used
 /// of a limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

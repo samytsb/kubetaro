@@ -176,8 +176,10 @@ The app sends these requests for as long as a context is connected, on any scree
 - **The CPU and memory used.** When discovery lists `metrics.k8s.io` (metrics-server), two
   GETs, `/apis/metrics.k8s.io/v1beta1/nodes` and `/apis/metrics.k8s.io/v1beta1/pods`,
   every 30 s, or every minute above 1 000 Pods.
-  - When discovery does not list it, no request is sent. When discovery failed, one try
-    tells; a cluster that does not serve it is asked again every 5 minutes.
+  - When discovery does not list it, neither is sent. When discovery failed, one try tells.
+  - While the cluster does not serve it, one GET of `/apis/metrics.k8s.io/v1beta1` every 5
+    minutes (a few hundred bytes) tells whether it does now, so that a metrics-server
+    installed or started later is found. It stops at the first answer.
   - When the Pods of every namespace are refused (403), they are read in the namespaces the
     app watches, one GET each (`/apis/metrics.k8s.io/v1beta1/namespaces/<ns>/pods`), at
     most about twelve requests a minute. A refused read is asked again after skipping ten
@@ -295,7 +297,21 @@ The app sends these requests for as long as a context is connected, on any scree
     for one hour, every 10 minutes for 24 hours and every hour for 7 days, and stop when you
     leave the object. An answer has 20 s and 1 MiB at most. After a failure they wait 2
     minutes, after a refusal 10.
-  - The numbers stay in memory. They are never written on disk nor given to the assistant.
+  - **How full the volumes are.** While the list of the PersistentVolumeClaims or the detail of
+    one shows, one GET to the same `query_range`, for the last 24 hours of the claims of the
+    namespaces shown (of every namespace above 40): what the kubelets say of the bytes and of
+    the inodes of each volume. It is sent again every 5 minutes, and stops when you leave the
+    list. An answer has 20 s and 8 MiB at most. After a failure it waits 2 minutes, after a
+    refusal 10. The detail of a claim sends one more for its curve, at the pace of the charts
+    above. The queries hold the namespaces shown, and the name of the claim that is open. The
+    kubelets are never asked through the Nodes.
+  - **The volumes nearly full, for "Issues".** Once connected, then every 10 minutes while the
+    context is open and whatever shows, one GET to the same `query_range` for the last minute: the
+    volumes of the cluster that are 90 % full or more, and no other. It names no namespace and no
+    object. An answer has 20 s and 8 MiB at most. After a failure it waits 2 minutes, after a
+    refusal 10. "Turn off" in the setting stops it.
+  - The numbers stay in memory. They are never written on disk nor given to the assistant, which
+    reads in the list of the issues which claim is nearly full, without its numbers.
 - **"Right-sizing".** Nothing before you open the page, and nothing at all without a Prometheus
   picked above. As it opens:
   - one LIST of the HorizontalPodAutoscalers, and one of the VerticalPodAutoscalers when the

@@ -2,8 +2,11 @@
 //! Nodes and Pods use now. Two plain GETs per turn, through the transport and the LIST
 //! scheduler of the session, behind every list the app needs more.
 //!
-//! - Nothing is asked before discovery answered, and nothing at all when it says that the
-//!   cluster does not serve the API ([`MetricsServed`]).
+//! - Nothing is asked before discovery answered ([`MetricsServed`]).
+//! - A cluster that does not serve the API, at the connection or since, is looked at again
+//!   every [`NOT_SERVED_TURNS`] turns, with one light request ([`answers`]) until it does:
+//!   metrics-server may be installed, or start again, while the app is open. Discovery leaves
+//!   out an API whose server is down, so it cannot tell the two apart.
 //! - A turn comes every 30 s ([`UsagePacing`]), every minute above [`MANY_PODS`] Pods:
 //!   metrics-server itself measures every 15 s to 60 s.
 //! - When the Pods of the whole cluster are refused (403), they are read namespace by
@@ -24,7 +27,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
 use crate::discovery::DiscoveredResource;
-use crate::live::ApiTransport;
+use crate::live::{ApiRequest, ApiTransport};
 use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::wire::null_as_default;
 use crate::overview::probe::{Failure, ProbeBackoff, Pushback, exchange, now_millis};
@@ -40,7 +43,7 @@ pub const MANY_PODS: usize = 1_000;
 /// Turns a refused read waits before it is asked again.
 const REFUSED_TURNS: u32 = 10;
 
-/// Turns between two tries on a cluster that turned out not to serve the API.
+/// Turns between two looks at a cluster that does not serve the API.
 const NOT_SERVED_TURNS: u32 = 10;
 
 /// Namespaces read one by one in the time of one ordinary turn.
@@ -165,18 +168,19 @@ pub async fn run_usage<F>(
         // Nobody will say: the session ended.
         Err(_) => return,
     };
-    if found == MetricsServed::No {
-        sink(UsageReading {
-            at: now_millis(),
-            every: pacing.every,
-            nodes: UsageRead::NotServed,
-            pods: UsageRead::NotServed,
-        });
-        return;
-    }
+    let away = pacing.every.saturating_mul(NOT_SERVED_TURNS);
     let mut backoff = ProbeBackoff::default();
     let mut nodes = Refusal::default();
     let mut cluster = Refusal::default();
+    if found == MetricsServed::No {
+        sink(UsageReading {
+            at: now_millis(),
+            every: away,
+            nodes: UsageRead::NotServed,
+            pods: UsageRead::NotServed,
+        });
+        wait_for_api(&*transport, &scheduler, pacing.every, away).await;
+    }
     loop {
         let mut pushback = None;
         let node_read = if nodes.rests() {
@@ -209,7 +213,7 @@ pub async fn run_usage<F>(
         };
         let not_served = node_read == UsageRead::NotServed && pod_read == UsageRead::NotServed;
         let gap = if not_served {
-            pacing.every.saturating_mul(NOT_SERVED_TURNS)
+            away
         } else {
             gap_after(pacing.every, asked, &pod_read)
         };
@@ -220,8 +224,58 @@ pub async fn run_usage<F>(
             nodes: node_read,
             pods: pod_read,
         });
-        tokio::time::sleep(wait).await;
+        if not_served {
+            wait_for_api(&*transport, &scheduler, pacing.every, away).await;
+        } else {
+            tokio::time::sleep(wait).await;
+        }
     }
+}
+
+/// Returns once the cluster serves the API: one look every `away`, the first one after it, and
+/// later when the server pushes back.
+async fn wait_for_api(
+    transport: &dyn ApiTransport,
+    scheduler: &ListScheduler,
+    every: Duration,
+    away: Duration,
+) {
+    let mut backoff = ProbeBackoff::default();
+    let mut pushback = None;
+    loop {
+        tokio::time::sleep(backoff.wait(pushback.take(), away, every)).await;
+        if answers(transport, scheduler, &mut pushback).await {
+            return;
+        }
+    }
+}
+
+/// Whether the API answers, asked for the list of what it serves: a few hundred bytes. A
+/// refusal is an answer: the readings say what is refused.
+async fn answers(
+    transport: &dyn ApiTransport,
+    scheduler: &ListScheduler,
+    pushback: &mut Option<Pushback>,
+) -> bool {
+    let Some(request) = get(format!("/apis/{GROUP}/{VERSION}")) else {
+        return false;
+    };
+    match exchange(transport, scheduler, request, false).await {
+        Ok(_) | Err(Failure::Forbidden | Failure::TooLarge) => true,
+        Err(Failure::Failed(_, back)) => {
+            *pushback = back;
+            false
+        }
+    }
+}
+
+/// `GET path`, for JSON.
+fn get(path: String) -> Option<ApiRequest> {
+    let mut request = http::Request::get(path).body(Vec::new()).ok()?;
+    request
+        .headers_mut()
+        .insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+    Some(request)
 }
 
 /// The time to the next turn: longer with many Pods, or many namespaces read one by one.
@@ -294,12 +348,9 @@ async fn read<T: Wire>(
         ),
         None => format!("/apis/{GROUP}/{VERSION}/{}", T::PLURAL),
     };
-    let Ok(mut request) = http::Request::get(path).body(Vec::new()) else {
+    let Some(request) = get(path) else {
         return UsageRead::Failed(Code::WatchError);
     };
-    request
-        .headers_mut()
-        .insert(header::ACCEPT, HeaderValue::from_static("application/json"));
     let body = match exchange(transport, scheduler, request, false).await {
         Ok(body) => body,
         Err(Failure::Forbidden) => return UsageRead::Forbidden,
@@ -425,6 +476,7 @@ mod tests {
 
     const NODES: &str = "/apis/metrics.k8s.io/v1beta1/nodes";
     const PODS: &str = "/apis/metrics.k8s.io/v1beta1/pods";
+    const API: &str = "/apis/metrics.k8s.io/v1beta1";
 
     fn pods_of(namespace: &str, name: &str) -> String {
         format!(
@@ -504,13 +556,111 @@ mod tests {
         assert_eq!(pods[0].used(), amount(126, 216));
     }
 
-    #[tokio::test]
-    async fn a_cluster_without_the_api_is_never_asked() {
+    /// What the loop says in `time`, on a paused clock, at the pace of the app.
+    async fn during(
+        server: &FakeApiServer,
+        served: MetricsServed,
+        time: Duration,
+    ) -> Vec<UsageReading> {
+        let (_served, served) = watch::channel(served);
+        let (_plan, plan) = watch::channel(Vec::new());
+        let mut readings = Vec::new();
+        let run = run_usage(
+            Arc::new(server.clone()),
+            Arc::new(ListScheduler::new(2)),
+            UsagePacing::default(),
+            served,
+            plan,
+            |reading| readings.push(reading),
+        );
+        let ended = tokio::time::timeout(time, run).await;
+        assert!(ended.is_err(), "the loop never ends");
+        readings
+    }
+
+    fn serve_numbers(server: &FakeApiServer) {
+        server.always(
+            RouteMatch::get(NODES),
+            FakeResponse::json(200, r#"{"items":[]}"#),
+        );
+        server.always(
+            RouteMatch::get(PODS),
+            FakeResponse::json(200, &pods_of("payments", "api-0")),
+        );
+    }
+
+    fn is_read(reading: &UsageReading) -> bool {
+        matches!(&reading.pods, UsageRead::Read(pods) if pods.len() == 1)
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cluster_without_the_api_is_looked_at_again_slowly() {
         let server = FakeApiServer::new();
-        let readings = turns(&server, MetricsServed::No, &[], 2).await;
+        let readings = during(&server, MetricsServed::No, 31 * MINUTE).await;
         assert_eq!(readings.len(), 1, "said once");
+        assert_eq!(readings[0].nodes, UsageRead::NotServed);
         assert_eq!(readings[0].pods, UsageRead::NotServed);
-        assert!(server.requests().is_empty());
+        assert_eq!(server.requests_to(API).len(), 6, "one every five minutes");
+        assert_eq!(server.requests().len(), 6, "and nothing else");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn metrics_server_installed_later_is_read() {
+        let server = FakeApiServer::new();
+        server.on(RouteMatch::get(API), FakeResponse::json(404, "{}"));
+        server.always(RouteMatch::get(API), FakeResponse::json(200, "{}"));
+        serve_numbers(&server);
+        let readings = during(&server, MetricsServed::No, 15 * MINUTE).await;
+        assert_eq!(readings[0].pods, UsageRead::NotServed);
+        assert!(readings.len() > 5, "{}", readings.len());
+        assert!(readings[1..].iter().all(is_read));
+        assert_eq!(
+            server.requests_to(API).len(),
+            2,
+            "nobody looks for it once it answers"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn metrics_server_down_at_the_connection_is_read_once_it_answers() {
+        let server = FakeApiServer::new();
+        for _ in 0..3 {
+            server.on(RouteMatch::get(API), FakeResponse::status(503));
+        }
+        server.always(RouteMatch::get(API), FakeResponse::json(200, "{}"));
+        serve_numbers(&server);
+        let down = during(&server, MetricsServed::No, 16 * MINUTE).await;
+        assert_eq!(down.len(), 1, "still not there");
+        assert_eq!(server.requests().len(), 3, "one request each time");
+
+        let server = FakeApiServer::new();
+        server.on(RouteMatch::get(API), FakeResponse::status(503));
+        server.always(RouteMatch::get(API), FakeResponse::json(200, "{}"));
+        serve_numbers(&server);
+        let readings = during(&server, MetricsServed::No, 11 * MINUTE).await;
+        assert!(readings.len() > 1 && readings[1..].iter().all(is_read));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn metrics_server_that_goes_away_comes_back() {
+        let server = FakeApiServer::new();
+        for path in [NODES, PODS] {
+            server.on(
+                RouteMatch::get(path),
+                FakeResponse::json(200, &pods_of("payments", "api-0")),
+            );
+            server.on(RouteMatch::get(path), FakeResponse::json(404, "{}"));
+        }
+        server.on(RouteMatch::get(API), FakeResponse::json(404, "{}"));
+        server.always(RouteMatch::get(API), FakeResponse::json(200, "{}"));
+        serve_numbers(&server);
+        let readings = during(&server, MetricsServed::Yes, 12 * MINUTE).await;
+        assert!(is_read(&readings[0]));
+        assert_eq!(readings[1].pods, UsageRead::NotServed);
+        assert!(readings.len() > 2 && readings[2..].iter().all(is_read));
+        assert_eq!(server.requests_to(API).len(), 2);
     }
 
     #[tokio::test]

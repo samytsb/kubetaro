@@ -117,6 +117,9 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::AssistantTest
         | Command::ShowUsageHistory { .. }
         | Command::HideUsageHistory
+        | Command::ShowVolumes { .. }
+        | Command::HideVolumes
+        | Command::WatchVolumes { .. }
         | Command::FindPrometheus
         | Command::AskAccess { .. }
         | Command::RefreshAccess
@@ -215,6 +218,9 @@ impl<R: TableRow> Table<R> {
             | Command::AssistantTest
             | Command::ShowUsageHistory { .. }
             | Command::HideUsageHistory
+            | Command::ShowVolumes { .. }
+            | Command::HideVolumes
+            | Command::WatchVolumes { .. }
             | Command::FindPrometheus
             | Command::AskAccess { .. }
             | Command::RefreshAccess

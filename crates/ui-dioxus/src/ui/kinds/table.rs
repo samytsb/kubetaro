@@ -43,7 +43,7 @@ use crate::text::display_safe;
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
-use crate::ui::{View, checks, focus_table, group, icons, row_menu};
+use crate::ui::{View, checks, focus_table, group, icons, row_menu, volume_usage};
 
 const TABLE: TableId = TableId::Resources;
 
@@ -56,6 +56,10 @@ enum Shown {
     Namespace,
     /// The CPU or the memory used (the Nodes, once metrics-server was read).
     Usage(Resource),
+    /// How full the volume is (the claims, once the Prometheus was read).
+    Filled,
+    /// In how long it is full.
+    FullIn,
 }
 
 /// The sort column of a resource.
@@ -225,7 +229,7 @@ pub(in crate::ui) fn banner(
 /// The columns shown, in order: the name, the namespace (unless one namespace alone is
 /// picked), then the columns of the server the column chooser shows
 /// ([`crate::columns`]: those of priority 0 by default), with the CPU and the memory of a
-/// Node before its age.
+/// Node before its age, and how full the volume of a claim is after its status.
 fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKind>) -> Vec<Shown> {
     let chosen = &view.ui.columns;
     let mut shown: Vec<Shown> = kind_view
@@ -247,6 +251,18 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
             .map(Shown::Usage);
         shown.splice(at..at, usage);
     }
+    let picked = view.ui.prometheus.is_some();
+    if crate::columns::volume_columns(kind_view, picked, view.data.volumes.as_ref()) {
+        let place = crate::columns::volume_place(kind_view);
+        let at = shown
+            .iter()
+            .position(|column| matches!(column, Shown::Server(index, _) if *index >= place))
+            .unwrap_or(shown.len());
+        let volumes = [Shown::Filled, Shown::FullIn]
+            .into_iter()
+            .filter(|column| chosen.usage_shown(kind_view, sort_column(column)));
+        shown.splice(at..at, volumes);
+    }
     let namespaced = resource.is_some_and(|resource| resource.namespaced);
     if crate::columns::namespace_column(kind_view, namespaced) && chosen.namespace_shown(kind_view)
     {
@@ -267,6 +283,8 @@ fn sort_column(column: &Shown) -> SortColumn {
     match column {
         Shown::Namespace => SortColumn::Namespace,
         Shown::Usage(resource) => usage_sort(*resource),
+        Shown::Filled => SortColumn::Filled,
+        Shown::FullIn => SortColumn::FullIn,
         Shown::Server(index, _) => SortColumn::Cell(u16::try_from(*index).unwrap_or(u16::MAX)),
     }
 }
@@ -289,7 +307,7 @@ fn tracks(shown: &[Shown]) -> Vec<Track> {
         .map(|(index, column)| match (index, column) {
             (0, _) => Track::flexible(180.0, 2.2),
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
-            (_, Shown::Usage(_)) => Track::fixed(NEVER_CUT),
+            (_, Shown::Usage(_) | Shown::Filled | Shown::FullIn) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
             (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
             (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
@@ -353,6 +371,11 @@ fn wants(
                 want.grow(usage::cell_width(view.catalog(), *resource, meter));
                 continue;
             }
+            if *column == Shown::Filled {
+                let volume = row.volume.as_ref();
+                want.grow(volume_usage::cell_width(view.catalog(), volume));
+                continue;
+            }
             let (text, tone) = cell_value(view, kind_view, column, row, &empty, now);
             want.grow(if tone.is_some() {
                 status_width(&text)
@@ -394,8 +417,12 @@ fn cell_value(
             display_safe(row.key.namespace.as_deref().unwrap_or_default()).into_owned(),
             None,
         ),
-        // Drawn with its bar ([`usage::cell`]).
-        Shown::Usage(_) => (String::new(), None),
+        // Drawn with its bar ([`usage::cell`], [`volume_usage::cell`]).
+        Shown::Usage(_) | Shown::Filled => (String::new(), None),
+        Shown::FullIn => (
+            crate::volume_words::soon(view.catalog(), row.volume.as_ref()),
+            None,
+        ),
         Shown::Server(index, def) => {
             let text = cell_text(view, row.cells.get(*index), empty, now);
             let tone = crate::argo::status_tone(&def.name, &text)
@@ -629,7 +656,9 @@ fn header_label(view: &View, column: &Shown) -> (String, SortColumn, bool) {
             sort,
             false,
         ),
-        Shown::Usage(_) => (view.catalog().column(sort), sort, true),
+        Shown::Usage(_) | Shown::Filled | Shown::FullIn => {
+            (view.catalog().column(sort), sort, true)
+        }
         Shown::Server(_, def) => (display_safe(&def.name).into_owned(), sort, is_numeric(def)),
     }
 }
@@ -800,6 +829,11 @@ fn value_cell(
     if let Shown::Usage(resource) = column {
         let meter = row.meters.of(*resource);
         return usage::cell(view.catalog(), *resource, meter, Top::Allocatable);
+    }
+    match column {
+        Shown::Filled => return volume_usage::cell(view.catalog(), row.volume.as_ref()),
+        Shown::FullIn => return volume_usage::soon_cell(view.catalog(), row.volume.as_ref()),
+        _ => {}
     }
     let (text, tone) = cell_value(view, kind_view, column, row, empty, view.frame.now);
     if let Some(tone) = tone {

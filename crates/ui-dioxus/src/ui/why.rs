@@ -1685,12 +1685,17 @@ fn issue_model(view: &View) -> Option<WhyState> {
         };
         let headline = crate::issues::title(catalog, issue, now);
         let affected = crate::issues::affected_text(catalog, &issue.affected);
+        // The cluster gives no word for a volume nearly full: its amounts are its state.
+        let filled = issue
+            .facts
+            .volume
+            .map(|fill| crate::volume_words::amounts(catalog, fill.limit, &fill.filled));
         node_chain(
             catalog,
             NodeInput {
                 key: &issue.cause.key,
                 kind: &issue.cause.kind,
-                state: issue.cause.state.as_deref(),
+                state: filled.as_deref().or(issue.cause.state.as_deref()),
                 message: issue.cause.message.as_deref(),
                 message_at: issue.cause.message_at,
                 gravity,

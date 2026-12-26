@@ -19,12 +19,14 @@ use std::collections::HashMap;
 
 use kd_api::resources::KindView;
 use kd_api::view::SortColumn;
+use kd_api::volume_usage::VolumesState;
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{Catalog, EXTERNAL_SECRETS_COLUMNS, PODS_COLUMNS, keys};
 
 use crate::keys::{Effect, KeyInput, KeyName, KeyOutcome};
 use crate::source::Frame;
 use crate::state::{Screen, UiState};
+use crate::volume_usage::VolumesData;
 
 /// A column a user can show or hide.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -77,6 +79,29 @@ pub fn usage_columns(frame: &Frame, kind_view: &KindView) -> bool {
             .and_then(|kind| frame.kinds.get(kind))
             .is_some_and(|kind| kind.group.is_empty() && kind.plural == "nodes")
 }
+
+/// Whether the table of `kind_view` has the columns of how full the volumes are: the claims, once
+/// a Prometheus is `picked` and gave a number (M19, M20).
+pub fn volume_columns(kind_view: &KindView, picked: bool, volumes: Option<&VolumesData>) -> bool {
+    let measured = |data: &VolumesData| matches!(data.state, VolumesState::Read { measured, .. } if measured > 0);
+    kind_view.kind == Some(crate::volume_usage::claims())
+        && picked
+        // The numbers read before stay for a while when a reading fails.
+        && (volumes.is_some_and(measured)
+            || kind_view.table.rows.iter().any(|row| row.volume.is_some()))
+}
+
+/// Where these columns go among those of the server: after the status.
+pub fn volume_place(kind_view: &KindView) -> usize {
+    kind_view
+        .columns
+        .iter()
+        .position(|column| column.name.eq_ignore_ascii_case("status"))
+        .map_or_else(|| usage_place(kind_view), |status| status + 1)
+}
+
+/// The columns of how full the volumes are.
+pub const VOLUME_COLUMNS: [SortColumn; 2] = [SortColumn::Filled, SortColumn::FullIn];
 
 /// Where the columns of CPU and memory go among those of the server: before the age.
 pub fn usage_place(kind_view: &KindView) -> usize {
@@ -137,8 +162,9 @@ fn server_column(kind_view: &KindView, index: usize, name: &str) -> Column {
 }
 
 /// The columns of the list shown ([`columns`]), from the kinds of `frame`, with those of
-/// CPU and memory once metrics-server was read.
-pub fn shown_list(ui: &UiState, frame: &Frame) -> Vec<Column> {
+/// CPU and memory once metrics-server was read, and those of the `volumes` once the Prometheus
+/// was.
+pub fn shown_list(ui: &UiState, frame: &Frame, volumes: Option<&VolumesData>) -> Vec<Column> {
     let kind_view = &frame.kind_view;
     let namespaced = match ui.screen {
         Screen::Kind(kind) => frame.kinds.get(kind).is_some_and(|kind| kind.namespaced),
@@ -151,11 +177,18 @@ pub fn shown_list(ui: &UiState, frame: &Frame) -> Vec<Column> {
             ColumnId::Fixed(column) => pods_have(frame, column),
             _ => true,
         }),
-        Screen::Kind(_) if usage_columns(frame, kind_view) => {
+        Screen::Kind(_) => {
+            let (place, added) = if usage_columns(frame, kind_view) {
+                (usage_place(kind_view), USAGE_COLUMNS)
+            } else if volume_columns(kind_view, ui.prometheus.is_some(), volumes) {
+                (volume_place(kind_view), VOLUME_COLUMNS)
+            } else {
+                return list;
+            };
             // The name is not in the list, the namespace is.
-            let at = usage_place(kind_view).saturating_sub(1) + usize::from(namespace);
+            let at = place.saturating_sub(1) + usize::from(namespace);
             let at = at.min(list.len());
-            list.splice(at..at, USAGE_COLUMNS.map(usage_column));
+            list.splice(at..at, added.map(usage_column));
         }
         _ => {}
     }
@@ -225,8 +258,8 @@ impl ColumnsUi {
             )
     }
 
-    /// Whether the generic table of `kind_view` shows its column of CPU or memory, when it
-    /// has it ([`usage_columns`]).
+    /// Whether the generic table of `kind_view` shows its column of CPU, memory or how full a
+    /// volume is, when it has it ([`usage_columns`], [`volume_columns`]).
     pub fn usage_shown(&self, kind_view: &KindView, column: SortColumn) -> bool {
         kind_view
             .kind

@@ -356,16 +356,17 @@ The cabinets, the namespace bars and the problems know only what is *still faili
 | Story of each Pod | What did it do | **Pod not started**, **ConfigMap**, workload, Service | Core: the journal exists, nothing reads its Pod entries, and they lack the CrashLoopBackOff status |
 | Who uses the most; requested but unused | Where does the memory go | **Namespace without failure**, **Deployments**, **StatefulSets**, Node, workload | Metrics |
 | How full are the Nodes; why does it wait | Is there a place | **Nodes above 12**, **Pending Pod** | Read |
+| How full a volume is, against its size | Is it nearly full, since when does it grow | **Claims**: a bar in the list, a curve that leads the detail | Past: the Prometheus the user picked (rules M19 to M25). Without one, one quiet word. In how long it is full is an estimate: words, never a line |
 | Reserved storage | How much, what waits | **Claims**, StatefulSets | Today when the claims list is open; size of a Pending claim: detail only |
 | Runs and next runs | Does it fail, is it slow | **Jobs**, **CronJobs** | Today when the Jobs list is open. A CronJob detail already receives its Jobs, without start, duration or result. Next runs are not computed |
 | Age of the last sync | How stale | **ExternalSecret**, **Secret** | Today for the strip of 24 hours of an ExternalSecret. Core for the exact time of each success. The time of a refused try is recorded nowhere: do not draw it |
 | Open since | For how long | **Issues** | Today. A start the cluster did not give reads "seen since" |
 | Expiry; ready or not, one square each | What is next, how many are broken | **Certificates**, **TLS Secret**, **Ingresses**, **Applications**, **Services** (list) | Today on their own lists; Services: Read |
-| Meters and 24 h strips in rows | The object in one line | Every list but Port-forwards | Counts today; CPU and memory: Metrics |
+| Meters and 24 h strips in rows | The object in one line | Every list but Port-forwards | Counts today; CPU and memory: Metrics; how full a volume is: Past |
 
 - A chart ships when its data is true. Until then it has no empty place: the others close up. The app counts in whole hours in UTC with a partial last one. Until the core gives rolling hours, a label says "since 08:00", from the start of the bucket, not "last hour". It also counts Succeeded and Unknown Pods, which have no place in the threads yet.
 - Thresholds of the prototype, still to be confirmed: 90 % of a limit, a quota or a Node; 1.25 × the sync period; 1.3 × the median run; 7, 15 and 30 days for a certificate.
-- **Never drawn**: network traffic, requests per second, latency, disk activity, how full a volume is, temperature, power, cost, a rack or U number.
+- **Never drawn**: network traffic, requests per second, latency, disk activity, temperature, power, cost, a rack or U number.
 
 ## Do's and Don'ts
 
@@ -459,3 +460,4 @@ the Linux title bar.
 | 2026-12-23 | Two lights in place of four, and a list of the open problems beside the lead chart | Four hours served the room. The list takes the place the room left and says in words what the numbers on the chart are |
 | 2026-12-24 | A light mode whose panels are light, and one dark mode for the window and its panels. The slab family has two values, and every screen takes them. Automatic follows the system, no more the clock | The maintainer: "in the light mode, the contents are dark". Two families that did not agree read as a mistake. No blue is left anywhere |
 | 2026-12-24 | A panel at the bottom for the shells, with tabs, that stays from one screen to the next | Asked by the maintainer: the shell of a Pod in the app, as Lens does, rather than in another window. Drawn first and approved. The one panel that is not tied to a screen: a shell goes on while one looks elsewhere, and its tab is where one sees that it does |
+| 2026-12-26 | How full a volume is may be drawn: a bar in the list of the claims, a curve against its size in their detail. It leaves the list of what is never drawn | Follows from the pictures of the list and the detail, which the maintainer said yes to. It was on that list because the API server does not know it; the Prometheus the user picked does. Amber from 90 %, with the number in a heavier face. The time left is an estimate, so it stays in words |

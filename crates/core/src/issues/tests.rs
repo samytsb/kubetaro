@@ -1887,3 +1887,106 @@ external_secrets:
     let stuck = open.iter().filter(stuck).count();
     assert_eq!(stuck, expected.len(), "not the one of 14 min 59 s");
 }
+
+const DATABASE: &str = r#"
+now: 1794643200000
+pods:
+  - meta: {name: db-0, namespace: shop}
+    phase: Running
+    pvc_claims: [data-db-0]
+    conditions: [{condition_type: Ready, status: "True"}]
+    container_statuses: [{name: app, ready: true, state: running}]
+  - meta: {name: backup-1, namespace: shop}
+    phase: Running
+    pvc_claims: [data-db-0]
+    conditions: [{condition_type: Ready, status: "True"}]
+    container_statuses: [{name: app, ready: true, state: running}]
+  # It ended: what it mounted is not measured any more.
+  - meta: {name: import-1, namespace: shop}
+    phase: Succeeded
+    pvc_claims: [scratch]
+"#;
+
+fn full_volume(namespace: &str, name: &str, used: u64) -> FullVolume {
+    FullVolume {
+        claim: resource_key("", "persistentvolumeclaims", Some(namespace), name),
+        fill: kd_api::issues::VolumeFill {
+            limit: kd_api::volume_usage::VolumeLimit::Bytes,
+            filled: kd_api::volume_usage::Filled { used, total: 1_000 },
+        },
+    }
+}
+
+#[test]
+fn a_volume_nearly_full_is_an_issue_of_its_claim_with_the_pods_that_mount_it() {
+    let state = state(DATABASE);
+    let full = |used| {
+        let volumes = [
+            full_volume("shop", "data-db-0", used),
+            full_volume("shop", "scratch", 990),
+            // The same name in a namespace whose Pods the app does not hold.
+            full_volume("bank", "data-db-0", 990),
+        ];
+        let mut drafts = volumes::full_volumes(&state, &volumes);
+        assert_eq!(drafts.len(), 1, "{drafts:#?}");
+        drafts.remove(0).finish()
+    };
+    let issue = full(941);
+    assert_eq!(
+        issue.id.as_str(),
+        "PersistentVolumeClaim:shop/data-db-0#volume_nearly_full"
+    );
+    assert_eq!(
+        (issue.severity, issue.area),
+        (IssueSeverity::NeedsAttention, IssueArea::Storage)
+    );
+    assert_eq!(
+        issue.affected.sample,
+        [pod("shop", "backup-1"), pod("shop", "db-0")]
+    );
+    // What the assistant reads of an issue has no number (M18).
+    assert_eq!((&issue.cause.state, &issue.cause.message), (&None, &None));
+    let severity = |used| full(used).severity;
+    assert_eq!(severity(969), IssueSeverity::NeedsAttention);
+    assert_eq!(severity(970), IssueSeverity::Critical);
+}
+
+#[test]
+fn a_volume_is_resolved_when_it_was_measured_again_and_not_when_nobody_can_tell() {
+    let none = KindReadings::default();
+    let state = state(DATABASE);
+    let full = || Some(vec![full_volume("shop", "data-db-0", 950)]);
+    let counts = |tracker: &IssueTracker| {
+        let counts = tracker.list().counts;
+        (counts.open(), counts.resolved)
+    };
+    let open = || {
+        let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+        tracker.note_volumes(full());
+        tracker.recompute(&state, &none, NOW);
+        tracker.recompute(&state, &none, NOW + 5_000);
+        assert_eq!(counts(&tracker), (1, 0));
+        tracker.note_volumes(full());
+        assert!(!tracker.due(NOW + 10_000), "the same volumes say nothing");
+        tracker
+    };
+    let after = |mut tracker: IssueTracker, volumes: Option<Vec<FullVolume>>| {
+        tracker.note_volumes(volumes);
+        assert!(tracker.due(NOW + 10_000));
+        tracker.recompute(&state, &none, NOW + 10_000);
+        tracker.recompute(&state, &none, NOW + 10_000 + RESOLVE_AFTER_MS);
+        counts(&tracker)
+    };
+    assert_eq!(
+        after(open(), Some(Vec::new())),
+        (0, 1),
+        "somebody made room"
+    );
+    assert_eq!(after(open(), None), (0, 0), "the Prometheus is gone");
+
+    // Another partition of the same context keeps them.
+    let mut next = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    next.restore(open().memory());
+    next.recompute(&state, &none, NOW + 10_000);
+    assert_eq!(counts(&next), (1, 0));
+}

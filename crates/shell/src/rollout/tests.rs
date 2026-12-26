@@ -104,6 +104,7 @@ fn upsert(name: &str) -> KindFeed {
         marks: ViewMarks::default(),
         labels: Vec::new(),
         owners: Vec::new(),
+        volume: None,
         meters: Meters::default(),
         deleted: false,
     }))

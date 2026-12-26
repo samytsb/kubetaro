@@ -493,6 +493,9 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                 if view.ui.screen == Screen::Kind(crate::overview::kinds::namespaces()) {
                     {super::compare::namespaces_button(view)}
                 }
+                if view.ui.screen == Screen::Kind(crate::volume_usage::claims()) {
+                    {super::volume_usage::list_word(view)}
+                }
                 if let Some(pending) = row.pending {
                     span {
                         class: "frozen",
@@ -586,7 +589,9 @@ fn columns_menu(view: &View, label: &str) -> Element {
     };
     let catalog = view.catalog();
     let screen = view.ui.screen;
-    let rows = crate::columns::menu_rows(crate::columns::shown_list(&view.ui, &view.frame));
+    let volumes = view.data.volumes.as_ref();
+    let shown = crate::columns::shown_list(&view.ui, &view.frame, volumes);
+    let rows = crate::columns::menu_rows(shown);
     let cursor = cursor.min(rows.len().saturating_sub(1));
     let active = format!("{COLUMNS_MENU_ID}-{cursor}");
     let items: Vec<Element> = rows

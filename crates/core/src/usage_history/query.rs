@@ -36,6 +36,14 @@ pub enum Subject {
         /// Its name.
         name: String,
     },
+    /// The volume of a PersistentVolumeClaim: the bytes used on it (M23), neither CPU nor
+    /// memory.
+    Claim {
+        /// The namespace.
+        namespace: String,
+        /// The claim.
+        name: String,
+    },
 }
 
 impl Subject {
@@ -51,6 +59,12 @@ impl Subject {
         }
         if kind_name == "Node" {
             return Some(Subject::Node {
+                name: name.to_string(),
+            });
+        }
+        if kind_name == "PersistentVolumeClaim" {
+            return Some(Subject::Claim {
+                namespace: key.namespace.clone().filter(|name| !name.is_empty())?,
                 name: name.to_string(),
             });
         }
@@ -230,6 +244,8 @@ fn total(subject: &Subject, once: &str, measure: impl Fn(&str) -> String) -> Str
         Subject::Pods { namespace, pod } => {
             sum(&format!("namespace={}, pod{pod}", string(namespace)))
         }
+        // A volume uses neither: nobody asks.
+        Subject::Claim { .. } => String::new(),
         Subject::Node { name } => {
             let name = string(name);
             let whole = |label: &str| {

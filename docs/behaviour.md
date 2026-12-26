@@ -6,7 +6,7 @@ for the live mode, P1 to P6 for the first launch, the context picker and the kub
 files opened in the app, K1 to K6 for the keyboard, V1 to V10 for the lists, their saved
 views, their tokens, the detail, their search, their columns, the menu of a row and the checked rows, D1 to D8 for the detail and its logs, I1 to I8 for the
 Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header and the
-frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Helm releases, T1 to T12 for
+frame, M1 to M25 for the CPU and memory used and asked for and for how full the volumes are, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
 go away, A1 to A9 for a workload that does not scale, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
@@ -1800,8 +1800,9 @@ reading): one quiet line under the list ("Impossible de lire les Applications Ar
 accès refusé"); its issues are missing.
 
 **I3. Where the issues come from.** The host computes the list from what it already
-holds and sends it for the session, from the first pick (`kd_api::issues`, kd-core
-`issues`):
+holds, and from one small question to the Prometheus of the context when one is picked
+(the volumes nearly full, last here), and sends it for the session, from the first pick
+(`kd_api::issues`, kd-core `issues`):
 failing Pods grouped by their controller owner and their reason (CrashLoopBackOff,
 image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
@@ -1821,10 +1822,11 @@ is served (Table pages, the limits of the other readings, a 403 kept as "forbidd
 never a GET per object). Warning Events date the issues and count their warnings; they
 never make one. Severity: Critical (failing Pods, an ExternalSecret failing, a store not
 ready, a Deployment without an available replica, a Node NotReady, an Application
-Degraded or Missing, a Certificate not ready or expired); Needs attention (a Deployment
+Degraded or Missing, a Certificate not ready or expired, a volume 97 % full); Needs
+attention (a Deployment
 partly unavailable, Pods unschedulable for more than 5 minutes, a pending claim, an
 Application OutOfSync, a Certificate within 7 days of its end or past its renewal
-time, an object that should have gone 15 minutes ago, B9); Watching, its own tab (an ExternalSecret late, a Certificate 7 to 30 days from
+time, an object that should have gone 15 minutes ago, B9, a volume 90 % full); Watching, its own tab (an ExternalSecret late, a Certificate 7 to 30 days from
 its end, an Application Progressing or Suspended, Pods unschedulable for less than 5
 minutes). Resolved today: an open issue seen in two recomputes that has been gone for a
 minute without coming back, dated from the recompute that first missed it. It has not
@@ -1839,6 +1841,16 @@ it keeps the row of the group (its id, its title). Kept by the host since local
 midnight or the start of the app, whichever is later, never stored. The order:
 severity, most affected, oldest, then id. The list recomputes only when what it reads
 changed (a reading counts when its value or its refusal changed, not its time).
+
+A claim whose volume is nearly full (M19: of its bytes or of its inodes) that a Pod still
+running mounts is an issue of "Storage": "data-postgres-0 est plein à 94 %", its amounts in the
+one-node "Pourquoi ?", the Pods that mount it as what is affected. Its start is the first time
+the app saw it ("vu depuis"). It is read from the Prometheus of the context (M7) once connected,
+then every 10 minutes, whatever the screen: without one there is no such issue and nothing is
+sent. It resolves when a later reading finds the volume under 90 %. When nobody can tell any more
+(the Prometheus cannot be read for 15 minutes, or was turned off) the issue goes without being
+"résolu". Each claim is its own issue, also when several share the disk that is full (M21). The
+assistant is told which claim is nearly full and how serious it is, never its numbers (M18).
 
 **I4. Grouping by root cause.** For each issue whose cause the chain covers (a Pod, an
 ExternalSecret), the core computes the chain from its cached state only (no chain
@@ -1890,7 +1902,10 @@ app copies text ("Copié"); the app never runs it.
 **I7. What is sent.** Once a context is open the app sends `SubscribeIssues` (with
 the overview subscription of the session), once per context, whatever the screen, so
 that the sidebar entry shows the count of open issues everywhere; the host answers at
-its next tick and then sends the list when it changed, at most every 5 s. Showing the
+its next tick and then sends the list when it changed, at most every 5 s. With a Prometheus
+picked it also sends `WatchVolumes`, once per context and when the choice changes: the only
+thing of this list that asks for something by itself, one request every 10 minutes (I3, M24).
+Showing the
 screen sends nothing more; leaving it sends `CloseDetail` when `w` asked for the detail
 of an Application or a Certificate. Moving the highlight (j/k, the arrows, a click),
 the tabs, folding a group send nothing: the pane draws from the list. Enter (or "Ouvrir") opens the detail of the cause as from its
@@ -2260,7 +2275,7 @@ whether the window is visible and where the pointer is. It is sent no message, s
 asks for no address but its own file, which the app holds in memory. It makes no code and no
 markup, and stores nothing.
 
-## M1 to M18: the CPU and memory used and asked for
+## M1 to M25: the CPU and memory used and asked for, and how full the volumes are
 
 **M1. Where the numbers come from.** metrics-server, read by the app every 30 s, every
 minute above 1 000 Pods (`docs/network.md`): it only knows the present. The app keeps the
@@ -2273,6 +2288,9 @@ its limit are in the object itself, and need no metrics-server. A Pod whose cont
 not all have a limit has none; neither has a workload with such a Pod. A reading that
 fails keeps the last numbers for five turns, then they are not shown any more. Nothing
 that was not measured is drawn as a zero: a time without a reading is a hole in the curve.
+A cluster without metrics-server, or whose metrics-server is down, at the connection or
+later, is looked at again every 5 minutes with one light request: the columns and the charts
+come with its first answer, without a new connection.
 
 **M2. In the lists.** The Pods and the Nodes have two columns, "CPU" and "Mémoire", before
 "Nœud" and before the age. They come with the first reading: a cluster without
@@ -2451,7 +2469,78 @@ whole and "Réessayer". When the HorizontalPodAutoscalers or the VerticalPodAuto
 listed, the page says it: a value could then fight one of them.
 
 **M18. What stays in the app.** The numbers stay in memory: never on the disk, in a log, in the
-diagnostic report or given to the assistant.
+diagnostic report or given to the assistant. Of a volume nearly full the assistant reads what the
+list of the problems gives it: its claim, its namespace, how serious it is and the Pods it is for (I3).
+
+**M19. How full a volume is.** The list of the PersistentVolumeClaims has two columns after the
+status. "Occupation": what is used of what size, in per cent, and a bar as in M2; a click on its
+header sorts, the fullest first. "Plein dans": the time left (M22), or "–"; a click sorts, the soonest
+first. A per cent is rounded, but it never reads 90 before the warning nor 100 while there is room. The number is what the kubelet measured on the Node where a Pod mounts the
+volume (`kubelet_volume_stats_*`), as the Prometheus of the context kept it (M7) at the last
+minute: never the size asked for, never an older number. The size is what the Pods can write,
+used and free together, as `df` counts: a file system keeps a part for itself. A volume can be
+out of inodes with room left: the fuller of the two is the one that is shown, sorted and coloured,
+and the inodes are named when they are the one. From 90 % on, the number and the bar take the
+colour of a warning. New numbers never move the rows of a list in use (M2).
+Without a Prometheus picked there is no column and no request: one quiet word over the list says
+that a Prometheus gives these numbers, and opens the setting (M7). The kubelet is never asked: it
+would take the right `nodes/proxy`, which is the one to run commands in every Pod.
+
+**M20. Not measured.** "–", never 0 %, with its reason in the tooltip and in the detail: the claim
+has no volume yet; no Pod that runs mounts it, and what it held is not known since; it is a raw
+block device, whose Pod alone knows what it holds; its storage driver gives no measure, or its Pod
+just started. A driver that gives a size without what is used and what is free is not measured
+either. hostPath volumes are never measured by the kubelet. The reason about the Pods is only
+given when the app holds them. When the Prometheus keeps the measure of no volume at all, there is
+no column, and the word over the list says so.
+
+**M21. The disk behind.** A volume that is a folder of a disk shared with others (`local`, NFS, some
+provisioners) is measured as that whole disk, the same for every claim on it. The app says it when
+the size measured is more than one and a half times the one of the claim: "Mesure le disque entier".
+Nothing is ever added up between claims. A size of 1 PiB or more is how a file system says that it
+has no end (EFS): what is used is shown, without a size, a bar nor a date.
+
+**M22. In how long it is full.** In the detail and in the tooltips of the list, in words: "Plein dans
+3 jours environ, au rythme des dernières 24 h"; "≈ 3 jours" in the column. From one point an hour over the last 24 hours, for
+the bytes and for the inodes; the first of the two to be full is the one that is told.
+- **The pace** is what was gained between the first point and the last, divided by the time between
+  them. What is left now, divided by the pace, is the time. Under 48 hours it is told in hours, then
+  in days, always with "environ".
+- **A clean-up** is a fall of 5 % of the size or more from one hour to the next; falls that follow
+  each other are one. After one clean-up the pace is counted since it, and the words say so ("au
+  rythme observé depuis le nettoyage de 14:00"). After two or more, cleaning is part of its life:
+  the pace is the one of the whole 24 hours.
+- **Too soon**: less than 6 hours of points, or less than 6 hours since the clean-up.
+- **It does not grow**: nothing was gained. **Not before a month**: the time is over 30 days; no date
+  is given so far from one day of measures.
+- **It goes by leaps**, and no date is given: a single hour made more than half of what was gained
+  (a restore, an import), or the curve strays from the straight line between its first and last point
+  by more than half of what was gained. When it does not grow or not before a month, the same is said
+  of a curve that strays by more than half of the room left.
+- **Full**: nothing is left.
+Nothing is drawn after the present: the estimate is words, never a line of the chart.
+
+**M23. The detail of a claim.** "Occupation" comes first in its Overview: what is used of what size and
+in per cent, in how long it is full (M22), then the curve over "1 h", "24 h" or "7 j" with the periods,
+the axis, the marks, the keyboard and the table of M6. The size is its limit, a solid line, and the top
+of the frame: a curve at the bottom is a volume with room. The curve ends on what is used now, the
+number written over it. It is always the one of the bytes: when the inodes are the ones told, it is
+named "Espace". Under it, the inodes in one line, and what the numbers do not say (M20, M21). The Pods that mount it are in "Liés". Without a Prometheus
+the section is one sentence that opens the setting.
+
+**M24. What the Prometheus is asked.** For the list, one request: the used, free and total bytes and
+inodes of the volumes of the namespaces shown, over the last 24 hours, one point an hour, the last one
+now. It is sent when the list or a claim shows, then every 5 minutes while it does, and answers for the
+details opened from it. One more request for the curve of a detail (M6). For the problems (I3), one small
+request every 10 minutes, whatever shows: the same numbers at the last minute, of the volumes that are 90 %
+full only, so that a cluster without one answers nothing. The same volume is measured by
+each Node that mounts it and by each replica of a Prometheus: the highest is kept, never a sum. One that
+holds several clusters is refused (M9). An answer has 20 s and 8 MiB at most, about 1 500 claims: above,
+the app says to pick a namespace.
+
+**M25. When it cannot be read.** The reasons and the pace are those of M9, in the word over the list and in
+the section of the detail. The numbers read before stay for 15 minutes, then they go: nothing old is shown
+as the present. They stay in memory (M18).
 
 ## H1 to H9: the Helm releases
 

@@ -8,7 +8,8 @@
 //!   cert-manager Certificates). Warning Events give the earliest `since` and the
 //!   warning counts of the issues whose objects they name. A Deployment of the readings
 //!   that is also the owner of a Pod group is folded into that group. An object that does
-//!   not go away is an issue of its own, watched ([`deletion`]).
+//!   not go away is an issue of its own, watched ([`deletion`]), and so is a claim whose volume
+//!   is nearly full ([`FullVolume`], which the host asks a Prometheus for).
 //! - **Phase 2** ([`merge`]): the "Why?" chain of one representative per open issue
 //!   whose root the chain covers (a failing Pod of the group, the ExternalSecret),
 //!   computed from the state only with [`crate::chain::compute_chain_with_dependencies`]
@@ -31,6 +32,7 @@ mod merge;
 mod pods;
 mod sources;
 mod tracker;
+mod volumes;
 
 pub(crate) use pods::deployment_of;
 
@@ -51,6 +53,7 @@ use crate::model::State;
 pub use self::merge::{ChainCache, MergeStats, main_cause, merge};
 pub(crate) use self::pods::{PodOwner, PodProblem, not_ready_since, pod_owner, pod_problem};
 pub use self::tracker::{IssueMemory, IssueTiming, IssueTracker, RESOLVE_AFTER_MS};
+pub use self::volumes::FullVolume;
 
 /// The key of an object of the generic browser (`group`, `plural`).
 pub(crate) fn resource_key(
