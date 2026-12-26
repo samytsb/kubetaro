@@ -3124,8 +3124,8 @@ not the same. It reads, and changes nothing: it never offers to copy a side to t
 - **A difference is not a mistake.** The page says it, and says of no side that it is right. No
   difference has the colour of a problem, and no side has a colour or a name of environment.
 - `j` `k` and the arrows move from row to row, → unfolds and ← folds. Enter or a click unfolds a
-  row, or opens the object of a side that is in the open cluster; ⌘[ comes back. `1` and `2` choose the left
-  and the right side, `r` reads both again, `y` copies the page.
+  row, or opens the object of a side that is in the open cluster; ⌘[ comes back. `1` and `2`
+  choose the left and the right side, `r` reads both again, `y` copies the page.
 - The two sides, the current row and what is unfolded are kept while the context stays open. Another
   context starts afresh.
 
