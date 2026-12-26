@@ -979,3 +979,77 @@ async fn a_cron_job_has_its_own_reports_with_or_without_a_pod() {
         ));
     }
 }
+
+/// Argo Rollouts has a label of its own for the hash: without it, the tab would say that a
+/// Rollout has no Pod, and the page would name its ReplicaSets.
+#[tokio::test(start_paused = true)]
+async fn a_rollout_has_the_reports_of_its_replica_sets() {
+    let made = |name: &str, set: &str, image: &str| {
+        let mut pod = pod(name, Some(("ReplicaSet", set)), &[("app", image)]);
+        let hash = set.rsplit_once('-').expect("a hash").1;
+        pod.meta.labels = Pairs(vec![(
+            Sym::new("rollouts-pod-template-hash"),
+            Sym::new(hash),
+        )]);
+        pod
+    };
+    // In the middle of a canary: two versions run.
+    let state = state(vec![
+        made("api-66d4-x", "api-66d4", "shop/api:2.4"),
+        made("api-9b8c-x", "api-9b8c", "shop/api:2.5"),
+    ]);
+    let row = |name: &str, set: &str, tag: &str| {
+        let owner = ("ReplicaSet", set);
+        image_row(name, owner, "app", ("shop/api", tag), [1, 0, 0, 0])
+    };
+    let rows = [
+        row("stable", "api-66d4", "2.4"),
+        row("canary", "api-9b8c", "2.5"),
+    ];
+    let own = format!("{TRIVY}/namespaces/shop/vulnerabilityreports");
+    let policies = format!("{POLICY}/namespaces/shop/policyreports");
+    let server = server(vec![
+        (format!("{TRIVY}/vulnerabilityreports"), images(&rows)),
+        (own.clone(), images(&rows)),
+        (
+            format!("{own}/canary"),
+            image_report("2.5", &[flaw("CVE-1", "zlib", "1.3", "CRITICAL")]),
+        ),
+        (
+            policies.clone(),
+            table(
+                &POLICY_COLUMNS,
+                &[policy_row("p", ("Pod", "api-9b8c-x"), 1)],
+            ),
+        ),
+        (
+            format!("{policies}/p"),
+            policy_report(
+                ("Pod", "api-9b8c-x"),
+                &json!([result("probes", "readiness", "fail", "probes are required")]),
+            ),
+        ),
+    ]);
+
+    let (board, _) = board(&server, &state).await;
+    let page = page(&board, &Wholes::default());
+    assert_eq!((page.images.len(), page.idle), (2, 0));
+    for image in &page.images {
+        assert_eq!(image.workloads, 1);
+        let run = &image.runs[0];
+        assert_eq!((run.kind.as_str(), run.name.as_str()), ("Rollout", "api"));
+    }
+
+    let key = ObjectKey {
+        kind: Kind::Resource(ResourceId::of("argoproj.io", "rollouts")),
+        ..deployment("api")
+    };
+    let scans = tab(&server, &state, &key, "Rollout").await;
+    assert_eq!(scans.containers.len(), 1);
+    assert_eq!(scans.containers[0].image, "shop/api:2.5", "its newest Pod");
+    assert!(matches!(
+        scans.containers[0].finding,
+        ContainerFinding::Read(_)
+    ));
+    assert_eq!(scans.rules.len(), 1);
+}

@@ -3642,7 +3642,7 @@ only the first ones are not folded:
   application are apart, since they are not settled by the same people. It says when the system of
   the image gets no fix any more.
 - An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
-  names the Deployment or the CronJob it comes from.
+  names the Deployment, the Rollout or the CronJob it comes from.
 - The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
   and their number is said. Without the right to list the Pods, the page says that it cannot tell
   what runs, and shows the images of every report.
@@ -3674,8 +3674,8 @@ cluster and the time, the sentence, then a list of tasks with what to update, or
 their objects, 20 for each at most. What was not read is in it. Every name and every text of the
 cluster is escaped.
 
-**X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job
-and a CronJob have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
+**X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job,
+a CronJob and a Rollout have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
 of the newest Pod: its image, the counts, when it was scanned and on which system, then its critical
 and high vulnerabilities that have a fix, 8 before a fold. The ones without a fix and the lesser ones
 are folded under it, with their number. Then the rules that the workload, or a Pod of it, breaks.

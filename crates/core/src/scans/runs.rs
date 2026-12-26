@@ -10,6 +10,9 @@ use crate::model::pod::ContainerSpec;
 use crate::model::{Pod, State};
 use crate::usage::workloads_of;
 
+/// The label Argo Rollouts puts on the Pods of a Rollout, in the place of `pod-template-hash`.
+const ROLLOUT_HASH: &str = "rollouts-pod-template-hash";
+
 /// A kind and a name, in a namespace known from elsewhere.
 pub(super) type Named = (String, String);
 
@@ -20,7 +23,7 @@ pub(super) struct Place {
     pub(super) namespace: String,
     /// What makes its Pods, or the Pod itself.
     pub(super) owner: Named,
-    /// The workload: the Deployment above the ReplicaSet.
+    /// The workload: the Deployment or the Rollout above the ReplicaSet.
     pub(super) workload: Named,
     pub(super) container: String,
     pub(super) init: bool,
@@ -70,7 +73,16 @@ pub(super) fn owners(pod: &Pod) -> (Named, Named) {
     let named = |key: &kd_api::usage::WorkloadKey| (key.kind.to_string(), key.name.to_string());
     let owner = found.first().map_or_else(own, named);
     let top = found.last().map_or_else(own, named);
+    let top = rollout_of(pod, &owner).unwrap_or(top);
     (owner, top)
+}
+
+/// The Rollout above the ReplicaSet `owner` of `pod`: as for a Deployment, the name of the
+/// ReplicaSet ends with the hash the Pod has in a label.
+fn rollout_of(pod: &Pod, owner: &Named) -> Option<Named> {
+    let hash = pod.meta.labels.get(ROLLOUT_HASH)?;
+    let name = owner.1.strip_suffix(hash.as_str())?.strip_suffix('-')?;
+    (owner.0 == "ReplicaSet" && !name.is_empty()).then(|| ("Rollout".to_string(), name.to_string()))
 }
 
 /// The containers of `pod`, those that end before the others first.
