@@ -3495,7 +3495,9 @@ rollouts` sends. The orders are those of where the Rollout stands; Edit and Dele
 - *The button* reads the Rollout again. A promotion leaves only if it still does what the popup
   said, and carries the `resourceVersion` read. An abort and a retry ask only for the same version,
   because the controller writes in between: an abort is not refused because a step ended. A restart
-  asks only for the same Rollout.
+  asks only for the same Rollout. A promotion takes `spec.paused` away after the change of the
+  status; at a pause of the steps it then passes the step itself, because a controller that looks
+  between the two would begin the same pause again.
 - *Nothing is sent, and the popup says why*: the Rollout is being deleted, no version comes, the
   version was aborted (promote, abort), was not aborted (retry), `spec.paused` holds it (promote to
   the end), there is no step to go to (promote), it asks for no Pod (restart).

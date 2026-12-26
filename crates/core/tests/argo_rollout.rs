@@ -192,16 +192,21 @@ async fn a_promotion_ends_the_pause_or_goes_to_the_next_step() {
 }
 
 /// `spec.paused`, set by `kubectl argo rollouts pause`: the object is changed after the
-/// status.
+/// status. A controller that looks in between forgets that it had paused, and would begin the
+/// same pause again: the step is passed, not only its pause.
 #[tokio::test]
 async fn a_promotion_takes_the_pause_of_the_spec_away() {
+    let step = canary()["status"]["currentStepIndex"]
+        .as_u64()
+        .expect("a step");
     assert_eq!(
         sent(&held(canary()), RolloutOrder::Promote, true).await,
         [
             (
                 "/status".to_string(),
-                json!({"metadata": {"resourceVersion": "4711"},
-                    "status": {"pauseConditions": null}})
+                json!({"metadata": {"resourceVersion": "4711"}, "status": {
+                    "pauseConditions": null, "controllerPause": false,
+                    "currentStepIndex": step + 1}})
             ),
             (
                 String::new(),
