@@ -331,6 +331,14 @@ fn the_deployments_say_which_part_of_an_engine_runs() {
     assert_eq!(engine.namespace.as_deref(), Some("kyverno"));
     assert_eq!((engine.guards, engine.looks), (Some(true), Some(false)));
 
+    // The tag of its image is not a number.
+    let latest = with(
+        kyverno_deployment("admission-controller", "latest", &[]),
+        json!({"metadata": {"labels": {"app.kubernetes.io/version": "v1.18.0"}}}),
+    );
+    let engine = engine::read_engine(PolicyTool::Kyverno, &[latest]);
+    assert_eq!(engine.version.as_deref(), Some("1.18.0"), "from its label");
+
     let parts = [
         gatekeeper_deployment("controller-manager", 3),
         gatekeeper_deployment("audit-controller", 0),
