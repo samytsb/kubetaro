@@ -4421,7 +4421,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   FlowSchemas and PriorityLevelConfigs (Cluster); CSRs, the
   CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
   columns of the server (a CSR shows its condition right after its name) and the
-  common actions, Edit and Delete. Other built-in kinds (PodTemplates,
+  common actions, Edit and Delete. When the cluster does not say which kinds it serves (`/api`
+  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources. Other built-in kinds (PodTemplates,
   ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
   entry. A kind the cluster does not serve, or that the user cannot list, has no
   entry, and a section without entry is left out. Every section starts open; a click on its title folds it,

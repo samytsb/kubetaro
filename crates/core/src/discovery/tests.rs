@@ -1,9 +1,10 @@
 //! Discovery parsing and categorization on small fixtures.
 
-use kd_api::Kind;
 use kd_api::resources::{KindCategory, ResourceId};
+use kd_api::{Code, Kind};
 
 use super::*;
+use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
 const AGGREGATED_APIS: &str = r#"{
   "kind": "APIGroupDiscoveryList",
@@ -147,6 +148,71 @@ fn the_kind_list_keeps_the_preferred_version_and_sorts_by_section() {
     // Listed with the other custom resources (the External Secrets view is apart).
     assert_eq!(eso.map(|kind| kind.dedicated_page), Some(false));
     assert_eq!(list.discovered_at, Some(42));
+}
+
+/// `/apis` is needed as much as `/api`: without it, the cluster would seem to serve the core
+/// group and nothing else.
+#[tokio::test(start_paused = true)]
+async fn a_failure_of_apis_fails_the_whole_discovery() {
+    for (answer, code) in [
+        (
+            FakeResponse::kube_status(503, "ServiceUnavailable", "starting"),
+            Code::WatchError,
+        ),
+        (
+            FakeResponse::kube_status(429, "TooManyRequests", "slow down"),
+            Code::WatchThrottled,
+        ),
+        (FakeResponse::hang(), Code::WatchUnreachable),
+        (FakeResponse::json(200, "not json"), Code::WatchError),
+    ] {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::get("/api"),
+            FakeResponse::json(200, AGGREGATED_CORE),
+        );
+        server.always(RouteMatch::get("/apis"), answer);
+        assert_eq!(discover(&server).await, Err(code));
+    }
+}
+
+#[tokio::test]
+async fn a_legacy_group_that_is_down_is_skipped() {
+    let server = FakeApiServer::new();
+    let list = |plural: &str, kind: &str| {
+        let resource = serde_json::json!({"name": plural, "namespaced": true, "kind": kind,
+            "verbs": ["list"]});
+        FakeResponse::json(
+            200,
+            &serde_json::json!({"kind": "APIResourceList", "resources": [resource]}).to_string(),
+        )
+    };
+    for (path, answer) in [
+        (
+            "/api",
+            FakeResponse::json(200, r#"{"kind": "APIVersions", "versions": ["v1"]}"#),
+        ),
+        (
+            "/apis",
+            FakeResponse::json(
+                200,
+                r#"{"kind": "APIGroupList", "groups": [
+                    {"name": "metrics.k8s.io", "versions": [{"version": "v1beta1"}]},
+                    {"name": "apps", "versions": [{"version": "v1"}]}]}"#,
+            ),
+        ),
+        ("/api/v1", list("pods", "Pod")),
+        (
+            "/apis/metrics.k8s.io/v1beta1",
+            FakeResponse::kube_status(503, "ServiceUnavailable", "no endpoints"),
+        ),
+        ("/apis/apps/v1", list("deployments", "Deployment")),
+    ] {
+        server.always(RouteMatch::get(path), answer);
+    }
+    let found = discover(&server).await.expect("a discovery");
+    let names: Vec<&str> = found.iter().map(|found| found.plural.as_str()).collect();
+    assert_eq!(names, ["pods", "deployments"]);
 }
 
 /// One resource of an aggregated discovery document, with `verbs`.
