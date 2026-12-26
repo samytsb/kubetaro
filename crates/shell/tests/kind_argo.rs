@@ -12,7 +12,7 @@ mod kind_support;
 
 use kd_api::application::ApplicationDepth;
 use kd_api::resources::argo::{applications, columns};
-use kd_api::{Code, ConfirmationRequest, Event, ObjectKey, ProtectedAction};
+use kd_api::{Code, ConfirmationRequest, ObjectKey, ProtectedAction};
 use kind_support::drive::{
     LONG, Session, apply, assert_applied, field, kubectl_with, namespace, object, resource, until,
     wants,
@@ -254,8 +254,7 @@ fn an_application_is_synced_and_goes_back_to_a_version() {
         version: third.versions[0].id,
         prune: false,
     };
-    let answer = refused(&mut session, same);
-    assert_eq!(answer, Code::WriteRevisionCurrent);
+    assert_eq!(session.refused(same), Code::WriteRevisionCurrent);
 
     // With the prune: what the version did not have goes.
     synced(&mut session, &shop, 4);
@@ -278,29 +277,10 @@ fn an_application_is_synced_and_goes_back_to_a_version() {
         version: one.id,
         prune: false,
     };
-    assert_eq!(refused(&mut session, again), Code::WriteAutoSync);
+    assert_eq!(session.refused(again), Code::WriteAutoSync);
     assert_eq!(last_operation(&shop), operation, "nothing was sent");
     assert_eq!(deployed(&shop, "settings"), "two");
     session.end(&[]);
-}
-
-/// Why `action` cannot be: its popup reads the Application first, then goes.
-fn refused(session: &mut Session, action: ProtectedAction) -> Code {
-    let mut answer = session.ask(action);
-    if matches!(answer, Event::ConfirmationRequired { .. }) {
-        answer = session.next("the refusal", LONG, |event| {
-            matches!(
-                event,
-                Event::ConfirmationRequired { .. }
-                    | Event::ActionUnavailable { .. }
-                    | Event::WriteFailed { .. }
-            )
-        });
-    }
-    match answer {
-        Event::ActionUnavailable { code, .. } | Event::WriteFailed { code, .. } => code,
-        other => panic!("not refused: {other:?}"),
-    }
 }
 
 #[test]

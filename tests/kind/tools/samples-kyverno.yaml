@@ -1,0 +1,72 @@
+# What the policies of samples-kyverno-old.yaml and samples-kyverno-new.yaml are about, and
+# the rights Kyverno asks for before it takes them. Applied by tests/kind/objects.sh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-samples
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kd-it-kyverno-configmaps
+  labels:
+    rbac.kyverno.io/aggregate-to-admission-controller: "true"
+    rbac.kyverno.io/aggregate-to-background-controller: "true"
+    rbac.kyverno.io/aggregate-to-cleanup-controller: "true"
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+# It breaks the rules.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bare
+  namespace: kd-it-samples
+spec:
+  selector: {matchLabels: {app: bare}}
+  template:
+    metadata: {labels: {app: bare}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: __KD_IT_BUSYBOX_IMAGE__
+          command: [sleep, "86400"]
+---
+# It respects them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: named
+  namespace: kd-it-samples
+  labels: {team: tests}
+spec:
+  selector: {matchLabels: {app: named}}
+  template:
+    metadata: {labels: {app: named, team: tests}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: __KD_IT_BUSYBOX_IMAGE__
+          command: [sleep, "86400"]
+          resources: {limits: {memory: 32Mi}}
+---
+# It breaks them, and an exception says that it may.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: excused
+  namespace: kd-it-samples
+spec:
+  selector: {matchLabels: {app: excused}}
+  template:
+    metadata: {labels: {app: excused}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: __KD_IT_BUSYBOX_IMAGE__
+          command: [sleep, "86400"]

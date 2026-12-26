@@ -158,17 +158,16 @@ pub fn patches(rollout: &Value, order: RolloutOrder, at: UnixMillis) -> Option<P
     };
     Some(match order {
         RolloutOrder::Promote => {
-            let changes = promotion(rollout);
             let held = is_true(rollout.pointer("/spec/paused"));
             Patches {
                 // The object as a whole always leaves its pause, as the plugin does.
-                whole: changes.as_ref().map(|changes| {
+                whole: promotion(rollout, false).map(|changes| {
                     guarded(
                         json!({ "spec": { "paused": false }, "status": changes }),
                         "resourceVersion",
                     )
                 }),
-                status: changes
+                status: promotion(rollout, held)
                     .map(|changes| guarded(json!({ "status": changes }), "resourceVersion")),
                 spec: held.then(|| guarded(json!({ "spec": { "paused": false } }), "uid")),
             }
@@ -189,13 +188,15 @@ pub fn patches(rollout: &Value, order: RolloutOrder, at: UnixMillis) -> Option<P
     })
 }
 
-/// What a promotion changes in the `status`; `None` when there is nothing to change.
-fn promotion(rollout: &Value) -> Option<Value> {
+/// What a promotion changes in the `status`; `None` when there is nothing to change. `held`: its
+/// spec holds it too, and is changed after the status.
+fn promotion(rollout: &Value, held: bool) -> Option<Value> {
     let place = Place::of(rollout);
     let index = number(rollout, "/status/currentStepIndex").unwrap_or(0);
     let next = index.saturating_add(1);
     let count = u32::try_from(place.steps.len()).unwrap_or(u32::MAX);
-    let paused = first_pause(rollout).is_some();
+    let pause = first_pause(rollout);
+    let paused = pause.is_some();
     let undecided = place.canary
         && text(
             rollout,
@@ -203,7 +204,13 @@ fn promotion(rollout: &Value) -> Option<Value> {
         )
         .as_deref()
             == Some("Inconclusive");
-    if undecided && paused && is_true(rollout.pointer("/status/controllerPause")) {
+    // The controller can look between the two changes. Still held, it forgets that it had
+    // paused, then begins the same pause again: the step is passed, not only its pause.
+    let held_at_a_step = held
+        && place.canary
+        && pause.and_then(|pause| text(pause, "/reason")).as_deref() == Some("CanaryPauseStep");
+    let passes = undecided || held_at_a_step;
+    if passes && paused && is_true(rollout.pointer("/status/controllerPause")) {
         return Some(json!({
             "pauseConditions": null,
             "controllerPause": false,
@@ -241,7 +248,7 @@ async fn checked(
             if !place.in_progress && !held {
                 return no(Code::WriteRolloutIdle);
             }
-            if promotion(rollout).is_none() && !held {
+            if promotion(rollout, held).is_none() && !held {
                 return no(Code::WriteRolloutNoStep);
             }
             if held && let Some(application) = undone_by(transport, object, rollout).await {

@@ -1,0 +1,164 @@
+# Two templates of Gatekeeper, one in each language, and a constraint in each mode. Applied
+# one by one by tests/kind/objects.sh, which writes down what is refused.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-samples
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: kditlabels
+  annotations:
+    metadata.gatekeeper.sh/title: Required labels
+    metadata.gatekeeper.sh/version: 1.0.0
+    description: Requires that an object has some labels.
+spec:
+  crd:
+    spec:
+      names: {kind: KdItLabels}
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            labels:
+              type: array
+              description: The labels an object must have.
+              items: {type: string}
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package kditlabels
+
+        violation[{"msg": msg, "details": {"missing": missing}}] {
+          provided := {label | input.review.object.metadata.labels[label]}
+          required := {label | label := input.parameters.labels[_]}
+          missing := required - provided
+          count(missing) > 0
+          msg := sprintf("the object must have the labels %v", [missing])
+        }
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: kditreplicas
+  annotations:
+    metadata.gatekeeper.sh/title: Enough replicas
+spec:
+  crd:
+    spec:
+      names: {kind: KdItReplicas}
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            least: {type: integer}
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      code:
+        - engine: K8sNativeValidation
+          source:
+            validations:
+              - expression: "!has(object.spec.replicas) || object.spec.replicas >= variables.params.least"
+                messageExpression: "'at least ' + string(variables.params.least) + ' replicas are needed'"
+---
+# Its program does not compile.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: kditbroken
+spec:
+  crd:
+    spec:
+      names: {kind: KdItBroken}
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package kditbroken
+
+        violation[{"msg": msg}] {
+          msg := nobody_wrote_this(input)
+        }
+---
+# The mode by default: it refuses.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: KdItLabels
+metadata:
+  name: kd-it-deny
+spec:
+  match:
+    kinds: [{apiGroups: [""], kinds: [ConfigMap]}]
+    namespaces: [kd-it-samples]
+    labelSelector: {matchLabels: {kd-it-refuse: gatekeeper}}
+  parameters: {labels: [team]}
+---
+# More objects than its status lists.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: KdItLabels
+metadata:
+  name: kd-it-dryrun
+  annotations:
+    description: Every ConfigMap says its team.
+spec:
+  enforcementAction: dryrun
+  match:
+    kinds: [{apiGroups: [""], kinds: [ConfigMap]}]
+    namespaces: [kd-it-samples]
+  parameters: {labels: [team, owner]}
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: KdItReplicas
+metadata:
+  name: kd-it-warn
+spec:
+  enforcementAction: warn
+  match:
+    kinds: [{apiGroups: [apps], kinds: [Deployment]}]
+    namespaces: [kd-it-samples]
+  parameters: {least: 2}
+---
+# One mode for each point of enforcement.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: KdItReplicas
+metadata:
+  name: kd-it-scoped
+spec:
+  enforcementAction: scoped
+  scopedEnforcementActions:
+    - action: warn
+      enforcementPoints: [{name: validation.gatekeeper.sh}]
+    - action: dryrun
+      enforcementPoints: [{name: audit.gatekeeper.sh}]
+  match:
+    kinds: [{apiGroups: [apps], kinds: [Deployment]}]
+    namespaces: [kd-it-samples]
+  parameters: {least: 3}
+---
+# Nothing breaks it.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: KdItReplicas
+metadata:
+  name: kd-it-respected
+spec:
+  enforcementAction: deny
+  match:
+    kinds: [{apiGroups: [apps], kinds: [Deployment]}]
+    namespaces: [kd-it-samples]
+  parameters: {least: 1}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bare
+  namespace: kd-it-samples
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: bare}}
+  template:
+    metadata: {labels: {app: bare}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: __KD_IT_BUSYBOX_IMAGE__
+          command: [sleep, "86400"]

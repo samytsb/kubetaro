@@ -1,0 +1,195 @@
+# One policy of each kind and each mode of the family `kyverno.io`, which Kyverno applies up
+# to 1.19. Applied one by one by tests/kind/objects.sh, which writes down what is refused.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-team
+  annotations:
+    policies.kyverno.io/title: Every workload says its team
+    policies.kyverno.io/category: Labels of the tests
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: Without the label team, nobody knows whom to call.
+spec:
+  background: true
+  rules:
+    - name: team
+      match:
+        any:
+          - resources: {kinds: [Pod], namespaces: [kd-it-samples]}
+      validate:
+        failureAction: Audit
+        message: The label team is missing.
+        pattern:
+          metadata:
+            labels:
+              team: "?*"
+---
+# Both modes in one policy, and the old place of the mode.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-mixed
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  background: true
+  validationFailureAction: Audit
+  rules:
+    - name: refused-label
+      match:
+        any:
+          - resources: {kinds: [ConfigMap], namespaces: [kd-it-samples]}
+      validate:
+        failureAction: Enforce
+        message: The label kd-it-refuse is not allowed.
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.metadata.labels.\"kd-it-refuse\" || '' }}"
+                operator: Equals
+                value: "old"
+    - name: memory
+      match:
+        any:
+          - resources: {kinds: [Pod], namespaces: [kd-it-samples]}
+      validate:
+        message: A container has no limit of memory.
+        pattern:
+          spec:
+            containers:
+              - resources: {limits: {memory: "?*"}}
+---
+# The mode depends on the namespace.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-overrides
+spec:
+  background: true
+  rules:
+    - name: hostname
+      match:
+        any:
+          - resources: {kinds: [Pod], namespaces: [kd-it-samples]}
+      validate:
+        failureAction: Enforce
+        failureActionOverrides:
+          - action: Audit
+            namespaces: [kd-it-samples]
+        message: A Pod does not use the network of its node.
+        pattern:
+          spec:
+            =(hostNetwork): false
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-mutate
+spec:
+  rules:
+    - name: seen
+      match:
+        any:
+          - resources: {kinds: [ConfigMap], namespaces: [kd-it-samples]}
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            labels:
+              kd-it-seen: "yes"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-generate
+spec:
+  rules:
+    - name: settings
+      match:
+        any:
+          - resources: {kinds: [Namespace], names: ["kd-it-made-*"]}
+      generate:
+        apiVersion: v1
+        kind: ConfigMap
+        name: made-by-kyverno
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: false
+        data:
+          data:
+            from: kyverno
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kd-it-old-images
+spec:
+  webhookConfiguration: {timeoutSeconds: 10}
+  rules:
+    - name: signed
+      match:
+        any:
+          - resources: {kinds: [Pod], namespaces: [kd-it-samples]}
+      verifyImages:
+        - imageReferences: ["kd-it.invalid/*"]
+          failureAction: Audit
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: https://token.actions.githubusercontent.com
+                    subject: https://github.com/kd-it-nobody/*
+                    rekor: {url: "https://rekor.sigstore.dev"}
+---
+apiVersion: kyverno.io/v1
+kind: Policy
+metadata:
+  name: kd-it-old-own
+  namespace: kd-it-samples
+spec:
+  background: true
+  rules:
+    - name: grace
+      match:
+        any:
+          - resources: {kinds: [Pod]}
+      validate:
+        failureAction: Audit
+        message: A Pod has thirty seconds to stop.
+        pattern:
+          spec:
+            terminationGracePeriodSeconds: ">=30"
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: kd-it-old-excused
+  namespace: kd-it-samples
+spec:
+  exceptions:
+    - policyName: kd-it-old-team
+      ruleNames: [team, autogen-team]
+  match:
+    any:
+      - resources:
+          kinds: [Pod, ReplicaSet, Deployment]
+          namespaces: [kd-it-samples]
+          names: ["excused*"]
+---
+apiVersion: kyverno.io/v2
+kind: CleanupPolicy
+metadata:
+  name: kd-it-old-cleanup
+  namespace: kd-it-samples
+spec:
+  schedule: "0 0 1 1 *"
+  match:
+    any:
+      - resources: {kinds: [ConfigMap], names: [kd-it-none]}
+---
+apiVersion: kyverno.io/v2
+kind: ClusterCleanupPolicy
+metadata:
+  name: kd-it-old-cluster-cleanup
+spec:
+  schedule: "0 0 1 1 *"
+  match:
+    any:
+      - resources: {kinds: [ConfigMap], names: [kd-it-none]}

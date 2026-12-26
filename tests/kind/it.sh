@@ -11,12 +11,13 @@
 #   load     apply the test fixtures (namespaces, Pods, Secrets with witness values,
 #            ConfigMaps, the ESO CRDs and objects with their status, the restricted
 #            ServiceAccount and its kubeconfigs, the golden Status Pods); idempotent
-#   down     delete the kd-it cluster and the private files of this script
+#   down     delete the kd-it cluster (and kd-it-two, the second one that
+#            `tools.sh clusters` makes) and the private files of this script
 #
 # Then: KD_IT_KIND=1 cargo test -p kd-core -p kd-shell --test 'kind_*'
 #
 # Safety (every context of the author is production):
-# - the only cluster this script touches is the local kind cluster kd-it;
+# - the only clusters this script touches are the local kind clusters kd-it and kd-it-two;
 # - kind is always called with --kubeconfig private/kd-it.kubeconfig (without it, kind
 #   edits ~/.kube/config and switches its current context);
 # - every kubectl call passes --kubeconfig private/kd-it.kubeconfig --context
@@ -37,6 +38,8 @@ VERSIONS_FILE="$SCRIPT_DIR/versions.env"
 CLUSTER_NAME="kd-it"
 CONTEXT="kind-$CLUSTER_NAME"
 CONTROL_PLANE="$CLUSTER_NAME-control-plane"
+# Made by `tools.sh clusters`, for the page that reads several clusters.
+SECOND_NAME="kd-it-two"
 KIND_CONFIG="$SCRIPT_DIR/cluster.yaml"
 MANIFESTS="$SCRIPT_DIR/manifests"
 GOLDEN_DIR="$REPO_ROOT/crates/core/tests/fixtures/pods/status"
@@ -44,6 +47,7 @@ EXEC_PLUGIN="$SCRIPT_DIR/exec-plugin.sh"
 
 PRIVATE_DIR="$REPO_ROOT/private"
 KCFG="$PRIVATE_DIR/kd-it.kubeconfig"
+SECOND_KCFG="$PRIVATE_DIR/kd-it-two.kubeconfig"
 SA_TOKEN_FILE="$PRIVATE_DIR/kd-it-reader.token"
 RESTRICTED_KCFG="$PRIVATE_DIR/kd-it-restricted.kubeconfig"
 EXEC_KCFG="$PRIVATE_DIR/kd-it-exec.kubeconfig"
@@ -71,7 +75,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_PREREQ"
 }
 
@@ -110,8 +114,10 @@ kc() {
   kubectl --kubeconfig "$KCFG" --context "$CONTEXT" "$@"
 }
 
+# cluster_exists [name]: kd-it by default. No `grep -q`: it stops at the first name, and kind
+# would fail to write the second one.
 cluster_exists() {
-  kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"
+  kind get clusters 2>/dev/null | grep -x "${1:-$CLUSTER_NAME}" >/dev/null
 }
 
 # Refuses unless the kubeconfig's context kind-kd-it points at the local kind API
@@ -398,7 +404,10 @@ cmd_down() {
   else
     info "no $CLUSTER_NAME cluster"
   fi
-  rm -f "$KCFG" "$SA_TOKEN_FILE" "$RESTRICTED_KCFG" "$EXEC_KCFG" "$CA_FILE"
+  if cluster_exists "$SECOND_NAME"; then
+    kind delete cluster --name "$SECOND_NAME" --kubeconfig "$SECOND_KCFG"
+  fi
+  rm -f "$KCFG" "$SECOND_KCFG" "$SA_TOKEN_FILE" "$RESTRICTED_KCFG" "$EXEC_KCFG" "$CA_FILE"
 }
 
 main() {

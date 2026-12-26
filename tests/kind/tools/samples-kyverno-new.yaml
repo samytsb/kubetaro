@@ -1,0 +1,277 @@
+# One policy of each kind and each mode of the family `policies.kyverno.io`. Applied one by
+# one by tests/kind/objects.sh, which writes down what is refused.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-team
+  annotations:
+    policies.kyverno.io/title: Every workload says its team
+    policies.kyverno.io/category: Labels of the tests
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: Without the label team, nobody knows whom to call.
+spec:
+  validationActions: [Audit]
+  evaluation: {background: {enabled: true}}
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - message: The label team is missing.
+      expression: "object.metadata.?labels.?team.orValue('') != ''"
+---
+# A rule about Pods, which Kyverno makes others from for what makes Pods.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-memory
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationActions: [Audit]
+  autogen: {podControllers: {controllers: [deployments, cronjobs]}}
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: A container has no limit of memory.
+      expression: "object.spec.containers.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-deny
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [configmaps]
+  validations:
+    - message: The label kd-it-refuse is not allowed.
+      expression: "object.metadata.?labels[?'kd-it-refuse'].orValue('') != 'new'"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-warn
+spec:
+  validationActions: [Warn]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - message: One replica stops with its node.
+      expression: "object.spec.replicas > 1"
+---
+# It cannot be computed: the engine says an error, not that the rule is broken.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-error
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - message: It never says this.
+      expression: "object.metadata.annotations['kd-it-nobody-wrote-it'] == 'yes'"
+---
+# Kyverno has no right to read what it is about.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-no-right
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [kd-it.invalid]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [widgets]
+  validations:
+    - expression: "true"
+---
+# Handed to the API server as a ValidatingAdmissionPolicy.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-new-native
+spec:
+  validationActions: [Audit]
+  autogen: {validatingAdmissionPolicy: {enabled: true}}
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - message: Too many replicas.
+      expression: "object.spec.replicas < 50"
+---
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedValidatingPolicy
+metadata:
+  name: kd-it-new-own
+  namespace: kd-it-samples
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - message: Its name is too short.
+      expression: "object.metadata.name.size() > 4"
+---
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: kd-it-new-mutate
+spec:
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [configmaps]
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{metadata: Object.metadata{annotations: Object.metadata.annotations{seen: "yes"}}}
+---
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedMutatingPolicy
+metadata:
+  name: kd-it-new-own-mutate
+  namespace: kd-it-samples
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [configmaps]
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{metadata: Object.metadata{annotations: Object.metadata.annotations{own: "yes"}}}
+---
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: kd-it-new-generate
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [namespaces]
+  matchConditions:
+    - name: ours
+      expression: "object.metadata.name.startsWith('kd-it-made-')"
+  variables:
+    - name: settings
+      expression: >-
+        [{"kind": dyn("ConfigMap"), "apiVersion": dyn("v1"),
+        "metadata": dyn({"name": "made-by-kyverno", "namespace": string(object.metadata.name)}),
+        "data": dyn({"from": "kyverno"})}]
+  generate:
+    - expression: generator.Apply(object.metadata.name, variables.settings)
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: kd-it-new-images
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-samples}}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "kd-it.invalid/*"
+  attestors:
+    - name: actions
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/kd-it-nobody/tests
+  validations:
+    - message: Nobody signed this image.
+      expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.actions])).all(e, e > 0)
+---
+apiVersion: policies.kyverno.io/v1
+kind: DeletingPolicy
+metadata:
+  name: kd-it-new-delete
+spec:
+  schedule: "0 0 1 1 *"
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: ["*"]
+        resources: [configmaps]
+  conditions:
+    - name: none
+      expression: "object.metadata.name == 'kd-it-none'"
+---
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: kd-it-new-excused
+  namespace: kd-it-samples
+spec:
+  policyRefs:
+    - {kind: ValidatingPolicy, name: kd-it-new-team}
+  matchConditions:
+    - name: excused
+      expression: "object.metadata.name == 'excused'"
+---
+# Its date is past.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: kd-it-new-expired
+  namespace: kd-it-samples
+spec:
+  expiresAt: "2026-01-01T00:00:00Z"
+  policyRefs:
+    - {kind: ValidatingPolicy, name: kd-it-new-team}
+  matchConditions:
+    - name: bare
+      expression: "object.metadata.name == 'bare'"
