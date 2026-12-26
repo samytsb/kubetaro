@@ -15,6 +15,8 @@ name: Real cluster
 on:
   push:
     branches: ["real-cluster/**"]
+    # What only plays the window of the app has its own workflow: window.yml.
+    paths-ignore: ["tests/window/**", ".github/workflows/window.yml"]
   workflow_dispatch:
 
 permissions:

@@ -59,6 +59,14 @@ def flat(text):
     return re.sub(r"\s+", " ", text.replace("\ufffc", " ")).strip()
 
 
+def programs():
+    """The programs that the screen readers see."""
+    desktop = Atspi.get_desktop(0)
+    desktop.clear_cache()
+    found = [desktop.get_child_at_index(at) for at in range(desktop.get_child_count())]
+    return [program for program in found if program is not None]
+
+
 STATES = {
     Atspi.StateType.SELECTED: "selected",
     Atspi.StateType.CHECKED: "checked",
@@ -74,6 +82,8 @@ class Window:
         self.out.mkdir(parents=True, exist_ok=True)
         self.steps, self.pictures = [], 0
         self.id = None
+        # The last answer of the bus that was an error, for a page that cannot be read.
+        self.trouble = "no error on the bus"
 
     # --- the start ----------------------------------------------------------------------
 
@@ -93,17 +103,23 @@ class Window:
             time.sleep(0.3)
         raise Failed("no window")
 
+    def wait_page(self, timeout=60):
+        """The page is on the bus of the screen readers. Without it no step can say anything."""
+        try:
+            self.wait_for("the page says nothing to the screen readers", lambda: len(self.nodes()) > 20, timeout)
+        except Failed as error:
+            self.shot("no page")
+            seen = [f"{p.get_process_id()} {p.get_name()!r} {p.get_child_count()}" for p in programs()]
+            raise Failed(f"{error}\nthe app is {self.app.pid}, on the bus: {seen}\n{self.trouble}") from error
+
     # --- what the page says -------------------------------------------------------------
 
     def nodes(self):
         """Every element that has a name or a role of its own, in the order of the page."""
-        desktop = Atspi.get_desktop(0)
         found = []
-        for at in range(desktop.get_child_count()):
-            with contextlib.suppress(GLib.Error, AttributeError):
-                program = desktop.get_child_at_index(at)
-                if program.get_process_id() == self.app.pid:
-                    self._walk(program, 0, found)
+        for program in programs():
+            if program.get_process_id() == self.app.pid:
+                self._walk(program, 0, found)
         return found
 
     def _walk(self, item, depth, found):
@@ -123,9 +139,9 @@ class Window:
             found.append(Node(role, flat(name), box, states, depth))
             for at in range(item.get_child_count()):
                 self._walk(item.get_child_at_index(at), depth + 1, found)
-        except GLib.Error:
+        except GLib.Error as error:
             # The element went away while it was read.
-            return
+            self.trouble = f"{error.message} (at {depth}, after {len(found)} elements)"
 
     def find(self, name, role=None, whole=True, nth=0):
         """The `nth` shown element named `name`. `whole=False`: it only starts with it."""
@@ -240,4 +256,5 @@ def open_app(program, out, *arguments):
     app = subprocess.Popen([program, *arguments], stdout=log, stderr=subprocess.STDOUT, env=os.environ)
     window = Window(app, out, log)
     window.wait_open()
+    window.wait_page()
     return window
