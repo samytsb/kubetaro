@@ -31,6 +31,7 @@ use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
+use kd_ui_dioxus::access::AccessTab;
 use kd_ui_dioxus::actions::ObjectAction;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two_pods};
@@ -800,6 +801,74 @@ fn cmd_shift_n_lists_the_namespaces_and_sets_the_one_of_every_list() {
     assert!(palette_rows(&ui, &index(), &NamespaceTarget::None, None).is_empty());
     let outcome = press_palette(&mut ui, key(KeyName::Enter), &NamespaceTarget::None);
     assert!(outcome.handled && outcome.effects.is_empty() && ui.palette.open);
+}
+
+/// The page of what changed around a failure and the rights of an account have no
+/// namespace token: the palette offers no namespace there and says so (K3), and a pick
+/// that gets through changes nothing.
+#[test]
+fn a_page_without_its_namespace_token_offers_no_namespace() {
+    let payments = NamespaceFilter::one("payments");
+    let changes = |around: bool| UiState {
+        screen: Screen::Changes,
+        changes: kd_ui_dioxus::changes::ChangesUi {
+            focus: around.then(kd_ui_dioxus::fixture::changes::api_failure),
+            ..Default::default()
+        },
+        ..UiState::default()
+    };
+    let access = |tab: AccessTab| UiState {
+        screen: Screen::Access,
+        access: kd_ui_dioxus::access::AccessUi {
+            tab,
+            ..Default::default()
+        },
+        ..UiState::default()
+    };
+    for (page, mut ui, offered) in [
+        ("what changed", changes(false), true),
+        ("around a failure", changes(true), false),
+        ("who has a right", access(AccessTab::Who), true),
+        (
+            "the rights of an account",
+            access(AccessTab::Account),
+            false,
+        ),
+    ] {
+        ui.namespace = payments.clone();
+        assert!(press(&mut ui, command_shift("N")).handled, "{page}");
+        assert_eq!(ui.palette.mode, PaletteMode::Namespace, "{page}");
+        let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+            source: Source::fixture(kd_ui_dioxus::fixture::screen_two()),
+            catalog: Catalog::english_utc(),
+            preferences: None,
+            initial: ui.clone(),
+            downloads: None,
+        });
+        let _ = dom.rebuild_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        let palette = html
+            .split("class=\"palette on-slab\"")
+            .nth(1)
+            .expect("the palette");
+        assert_eq!(palette.contains("role=\"option\""), offered, "{page}");
+        assert_eq!(
+            palette.contains("No namespace filter on this screen"),
+            !offered,
+            "{page}"
+        );
+        assert_eq!(
+            palette.contains("title=\"payments\""),
+            offered,
+            "the scope of {page}"
+        );
+
+        // The row "All namespaces", as if the palette had listed it.
+        let rows = NamespaceTarget::List(vec!["payments".to_string()]);
+        let outcome = press_palette(&mut ui, key(KeyName::Enter), &rows);
+        assert_eq!(ui.namespace.is_all(), offered, "{page}");
+        assert_eq!(!sent(&outcome.effects).is_empty(), offered, "{page}");
+    }
 }
 
 // ------------------------------------------------------------------ locks

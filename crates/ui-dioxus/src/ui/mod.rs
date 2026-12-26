@@ -691,11 +691,7 @@ pub fn current_context_name(view: &View) -> Option<String> {
 pub fn shows_namespace_token(ui: &UiState, frame: &Frame) -> bool {
     let namespaced = match ui.screen {
         Screen::Kind(id) => frame.kinds.get(id).map(|kind| kind.namespaced),
-        // Around a failure, the page of what changed has its token instead.
-        Screen::Changes => Some(ui.changes.focus.is_none()),
-        // The rights of an account are shown wherever they hold.
-        Screen::Access => Some(ui.access.tab == crate::access::AccessTab::Who),
-        _ => None,
+        _ => crate::lists::token_of_page(ui),
     };
     crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), namespaced)
 }

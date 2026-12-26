@@ -989,27 +989,9 @@ pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: boo
 /// every namespace), as the popover of its namespace token does
 /// ([`crate::lists::set_namespace`]); nothing on a screen without that token.
 fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
-    if ui.list_covered() {
+    let of_page = crate::lists::token_of_page(ui);
+    if !crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), of_page) {
         return Vec::new();
-    }
-    match ui.screen {
-        Screen::Overview
-        | Screen::PortForwards
-        | Screen::Talk
-        | Screen::Upgrade
-        | Screen::Compare
-        | Screen::Clusters => {
-            return Vec::new();
-        }
-        Screen::Issues
-        | Screen::Changes
-        | Screen::Access
-        | Screen::Sizing
-        | Screen::Scans
-        | Screen::Compliance
-        | Screen::Pods
-        | Screen::ExternalSecrets
-        | Screen::Kind(_) => {}
     }
     let namespace = kd_api::view::NamespaceFilter::from_names(namespace);
     let mut effects = crate::lists::set_namespace(ui, namespace);

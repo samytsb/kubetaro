@@ -1174,7 +1174,8 @@ namespace and name only (S1/ENG-24).
 shows) lists "Tous les namespaces" and the namespaces the token offers (V3); picking
 one sets that namespace alone for every list, as the token does. On a screen without
 the namespace token (the dashboard, the port-forwards, a detail, a kind without
-namespaces) the palette says "Pas de filtre de namespace sur cet écran".
+namespaces, "Ce qui a changé" around a failure (J5), the rights of an account (Q4)) the
+palette says "Pas de filtre de namespace sur cet écran".
 
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
 the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
