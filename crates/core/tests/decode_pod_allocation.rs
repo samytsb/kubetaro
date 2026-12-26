@@ -1,6 +1,6 @@
 //! Skipped Pod fields are never allocated: decoding a Pod
-//! with 1 MiB in each env literal value, annotation outside the allowlist, command,
-//! termination message and status message allocates far less than 1 MiB.
+//! with 1 MiB in each env literal value, annotation outside the allowlist, command and
+//! termination message allocates far less than 1 MiB.
 //!
 //! This file is its own test binary, with a single test, because it installs a counting
 //! global allocator: other tests running at the same time would disturb the count.
@@ -74,7 +74,6 @@ fn pod_with_large_skipped_fields() -> (String, usize) {
         "/spec/ephemeralContainers/0/env/0/value",
         "/spec/containers/0/args/0",
         // `image` is kept since the generic browser: not planted.
-        "/status/message",
         "/status/initContainerStatuses/0/state/terminated/message",
         "/status/initContainerStatuses/0/lastState/terminated/message",
         "/status/ephemeralContainerStatuses/0/state/terminated/message",

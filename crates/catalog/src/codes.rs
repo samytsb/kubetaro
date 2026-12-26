@@ -208,8 +208,9 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::RuleSecretStale
         | Code::RuleConfigMapMissing
         | Code::RuleImagePullSecret
-        | Code::RuleSecretUnmanaged
-        | Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY]),
+        | Code::RuleSecretUnmanaged => (&[], &[CONTAINER, KEY]),
+        // `status`, and the exit code of `container`, only when there is no message to read.
+        Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY, STATUS, EXIT_CODE]),
         Code::RuleExternalSecretFailing
         | Code::RuleStoreNotReady
         | Code::RuleStorePerEntryUntracked

@@ -85,7 +85,7 @@ FAILURES = [
     ("an init container that crashes", "back-off", "init-crash-loop-back-off", None, [
         UNTRACKED.format("migrate"), "Pod kd-it-golden/init-crash-loop-back-off"]),
     ("a container out of memory", "oom", "oom-killed", None, [
-        "Cause non suivie", "Pod kd-it-golden/oom-killed"]),
+        "s'est arrêté (OOMKilled, code 137)", "Pod kd-it-golden/oom-killed"]),
     ("a Pod that was evicted", "evict", "evicted", None, ["Cause non suivie", "Pod kd-it-golden/evicted"]),
 ]
 

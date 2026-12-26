@@ -1,0 +1,15 @@
+# The Node was short of memory: the kubelet evicted the Pod and says why in the status of the
+# Pod itself. Its container only says that nobody knows how it ended.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763106000000}
+    phase: Failed
+    reason: Evicted
+    message: "The node was low on resource: memory."
+    containers:
+      - name: api
+    container_statuses:
+      - name: api
+        state: {terminated: {reason: ContainerStatusUnknown, exit_code: 137}}
+freshness:
+  - {kind: Pod, freshness: {state: live}}

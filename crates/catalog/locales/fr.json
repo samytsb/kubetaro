@@ -1692,6 +1692,8 @@
     "cause non suivie"
   ],
   "code.rule.cause_untracked.message": [
+    "Cause non suivie : le conteneur {container} s'est arrêté ({status}, code {exit_code})",
+    "Cause non suivie : le Pod est à l'état {status}",
     "Cause non suivie dans le conteneur {container} : voir le message du kubelet",
     "Cause non suivie : voir le message du kubelet"
   ],

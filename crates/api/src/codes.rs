@@ -82,7 +82,8 @@ pub mod param {
     pub const TERMINAL: &str = "terminal";
     /// The shell of an exec (`sh`, `bash`).
     pub const SHELL: &str = "shell";
-    /// An HTTP status, as text (`"500"`).
+    /// An HTTP status, as text (`"500"`), or the state of a Pod or of a container
+    /// (`"OOMKilled"`).
     pub const STATUS: &str = "status";
     /// The `message` of a Kubernetes `Status` answer, made display-safe and cut at 300
     /// characters; never a body, never Secret data.

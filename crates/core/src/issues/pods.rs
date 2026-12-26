@@ -115,7 +115,7 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         return Some(PodProblem {
             reason: IssueReason::Evicted,
             state: "Evicted".to_string(),
-            message: None,
+            message: pod_message(pod),
             message_at: None,
             since: not_ready_since(pod),
         });
@@ -195,7 +195,7 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         return Some(PodProblem {
             reason: IssueReason::ContainerFailed,
             state: pod.reason.as_deref().unwrap_or("Failed").to_string(),
-            message: None,
+            message: pod_message(pod),
             message_at: None,
             since: not_ready_since(pod),
         });
@@ -216,6 +216,11 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
             .last_transition_at
             .or(Some(pod.meta.created_at).filter(|at| *at > 0)),
     })
+}
+
+/// The message of the status of the Pod itself: why it was evicted or refused.
+fn pod_message(pod: &Pod) -> Option<String> {
+    issue_message(pod.message.as_ref()?.as_str())
 }
 
 /// When the Pod stopped being ready: the transition of its `Ready` (else

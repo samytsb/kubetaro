@@ -109,7 +109,10 @@ pane of the Issues screen draw one component (`ui::why`) from one model
 (`why_chain`), filled by one of six adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
-  HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
+  HH:MM", the absent and unreadable nodes, the reveal once per conclusion. A Pod that
+  fails for a cause no rule knows sends to the message only when there is one (the one of
+  its status when it was evicted, else the one of the kubelet); without one, its sentence
+  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)");
 - an Argo CD Application, from its detail: the Application at the bottom (its sync and
   health, "n ressources gérées…"), above it each managed resource that is not synced or
   not healthy (3 at most, worst first, then a folded "+n autres ressources en écart"),

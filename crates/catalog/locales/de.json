@@ -1692,6 +1692,8 @@
     "Ursache nicht überwacht"
   ],
   "code.rule.cause_untracked.message": [
+    "Ursache nicht überwacht: Container {container} wurde beendet ({status}, Code {exit_code})",
+    "Ursache nicht überwacht: Der Zustand des Pods ist {status}",
     "Ursache im Container {container} nicht überwacht: siehe kubelet-Meldung",
     "Ursache nicht überwacht: siehe kubelet-Meldung"
   ],

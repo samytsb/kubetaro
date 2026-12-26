@@ -92,7 +92,8 @@ fn witness_pod() -> Value {
         },
         "status": {
             "phase": "Pending",
-            "message": WITNESS,
+            // Kept, sanitized: see `witness_store`.
+            "message": format!("The node was low on resource: memory. Bearer {WITNESS}"),
             "conditions": [{"type": "Ready", "status": "False", "reason": "ContainersNotReady",
                 "message": format!("Bearer {WITNESS}")}],
             "containerStatuses": [{

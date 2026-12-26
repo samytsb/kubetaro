@@ -1692,6 +1692,8 @@
     "cause not tracked"
   ],
   "code.rule.cause_untracked.message": [
+    "Cause not tracked: container {container} stopped ({status}, code {exit_code})",
+    "Cause not tracked: the state of the Pod is {status}",
     "Cause not tracked in container {container}: see the kubelet message",
     "Cause not tracked: see the kubelet message"
   ],

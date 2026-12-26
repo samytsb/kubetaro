@@ -1692,6 +1692,8 @@
     "causa no cubierta"
   ],
   "code.rule.cause_untracked.message": [
+    "Causa no cubierta: el contenedor {container} se detuvo ({status}, código {exit_code})",
+    "Causa no cubierta: el estado del Pod es {status}",
     "Causa no cubierta en el contenedor {container}: consulta el mensaje del kubelet",
     "Causa no cubierta: consulta el mensaje del kubelet"
   ],

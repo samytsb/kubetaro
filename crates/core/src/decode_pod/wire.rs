@@ -350,7 +350,7 @@ pub struct WireProjection {
     pub config_map: Option<WireNamedSource>,
 }
 
-/// The kept part of `status`. `message`, IPs and `qosClass` are skipped.
+/// The kept part of `status`. IPs and `qosClass` are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WirePodStatus {
@@ -358,6 +358,8 @@ pub struct WirePodStatus {
     pub phase: Option<String>,
     /// `reason`.
     pub reason: Option<String>,
+    /// `message` (sanitized at conversion).
+    pub message: Option<String>,
     /// `conditions`.
     #[serde(deserialize_with = "null_as_default")]
     pub conditions: Vec<WireCondition>,

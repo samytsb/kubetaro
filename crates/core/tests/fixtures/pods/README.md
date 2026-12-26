@@ -25,9 +25,9 @@ True and non-True conditions, labels, owner references and one allowlisted annot
 
 The leak marker `kd-witness` (base64 `a2Qtd2l0bmVzcw==`) is planted in env literal
 `value`s, annotations outside the allowlist, `last-applied-configuration`,
-`managedFields`, image names, commands, args, probes, termination messages, the Pod
-`status.message`, the message of a True condition, and as tokens inside kubelet and
-condition messages (redacted by `RawMessage`). It must appear nowhere in the decoded Pod
+`managedFields`, image names, commands, args, probes, termination messages, the message of
+a True condition, and as tokens inside the Pod `status.message`, kubelet and condition
+messages (redacted by `RawMessage`). It must appear nowhere in the decoded Pod
 (`Debug` and serde JSON).
 
 ## Status golden cases

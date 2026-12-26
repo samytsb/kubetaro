@@ -1692,6 +1692,8 @@
     "causa não rastreada"
   ],
   "code.rule.cause_untracked.message": [
+    "Causa não rastreada: o contêiner {container} parou ({status}, código {exit_code})",
+    "Causa não rastreada: o estado do Pod é {status}",
     "Causa não rastreada no contêiner {container}: veja a mensagem do kubelet",
     "Causa não rastreada: veja a mensagem do kubelet"
   ],

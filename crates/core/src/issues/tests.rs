@@ -195,6 +195,7 @@ pods:
       owner_references: [{kind: StatefulSet, name: cache, controller: true}]
     phase: Failed
     reason: Evicted
+    message: "The node was low on resource: memory."
   - meta:
       name: db-0
       namespace: shop
@@ -302,12 +303,11 @@ fn failing_pods_are_grouped_by_owner_and_reason() {
     assert_eq!(bare.affected.sample, [pod("shop", "debug")]);
 
     let cache = resource_key("apps", "statefulsets", Some("shop"), "cache");
+    let evicted = &find(&issues, &cache, IssueReason::Evicted).cause;
+    assert_eq!(evicted.state.as_deref(), Some("Evicted"));
     assert_eq!(
-        find(&issues, &cache, IssueReason::Evicted)
-            .cause
-            .state
-            .as_deref(),
-        Some("Evicted")
+        evicted.message.as_deref(),
+        Some("The node was low on resource: memory.")
     );
     let db = resource_key("apps", "statefulsets", Some("shop"), "db");
     let start = find(&issues, &db, IssueReason::CannotStart);

@@ -688,11 +688,22 @@ fn missing_config_map_keys(
 
 // ---- Fallback ----
 
-/// "Cause not tracked: <kubelet message>": the Pod fails and no rule explains it.
+/// "Cause not tracked: <kubelet message>": the Pod fails and no rule explains it. Without a
+/// message to read, the parameters name its state: how the container ended, else the status of
+/// the Pod.
 fn cause_untracked(context: &PodContext<'_>) -> Finding {
+    let facts = &context.facts;
     let mut finding_params = Params::new();
-    if let Some(container) = &context.facts.container {
+    if let Some(container) = &facts.container {
         finding_params.insert(param::CONTAINER.to_string(), container.to_string());
+    }
+    if facts.raw_message.is_none() {
+        let ended = facts.exit_code.map(|code| {
+            finding_params.insert(param::EXIT_CODE.to_string(), code.to_string());
+            facts.condition_reason.as_deref().unwrap_or("Error")
+        });
+        let status = ended.unwrap_or(&facts.status).to_string();
+        finding_params.insert(param::STATUS.to_string(), status);
     }
     Finding {
         rule: Code::RuleCauseUntracked,
