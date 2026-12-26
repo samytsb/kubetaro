@@ -324,7 +324,9 @@ impl Engine {
     }
 
     /// A watch failed: its scope becomes "possibly stale" (or "forbidden"), its list in
-    /// progress is dropped, and a notice names the kind and the namespace.
+    /// progress is dropped, and a notice names the kind and the namespace. A watch that is too
+    /// old (410) sends none: the server ends them in the normal course of things, and the list
+    /// is asked again at once.
     fn fail_watch(&mut self, scope: &Scope, code: Code, now: UnixMillis) {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
@@ -335,7 +337,9 @@ impl Engine {
             }
         };
         self.set_scope_freshness(scope, freshness);
-        self.send_notice(code, scope_params(scope));
+        if code != Code::WatchRelist {
+            self.send_notice(code, scope_params(scope));
+        }
     }
 
     /// Stops a Secret or ConfigMap watch whose server did not answer in the

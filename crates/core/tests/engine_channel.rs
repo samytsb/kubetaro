@@ -557,6 +557,55 @@ fn a_full_secret_stops_the_metadata_watch() {
     assert!(!format!("{:?}", engine.state()).contains("a2Qtd2l0bmVzcw=="));
 }
 
+/// The server ends a watch that is too old (410 Gone) in the normal course of things, and the
+/// list is asked again at once: there is nothing to tell. Any other failure is told.
+#[test]
+fn a_watch_too_old_sends_no_notice_and_another_failure_does() {
+    let (mut engine, handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);
+    engine.replay(&recorded_s1());
+    while handles.events.try_recv().is_ok() {}
+    let notices = |handles: &UiHandles| -> Vec<Code> {
+        let messages = handles.events.try_iter();
+        messages
+            .filter_map(|message| match message.body {
+                Event::Notice { code, .. } => Some(code),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut at = session_end() + 100;
+    let gone = Delta {
+        error: Some(Code::WatchRelist),
+        ..watch_error(500_000, at)
+    };
+    engine.apply_delta(&gone, at);
+    engine.tick(at);
+    assert!(matches!(
+        engine.state().freshness_for(Kind::Pod, None),
+        Freshness::PossiblyStale { .. }
+    ));
+    let listed = pod("payments", "db-0", None, 0, PodState::Running);
+    for (seq, op, object) in [
+        (500_001, DeltaOp::InitStarted, None),
+        (500_002, DeltaOp::InitApplied, Some(listed)),
+        (500_003, DeltaOp::InitDone, None),
+    ] {
+        at += 1_000;
+        engine.apply_delta(&delta(seq, at, op, object), at);
+        engine.tick(at);
+    }
+    assert_eq!(
+        engine.state().freshness_for(Kind::Pod, None),
+        Freshness::Live
+    );
+    assert_eq!(notices(&handles), []);
+
+    at += 1_000;
+    engine.apply_delta(&watch_error(500_004, at), at);
+    engine.tick(at);
+    assert_eq!(notices(&handles), [Code::WatchError]);
+}
+
 /// A Pod replaced under the same name (a StatefulSet, a delete then a create the watch
 /// tells as one update) is another object: the user did not check it. The new row looks
 /// the same, so only the uid tells, and the view is still published.
