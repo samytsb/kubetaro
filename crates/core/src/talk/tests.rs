@@ -1067,6 +1067,23 @@ async fn pods_of_one_workload_with_other_labels() {
     assert_eq!(answer.to.differ, [format!("api-{HASH}-bbbbb")]);
 }
 
+/// The Node of the Pod shown always reaches it, and not the Pods of the other Nodes.
+#[tokio::test(start_paused = true)]
+async fn pods_of_one_workload_on_two_nodes() {
+    let elsewhere = api()
+        .named("bbbbb")
+        .set("/spec/nodeName", json!("node-b"))
+        .set("/status/hostIP", json!("192.168.0.2"));
+    let beside = api().named("ccccc");
+    let cluster = Cluster::new(vec![api(), elsewhere, beside], vec![lets_in(json!([]))]);
+    let answer = cluster
+        .between(address("192.168.0.1"), workload("payments", "api"), None)
+        .await;
+    assert_eq!((answer.passes, answer.into.why), (All, HalfWhy::ItsNode));
+    assert_eq!(answer.to.judged, Some(format!("api-{HASH}-aaaaa")));
+    assert_eq!(answer.to.differ, [format!("api-{HASH}-bbbbb")]);
+}
+
 // ------------------------------------------------------------------ the DNS of the cluster
 
 #[tokio::test(start_paused = true)]

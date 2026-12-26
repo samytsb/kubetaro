@@ -215,19 +215,24 @@ pub(super) fn resolve(
         pods.insert(0, shown);
         pods.truncate(TALK_MAX_PODS);
     }
-    let first = pods
-        .first()
-        .and_then(|pod| facts.pod(&pod.meta.key(Kind::Pod)));
-    let network = match first {
+    let first = pods.first().copied();
+    let network = match first.and_then(|pod| facts.pod(&pod.meta.key(Kind::Pod))) {
         Some(Ok(Some(network))) => Some(network),
         _ => None,
     };
     let namespace_labels = facts.namespace_labels(namespace);
     resolved.parties = pods
         .iter()
-        .map(|pod| Party::Pod(Box::new(party(pod, network, namespace_labels.clone()))))
+        .map(|pod| {
+            let mut party = party(pod, network, namespace_labels.clone());
+            // The addresses that were read are those of the Node of the first one.
+            if first.is_some_and(|first| first.node_name != pod.node_name) {
+                party.node_addresses.clear();
+            }
+            Party::Pod(Box::new(party))
+        })
         .collect();
-    if let Some(pod) = pods.first() {
+    if let Some(pod) = first {
         // It has Pods: what could not be read of the object itself does not matter, but for a
         // Service, which has none then.
         resolved.side.state = SideState::Known;
