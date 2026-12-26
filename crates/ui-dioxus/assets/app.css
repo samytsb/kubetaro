@@ -1015,7 +1015,8 @@ p.warns { color: var(--warning-text); }
 .chain.inline .why-actions { padding: 0 6px; border-top: 0; }
 .chain.inline .why-actions .pmore { margin-left: 0; }
 .chain.inline .why-actions .pmenu { left: 0; right: auto; }
-.chain.inline .why-actions .copied { left: 6px; right: auto; }
+/* There is room after the buttons, and the chain ends right over them: nothing is covered. */
+.chain.inline .why-actions .copied { position: static; order: 1; min-width: 0; padding: 0; background: none; box-shadow: none; }
 .why-ask { padding: var(--space-8) 0; display: flex; justify-content: center; }
 
 /* YAML (read only): mono 12.5, line numbers in --text-3 (CSS counters, not copied) */

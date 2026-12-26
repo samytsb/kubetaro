@@ -584,7 +584,8 @@ drawer.
   where Enter has no node; not drawn in the Why tab of the object it would open), "Copy chain y", and "⋯" on the right: the menu ("Copy as
   JSON", "Open a shell s" with its disabled state and reason). The buttons never
   shrink below their label. "Copied to the clipboard" (`--good-text`) floats over the
-  top right of the row, on `--pop` with a `--line-strong` ring, never in the row.
+  top right of the row, on `--pop` with a `--line-strong` ring, never in the row; in the
+  detail Why tab it stands in the row, after the buttons, without a ground.
 - **Detail Why tab**: the same component in a column of 640 px of text, with 12 px
   more at its right for the focus ring, its halo and a node's tooltip; the actions row
   and its rule stop at the 640 px.
