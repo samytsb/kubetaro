@@ -23,7 +23,6 @@ use dioxus::prelude::try_consume_context;
 use kd_api::clusters::{CLUSTER_WORST, ClusterPart, ClusterReading, GapWhy};
 use kd_api::connection::{ConnectionState, PluginApprovalRequest};
 use kd_api::issues::{Issue, IssueId, IssueSeverity, IssueSource};
-use kd_api::view::NamespaceFilter;
 use kd_api::{Freshness, IssueList, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::clusters::keys;
@@ -31,7 +30,6 @@ use kd_shell::ContextEntry;
 use kd_shell::clusters::{ClusterReadings, ClusterState, ClusterStates, ClusterStep};
 use tokio::sync::Notify;
 
-use crate::issues::IssueTab;
 use crate::keys::{Effect, KeyInput, KeyName, KeyOutcome, focus_region, go_to};
 use crate::live::{Banner, state_banner};
 use crate::source::{Frame, HostData};
@@ -1218,19 +1216,7 @@ fn land(ui: &mut UiState, landing: Landing) -> Vec<Effect> {
     let Some((id, namespace)) = landing.problem else {
         return effects;
     };
-    // What would hide it: another tab, a search, other namespaces. The choice of the
-    // namespaces saved for this context stays as it is.
-    ui.issues.tab = IssueTab::Open;
-    ui.issues.search.clear();
-    ui.table_mut(kd_api::view::TableId::Pods)
-        .filter_draft
-        .clear();
-    let hidden = !ui.namespace.is_all()
-        && namespace.is_none_or(|namespace| !ui.namespace.contains(&namespace));
-    if hidden {
-        effects.extend(crate::lists::set_namespace(ui, NamespaceFilter::all()));
-        effects.retain(|effect| !matches!(effect, Effect::SaveNamespaces(_)));
-    }
+    effects.extend(crate::issues::uncover(ui, namespace.as_deref()));
     let until = ui.clock.now() + ARRIVAL;
     ui.clusters.awaited = Some(Awaited { id, until });
     effects

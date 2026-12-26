@@ -2070,7 +2070,9 @@ wrong, and since when. From top to bottom:
   sentence of cause, then its buttons. The cause is the sentence of the chain the issue
   already carries (I4), never a new request; it is left out when there is none or when it
   says the title again. "Pourquoi ? `w`" opens the Issues screen on that issue, "280 Pods en
-  échec" the Pods on their view "En échec"; it shows only when some fail.
+  échec" the Pods on their view "En échec"; it shows only when some fail. The Issues screen is
+  then on "Ouverts", its search empty; namespaces that would hide the issue are widened for this
+  time, the saved choice stays (Z11).
 - The title is on one line. A long one is written a little smaller, then on two lines; what
   is still longer ends with an ellipsis, whole in its tooltip and for a screen reader. It is
   never under the picture.

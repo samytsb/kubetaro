@@ -584,6 +584,21 @@ pub fn select(ui: &mut UiState, id: IssueId) {
     ui.pane.open = true;
 }
 
+/// Shows the page as an issue whose cause is in `namespace` needs it: on the tab of the open
+/// ones, with no search, and with every namespace when the ones picked would hide it. The
+/// choice of namespaces saved for the context stays as it is.
+pub fn uncover(ui: &mut UiState, namespace: Option<&str>) -> Vec<Effect> {
+    ui.issues.tab = IssueTab::Open;
+    ui.issues.search.clear();
+    ui.table_mut(TableId::Pods).filter_draft.clear();
+    if ui.namespace.is_all() || namespace.is_some_and(|own| ui.namespace.contains(own)) {
+        return Vec::new();
+    }
+    let mut effects = crate::lists::set_namespace(ui, NamespaceFilter::all());
+    effects.retain(|effect| !matches!(effect, Effect::SaveNamespaces(_)));
+    effects
+}
+
 /// Shows `tab` (a click on its tab, `1` to `3`): its first issue is highlighted. Sends
 /// nothing.
 pub fn set_tab(ui: &mut UiState, tab: IssueTab, list: Option<&IssueList>) {

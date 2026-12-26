@@ -390,7 +390,7 @@ pub(super) fn board(view: &View) -> Board {
     }
     Board {
         stops,
-        issue: page.issues.first().map(|issue| issue.id.clone()),
+        issue: page.issues.first().map(Target::issue),
     }
 }
 
