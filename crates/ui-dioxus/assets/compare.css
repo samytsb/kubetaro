@@ -11,8 +11,12 @@
 
 /* ---------- What is shown ---------- */
 .cmp-show { flex: none; margin-right: 4px; color: var(--text-3); }
-/* More groups than the row can hold: they scroll, and never pass under what is on its right. */
-.cmp-groups { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+/* More groups than the row can hold: they scroll, and never pass under what is on its right.
+   What scrolls cuts what is drawn outside of it: the ring of the focus has its room inside. */
+.cmp-groups {
+  --ring: calc(var(--focus-ring-width) + var(--focus-ring-offset)); flex: 0 1 auto; min-width: 0; margin: calc(-1 * var(--ring)); padding: var(--ring);
+  scroll-padding: var(--ring); display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none;
+}
 .cmp-chip {
   flex: none; height: var(--r-size-chip); display: inline-flex; align-items: center; gap: 6px; padding: 0 9px;
   border: 0; border-radius: var(--r-radius-control); background: var(--r-slab-wash-2);
