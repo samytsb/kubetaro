@@ -430,6 +430,21 @@ fn an_overlay_closed_without_a_focus_move_gives_the_focus_back() {
     let mut effects = Vec::new();
     refocus_after_overlay(&before, &after, &mut effects);
     assert_eq!(effects, vec![Effect::Focus(FocusTarget::Table)]);
+    // The table of a chart of the Overview, and "Revenir au direct" of a pinned moment: their
+    // button goes away with them.
+    let after = UiState {
+        screen: Screen::Overview,
+        ..UiState::default()
+    };
+    let mut table = after.clone();
+    table.marks.table = Some(kd_ui_dioxus::overview::Stop::Lead);
+    let mut moment = after.clone();
+    moment.marks.pin.moment = Some(fixture::NOW);
+    for before in [table, moment] {
+        let mut effects = Vec::new();
+        refocus_after_overlay(&before, &after, &mut effects);
+        assert_eq!(effects, vec![Effect::Focus(FocusTarget::Table)]);
+    }
 }
 
 /// The column chooser belongs to the list: under a detail there is none.

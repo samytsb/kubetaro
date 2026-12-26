@@ -557,8 +557,9 @@ impl View {
 /// incident report,
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
-/// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 24] {
+/// pane and the drawer themselves, the assistant panel and its settings dialog, the table of
+/// a chart of the Overview, the pinned moment of its slab (its button in the main bar).
+fn overlays(ui: &UiState) -> [bool; 26] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -586,6 +587,8 @@ fn overlays(ui: &UiState) -> [bool; 24] {
         ui.assistant.open,
         ui.assistant.settings.is_some(),
         ui.prometheus_setting.is_some(),
+        ui.marks.table.is_some(),
+        ui.marks.pin.moment.is_some(),
     ]
 }
 
