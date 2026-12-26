@@ -335,7 +335,8 @@ while the panel is open. The "⋯" menu of the foot lists "Créer depuis un YAML
 "Réglages de l'assistant…" (C2), "Historique Prometheus…" (M7) and "Rapport de
 diagnostic…", then, where the system shows
 notifications, the switch "Notifier les nouveaux problèmes" (I8), and the switch "Signaler les
-nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Over the connection,
+nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Opening it closes
+the context picker, as the language menu does. Over the connection,
 the foot shows a newer version of the app once that switch is on (N1).
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over

@@ -503,6 +503,10 @@ fn more_button(view: &View, inert: Option<&'static str>) -> Element {
 fn toggle_more_menu(ui: &mut crate::state::UiState) -> Vec<crate::keys::Effect> {
     ui.more_menu = !ui.more_menu;
     if ui.more_menu {
+        // The picker would hide the dialogs of the menu. Pinned, it is the main panel.
+        if !ui.picker.pinned {
+            ui.picker = crate::state::PickerState::default();
+        }
         ui.language_menu.open = false;
         ui.row_menu = None;
     }
@@ -565,6 +569,20 @@ mod tests {
     use crate::source::Source;
     use crate::state::{Screen, UiState};
     use crate::ui::{App, AppContext};
+
+    /// The "⋯" menu closes a context picker that can close: the dialogs it opens would stay
+    /// under it.
+    #[test]
+    fn the_more_menu_closes_the_context_picker() {
+        for pinned in [false, true] {
+            let mut ui = UiState::default();
+            ui.picker.pinned = pinned;
+            let _ = crate::keys::open_picker(&mut ui, None);
+            let _ = super::toggle_more_menu(&mut ui);
+            assert!(ui.more_menu);
+            assert_eq!(ui.picker.open, pinned);
+        }
+    }
 
     /// An AWS ARN shows as its resource, the tail that tells two roles apart; other
     /// names as they are.
