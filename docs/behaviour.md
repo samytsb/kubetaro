@@ -2323,7 +2323,9 @@ of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
 
 **M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
-for and its limit are written instead. Nothing when nothing is known.
+for and its limit are written instead. Nothing when nothing is known. Here as everywhere, the
+word after an amount agrees with the number as it is written: "1,5 cœur" in French, "1.5 cores"
+in English, "2 cœurs" for 1 960 thousandths.
 
 **M4. "Consommation".** In the Overview of a Pod (after its cause), of a Node and of a
 workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job), before the rest: two

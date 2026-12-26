@@ -844,6 +844,41 @@ fn a_namespace_without_a_pod_is_not_counted() {
     assert!(!html.contains(Stop::Namespaces.id()));
 }
 
+/// "1 core", "1.5 cores", "2 cores" for 1 960 thousandths: the word agrees with the number
+/// that is written, in the language of the page.
+#[test]
+fn the_word_after_the_free_cores_agrees_with_the_number() {
+    let free = |milli: u32, catalog: &Catalog| {
+        let mut fleet = fleet::calm(3);
+        let mut left = Some(milli);
+        for node in fleet.seats.iter_mut().flatten() {
+            let node = Arc::make_mut(node);
+            let offered = node.allocatable.cpu_milli.expect("what it offers");
+            let asked = node.requested.as_mut().expect("what its Pods ask for");
+            asked.cpu_milli = offered - left.take().unwrap_or(0);
+        }
+        let html = render_in(
+            "free-cores",
+            page_of(fleet, Vec::new(), OverviewRange::Day),
+            overview_ui(),
+            catalog.clone(),
+        );
+        let meters = between(&html, "id=\"stop-free\"", "</section>");
+        text_of(between(meters, "class=\"value\"", "class=\"track\"")).replace(NBSP, " ")
+    };
+    let french = Catalog::french_utc();
+    let english = french.clone().with_locale(kd_catalog::Locale::En);
+    let words = |catalog| [1_000, 1_500, 1_960].map(|milli| free(milli, catalog));
+    assert_eq!(
+        words(&french),
+        ["1 cœur libre", "1,5 cœur libre", "2 cœurs libres"]
+    );
+    assert_eq!(
+        words(&english),
+        ["1 core free", "1.5 cores free", "2 cores free"]
+    );
+}
+
 #[test]
 fn the_page_says_when_the_history_fills() {
     let mut fixture = broken(40);
