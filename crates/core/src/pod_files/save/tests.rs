@@ -277,6 +277,28 @@ fn an_archive_cut_short_is_not_kept() {
     assert!(is_empty(&place));
 }
 
+/// The name is taken before the copy moves to it: it goes too when the copy cannot.
+#[test]
+fn a_copy_that_cannot_take_its_name_leaves_nothing_under_it() {
+    for (folder, whole) in [
+        (false, b"3\none".to_vec()),
+        (
+            true,
+            [b"4\n".to_vec(), archive(&[file("./a", b"one")])].concat(),
+        ),
+    ] {
+        let place = tempfile::tempdir().expect("a folder");
+        let mut saver =
+            Saver::new(place.path(), "data", folder, Limits::default()).expect("a new copy");
+        saver.write(&whole).expect("the content");
+        // What was written is gone: nothing can move to the name.
+        remove(&saver.path, folder);
+        let done = saver.finish(false);
+        assert!(matches!(done, Err(FilesEnd::Disk { .. })), "{done:?}");
+        assert!(is_empty(&place), "folder: {folder}");
+    }
+}
+
 #[test]
 fn a_name_is_changed_only_where_this_computer_would_read_it() {
     assert_eq!(disk_name("a:b\\..\\c", false), "a:b\\..\\c");
