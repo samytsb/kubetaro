@@ -56,6 +56,8 @@ of a namespace, and which role lets them. **Who can talk to whom** says whether 
 policies let one Pod reach another, and which rule stops it. **Before an upgrade** lists what
 would break or block on the way to the next version of Kubernetes. **Compare** puts two
 namespaces side by side, of one cluster or of two, and shows what is not the same.
+If you run Trivy Operator or Kyverno, **Scan results** says which images have a fix waiting, and
+which rules your workloads break.
 
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
