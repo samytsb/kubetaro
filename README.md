@@ -51,8 +51,9 @@ ready.
 
 And when you wonder what moved just before it broke, **What changed** lists the new versions,
 the syncs and the failures in order of time. **Access rights** tells you who can read the Secrets
-of a namespace, and which role lets them. **Before an upgrade** lists what would break or block on
-the way to the next version of Kubernetes.
+of a namespace, and which role lets them. **Who can talk to whom** says whether your network
+policies let one Pod reach another, and which rule stops it. **Before an upgrade** lists what
+would break or block on the way to the next version of Kubernetes.
 
 Each step of the chain shows the message the cluster really gave. When the answer is a missing
 permission, you also get the `kubectl auth can-i` command to check it. `y` copies the chain as
