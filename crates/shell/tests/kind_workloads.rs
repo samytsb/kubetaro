@@ -294,41 +294,21 @@ fn the_rights_are_those_kubectl_says() {
         panic!("{report:?}");
     };
     assert!(!answer.unlimited);
-    let (every, own): (Vec<_>, Vec<_>) = answer.rows.iter().partition(|row| {
+    let (by_group, own): (Vec<_>, Vec<_>) = answer.rows.iter().partition(|row| {
         let mut sources = row.sources.iter();
         sources.all(|source| source.group.is_some())
     });
-    // Kubernetes lets every account ask about itself, and says by which group.
-    let by_group: Vec<(&str, &str)> = every
-        .iter()
-        .flat_map(|row| &row.sources)
-        .filter_map(|source| Some((&*source.binding.name, source.group.as_deref()?)))
-        .collect();
-    // TEMPORARY: the same question asked with `any` was answered no on the runner.
-    let mut sources = every.iter().flat_map(|row| &row.sources);
-    let any = sources.any(|source| {
-        source.binding.name == "system:basic-user"
-            && source.group.as_deref() == Some("system:authenticated")
-    });
-    eprintln!(
-        "diagnostic: any={any} every={} own={} by_group={by_group:?}",
-        every.len(),
-        own.len()
-    );
-    for row in &answer.rows {
-        for source in &row.sources {
-            eprintln!(
-                "diagnostic: {:?} some={} name={} group={}",
-                source.binding.name,
-                source.group.is_some(),
-                source.binding.name == "system:basic-user",
-                source.group.as_deref() == Some("system:authenticated")
-            );
-        }
-    }
+    // What Kubernetes gives every ServiceAccount, and apart what it gives every account.
+    let every = Some("system:serviceaccounts");
+    let mut sources = by_group.iter().flat_map(|row| &row.sources);
     assert!(
-        by_group.contains(&("system:basic-user", "system:authenticated")),
-        "{by_group:?}"
+        sources.all(|source| source.group.as_deref() == every),
+        "{answer:#?}"
+    );
+    let mut sources = answer.as_everybody.iter().flat_map(|row| &row.sources);
+    assert!(
+        sources.any(|source| source.binding.name == "system:basic-user"),
+        "{answer:#?}"
     );
     let [row] = own.as_slice() else {
         panic!("one row of its own: {answer:#?}");
