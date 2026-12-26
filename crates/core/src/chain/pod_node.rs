@@ -70,7 +70,7 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         facts.condition_reason = reason_text(waiting_reason(status));
     } else if healthy {
         facts.reason = Code::ReasonHealthy;
-    } else if let Some(event) = failed_mount_event(state, key) {
+    } else if let Some(event) = failed_mount_event(state, key).filter(|_| !has_started(pod)) {
         facts.reason = Code::ReasonFailedMount;
         facts.raw_message = raw_text(event.message.as_ref());
         facts.message_at = Some(event.sort_time());
@@ -119,6 +119,21 @@ fn failed_mount_event<'a>(
         .events_for(key)
         .into_iter()
         .find(|event| event.reason.as_deref() == Some("FailedMount"))
+}
+
+/// Whether a container of the Pod ever started, an init container included. Its volumes were
+/// mounted before: a `FailedMount` Event, which stays for an hour, is not why it fails.
+fn has_started(pod: &Pod) -> bool {
+    pod.init_container_statuses
+        .iter()
+        .chain(pod.container_statuses.iter())
+        .any(|status| {
+            let has_run = matches!(
+                status.state,
+                ContainerState::Running | ContainerState::Terminated { .. }
+            );
+            has_run || status.restart_count > 0 || status.last_terminated.is_some()
+        })
 }
 
 /// The message of a Pod that is not ready for an untracked reason: the first waiting

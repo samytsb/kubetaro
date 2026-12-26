@@ -1,0 +1,41 @@
+# The first mount failed: the Secret was created a moment after the Pod. The volume was then
+# mounted and the container started; it crashes for a reason of its own. The Event of the
+# mount is still held.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763106000000}
+    phase: Running
+    containers:
+      - name: api
+    volumes:
+      - {volume: creds, kind: secret, name: db}
+    container_statuses:
+      - name: api
+        restart_count: 4
+        state:
+          waiting:
+            reason: CrashLoopBackOff
+            message: back-off 1m20s restarting failed container=api pod=api-0_payments(6c1f2a4e)
+        last_terminated: {reason: Error, exit_code: 1, finished_at: 1763107150000}
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+events:
+  - meta: {name: api-0.17f3b, namespace: payments, created_at: 1763106001000}
+    involved: {kind: Pod, namespace: payments, name: api-0}
+    event_type: Warning
+    reason: FailedMount
+    message: 'MountVolume.SetUp failed for volume "creds" : secret "db" not found'
+    count: 2
+    first_at: 1763106001000
+    last_at: 1763106003000
+secrets:
+  - meta: {name: db, namespace: payments}
+    keys: {known: [password]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}
