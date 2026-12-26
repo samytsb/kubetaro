@@ -14,6 +14,7 @@
 
 use kd_api::charts::EsoHistory;
 use kd_api::overview::OVERVIEW_SUMMARY_INTERVAL_MS;
+use kd_api::time::is_due;
 use kd_api::{ObjectKey, UnixMillis};
 
 use super::Engine;
@@ -85,10 +86,8 @@ impl Engine {
         let minute = minute_start(now);
         let history = &mut self.eso_history;
         let new_minute = history.built_minute != Some(minute);
-        let change_due = history.dirty
-            && history
-                .built_at
-                .is_none_or(|at| now - at >= OVERVIEW_SUMMARY_INTERVAL_MS);
+        let change_due =
+            history.dirty && is_due(history.built_at, now, OVERVIEW_SUMMARY_INTERVAL_MS);
         if !new_minute && !change_due {
             return;
         }

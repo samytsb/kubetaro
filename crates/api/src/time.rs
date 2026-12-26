@@ -10,6 +10,12 @@ pub type UnixMillis = i64;
 /// A duration in milliseconds (for example a `refreshInterval`).
 pub type DurationMillis = i64;
 
+/// Whether what was last done at `last` is due again at `now`, `interval` later. A clock set back
+/// before `last` makes it due too: it would otherwise wait until the clock is there again.
+pub fn is_due(last: Option<UnixMillis>, now: UnixMillis, interval: DurationMillis) -> bool {
+    last.is_none_or(|last| now < last || now - last >= interval)
+}
+
 /// A duration in milliseconds as kubectl writes it (`HumanDuration` of k8s.io/apimachinery):
 /// `45s`, `5m30s`, `5m`, `3h20m`, `12h`, `5d3h`, `120d`, `2y30d`. Two seconds or more under zero
 /// give `<invalid>`.
@@ -69,6 +75,14 @@ mod tests {
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
+
+    #[test]
+    fn a_clock_set_back_makes_everything_due() {
+        assert!(is_due(None, 0, MINUTE));
+        assert!(!is_due(Some(HOUR), HOUR + MINUTE - 1, MINUTE));
+        assert!(is_due(Some(HOUR), HOUR + MINUTE, MINUTE));
+        assert!(is_due(Some(HOUR), HOUR - 1, MINUTE));
+    }
 
     #[test]
     fn durations_follow_kubectl() {

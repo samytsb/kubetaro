@@ -22,7 +22,7 @@ use kd_api::sizing::{
     SizedKind, SizingFailure, SizingProgress, SizingReport, SizingUnread, SizingUnreadable,
     WorkloadSizing,
 };
-use kd_api::time::DurationMillis;
+use kd_api::time::{DurationMillis, is_due};
 use kd_api::usage_history::PrometheusTarget;
 use kd_api::{Command, Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::model::State;
@@ -157,8 +157,7 @@ impl Kept {
     }
 
     fn is_old(&self, now: UnixMillis) -> bool {
-        // The clock may go back.
-        now < self.pass_at || now - self.pass_at >= FRESH_MS
+        is_due(Some(self.pass_at), now, FRESH_MS)
     }
 }
 

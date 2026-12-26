@@ -64,6 +64,7 @@ use kd_api::charts::{EsoKpis, EsoSegments};
 use kd_api::fleet::FleetCell;
 use kd_api::resources::{KindListCell, KindViewCell};
 use kd_api::rows::{ExternalSecretRow, PodRow};
+use kd_api::time::is_due;
 use kd_api::usage::UsageCell;
 use kd_api::view::TableId;
 use kd_api::{
@@ -559,6 +560,7 @@ impl Engine {
     /// history for a while (see [`crate::overview::Sampler::note_wake`]).
     pub fn note_wake(&mut self, now: UnixMillis) {
         self.overview.sampler.note_wake(now);
+        self.watches.note_wake(now);
         let live: Vec<Scope> = self
             .state
             .freshness
@@ -758,10 +760,7 @@ impl Engine {
     /// Rebuilds the ExternalSecret rows at most every [`ESO_REFRESH_INTERVAL_MS`]: a sync
     /// becomes late with time alone.
     fn refresh_external_secret_rows(&mut self, now: UnixMillis) {
-        let due = self
-            .last_eso_refresh_at
-            .is_none_or(|last| now - last >= ESO_REFRESH_INTERVAL_MS);
-        if !due {
+        if !is_due(self.last_eso_refresh_at, now, ESO_REFRESH_INTERVAL_MS) {
             return;
         }
         self.last_eso_refresh_at = Some(now);

@@ -40,6 +40,7 @@ use std::collections::BTreeSet;
 use std::mem::discriminant;
 
 use kd_api::chain::{Certainty, ChainOutcome};
+use kd_api::time::is_due;
 use kd_api::{ChainDocument, Code, Kind, ObjectKey, Scope, UnixMillis};
 
 use crate::model::State;
@@ -293,10 +294,7 @@ impl ChainThrottle {
     /// Whether the chain should be recomputed at `now`; when it returns `true`, the
     /// computation is recorded as done.
     pub fn should_run(&mut self, now: UnixMillis) -> bool {
-        let interval_elapsed = self
-            .last_run_at
-            .is_none_or(|last| now - last >= RECOMPUTE_INTERVAL_MS);
-        if self.dirty && interval_elapsed {
+        if self.dirty && is_due(self.last_run_at, now, RECOMPUTE_INTERVAL_MS) {
             self.dirty = false;
             self.last_run_at = Some(now);
             return true;

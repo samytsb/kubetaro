@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, HashMap};
 use kd_api::resources::{
     ColumnDef, GenericRow, KindMode, KindStatus, KindView, KindViewCell, ResourceKind,
 };
+use kd_api::time::is_due;
 use kd_api::usage::Meters;
 use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeUse;
@@ -453,10 +454,7 @@ impl KindBrowser {
             self.table.note_changes(0, now);
             return Published::default();
         }
-        let due = self
-            .last_publish_at
-            .is_none_or(|last| now - last >= PUBLISH_INTERVAL_MS);
-        if !force && !due {
+        if !force && !is_due(self.last_publish_at, now, PUBLISH_INTERVAL_MS) {
             return Published::default();
         }
         self.view_gen += 1;

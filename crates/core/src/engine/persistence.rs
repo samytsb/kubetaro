@@ -4,7 +4,7 @@
 //! written in one transaction at most every [`FLUSH_INTERVAL_MS`]. Without a store
 //! (memory-only mode), nothing is kept.
 
-use kd_api::time::DurationMillis;
+use kd_api::time::{DurationMillis, is_due};
 use kd_api::{Freshness, ObjectKey, Scope, UnixMillis};
 
 use crate::store::{
@@ -101,9 +101,7 @@ impl Persistence {
     /// (`force` ignores the interval). On failure the store is dropped: the app goes on
     /// in memory only, and the error is returned for the notice.
     pub(crate) fn flush_due(&mut self, now: UnixMillis, force: bool) -> Result<(), StoreError> {
-        let interval_elapsed = self
-            .last_flush_at
-            .is_none_or(|last| now - last >= FLUSH_INTERVAL_MS);
+        let interval_elapsed = is_due(self.last_flush_at, now, FLUSH_INTERVAL_MS);
         if self.batch.is_empty() || !(force || interval_elapsed) {
             return Ok(());
         }

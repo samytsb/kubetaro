@@ -241,6 +241,12 @@ fn the_browser_lists_then_watches_and_publishes() {
     browser.apply(KindFeed::Delete(gone));
     browser.publish(&cell, 3_000, false);
     assert_eq!(cell.load().table.row_count(), 1);
+
+    // The clock of the computer is set back: the list goes on at once.
+    let gone = rows_key(&converter, &page, 1);
+    browser.apply(KindFeed::Delete(gone));
+    browser.publish(&cell, 1_000, false);
+    assert_eq!(cell.load().table.row_count(), 0);
 }
 
 /// Listing the same kind in another scope (its namespace alone, after a refusal) keeps

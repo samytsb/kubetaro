@@ -34,7 +34,7 @@ use kd_api::fleet::{
 use kd_api::issues::IssueReason;
 use kd_api::overview::PodCounts;
 use kd_api::rows::PodRow;
-use kd_api::time::DurationMillis;
+use kd_api::time::{DurationMillis, is_due};
 use kd_api::usage::{Meter, Meters};
 use kd_api::{ObjectKey, UnixMillis};
 
@@ -781,7 +781,7 @@ impl FleetTracker {
         if self.epoch == 0 {
             let waited = self
                 .answered_at
-                .is_some_and(|at| now - at >= PODS_WAIT_MS || now < at);
+                .is_some_and(|at| is_due(Some(at), now, PODS_WAIT_MS));
             let nodes_known = self.source != NodeSource::Waiting;
             if nodes_known && (self.pod_list != PodList::Missing || waited) {
                 self.start(now);
@@ -796,7 +796,7 @@ impl FleetTracker {
             self.seat_in_blanks();
         }
         let crossed = (self.roster > FLEET_MAX_NODES) != (self.plan == FleetPlan::Flat);
-        let rested = now - self.placed_at >= GROWTH_INTERVAL_MS || now < self.placed_at;
+        let rested = is_due(Some(self.placed_at), now, GROWTH_INTERVAL_MS);
         if (self.crowded || crossed) && rested {
             // Nobody stands yet: the size of the cabinets is still open.
             if crossed || self.occupants.iter().all(Option::is_none) {
@@ -983,11 +983,7 @@ impl FleetTracker {
         if !wanted || self.epoch == 0 || !news {
             return None;
         }
-        let due = back
-            || self
-                .published_at
-                .is_none_or(|last| now - last >= FLEET_INTERVAL_MS || now < last);
-        if !due {
+        if !back && !is_due(self.published_at, now, FLEET_INTERVAL_MS) {
             return None;
         }
         self.published_at = Some(now);

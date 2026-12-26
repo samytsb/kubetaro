@@ -10,6 +10,7 @@
 //!   ([`Engine::applications_to_read`]).
 
 use kd_api::changes::{CHANGES_INTERVAL_MS, ChangeList, ChangeQuery};
+use kd_api::time::is_due;
 use kd_api::{Code, ObjectKey, UnixMillis};
 
 use super::Engine;
@@ -125,11 +126,7 @@ impl Engine {
         self.changes
             .recorder
             .tick(&self.state, live, clock_trusted, now);
-        let write = self
-            .changes
-            .written_at
-            .is_none_or(|at| now < at || now - at >= WRITE_INTERVAL_MS);
-        if write {
+        if is_due(self.changes.written_at, now, WRITE_INTERVAL_MS) {
             self.changes.written_at = Some(now);
             self.write_changes(false);
         }
@@ -140,9 +137,12 @@ impl Engine {
             return;
         };
         let due = subscription.built.is_none_or(|(at, built)| {
-            let since = now - at;
-            // A clock that went back is due too.
-            !(0..REFRESH_MS).contains(&since) || (built != revision && since >= CHANGES_INTERVAL_MS)
+            let interval = if built == revision {
+                REFRESH_MS
+            } else {
+                CHANGES_INTERVAL_MS
+            };
+            is_due(Some(at), now, interval)
         });
         if !due {
             return;

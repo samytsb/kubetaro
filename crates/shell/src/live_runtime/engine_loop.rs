@@ -11,6 +11,7 @@ use kd_api::codes::param;
 use kd_api::connection::{AccessLimit, AccessLimitReason, ConnectionEvent, ConnectionState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
+use kd_api::time::is_due;
 use kd_api::view::TableId;
 use kd_api::{
     Code, Command, CommandMessage, ConnectionStatus, Envelope, Event, EventMessage, Freshness,
@@ -1590,10 +1591,7 @@ impl EngineLoop {
 
     /// Sends the namespaces of interest to the I/O side when they changed.
     fn update_interest(&mut self, now: UnixMillis) {
-        let due = self
-            .last_interest_at
-            .is_none_or(|last| now - last >= INTEREST_INTERVAL_MS);
-        if !due {
+        if !is_due(self.last_interest_at, now, INTEREST_INTERVAL_MS) {
             return;
         }
         self.last_interest_at = Some(now);
@@ -2255,6 +2253,20 @@ mod tests {
         send(&mut engine_loop, "applied", &failing("api-0", 2), now);
         run(&mut engine_loop, &mut now, 10);
         assert_eq!(*recorder.0.lock().expect("the record"), ["api-0"]);
+    }
+
+    #[test]
+    fn a_namespace_picked_after_the_clock_was_set_back_is_watched() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        engine_loop.update_interest(now);
+        engine_loop.picked_namespaces.insert("shop".to_string());
+        engine_loop.update_interest(now - 600_000);
+        let mut told = false;
+        while let Ok(command) = io.try_recv() {
+            told |= matches!(command, IoCommand::Interest(interest) if interest.picked.contains("shop"));
+        }
+        assert!(told);
     }
 
     #[test]

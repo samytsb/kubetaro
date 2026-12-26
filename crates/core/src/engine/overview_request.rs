@@ -17,6 +17,7 @@
 use kd_api::UnixMillis;
 use kd_api::overview::{OVERVIEW_SUMMARY_INTERVAL_MS, OverviewRange, OverviewSummary};
 
+use kd_api::time::is_due;
 use super::Engine;
 use crate::overview::{
     Probe, ProbeOutcome, Sampler, build_series, build_summary, counter_sources_live, gauges,
@@ -40,6 +41,13 @@ struct Subscription {
 }
 
 impl Overview {
+impl Subscription {
+    /// Whether the summary may be sent again at `now`.
+    fn summary_due(&self, now: UnixMillis) -> bool {
+        is_due(self.summary_sent_at, now, OVERVIEW_SUMMARY_INTERVAL_MS)
+    }
+}
+
     /// The overview of an engine started at `now`, with the history of `store`.
     pub(crate) fn new(store: Option<&SnapshotStore>, now: UnixMillis) -> Self {
         let mut sampler = Sampler::new(now);
@@ -111,10 +119,7 @@ impl Engine {
                 .subscription
                 .as_ref()
                 .is_some_and(|subscription| {
-                    subscription.series_due
-                        || subscription
-                            .summary_sent_at
-                            .is_none_or(|sent| now - sent >= OVERVIEW_SUMMARY_INTERVAL_MS)
+                    subscription.series_due || subscription.summary_due(now)
                 });
         if !due {
             return;
@@ -137,10 +142,7 @@ impl Engine {
             let series = build_series(subscription.range, &self.overview.sampler, &gauges, now);
             self.outbox.send_overview_series(generation, series);
         }
-        let summary_due = subscription
-            .summary_sent_at
-            .is_none_or(|sent| now - sent >= OVERVIEW_SUMMARY_INTERVAL_MS);
-        if !summary_due {
+        if !subscription.summary_due(now) {
             return;
         }
         let summary = build_summary(&self.state, &self.overview.sampler, now);
