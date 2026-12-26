@@ -236,11 +236,14 @@ fn metrics(run: &Value) -> Vec<RunMetric> {
                 read.dry_run = is_true(result.get("dryRun"));
                 read.count = number(result, "/count").unwrap_or(0);
                 read.failed = number(result, "/failed").unwrap_or(0);
-                read.message = said(result.get("message")).or_else(|| {
-                    array(result, "/measurements")
-                        .filter_map(|made| said(made.get("message")))
-                        .last()
-                });
+                // The last measurement first: over a dry run, the message of the metric only
+                // says that it is over its limit.
+                let reason = |made: &Value| said(made.get("message"));
+                read.message = array(result, "/measurements")
+                    .last()
+                    .and_then(reason)
+                    .or_else(|| reason(result))
+                    .or_else(|| array(result, "/measurements").filter_map(reason).last());
                 let made: Vec<RunPhase> = array(result, "/measurements")
                     .map(|made| phase_at(made, "/phase"))
                     .collect();
