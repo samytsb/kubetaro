@@ -135,7 +135,7 @@ mod tests;
 mod upgrade_tests;
 #[cfg(all(test, unix))]
 mod usage_history_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod volume_usage_tests;
 
 use std::collections::BTreeSet;
