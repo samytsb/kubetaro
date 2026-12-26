@@ -323,6 +323,9 @@ pub enum PolicyUnknown {
     NoBackground,
     /// The audit of Gatekeeper never ran on it.
     NeverAudited,
+    /// Its engine could not check some objects ([`PolicyRule::unchecked`]), and no other one is
+    /// known to break it.
+    NotChecked,
     /// No report that was read speaks of it.
     NoReport,
     /// Reports with broken rules were not read yet: they may speak of it.
@@ -428,6 +431,9 @@ pub struct PolicyRule {
     pub finding: PolicyFinding,
     /// The first objects that break it, by namespace and name.
     pub objects: Vec<RuleObject>,
+    /// The first ones its engine could not check: nothing is known of them, and they are in no
+    /// count.
+    pub unchecked: Vec<RuleObject>,
 }
 
 // ---------------------------------------------------------------- the exceptions

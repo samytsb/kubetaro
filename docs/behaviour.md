@@ -3920,7 +3920,8 @@ percentage, no grade, no green and no red anywhere.
   or the audit of Gatekeeper, says that it was checked. If not, the page gives the reason: it is
   only checked when an object arrives, the audit has not looked at it yet, no report speaks of it,
   the cluster keeps no report, some reports are not read yet, they could not be read, its engine
-  says that it is not ready, or its engine does not apply it any more.
+  says that it is not ready, its engine could not check everything, or its engine does not apply it
+  any more.
 - Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
@@ -3933,6 +3934,8 @@ percentage, no grade, no green and no red anywhere.
 **X13. The rule.** Enter or a click opens it like any object: its mode in one sentence, the objects
 that break it with what the engine says, its exceptions, what it applies to, its parts when they do
 not have the same mode, who manages it, and its YAML. An object opens its workload, on a click.
+- The objects that the engine could not check are in a part of their own, with its message: nothing
+  is known of them, so they are in no count and in no list of who breaks the rule.
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.

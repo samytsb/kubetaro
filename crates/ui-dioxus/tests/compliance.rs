@@ -5,9 +5,10 @@
 
 use dioxus::prelude::*;
 use kd_api::compliance::{
-    ComplianceReport, ComplianceTools, ExceptionFor, ExceptionPlace, PolicyFamily, PolicyMode,
-    PolicyOrder, PolicyTool,
+    ComplianceReport, ComplianceTools, ExceptionFor, ExceptionPlace, PolicyFamily, PolicyFinding,
+    PolicyMode, PolicyOrder, PolicyRule, PolicyTool, PolicyUnknown,
 };
+use kd_api::scans::RuleOutcome;
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::compliance::order::{ExceptDialog, NewRule, PolicyDialog};
@@ -281,6 +282,37 @@ fn one_tool_has_its_part_only() {
 
 /// A rule opened: what it says, who breaks it, its exceptions, what it is about, who writes it
 /// (X13).
+/// What the engine could not check is apart, with its reason, and in no count.
+#[test]
+fn what_could_not_be_checked_is_not_said_to_break_the_rule() {
+    let mut own = report();
+    let of = |rule: &&mut PolicyRule| rule.key.name == REQUESTS;
+    let rule = own.rules.iter_mut().find(of).expect("the rule");
+    let mut objects = std::mem::take(&mut rule.objects);
+    objects.truncate(2);
+    for object in &mut objects {
+        object.outcome = RuleOutcome::Error;
+        object.message = "no such key: team".to_string();
+    }
+    rule.unchecked = objects;
+    rule.finding = PolicyFinding::Unknown(PolicyUnknown::NotChecked);
+    let ui = rule_ui(OLD, REQUESTS);
+    let make = || rule_fixture(own.clone(), OLD, REQUESTS);
+    let html = both_lights("compliance-rule-unchecked", make, &ui);
+    let said = text(center(&html));
+    in_order(
+        &said,
+        &[
+            "On ne sait pas qui l'enfreint : son moteur n'a pas pu tout vérifier",
+            "Pas vérifiés 2",
+            "cache-redis",
+            "no such key: team",
+        ],
+    );
+    assert!(!said.contains("Ne la respectent pas"), "{said}");
+    assert!(!said.contains("Exception…"), "{said}");
+}
+
 #[test]
 fn a_rule_opened_says_who_breaks_it_and_who_is_excepted() {
     let html = opened("compliance-rule", REQUESTS, |_| {});
@@ -398,7 +430,7 @@ fn an_exception_is_asked_for_with_its_reason() {
     };
     let show = |dump: &str, dialog: ExceptDialog| {
         opened(dump, REQUESTS, move |ui| {
-            ui.protected.policy = Some(Box::new(PolicyDialog::Except(dialog)));
+            ui.protected.policy = Some(Box::new(PolicyDialog::Except(Box::new(dialog))));
         })
     };
     let html = show("compliance-except", form(Some(target.clone()), OLD));

@@ -1,5 +1,6 @@
 //! What is asked for, and the page made of it.
 
+use kd_api::compliance::Debtor;
 use kd_api::scans::RuleOutcome;
 use kd_api::upgrade::GapWhy;
 
@@ -323,6 +324,7 @@ fn kyverno() -> Vec<(String, FakeResponse)> {
             list_of(&[
                 validating_policy("host", json!(["Deny"])),
                 validating_policy("unseen", json!(["Audit"])),
+                validating_policy("wrong", json!(["Deny"])),
             ]),
         ),
         (
@@ -343,6 +345,12 @@ fn kyverno() -> Vec<(String, FakeResponse)> {
                 &[
                     ("kyverno", "labels", "fail", "the label team is missing"),
                     ("KyvernoValidatingPolicy", "host", "fail", "no host network"),
+                    (
+                        "KyvernoValidatingPolicy",
+                        "wrong",
+                        "error",
+                        "no such key: team",
+                    ),
                     ("falco", "shell", "fail", "a shell"),
                 ],
             ),
@@ -401,6 +409,23 @@ async fn each_rule_of_kyverno_has_who_breaks_it_or_why_nobody_knows() {
         finding(&report, "creation-only"),
         unknown(PolicyUnknown::NoBackground)
     );
+    // What the engine could not check breaks nothing, and nobody owes anything for it.
+    assert_eq!(
+        finding(&report, "wrong"),
+        unknown(PolicyUnknown::NotChecked)
+    );
+    let wrong = report.rules.iter().find(|rule| rule.key.name == "wrong");
+    let wrong = wrong.expect("the rule");
+    assert_eq!(wrong.objects, []);
+    let [api] = wrong.unchecked.as_slice() else {
+        panic!("{:?}", wrong.unchecked);
+    };
+    assert_eq!(
+        (api.name.as_str(), &*api.message),
+        ("api", "no such key: team")
+    );
+    let owed = |debtor: &Debtor| debtor.debts.iter().any(|debt| debt.rule == wrong.key);
+    assert!(!report.debtors.iter().any(owed));
     // Skipped is not checked.
     assert_eq!(finding(&report, "unseen"), unknown(PolicyUnknown::NoReport));
     let names: Vec<&str> = report
@@ -410,9 +435,16 @@ async fn each_rule_of_kyverno_has_who_breaks_it_or_why_nobody_knows() {
         .collect();
     assert_eq!(
         names,
-        ["host", "labels", "creation-only", "unseen", "requests"]
+        [
+            "host",
+            "labels",
+            "wrong",
+            "creation-only",
+            "unseen",
+            "requests"
+        ]
     );
-    assert_eq!((report.rules_total, report.idle), (5, 1));
+    assert_eq!((report.rules_total, report.idle), (6, 1));
 
     // The same by workload: what blocks goes first, and no value goes through.
     let debts: Vec<(&str, Vec<&str>)> = report

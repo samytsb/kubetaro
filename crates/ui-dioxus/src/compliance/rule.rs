@@ -83,7 +83,9 @@ pub struct Card {
     pub says_of: String,
     /// Those that break it.
     pub breakers: Vec<Breaker>,
-    /// How many, all counted.
+    /// Those the engine could not check, and why.
+    pub unchecked: Vec<Breaker>,
+    /// How many break it, all counted.
     pub total: u32,
     /// "And 14 other objects."
     pub more: Option<String>,
@@ -131,6 +133,18 @@ impl Reader<'_> {
                     }),
             })
             .collect();
+        // The title of their part says that they were not checked.
+        let unchecked = rule
+            .unchecked
+            .iter()
+            .map(|object| Breaker {
+                row: ObjectRow {
+                    unchecked: false,
+                    ..object_row(&id, object)
+                },
+                except: None,
+            })
+            .collect();
         // Violations and objects are not the same number: only what is counted alike is left.
         let more = match rule.finding {
             PolicyFinding::Objects { total, .. } => {
@@ -148,6 +162,7 @@ impl Reader<'_> {
             }),
             says_of: self.with(keys::SAYS_OF, &[("tool", tool)]),
             breakers,
+            unchecked,
             total: rule.finding.count(),
             more: (more > 0).then(|| self.more_objects(more)),
             parts: self.parts(rule),

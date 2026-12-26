@@ -141,6 +141,8 @@ pub mod keys {
     pub const UNKNOWN_NO_BACKGROUND: &str = "compliance.unknown.no_background";
     /// "the audit has not looked at it yet".
     pub const UNKNOWN_NEVER_AUDITED: &str = "compliance.unknown.never_audited";
+    /// "its engine could not check everything".
+    pub const UNKNOWN_NOT_CHECKED: &str = "compliance.unknown.not_checked";
     /// "no report speaks of it".
     pub const UNKNOWN_NO_REPORT: &str = "compliance.unknown.no_report";
     /// "some reports are not read yet".
@@ -206,6 +208,8 @@ pub mod keys {
     /// "It does nothing: this version of Kyverno no longer applies the rules of kyverno.io. Write
     /// it again in policies.kyverno.io.".
     pub const NOW_NOT_APPLIED: &str = "compliance.rule.now.not_applied";
+    /// "Not checked".
+    pub const SEC_UNCHECKED: &str = "compliance.rule.sec.unchecked";
     /// "Not respecting it".
     pub const SEC_OBJECTS: &str = "compliance.rule.sec.objects";
     /// "What {tool} says".
@@ -502,6 +506,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::UNKNOWN_NOT_READY,
     keys::UNKNOWN_NO_BACKGROUND,
     keys::UNKNOWN_NEVER_AUDITED,
+    keys::UNKNOWN_NOT_CHECKED,
     keys::UNKNOWN_NO_REPORT,
     keys::UNKNOWN_NOT_ALL_READ,
     keys::UNKNOWN_LIST_CUT,
@@ -534,6 +539,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NOW_DELETES,
     keys::NOW_NOT_READY,
     keys::NOW_NOT_APPLIED,
+    keys::SEC_UNCHECKED,
     keys::SEC_OBJECTS,
     keys::SAYS_OF,
     keys::SEC_TARGETS,
@@ -671,9 +677,11 @@ pub fn order(order: &PolicyOrder) -> OrderTexts {
             keys::SUBMIT_OBSERVE,
             keys::APPLIED_OBSERVE,
         ),
-        PolicyOrder::Except { .. } => {
-            (keys::TITLE_EXCEPT, keys::SUBMIT_EXCEPT, keys::APPLIED_EXCEPT)
-        }
+        PolicyOrder::Except { .. } => (
+            keys::TITLE_EXCEPT,
+            keys::SUBMIT_EXCEPT,
+            keys::APPLIED_EXCEPT,
+        ),
         PolicyOrder::Unexcept { .. } => (
             keys::TITLE_UNEXCEPT,
             keys::SUBMIT_UNEXCEPT,

@@ -740,7 +740,6 @@ fn debts_panel(view: &View, row: &DebtorRow, debts: &[DebtRow]) -> Element {
         ("", scan_keys::SAYS),
     ]
     .map(|(class, key)| (class, catalog.text(key)));
-    let unchecked = unchecked(view);
     let target = match &row.on {
         Unfolded::Debtor(Some(namespace), kind, name) => Some(ExceptionFor {
             namespace: namespace.clone(),
@@ -761,10 +760,7 @@ fn debts_panel(view: &View, row: &DebtorRow, debts: &[DebtRow]) -> Element {
             tr { key: "{debt.id}",
                 th { scope: "row", {name} }
                 td { {mode(&debt.mode)} }
-                td { class: "says",
-                    {tag(debt.unchecked.then_some(&unchecked))}
-                    "{debt.says}"
-                }
+                td { class: "says", "{debt.says}" }
                 td { class: "act", {except} }
             }
         }
@@ -961,8 +957,20 @@ fn draw_card(view: &View, rule: &PolicyRule, card: &Card, labels: Element) -> El
     let catalog = view.catalog();
     let objects = (!card.breakers.is_empty()).then(|| {
         let count = catalog.count(u64::from(card.total));
-        let body = breakers(view, rule, card);
+        let body = breakers(view, rule, card, &card.breakers);
+        let more = card.more.as_ref();
+        let body = rsx! {
+            {body}
+            if let Some(more) = more {
+                p { class: "scn-note rul-more", "{more}" }
+            }
+        };
         part(catalog.text(keys::SEC_OBJECTS), Some(count), body)
+    });
+    let unchecked = (!card.unchecked.is_empty()).then(|| {
+        let count = catalog.count(u64::try_from(card.unchecked.len()).unwrap_or(u64::MAX));
+        let body = breakers(view, rule, card, &card.unchecked);
+        part(catalog.text(keys::SEC_UNCHECKED), Some(count), body)
     });
     let parts = (card.parts.len() > 1).then(|| {
         let count = catalog.count(u64::try_from(card.parts.len()).unwrap_or(u64::MAX));
@@ -989,6 +997,7 @@ fn draw_card(view: &View, rule: &PolicyRule, card: &Card, labels: Element) -> El
         div { class: if one { "ov one" } else { "ov" },
             div { class: "ov-main",
                 {objects}
+                {unchecked}
                 {parts}
             }
             div { class: "ov-side",
@@ -1001,9 +1010,9 @@ fn draw_card(view: &View, rule: &PolicyRule, card: &Card, labels: Element) -> El
     }
 }
 
-fn breakers(view: &View, rule: &PolicyRule, card: &Card) -> Element {
-    let rows: Vec<(&ObjectRow, Option<Element>)> = card
-        .breakers
+/// The table of `objects`, those that break a rule or those nobody could check.
+fn breakers(view: &View, rule: &PolicyRule, card: &Card, objects: &[Breaker]) -> Element {
+    let rows: Vec<(&ObjectRow, Option<Element>)> = objects
         .iter()
         .map(|Breaker { row, except }| {
             let except = except.as_ref();
@@ -1014,12 +1023,7 @@ fn breakers(view: &View, rule: &PolicyRule, card: &Card) -> Element {
         })
         .collect();
     let acts = rows.iter().any(|(_, except)| except.is_some());
-    rsx! {
-        {objects_table(view, card.says_of.clone(), &rows, acts)}
-        if let Some(more) = &card.more {
-            p { class: "scn-note rul-more", "{more}" }
-        }
-    }
+    objects_table(view, card.says_of.clone(), &rows, acts)
 }
 
 fn parts(parts: &[PartRow]) -> Element {

@@ -99,6 +99,7 @@ fn rule(family: PolicyFamily, name: &str, title: &str, mode: PolicyMode) -> Poli
         exceptions: Vec::new(),
         finding: PolicyFinding::Respected { at: None },
         objects: Vec::new(),
+        unchecked: Vec::new(),
     }
 }
 

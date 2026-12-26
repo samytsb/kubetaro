@@ -285,8 +285,6 @@ pub struct DebtRow {
     pub mode: Mode,
     /// What it says of the workload.
     pub says: String,
-    /// The engine could not check it.
-    pub unchecked: bool,
     /// An exception can be made from here.
     pub except: bool,
 }
@@ -583,6 +581,7 @@ impl<'a> Reader<'a> {
             PolicyUnknown::NotReady => keys::UNKNOWN_NOT_READY,
             PolicyUnknown::NoBackground => keys::UNKNOWN_NO_BACKGROUND,
             PolicyUnknown::NeverAudited => keys::UNKNOWN_NEVER_AUDITED,
+            PolicyUnknown::NotChecked => keys::UNKNOWN_NOT_CHECKED,
             PolicyUnknown::NoReport => keys::UNKNOWN_NO_REPORT,
             PolicyUnknown::NotAllRead => keys::UNKNOWN_NOT_ALL_READ,
             PolicyUnknown::ListCut => keys::UNKNOWN_LIST_CUT,
@@ -1044,7 +1043,6 @@ impl<'a> Reader<'a> {
             name: safe(&rule.key.name),
             mode: self.mode(rule),
             says: safe(&debt.message),
-            unchecked: debt.outcome == RuleOutcome::Error,
             except: debtor.namespace.is_some() && order::except_block(self.report, rule).is_none(),
         };
         DebtorRow {

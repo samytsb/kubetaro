@@ -115,7 +115,7 @@ pub fn ask(object: ObjectKey, order: PolicyOrder) -> Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyDialog {
     /// "Make an exception…".
-    Except(ExceptDialog),
+    Except(Box<ExceptDialog>),
     /// "New rule…".
     New(NewRule),
 }
@@ -213,7 +213,7 @@ pub fn open_except(ui: &mut UiState, rule: &PolicyRule, from: Option<ExceptionFo
         detail.menu = false;
         detail.mode_menu = false;
     }
-    let form = PolicyDialog::Except(ExceptDialog::new(rule, from));
+    let form = PolicyDialog::Except(Box::new(ExceptDialog::new(rule, from)));
     ui.protected.policy = Some(Box::new(form));
     Vec::new()
 }

@@ -206,8 +206,15 @@ impl ComplianceBoard<'_> {
                 own.clear();
             }
             let listed = self.violations(rule, &mut own);
+            // What the engine could not check is not broken: nobody knows.
+            let (failed, own): (Objects, Objects) = own
+                .into_iter()
+                .partition(|(_, seen)| seen.outcome == RuleOutcome::Error);
             let finding = match rule.family {
                 PolicyFamily::Gatekeeper => self.audited(rule, listed),
+                _ if own.is_empty() && !failed.is_empty() => {
+                    PolicyFinding::Unknown(PolicyUnknown::NotChecked)
+                }
                 _ => self.reported(rule, own.len(), checked.contains(&at), &whole),
             };
             cut |= matches!(
@@ -216,28 +223,33 @@ impl ComplianceBoard<'_> {
                     | PolicyFinding::Unknown(PolicyUnknown::ListCut)
             );
             let blocks = rule.stance.strongest();
+            let of =
+                |((namespace, (kind, name)), seen): (&(Option<String>, Named), &Seen)| RuleObject {
+                    kind: kind.clone(),
+                    namespace: namespace.clone(),
+                    name: name.clone(),
+                    key: key_of(
+                        self.kinds,
+                        seen.group.as_deref(),
+                        kind,
+                        namespace.as_deref(),
+                        name,
+                    ),
+                    outcome: seen.outcome,
+                    message: seen.message.clone(),
+                };
+            let unchecked = failed.iter().take(SCANS_MAX_OBJECTS).map(of).collect();
             let mut shown = Vec::new();
-            for ((namespace, (kind, name)), seen) in own.iter() {
-                let object = key_of(
-                    self.kinds,
-                    seen.group.as_deref(),
-                    kind,
-                    namespace.as_deref(),
-                    name,
-                );
+            for (at, seen) in own.iter() {
+                let (namespace, (kind, name)) = at;
+                let object = of((at, seen));
+                let opens = object.key.clone();
                 if shown.len() < SCANS_MAX_OBJECTS {
-                    shown.push(RuleObject {
-                        kind: kind.clone(),
-                        namespace: namespace.clone(),
-                        name: name.clone(),
-                        key: object.clone(),
-                        outcome: seen.outcome,
-                        message: seen.message.clone(),
-                    });
+                    shown.push(object);
                 }
                 let debtor = debtors
                     .entry((namespace.clone(), (kind.clone(), name.clone())))
-                    .or_insert_with(|| (object, Vec::new()));
+                    .or_insert_with(|| (opens, Vec::new()));
                 debtor.1.push(Ranked {
                     mode: blocks,
                     debt: Debt {
@@ -247,7 +259,7 @@ impl ComplianceBoard<'_> {
                     },
                 });
             }
-            made.push(self.rule(rule, key, finding, shown, &served));
+            made.push(self.rule(rule, key, finding, (shown, unchecked), &served));
         }
         made.sort_by_cached_key(order);
         let rules_total = number(made.len());
@@ -413,7 +425,7 @@ impl ComplianceBoard<'_> {
         rule: &Definition,
         key: ObjectKey,
         finding: PolicyFinding,
-        objects: Vec<RuleObject>,
+        (objects, unchecked): (Vec<RuleObject>, Vec<RuleObject>),
         served: &PolicyKinds,
     ) -> PolicyRule {
         let engine = self
@@ -482,6 +494,7 @@ impl ComplianceBoard<'_> {
             exceptions,
             finding,
             objects,
+            unchecked,
         }
     }
 
