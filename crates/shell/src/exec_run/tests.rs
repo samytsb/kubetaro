@@ -789,3 +789,55 @@ fn a_login_script_that_cannot_be_written_launches_nothing() {
     assert!(launcher.launched().is_empty());
     assert!(launcher.copied().is_empty());
 }
+
+/// On Windows the terminal of a login gets the `PATH` of plugins, never the kubeconfig
+/// files: a login reads none. A template waits for a script, so it is not used.
+#[cfg(unix)]
+#[test]
+fn a_windows_login_gets_the_path_only() {
+    let folders = Folders::new(false);
+    let mut environment = folders.environment(Platform::Windows, &[]);
+    environment.settings.terminal_command = Some("open -a iTerm {script}".to_string());
+    let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], true);
+    let outcome = run_login(&environment, &aws_login(), Locale::En, &launcher);
+    assert_eq!(
+        outcome,
+        LoginTerminalOutcome::Launched {
+            terminal: "wt.exe".to_string()
+        }
+    );
+    assert_eq!(
+        launcher.launched()[0].env_set,
+        [("PATH".to_string(), folders.bin().display().to_string())]
+    );
+}
+
+/// A word that cannot go on a command line of Windows or into a script: nothing launched,
+/// copied or left on the disk.
+#[test]
+fn a_login_word_that_cannot_be_written_is_refused() {
+    let folders = Folders::new(false);
+    for (platform, profile) in [
+        (Platform::Windows, "a;calc.exe"),
+        (Platform::MacOs, "prod\nrm"),
+    ] {
+        let mut environment = folders.environment(platform, &[]);
+        environment.script_dir = Some(folders.scripts());
+        let command = LoginCommand::AwsSso {
+            profile: Some(profile.to_string()),
+        };
+        let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], true);
+        let outcome = run_login(&environment, &command, Locale::En, &launcher);
+        assert_eq!(
+            outcome,
+            LoginTerminalOutcome::Failed {
+                code: Code::ExecInvalidArgument,
+                params: Params::new()
+            },
+            "{platform:?}"
+        );
+        assert!(launcher.launched().is_empty());
+        assert!(launcher.copied().is_empty());
+        assert!(folders.scripts_left().is_empty());
+    }
+}

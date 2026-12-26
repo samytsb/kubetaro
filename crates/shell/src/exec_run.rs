@@ -14,7 +14,7 @@
 //! A script whose terminal did not start is deleted at once. Windows has no script: the
 //! terminal runs the command itself, with `KUBECONFIG` and `PATH` in its environment.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -93,6 +93,45 @@ pub(crate) enum ExecOutcome {
         /// Its parameters.
         params: Params,
     },
+}
+
+/// What every program the app starts for kubectl begins with.
+struct Prepared {
+    /// The changes that undo AppRun.
+    changes: Vec<EnvChange>,
+    /// The resolved environment with these changes.
+    restored: ResolvedEnv,
+    /// The `PATH` of exec plugins.
+    path: Option<OsString>,
+}
+
+impl Prepared {
+    fn of(environment: &ExecEnvironment) -> Prepared {
+        let changes =
+            pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
+        let restored = restored_env(&environment.env, &changes);
+        let path = plugin_path_value(&restored, &environment.settings.extra_path);
+        Prepared {
+            changes,
+            restored,
+            path,
+        }
+    }
+
+    /// The terminals to try for `target`. The template of the settings only fits a script.
+    fn terminals(
+        &self,
+        environment: &ExecEnvironment,
+        target: LaunchTarget<'_>,
+    ) -> Vec<LaunchCommand> {
+        terminal_candidates(
+            environment.platform,
+            target,
+            environment.settings.terminal_command.as_deref(),
+            &|name: &str| self.restored.expose(name).map(str::to_string),
+            &|name: &str| resolve_program(name, &self.restored, &environment.settings.extra_path),
+        )
+    }
 }
 
 /// The name of kubectl on `platform`.
@@ -190,21 +229,19 @@ pub(crate) fn run_exec(
     language: Locale,
     launcher: &dyn TerminalLauncher,
 ) -> ExecOutcome {
-    let invalid = || ExecOutcome::Unavailable {
-        code: Code::ExecInvalidArgument,
-        params: Params::new(),
-    };
     let Some(target) = target_for(&environment.context, pod, container) else {
-        return invalid();
+        return invalid_argument();
     };
     let program = program_for(choice, &environment.settings);
     let Ok(command_line) = copy_command_line(&environment.kubeconfig, &target, &program) else {
-        return invalid();
+        return invalid_argument();
     };
-    let changes =
-        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
-    let restored = restored_env(&environment.env, &changes);
-    let Some(kubectl) = find_kubectl(&restored, &environment.settings, environment.platform) else {
+    let prepared = Prepared::of(environment);
+    let Some(kubectl) = find_kubectl(
+        &prepared.restored,
+        &environment.settings,
+        environment.platform,
+    ) else {
         return ExecOutcome::Unavailable {
             code: Code::ExecKubectlNotFound,
             params: kubectl_missing_params(
@@ -215,91 +252,53 @@ pub(crate) fn run_exec(
             ),
         };
     };
-    let path = plugin_path_value(&restored, &environment.settings.extra_path);
-    let lookup_env = |name: &str| restored.expose(name).map(str::to_string);
-    let find = |name: &str| resolve_program(name, &restored, &environment.settings.extra_path);
 
     if environment.platform == Platform::Windows {
         let Ok(args) = kubectl_args(&target, &program) else {
-            return invalid();
+            return invalid_argument();
         };
         // No script on Windows: the words go through `wt.exe` or PowerShell, so they
         // keep to characters neither can read as syntax.
         if !args.iter().all(|word| windows_safe(word)) {
-            return invalid();
+            return invalid_argument();
         }
         let mut argv: Vec<OsString> = vec![kubectl.into_os_string()];
         argv.extend(args.into_iter().map(OsString::from));
-        let candidates = terminal_candidates(
-            environment.platform,
-            LaunchTarget::Argv(&argv),
-            None,
-            &lookup_env,
-            &find,
-        );
-        let changes = kubectl_changes(changes, &environment.kubeconfig, path.as_deref());
-        return launch_first(
+        return open_argv(
             Purpose::Exec,
-            candidates,
-            &changes,
+            environment,
+            &prepared,
+            argv,
             &command_line,
+            true,
             launcher,
-            None,
         );
     }
 
-    let place = ScriptPlace::of(environment, &restored);
-    let folder = place.folder.clone();
-    let failed = |folder: &Path| ExecOutcome::Failed {
-        code: Code::ExecScriptFailed,
-        params: script_failed_params(folder),
-    };
     let Ok(debug_line) = debug_command_line(&target) else {
-        return invalid();
+        return invalid_argument();
     };
     let texts = script_texts(language, &target, &debug_line);
-    let Ok((script_path, mut file)) = create_script_file(&folder, "kd-exec", place.suffix) else {
-        return failed(&folder);
-    };
-    let plan = ExecPlan {
-        kubectl,
-        kubeconfig: environment.kubeconfig.clone(),
-        path,
-        identity: identity_vars(&restored),
-        env_changes: changes.clone(),
-        target,
-        program,
-        script_path: script_path.clone(),
-        delete_at: place.delete_at,
-    };
-    let bytes = match script(&plan, &texts) {
-        Ok(bytes) => bytes,
-        Err(ExecScriptError::InvalidArgument | ExecScriptError::InvalidTemplate) => {
-            drop(file);
-            let _ = std::fs::remove_file(&script_path);
-            return invalid();
-        }
-    };
-    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if written.is_err() {
-        let _ = std::fs::remove_file(&script_path);
-        return failed(&folder);
-    }
-    let candidates = terminal_candidates(
-        environment.platform,
-        LaunchTarget::Script(&script_path),
-        environment.settings.terminal_command.as_deref(),
-        &lookup_env,
-        &find,
-    );
-    launch_first(
+    open_script(
         Purpose::Exec,
-        candidates,
-        &changes,
+        environment,
+        &prepared,
         &command_line,
         launcher,
-        Some(&script_path),
+        |script_path, delete_at| {
+            let plan = ExecPlan {
+                kubectl,
+                kubeconfig: environment.kubeconfig.clone(),
+                path: prepared.path.clone(),
+                identity: identity_vars(&prepared.restored),
+                env_changes: prepared.changes.clone(),
+                target,
+                program,
+                script_path: script_path.to_path_buf(),
+                delete_at,
+            };
+            script(&plan, &texts)
+        },
     )
 }
 
@@ -363,21 +362,19 @@ fn drain_in_terminal(
     language: Locale,
     launcher: &dyn TerminalLauncher,
 ) -> ExecOutcome {
-    let invalid = || ExecOutcome::Unavailable {
-        code: Code::ExecInvalidArgument,
-        params: Params::new(),
-    };
     let context = environment.context.as_str();
     if node.namespace.is_some() || context.is_empty() || context.starts_with('-') {
-        return invalid();
+        return invalid_argument();
     }
     let Ok(command_line) = drain_copy_line(&environment.kubeconfig, context, &node.name) else {
-        return invalid();
+        return invalid_argument();
     };
-    let changes =
-        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
-    let restored = restored_env(&environment.env, &changes);
-    let Some(kubectl) = find_kubectl(&restored, &environment.settings, environment.platform) else {
+    let prepared = Prepared::of(environment);
+    let Some(kubectl) = find_kubectl(
+        &prepared.restored,
+        &environment.settings,
+        environment.platform,
+    ) else {
         return ExecOutcome::Unavailable {
             code: Code::ExecKubectlNotFound,
             params: drain_missing_params(
@@ -388,91 +385,53 @@ fn drain_in_terminal(
             ),
         };
     };
-    let path = plugin_path_value(&restored, &environment.settings.extra_path);
-    let lookup_env = |name: &str| restored.expose(name).map(str::to_string);
-    let find = |name: &str| resolve_program(name, &restored, &environment.settings.extra_path);
 
     if environment.platform == Platform::Windows {
         let Ok(args) = drain_args(context, &node.name) else {
-            return invalid();
+            return invalid_argument();
         };
         // No script on Windows: the words go through `wt.exe` or PowerShell.
         if !args.iter().all(|word| windows_safe(word)) {
-            return invalid();
+            return invalid_argument();
         }
         let mut argv: Vec<OsString> = vec![kubectl.into_os_string()];
         argv.extend(args.into_iter().map(OsString::from));
-        let candidates = terminal_candidates(
-            environment.platform,
-            LaunchTarget::Argv(&argv),
-            None,
-            &lookup_env,
-            &find,
-        );
-        let changes = kubectl_changes(changes, &environment.kubeconfig, path.as_deref());
-        return launch_first(
+        return open_argv(
             Purpose::Drain,
-            candidates,
-            &changes,
+            environment,
+            &prepared,
+            argv,
             &command_line,
+            true,
             launcher,
-            None,
         );
     }
 
-    let place = ScriptPlace::of(environment, &restored);
-    let folder = place.folder.clone();
-    let failed = |folder: &Path| ExecOutcome::Failed {
-        code: Code::ExecScriptFailed,
-        params: script_failed_params(folder),
-    };
     let catalog_texts = kd_catalog::Catalog::new(language).drain_script_texts(&node.name, context);
     let texts = DrainScriptTexts {
         header: catalog_texts.header,
         press_enter: catalog_texts.press_enter,
     };
-    let Ok((script_path, mut file)) = create_script_file(&folder, "kd-drain", place.suffix) else {
-        return failed(&folder);
-    };
-    let plan = DrainPlan {
-        kubectl,
-        kubeconfig: environment.kubeconfig.clone(),
-        path,
-        identity: identity_vars(&restored),
-        env_changes: changes.clone(),
-        context: context.to_string(),
-        node: node.name.clone(),
-        script_path: script_path.clone(),
-        delete_at: place.delete_at,
-    };
-    let bytes = match drain_script(&plan, &texts) {
-        Ok(bytes) => bytes,
-        Err(ExecScriptError::InvalidArgument | ExecScriptError::InvalidTemplate) => {
-            drop(file);
-            let _ = std::fs::remove_file(&script_path);
-            return invalid();
-        }
-    };
-    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if written.is_err() {
-        let _ = std::fs::remove_file(&script_path);
-        return failed(&folder);
-    }
-    let candidates = terminal_candidates(
-        environment.platform,
-        LaunchTarget::Script(&script_path),
-        environment.settings.terminal_command.as_deref(),
-        &lookup_env,
-        &find,
-    );
-    launch_first(
+    open_script(
         Purpose::Drain,
-        candidates,
-        &changes,
+        environment,
+        &prepared,
         &command_line,
         launcher,
-        Some(&script_path),
+        |script_path, delete_at| {
+            let plan = DrainPlan {
+                kubectl,
+                kubeconfig: environment.kubeconfig.clone(),
+                path: prepared.path.clone(),
+                identity: identity_vars(&prepared.restored),
+                env_changes: prepared.changes.clone(),
+                context: context.to_string(),
+                node: node.name.clone(),
+                script_path: script_path.to_path_buf(),
+                delete_at,
+            };
+            drain_script(&plan, &texts)
+        },
     )
 }
 
@@ -490,93 +449,47 @@ pub(crate) fn run_login(
 ) -> LoginTerminalOutcome {
     let words = command.words();
     let line = command.line();
-    let changes =
-        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
-    let restored = restored_env(&environment.env, &changes);
-    let path = plugin_path_value(&restored, &environment.settings.extra_path);
-    let lookup_env = |name: &str| restored.expose(name).map(str::to_string);
-    let find = |name: &str| resolve_program(name, &restored, &environment.settings.extra_path);
-    let invalid = || LoginTerminalOutcome::Failed {
-        code: Code::ExecInvalidArgument,
-        params: Params::new(),
-    };
+    let prepared = Prepared::of(environment);
 
     if environment.platform == Platform::Windows {
-        // No script on Windows: the words go through `wt.exe` or PowerShell, with the
-        // `PATH` of plugins in the environment of the terminal.
+        // No script on Windows: the words go through `wt.exe` or PowerShell.
         if !words.iter().all(|word| windows_safe(word)) {
-            return invalid();
+            return login_outcome(invalid_argument());
         }
-        let argv: Vec<OsString> = words.iter().map(OsString::from).collect();
-        let candidates = terminal_candidates(
-            environment.platform,
-            LaunchTarget::Argv(&argv),
-            None,
-            &lookup_env,
-            &find,
-        );
-        let mut changes = changes;
-        if let Some(path) = &path {
-            changes.push(EnvChange::Set(
-                "PATH".to_string(),
-                path.to_string_lossy().into_owned(),
-            ));
-        }
-        let outcome = launch_first(Purpose::Login, candidates, &changes, &line, launcher, None);
-        return login_outcome(outcome);
+        let argv = words.into_iter().map(OsString::from).collect();
+        return login_outcome(open_argv(
+            Purpose::Login,
+            environment,
+            &prepared,
+            argv,
+            &line,
+            false,
+            launcher,
+        ));
     }
 
-    let place = ScriptPlace::of(environment, &restored);
-    let failed = || LoginTerminalOutcome::Failed {
-        code: Code::ExecScriptFailed,
-        params: script_failed_params(&place.folder),
-    };
     let catalog_texts = kd_catalog::Catalog::new(language).login_script_texts(&line);
     let texts = LoginScriptTexts {
         header: catalog_texts.header,
         retry: catalog_texts.retry,
         press_enter: catalog_texts.press_enter,
     };
-    let Ok((script_path, mut file)) = create_script_file(&place.folder, "kd-login", place.suffix)
-    else {
-        return failed();
-    };
-    let plan = LoginPlan {
-        path,
-        command: words,
-        script_path: script_path.clone(),
-        delete_at: place.delete_at,
-    };
-    let bytes = match login_script(&plan, &texts) {
-        Ok(bytes) => bytes,
-        Err(ExecScriptError::InvalidArgument | ExecScriptError::InvalidTemplate) => {
-            drop(file);
-            let _ = std::fs::remove_file(&script_path);
-            return invalid();
-        }
-    };
-    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if written.is_err() {
-        let _ = std::fs::remove_file(&script_path);
-        return failed();
-    }
-    let candidates = terminal_candidates(
-        environment.platform,
-        LaunchTarget::Script(&script_path),
-        environment.settings.terminal_command.as_deref(),
-        &lookup_env,
-        &find,
-    );
-    let outcome = launch_first(
+    login_outcome(open_script(
         Purpose::Login,
-        candidates,
-        &changes,
+        environment,
+        &prepared,
         &line,
         launcher,
-        Some(&script_path),
-    );
-    login_outcome(outcome)
+        |script_path, delete_at| {
+            let plan = LoginPlan {
+                path: prepared.path.clone(),
+                command: words,
+                script_path: script_path.to_path_buf(),
+                delete_at,
+            };
+            login_script(&plan, &texts)
+        },
+    ))
 }
 
 /// The outcome of [`run_login`] as the UI gets it.
@@ -598,7 +511,7 @@ fn login_outcome(outcome: ExecOutcome) -> LoginTerminalOutcome {
     }
 }
 
-/// What a terminal is opened for (the log line names it).
+/// What a terminal is opened for (the log line and the script file name it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Purpose {
     /// A shell in a container.
@@ -655,26 +568,85 @@ impl ScriptPlace {
     }
 }
 
-/// The parameters of `exec.script_failed`: the folder.
-fn script_failed_params(folder: &Path) -> Params {
-    Params::from([(param::PATH.to_string(), folder.display().to_string())])
+/// A value of the command cannot go into a script or on a command line.
+fn invalid_argument() -> ExecOutcome {
+    ExecOutcome::Unavailable {
+        code: Code::ExecInvalidArgument,
+        params: Params::new(),
+    }
 }
 
-/// `changes`, then the `KUBECONFIG` of the files the app loaded and the `PATH` of exec
-/// plugins: what a script exports, for a terminal that runs kubectl without one.
-fn kubectl_changes(
-    mut changes: Vec<EnvChange>,
-    kubeconfig: &[PathBuf],
-    path: Option<&OsStr>,
-) -> Vec<EnvChange> {
-    let kubeconfig = kubeconfig_value(kubeconfig);
-    for (name, value) in [("KUBECONFIG", kubeconfig.as_deref()), ("PATH", path)] {
+/// Opens a terminal that runs `argv` itself (Windows). It gets in its environment what a
+/// script exports: the `PATH` of exec plugins and, `with_kubeconfig`, the `KUBECONFIG` of
+/// the files the app loaded. The caller checked the words with [`windows_safe`]; `line` is
+/// what goes to the clipboard when no terminal starts.
+fn open_argv(
+    purpose: Purpose,
+    environment: &ExecEnvironment,
+    prepared: &Prepared,
+    argv: Vec<OsString>,
+    line: &str,
+    with_kubeconfig: bool,
+    launcher: &dyn TerminalLauncher,
+) -> ExecOutcome {
+    let kubeconfig = with_kubeconfig
+        .then(|| kubeconfig_value(&environment.kubeconfig))
+        .flatten();
+    let mut changes = prepared.changes.clone();
+    for (name, value) in [("KUBECONFIG", &kubeconfig), ("PATH", &prepared.path)] {
         if let Some(value) = value {
             let value = value.to_string_lossy().into_owned();
             changes.push(EnvChange::Set(name.to_string(), value));
         }
     }
-    changes
+    let candidates = prepared.terminals(environment, LaunchTarget::Argv(&argv));
+    launch_first(purpose, candidates, &changes, line, launcher, None)
+}
+
+/// Writes the script `build` gives for its path and opens a terminal on it (macOS, Linux).
+/// The file is deleted when it cannot be built, written or opened; `line` is what goes to
+/// the clipboard when no terminal starts.
+fn open_script(
+    purpose: Purpose,
+    environment: &ExecEnvironment,
+    prepared: &Prepared,
+    line: &str,
+    launcher: &dyn TerminalLauncher,
+    build: impl FnOnce(&Path, DeleteAt) -> Result<Vec<u8>, ExecScriptError>,
+) -> ExecOutcome {
+    let place = ScriptPlace::of(environment, &prepared.restored);
+    let failed = || ExecOutcome::Failed {
+        code: Code::ExecScriptFailed,
+        params: Params::from([(param::PATH.to_string(), place.folder.display().to_string())]),
+    };
+    let prefix = format!("kd-{}", purpose.name());
+    let Ok((script_path, mut file)) = create_script_file(&place.folder, &prefix, place.suffix)
+    else {
+        return failed();
+    };
+    let refused = match build(&script_path, place.delete_at) {
+        Ok(bytes) => {
+            let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+            written.err().map(|_| failed())
+        }
+        Err(ExecScriptError::InvalidArgument | ExecScriptError::InvalidTemplate) => {
+            Some(invalid_argument())
+        }
+    };
+    drop(file);
+    if let Some(refused) = refused {
+        let _ = std::fs::remove_file(&script_path);
+        return refused;
+    }
+    let candidates = prepared.terminals(environment, LaunchTarget::Script(&script_path));
+    launch_first(
+        purpose,
+        candidates,
+        &prepared.changes,
+        line,
+        launcher,
+        Some(&script_path),
+    )
 }
 
 /// Tries each candidate; the first that starts wins. When none starts, the script is
@@ -752,14 +724,19 @@ pub(crate) fn forward_command(
     environment: &ExecEnvironment,
     args: Vec<String>,
 ) -> Option<ForwardCommand> {
-    let changes =
-        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
-    let restored = restored_env(&environment.env, &changes);
-    let kubectl = find_kubectl(&restored, &environment.settings, environment.platform)?;
-    let path = plugin_path_value(&restored, &environment.settings.extra_path);
+    let prepared = Prepared::of(environment);
+    let kubectl = find_kubectl(
+        &prepared.restored,
+        &environment.settings,
+        environment.platform,
+    )?;
     let kubeconfig = kubeconfig_value(&environment.kubeconfig);
     Some(ForwardCommand::new(
-        kubectl, args, &restored, path, kubeconfig,
+        kubectl,
+        args,
+        &prepared.restored,
+        prepared.path,
+        kubeconfig,
     ))
 }
 
@@ -771,14 +748,15 @@ pub(crate) fn find_helm(environment: &ExecEnvironment) -> Option<Helm> {
         Platform::Windows => "helm.exe",
         Platform::MacOs | Platform::Linux => "helm",
     };
-    let changes =
-        pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
-    let restored = restored_env(&environment.env, &changes);
-    let extra_path = &environment.settings.extra_path;
-    let program = resolve_program(name, &restored, extra_path)?;
-    let path = plugin_path_value(&restored, extra_path);
+    let prepared = Prepared::of(environment);
+    let program = resolve_program(name, &prepared.restored, &environment.settings.extra_path)?;
     let kubeconfig = kubeconfig_value(&environment.kubeconfig);
-    Some(Helm::new(program, &restored, path, kubeconfig))
+    Some(Helm::new(
+        program,
+        &prepared.restored,
+        prepared.path,
+        kubeconfig,
+    ))
 }
 
 /// `env` with `changes` applied (the environment from before AppRun).
