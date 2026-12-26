@@ -99,7 +99,7 @@ fn kinds() -> KindList {
 
 /// The list of the kind `id`: `rows` give the object, its cells after the name, and its
 /// age. The first `checked` rows are checked.
-fn list(
+pub(super) fn list(
     id: ResourceId,
     columns: &[&str],
     rows: Vec<(ObjectKey, Vec<CellValue>, i64)>,
@@ -160,7 +160,7 @@ fn list(
 }
 
 /// The state of the list of the kind of `id`.
-fn list_ui(id: ResourceId) -> UiState {
+pub(super) fn list_ui(id: ResourceId) -> UiState {
     let mut ui = UiState::default();
     ui.show_screen(Screen::Kind(id));
     ui

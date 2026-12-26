@@ -49,58 +49,9 @@ fn banner_element(view: &View, banner: &Banner) -> Element {
         "status"
     };
     let copied = copied_text(view, BANNER_COMMAND_ID);
-    let code = banner.code.map(|code| code.as_str());
     rsx! {
         section { class: "{class}", role: role,
-            div { class: "banner-body",
-                p { class: "banner-title", "{banner.title}" }
-                if banner.detail.is_some() || code.is_some() {
-                    p { class: "banner-detail",
-                        if let Some(detail) = &banner.detail {
-                            "{detail}"
-                        }
-                        if let Some(code) = code {
-                            code { class: "banner-code", "{code}" }
-                        }
-                    }
-                }
-                if let Some(device_code) = &banner.device_code {
-                    p { class: "device-code",
-                        "{device_code.before}"
-                        code { class: "selectable", "{device_code.mono}" }
-                        "{device_code.after}"
-                    }
-                }
-                if let Some((url, label)) = &banner.url {
-                    p { class: "banner-url",
-                        if is_web_url(url) {
-                            a { href: "{url}", rel: "noreferrer", "{label}" }
-                        } else {
-                            span { class: "mono selectable", "{label}" }
-                        }
-                    }
-                }
-                if let Some(command) = &banner.command {
-                    p { class: "banner-command",
-                        "{command.before}"
-                        code { id: BANNER_COMMAND_ID, class: "selectable", "{command.mono}" }
-                        "{command.after}"
-                    }
-                }
-                if let Some(hint) = &banner.hint {
-                    p { class: "banner-detail selectable", "{hint}" }
-                }
-                if let Some((title, lines)) = &banner.output {
-                    div { class: "plugin-output",
-                        span { class: "plugin-output-title", "{title}" }
-                        pre { class: "mono selectable",
-                            for (index , line) in lines.iter().enumerate() {
-                                span { key: "{index}", "{line}\n" }
-                            }
-                        }
-                    }
-                }
-            }
+            {body(banner, BANNER_COMMAND_ID)}
             div { class: "banner-actions",
                 for (index , button) in banner.buttons.iter().enumerate() {
                     {banner_button(view, button, index)}
@@ -110,6 +61,62 @@ fn banner_element(view: &View, banner: &Banner) -> Element {
                 }
                 if let Some(note) = &banner.note {
                     span { class: "copied", role: "status", "{note}" }
+                }
+            }
+        }
+    }
+}
+
+/// What a banner says, without its buttons. `command_id` is the id of its command.
+pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
+    let code = banner.code.map(|code| code.as_str());
+    rsx! {
+        div { class: "banner-body",
+            p { class: "banner-title", "{banner.title}" }
+            if banner.detail.is_some() || code.is_some() {
+                p { class: "banner-detail",
+                    if let Some(detail) = &banner.detail {
+                        "{detail}"
+                    }
+                    if let Some(code) = code {
+                        code { class: "banner-code", "{code}" }
+                    }
+                }
+            }
+            if let Some(device_code) = &banner.device_code {
+                p { class: "device-code",
+                    "{device_code.before}"
+                    code { class: "selectable", "{device_code.mono}" }
+                    "{device_code.after}"
+                }
+            }
+            if let Some((url, label)) = &banner.url {
+                p { class: "banner-url",
+                    if is_web_url(url) {
+                        a { href: "{url}", rel: "noreferrer", "{label}" }
+                    } else {
+                        span { class: "mono selectable", "{label}" }
+                    }
+                }
+            }
+            if let Some(command) = &banner.command {
+                p { class: "banner-command",
+                    "{command.before}"
+                    code { id: command_id, class: "selectable", "{command.mono}" }
+                    "{command.after}"
+                }
+            }
+            if let Some(hint) = &banner.hint {
+                p { class: "banner-detail selectable", "{hint}" }
+            }
+            if let Some((title, lines)) = &banner.output {
+                div { class: "plugin-output",
+                    span { class: "plugin-output-title", "{title}" }
+                    pre { class: "mono selectable",
+                        for (index , line) in lines.iter().enumerate() {
+                            span { key: "{index}", "{line}\n" }
+                        }
+                    }
                 }
             }
         }

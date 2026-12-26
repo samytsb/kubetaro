@@ -1097,6 +1097,11 @@ pub struct HostData {
     pub upgrade: Option<Box<kd_api::upgrade::UpgradeReport>>,
     /// The question of that page in force ([`crate::upgrade::subscription`]).
     pub upgrade_sent: Option<crate::upgrade::Sent>,
+    /// What the page "Compare" has on its two sides (`CompareUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub compare: Option<Box<kd_api::compare::CompareReport>>,
+    /// The two sides that page asked about last ([`crate::compare::subscription`]).
+    pub compare_sent: Option<crate::compare::Sent>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1128,6 +1133,7 @@ impl HostData {
             Event::SizingUpdated { report } => self.sizing = Some(report),
             Event::TalkUpdated { report } => self.talk = Some(report),
             Event::UpgradeUpdated { report } => self.upgrade = Some(report),
+            Event::CompareUpdated { report } => self.compare = Some(report),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

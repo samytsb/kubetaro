@@ -519,6 +519,8 @@ fn no_assistant_code_names_the_past_of_the_usage() {
             "UpgradeReport",
             "kd_core::talk",
             "TalkReport",
+            "kd_core::compare",
+            "CompareReport",
         ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }

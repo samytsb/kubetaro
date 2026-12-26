@@ -23,7 +23,7 @@ use kd_api::connection::PluginApprovalRequest;
 use kd_catalog::keys;
 
 use super::{View, open_context, picker};
-use crate::live::{Modal, context_named};
+use crate::live::{Modal, approval_to_show, context_named};
 use crate::text::display_safe;
 
 /// The dialog of the frame, if any.
@@ -39,6 +39,12 @@ pub fn render(view: &View) -> Element {
 
 /// Answers the approval dialog: the host runs the plugin, or never runs it.
 pub fn answer_approval(view: &View, fingerprint: &str, approve: bool) {
+    let compared = crate::compare::approval(&view.state.peek())
+        .is_some_and(|request| request.fingerprint == fingerprint);
+    if compared && approval_to_show(&view.state.peek(), &view.frame).is_none() {
+        view.update(|ui| crate::compare::answer(ui, approve));
+        return;
+    }
     let request = if approve {
         ConnectionCommand::ApprovePlugin {
             fingerprint: fingerprint.to_string(),

@@ -326,6 +326,26 @@ The app sends these requests for as long as a context is connected, on any scree
     manifest, and drops the rest, values included.
   - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
     assistant. The names leave the app when you copy the page.
+- **"Compare".** For each of the two namespaces you choose, the page sends GETs only, in pages of
+  500, 40 at most and 60 s for each list:
+  - the namespace itself, then a LIST in it of the Deployments, the StatefulSets, the DaemonSets, the
+    CronJobs, the Ingresses, the Services, the ConfigMaps, the HorizontalPodAutoscalers and, when the
+    cluster has them, the ExternalSecrets (`/apis/external-secrets.io` says so);
+  - the Secrets as a `Table` with `includeObject=None`: their name, their type and their age, without
+    their content, their labels or their annotations. The metadata alone of the ones with
+    `labelSelector=owner=helm`, for the releases. Both show as `list` on Secrets in the audit logs.
+  - It does so when the page has its two sides, when you press "Read both sides again" and when you open
+    it more than 5 minutes after the last reading. Nothing is watched, and a reading stops when you
+    leave the page.
+  - **Another cluster** of your kubeconfig is contacted when you press "Read and compare" (or
+    "Retry", or "Read both sides again" once it was read), never when you only choose it. The app runs
+    its exec plugin, if you approved it as for any context, sends one `SelfSubjectReview` (`POST`,
+    which creates nothing) for the name of your account, then the same GETs in one namespace. It then
+    closes the connection. The cluster you have open stays as it was. When that one is not
+    connected, nothing is sent to the other: neither then, nor once it is back. When it fails during
+    the reading, the reading ends.
+  - What it read stays in memory: never on disk, in a log, in the diagnostic report or for the
+    assistant. The names leave the app when you copy the page, and never a value it does not show.
 - **The Helm releases.** The page LISTs, then WATCHes, the metadata of the Secrets with
   `labelSelector=owner=helm`, in every namespace. When that is refused (403), it does so
   in each namespace whose Secrets the app already watches, or in each one you pick.

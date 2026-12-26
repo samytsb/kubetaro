@@ -351,7 +351,7 @@ pub(super) fn start_live(config: LiveConfig, server: &FakeApiServer) -> LiveHost
 }
 
 /// Approves the plugin the host asks for.
-fn approve_plugin(host: &LiveHost) {
+pub(super) fn approve_plugin(host: &LiveHost) {
     assert!(
         host.wait_for(STEP, |status| status.connection.approval.is_some()),
         "no approval asked: {:?}",

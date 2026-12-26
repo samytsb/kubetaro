@@ -31,6 +31,7 @@ use super::{
 use crate::access::{AccessHost, Sees, is_access_command};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
+use crate::compare::{CompareHost, CompareTask, compare_request};
 use crate::deletion::DeletionHost;
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
@@ -192,6 +193,8 @@ pub(crate) struct EngineLoop {
     sizing: SizingHost,
     /// What to settle before an upgrade.
     upgrade: UpgradeHost,
+    /// Two sides, put side by side.
+    compare: CompareHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -278,6 +281,7 @@ impl EngineLoop {
             talk: TalkHost::new(),
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
+            compare: CompareHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -454,6 +458,10 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
         let upgrade_sent = self.upgrade.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.compare.tick(connected) {
+            let _ = self.io.send(IoCommand::Compare(task));
+        }
+        let compare_sent = self.compare.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -488,6 +496,7 @@ impl EngineLoop {
             || talk_sent
             || sizing_sent
             || upgrade_sent
+            || compare_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -554,6 +563,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
+            }
+            return;
+        }
+        if let Some(request) = compare_request(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.compare.handle(request, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Compare(task));
             }
             return;
         }
@@ -989,6 +1005,18 @@ impl EngineLoop {
         }
     }
 
+    /// The session the two sides were read in is over: what still reads them stops.
+    fn end_compare(&mut self) {
+        let stopped = self.compare.session_ended();
+        self.dispatch_compare(stopped);
+    }
+
+    fn dispatch_compare(&self, task: Option<CompareTask>) {
+        if let Some(task) = task {
+            let _ = self.io.send(IoCommand::Compare(task));
+        }
+    }
+
     /// Applies one input of the I/O side.
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
@@ -1016,6 +1044,7 @@ impl EngineLoop {
                 self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
+                self.end_compare();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -1100,6 +1129,7 @@ impl EngineLoop {
             EngineInput::Talk(input) => self.talk.apply(input),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
+            EngineInput::Compare(input) => self.compare.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1220,12 +1250,17 @@ impl EngineLoop {
                     self.upgrade.session_ended();
                 }
                 if state == ConnectionState::Starting {
+                    // Not before: the open cluster can get new credentials while the other one
+                    // is still being read.
+                    self.end_compare();
                     // A new session: its watches send their own limits again (the
                     // limits of the last one could never be withdrawn).
                     self.connection.limits.clear();
                 }
                 if let ConnectionState::Failed { failure } = &state {
                     self.record_error(system_now(), failure.code, None, None);
+                    let stopped = self.compare.connection_failed();
+                    self.dispatch_compare(stopped);
                 }
                 if !matches!(state, ConnectionState::AwaitingApproval { .. }) {
                     self.connection.approval = None;

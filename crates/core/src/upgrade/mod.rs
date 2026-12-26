@@ -44,7 +44,10 @@ use crate::live::ApiTransport;
 
 pub use self::calls::{Calls, METRICS, read_calls};
 pub use self::read::{LIST_DEADLINE, MAX_PAGES, MAX_WEBHOOK_SERVICES, PAGE_OBJECTS, Served, read};
+// The page that compares two sides reads its lists the same way.
+pub(crate) use self::read::{Form, pages};
 pub use self::table::KNOWN_UNTIL;
+pub(crate) use self::wire::Page;
 pub use self::wire::{NodeFact, ReleaseFact};
 
 /// The most releases whose manifest is read.

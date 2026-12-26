@@ -106,6 +106,7 @@ pub mod checks;
 pub mod cli;
 pub mod clipboard;
 pub mod columns;
+pub mod compare;
 pub mod create;
 pub mod debug_shell;
 pub mod deletion;

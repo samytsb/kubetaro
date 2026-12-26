@@ -159,6 +159,52 @@ pub struct Banner {
     pub code: Option<Code>,
 }
 
+impl Banner {
+    /// One sentence, without a button.
+    pub fn said(title: String) -> Banner {
+        Banner {
+            tone: Tone::Info,
+            title,
+            detail: None,
+            device_code: None,
+            url: None,
+            command: None,
+            hint: None,
+            output: None,
+            buttons: Vec::new(),
+            note: None,
+            code: None,
+        }
+    }
+}
+
+/// The banner of `state` for the cluster `context` the page "Compare" reads beside the open
+/// one: the login it waits for, why it failed, else its sentence.
+pub fn state_banner(
+    catalog: &Catalog,
+    state: &ConnectionState,
+    context: &str,
+    now: UnixMillis,
+) -> Banner {
+    match state {
+        ConnectionState::Interactive {
+            url,
+            device_code,
+            stderr_tail,
+            ..
+        } => interactive_banner(
+            catalog,
+            state,
+            context,
+            url.as_deref(),
+            device_code.as_deref(),
+            stderr_tail,
+        ),
+        ConnectionState::Failed { failure } => failure_banner(catalog, failure, state, None, now),
+        state => Banner::said(state_sentence(catalog, state, context)),
+    }
+}
+
 /// What the click on a banner button sends to the host, if anything: "Réessayer",
 /// "Annuler", and "Lancer dans un terminal" with the language of the UI (the lines
 /// its script prints). No command text ever goes to the host. "Ajouter un dossier…"
@@ -294,7 +340,10 @@ pub fn modal(ui: &UiState, frame: &Frame) -> Option<Modal> {
     if ui.picker.open {
         return None;
     }
-    approval_to_show(ui, frame).map(Modal::Approval)
+    // The page "Compare" asks the same question for the plugin of the other cluster.
+    approval_to_show(ui, frame)
+        .or_else(|| crate::compare::approval(ui).cloned())
+        .map(Modal::Approval)
 }
 
 /// The approval request the dialog shows: the host waits for it and the user has not

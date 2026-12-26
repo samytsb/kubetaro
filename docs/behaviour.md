@@ -11,7 +11,8 @@ the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a req
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
 go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
-upgrade, C1 to C6 for the cluster assistant, N1 for the newer versions of the app. A change to a
+upgrade, S1 to S10 for the page that compares two sides, C1 to C6 for the cluster assistant, N1
+for the newer versions of the app. A change to a
 rule is written here first.
 
 The UI speaks English by default, and French, Spanish, German or Brazilian Portuguese
@@ -3334,6 +3335,155 @@ tell whether they answer.
 - The cluster is read when the page opens and at "Relire le cluster". What was read then answers
   for 5 minutes, whatever the target: past that, the page opened again or another target reads
   again. Nothing is watched, and leaving the page stops the reading.
+
+## S1 to S10: compare two sides
+
+**S1. The page.** "Comparer" puts two namespaces side by side: what is on one side only, and what is
+not the same. It reads, and changes nothing: it never offers to copy a side to the other one.
+- It has no entry of its own in the sidebar. The button "Comparer" of the list of the Namespaces and
+  the palette open it, and "Namespaces" stays lit in the sidebar.
+- **A difference is not a mistake.** The page says it, and says of no side that it is right. No
+  difference has the colour of a problem, and no side has a colour or a name of environment.
+- `j` `k` and the arrows move from row to row, → unfolds and ← folds. Enter or a click unfolds a
+  row, or opens the object of a side that is in the open cluster; ⌘[ comes back. `1` and `2`
+  choose the left and the right side, `r` reads both again, `y` copies the page.
+- The two sides, the current row and what is unfolded are kept while the context stays open. Another
+  context starts afresh.
+
+**S2. The two sides.** Each has its column, always the same one, under its name, which stays on
+screen while the page scrolls. The large line is what tells them apart: the namespace, or the
+context when the sides are in two clusters.
+- The left side is always in the open cluster. The page opens on the namespace picked for the lists
+  when there is one only, else on the one of the context, else on `default`.
+- The right side is another namespace of the open cluster, or a namespace of another context of the
+  kubeconfig. The page asks for it first. Choosing the namespace of the other side exchanges the two.
+- An account that may not list the namespaces types the name of one.
+- Two namespaces of the open cluster are read at once. What was read answers for 5 minutes; the page
+  opened again later reads again.
+
+**S3. Which object is which.** By kind, two objects are one pair when they have the same name; then, for
+ConfigMaps and Secrets, the same name without the hash Kustomize adds at the end of it; then the same
+`app.kubernetes.io/name` (and `app.kubernetes.io/component`), when one object only of that kind has it
+on each side, those that already have a pair included. The row then says the other name:
+"search-staging à droite".
+- A name that points to a paired object is the same on both sides, even if the objects have two names:
+  in a variable, a volume, a certificate, a pull secret, the Service of a StatefulSet or of an Ingress.
+  A name that points to another object than the pair is a difference. So is the name of the left
+  object on a side where it is called otherwise: the page then shows the two names, which are one
+  text, for the right one points to nothing or to something else.
+- **No object leaves the page in silence.** Kustomize leaves the ConfigMaps and the Secrets of its
+  other hashes. The one that is compared is the one an object of that side uses, else the newest. The
+  page says how many it set aside on each side, and does not call them old: after a rollback, one of
+  them is the newest.
+- Nobody pairs by hand. An object without a pair is "D'un seul côté".
+
+**S4. What is compared.** The Deployments, StatefulSets, DaemonSets, CronJobs, Ingresses, Services,
+ConfigMaps, Secrets, ExternalSecrets and Helm releases. A row has the name, the kind, the first
+difference and how many others; unfolded, every line that differs and how many are the same.
+- **"Pareil" means that all of it was looked at.** A field the page has no name for is shown by its
+  path, and is never dropped. The page says which list a container is in, whether the order of the
+  init containers changed, and each host of a certificate when the hosts are not all covered alike.
+  Two entries of a list with one name are two entries.
+- The differences are in seven groups, each with the number of its objects: "Versions", "Replicas",
+  "CPU et mémoire", "Configuration", "Volumes", "Réseau" and "Autres champs". A click hides a
+  group, in every comparison: it is kept in `preferences.toml` (`compare_hidden`, no line while every
+  group shows).
+- An object that differs by hidden groups only leaves the rows for a folded line that counts them.
+  The sentence at the top always counts everything.
+- The replicas of a workload under a HorizontalPodAutoscaler are its bounds ("3 à 10"), not the number
+  it chose.
+- The chart of a Helm release comes from the label `helm.sh/chart` of its objects: its manifest and
+  its values are not read. Only the kinds read on both sides count. A release with an object that does
+  not name its chart, on one side or on both, is never the same: the chart it does not name can be
+  the one that changed, beside a dependency that did not. The page names it and says that it does not
+  know, unless a chart that is named differs.
+- A workload also says which Pods it counts: its selector is a line of its own, for it cannot be
+  changed once applied.
+- At most 500 rows a section and 200 lines an object: the numbers are the whole ones, and a last
+  line says how many are not listed.
+
+**S5. What is left out**, as no one wrote it:
+- the status, the uid, the dates, the versions and the managers of the fields, and the addresses the
+  cluster gives (`clusterIP`, `nodePort`);
+- a field that has the default value of Kubernetes on one side and is missing on the other. Beside
+  another value, the default is shown: "30" and "60", not "absent" and "60". Nothing is a default under
+  keys a person types (labels, annotations, parameters), nor in a field where "no" or an empty text
+  says something: `hostUsers: false`, `storageClassName: ""`. A Job without `completions` runs once,
+  unless `parallelism` makes a queue of it;
+- the name an object gives to what it makes when it is its own (`target.name` of an ExternalSecret),
+  and its own namespace written once more in its Pods;
+- what the cluster gives to a Service when nobody asks: its `ipFamilies` and its `healthCheckNodePort`.
+  A family that somebody chose is not seen either;
+- the labels and the annotations of Helm, Argo CD, Flux, Rancher and `kubectl`, the hashes of the Pod
+  templates, and the checksums that follow a ConfigMap or a Secret; in the metadata of the Secret an
+  ExternalSecret makes too. `chart`, `heritage` and `release` are labels of Helm only on what Helm
+  made: one side that says so is enough. In a selector or an affinity, two values of the label of the
+  release are the same when they are one text, or the names of the release of two paired objects,
+  read on them and on their Pods; every other label counts, and all of them are shown;
+- the objects that the cluster, Helm, cert-manager or a leader election make for themselves
+  (`kube-root-ca.crt`, the tokens of the ServiceAccounts, the Secrets of the releases).
+
+Two quantities are the same when they are worth the same: `1000m` and `1`.
+
+**S6. What is shown of a value.** The page shows the images, the numbers, the quantities, the ports, the
+hosts, the names of objects and the words of Kubernetes. Everything a person can type a password in is
+only said to differ: the variables, the commands, the arguments, the annotations, the keys of a
+ConfigMap, the headers, the parameters, and what an ExternalSecret writes in a template or searches by
+a tag. So is a field the page does not know. "valeur non affichée" at the left, "différente, non
+affichée" at the right.
+- Such a value does not leave the reading: it becomes a mark made with a key drawn for this one
+  comparison, which only says whether two values are the same. The mark reaches neither the page, nor
+  a log, nor the disk.
+- **The content of a Secret is not read.** Secrets are compared by name and type, and the page says
+  so. A variable that comes from a Secret shows the name of the Secret and its key.
+- The value itself is one Enter away, in the detail of the object, under the rules that hold there.
+
+**S7. Another cluster is read when the user asks, once.** Choosing a context contacts nothing: the page
+says which API server it is, which plugin would run and whether it was approved, and lets the
+namespace be changed. "Lire et comparer" (Enter) reads it; "Annuler" (Escape) comes back to the last
+namespace of the open cluster, unless it is on the left side by now.
+- What the page says of the approval is looked up in the files each time it asks: after an approval,
+  a stop, a failure or a namespace that does not exist too. When it does not know, it says neither.
+- **An exec plugin that was not approved never runs.** The same dialog as when a context is opened
+  asks first (L4), with the same approvals file: an approval given on one holds on the other. A
+  refusal runs nothing.
+- A login that waits, a failure and its command show on the page, with the words they have in the live
+  mode. "Annuler" stops the plugin.
+- A context the app cannot open is shown, and cannot be chosen.
+- It is never read again by itself: only by `r`, "Réessayer" or another "Lire et comparer".
+- **A click is for now.** While the open cluster is not connected, nothing is read: the page says so at
+  once, and no plugin starts later without another click. An open cluster that fails while the plugin
+  of the other one waits for an approval or a login, or while its lists are read, ends that too, and the
+  page says the same.
+
+**S8. The open cluster stays open.** The other one is reached beside it, over a connection of its own:
+nothing in the sidebar, the lists or the live mode changes.
+- The connection is closed as soon as the lists are read, and only then does the page say so: "lu à
+  14:06, connexion fermée". Leaving the page, or picking another side, stops the plugin and
+  closes the connection, and so does the end of the session of the open cluster.
+- When the open cluster only gets new credentials, the reading of the other one goes on. When it
+  cannot get them, that reading ends (S7). Two namespaces of the open cluster that were cut by it are
+  read again once it is connected.
+- It leaves nothing behind: no cache, no identity, no "last context". Its objects cannot be
+  opened from the page: "eks-francfort n'est pas ouvert".
+
+**S9. What was not read.** Each kind is on its own. A refusal, a list past the limits (40 pages of 500
+objects) or a late answer (60 s) takes the kind out **on both sides**, since all of it would be "D'un
+seul côté", and the page says which one, on which side, why, and the `kubectl auth can-i` command to
+copy.
+- ExternalSecrets served in a version the app does not read are one of these, not absent ones.
+- The names that point to objects of such a kind are paired by themselves: the same name, or the same
+  one without its hash when each side uses one only. For the others the page adds that they could not
+  be checked, and that two names may be one object.
+- When nothing at all was compared for it, the page says so, never that the sides have nothing.
+- A namespace that does not exist is said, and nothing is compared.
+- HorizontalPodAutoscalers that could not be read leave the replicas there, with a word that the
+  number may be the one they chose.
+
+**S10. The copy.** "Copier en Markdown" copies what the page shows, every row unfolded: a table for each
+object, the objects of one side, how many are the same, what was not read or not compared and what
+the page does not say. A table cut at 200 lines says how many are missing. The hidden groups stay out of it, and it names them. A value the page does not show is not in the
+copy either.
 
 ## C1 to C6: the cluster assistant
 

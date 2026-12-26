@@ -61,6 +61,8 @@
 //! notifications = true
 //! # The image of the debug containers, when it is not busybox:1.36.
 //! debug_image = "nicolaka/netshoot:v0.13"
+//! # What the page "Compare" does not show.
+//! compare_hidden = ["replicas", "resources"]
 //!
 //! # The newer versions of Kubetaro: the switch, the last request, what it said.
 //! [new_version]
@@ -115,6 +117,9 @@
 //! - `debug_image`: the image the last debug shell started with
 //!   ([`kd_api::debug_shell`]); left out when it is the usual one. A value that is not the
 //!   name of an image is ignored.
+//! - `compare_hidden`: the groups of differences the user hid on the page "Compare", by the
+//!   names of [`CompareGroup::id`]; left out when none is. A name the app does not know is
+//!   ignored.
 //! - `[new_version]`: whether the app asks GitHub for its latest version, when it last did
 //!   (kept while the switch is off: a day holds one request at most), the version it named
 //!   and the one the user dismissed ([`crate::new_version`]); left out until the switch is
@@ -159,6 +164,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use kd_api::compare::CompareGroup;
 use kd_api::debug_shell::{DEFAULT_IMAGE, is_image_name};
 use kd_api::{Code, Params, codes::param};
 use kd_catalog::Locale;
@@ -717,6 +723,8 @@ pub struct Preferences {
     /// The image the last debug shell started with; `None`: the usual one
     /// ([`Preferences::debug_image`]).
     pub debug_image: Option<String>,
+    /// The groups of differences the page "Compare" does not show.
+    pub compare_hidden: BTreeSet<CompareGroup>,
     /// The newer versions of the app (`[new_version]`). Off until the user turns it on.
     pub new_version: NewVersionPrefs,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
@@ -808,6 +816,7 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         }
         Some(_) => ignored("debug_image is not the name of an image"),
     }
+    preferences.compare_hidden = read_groups(table.get("compare_hidden"), &ignored);
     preferences.new_version = NewVersionPrefs::read(table.get("new_version"), &ignored);
     match table.get("assistant") {
         None => {}
@@ -837,6 +846,29 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
     preferences.namespaces = read_namespaces(table.get("namespaces"), &ignored);
     preferences.prometheus = prometheus::read(table.get("prometheus"), &ignored);
     Some(preferences)
+}
+
+/// The groups of `compare_hidden`, each entry read on its own.
+fn read_groups(
+    value: Option<&toml::Value>,
+    ignored: &impl Fn(&'static str),
+) -> BTreeSet<CompareGroup> {
+    let mut groups = BTreeSet::new();
+    match value {
+        None => {}
+        Some(toml::Value::Array(names)) => {
+            for name in names {
+                match name.as_str().and_then(CompareGroup::of_id) {
+                    Some(group) => {
+                        groups.insert(group);
+                    }
+                    None => ignored("a compare_hidden entry"),
+                }
+            }
+        }
+        Some(_) => ignored("compare_hidden is not a list"),
+    }
+    groups
 }
 
 /// The light of `preferences.toml`: `light`, else the light of the hour an app of before
@@ -1019,6 +1051,8 @@ struct WrittenPreferences<'a> {
     notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     debug_image: Option<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    compare_hidden: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     new_version: Option<WrittenNewVersion>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1053,6 +1087,7 @@ const PREFERENCES_HEADER: &str = "\
 # sidebar: \"folded\" or \"open\" (absent: by the width of the window).
 # notifications: true says each new problem while the window is not in front.
 # debug_image: the image of the debug containers (absent: busybox:1.36).
+# compare_hidden: the groups of differences the page \"Compare\" does not show.
 # [new_version]: on = true asks GitHub for the latest version of Kubetaro, once a day
 # at most (checked: the last time; latest: its answer; dismissed: not shown again).
 # [assistant]: base URL and model of the cluster assistant (the API key is
@@ -1111,6 +1146,11 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
         sidebar: preferences.sidebar.map(SidebarPref::code),
         notifications: preferences.notifications,
         debug_image: preferences.debug_image.as_deref(),
+        compare_hidden: preferences
+            .compare_hidden
+            .iter()
+            .map(|group| group.id())
+            .collect(),
         new_version: preferences.new_version.written(),
         assistant,
         namespaces,
@@ -1196,6 +1236,9 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     let debug_image = pick(mine.debug_image != base.debug_image)
         .debug_image
         .clone();
+    let compare_hidden = pick(mine.compare_hidden != base.compare_hidden)
+        .compare_hidden
+        .clone();
     let new_version =
         NewVersionPrefs::merged(&base.new_version, &mine.new_version, &theirs.new_version);
     // The assistant fields merge one by one, like `language`.
@@ -1243,6 +1286,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         sidebar,
         notifications,
         debug_image,
+        compare_hidden,
         new_version,
         assistant,
         namespaces,
@@ -1399,6 +1443,14 @@ impl PreferencesWriter {
     /// Turns the notifications of the new problems on or off.
     pub fn set_notifications(&self, on: bool) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.notifications = on)
+    }
+
+    /// Records the groups of differences the page "Compare" does not show.
+    pub fn set_compare_hidden(
+        &self,
+        groups: &BTreeSet<CompareGroup>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.compare_hidden.clone_from(groups))
     }
 
     /// Records the image a debug shell started with. Nothing is written when it is the one kept.

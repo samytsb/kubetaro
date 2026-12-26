@@ -975,7 +975,11 @@ fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
         return Vec::new();
     }
     match ui.screen {
-        Screen::Overview | Screen::PortForwards | Screen::Talk | Screen::Upgrade => {
+        Screen::Overview
+        | Screen::PortForwards
+        | Screen::Talk
+        | Screen::Upgrade
+        | Screen::Compare => {
             return Vec::new();
         }
         Screen::Issues

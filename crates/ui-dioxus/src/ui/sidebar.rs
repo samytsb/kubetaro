@@ -395,7 +395,8 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
         | Screen::Access
         | Screen::Sizing
         | Screen::Talk
-        | Screen::Upgrade => None,
+        | Screen::Upgrade
+        | Screen::Compare => None,
     }
 }
 
@@ -600,6 +601,7 @@ pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
         (Screen::Sizing, _) => catalog.text(kd_catalog::sizing::keys::TITLE),
         (Screen::Talk, _) => catalog.text(kd_catalog::talk::keys::TITLE),
         (Screen::Upgrade, _) => catalog.text(kd_catalog::upgrade::keys::TITLE),
+        (Screen::Compare, _) => catalog.text(kd_catalog::compare::keys::TITLE),
         (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
         (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
         (Screen::ExternalSecrets, _) => catalog.text(keys::NAV_EXTERNAL_SECRETS),
@@ -618,6 +620,7 @@ fn entry_key(screen: Screen) -> String {
         Screen::Sizing => "sizing".to_string(),
         Screen::Talk => "who-can-talk".to_string(),
         Screen::Upgrade => "upgrade".to_string(),
+        Screen::Compare => "compare".to_string(),
         Screen::Pods => "pods".to_string(),
         Screen::ExternalSecrets => "eso".to_string(),
         Screen::PortForwards => "port-forwards".to_string(),

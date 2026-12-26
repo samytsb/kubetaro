@@ -415,7 +415,7 @@ fn gaps(view: &View, gaps: &[GapText]) -> Element {
 }
 
 /// The parts of a text, each in its tone.
-fn parts(parts: &[Part]) -> Element {
+pub(super) fn parts(parts: &[Part]) -> Element {
     let drawn = parts.iter().enumerate().map(|(index, part)| {
         let text = &part.text;
         match part.tone {

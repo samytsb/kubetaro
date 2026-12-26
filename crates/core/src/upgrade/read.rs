@@ -32,6 +32,7 @@ use crate::identity::server_version;
 use crate::kinds::engine_kind;
 use crate::live::{ApiTransport, TransportError};
 use crate::overview::probe::percent_encode;
+use crate::resources::TABLE_MEDIA_TYPE;
 use crate::watch::media::{full_media_type_ok, is_metadata_list_kind, metadata_media_type_ok};
 
 /// The objects of one page.
@@ -139,7 +140,7 @@ where
     F: FnMut(T) -> Option<U>,
 {
     let read = |body: &[u8]| Page::<T>::read(body);
-    pages(transport, path, "", false, read, keep).await
+    pages(transport, path, "", Form::Whole, read, keep).await
 }
 
 /// The same for objects in metadata form.
@@ -160,33 +161,55 @@ async fn list_heads<U>(
             .then(|| Page::<Head>::read(body))
             .flatten()
     };
-    pages(transport, path, query, true, read, keep).await
+    pages(transport, path, query, Form::Metadata, read, keep).await
 }
 
-async fn pages<T, U>(
+/// The form a list is asked in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// The objects as they are.
+    Whole,
+    /// Their metadata only.
+    Metadata,
+    /// The columns the API server makes of them.
+    Table,
+}
+
+impl Form {
+    fn accept(self) -> &'static str {
+        match self {
+            Form::Whole => "application/json",
+            Form::Metadata => METADATA_MEDIA_TYPE,
+            Form::Table => TABLE_MEDIA_TYPE,
+        }
+    }
+
+    /// Whether an answer of this type can be read: its `kind` says the rest.
+    fn takes(self) -> fn(&str) -> bool {
+        match self {
+            Form::Whole => full_media_type_ok,
+            Form::Metadata => metadata_media_type_ok,
+            Form::Table => |content_type| content_type.starts_with("application/json"),
+        }
+    }
+}
+
+/// What `keep` makes of each entry `read` finds in the pages of the list at `path`, read to its
+/// end within the limits of this module.
+pub(crate) async fn pages<T, U>(
     transport: &dyn ApiTransport,
     path: &str,
     query: &str,
-    metadata: bool,
+    form: Form,
     read: impl Fn(&[u8]) -> Option<(Vec<T>, Option<String>)>,
     mut keep: impl FnMut(T) -> Option<U>,
 ) -> Result<Vec<U>, GapWhy> {
-    let accept = if metadata {
-        METADATA_MEDIA_TYPE
-    } else {
-        "application/json"
-    };
-    let type_ok = if metadata {
-        metadata_media_type_ok
-    } else {
-        full_media_type_ok
-    };
     let all = async {
         let mut kept = Vec::new();
         let mut next = String::new();
         for _ in 0..MAX_PAGES {
             let path = format!("{path}?limit={PAGE_OBJECTS}{query}{next}");
-            let body = get(transport, &path, accept, type_ok).await?;
+            let body = get(transport, &path, form.accept(), form.takes()).await?;
             let (items, token) = read(&body).ok_or(GapWhy::Failed)?;
             kept.extend(items.into_iter().filter_map(&mut keep));
             match token {
@@ -608,7 +631,7 @@ async fn answers(
         transport,
         &path,
         &query,
-        false,
+        Form::Whole,
         Page::<SliceWire>::read,
         |slice| slice.answers().then_some(()),
     );
