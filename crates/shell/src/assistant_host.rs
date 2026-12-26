@@ -635,7 +635,9 @@ fn held_rows(held: &Held<'_>, kind: &ResourceKind) -> Option<Vec<HeldRow>> {
                 value: json!({
                     "name": row.key.name,
                     "namespace": row.key.namespace,
-                    "store": format!("{}/{}", row.store.kind, row.store.name),
+                    // No name: each entry names its own store, and there is no main one.
+                    "store": (!row.store.name.is_empty())
+                        .then(|| format!("{}/{}", row.store.kind, row.store.name)),
                     "state": row.state,
                     "severity": row.severity,
                     "last_success": row.last_success_at.map(rfc3339),
