@@ -1690,19 +1690,23 @@ fn scroll_logs_down_to(handles: Handles, top: f64) {
     scroll_at(handles.log_scroll, left, top);
 }
 
-/// Scrolls an area to `top`, at once.
+/// Scrolls an area to `top` ([`scroll_at`]).
 fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
     scroll_at(area, 0.0, top);
 }
 
-/// Scrolls an area to `left` and `top`, at once.
+/// Scrolls an area to `left` and `top`, once what changed with it is drawn: the page would
+/// stop at the end of the rows it has.
 fn scroll_at(area: Signal<Option<Rc<MountedData>>>, left: f64, top: f64) {
     if let Some(scroller) = area.peek().clone() {
-        spawn(async move {
-            // The element may be gone by now; the scroll is best effort.
-            let _ = scroller
-                .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
-                .await;
+        dioxus::core::queue_effect(move || {
+            // An effect runs in no component.
+            dioxus::core::spawn_forever(async move {
+                // The element may be gone by now; the scroll is best effort.
+                let _ = scroller
+                    .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
+                    .await;
+            });
         });
     }
 }
@@ -3104,6 +3108,7 @@ pub fn focus_table(ui: &mut UiState) -> Vec<Effect> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::future::Future;
     use std::pin::{Pin, pin};
     use std::task::{Context, Waker};
@@ -3146,12 +3151,67 @@ mod tests {
         rsx! {}
     }
 
+    /// Lets the page do what it has to, tasks and drawings.
+    fn settle(dom: &mut VirtualDom) {
+        for _ in 0..8 {
+            let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+            let _ = dom.render_immediate_to_vec();
+        }
+    }
+
     #[test]
     fn a_new_log_line_leaves_the_pane_where_it_is_sideways() {
         let scrolls = Scrolls::default();
         let mut dom = VirtualDom::new(moves).with_root_context(scrolls.clone());
         dom.rebuild_in_place();
-        let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+        settle(&mut dom);
         assert_eq!(*scrolls.borrow(), [(120.0, 44.0), (0.0, 66.0)]);
+    }
+
+    /// The lines drawn so far, and those an area had when it was scrolled.
+    #[derive(Clone, Default)]
+    struct Drawn(Rc<Cell<usize>>, Rc<Cell<Option<usize>>>);
+
+    impl RenderedElementBacking for Drawn {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn scroll(
+            &self,
+            _to: PixelsVector2D,
+            _behavior: ScrollBehavior,
+        ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.set(Some(self.0.get()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Two lines come in, and the pane goes to its end.
+    fn grows() -> Element {
+        let drawn = use_context::<Drawn>();
+        let mut lines = use_signal(|| 3_usize);
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let area = MountedData::new(drawn.clone());
+            handles.log_scroll.set(Some(Rc::new(area)));
+            spawn(async move {
+                lines += 2;
+                scroll_logs_down_to(handles, crate::logs::FOLLOW_END_SCROLL);
+            });
+        });
+        drawn.0.set(lines());
+        rsx! { "{lines}" }
+    }
+
+    /// The end of the logs is where the new lines are: scrolled before they are drawn, the
+    /// pane stays above them until the next one.
+    #[test]
+    fn the_logs_scroll_once_their_new_lines_are_drawn() {
+        let drawn = Drawn::default();
+        let mut dom = VirtualDom::new(grows).with_root_context(drawn.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(drawn.1.get(), Some(5));
     }
 }
