@@ -346,12 +346,13 @@
 .app.rail .nav .nl, .app.rail .rail-line .nl, .app.rail .conn-lines, .app.rail .notice .said {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
-/* The count: a dot in its color, cut out of the air around it. */
+/* The count: a dot in its color, cut out of the air around it. On the ground of a selection it
+   takes the ink of the entry, as the count does in the open sidebar. */
 .rail-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); box-shadow: 0 0 0 2px var(--r-air); }
 .rail-dot.bad { background: var(--critical-text); }
 .rail-dot.warn { background: var(--warning-text); }
 .nav:hover > .rail-dot { box-shadow: none; }
-.nav.active > .rail-dot { box-shadow: 0 0 0 2px var(--r-solid); }
+.nav.active > .rail-dot { background: var(--r-on-solid); box-shadow: 0 0 0 2px var(--r-solid); }
 /* The title of a section: a line between two. */
 .rail-line { position: relative; flex: none; width: 26px; height: 1px; margin: 6px 0; background: var(--line); }
 .nav-section:first-child > .rail-line:not(.cursor) { display: none; }
