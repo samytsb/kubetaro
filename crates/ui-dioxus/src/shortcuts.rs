@@ -1075,6 +1075,7 @@ mod tests {
                 (on(services()), List::Kind(services())),
                 (on(ingresses()), List::Kind(ingresses())),
                 (on(http_routes()), List::Kind(http_routes())),
+                (on(autoscalers()), List::Kind(autoscalers())),
             ],
             Place::Chain => vec![
                 (eso_why, List::ExternalSecrets),
@@ -1268,6 +1269,10 @@ mod tests {
 
     fn http_routes() -> Screen {
         Screen::Kind(kd_api::reach::http_routes())
+    }
+
+    fn autoscalers() -> Screen {
+        Screen::Kind(kd_api::scaling::autoscalers())
     }
 
     /// The views the core announces for the generic table of `list` (as kd-core's

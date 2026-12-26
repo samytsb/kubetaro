@@ -176,11 +176,15 @@ impl Screen {
     }
 
     /// Whether `w` on a row of this screen opens the Why tab of its detail: a screen with a
-    /// chain, and the lists of the Services, of the Ingresses and of the HTTPRoutes, whose
-    /// "Why?" is the way of a request.
+    /// chain, the lists of the Services, of the Ingresses and of the HTTPRoutes, whose "Why?" is
+    /// the way of a request, and those of the autoscalers and of KEDA, whose "Why?" is the road
+    /// of a scale-up.
     pub fn has_why(self) -> bool {
+        let read_from_its_detail = |kind: kd_api::Kind| {
+            kd_api::reach::has_reach(kind) || kd_api::scaling::has_scaling(kind)
+        };
         self.has_chain()
-            || matches!(self, Screen::Kind(id) if kd_api::reach::has_reach(kd_api::Kind::Resource(id)))
+            || matches!(self, Screen::Kind(id) if read_from_its_detail(kd_api::Kind::Resource(id)))
     }
 
     /// Whether this screen shows rows of a table (the keys of a list move through
@@ -590,6 +594,12 @@ pub struct DetailUi {
     /// The object is being deleted: its Why tab says what keeps it, whatever its kind (noted
     /// with [`DetailUi::failing`]).
     pub leaving: bool,
+    /// The host followed the road of its scale-up: its Why tab says where it stops, for a
+    /// workload that has none otherwise (noted with [`DetailUi::failing`]).
+    pub scales: bool,
+    /// The Pod waits for room on a Node, and the chain of the core has no other cause: its Why
+    /// tab says why no Node takes it (noted with [`DetailUi::failing`]).
+    pub waits: bool,
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
@@ -626,6 +636,8 @@ impl DetailUi {
             copied: false,
             failing: false,
             leaving: false,
+            scales: false,
+            waits: false,
             due: None,
             edit: None,
             release: crate::release_changes::ReleasePage::default(),
@@ -648,22 +660,22 @@ impl DetailUi {
     }
 
     /// Whether its "Why?" comes with its detail, with no chain asked for: an object of the
-    /// generic browser, and any object that is being deleted.
+    /// generic browser, any object that is being deleted, and a Pod that waits for room.
     pub fn why_comes_with_it(&self) -> bool {
-        self.leaving || matches!(self.key.kind, kd_api::Kind::Resource(_))
+        self.leaving || self.waits || matches!(self.key.kind, kd_api::Kind::Resource(_))
     }
 
     /// The tabs of the object, in order, as [`DetailUi::failing`] last noted it.
     pub fn tabs(&self) -> Vec<DetailTab> {
-        self.tabs_when(self.failing, self.leaving)
+        self.tabs_when(self.failing, self.leaving || self.scales || self.waits)
     }
 
     /// The tabs of the object, in order, when it fails or not: Why only for a kind with
     /// a cause analysis, while it fails, or while it is the tab shown (the tab never
-    /// goes away under the user when the object recovers). An object that is being deleted
-    /// (`leaving`) has it whatever its kind.
-    pub fn tabs_when(&self, failing: bool, leaving: bool) -> Vec<DetailTab> {
-        if leaving {
+    /// goes away under the user when the object recovers). An object that is being deleted, a
+    /// workload whose scale-up is followed and a Pod that waits for room (`explained`) have it.
+    pub fn tabs_when(&self, failing: bool, explained: bool) -> Vec<DetailTab> {
+        if explained {
             return DetailTab::for_deleted(self.key.kind);
         }
         DetailTab::for_object(self.key.kind, failing || self.tab == DetailTab::Why)

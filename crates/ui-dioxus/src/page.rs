@@ -98,7 +98,8 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// then the Issues screen (`assets/issues.css`: its rows, the healthy strip, the pane),
 /// then the page of what changed (`assets/changes.css`) and the one of the access rights
 /// (`assets/access.css`), the one of what the workloads ask for (`assets/sizing.css`), the
-/// finalizers of an object that does not go away (`assets/deletion.css`),
+/// finalizers of an object that does not go away (`assets/deletion.css`), the road of a
+/// scale-up (`assets/scaling.css`),
 /// the page before an upgrade (`assets/upgrade.css`), the one of who can talk to whom
 /// (`assets/talk.css`), the page "Compare" (`assets/compare.css`),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
@@ -118,6 +119,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/access.css"),
     include_str!("../assets/sizing.css"),
     include_str!("../assets/deletion.css"),
+    include_str!("../assets/scaling.css"),
     include_str!("../assets/upgrade.css"),
     include_str!("../assets/talk.css"),
     include_str!("../assets/compare.css"),

@@ -2,7 +2,7 @@
 //! ([`crate::ui::why`]) draws in the Why tab of the detail drawer and in the issue pane,
 //! whatever the object.
 //!
-//! Five adapters fill the same [`WhyChain`]:
+//! Six adapters fill the same [`WhyChain`]:
 //! - [`document_chain`]: the chain the core computed ([`ChainDocument`]: a Pod, an
 //!   ExternalSecret), every behaviour of the chain panel kept (sibling groups that
 //!   expand, "Autres pistes (n)", the live indicator, the reveal keyed by conclusion);
@@ -21,9 +21,12 @@
 //!   first place where a request stops, below an HTTPRoute the Gateways it is attached to;
 //! - [`deletion_chain`]: an object of any kind that is being deleted, from what the host read
 //!   ([`kd_api::deletion`]): that object at the bottom, above it its finalizers and what keeps
-//!   them.
+//!   them;
+//! - [`scaling_chain`]: an autoscaler, an object of KEDA, a workload they drive or a Pod that
+//!   waits for room, from the road of a scale-up the host followed ([`kd_api::scaling`]): that
+//!   object at the bottom, above it what blocks; [`road`] and [`sides`] say the rest.
 //!
-//! Rules shared by the five:
+//! Rules shared by the six:
 //! - the cause is on top and the start at the bottom; a node is the cause, a link or
 //!   the start ([`Place`]); only the cause draws its raw message in a box, every other
 //!   node keeps its raw message for its tooltip and for the copy;
@@ -65,9 +68,14 @@ use crate::text::display_safe;
 
 mod deletion;
 mod reach;
+mod scaling;
 
 pub use self::deletion::{DeletionInput, deletion_chain};
 pub use self::reach::{ReachInput, reach_chain};
+pub use self::scaling::{
+    HELD_CAUSE, Mark, Meter, RoadLine, ScalingInput, Side, SideRow, road, room_sides,
+    scaling_chain, sides,
+};
 
 /// How many resources (Argo CD) or Challenges (cert-manager) are drawn before the
 /// folded "+n more" group.
@@ -161,6 +169,8 @@ pub enum NodeIcon {
     Acme,
     /// A finalizer.
     Finalizer,
+    /// What scales a workload: an autoscaler, an object of KEDA.
+    Scaler,
     /// Anything else (an owner, a resource of an Application).
     Other,
 }
@@ -1431,6 +1441,20 @@ enum BlockKind {
     Finalizer,
     /// The object that is being deleted.
     Leaving,
+    /// The NodePool that is full, or the NodeClaim that does not arrive.
+    NodeSource,
+    /// The HorizontalPodAutoscaler of a workload.
+    Scaler,
+    /// Another autoscaler on the same Pods.
+    OtherScaler,
+    /// The ScaledObject, or the ScaledJob, of KEDA.
+    Keda,
+    /// The API that serves the metrics of an autoscaler.
+    MetricsApi,
+    /// What refuses the Pods of a workload: a quota, a webhook, the level of a Namespace.
+    Refuser,
+    /// The ServiceAccount the Pods name.
+    Account,
 }
 
 /// A block of an adapter: one node, or the folded group of siblings.

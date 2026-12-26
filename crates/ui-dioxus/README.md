@@ -118,6 +118,9 @@ by day and by night, and at 1100 x 700 in every language.
 hidden groups, another cluster before it is read, its login, its failure and after (`compare`,
 `compare-menu`, `compare-hidden`, `compare-ask`, `compare-clusters`...), by day and by night, and at
 1100 x 700 in every language.
+`tests/scaling.rs` writes the "Pourquoi ?" of a workload that does not scale and of a Pod without
+room (`scaling-maximum`, `scaling-no-room`, `scaling-keda`, `scaling-pod`...), by day and by night,
+and in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -239,6 +242,12 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   of any object that is being deleted. The fifth adapter of the shared "Why?" draws what keeps it;
   under the chain, a section for each finalizer with the command to copy and the two protected
   actions. The host reads it with the detail (`Event::DeletionUpdated`): the page asks for nothing.
+- **A workload that does not scale** (`src/scaling.rs` + `src/why_chain/scaling.rs` +
+  `src/ui/why_scaling.rs` + `assets/scaling.css`; A1 to A9 of `docs/behaviour.md`): the Why tab of
+  an autoscaler, an object of KEDA, a workload they drive and a Pod that waits for room. The sixth
+  adapter of the shared "Why?" draws what blocks; under the chain, the road with every step
+  (`why_chain/scaling/road.rs`) and what the blocked step is made of. The host follows the road
+  with the detail (`Event::ScalingUpdated`): the page asks for nothing.
 - **Before an upgrade** (`Screen::Upgrade`, `src/upgrade.rs` + `src/ui/upgrade.rs` +
   `assets/upgrade.css`; U1 to U9 of `docs/behaviour.md`): no entry in the sidebar, the filter row
   of the Nodes and the palette open it (`Screen::entry` keeps "Nodes" lit). Main bar tabs with
@@ -652,6 +661,8 @@ src/
                  Certificate) and the issue pane
     why_deletion.rs  under the "Why?" of an object that is being deleted: its finalizers,
                  their commands and actions, and their lines in the popup
+    why_scaling.rs  under the "Why?" of a scale-up: its road, the room on the Nodes, the
+                 triggers of KEDA, the metrics, the quota
     picker.rs    the context picker (frame A7, the whole main panel; its logic in
                  src/picker.rs), "Open a kubeconfig file…", the files box of the
                  files opened in the app and "Forget"
@@ -672,6 +683,7 @@ assets/talk.css      the page of who can talk to whom: ends, gates, rules; appen
 assets/sizing.css    the right-sizing page: answer, table, bars, unfolded row; appended after it
 assets/deletion.css  the sections of the finalizers of an object that is being deleted; appended
                      after it
+assets/scaling.css   the road of a scale-up and its sections; appended after it
 assets/argo.css      the tabs "Resources" and "History" of an Application; appended after it
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it

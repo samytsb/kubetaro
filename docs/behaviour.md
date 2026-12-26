@@ -104,7 +104,7 @@ drawn.
 
 **R9. One "Why?" for every object.** The Why tab of the detail drawer (`w`) and the
 pane of the Issues screen draw one component (`ui::why`) from one model
-(`why_chain`), filled by one of five adapters, whatever the object:
+(`why_chain`), filled by one of six adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
@@ -157,7 +157,9 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   block holds the issuer, the Secret, the common name, the DNS names, the validity, the
   renewal and the revision;
 - the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7;
-- what keeps an object that is being deleted, whatever its kind: rules B1 to B9.
+- what keeps an object that is being deleted, whatever its kind: rules B1 to B9;
+- the road of a scale-up, for an autoscaler, an object of KEDA, a workload they drive and a Pod
+  that waits for room: rules A1 to A9.
 
 The cause comes first and the start last. A step is what stands between two named edges:
 one object, or siblings (the resources of an Application, a group and its members). In the
@@ -1521,6 +1523,9 @@ Certificate whose "Why?" has a cause. It then carries a red dot, named "En éche
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
 whether it stops; its dot is lit by a proven problem only (W4). An object that is being
 deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A
+HorizontalPodAutoscaler, a ScaledObject and a ScaledJob always have it as well; a Deployment, a
+StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once they lack Pods, a
+Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
 relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
@@ -1537,8 +1542,8 @@ chain held): the arrows pass over it without asking, and the tab then offers "Vo
 chaîne `w`" (Enter or `w` asks). "Fichiers" does the same (F2). "Copier la chaîne" on an object with no Why tab asks
 for its chain without changing the tab, and copies it once it is there. The "Why?" of
 an Application or a Certificate (R9) reads its detail and asks for nothing; the one of a
-Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so is what keeps an
-object that is being deleted (B6). The tab
+Service, an Ingress or an HTTPRoute is read when the detail opens (W2), and so are what keeps an
+object that is being deleted (B6) and the road of a scale-up (A8). The tab
 draws the shared "Why?" (R9): a chain over the whole page, a rail in a column of 640 px at
 most, so that its lines stay readable.
 
@@ -1639,7 +1644,8 @@ it; what was read stays shown meanwhile. Gone from the list, the detail says so.
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
-reads what keeps it (B6).
+reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
+for room reads the road of its scale-up (A8).
 `tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
@@ -2946,8 +2952,10 @@ CustomResourceDefinition or a PersistentVolume for instance: only their detail s
 a ScaledJob of KEDA, and of a workload one of them drives, follows a scale-up from the metric to
 the Nodes and names the step that blocks. So does the one of a Deployment, a StatefulSet, a
 ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room or because they
-are refused. The detail of a Pod that waits for room on a Node says the last step, under its own
-chain. Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
+are refused. The detail of a Pod that waits for room on a Node says the last step: the NodePool or
+the NodeClaim it waits for, else the Pod itself, then the room (A5). When the chain of the core
+holds another cause (a Secret that is missing), that chain stays and the room is under it. An
+object that is being deleted has the "Pourquoi ?" of its deletion instead (B1). Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
 Rollout is named and its Pods are followed, nothing more (its page is the one of Argo).
 
 **A2. The road.** Always in the order in which the controllers work, whatever blocks:
@@ -2962,13 +2970,19 @@ Rollout is named and its Pods are followed, nothing more (its page is the one of
    ones wait for;
 8. the room on the Nodes, and whether something adds a Node (A5).
 
-A step passed, blocks, waits, is not known, or was not reached because one before it stops the
-autoscaler. The steps after the bounds are still read then: the Pods asked for before may be
+"Le chemin" draws them under the chain, one line per step: its mark, its name, what it says, its
+numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
+is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
+a "?" when it is not known, an empty ring when it was not reached because one before it stops the
+autoscaler. The line between two marks is dashed after the step that stops. The metric has a small
+bar with its target as a tick. What the blocked step is made of stands beside the road, under it
+when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
+when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be
 missing for a reason of their own.
 
 **A3. What blocks.** The first one is the cause, the others are in "Autres pistes" (R2): what is
 proven goes before a lead; then what is broken, what is a limit, and what somebody chose (a pause,
-a workload scaled to 0), which is never red; among equals, the first one on the road. What an
+a workload scaled to 0), both in amber and never red; among equals, the first one on the road. What an
 autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
 raw message. A lead is a "Cause probable": one metric of several that is not read, another
 autoscaler on the same workload that no condition reports, an autoscaler that no controller
@@ -3715,9 +3729,11 @@ request), `latest` and `dismissed`. No table until the switch is used.
   its ExternalSecret, so the cause banner of its detail reads it at once. The "Why?" of
   an Application or a Certificate is the Why tab of its detail (from the palette,
   "Pourquoi ça échoue ?"); `w` in their table does nothing. An object that is being deleted has
-  its own (B1), and asks for no chain.
-- `w` works on the selected row of the Pods, ESO, Services, Ingresses and HTTPRoutes lists,
-  and in their detail.
+  its own (B1), and asks for no chain. A Pod opened from the road of a scale-up, or from the way
+  of a request, opens on its Why tab.
+- `w` works on the selected row of the Pods, ESO, Services, Ingresses, HTTPRoutes,
+  HorizontalPodAutoscalers, ScaledObjects and ScaledJobs lists, and in their detail; on a workload
+  that has the tab (A1), in its detail.
   Switching screens closes the detail; the chain of the External Secrets list stays
   with it, asked for again when it comes back.
 - While a chain is computed, the title of the asked object stays drawn above "Calcul de

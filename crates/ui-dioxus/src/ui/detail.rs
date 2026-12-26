@@ -56,6 +56,7 @@ use kd_api::detail::{
 };
 use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
+use kd_api::scaling::ScalingState;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
@@ -722,11 +723,50 @@ pub(super) fn leaving(view: &View) -> bool {
     }
 }
 
+/// Whether the Why tab of the detail says where the scale-up of a workload stops: the host
+/// followed its road, because an autoscaler drives it or because it lacks Pods. Once the tab
+/// is shown it stays, whatever the next reading says.
+pub(super) fn scales(view: &View) -> bool {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return false;
+    };
+    kd_api::scaling::may_scale(state.key.kind)
+        && !leaving(view)
+        && match crate::scaling::said(&view.data.scaling, &state.key) {
+            Some(ScalingState::Read { .. }) => true,
+            Some(_) => state.tab == DetailTab::Why,
+            None => false,
+        }
+}
+
+/// Whether the detail is the one of a Pod that waits for room on a Node, and the chain of the
+/// core, when the app has it, finds no other cause: its Why tab says why no Node takes it. With
+/// another cause that chain stays, and the Nodes are under it.
+pub(super) fn waits(view: &View) -> bool {
+    let Some(state) = view.ui.detail.as_ref() else {
+        return false;
+    };
+    state.key.kind == Kind::Pod
+        && !leaving(view)
+        && crate::scaling::read_of(&view.data.scaling, &state.key)
+            .is_some_and(|scaling| scaling.room.is_some())
+        && known_detail_chain(view)
+            .and_then(crate::chain::cause)
+            .is_none()
+}
+
+/// Whether the Why tab is there whatever the kind of the object and its state: what keeps an
+/// object that is being deleted, where the scale-up of a workload stops, or why no Node takes a
+/// Pod.
+fn explained(view: &View) -> bool {
+    leaving(view) || scales(view) || waits(view)
+}
+
 /// The tab drawn: the one chosen, or the Overview when it was the "Why?" of an object of a
-/// kind that has none and that is not being deleted.
-fn drawn_tab(state: &DetailUi, leaving: bool) -> DetailTab {
+/// kind that has none and that has nothing to explain ([`explained`]).
+fn drawn_tab(state: &DetailUi, explained: bool) -> DetailTab {
     match state.tab {
-        DetailTab::Why if !leaving && !DetailTab::has_why(state.key.kind) => DetailTab::Overview,
+        DetailTab::Why if !explained && !DetailTab::has_why(state.key.kind) => DetailTab::Overview,
         tab => tab,
     }
 }
@@ -735,11 +775,16 @@ fn drawn_tab(state: &DetailUi, leaving: bool) -> DetailTab {
 /// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
 /// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
 /// cause, or an object whose chain the app already holds has a cause. An object that is being
-/// deleted: something broken keeps it.
+/// deleted: something broken keeps it. An autoscaler, or a workload whose scale-up is followed:
+/// something broken stops it. A Pod that waits for room: no Node is on its way.
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if leaving(view) {
         return (view.ui.detail.as_ref())
             .is_some_and(|state| crate::deletion::fails(&view.data.deletion, &state.key));
+    }
+    if scales(view) || waits(view) {
+        return (view.ui.detail.as_ref())
+            .is_some_and(|state| crate::scaling::fails(&view.data.scaling, &state.key));
     }
     // An Application or a Certificate: its "Why?" has a cause.
     if let Some(cause) = super::why::summary_has_cause(view) {
@@ -768,9 +813,13 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     };
     let failing = why_failing(view, shown_detail(view, state));
     let leaving = leaving(view);
+    let scales = scales(view);
+    let waits = waits(view);
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
         detail.leaving = leaving;
+        detail.scales = scales;
+        detail.waits = waits;
     }
 }
 
@@ -779,12 +828,12 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
 fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let catalog = view.catalog();
     let dot = why_failing(view, detail);
-    let leaving = leaving(view);
-    let drawn = drawn_tab(state, leaving);
+    let explained = explained(view);
+    let drawn = drawn_tab(state, explained);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
     let tabs: Vec<Element> = state
-        .tabs_when(dot, leaving)
+        .tabs_when(dot, explained)
         .into_iter()
         .map(|tab| {
             let label = catalog.detail_tab(tab);
@@ -864,8 +913,8 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
     if let Some(change) = shown_change(state) {
         return super::release_changes::page(view, state, change, detail);
     }
-    let leaving = leaving(view);
-    match drawn_tab(state, leaving) {
+    let explained = explained(view);
+    match drawn_tab(state, explained) {
         DetailTab::Overview => match detail {
             Some(detail) => overview_tab(view, detail),
             None => rsx! {},
@@ -874,9 +923,10 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
             Some(detail) => events_tab(view, detail),
             None => rsx! {},
         },
-        // An object that is being deleted, an Application or a Certificate: the shared "Why?"
-        // from its detail (nothing asked for).
-        DetailTab::Why if leaving || super::why::has_summary_why(&state.key) => {
+        // An object that is being deleted, a workload whose scale-up is followed, a Pod that waits
+        // for room, an Application or a Certificate: the shared "Why?" from its detail (nothing
+        // asked for).
+        DetailTab::Why if explained || super::why::has_summary_why(&state.key) => {
             super::why::tab(view)
         }
         // A Pod or an ExternalSecret: its chain, once asked for. No other kind has the
@@ -1038,10 +1088,11 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let one_column = !two_columns(view);
     let failure = crate::changes::failure_of_detail(
         detail,
-        // Nobody records since when a request stops there (rule W3).
+        // Nobody records since when a request, or a scale-up, stops there (rule W3).
         why_failing(view, Some(detail))
-            && !leaving(view)
-            && !kd_api::reach::has_reach(detail.key.kind),
+            && !explained(view)
+            && !kd_api::reach::has_reach(detail.key.kind)
+            && !kd_api::scaling::has_scaling(detail.key.kind),
         view.data.issues.as_deref(),
     );
     let before = failure.map(|failure| super::changes::before_link(view, failure));

@@ -101,6 +101,7 @@ pub mod usage;
 pub mod usage_history;
 pub mod why;
 mod why_deletion;
+mod why_scaling;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
