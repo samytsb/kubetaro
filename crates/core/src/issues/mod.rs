@@ -7,7 +7,8 @@
 //!   unavailable replicas, Nodes `NotReady`, pending claims, Argo CD Applications,
 //!   cert-manager Certificates). Warning Events give the earliest `since` and the
 //!   warning counts of the issues whose objects they name. A Deployment of the readings
-//!   that is also the owner of a Pod group is folded into that group.
+//!   that is also the owner of a Pod group is folded into that group. An object that does
+//!   not go away is an issue of its own, watched ([`deletion`]).
 //! - **Phase 2** ([`merge`]): the "Why?" chain of one representative per open issue
 //!   whose root the chain covers (a failing Pod of the group, the ExternalSecret),
 //!   computed from the state only with [`crate::chain::compute_chain_with_dependencies`]
@@ -24,6 +25,7 @@
 //! Nothing here sends a request or changes what the host watches; nothing holds a Secret
 //! value (a Secret is a key).
 
+pub(crate) mod deletion;
 mod events;
 mod merge;
 mod pods;

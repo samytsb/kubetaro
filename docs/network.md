@@ -238,6 +238,20 @@ The app sends these requests for as long as a context is connected, on any scree
   - They are sent again when the Pods or the object change, 3 s apart at least, and every 30 s
     while something is wrong. They stop when you leave it, and what was refused is not asked
     again while it stays open.
+- **Opening an object that is being deleted** reads what keeps it. An object nobody deleted costs
+  nothing, and no list does. One `GET` of the object (of its metadata only for a Secret and a
+  ConfigMap), then:
+  - A Namespace: one `GET` of the APIService of each API its conditions say does not answer (5 at
+    most), and one `LIST` of each kind they say remains (8 kinds at most, `limit=50`, metadata
+    only).
+  - A CustomResourceDefinition: one `LIST` of the objects of its kind (`limit=50`, metadata
+    only).
+  - A Pod: one `GET` of its Node.
+  - A Deployment, a CronJob, a Rollout or a Certificate deleted in the foreground: one `LIST` of
+    the kind it creates in its namespace (`limit=500`, metadata only).
+  - They are sent again when the object changes, 3 s apart at least, and every 30 s while it is
+    there. They stop when you leave it, and what was refused is not asked again while it stays
+    open. There is no watch.
 - **"Prometheus history…", off until you pick a Service.** For each context on its own:
   - Opening the setting LISTs the Services of the cluster once, names and labels with their
     ports, in pages of 500, 10 pages at most, to propose those that look like a Prometheus.
@@ -376,7 +390,15 @@ The app sends these requests for as long as a context is connected, on any scree
 - **Delete.** After you press "Delete" in its confirmation dialog, the app sends one
   `DELETE` of that object, with `propagationPolicy: Background` and its `uid` as
   precondition. Never on a collection. The answer to the `DELETE` of a Secret holds its
-  data; the app drops it unread.
+  data; the app drops it unread. "Force the deletion…" on a Pod whose Node does not answer sends
+  the same `DELETE`, after its own dialog, with `gracePeriodSeconds: 0`.
+- **Remove a finalizer.** "Remove this finalizer…" on an object that is being deleted sends one
+  `GET` of its metadata as its dialog opens, to say what else keeps it. Only after you press
+  "Remove" does the app send that `GET` again, then one JSON merge `PATCH`
+  (`application/merge-patch+json`) of `metadata.finalizers` without that one, with its uid and
+  its resourceVersion: the server refuses it (409) when the object changed. Nothing is sent when
+  it is not being deleted any more, when the finalizer is gone, or when what remains is no longer
+  what the dialog said. The answers are asked for in metadata form.
 - **Edit.** When you check an edited YAML tab, the app compares your draft with the
   object it read for the tab. A draft that changes nothing sends nothing. Otherwise it
   sends one `PATCH` of that object with `dryRun=All&fieldValidation=Strict`: the API

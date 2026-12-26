@@ -42,6 +42,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kd_api::detail::{DetailEvent, DetailSummary, WorkloadPods, reads_pod_logs};
+use kd_api::overview::DeletingObject;
 use kd_api::resources::cert_manager::{self as cm, ChainRead, IssuanceChain};
 use kd_api::resources::{
     ColumnDef, GenericRow, KIND_LINGER_MS, KindList, KindListCell, KindMode, KindStatus,
@@ -315,6 +316,26 @@ impl KindHost {
         self.namespace_source = Some(table);
     }
 
+    /// Whether `table` is the one of the Namespaces of the cluster.
+    pub(crate) fn is_namespace_table(&self, table: &TableRef) -> bool {
+        self.namespace_source.as_ref() == Some(table)
+    }
+
+    /// The Namespaces of the cluster that are being deleted, by name (none while they
+    /// cannot be read).
+    pub(crate) fn deleting_namespaces(&self) -> Vec<DeletingObject> {
+        let held = self.namespace_source.as_ref();
+        let Some(cache) = held.and_then(|table| self.caches.get(table)) else {
+            return Vec::new();
+        };
+        let rows = cache.rows.values().filter(|row| !row.deleted);
+        rows.filter_map(|row| {
+            let key = row.key.clone();
+            row.deleting_at.map(|at| DeletingObject { key, at })
+        })
+        .collect()
+    }
+
     /// Publishes the names of the Namespaces of the cluster when they changed
     /// ([`KindList::namespaces`]).
     fn note_namespaces(&mut self) {
@@ -379,6 +400,12 @@ impl KindHost {
             Some(Ok(object)) => Some(object),
             _ => None,
         }
+    }
+
+    /// The Events of the generic detail open now, when it is `key`.
+    pub(crate) fn detail_events(&self, key: &ObjectKey) -> &[DetailEvent] {
+        let detail = self.detail.as_ref().filter(|detail| &detail.key == key);
+        detail.map_or(&[], |detail| &detail.events)
     }
 
     /// Takes the actions queued for the source.
@@ -2055,6 +2082,26 @@ mod tests {
             list.load().namespaces.as_deref(),
             Some(&["default".to_string()][..])
         );
+        // One that is being deleted is told apart, with its time.
+        assert!(kinds.deleting_namespaces().is_empty());
+        let leaving = json!({"name": "web", "uid": "u-web",
+            "deletionTimestamp": format_rfc3339(NOW).unwrap_or_default()});
+        listed(
+            &mut kinds,
+            &namespaces_table(),
+            &server_table(
+                &columns,
+                vec![
+                    (json!(["web", "Terminating"]), leaving),
+                    namespace("default"),
+                ],
+            ),
+        );
+        let deleting: Vec<(String, UnixMillis)> = (kinds.deleting_namespaces().into_iter())
+            .map(|object| (object.key.name, object.at))
+            .collect();
+        assert_eq!(deleting, [("web".to_string(), NOW)]);
+        assert!(kinds.is_namespace_table(&namespaces_table()));
         // Discovery again: the names stay.
         kinds.apply(KindInput::Kinds(discovered_kinds()));
         assert!(list.load().namespaces.is_some());

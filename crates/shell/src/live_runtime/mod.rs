@@ -30,6 +30,7 @@ mod approvals;
 mod assistant_io;
 mod debug_io;
 pub(crate) mod delete_target;
+mod deletion_io;
 mod detail_io;
 pub(crate) mod edit_target;
 mod engine_loop;
@@ -90,6 +91,8 @@ mod changes_tests;
 mod create_tests;
 #[cfg(all(test, unix))]
 mod debug_tests;
+#[cfg(all(test, unix))]
+mod deletion_tests;
 #[cfg(all(test, unix))]
 mod detail_tests;
 #[cfg(all(test, unix))]
@@ -203,6 +206,8 @@ pub(crate) enum EngineInput {
     Rollout(crate::rollout::RolloutInput),
     /// What the read of the way of a request gave.
     Reach(crate::reach::ReachInput),
+    /// What the read of what keeps an object being deleted gave.
+    Deletion(crate::deletion::DeletionInput),
     /// What the Prometheus of the cluster gave, or the Services that look like one.
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
@@ -305,6 +310,9 @@ pub(crate) enum IoCommand {
     /// The way of a request to read, its workloads, or the read in flight to forget (dropped
     /// outside a session too).
     Reach(crate::reach::ReachTask),
+    /// What keeps an object being deleted to read, or the read in flight to forget (dropped
+    /// outside a session too).
+    Deletion(crate::deletion::DeletionTask),
     /// The past of an object to read from the Prometheus of the cluster, the read in flight to
     /// forget, or the Services to search (dropped outside a session too).
     UsageHistory(crate::usage_history::UsageHistoryTask),

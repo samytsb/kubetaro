@@ -118,6 +118,7 @@ fn row(key: ObjectKey, version: Option<&str>) -> GenericRow {
         cells: Vec::new(),
         primary_cells: 0,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Unknown,
         marks: Default::default(),
         labels: Vec::new(),

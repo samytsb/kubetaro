@@ -67,6 +67,8 @@ pub mod param {
     pub const PATH: &str = "path";
     /// The number of a version of a Deployment (`deployment.kubernetes.io/revision`).
     pub const REVISION: &str = "revision";
+    /// The name of a finalizer.
+    pub const FINALIZER: &str = "finalizer";
     /// A process exit code.
     pub const EXIT_CODE: &str = "exit_code";
     /// The API server URL of a context (`https://host:port`), never with credentials.
@@ -831,6 +833,13 @@ pub enum Code {
     /// nothing was sent.
     #[serde(rename = "write.revision_no_source")]
     WriteRevisionNoSource,
+    /// The object is not being deleted (any more): no finalizer of it is taken away, nothing
+    /// was sent.
+    #[serde(rename = "write.not_deleting")]
+    WriteNotDeleting,
+    /// The object does not have the finalizer (`finalizer`) any more: nothing was sent.
+    #[serde(rename = "write.finalizer_gone")]
+    WriteFinalizerGone,
 
     // ---- create.* ----
     /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
@@ -1116,7 +1125,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 257] = [
+    pub const ALL: [Code; 259] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1296,6 +1305,8 @@ impl Code {
         Code::WriteAutoSync,
         Code::WriteBeingDeleted,
         Code::WriteRevisionNoSource,
+        Code::WriteNotDeleting,
+        Code::WriteFinalizerGone,
         Code::CreateUnknownKind,
         Code::CreateDefinitionFirst,
         Code::CreateDuplicate,
@@ -1558,6 +1569,8 @@ impl Code {
             Code::WriteAutoSync => "write.auto_sync",
             Code::WriteBeingDeleted => "write.being_deleted",
             Code::WriteRevisionNoSource => "write.revision_no_source",
+            Code::WriteNotDeleting => "write.not_deleting",
+            Code::WriteFinalizerGone => "write.finalizer_gone",
             Code::CreateUnknownKind => "create.unknown_kind",
             Code::CreateDefinitionFirst => "create.definition_first",
             Code::CreateDuplicate => "create.duplicate",

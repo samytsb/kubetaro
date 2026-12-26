@@ -152,6 +152,7 @@ fn generic_row(plural: &str, namespace: Option<&str>, name: &str, cells: &[&str]
             .collect(),
         primary_cells: 2,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Healthy,
         marks: Default::default(),
         labels: Vec::new(),

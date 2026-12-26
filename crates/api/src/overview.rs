@@ -84,6 +84,9 @@ pub const OVERVIEW_MAX_APPLICATIONS: usize = 50;
 /// Most Certificates in [`CertificateCounts::attention`].
 pub const OVERVIEW_MAX_CERTIFICATES: usize = 50;
 
+/// Most objects of one reading in the lists of those that are being deleted.
+pub const OVERVIEW_MAX_DELETING: usize = 50;
+
 /// Longest message of a [`OverviewWarning`], in characters (a longer one is cut).
 pub const OVERVIEW_MESSAGE_MAX_CHARS: usize = 300;
 
@@ -271,6 +274,15 @@ pub struct DeploymentCounts {
     pub unavailable: Vec<UnavailableDeployment>,
 }
 
+/// One object that is being deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletingObject {
+    /// The object.
+    pub key: ObjectKey,
+    /// `metadata.deletionTimestamp`.
+    pub at: UnixMillis,
+}
+
 /// One Deployment with unavailable replicas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnavailableDeployment {
@@ -313,6 +325,9 @@ pub struct ApplicationCounts {
     /// out of sync, then progressing or suspended, then by key; at most
     /// [`OVERVIEW_MAX_APPLICATIONS`].
     pub attention: Vec<ApplicationState>,
+    /// Those that are being deleted, the oldest first, at most [`OVERVIEW_MAX_DELETING`].
+    #[serde(default)]
+    pub deleting: Vec<DeletingObject>,
 }
 
 /// One cert-manager Certificate that is not ready or ends within 30 days.
@@ -344,6 +359,9 @@ pub struct CertificateCounts {
     /// The Certificates not ready or ending within 30 days: not ready or expired first,
     /// then the soonest end, then by key; at most [`OVERVIEW_MAX_CERTIFICATES`].
     pub attention: Vec<CertificateState>,
+    /// Those that are being deleted, the oldest first, at most [`OVERVIEW_MAX_DELETING`].
+    #[serde(default)]
+    pub deleting: Vec<DeletingObject>,
 }
 
 /// Services by `spec.type`.
@@ -390,6 +408,9 @@ pub struct PvcCounts {
     /// `persistentvolumeclaims`, so that the generic browser opens them), at most
     /// [`OVERVIEW_MAX_PENDING_CLAIMS`], by namespace and name.
     pub pending_claims: Vec<ObjectKey>,
+    /// Those that are being deleted, the oldest first, at most [`OVERVIEW_MAX_DELETING`].
+    #[serde(default)]
+    pub deleting: Vec<DeletingObject>,
 }
 
 impl PvcCounts {

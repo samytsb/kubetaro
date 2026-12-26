@@ -10,7 +10,8 @@
 //!   of the hook;
 //! - "Événements": the Events listed with `involvedObject.uid`;
 //! - "Pourquoi": only for an Argo CD Application or a cert-manager Certificate whose
-//!   row fails ([`DetailTab::for_object`]);
+//!   row fails ([`DetailTab::for_object`]) or while it is being deleted
+//!   ([`DetailTab::for_deleted`]);
 //! - "YAML": the existing YAML request.
 
 use kd_api::detail::{
@@ -163,7 +164,7 @@ pub fn resource_detail_view(
     // Why only for an Application or a Certificate whose row fails; the relations are
     // in "Related" of the Overview.
     let failing = matches!(&summary, DetailSummary::Resource(summary) if summary.severity == Severity::Failing);
-    let tabs = DetailTab::for_object(key.kind, failing);
+    let tabs = tabs_of(key.kind, failing, &metadata);
     DetailView {
         key: key.clone(),
         presence,
@@ -179,6 +180,14 @@ pub fn resource_detail_view(
         events,
         tabs,
         computed_at: now,
+    }
+}
+
+/// The tabs of an object: what keeps it too, once it is being deleted.
+pub(crate) fn tabs_of(kind: Kind, failing: bool, metadata: &MetadataView) -> Vec<DetailTab> {
+    match metadata.deleting_at {
+        Some(_) => DetailTab::for_deleted(kind),
+        None => DetailTab::for_object(kind, failing),
     }
 }
 

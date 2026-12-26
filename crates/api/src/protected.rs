@@ -108,6 +108,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::ApplicationRollback;
 use crate::debug_shell::DebugFacts;
+use crate::deletion::FinalizerFacts;
 use crate::edit::EditFacts;
 use crate::helm::releases;
 use crate::key::{Kind, ObjectKey};
@@ -345,6 +346,23 @@ pub enum ProtectedAction {
         #[serde(default)]
         language: String,
     },
+    /// Take one finalizer away from an object that is being deleted and does not go
+    /// ("Retirer ce finalizer…", [`crate::deletion`]): once confirmed in the popup, one read
+    /// of its metadata, then one `PATCH` of its finalizers. Never the one a Namespace keeps
+    /// in its spec.
+    RemoveFinalizer {
+        /// The object.
+        object: ObjectKey,
+        /// The finalizer, as the object has it.
+        finalizer: String,
+    },
+    /// Delete at once a Pod that is being deleted and whose Node does not answer ("Forcer la
+    /// suppression…", [`crate::deletion`]): once confirmed in the popup, one `DELETE` with a
+    /// grace period of 0. Kubernetes forgets the Pod without a word from its Node.
+    ForceDelete {
+        /// The Pod.
+        object: ObjectKey,
+    },
     /// Send one file of this computer into a container ("Envoyer un fichier…"): once
     /// confirmed in the popup, one `pods/exec` that writes it. The path, the name and the
     /// size are not here: a command and an event are read in more than one place, and a
@@ -422,6 +440,8 @@ impl ProtectedAction {
             | ProtectedAction::Renew { object }
             | ProtectedAction::Rollback { object, .. }
             | ProtectedAction::RollBackApplication { object, .. }
+            | ProtectedAction::RemoveFinalizer { object, .. }
+            | ProtectedAction::ForceDelete { object }
             | ProtectedAction::Drain { object, .. } => object,
         }
     }
@@ -486,6 +506,12 @@ impl ProtectedAction {
             ProtectedAction::Rollback { object, .. } => {
                 is_deployment(object.kind) && object.namespace.is_some() && !object.name.is_empty()
             }
+            ProtectedAction::RemoveFinalizer { object, finalizer } => {
+                object.kind != Kind::Owner && !object.name.is_empty() && !finalizer.is_empty()
+            }
+            ProtectedAction::ForceDelete { object } => {
+                object.kind == Kind::Pod && object.namespace.is_some() && !object.name.is_empty()
+            }
         }
     }
 
@@ -529,8 +555,18 @@ impl ProtectedAction {
         }
     }
 
+    /// Whether the action deletes its object, now or at once: the popup shows what goes with
+    /// it ([`ConfirmationRequest::delete`]).
+    pub fn is_delete(&self) -> bool {
+        matches!(
+            self,
+            ProtectedAction::Delete { .. } | ProtectedAction::ForceDelete { .. }
+        )
+    }
+
     /// Whether the action is a scale, a restart, a cordon, a suspend, a trigger, the
-    /// request an operator carries out (refresh, sync, resync, renew), or a rollback: one
+    /// request an operator carries out (refresh, sync, resync, renew), a rollback, or a
+    /// finalizer taken away: one
     /// simple write
     /// of one object whose target the host resolves from what it holds
     /// ([`ConfirmationRequest::write`]).
@@ -548,6 +584,7 @@ impl ProtectedAction {
                 | ProtectedAction::Renew { .. }
                 | ProtectedAction::Rollback { .. }
                 | ProtectedAction::RollBackApplication { .. }
+                | ProtectedAction::RemoveFinalizer { .. }
         )
     }
 }
@@ -681,6 +718,11 @@ pub struct WriteFacts {
     /// the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application: Option<Box<ApplicationRollback>>,
+    /// The finalizer taken away and what keeps the object after it, read from the object when
+    /// the popup opens. `None` while that read is awaited (nothing can be confirmed yet), and
+    /// for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finalizer: Option<FinalizerFacts>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,
@@ -768,6 +810,12 @@ pub struct DeleteFacts {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "consequence", rename_all = "snake_case")]
 pub enum DeleteConsequence {
+    /// The Pod is deleted at once, though its Node did not say that it stopped: its
+    /// containers may still run there.
+    Forced {
+        /// The Node.
+        node: String,
+    },
     /// The object is a core/v1 Namespace: everything in it goes.
     Namespace {
         /// The namespace.

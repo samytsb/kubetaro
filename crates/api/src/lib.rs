@@ -21,6 +21,7 @@ pub mod codes;
 pub mod connection;
 pub mod create;
 pub mod debug_shell;
+pub mod deletion;
 pub mod detail;
 pub mod edit;
 pub mod fleet;

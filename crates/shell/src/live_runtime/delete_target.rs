@@ -62,6 +62,8 @@ pub(crate) struct DeleteTarget {
     pub(crate) kind_name: String,
     /// What deleting it does.
     pub(crate) consequences: Vec<DeleteConsequence>,
+    /// Delete it at once, without waiting for its Node.
+    pub(crate) force: bool,
 }
 
 /// The target of a delete of `object`, or why there is none (a code and its params).
@@ -131,6 +133,7 @@ pub(super) fn resolve_in(
         name: object.name.clone(),
         uid: String::new(),
         kind_name: kind.name.clone(),
+        force: false,
     }
     .build()
     .is_some();
@@ -201,7 +204,34 @@ pub(super) fn resolve_in(
         uid,
         kind_name: kind.name.clone(),
         consequences,
+        force: false,
     })
+}
+
+/// The target of the forced delete of the Pod `object`, whose Node `node` does not answer:
+/// the one of its delete, at once. `node` comes from the reading of its deletion
+/// ([`crate::deletion::DeletionHost::dead_node`]); without it, nothing is forced.
+pub(crate) fn resolve_forced(
+    engine: &Engine,
+    kinds: &KindHost,
+    object: &ObjectKey,
+    node: Option<&str>,
+) -> Result<DeleteTarget, (Code, Params)> {
+    let Some(node) = node else {
+        return Err((
+            Code::ProtectedInvalidTarget,
+            params(object.kind.as_str(), object),
+        ));
+    };
+    let mut target = resolve(engine, kinds, object)?;
+    target.force = true;
+    target.consequences.insert(
+        0,
+        DeleteConsequence::Forced {
+            node: node.to_string(),
+        },
+    );
+    Ok(target)
 }
 
 impl DeleteTarget {
@@ -215,6 +245,7 @@ impl DeleteTarget {
             name: self.name.clone(),
             uid: self.uid.clone(),
             kind_name: self.kind_name.clone(),
+            force: self.force,
         }
     }
 }

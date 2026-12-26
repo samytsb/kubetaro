@@ -13,6 +13,7 @@
 
 use kd_api::UnixMillis;
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
+use kd_api::overview::DeletingObject;
 
 use super::Engine;
 use crate::issues::{IssueMemory, IssueTracker};
@@ -52,6 +53,12 @@ impl Engine {
     pub(super) fn unsubscribe_issues(&mut self) {
         self.issues.subscription = None;
         self.outbox.clear_issues();
+    }
+
+    /// Takes the Namespaces that are being deleted, from their table: those that do not go
+    /// away are issues.
+    pub fn note_deleting_namespaces(&mut self, deleting: Vec<DeletingObject>) {
+        self.issues.tracker.note_namespaces(deleting);
     }
 
     /// Recomputes the list when due; sends it when subscribed and due.
