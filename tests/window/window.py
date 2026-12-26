@@ -26,6 +26,8 @@ TITLE = "Kubetaro"
 WAIT = 20.0
 # What the page draws after a key: two frames, and the time the tree takes to follow.
 SETTLE = 0.6
+# The button of an action ignores the mouse for 500 ms after its popup, or its page, opened.
+GUARD = 0.7
 # The roles of what comes by itself and may leave again: a toast, a banner, "Lu à 21:50".
 TOASTS = ("status bar", "notification")
 # The roles that hold the lines of a page. The others are its controls.
@@ -84,6 +86,12 @@ class Node:
     def centre(self):
         x, y, width, height = self.box
         return x + width // 2, y + height // 2
+
+    def end(self, side):
+        """A place at its "left" or "right" end, where a line holds a box or a button."""
+        x, y, width, height = self.box
+        margin = min(30, width // 2)
+        return x + (margin if side == "left" else width - margin), y + height // 2
 
     def inside(self, other):
         """`other` is around this element, or is this element."""
@@ -169,9 +177,28 @@ def programs():
 
 def clipboard():
     """What was copied last, nothing at the start."""
-    held = subprocess.run(["xclip", "-o", "-selection", "clipboard"],
-                          capture_output=True, text=True, check=False, timeout=5)
-    return held.stdout if held.returncode == 0 else ""
+    try:
+        return run("xclip", "-o", "-selection", "clipboard", timeout=5)
+    except subprocess.SubprocessError:
+        # Nothing was ever copied, or the program that had it is gone.
+        return ""
+
+
+def put_clipboard(text):
+    """Copies `text`, as somebody did elsewhere. An empty text empties the clipboard."""
+    # xclip stays behind to give the text: with a pipe on its output, this would wait for it for ever.
+    subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+@contextlib.contextmanager
+def held(key):
+    """The key `key` stays down for what the mouse does: `with held("ctrl"): window.click(…)`."""
+    run("xdotool", "keydown", key)
+    try:
+        yield
+    finally:
+        run("xdotool", "keyup", key)
 
 
 def pictured(error):
@@ -355,8 +382,13 @@ class Window:
         """The `nth` element named `name` that has a place on the page.
 
         `name` is a text, or a pattern (`re.compile`). `whole=False`: the name only starts with it.
+        `role`: its role, or several: `FIELDS` tells the field "YAML" from the tab "YAML".
         `within`: only in this element, as `find` gave it a moment ago (by its id, or its role and name).
         """
+        found = self._named(name, role, whole, within)
+        return found[nth] if len(found) > nth else None
+
+    def _named(self, name, role=None, whole=True, within=None):
         nodes = self.nodes()
         if within is not None:
             same = [node for node in nodes
@@ -369,10 +401,16 @@ class Window:
                 named = name.search(node.name) is not None
             else:
                 named = node.name == name if whole else node.name.startswith(name)
-            return named and node.shown() and (role is None or node.role == role)
+            return named and node.shown() and (role is None or node.role in ([role] if isinstance(role, str) else role))
 
-        found = [node for node in nodes if is_it(node)]
-        return found[nth] if len(found) > nth else None
+        return [node for node in nodes if is_it(node)]
+
+    def in_sight(self, name, **where):
+        """An element named `name` (see `find`) is really in sight: no list and no edge of the window cuts
+        it. A line of a log has no element, and what is transparent or under a toast says nothing of it."""
+        left, top, right, bottom = self.frame()
+        places = [node.centre() for node in self._named(name, **where) if node.in_sight()]
+        return any(left <= x < right and top <= y < bottom for x, y in places)
 
     def rows(self):
         """The rows of the table, as lists of the words of their cells: the first is the name.
@@ -490,14 +528,15 @@ class Window:
 
     # --- the mouse and the keyboard -------------------------------------------------------
 
-    def click(self, what, role=None, whole=True, nth=0, button=1, within=None, times=1, timeout=WAIT):
-        """Clicks an element: its name (see `find`), or the element itself."""
+    def click(self, what, role=None, whole=True, nth=0, button=1, within=None, times=1, timeout=WAIT, side=None):
+        """Clicks an element: its name (see `find`), or the element itself. `side`: at its "left" or its
+        "right" end, for a button inside a line that has no element of its own."""
         look = (lambda: what) if isinstance(what, Node) else (
             lambda: self.find(what, role, whole, nth, within))
         node = self.wait_for(f"nothing named {what!r} to click", look, timeout)
         if not node.in_sight():
             node = self._scroll_to(node)
-        x, y = node.centre()
+        x, y = node.end(side) if side else node.centre()
         run("xdotool", "mousemove", "--sync", str(x), str(y))
         time.sleep(0.15)
         run("xdotool", "click", "--repeat", str(times), "--delay", "80", str(button))
@@ -591,6 +630,57 @@ class Window:
         """The name of the object that is open, or nothing."""
         found = next((node for node in self.nodes() if node.id == "detail-name"), None)
         return (found.tip or found.name) if found else ""
+
+    def header(self):
+        """What the open object says between its name and its tabs: its status, its age, its buttons. The
+        rest of its page may have the same words. Nothing when no object is open."""
+        nodes = self.nodes()
+        start = next((at for at, node in enumerate(nodes) if node.id == "detail-name"), len(nodes))
+        end = next((at for at, node in enumerate(nodes) if at > start and node.role == "page tab list"), len(nodes))
+        return [node.name for node in nodes[start + 1:end] if node.name]
+
+    def open_object(self, page, name, tab=None):
+        """Opens the object `name` from the list `page`, then its tab `tab`."""
+        self.go(page)
+        self.click(next(cell for cell in self.row(name).children if name in (cell.name, cell.tip)))
+        self.wait_for(f"the page of {name!r} does not open", lambda: self.object() == name)
+        time.sleep(GUARD)
+        if tab:
+            self.tab(tab)
+
+    def tab(self, name):
+        """Shows the tab `name`: a count, or "En échec", may come after it. "Pourquoi" comes late, once
+        the app knows that there is something to say."""
+        self.click(name, role="page tab", whole=False, timeout=60)
+        self.wait_for(f"the tab {name!r} is not the one shown", lambda: "selected" in self.find(
+            name, role="page tab", whole=False).states)
+
+    def dialog(self, title):
+        """The dialog that is open under this title, or None: its own name or its heading."""
+        return next((node for node in self._over(self.nodes()) if title == node.name or any(
+            part.role == "heading" and part.name == title for part in node.all())), None)
+
+    def popup(self, title, *facts, timeout=WAIT):
+        """The dialog `title`, once it says each of `facts` (tooltips too) and its buttons answer."""
+        def look():
+            found = self.dialog(title)
+            return found if found and all(says(found.said(), fact) for fact in facts) else None
+        found = self.wait_for(f"no dialog {title!r} that says {facts}", look, timeout)
+        time.sleep(GUARD)
+        return found
+
+    def closed(self, title):
+        """The dialog `title` is not there any more."""
+        self.wait_for(f"the dialog {title!r} stays open", lambda: self.dialog(title) is None)
+
+    def press(self, name, timeout=WAIT, **where):
+        """Presses the button `name` (see `find`) once it is not dimmed, and once it takes a click."""
+        def look():
+            button = self.find(name, role="push button", **where)
+            return button if button and "disabled" not in button.states else None
+        self.wait_for(f"no button {name!r}, or it stays dimmed", look, timeout)
+        time.sleep(GUARD)
+        self.click(name, role="push button", **where)
 
     def palette(self, text):
         """Opens the first answer of the palette to `text`."""
