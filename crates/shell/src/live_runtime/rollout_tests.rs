@@ -253,10 +253,14 @@ fn a_rollback_sends_the_patch_of_kubectl_after_its_popup() {
 fn a_paused_rollout_has_no_popup_and_a_refused_list_says_the_command() {
     let _turn = capture_turn();
     let server = cluster(true);
+    // For the versions only: "Why?" lists the ReplicaSets too, without a selector, and may come
+    // first.
+    let of_the_versions = || RouteMatch::get(REPLICA_SETS).query("labelSelector", "app=api");
     server.on(
-        RouteMatch::get(REPLICA_SETS),
+        of_the_versions(),
         FakeResponse::kube_status(403, "Forbidden", "no"),
     );
+    server.always(of_the_versions(), versions());
     server.always(RouteMatch::get(REPLICA_SETS), versions());
     let fixture = Fixture::new();
     let host = connected(&fixture, &server);
