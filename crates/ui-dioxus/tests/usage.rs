@@ -40,13 +40,23 @@ const SMALL: WindowSize = WindowSize {
 fn render_in(
     name: &str,
     fixture: Fixture,
-    mut ui: UiState,
+    ui: UiState,
     locale: Locale,
     window: WindowSize,
 ) -> String {
     let catalog = Catalog::french_utc().with_locale(locale);
+    render_with(name, fixture, ui, catalog, window)
+}
+
+fn render_with(
+    name: &str,
+    fixture: Fixture,
+    mut ui: UiState,
+    catalog: Catalog,
+    window: WindowSize,
+) -> String {
     ui.window = window;
-    ui.language = locale;
+    ui.language = catalog.locale();
     let context = AppContext {
         source: Source::fixture(fixture),
         catalog: catalog.clone(),
@@ -293,6 +303,17 @@ fn with_a_prometheus_the_charts_go_back_in_time() {
         dark.light.system = Light::Night;
         render(&format!("usage-past-{name}-night"), fixture, dark);
     }
+}
+
+#[test]
+fn the_first_date_of_a_week_stands_on_the_line_of_the_others() {
+    let (fixture, ui) = remembered(OverviewRange::Week);
+    // Late in the evening: the first midnight is at the left edge.
+    let late = Catalog::french_with_offset_hours(14);
+    let html = render_with("usage-past-week-late", fixture, ui, late, WINDOW);
+    assert!(html.contains("class=\"mark first\""), "{html}");
+    // `.edge` is a link of "Pourquoi ?", with its margins and its size.
+    assert!(!html.contains(" edge\""), "{html}");
 }
 
 /// The Deployment over 24 hours, after `change` on what Prometheus answered.

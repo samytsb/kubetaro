@@ -178,7 +178,7 @@ button:disabled { cursor: default; }
 .use-chart .grid { stroke: var(--r-chart-grid); stroke-width: 1; }
 .use-chart .times.axis { position: relative; height: 16px; }
 .use-chart .axis .mark { position: absolute; translate: -50% 0; white-space: nowrap; }
-.use-chart .axis .mark.edge { translate: 0 0; }
+.use-chart .axis .mark.first { translate: 0 0; }
 .use-chart .axis .now { margin-left: auto; font-weight: 540; color: var(--text-2); }
 .use-table { max-height: 236px; overflow: auto; overscroll-behavior: contain; font-size: var(--fs-sm); }
 .use-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
