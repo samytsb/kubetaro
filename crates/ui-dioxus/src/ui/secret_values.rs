@@ -250,15 +250,18 @@ fn copy_value(view: &View, secret: &ObjectKey, index: usize, key: &str) {
             None => return,
         }
     };
-    if copied == Copied::Unsupported {
-        // Best effort: a webview that refuses leaves the text selectable on screen.
-        super::banner::copy_element_text(&value_element_id(index));
-    }
-    if let Some(note) = copy_note(secret, key, copied) {
+    let note = copy_note(secret, key, copied);
+    let failed = note.is_none();
+    let say = move |view: &View| {
         view.update(move |ui| {
-            ui.secret_values.copied = Some(note);
+            ui.secret_values.copied = note;
             Vec::new()
         });
+    };
+    if copied == Copied::Unsupported {
+        super::banner::copy_element(view, &value_element_id(index), say);
+    } else {
+        super::banner::copied_or_not(view, !failed, say);
     }
 }
 

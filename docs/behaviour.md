@@ -1436,7 +1436,9 @@ confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 "Redirection de port…", "Redémarrer…", "Revenir en arrière…", the actions of an operator and "Supprimer…" only ask the host (its
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
-(the Why tab of its detail, the pane of the issue) and copies it once it is there.
+(the Why tab of its detail, the pane of the issue) and copies it once it is there. Everywhere
+in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text; a copy that
+fails says so in a toast.
 Opening the menu does not select the row; the issue pane lying over the issues (under
 1 280 px, I5) closes (it would cover the end of the rows). One menu is
 open at a time in the app: opening it closes the "⋯" menus of the detail and of the

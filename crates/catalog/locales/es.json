@@ -5595,6 +5595,7 @@
   "talk.what.service": "Service",
   "talk.who": "Pod o workload",
   "toast.copied": "Copiado al portapapeles",
+  "toast.copy_failed": "No se ha copiado nada: el portapapeles no ha aceptado el texto",
   "trigger.action": "Ejecutar ahora…",
   "trigger.applied": "Job {job} creado desde {kind} {name}",
   "trigger.effect": "El Job empieza ahora, fuera de la programación. La política de concurrencia del CronJob no se aplica.",

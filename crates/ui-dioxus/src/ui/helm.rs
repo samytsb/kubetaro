@@ -480,14 +480,18 @@ fn copy_text(view: &View, key: &ObjectKey, tab: ContentTab) {
             None => return,
         }
     };
-    if copied == Copied::Unsupported {
-        super::banner::copy_element_text(TEXT_ELEMENT_ID);
-    }
-    if let Some(note) = copy_note(tab, copied) {
+    let note = copy_note(tab, copied);
+    let failed = note.is_none();
+    let say = move |view: &View| {
         view.update(move |ui| {
-            ui.release.copied = Some(note);
+            ui.release.copied = note;
             Vec::new()
         });
+    };
+    if copied == Copied::Unsupported {
+        super::banner::copy_element(view, TEXT_ELEMENT_ID, say);
+    } else {
+        super::banner::copied_or_not(view, !failed, say);
     }
 }
 

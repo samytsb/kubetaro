@@ -597,7 +597,6 @@ def the_rows(window, cluster):
         window.gone("Pods sélectionnés")
         shows(window, FIRST)
 
-    # Alone in its step: on Linux the page says that it copied, and nothing was.
     with window.step("copy the names of the checked rows"):
         pods(window)
         window.key("Home", "ctrl+a")

@@ -5595,6 +5595,7 @@
   "talk.what.service": "Service",
   "talk.who": "Pod or workload",
   "toast.copied": "Copied to clipboard",
+  "toast.copy_failed": "Nothing was copied: the clipboard did not take the text",
   "trigger.action": "Trigger…",
   "trigger.applied": "Job {job} created from {kind} {name}",
   "trigger.effect": "The Job starts now, outside the schedule. The concurrency policy of the CronJob does not apply.",

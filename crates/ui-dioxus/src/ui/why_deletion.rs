@@ -17,7 +17,6 @@ use kd_catalog::deletion::{by_hand_key, keys, waits_key};
 
 use super::protected::{guarded_class, reason_text};
 use super::{View, banner};
-use crate::clipboard;
 use crate::deletion::{force_command, read_of, remove_command, request_click};
 use crate::protected::{ActionKind, block_reason};
 use crate::text::display_safe;
@@ -231,11 +230,10 @@ fn copy_link(view: &View, id: String, command: String) -> Element {
 
 /// Copies a command as the app copies plain text, then says so.
 fn copy(view: &View, id: &str, text: &str) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        banner::copy_command(view, id, text);
-    } else if clipboard::copy_text(text) {
-        banner::note_copied(view, id, text);
-    }
+    let (shown, copied) = (id.to_string(), text.to_string());
+    banner::copy_text(view, id, text, move |view| {
+        banner::note_copied(view, &shown, &copied);
+    });
 }
 
 /// The action, in red: it asks the host, whose popup opens. Disabled with its reason as every

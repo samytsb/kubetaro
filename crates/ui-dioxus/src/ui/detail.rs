@@ -79,9 +79,12 @@ use crate::text::{Face, Weight, display_safe, face_width, middle_fit, ui_text_wi
 /// The id of the element that holds the YAML text ("Copier" copies it).
 pub const YAML_ELEMENT_ID: &str = "detail-yaml";
 
-/// The id of the element that holds the name of the object ("Copy name" copies it where
-/// the webview copies).
+/// The id of the title of the detail: the name of the object, cut in its middle when it is long.
 pub const NAME_ELEMENT_ID: &str = "detail-name";
+
+/// The id of the element out of sight with the whole name ("Copy name" copies it where the
+/// webview copies).
+pub const NAME_SOURCE_ID: &str = "detail-name-source";
 
 /// How many related objects the Related section shows before "n more".
 pub const RELATED_SHOWN: usize = 12;
@@ -129,43 +132,35 @@ pub fn copy_known_chain(view: &View) {
         return;
     };
     let format = crate::chain::CopyFormat::Markdown;
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(format.element_id());
-        true
-    } else {
-        let text = crate::chain::copy_text(
-            view.catalog(),
-            document,
-            format,
-            view.frame.context_name(),
-            view.frame.now,
-        );
-        crate::clipboard::copy_text(&text)
-    };
-    if copied {
-        let mut state = view.state;
-        state.with_mut(|ui| {
-            if let Some(detail) = ui.detail.as_mut() {
-                detail.copied = true;
-            }
-        });
-    }
+    let text = crate::chain::copy_text(
+        view.catalog(),
+        document,
+        format,
+        view.frame.context_name(),
+        view.frame.now,
+    );
+    super::banner::copy_text(view, format.element_id(), &text, say_copied);
 }
 
 /// Copies the name of the object of the detail (a name, never a value), then says so.
 fn copy_name(view: &View, name: &str) {
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAME_ELEMENT_ID);
-        true
-    } else {
-        crate::clipboard::copy_text(name)
-    };
     view.update(|ui| {
         if let Some(detail) = ui.detail.as_mut() {
-            detail.copied = copied;
+            detail.copied = false;
             detail.menu = false;
         }
         vec![Effect::Focus(FocusTarget::Detail)]
+    });
+    super::banner::copy_text(view, NAME_SOURCE_ID, name, say_copied);
+}
+
+/// "Copié dans le presse-papiers" in the detail.
+fn say_copied(view: &View) {
+    let mut state = view.state;
+    state.with_mut(|ui| {
+        if let Some(detail) = ui.detail.as_mut() {
+            detail.copied = true;
+        }
     });
 }
 
@@ -231,6 +226,9 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
             }
             div { class: "oname",
                 h2 { id: NAME_ELEMENT_ID, title: "{name}", "{shown}" }
+                if crate::clipboard::COPIES_IN_WEBVIEW {
+                    span { id: NAME_SOURCE_ID, class: "copy-source selectable", "aria-hidden": "true", "{name}" }
+                }
                 if let Some(badge) = badge {
                     span { class: "pbadge done fresh", i {} "{badge}" }
                 }
@@ -2337,10 +2335,9 @@ pub fn yaml_lines(text: &str) -> Vec<YamlLine> {
 }
 
 /// Copies the YAML text (the element of [`YAML_ELEMENT_ID`]: no cluster text goes into
-/// the script) inside the webview. Best effort: a webview that refuses leaves the text
-/// selectable on screen.
-pub fn copy_yaml() {
-    super::banner::copy_element_text(YAML_ELEMENT_ID);
+/// the script) inside the webview, on every system.
+pub fn copy_yaml(view: &View) {
+    super::banner::copy_element(view, YAML_ELEMENT_ID, |_| {});
 }
 
 #[cfg(test)]

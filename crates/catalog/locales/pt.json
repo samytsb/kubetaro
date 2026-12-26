@@ -5595,6 +5595,7 @@
   "talk.what.service": "Service",
   "talk.who": "Pod ou workload",
   "toast.copied": "Copiado para a área de transferência",
+  "toast.copy_failed": "Nada foi copiado: a área de transferência não aceitou o texto",
   "trigger.action": "Executar agora…",
   "trigger.applied": "Job {job} criado a partir de {kind} {name}",
   "trigger.effect": "O Job começa agora, fora do agendamento. A política de concorrência do CronJob não se aplica.",

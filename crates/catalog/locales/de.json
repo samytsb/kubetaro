@@ -5595,6 +5595,7 @@
   "talk.what.service": "Service",
   "talk.who": "Pod oder Workload",
   "toast.copied": "In die Zwischenablage kopiert",
+  "toast.copy_failed": "Es wurde nichts kopiert: Die Zwischenablage hat den Text nicht angenommen",
   "trigger.action": "Jetzt ausführen…",
   "trigger.applied": "Job {job} aus {kind} {name} erstellt",
   "trigger.effect": "Der Job startet jetzt, außerhalb des Zeitplans. Die Nebenläufigkeitsregel des CronJobs gilt nicht.",

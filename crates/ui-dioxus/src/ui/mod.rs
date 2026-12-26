@@ -1252,7 +1252,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             }
             Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
             Effect::ScrollArgo(top) => scroll_to(view.handles.argo_scroll, top),
-            Effect::CopyYaml => detail::copy_yaml(),
+            Effect::CopyYaml => detail::copy_yaml(view),
             Effect::ReloadYaml(key) => {
                 let mut data = view.host_data;
                 data.with_mut(|data| {
@@ -1368,13 +1368,8 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealPickerFile(path) => reveal_picker_file(view, &path),
             Effect::OpenAssistantSettings => assistant_settings::open(view),
             Effect::FollowAssistant => scroll_assistant_to_end(view.handles),
-            Effect::CopyName(name) => row_menu::copy_name(&name),
-            Effect::CopyNames(names) => {
-                group::copy_names(&names);
-                let count = names.lines().count();
-                let mut data = view.host_data;
-                data.with_mut(|data| data.protected.names_copied(count));
-            }
+            Effect::CopyName(name) => row_menu::copy_name(view, &name),
+            Effect::CopyNames(names) => group::copy_names(view, &names),
         }
     }
 }

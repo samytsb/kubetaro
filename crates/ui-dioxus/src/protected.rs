@@ -330,6 +330,8 @@ pub enum Toast {
         /// How many.
         count: usize,
     },
+    /// "Rien n'a été copié : le presse-papiers n'a pas accepté le texte".
+    CopyFailed,
     /// "Drainage ouvert dans Terminal".
     DrainLaunched {
         /// The terminal.

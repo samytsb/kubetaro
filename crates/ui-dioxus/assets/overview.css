@@ -153,7 +153,7 @@
 .deck-names .silent { font-size: 13px; line-height: 19px; color: var(--r-slab-ink-2); }
 .deck-note { font-size: 13px; line-height: 19px; margin-bottom: 6px; }
 .deck-check { display: flex; align-items: center; gap: 10px; height: 26px; }
-.deck-check code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--r-slab-ink-2); user-select: text; }
+.deck-check code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--r-slab-ink-2); -webkit-user-select: text; user-select: text; }
 .over-page .deck-check button { flex: none; height: 22px; padding: 0 8px; border-radius: var(--r-radius-tag); background: var(--r-slab-wash-2); font-size: 12px; font-weight: 560; }
 .over-page .deck-check button:hover { background: var(--r-slab-wash-3); }
 .sm .deck-in h3 { height: 22px; line-height: 22px; font-size: 12.5px; }

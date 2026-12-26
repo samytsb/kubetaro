@@ -230,7 +230,7 @@ fn copy_button(view: &View) -> Element {
             span { class: "kbd", "aria-hidden": "true", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     }
 }
@@ -248,15 +248,9 @@ fn markdown(view: &View, ui: &UiState) -> Option<String> {
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
     let text = markdown(view, &view.state.peek());
-    if text.is_none() {
-        return;
+    if let Some(text) = text {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
-    }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.

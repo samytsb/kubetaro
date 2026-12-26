@@ -870,18 +870,12 @@ fn copy_permission(view: &View, command: &str) {
     if !crate::issues::pane_click_acts(&view.state.peek()) {
         return;
     }
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(PERMISSION_ID);
-        true
-    } else {
-        crate::clipboard::copy_text(command)
-    };
-    if copied {
+    super::banner::copy_text(view, PERMISSION_ID, command, |view| {
         view.update(|ui| {
             ui.issues.permission_copied = true;
             Vec::new()
         });
-    }
+    });
 }
 
 #[cfg(test)]

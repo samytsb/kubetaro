@@ -1513,13 +1513,7 @@ pub fn copy_chain(view: &View, format: CopyFormat) {
     let Some(text) = text else {
         return;
     };
-    let copied = if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(format.element_id());
-        true
-    } else {
-        clipboard::copy_text(&text)
-    };
-    if copied {
+    super::banner::copy_text(view, format.element_id(), &text, move |view| {
         let mut state = view.state;
         state.with_mut(|ui| match surface {
             Surface::Detail => {
@@ -1529,7 +1523,7 @@ pub fn copy_chain(view: &View, format: CopyFormat) {
             }
             Surface::Issue => ui.issues.copied = Some(format),
         });
-    }
+    });
 }
 
 /// The chain of the core this render draws: the chain of the issue highlighted on the

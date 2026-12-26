@@ -330,6 +330,8 @@ pub mod keys {
     pub const HOST_ERROR_STOPPED: &str = "host_error.stopped";
     /// "Copié dans le presse-papiers": confirmation toast of "Copier la chaîne".
     pub const TOAST_COPIED: &str = "toast.copied";
+    /// "Rien n'a été copié : le presse-papiers n'a pas accepté le texte": a copy that failed.
+    pub const TOAST_COPY_FAILED: &str = "toast.copy_failed";
 
     // ---- help and keyboard ----
     /// "naviguer": key hint after j k (tables) and ↑ ↓ (picker footer).
@@ -1250,6 +1252,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::HOST_ERROR_ENGINE_PANICKED,
     keys::HOST_ERROR_STOPPED,
     keys::TOAST_COPIED,
+    keys::TOAST_COPY_FAILED,
     keys::HINT_NAVIGATE,
     keys::HINT_OPEN,
     keys::HINT_FORGET,

@@ -19,7 +19,6 @@ use kd_catalog::incident::{Length, keys};
 use kd_catalog::keys as ui_keys;
 
 use super::{View, icons};
-use crate::clipboard;
 use crate::incident::{Around, IncidentUi, Page, Said, Shown, Subject};
 use crate::issues::IssueTab;
 use crate::keys::{Effect, FocusTarget, KeyInput, KeyName};
@@ -221,16 +220,10 @@ fn copy(view: &View) {
     let Some(report) = view.state.peek().incident.clone() else {
         return;
     };
-    let copied = if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(TEXT_ELEMENT);
-        true
-    } else {
-        let page = crate::incident::write(view.catalog(), &report);
-        clipboard::copy_text(&page.written.text)
-    };
-    if copied {
+    let page = crate::incident::write(view.catalog(), &report);
+    super::banner::copy_text(view, TEXT_ELEMENT, &page.written.text, |view| {
         say(view, Said::Copied);
-    }
+    });
 }
 
 /// "Save as .md": the text shown, in a new file of the downloads folder that only its owner

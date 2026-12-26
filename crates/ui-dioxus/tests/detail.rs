@@ -13,6 +13,7 @@ use kd_api::resources::ResourceId;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
+use kd_ui_dioxus::clipboard;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{
     self, DETAIL_APP_CONTAINER, DETAIL_BACKOFF_MESSAGE, detail_fixture, detail_pod, detail_ui,
@@ -166,6 +167,9 @@ fn a_small_window_has_one_column_and_cuts_the_name_in_its_middle() {
         shown.starts_with("ingest-") && shown.ends_with("m4q7r"),
         "{shown}"
     );
+    // Where the webview copies, "Copy name" copies the whole one.
+    let source = format!(">{long}</span>");
+    assert_eq!(html.contains(&source), clipboard::COPIES_IN_WEBVIEW);
 }
 
 #[test]

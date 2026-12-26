@@ -5595,6 +5595,7 @@
   "talk.what.service": "Service",
   "talk.who": "Pod ou workload",
   "toast.copied": "Copié dans le presse-papiers",
+  "toast.copy_failed": "Rien n'a été copié : le presse-papiers n'a pas accepté le texte",
   "trigger.action": "Déclencher…",
   "trigger.applied": "Job {job} créé depuis {kind} {name}",
   "trigger.effect": "Le Job démarre maintenant, hors planning. La politique de concurrence du CronJob ne s'applique pas.",

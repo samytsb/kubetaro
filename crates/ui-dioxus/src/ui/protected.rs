@@ -1918,6 +1918,7 @@ pub fn toast(view: &View) -> Element {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);
             catalog.text_count(group_keys::NAMES_COPIED, count, &[])
         }
+        Toast::CopyFailed => catalog.text(keys::TOAST_COPY_FAILED),
         Toast::Triggered { job, kind, name } => {
             let job = display_safe(job).into_owned();
             let kind = display_safe(kind).into_owned();

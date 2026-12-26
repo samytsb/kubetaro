@@ -23,7 +23,6 @@ use crate::application_set::{
     self as logic, FEW_APPLICATIONS, Item, depth, few, items, state_word, waits,
 };
 use crate::argo_tabs::{List, MadeName, ROW, made_cursor, made_name};
-use crate::clipboard;
 use crate::logs::line_window;
 use crate::state::DetailUi;
 use crate::text::display_safe;
@@ -106,11 +105,10 @@ fn message(view: &View, raw: String) -> Element {
 
 /// Copies the message as the app copies plain text, then says so.
 fn copy(view: &View, message: &str) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_command(view, MESSAGE_ID, message);
-    } else if clipboard::copy_text(message) {
-        super::banner::note_copied(view, MESSAGE_ID, message);
-    }
+    let copied = message.to_string();
+    super::banner::copy_text(view, MESSAGE_ID, message, move |view| {
+        super::banner::note_copied(view, MESSAGE_ID, &copied);
+    });
 }
 
 /// "Applications créées", in the main column: the first ones to look at.

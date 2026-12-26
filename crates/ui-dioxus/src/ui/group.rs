@@ -61,13 +61,13 @@ pub(super) fn count_text(view: &View, kind: Kind, count: usize) -> String {
         .text_count(keys::BAR_COUNT, plural(count), &[("kind", &word)])
 }
 
-/// "Copier les noms": the names, one per line (never a value).
-pub(super) fn copy_names(names: &str) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAMES_ELEMENT_ID);
-    } else {
-        let _ = clipboard::copy_text(names);
-    }
+/// "Copier les noms": the names, one per line (never a value), then how many.
+pub(super) fn copy_names(view: &View, names: &str) {
+    let count = names.lines().count();
+    super::banner::copy_text(view, NAMES_ELEMENT_ID, names, move |view| {
+        let mut data = view.host_data;
+        data.with_mut(|data| data.protected.names_copied(count));
+    });
 }
 
 /// The words of an action on the checked rows: the ones of one object, but "Copier les
@@ -166,7 +166,7 @@ pub(super) fn selection_bar(view: &View, table: TableId) -> Element {
                     span { class: "kbd", "esc" }
                 }
                 if let Some(names) = names {
-                    pre { id: NAMES_ELEMENT_ID, class: "vh", "aria-hidden": "true", "{names}" }
+                    pre { id: NAMES_ELEMENT_ID, class: "copy-source selectable", "aria-hidden": "true", "{names}" }
                 }
             }
         }
