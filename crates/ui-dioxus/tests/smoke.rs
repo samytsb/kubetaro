@@ -1149,6 +1149,26 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     );
 }
 
+/// The API server sends the columns as the CRD declares them: two may have one name (the name
+/// of a report and the one of what it is about), or the name of the column of the app.
+#[test]
+fn columns_with_one_name_each_have_their_header() {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    view.columns[1].name = "Namespace".to_string();
+    view.columns[2].name = "Name".to_string();
+    let ui = UiState {
+        screen: certificates_screen(),
+        ..UiState::default()
+    };
+    // `render` draws the page twice: Dioxus refuses a list with one key twice.
+    let html = render(fixture, ui, "columns-one-name");
+    for (name, headers) in [("Name", 2), ("Namespace", 2)] {
+        let label = format!("<span class=\"label\" title=\"{name}\">");
+        assert_eq!(count(&html, &label), headers, "{name}");
+    }
+}
+
 #[test]
 fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     use kd_api::Freshness;

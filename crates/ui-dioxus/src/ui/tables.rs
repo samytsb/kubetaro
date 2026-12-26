@@ -804,7 +804,7 @@ fn header_cell<T: TableKind>(view: &View, column: SortColumn, short: bool) -> El
     let click_view = view.clone();
     rsx! {
         button {
-            key: "{label}",
+            key: "{column:?}",
             class: class,
             r#type: "button",
             role: "columnheader",

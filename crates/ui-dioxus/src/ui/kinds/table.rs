@@ -672,7 +672,8 @@ fn header_cell(view: &View, snapshot: &TableSnapshot<GenericRow>, column: &Shown
     let click_view = view.clone();
     rsx! {
         button {
-            key: "{label}",
+            // Two columns of the server may have one name.
+            key: "{sort_column:?}",
             class: class,
             r#type: "button",
             role: "columnheader",
