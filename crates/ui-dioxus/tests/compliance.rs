@@ -18,6 +18,7 @@ use kd_ui_dioxus::fixture::compliance::{
     reading_report, report, rule_fixture, rule_ui,
 };
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::protected::fixture::popup_open;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
@@ -338,6 +339,15 @@ fn a_rule_opened_says_who_breaks_it_and_who_is_excepted() {
         ],
     );
     no_score(&html);
+}
+
+/// The button is over the end of the row, out of a cell without any width: the cells of these
+/// tables hide what goes out of them.
+#[test]
+fn the_button_of_a_row_is_not_cut_to_nothing() {
+    let cell = cut(APP_CSS, "\n.ov-main .rul-t .act {", "}");
+    assert!(cell.contains("width: 0"), "{cell}");
+    assert!(cell.contains("overflow: visible"), "{cell}");
 }
 
 /// The menu of the modes says what each one does, and which one it has.
