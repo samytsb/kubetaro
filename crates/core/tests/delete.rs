@@ -338,7 +338,7 @@ async fn a_secret_delete_answer_is_never_read() {
 
 #[tokio::test]
 async fn an_invalid_name_sends_nothing() {
-    for name in ["API_0", "a:b", "../secrets", ""] {
+    for name in ["API_0", "a:b", "system:node", "../secrets", ""] {
         let server = FakeApiServer::new();
         let asked = request("", "v1", "pods", Some("payments"), name, "Pod");
         let (code, _, status) = failure(delete_object(&server, &asked).await);

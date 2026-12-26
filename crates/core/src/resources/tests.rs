@@ -485,6 +485,62 @@ fn events_are_read_newest_first() {
     assert_eq!(events[0].count, 4);
 }
 
+/// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make
+/// the request another one is not sent.
+#[tokio::test]
+async fn an_object_whose_name_holds_a_colon_is_read() {
+    let roles = resource_kind(
+        &KindRef::cluster(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "clusterroles",
+            "ClusterRole",
+        ),
+        kd_api::resources::KindCategory::Access,
+    );
+    let key = |name: &str| kd_api::ObjectKey {
+        kind: roles.kind,
+        namespace: None,
+        name: name.to_string(),
+    };
+    let server = FakeApiServer::new();
+    for name in ["system:node", "system::Leader-locking"] {
+        let path = format!("/apis/rbac.authorization.k8s.io/v1/clusterroles/{name}");
+        let role = serde_json::json!({"kind": "ClusterRole", "metadata": {"name": name}});
+        server.on(
+            RouteMatch::get(&path),
+            FakeResponse::json(200, &role.to_string()),
+        );
+        let outcome = fetch_object(&server, &roles, &key(name)).await;
+        let ObjectOutcome::Found(object) = outcome else {
+            panic!("{name}: {outcome:?}");
+        };
+        assert_eq!(object["metadata"]["name"], name);
+    }
+    let sent = server.requests().len();
+    let long = "a".repeat(254);
+    for name in [
+        "",
+        ".",
+        "..",
+        "../secrets",
+        "a/b",
+        "a%2fb",
+        "a?x",
+        "a#x",
+        "a b",
+        "é",
+        &long,
+    ] {
+        assert_eq!(
+            fetch_object(&server, &roles, &key(name)).await,
+            ObjectOutcome::Failed(Code::WatchError),
+            "{name}"
+        );
+    }
+    assert_eq!(server.requests().len(), sent, "nothing else is sent");
+}
+
 const CERTIFICATES_TABLE: &str = r#"{
   "kind": "Table", "apiVersion": "meta.k8s.io/v1",
   "metadata": {"resourceVersion": "7"},

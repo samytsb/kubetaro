@@ -317,7 +317,7 @@ async fn get_metadata_unbounded(
     name: &str,
 ) -> GetOutcome {
     let built = resource
-        .object_path(namespace, name)
+        .read_path(namespace, name)
         .ok()
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_metadata(&collection, name).ok());
@@ -403,7 +403,7 @@ async fn get_object_unbounded(
     max_bytes: usize,
 ) -> GetOutcome {
     let built = resource
-        .object_path(namespace, name)
+        .read_path(namespace, name)
         .ok()
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_object(&collection, name).ok());

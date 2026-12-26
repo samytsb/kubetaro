@@ -30,7 +30,7 @@ pub struct ResourceSpec {
 /// A namespace or a name that cannot go in a URL path.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ResourcePathError {
-    /// Not a valid Kubernetes name (DNS subdomain characters only).
+    /// Not a name the request can carry.
     #[error("invalid name or namespace in a request path")]
     InvalidName,
     /// A namespace was given for a cluster-scoped resource.
@@ -129,19 +129,45 @@ impl ResourceSpec {
         }
     }
 
-    /// The path of one object (targeted metadata GETs).
+    /// The path of one object to change, or whose values or logs are read: its name has DNS
+    /// subdomain characters only. [`Self::read_path`] takes the other names too.
     pub fn object_path(
         &self,
         namespace: Option<&str>,
         name: &str,
     ) -> Result<String, ResourcePathError> {
         check_name(name)?;
+        self.read_path(namespace, name)
+    }
+
+    /// The path of one object to read: any name that is one segment of a path as it is
+    /// written. The names of RBAC hold `:` and capitals (`system:node`).
+    pub fn read_path(
+        &self,
+        namespace: Option<&str>,
+        name: &str,
+    ) -> Result<String, ResourcePathError> {
+        check_segment(name)?;
         Ok(format!("{}/{name}", self.collection_path(namespace)?))
     }
 }
 
-/// A Kubernetes object name or namespace: lower-case letters, digits, `-` and `.`, 1 to
-/// 253 bytes. Anything else could change the meaning of the URL.
+/// One segment of a path that needs no escape: 1 to 253 visible ASCII characters, none of
+/// which ends the segment or starts an escape, and not a relative segment.
+fn check_segment(name: &str) -> Result<(), ResourcePathError> {
+    let valid_length = !name.is_empty() && name.len() <= 253;
+    let valid_characters = name
+        .bytes()
+        .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'/' | b'%' | b'?' | b'#'));
+    if valid_length && valid_characters && name != "." && name != ".." {
+        Ok(())
+    } else {
+        Err(ResourcePathError::InvalidName)
+    }
+}
+
+/// A namespace, or the name most objects have (a DNS subdomain): lower-case letters, digits,
+/// `-` and `.`, 1 to 253 bytes.
 fn check_name(name: &str) -> Result<(), ResourcePathError> {
     let valid_length = !name.is_empty() && name.len() <= 253;
     let valid_characters = name.bytes().all(|byte| {
@@ -183,6 +209,16 @@ mod tests {
         assert_eq!(
             ResourceSpec::pods().object_path(Some("ns"), "../secrets"),
             Err(ResourcePathError::InvalidName)
+        );
+        let node = ResourceSpec::cluster_secret_stores("v1");
+        assert_eq!(
+            node.read_path(None, "system:Node").unwrap(),
+            "/apis/external-secrets.io/v1/clustersecretstores/system:Node"
+        );
+        assert_eq!(
+            node.object_path(None, "system:Node"),
+            Err(ResourcePathError::InvalidName),
+            "not in a request that changes it"
         );
         assert_eq!(
             ResourceSpec::external_secrets("v1").api_version(),
