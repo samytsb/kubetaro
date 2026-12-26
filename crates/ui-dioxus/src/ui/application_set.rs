@@ -21,7 +21,7 @@ use super::detail::section;
 use crate::application_set::{
     self as logic, FEW_APPLICATIONS, Item, depth, few, items, state_word, waits,
 };
-use crate::argo_tabs::{List, MadeName, ROW, made_name};
+use crate::argo_tabs::{List, MadeName, ROW, made_cursor, made_name};
 use crate::clipboard;
 use crate::logs::line_window;
 use crate::state::DetailUi;
@@ -388,12 +388,18 @@ fn table(view: &View, state: &DetailUi, depth: &ApplicationSetDepth) -> Element 
         .any(|application| application.state.is_some());
     let at = state.argo.at(List::Made);
     let window = line_window(items.len(), at.top, at.height, ROW);
-    let cursor = state.argo.made.clone().or_else(|| {
-        items.iter().find_map(|item| match item {
-            Item::Made(application) => Some(made_name(application)),
+    let made = items
+        .iter()
+        .enumerate()
+        .filter_map(|(place, item)| match item {
+            Item::Made(application) => Some((place, application)),
             Item::Stage(_) | Item::NoStage => None,
-        })
-    });
+        });
+    let names = made
+        .clone()
+        .map(|(_, application)| (application.namespace.as_deref(), application.name.as_str()));
+    let chosen = made_cursor(names, state.argo.made.as_ref());
+    let cursor = made.map(|(place, _)| place).nth(chosen);
     let rows: Vec<Element> = items
         .iter()
         .enumerate()
@@ -403,7 +409,7 @@ fn table(view: &View, state: &DetailUi, depth: &ApplicationSetDepth) -> Element 
             Item::Stage(step) => stage_row(view, depth, index, *step),
             Item::NoStage => no_stage_row(view, index),
             Item::Made(application) => {
-                let selected = cursor.as_ref() == Some(&made_name(application));
+                let selected = cursor == Some(index);
                 made_row(view, index, application, steps, selected)
             }
         })

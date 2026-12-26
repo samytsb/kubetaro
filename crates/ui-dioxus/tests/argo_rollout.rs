@@ -425,6 +425,24 @@ fn the_applications_are_shown_by_step() {
     assert!(!html.contains("aps-stage"));
 }
 
+/// The Application under the keyboard cursor was deleted: the first one is highlighted, the
+/// one Enter opens.
+#[test]
+fn an_application_the_set_deleted_leaves_the_highlight_on_the_first_one() {
+    for made in [None, Some((Some("argocd".to_string()), "gone".to_string()))] {
+        let ui = on(application_set(), DetailTab::Applications, |argo| {
+            argo.made = made.clone();
+        });
+        let html = page("application-set-gone", sets::fixture(by_steps()), ui);
+        let rows: Vec<bool> = html
+            .split("class=\"row ag-grid aps-grid")
+            .skip(1)
+            .map(|row| row[..row.find('>').expect("its tag")].contains(" sel\""))
+            .collect();
+        assert_eq!(rows, [true, false, false, false, false], "{made:?}");
+    }
+}
+
 #[test]
 fn every_other_state_has_its_page() {
     let html = overview(
