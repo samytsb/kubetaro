@@ -81,7 +81,7 @@ impl Refusals {
     }
 
     /// Notes `read` when it is a refusal.
-    pub(crate) fn note_read(&mut self, read: &ChainRead, namespace: Option<&str>) {
+    pub fn note_read(&mut self, read: &ChainRead, namespace: Option<&str>) {
         if let ChainRead::Forbidden { verb, resource } = read {
             let verb = if verb == "list" { "list" } else { "get" };
             let asked = (verb, resource.clone(), namespace.map(str::to_string));
