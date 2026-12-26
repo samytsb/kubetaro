@@ -282,7 +282,7 @@ fn the_rights_are_those_kubectl_says() {
     assert!(held(&who.people, &Account::user("dev")), "{who:#?}");
     assert!(held(&who.service_accounts, &account), "{who:#?}");
 
-    // What the account can do, and nothing else.
+    // What the account can do: its Role, and what every account may.
     let report = access(
         &mut session,
         AccessQuery::Account {
@@ -294,8 +294,22 @@ fn the_rights_are_those_kubectl_says() {
         panic!("{report:?}");
     };
     assert!(!answer.unlimited);
-    assert_eq!(answer.rows.len(), 1, "{answer:#?}");
-    let row = &answer.rows[0];
+    let (every, own): (Vec<_>, Vec<_>) = answer.rows.iter().partition(|row| {
+        let mut sources = row.sources.iter();
+        sources.all(|source| source.group.is_some())
+    });
+    // Kubernetes lets every account ask about itself, and says by which group.
+    let mut sources = every.iter().flat_map(|row| &row.sources);
+    assert!(
+        sources.any(|source| {
+            source.binding.name == "system:basic-user"
+                && source.group.as_deref() == Some("system:authenticated")
+        }),
+        "{answer:#?}"
+    );
+    let [row] = own.as_slice() else {
+        panic!("one row of its own: {answer:#?}");
+    };
     assert_eq!(
         row.group,
         RightGroup::Sensitive(SensitiveRight::ReadSecrets)

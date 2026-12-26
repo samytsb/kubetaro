@@ -63,10 +63,17 @@ fn exec(pod: &ObjectKey, shell: ExecShellChoice) -> ProtectedAction {
 }
 
 /// Sends `command`, and waits for the tab it opens.
-fn open_tab(session: &Session, command: Command) -> ShellId {
+fn open_tab(session: &mut Session, command: Command) -> ShellId {
     let shells = session.host.shells();
     let known: Vec<ShellId> = shells.list().iter().map(|shell| shell.id).collect();
     session.send(command);
+    let answer = session.next("the answer", LONG, |event| {
+        matches!(
+            event,
+            Event::ShellOpened { .. } | Event::ExecUnavailable { .. } | Event::ExecFailed { .. }
+        )
+    });
+    assert!(matches!(answer, Event::ShellOpened { .. }), "{answer:?}");
     until("a new tab", LONG, || {
         let list = shells.list();
         let shell = list.iter().find(|shell| !known.contains(&shell.id))?;
@@ -75,7 +82,7 @@ fn open_tab(session: &Session, command: Command) -> ShellId {
 }
 
 /// Sends `command`, and waits for the shell in its tab.
-fn open(session: &Session, command: Command) -> ShellId {
+fn open(session: &mut Session, command: Command) -> ShellId {
     let id = open_tab(session, command);
     until("the shell", LONG, || {
         let list = session.host.shells().list();
@@ -145,7 +152,7 @@ fn a_shell_opens_in_a_container() {
     let facts = popup.exec.as_ref().expect("the program");
     assert!(facts.in_app());
     let id = open(
-        &session,
+        &mut session,
         Command::OpenShell {
             request: popup.request,
         },
@@ -213,7 +220,7 @@ fn a_debug_container_sees_the_processes_and_leaves() {
         panic!("{read:?}");
     };
     assert!(facts.joins && facts.running.is_empty());
-    let first = open(&session, add(request));
+    let first = open(&mut session, add(request));
     // The process of the container beside it.
     say(&session, first, "ps | grep 'htt[p]d'");
     wait_text(&session, first, "httpd -f -p 8080");
@@ -234,7 +241,7 @@ fn a_debug_container_sees_the_processes_and_leaves() {
     assert_eq!(facts.running.len(), 1);
     assert_eq!(facts.running[0].name, name);
     let second = open(
-        &session,
+        &mut session,
         Command::OpenDebugShell {
             request,
             choice: DebugChoice::Enter {
@@ -299,7 +306,7 @@ fn a_strict_namespace_takes_the_restricted_debug_container_only() {
 
     // The policy refuses the usual one, and the tab says that it is a policy.
     let (request, _) = debug(&mut session, &pod, ExecShellChoice::KubectlDebug);
-    let refused = open_tab(&session, add(request));
+    let refused = open_tab(&mut session, add(request));
     let end = end_of(&session, refused);
     assert!(
         matches!(
@@ -316,7 +323,7 @@ fn a_strict_namespace_takes_the_restricted_debug_container_only() {
     let DebugRead::Ready(facts) = read else {
         panic!("{read:?}");
     };
-    let id = open(&session, add(request));
+    let id = open(&mut session, add(request));
     say(&session, id, "echo user=$(id -u).");
     wait_text(&session, id, &format!("user={}.", facts.user));
     say(&session, id, "exit");
@@ -582,9 +589,10 @@ fn a_port_forward_comes_back_when_its_pod_is_replaced() {
     let state = |session: &Session| {
         let forwards = session.host.status().forwards;
         let forward = forwards.into_iter().find(|forward| forward.id == id);
-        forward.expect("its row").state
+        forward.map(|forward| forward.state)
     };
-    until("the forward", LONG, || match state(&session) {
+    // The event comes a moment before the list that holds the row.
+    until("the forward", LONG, || match state(&session)? {
         ForwardState::Active => Some(()),
         ForwardState::Failed { stderr, .. } => panic!("{stderr:?}"),
         _ => None,
@@ -596,11 +604,11 @@ fn a_port_forward_comes_back_when_its_pod_is_replaced() {
     kubectl(&["-n", ns, "delete", "pod", &first[0]]);
     let answers = until("the new Pod to answer", LONG, || get(local));
     assert_ne!(answers, first[0]);
-    assert_eq!(state(&session), ForwardState::Active);
+    assert_eq!(state(&session), Some(ForwardState::Active));
 
     session.send(Command::StopPortForward { id });
     until("the end of the forward", LONG, || {
-        (state(&session) == ForwardState::Stopped).then_some(())
+        (state(&session) == Some(ForwardState::Stopped)).then_some(())
     });
     assert_eq!(get(local), None);
     session.end(&[]);
