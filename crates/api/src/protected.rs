@@ -109,6 +109,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::ApplicationRollback;
 use crate::argo_rollout::{ROLLOUTS, RolloutFacts, RolloutOrder};
+use crate::compliance::{PolicyFacts, PolicyOrder};
 use crate::debug_shell::DebugFacts;
 use crate::deletion::FinalizerFacts;
 use crate::edit::EditFacts;
@@ -361,6 +362,16 @@ pub enum ProtectedAction {
         /// The order.
         order: RolloutOrder,
     },
+    /// Change one rule of Kyverno or of Gatekeeper ("Changer le mode", "Faire une
+    /// exception…", "Retirer…" of a namespace a constraint leaves out): the popup reads the
+    /// rule; once confirmed, one more read, then one request, for the version of the rule
+    /// the popup showed (`kd_core::compliance`).
+    OrderPolicy {
+        /// The rule.
+        object: ObjectKey,
+        /// The change.
+        order: PolicyOrder,
+    },
     /// Drain one Node in the system terminal ("Drainer…"), like the shell of `s`: once
     /// confirmed in the popup, `kubectl drain <node> --ignore-daemonsets
     /// --delete-emptydir-data` runs in a terminal, with the context and the kubeconfig
@@ -469,6 +480,7 @@ impl ProtectedAction {
             | ProtectedAction::RollBackApplication { object, .. }
             | ProtectedAction::RemoveFinalizer { object, .. }
             | ProtectedAction::OrderRollout { object, .. }
+            | ProtectedAction::OrderPolicy { object, .. }
             | ProtectedAction::ForceDelete { object }
             | ProtectedAction::Drain { object, .. } => object,
         }
@@ -539,6 +551,10 @@ impl ProtectedAction {
                     && object.namespace.is_some()
                     && !object.name.is_empty()
             }
+            // Only the host knows the kinds of rules: a model of Gatekeeper makes new ones.
+            ProtectedAction::OrderPolicy { object, .. } => {
+                matches!(object.kind, Kind::Resource(_)) && !object.name.is_empty()
+            }
             ProtectedAction::RemoveFinalizer { object, finalizer } => {
                 object.kind != Kind::Owner && !object.name.is_empty() && !finalizer.is_empty()
             }
@@ -598,8 +614,8 @@ impl ProtectedAction {
     }
 
     /// Whether the action is a scale, a restart, a cordon, a suspend, a trigger, the
-    /// request an operator carries out (refresh, sync, resync, renew), a rollback, or a
-    /// finalizer taken away: one
+    /// request an operator carries out (refresh, sync, resync, renew), a rollback, a change of
+    /// a rule, or a finalizer taken away: one
     /// simple write
     /// of one object whose target the host resolves from what it holds
     /// ([`ConfirmationRequest::write`]).
@@ -619,6 +635,7 @@ impl ProtectedAction {
                 | ProtectedAction::RollBackApplication { .. }
                 | ProtectedAction::RemoveFinalizer { .. }
                 | ProtectedAction::OrderRollout { .. }
+                | ProtectedAction::OrderPolicy { .. }
         )
     }
 }
@@ -761,6 +778,10 @@ pub struct WriteFacts {
     /// read is awaited (nothing can be confirmed yet), and for the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollout: Option<Box<RolloutFacts>>,
+    /// What a change of a rule does, read from it when the popup opens. `None` while that
+    /// read is awaited (nothing can be confirmed yet), and for the other actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<Box<PolicyFacts>>,
     /// What may undo the change, in display order (a scale, a suspend or a resume).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<WriteNote>,

@@ -36,16 +36,19 @@ pub(crate) fn is_operator_action(action: &ProtectedAction) -> bool {
             | ProtectedAction::RollBackApplication { .. }
             | ProtectedAction::RemoveFinalizer { .. }
             | ProtectedAction::OrderRollout { .. }
+            | ProtectedAction::OrderPolicy { .. }
     )
 }
 
-/// The target of `action`, or why there is none (a code and its params).
+/// The target of `action`, or why there is none (a code and its params). `read`: the uid a
+/// page read itself.
 pub(crate) fn resolve(
     engine: &Engine,
     kinds: &KindHost,
     action: &ProtectedAction,
+    read: Option<String>,
 ) -> Result<WriteTarget, (Code, Params)> {
-    let held = HeldIndex::of(kinds, [action.object()]);
+    let held = HeldIndex::of(kinds, [action.object()]).with_uid(read);
     resolve_in(engine, kinds, action, &held)
 }
 
@@ -80,6 +83,7 @@ pub(super) fn resolve_in(
         application: None,
         finalizer: None,
         rollout: None,
+        policy: None,
         notes: Vec::new(),
     };
     if target.object().path().is_none() {

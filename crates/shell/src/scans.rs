@@ -135,13 +135,13 @@ pub(crate) struct Sees<'a> {
 
 impl Sees<'_> {
     /// Whether the cluster said what it serves, or that it will not.
-    fn knows_kinds(&self) -> bool {
+    pub(crate) fn knows_kinds(&self) -> bool {
         let kinds = self.kinds.kinds();
         kinds.discovered_at.is_some() || kinds.failure.is_some()
     }
 
     /// Whether the Pods are there, or will not come.
-    fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.holds_pods
             || self.state.freshness.iter().any(|(scope, freshness)| {
                 scope.kind == Kind::Pod && matches!(freshness, Freshness::Forbidden { .. })
@@ -591,7 +591,7 @@ impl ScansHost {
 }
 
 /// Whether what was read at `at` must be read again. The clock may go back.
-fn is_old(at: UnixMillis, now: UnixMillis) -> bool {
+pub(crate) fn is_old(at: UnixMillis, now: UnixMillis) -> bool {
     now < at || now - at >= FRESH_MS
 }
 

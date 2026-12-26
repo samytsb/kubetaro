@@ -103,6 +103,8 @@ pub mod palette;
 pub mod pod_files;
 // The shells of the panel: list, draw, type (plain data; `shell_sessions` holds them).
 pub mod pod_shell;
+// The rules the page "Compliance" starts a new one from (uses kd-core `compliance`).
+pub mod policy_models;
 // The upgrade and the roll back of a Helm release (plain data; `helm_changes` holds them).
 pub mod release_changes;
 // The names of the stories of the dataset the testkit serves (tests only).
@@ -165,6 +167,8 @@ mod talk;
 mod sizing;
 // What to settle before an upgrade of the cluster (uses kd-core `upgrade`).
 mod upgrade;
+// The rules of Kyverno and of Gatekeeper, and who breaks them (uses kd-core `compliance`).
+mod compliance;
 // What Trivy Operator and the policy engines wrote about what runs (uses kd-core `scans`).
 mod scans;
 // Two namespaces, of one cluster or of two, side by side (uses kd-core `compare`).

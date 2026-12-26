@@ -60,6 +60,7 @@ pub mod changes;
 pub mod clusters;
 pub mod codes;
 pub mod compare;
+pub mod compliance;
 pub mod create;
 pub mod debug_shell;
 pub mod deletion;
@@ -795,6 +796,7 @@ impl Catalog {
             | kd_api::ProtectedAction::RollBackApplication { .. }
             | kd_api::ProtectedAction::ForceDelete { .. }
             | kd_api::ProtectedAction::OrderRollout { .. }
+            | kd_api::ProtectedAction::OrderPolicy { .. }
             | kd_api::ProtectedAction::Drain { .. } => self.text(key),
         }
     }

@@ -73,10 +73,12 @@ pub(super) struct Violation {
     pub(super) message: String,
 }
 
-/// The items of a page of a list, and the token of the next one.
+/// The items of a page of a list, and the token of the next one. `None`: it is not a list, and
+/// that is not an empty one.
 pub(super) fn items(body: &[u8]) -> Option<(Vec<Value>, Option<String>)> {
     #[derive(Deserialize)]
     struct Page {
+        kind: String,
         #[serde(default)]
         metadata: PageMeta,
         items: Option<Vec<Value>>,
@@ -87,6 +89,9 @@ pub(super) fn items(body: &[u8]) -> Option<(Vec<Value>, Option<String>)> {
         next: Option<String>,
     }
     let page: Page = serde_json::from_slice(body).ok()?;
+    if !page.kind.ends_with("List") {
+        return None;
+    }
     let next = page.metadata.next.filter(|next| !next.is_empty());
     Some((page.items.unwrap_or_default(), next))
 }

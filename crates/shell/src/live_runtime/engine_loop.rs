@@ -33,6 +33,7 @@ use crate::argo_runs::ArgoRunsHost;
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
 use crate::compare::{CompareHost, CompareTask, compare_request};
+use crate::compliance::{ComplianceHost, is_compliance_command};
 use crate::deletion::DeletionHost;
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
@@ -208,6 +209,8 @@ pub(crate) struct EngineLoop {
     upgrade: UpgradeHost,
     /// What the scanners and the policy engines wrote.
     scans: ScansHost,
+    /// The rules of the policy engines.
+    compliance: ComplianceHost,
     /// Two sides, put side by side.
     compare: CompareHost,
     incident: IncidentHost,
@@ -302,6 +305,7 @@ impl EngineLoop {
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
             scans: ScansHost::new(),
+            compliance: ComplianceHost::new(),
             compare: CompareHost::new(),
             incident: IncidentHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
@@ -525,6 +529,19 @@ impl EngineLoop {
             }
         }
         let scans_sent = self.scans.flush(self.engine.generation(), &self.channels);
+        if self.compliance.is_open() {
+            let sees = crate::scans::Sees {
+                state: self.engine.state(),
+                holds_pods: self.engine.holds_pods(),
+                kinds: &self.kinds,
+            };
+            for task in self.compliance.tick(connected, sees, now) {
+                let _ = self.io.send(IoCommand::Compliance(task));
+            }
+        }
+        let compliance_sent = self
+            .compliance
+            .flush(self.engine.generation(), &self.channels);
         if let Some(task) = self.compare.tick(connected) {
             let _ = self.io.send(IoCommand::Compare(task));
         }
@@ -570,6 +587,7 @@ impl EngineLoop {
             || sizing_sent
             || upgrade_sent
             || scans_sent
+            || compliance_sent
             || compare_sent
             || incident_sent
             || forwards_sent
@@ -674,6 +692,14 @@ impl EngineLoop {
             }
             return;
         }
+        if is_compliance_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            let task = self.compliance.handle(&message.body, stale, system_now());
+            if let Some(task) = task {
+                let _ = self.io.send(IoCommand::Compliance(task));
+            }
+            return;
+        }
         if let Some(request) = compare_request(&message.body) {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.compare.handle(request, stale, system_now()) {
@@ -721,6 +747,7 @@ impl EngineLoop {
                         &self.engine,
                         &self.kinds,
                         object,
+                        self.compliance.uid_of(object),
                     )),
                     // Only the Pod whose page offers it: its Node does not answer.
                     Command::RequestProtectedAction {
@@ -755,6 +782,14 @@ impl EngineLoop {
                     } if !self.deletion.can_remove(object, finalizer) => {
                         Some(Err(super::operator_target::refused(object)))
                     }
+                    Command::RequestProtectedAction {
+                        action: action @ ProtectedAction::OrderPolicy { .. },
+                    } => Some(super::policy_io::target(
+                        &self.engine,
+                        &self.kinds,
+                        &self.compliance,
+                        action,
+                    )),
                     Command::RequestProtectedAction { action }
                         if super::operator_target::is_operator_action(action) =>
                     {
@@ -762,6 +797,7 @@ impl EngineLoop {
                             &self.engine,
                             &self.kinds,
                             action,
+                            None,
                         ))
                     }
                     Command::RequestProtectedAction { action } if action.is_write() => Some(
@@ -1164,6 +1200,7 @@ impl EngineLoop {
                 self.upgrade.session_ended();
                 self.incident.session_ended();
                 self.scans.session_ended();
+                self.compliance.session_ended();
                 self.end_compare();
                 self.rebuild(store, now);
             }
@@ -1237,6 +1274,14 @@ impl EngineLoop {
                 if matches!(input, ProtectedInput::Delete { .. }) {
                     self.deletion.acted(now);
                 }
+                if matches!(
+                    input,
+                    ProtectedInput::Write { .. }
+                        | ProtectedInput::Edit { .. }
+                        | ProtectedInput::Delete { .. }
+                ) {
+                    self.compliance.acted();
+                }
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
@@ -1261,6 +1306,7 @@ impl EngineLoop {
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
             EngineInput::Scans(input) => self.scans.apply(input, now),
+            EngineInput::Compliance(input) => self.compliance.apply(input, now),
             EngineInput::Compare(input) => self.compare.apply(input, now),
             EngineInput::Incident(input) => self.incident.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
@@ -1387,6 +1433,7 @@ impl EngineLoop {
                     self.upgrade.session_ended();
                     self.incident.session_ended();
                     self.scans.session_ended();
+                    self.compliance.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // Not before: the open cluster can get new credentials while the other one

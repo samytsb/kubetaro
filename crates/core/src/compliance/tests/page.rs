@@ -257,6 +257,51 @@ async fn a_right_that_is_missing_is_named_and_the_rest_goes_on() {
     assert_eq!(report.engines[0].guards, None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_is_not_a_list_is_not_an_empty_one() {
+    let table = json!({"kind": "Table", "metadata": {}, "rows": []}).to_string();
+    let path = format!("{OLD}/v1/clusterpolicies");
+    let server = server(vec![(path, FakeResponse::json(200, &table))]);
+    let found = read_definitions(&server, &PolicyKinds::of(&served(true, false)), &[]).await;
+    let missing: Vec<_> = found
+        .missing
+        .iter()
+        .map(|missing| (missing.plural.as_str(), missing.why))
+        .collect();
+    assert_eq!(missing, [("clusterpolicies", GapWhy::Failed)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_rules_of_other_namespaces_are_not_those_of_the_one_picked() {
+    let mut own = cluster_policy("own", "Audit");
+    own["kind"] = json!("Policy");
+    own["metadata"]["namespace"] = json!("web");
+    let everywhere = cluster_policy("labels", "Audit");
+    let server = server(vec![
+        (format!("{OLD}/v1/policies"), list_of(&[own])),
+        (format!("{OLD}/v1/clusterpolicies"), list_of(&[everywhere])),
+    ]);
+    let kinds = PolicyKinds::of(&served(true, false));
+    let found = read_definitions(&server, &kinds, &[]).await;
+    let names = |namespaces: &[String]| {
+        let report = plain(&found, Listed::Yes, namespaces);
+        let mut names: Vec<String> = report.rules.into_iter().map(|rule| rule.key.name).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&[]), ["labels", "own"]);
+    assert_eq!(names(&["shop".to_string()]), ["labels"]);
+
+    // The key of each finds its uid, and no other key does.
+    let report = plain(&found, Listed::Yes, &[]);
+    for rule in &report.rules {
+        assert_eq!(found.uid_of(&kinds, &rule.key).as_deref(), Some(UID));
+        let mut other = rule.key.clone();
+        other.name.push('2');
+        assert_eq!(found.uid_of(&kinds, &other), None);
+    }
+}
+
 // ---------------------------------------------------------------- Kyverno
 
 /// Kyverno with four rules, one of each family broken.

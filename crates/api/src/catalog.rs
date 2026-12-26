@@ -6,6 +6,7 @@
 //! [`crate::codes::Code::as_str`].
 
 use crate::argo_rollout::RolloutOrder;
+use crate::compliance::{PolicyMode, PolicyOrder};
 use crate::connection::{AccessLimitReason, ConnectionState, IdentityStatus};
 use crate::detail::{
     ConditionState, ContainerRole, ContainerStateView, DetailEventType, DetailTab, LogState,
@@ -283,6 +284,15 @@ pub fn protected_action_key(action: &ProtectedAction) -> &'static str {
             RolloutOrder::Retry => "protected.action.rollout_retry",
             RolloutOrder::Restart => "protected.action.rollout_restart",
         },
+        ProtectedAction::OrderPolicy { order, .. } => match order {
+            PolicyOrder::SetMode { mode } => match mode {
+                PolicyMode::Block => "protected.action.policy_block",
+                PolicyMode::Warn => "protected.action.policy_warn",
+                PolicyMode::Observe => "protected.action.policy_observe",
+            },
+            PolicyOrder::Except { .. } => "protected.action.policy_except",
+            PolicyOrder::Unexcept { .. } => "protected.action.policy_unexcept",
+        },
         ProtectedAction::ForceDelete { .. } => "protected.action.force_delete",
         ProtectedAction::Drain { .. } => "protected.action.drain",
     }
@@ -332,6 +342,11 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "protected.action.rollout_abort",
     "protected.action.rollout_retry",
     "protected.action.rollout_restart",
+    "protected.action.policy_block",
+    "protected.action.policy_warn",
+    "protected.action.policy_observe",
+    "protected.action.policy_except",
+    "protected.action.policy_unexcept",
     "protected.action.force_delete",
     "protected.action.drain",
     "exec.shell.settings",
@@ -538,7 +553,30 @@ mod tests {
             object: actions[0].object().clone(),
             order,
         });
-        let actions: Vec<ProtectedAction> = actions.into_iter().chain(orders).collect();
+        let modes = PolicyMode::ALL.map(|mode| PolicyOrder::SetMode { mode });
+        let exceptions = [
+            PolicyOrder::Except {
+                target: crate::compliance::ExceptionFor {
+                    namespace: "shop".to_string(),
+                    workload: None,
+                },
+                reason: "it moves".to_string(),
+            },
+            PolicyOrder::Unexcept {
+                namespace: "shop".to_string(),
+            },
+        ];
+        let changes =
+            modes
+                .into_iter()
+                .chain(exceptions)
+                .map(|order| ProtectedAction::OrderPolicy {
+                    object: actions[0].object().clone(),
+                    order,
+                });
+        let changes: Vec<ProtectedAction> = changes.collect();
+        let actions: Vec<ProtectedAction> =
+            actions.into_iter().chain(orders).chain(changes).collect();
         let mut seen = std::collections::BTreeSet::new();
         for action in &actions {
             assert!(PROTECTED_KEYS.contains(&protected_action_key(action)));

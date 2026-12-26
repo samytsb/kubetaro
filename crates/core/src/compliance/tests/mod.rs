@@ -4,6 +4,7 @@
 mod orders;
 mod page;
 mod rules;
+mod seen;
 
 use kd_api::compliance::*;
 use kd_api::resources::KindList;

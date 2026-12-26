@@ -2545,7 +2545,7 @@ mod tests {
                 match &object.target {
                     GroupTarget::Delete(target) => assert_eq!(
                         Ok(target),
-                        delete_target::resolve(&engine, kinds, &object.key).as_ref()
+                        delete_target::resolve(&engine, kinds, &object.key, None).as_ref()
                     ),
                     GroupTarget::Write(target) => assert_eq!(
                         Ok(target),

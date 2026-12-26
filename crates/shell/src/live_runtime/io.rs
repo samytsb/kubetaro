@@ -74,6 +74,7 @@ use super::approvals::FileApprovals;
 use super::argo_runs_io::ArgoRunsTasks;
 use super::assistant_io::{self, AssistantService, AssistantSession};
 use super::compare_io::CompareTasks;
+use super::compliance_io::ComplianceTasks;
 use super::deletion_io::DeletionTasks;
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
@@ -231,6 +232,7 @@ struct Io {
     upgrade: UpgradeTasks,
     /// The reads of the reports of the scanners and of the policy engines.
     scans: ScansTasks,
+    compliance: ComplianceTasks,
     /// The reads of the page that compares two sides.
     compare: CompareTasks,
     /// The log of the incident report.
@@ -277,6 +279,7 @@ impl Io {
         let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
         let scans = ScansTasks::new(context.inputs.clone());
+        let compliance = ComplianceTasks::new(context.inputs.clone());
         let compare = CompareTasks::new(context.inputs.clone());
         let incident = IncidentTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
@@ -326,6 +329,7 @@ impl Io {
             sizing,
             upgrade,
             scans,
+            compliance,
             compare,
             incident,
             applications,
@@ -761,6 +765,7 @@ impl Io {
         self.sizing.cancel();
         self.upgrade.cancel();
         self.scans.cancel();
+        self.compliance.cancel();
         self.compare.cancel();
         self.incident.cancel();
         self.applications.cancel();
@@ -830,6 +835,9 @@ impl Io {
                     }
                     Some(IoCommand::Incident(task)) => {
                         self.incident.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Compliance(task)) => {
+                        self.compliance.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Scans(task)) => {
                         self.scans.execute(task, self.cluster_session.as_ref());

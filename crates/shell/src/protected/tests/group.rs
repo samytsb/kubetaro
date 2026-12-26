@@ -534,6 +534,7 @@ fn a_write_group_sends_the_single_action_and_keeps_its_causes() {
         application: None,
         finalizer: None,
         rollout: None,
+        policy: None,
         notes: Vec::new(),
     };
     let action = GroupAction::Scale { replicas: 5 };

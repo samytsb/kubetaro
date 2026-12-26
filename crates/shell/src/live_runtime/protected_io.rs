@@ -56,6 +56,7 @@ use crossbeam_channel::Sender;
 use kd_api::application::ApplicationRollback;
 use kd_api::argo_rollout::{RolloutFacts, RolloutOrder};
 use kd_api::codes::param;
+use kd_api::compliance::PolicyOrder;
 use kd_api::debug_shell::{DebugEnd, DebugRead};
 use kd_api::deletion::FinalizerFacts;
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
@@ -80,11 +81,12 @@ use super::create_target::CreateTarget;
 use super::delete_target::DeleteTarget;
 use super::deletion_io;
 use super::edit_target::EditTarget;
+use super::policy_io::PolicyWrite;
 use super::shells_io::ShellTasks;
 use super::write_target::WriteTarget;
 use super::{
     ClusterSession, EngineInput, application_io, argo_runs_io, create_io, debug_io, operator_io,
-    rollout_io,
+    policy_io, rollout_io,
 };
 use crate::clock::system_now;
 use crate::exec_run::{ExecEnvironment, ExecOutcome, run_drain, run_exec};
@@ -573,6 +575,9 @@ impl ProtectedTasks {
                     &target,
                     &session,
                 ),
+                Sent::Policy { order, write } => {
+                    policy_io::order_send(&target, &order, &write, &session).await
+                }
                 Sent::Application { shown, prune, user } => application_io::rollback_answer(
                     kd_core::application::send_rollback(
                         &*session.transport,
@@ -658,6 +663,10 @@ impl ProtectedTasks {
                     let (status, facts) = argo_runs_io::order_read(&target, order, &session).await;
                     (status, facts.map(ReadFacts::Rollout))
                 }
+                ProtectedAction::OrderPolicy { order, .. } => {
+                    let (status, facts) = policy_io::order_read(&target, &order, &session).await;
+                    (status, facts.map(ReadFacts::Policy))
+                }
                 _ => {
                     let (status, facts) = operator_io::sync_read(&target, &session).await;
                     (status, facts.map(ReadFacts::Sync))
@@ -732,6 +741,13 @@ enum Sent {
         order: RolloutOrder,
         /// What the popup said.
         shown: Box<RolloutFacts>,
+    },
+    /// A change of a rule, as its popup showed it.
+    Policy {
+        /// The change.
+        order: PolicyOrder,
+        /// What it needs, and what the popup said.
+        write: Box<PolicyWrite>,
     },
     /// The rollback of an Application, as its popup showed it.
     Application {
@@ -809,6 +825,14 @@ fn write_of(
             Sent::Rollout {
                 order: *order,
                 shown: target.rollout.clone()?,
+            },
+        ),
+        ProtectedAction::OrderPolicy { order, .. } => (
+            policy_io::verb(order),
+            Code::WriteNoAnswer,
+            Sent::Policy {
+                order: order.clone(),
+                write: target.policy.clone()?,
             },
         ),
         ProtectedAction::RollBackApplication { prune, .. } => (

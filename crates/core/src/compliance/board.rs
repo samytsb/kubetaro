@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use kd_api::compliance::{
     COMPLIANCE_MAX_DEBTORS, COMPLIANCE_MAX_RULES, ComplianceReport, Debt, Debtor, ExceptionCovers,
     ExceptionPlace, ExceptionWorks, PolicyDoes, PolicyEngine, PolicyException, PolicyFamily,
-    PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicyUnknown,
+    PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicyTargets, PolicyUnknown,
 };
 use kd_api::resources::KindList;
 use kd_api::scans::{RuleObject, RuleOutcome, RuleSource, SCANS_MAX_OBJECTS, ScansReport};
@@ -134,6 +134,11 @@ impl<'a> Names<'a> {
     }
 }
 
+/// Whether there is something to respect in a rule that does this.
+fn checks(does: PolicyDoes) -> bool {
+    matches!(does, PolicyDoes::Checks | PolicyDoes::ChecksImages)
+}
+
 fn add(objects: &mut Objects, at: (Option<String>, Named), seen: Seen) {
     match objects.get_mut(&at) {
         Some(known) if seen.outcome < known.outcome => *known = seen,
@@ -182,13 +187,22 @@ impl ComplianceBoard<'_> {
             let Some(kind) = served.key_kind(rule.family, &rule.kind) else {
                 continue;
             };
+            // The rules may be those of every namespace.
+            let elsewhere = rule
+                .namespace
+                .as_ref()
+                .is_some_and(|own| !self.namespaces.is_empty() && !self.namespaces.contains(own));
+            if elsewhere {
+                continue;
+            }
             let key = ObjectKey {
                 kind,
                 namespace: rule.namespace.clone(),
                 name: rule.name.clone(),
             };
-            if rule.health == PolicyHealth::NotApplied {
-                // What it wrote before is the past.
+            // What it wrote before it stopped is the past; and an object that Kyverno has not
+            // changed yet "fails" the rule that changes it: it breaks nothing.
+            if rule.health == PolicyHealth::NotApplied || !checks(rule.does) {
                 own.clear();
             }
             let listed = self.violations(rule, &mut own);
@@ -363,7 +377,7 @@ impl ComplianceBoard<'_> {
         reports: &ScansReport,
     ) -> PolicyFinding {
         let left = reports.rules_read.left() > 0;
-        let why = if !matches!(rule.does, PolicyDoes::Checks | PolicyDoes::ChecksImages) {
+        let why = if !checks(rule.does) {
             PolicyUnknown::ChecksNothing
         } else if rule.health == PolicyHealth::NotApplied {
             PolicyUnknown::NotApplied
@@ -463,12 +477,26 @@ impl ComplianceBoard<'_> {
             offers: rule.offers.clone(),
             fixed: rule.fixed,
             health: rule.health.clone(),
-            targets: rule.targets.clone(),
+            targets: self.targets(rule),
             manager: rule.manager.clone(),
             exceptions,
             finding,
             objects,
         }
+    }
+
+    /// What a rule looks at. The second family of Kyverno names the kinds by their plural.
+    fn targets(&self, rule: &Definition) -> PolicyTargets {
+        let mut targets = rule.targets.clone();
+        if rule.family == PolicyFamily::Kyverno {
+            for own in &mut targets.kinds {
+                let served = self.kinds.kinds.iter().find(|kind| kind.plural == *own);
+                if let Some(kind) = served {
+                    own.clone_from(&kind.name);
+                }
+            }
+        }
+        targets
     }
 
     /// Whether an exception does something now.

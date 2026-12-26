@@ -35,6 +35,7 @@ pub struct Exception {
     pub(super) family: PolicyFamily,
     pub(super) namespace: String,
     pub(super) name: String,
+    pub(super) uid: String,
     /// The rules it is for.
     pub(super) rules: Vec<PolicyRef>,
     pub(super) covers: ExceptionCovers,

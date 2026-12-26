@@ -29,6 +29,7 @@ fn target() -> WriteTarget {
         application: None,
         finalizer: None,
         rollout: None,
+        policy: None,
         notes: Vec::new(),
     }
 }

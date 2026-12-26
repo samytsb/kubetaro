@@ -11,13 +11,13 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use futures_util::stream;
-use kd_api::Kind;
 use kd_api::compliance::{
     ComplianceGap, ComplianceRead, GATEKEEPER_TEMPLATES, GATEKEEPER_TEMPLATES_GROUP,
     KYVERNO_EXCEPTIONS, PolicyEngine, PolicyFamily, PolicyTool, is_policy,
 };
 use kd_api::resources::KindList;
 use kd_api::upgrade::GapWhy;
+use kd_api::{Kind, ObjectKey};
 use serde_json::Value;
 
 use super::exception::Exception;
@@ -213,6 +213,36 @@ impl Definitions {
     /// Whether there is none.
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
+    }
+
+    /// The uid of a rule or of an exception; `kinds` are those they were read of.
+    pub fn uid_of(&self, kinds: &PolicyKinds, object: &ObjectKey) -> Option<String> {
+        let role = kinds
+            .kinds
+            .iter()
+            .find(|kind| kind.kind == object.kind)
+            .map(|kind| (kind.role, kind.name.as_str()))?;
+        let uid = match role {
+            (Role::Rule(family), kind) => {
+                let rule = self.rules.iter().find(|rule| {
+                    rule.family == family
+                        && rule.kind == kind
+                        && rule.name == object.name
+                        && rule.namespace == object.namespace
+                })?;
+                &rule.uid
+            }
+            (Role::Exception(family), _) => {
+                let exception = self.exceptions.iter().find(|exception| {
+                    exception.family == family
+                        && exception.name == object.name
+                        && object.namespace.as_ref() == Some(&exception.namespace)
+                })?;
+                &exception.uid
+            }
+            (Role::Template, _) => return None,
+        };
+        (!uid.is_empty()).then(|| uid.clone())
     }
 
     /// The namespace `tool` runs in.

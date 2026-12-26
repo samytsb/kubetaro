@@ -15,6 +15,7 @@ use crate::changes::{ChangeList, ChangeQuery};
 use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::compare::{CompareReport, CompareRequest};
+use crate::compliance::ComplianceReport;
 use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::create::{CreateConfirmation, CreateProblem, CreateProgress, CreateReport};
 use crate::deletion::DeletionState;
@@ -559,6 +560,19 @@ pub enum Command {
     },
     /// Reads the reports about the object of the tab again.
     RefreshWorkloadScans,
+    /// Asks the rules of Kyverno and of Gatekeeper and who breaks them
+    /// ([`crate::compliance`]); answered with [`Event::ComplianceUpdated`]. The cluster is
+    /// read when nothing is, or something old.
+    AskCompliance {
+        /// The namespaces picked; empty: all of them.
+        namespaces: Vec<String>,
+    },
+    /// Reads the rules and the reports again.
+    RefreshCompliance,
+    /// Reads the next whole reports, on a click of the user.
+    ReadMoreCompliance,
+    /// The page of the rules is closed: what is being read for it stops. Never stale.
+    LeaveCompliance,
     /// What the page that compares two sides asks ([`crate::compare`]); answered with
     /// [`Event::CompareUpdated`]. [`CompareRequest::Leave`] is never stale.
     Compare {
@@ -1210,6 +1224,12 @@ pub enum Event {
     ScansUpdated {
         /// What the page shows.
         report: Box<ScansReport>,
+    },
+    /// The answer to [`Command::AskCompliance`]: sent at once with what is known, then each
+    /// time a part of the reading ends.
+    ComplianceUpdated {
+        /// What the page shows.
+        report: Box<ComplianceReport>,
     },
     /// The answer to [`Command::AskWorkloadScans`]: sent at once, then when its reports are read.
     WorkloadScansUpdated {
@@ -2036,6 +2056,7 @@ mod tests {
                 application: None,
                 finalizer: None,
                 rollout: None,
+                policy: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

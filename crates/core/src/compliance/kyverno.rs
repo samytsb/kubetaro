@@ -458,6 +458,7 @@ pub(super) fn read_exception(object: &Value, family: PolicyFamily) -> Option<Exc
     Some(Exception {
         family,
         name: raw(object, "/metadata/name")?.to_string(),
+        uid: raw(object, "/metadata/uid").unwrap_or_default().to_string(),
         namespace,
         rules,
         covers,

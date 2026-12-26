@@ -188,6 +188,7 @@ pub fn scale_confirmation(
             application: None,
             finalizer: None,
             rollout: None,
+            policy: None,
             notes,
         }),
         ..confirmation(request, action)
@@ -210,6 +211,7 @@ pub fn restart_confirmation(request: u64) -> ConfirmationRequest {
             application: None,
             finalizer: None,
             rollout: None,
+            policy: None,
             notes: Vec::new(),
         }),
         ..confirmation(request, action)
@@ -358,6 +360,7 @@ pub fn write_confirmation(
             application: None,
             finalizer: None,
             rollout: None,
+            policy: None,
             notes,
         }),
         ..confirmation(request, action)
