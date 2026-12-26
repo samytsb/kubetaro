@@ -550,6 +550,50 @@ async fn events_are_read_newest_first_without_their_tokens() {
     assert_eq!(events[1].message.as_deref(), Some("ok"));
 }
 
+/// An `EventList` of the Events numbered `numbers`, one second apart, in the order of their
+/// names; `next` gives the page after it.
+fn event_page(numbers: std::ops::Range<u32>, next: &str) -> FakeResponse {
+    let items: Vec<serde_json::Value> = numbers
+        .map(|number| {
+            serde_json::json!({
+                "metadata": {"name": format!("web.{number:03}"), "namespace": "shop"},
+                "type": "Normal", "reason": format!("Step{number}"), "count": 1,
+                "lastTimestamp": format!("2026-11-10T10:{:02}:{:02}Z", number / 60, number % 60),
+            })
+        })
+        .collect();
+    let page = serde_json::json!({"kind": "EventList", "apiVersion": "v1",
+        "metadata": {"continue": next}, "items": items});
+    FakeResponse::json(200, &page.to_string())
+}
+
+/// The tab has every Event of the object, and so has its count: the pages come in the order of
+/// the names, the newest one can be in the last.
+#[tokio::test]
+async fn every_page_of_the_events_is_read() {
+    let events = "/api/v1/namespaces/shop/events";
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(events).query("continue", "next+page"),
+        event_page(25..30, ""),
+    );
+    server.always(RouteMatch::get(events), event_page(0..25, "next+page"));
+    let read = fetch_events(&server, "u-web", Some("shop")).await;
+    let reasons: Vec<&str> = (read.iter())
+        .filter_map(|event| event.reason.as_deref())
+        .collect();
+    let newest_first: Vec<String> = (0..30)
+        .rev()
+        .map(|number| format!("Step{number}"))
+        .collect();
+    assert_eq!(reasons, newest_first);
+    let asked = server.requests_to(events);
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|request| {
+        request.query_value("fieldSelector").as_deref() == Some("involvedObject.uid=u-web")
+    }));
+}
+
 /// The message of a condition, and the one of an Event opened from the list of the Events.
 #[test]
 fn the_messages_of_a_detail_lose_their_tokens() {

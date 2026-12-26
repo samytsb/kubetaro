@@ -49,7 +49,8 @@ use super::table::{
 use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_event_list};
 use crate::detail::event_view;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
-use crate::model::Interner;
+use crate::model::wire::split_list;
+use crate::model::{EventCompact, Interner};
 use crate::watch::{GetOutcome, MIN_HEALTHY_WATCH, get_metadata, get_object};
 
 /// `Accept` of the lists and watches of the generic browser.
@@ -81,9 +82,6 @@ const MIN_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Longest backoff after a failure.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
-
-/// Most Events shown in the "Événements" tab.
-const MAX_EVENTS: usize = 20;
 
 /// The resource of a kind of the generic browser.
 pub fn resource_spec(kind: &ResourceKind) -> ResourceSpec {
@@ -636,7 +634,8 @@ pub async fn fetch_object(
 }
 
 /// Lists the Events about one object (`fieldSelector=involvedObject.uid=<uid>`), newest
-/// first, at most 20. A failure gives no Event.
+/// first, page after page: they come in the order of their names. A failure gives those read
+/// before it.
 pub async fn fetch_events(
     transport: &dyn ApiTransport,
     uid: &str,
@@ -646,33 +645,39 @@ pub async fn fetch_events(
     let Ok(collection) = spec.collection_path(namespace) else {
         return Vec::new();
     };
-    let params = ListParams {
+    let mut params = ListParams {
         field_selector: Some(format!("involvedObject.uid={uid}")),
-        limit: Some(100),
+        limit: Some(KIND_PAGE_SIZE),
         ..ListParams::default()
     };
-    let Ok(mut request) = Request::new(&collection).list(&params) else {
-        return Vec::new();
-    };
-    if finish(&mut request, "application/json", "Metadata", &[]).is_err() {
-        return Vec::new();
+    let mut events = Vec::new();
+    loop {
+        let Ok(mut request) = Request::new(&collection).list(&params) else {
+            break;
+        };
+        if finish(&mut request, "application/json", "Metadata", &[]).is_err() {
+            break;
+        }
+        let Ok(body) = exchange(transport, request).await else {
+            break;
+        };
+        let Some((page, next)) = events_of(&body) else {
+            break;
+        };
+        events.extend(page);
+        if next.is_none() {
+            break;
+        }
+        params.continue_token = next;
     }
-    match exchange(transport, request).await {
-        Ok(body) => events_of(&body),
-        Err(_) => Vec::new(),
-    }
+    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+    events.iter().map(event_view).collect()
 }
 
-/// The Events of an `EventList`, newest first, at most 20: those of a Pod read the same.
-fn events_of(body: &[u8]) -> Vec<DetailEvent> {
-    let Ok(json) = std::str::from_utf8(body) else {
-        return Vec::new();
-    };
-    let Ok(list) = decode_event_list(json, &mut Interner::new()) else {
-        return Vec::new();
-    };
-    let mut events = list.items;
-    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
-    events.truncate(MAX_EVENTS);
-    events.iter().map(event_view).collect()
+/// The Events of one page of an `EventList`, and the token of the next one.
+fn events_of(body: &[u8]) -> Option<(Vec<EventCompact>, Option<String>)> {
+    let json = std::str::from_utf8(body).ok()?;
+    let list = decode_event_list(json, &mut Interner::new()).ok()?;
+    let next = split_list(json).ok()?.metadata.continue_token;
+    Some((list.items, next.filter(|token| !token.is_empty())))
 }
