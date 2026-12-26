@@ -4,3 +4,9 @@
 # Public SHA-256 of two release files, in variables that had "SECRETS" in their name.
 25b922db7880bd1649e2ea684b68d353ff1a54b3:tests/kind/tools.env:generic-api-key:27
 25b922db7880bd1649e2ea684b68d353ff1a54b3:tests/kind/tools.env:generic-api-key:29
+
+# Made-up values of the tests that check that a secret is hidden: a token whose content is
+# {"sub":"1234"}, the letters of the alphabet after "ghp_", and a private key that says "short".
+61ffc1af9fbd6902ceda6c9c5203fcb7d0f56748:crates/core/src/scans/tests.rs:jwt:734
+469ea9d3696709ab1ab8b1f08e6e2039f2934913:crates/catalog/src/incident/tests.rs:github-pat:117
+444525adecec2df11d30daef088499209293659a:crates/core/src/incident/tests.rs:private-key:448
