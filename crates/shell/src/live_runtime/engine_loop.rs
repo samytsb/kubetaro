@@ -1556,6 +1556,12 @@ impl EngineLoop {
         engine.restore_usage(self.engine.take_usage());
         // The issues resolved today belong to the context, not to the partition.
         engine.restore_issue_memory(self.engine.issue_memory());
+        // Asked of the engine that held it: the new one knows no object of a generic table.
+        let detail = self
+            .detail
+            .open_key()
+            .filter(|key| !self.kinds.answers_detail(key, &self.engine))
+            .cloned();
         self.engine = engine;
         self.claim = claim;
         self.store_check.rearm(now);
@@ -1575,12 +1581,7 @@ impl EngineLoop {
                     .clone()
                     .map(|start| Command::RequestChain { start }),
             )
-            .chain(
-                self.detail
-                    .open_key()
-                    .cloned()
-                    .map(|key| Command::OpenDetail { key }),
-            )
+            .chain(detail.map(|key| Command::OpenDetail { key }))
             .chain(
                 self.overview
                     .map(|range| Command::SubscribeOverview { range }),
@@ -1818,6 +1819,7 @@ impl WakeDetector {
 mod tests {
     use crossbeam_channel::unbounded;
     use kd_api::connection::{ConnectionFailure, IdentityStatus};
+    use kd_api::detail::DetailPresence;
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};
     use kd_api::resources::ResourceId;
     use kd_api::view::CheckChange;
@@ -2402,6 +2404,32 @@ mod tests {
             )),
             "{events:?}"
         );
+    }
+
+    /// The object of a generic table is not the engine's to look for: the new engine would
+    /// say that it does not exist.
+    #[test]
+    fn a_rebuild_leaves_the_detail_of_a_generic_object_as_it_is() {
+        let (mut engine_loop, _io) = connected_loop();
+        let now = system_now();
+        let generation = engine_loop.engine.generation();
+        let deployments = Kind::Resource(ResourceId::of("apps", "deployments"));
+        let key = ObjectKey::namespaced(deployments, "payments", "api");
+        ui(
+            &mut engine_loop,
+            generation,
+            Command::OpenDetail { key: key.clone() },
+        );
+        engine_loop.apply_input(EngineInput::Rebuild { store: None }, now);
+        let missing: Vec<Event> = events_of(&mut engine_loop, now + 1_000)
+            .into_iter()
+            .filter(|event| {
+                matches!(event, Event::DetailUpdated { detail }
+                    if detail.presence == DetailPresence::NotFound)
+            })
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        assert_eq!(engine_loop.detail.open_key(), Some(&key));
     }
 
     #[test]
