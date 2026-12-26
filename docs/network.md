@@ -176,8 +176,10 @@ The app sends these requests for as long as a context is connected, on any scree
 - **The CPU and memory used.** When discovery lists `metrics.k8s.io` (metrics-server), two
   GETs, `/apis/metrics.k8s.io/v1beta1/nodes` and `/apis/metrics.k8s.io/v1beta1/pods`,
   every 30 s, or every minute above 1 000 Pods.
-  - When discovery does not list it, no request is sent. When discovery failed, one try
-    tells; a cluster that does not serve it is asked again every 5 minutes.
+  - When discovery does not list it, neither is sent. When discovery failed, one try tells.
+  - While the cluster does not serve it, one GET of `/apis/metrics.k8s.io/v1beta1` every 5
+    minutes (a few hundred bytes) tells whether it does now, so that a metrics-server
+    installed or started later is found. It stops at the first answer.
   - When the Pods of every namespace are refused (403), they are read in the namespaces the
     app watches, one GET each (`/apis/metrics.k8s.io/v1beta1/namespaces/<ns>/pods`), at
     most about twelve requests a minute. A refused read is asked again after skipping ten

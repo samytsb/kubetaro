@@ -2267,6 +2267,9 @@ its limit are in the object itself, and need no metrics-server. A Pod whose cont
 not all have a limit has none; neither has a workload with such a Pod. A reading that
 fails keeps the last numbers for five turns, then they are not shown any more. Nothing
 that was not measured is drawn as a zero: a time without a reading is a hole in the curve.
+A cluster without metrics-server, or whose metrics-server is down, at the connection or
+later, is looked at again every 5 minutes with one light request: the columns and the charts
+come with its first answer, without a new connection.
 
 **M2. In the lists.** The Pods and the Nodes have two columns, "CPU" and "Mémoire", before
 "Nœud" and before the age. They come with the first reading: a cluster without
