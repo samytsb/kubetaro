@@ -17,7 +17,7 @@ const MIRROR: &str = "kubernetes.io/config.mirror";
 
 /// One page of a list.
 #[derive(Debug, Deserialize)]
-pub(super) struct Page<T> {
+pub(crate) struct Page<T> {
     /// `NodeList`: proves that this is a list.
     #[serde(default)]
     kind: String,
@@ -35,7 +35,7 @@ struct PageMeta {
 
 impl<T: for<'de> Deserialize<'de>> Page<T> {
     /// The objects of `body` and the token of the next page. `None`: not a list.
-    pub(super) fn read(body: &[u8]) -> Option<(Vec<T>, Option<String>)> {
+    pub(crate) fn read(body: &[u8]) -> Option<(Vec<T>, Option<String>)> {
         let page: Page<T> = serde_json::from_slice(body).ok()?;
         page.kind.ends_with("List").then(|| {
             (

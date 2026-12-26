@@ -18,6 +18,7 @@ pub mod chain;
 pub mod changes;
 pub mod charts;
 pub mod codes;
+pub mod compare;
 pub mod connection;
 pub mod create;
 pub mod debug_shell;

@@ -72,6 +72,7 @@ use super::access_io::AccessTasks;
 use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
 use super::assistant_io::{self, AssistantService, AssistantSession};
+use super::compare_io::CompareTasks;
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::helm_io::{HelmService, HelmSession};
@@ -79,6 +80,7 @@ use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
 use super::reach_io::ReachTasks;
 use super::rollout_io::RolloutTasks;
+use super::second_cluster::SecondCluster;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
 use super::sizing_io::SizingTasks;
@@ -212,6 +214,8 @@ struct Io {
     sizing: SizingTasks,
     /// The reads of the page of the upgrade.
     upgrade: UpgradeTasks,
+    /// The reads of the page that compares two sides.
+    compare: CompareTasks,
     /// The Applications that moved, read for what changed.
     applications: ApplicationReads,
     /// The connected session the actions of the user run in, while it runs.
@@ -248,6 +252,7 @@ impl Io {
         let access = AccessTasks::new(context.inputs.clone());
         let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
+        let compare = CompareTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
@@ -289,6 +294,7 @@ impl Io {
             access,
             sizing,
             upgrade,
+            compare,
             applications,
             cluster_session: None,
             forwards,
@@ -562,7 +568,7 @@ impl Io {
             }
         };
 
-        let transport = match self.transport(&target, &env, &source) {
+        let transport = match transport_to(&self.backend, &target, &env, &source) {
             Ok(transport) => transport,
             Err(failure) => {
                 return Attempt::Failed {
@@ -716,6 +722,7 @@ impl Io {
         self.access.cancel();
         self.sizing.cancel();
         self.upgrade.cancel();
+        self.compare.cancel();
         self.applications.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
@@ -774,6 +781,18 @@ impl Io {
                     }
                     Some(IoCommand::Upgrade(task)) => {
                         self.upgrade.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Compare(task)) => {
+                        let second = || {
+                            Some(SecondCluster {
+                                config: self.config.clone(),
+                                env: self.env.clone()?,
+                                approvals: Arc::clone(&self.approvals),
+                                backend: self.backend.clone(),
+                            })
+                        };
+                        let session = self.cluster_session.as_ref();
+                        self.compare.execute(task, session, second);
                     }
                     Some(IoCommand::Reach(task)) => {
                         self.reach.execute(task, self.cluster_session.as_ref());
@@ -1085,30 +1104,6 @@ impl Io {
         );
     }
 
-    /// The transport of the session.
-    fn transport(
-        &self,
-        target: &Target,
-        env: &ResolvedEnv,
-        source: &Arc<dyn CredentialSource>,
-    ) -> Result<Arc<dyn ApiTransport>, ConnectionFailure> {
-        match &self.backend {
-            Backend::InProcess(server) => Ok(Arc::new(AuthorizedTransport::new(
-                Arc::clone(server),
-                Arc::clone(source),
-            ))),
-            Backend::Network => {
-                let options = TransportOptions {
-                    proxy_env: env.proxy_env(),
-                    ..TransportOptions::default()
-                };
-                HyperTransport::new(target.spec.target.clone(), Arc::clone(source), options)
-                    .map(|transport| Arc::new(transport) as Arc<dyn ApiTransport>)
-                    .map_err(|error| failure_of(&error))
-            }
-        }
-    }
-
     /// SelfSubjectReview, then the store decision (once per process). `Ok(false)` on
     /// shutdown; `Err` with the attempt outcome on a failure that stops the attempt.
     async fn confirm_identity(
@@ -1229,6 +1224,30 @@ impl Io {
     }
 }
 
+/// The transport to the server of `target`.
+pub(super) fn transport_to(
+    backend: &Backend,
+    target: &Target,
+    env: &ResolvedEnv,
+    source: &Arc<dyn CredentialSource>,
+) -> Result<Arc<dyn ApiTransport>, ConnectionFailure> {
+    match backend {
+        Backend::InProcess(server) => Ok(Arc::new(AuthorizedTransport::new(
+            Arc::clone(server),
+            Arc::clone(source),
+        ))),
+        Backend::Network => {
+            let options = TransportOptions {
+                proxy_env: env.proxy_env(),
+                ..TransportOptions::default()
+            };
+            HyperTransport::new(target.spec.target.clone(), Arc::clone(source), options)
+                .map(|transport| Arc::new(transport) as Arc<dyn ApiTransport>)
+                .map_err(|error| failure_of(&error))
+        }
+    }
+}
+
 /// Sends the progress of a credential source to the engine thread as connection states,
 /// until the engine thread is gone or the source is dropped.
 ///
@@ -1298,7 +1317,7 @@ fn spawn_progress_follower(
 /// The failure banner of a credential error: its code and parameters, the context,
 /// the re-login command and the install hint when they apply, and `stderr_tail`, the
 /// stderr of the plugin run that failed (empty when none ran).
-fn auth_failure(
+pub(super) fn auth_failure(
     target: &Target,
     env: &ResolvedEnv,
     error: &AuthError,
@@ -1328,7 +1347,7 @@ fn auth_failure(
 /// of [`auth_failure`], with the stderr of that run: the same one the progress follower
 /// sends, whichever arrives last. Otherwise the code with the server of a network
 /// failure, and the context when the text names it (a 401 to fresh credentials).
-fn identity_failure(
+pub(super) fn identity_failure(
     target: &Target,
     env: &ResolvedEnv,
     source: &dyn CredentialSource,
@@ -1352,7 +1371,7 @@ fn identity_failure(
 /// with the stderr of the run that failed, before it returns the error, so the tail is
 /// there whether or not the progress follower ran meanwhile. Empty when the progress is
 /// no longer this failure (a newer run started).
-fn failed_stderr_tail(source: &dyn CredentialSource, error: &AuthError) -> Vec<String> {
+pub(super) fn failed_stderr_tail(source: &dyn CredentialSource, error: &AuthError) -> Vec<String> {
     match &*source.progress().borrow() {
         AuthProgress::Failed {
             code,
@@ -1504,7 +1523,7 @@ fn add_server(failure: &mut ConnectionFailure, code: Code, target: &Target) {
 }
 
 /// Codes of a failure below HTTP: the next attempt may work.
-fn is_network_code(code: Code) -> bool {
+pub(super) fn is_network_code(code: Code) -> bool {
     matches!(
         code,
         Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed | Code::WatchError

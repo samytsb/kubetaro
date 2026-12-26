@@ -14,6 +14,7 @@ use crate::chain::ChainDocument;
 use crate::changes::{ChangeList, ChangeQuery};
 use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
+use crate::compare::{CompareReport, CompareRequest};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::create::{CreateConfirmation, CreateProblem, CreateProgress, CreateReport};
 use crate::detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText};
@@ -493,6 +494,12 @@ pub enum Command {
     ReadUpgradeManifests,
     /// The page of the upgrade is closed: what is being read stops. Never stale.
     LeaveUpgrade,
+    /// What the page that compares two sides asks ([`crate::compare`]); answered with
+    /// [`Event::CompareUpdated`]. [`CompareRequest::Leave`] is never stale.
+    Compare {
+        /// What it asks.
+        request: CompareRequest,
+    },
 }
 
 /// Events from the core.
@@ -1086,6 +1093,12 @@ pub enum Event {
     UpgradeUpdated {
         /// What to settle, and what was not checked.
         report: Box<UpgradeReport>,
+    },
+    /// The answer to [`Command::Compare`]: sent at once with what is known, then each time the
+    /// other cluster or the reading goes on.
+    CompareUpdated {
+        /// What the page shows.
+        report: Box<CompareReport>,
     },
 }
 

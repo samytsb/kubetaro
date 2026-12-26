@@ -31,6 +31,7 @@ use super::{
 use crate::access::{AccessHost, Sees, is_access_command};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
+use crate::compare::{CompareHost, compare_request};
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
@@ -186,6 +187,8 @@ pub(crate) struct EngineLoop {
     sizing: SizingHost,
     /// What to settle before an upgrade.
     upgrade: UpgradeHost,
+    /// Two sides, put side by side.
+    compare: CompareHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -270,6 +273,7 @@ impl EngineLoop {
             access: AccessHost::new(),
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
+            compare: CompareHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -429,6 +433,10 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
         let upgrade_sent = self.upgrade.flush(self.engine.generation(), &self.channels);
+        if let Some(task) = self.compare.tick(connected) {
+            let _ = self.io.send(IoCommand::Compare(task));
+        }
+        let compare_sent = self.compare.flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -461,6 +469,7 @@ impl EngineLoop {
             || access_sent
             || sizing_sent
             || upgrade_sent
+            || compare_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -520,6 +529,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
+            }
+            return;
+        }
+        if let Some(request) = compare_request(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.compare.handle(request, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Compare(task));
             }
             return;
         }
@@ -962,6 +978,7 @@ impl EngineLoop {
                 self.access.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
+                self.compare.session_ended();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -1033,6 +1050,7 @@ impl EngineLoop {
             EngineInput::Access(input) => self.access.apply(input, now),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
+            EngineInput::Compare(input) => self.compare.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1149,6 +1167,7 @@ impl EngineLoop {
                     self.access.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
+                    self.compare.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // A new session: its watches send their own limits again (the

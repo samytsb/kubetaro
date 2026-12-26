@@ -157,6 +157,8 @@ mod access;
 mod sizing;
 // What to settle before an upgrade of the cluster (uses kd-core `upgrade`).
 mod upgrade;
+// Two namespaces, of one cluster or of two, side by side (uses kd-core `compare`).
+mod compare;
 // "Afficher le contenu": the content of the Helm release open in the detail.
 mod helm_content;
 // The change of a release being prepared and those that run (uses kd-core `helm`);

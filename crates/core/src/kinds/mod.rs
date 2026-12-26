@@ -74,6 +74,7 @@ pub use self::argo::ArgoKinds;
 pub use self::cert_manager::CertManagerKinds;
 pub use self::cluster::ClusterKinds;
 pub use self::config::ConfigKinds;
+pub(crate) use self::config::parse_quantity;
 pub use self::helm::HelmKinds;
 pub use self::network::NetworkKinds;
 pub(crate) use self::network::{SERVICE_NAME_LABEL, Selector};

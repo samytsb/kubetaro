@@ -151,3 +151,6 @@ pub mod access_rights;
 pub mod sizing;
 // What to settle before the cluster goes to another version of Kubernetes.
 pub mod upgrade;
+// Two namespaces side by side, of one cluster or of two: what is on one side only, and what
+// differs.
+pub mod compare;

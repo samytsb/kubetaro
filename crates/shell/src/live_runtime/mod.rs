@@ -28,6 +28,7 @@ mod application_io;
 mod applications_io;
 mod approvals;
 mod assistant_io;
+mod compare_io;
 mod debug_io;
 pub(crate) mod delete_target;
 mod detail_io;
@@ -66,6 +67,7 @@ pub(crate) mod operator_target;
 mod protected_io;
 mod reach_io;
 mod rollout_io;
+mod second_cluster;
 mod secret_values_io;
 mod setup;
 mod shells_io;
@@ -86,6 +88,8 @@ mod application_tests;
 mod assistant_tests;
 #[cfg(all(test, unix))]
 mod changes_tests;
+#[cfg(all(test, unix))]
+mod compare_tests;
 #[cfg(all(test, unix))]
 mod create_tests;
 #[cfg(all(test, unix))]
@@ -211,6 +215,8 @@ pub(crate) enum EngineInput {
     Sizing(crate::sizing::SizingInput),
     /// A part of what is read for the page of the upgrade.
     Upgrade(crate::upgrade::UpgradeInput),
+    /// A step of the reading of the page that compares two sides.
+    Compare(crate::compare::CompareInput),
     /// What a periodic reading of the overview gave.
     Overview(kd_core::overview::ProbeOutcome),
     /// What the read of an Application that moved gave (what changed).
@@ -317,6 +323,9 @@ pub(crate) enum IoCommand {
     /// What to read for the page of the upgrade, or to stop reading (dropped outside a
     /// session too).
     Upgrade(crate::upgrade::UpgradeTask),
+    /// What to read for the page that compares two sides, an approval, or to stop (dropped
+    /// outside a session too).
+    Compare(crate::compare::CompareTask),
     /// The Applications that moved, to read once each (dropped outside a session: they are
     /// named again after the next reading).
     Applications(Vec<kd_api::ObjectKey>),
