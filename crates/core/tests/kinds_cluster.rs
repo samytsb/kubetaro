@@ -7,7 +7,7 @@ use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_core::kinds::{KindRef, RelationContext, builtin_kinds, enricher_for, resource_kind};
 use kd_core::model::pod::PodPhase;
-use kd_core::model::{Meta, Pod, PodIndex, State, Sym};
+use kd_core::model::{Meta, OwnerRef, Pod, PodIndex, State, Sym, Uid};
 use kd_core::resources::{ObjectState, TableConverter, parse_table, resource_detail_view};
 use serde_json::{Value, json};
 
@@ -195,6 +195,54 @@ fn nodes_list_their_pods_and_namespaces_count_what_is_loaded() {
     assert_eq!(
         object.first().and_then(|related| related.key.clone()),
         Some(ObjectKey::namespaced(Kind::Pod, "shop", "web-0"))
+    );
+}
+
+/// A Node owns its static Pods, which also run on it: one line each, with their health.
+#[test]
+fn a_node_lists_its_static_pods_once() {
+    const NODE_UID: &str = "00000000-0000-4000-8000-0000000000aa";
+    let mut state = State::default();
+    let (etcd, mut mirror) = pod("kube-system", "etcd-node-a", "node-a", PodPhase::Running);
+    mirror.meta.owner_references = vec![OwnerRef {
+        kind: Sym::new("Node"),
+        name: Sym::new("node-a"),
+        uid: Uid::parse(NODE_UID).expect("a uid"),
+        controller: true,
+    }];
+    state.pods.insert(etcd.clone(), mirror);
+    let (web, running) = pod("shop", "web-0", "node-a", PodPhase::Running);
+    state.pods.insert(web, running);
+    let kinds = KindList {
+        kinds: builtin_kinds(),
+        ..KindList::default()
+    };
+    let nodes = kind("", "nodes");
+    let view = resource_detail_view(
+        &nodes,
+        &ObjectKey::cluster(nodes.kind, "node-a"),
+        ObjectState::Found(&json!({"metadata": {"name": "node-a", "uid": NODE_UID}})),
+        Vec::new(),
+        &RelationContext {
+            state: &state,
+            pods: &PodIndex::from_state(&state),
+            kinds: &kinds,
+            rows: &[],
+        },
+        0,
+    );
+    let DetailSummary::Resource(summary) = view.summary else {
+        panic!("{:?}", view.summary);
+    };
+    assert_eq!(summary.relations.len(), 2, "{:?}", summary.relations);
+    let line = summary
+        .relations
+        .iter()
+        .find(|related| related.key.as_ref() == Some(&etcd))
+        .expect("the static Pod");
+    assert_eq!(
+        line.label.as_deref(),
+        Some("kinds.relation.node_pod_healthy")
     );
 }
 

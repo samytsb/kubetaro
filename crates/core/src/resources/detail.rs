@@ -14,6 +14,8 @@
 //!   ([`DetailTab::for_deleted`]);
 //! - "YAML": the existing YAML request.
 
+use std::collections::BTreeSet;
+
 use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
     DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
@@ -135,7 +137,15 @@ pub fn resource_detail_view(
                 )
             };
             let mut relations = owner_chain(object, key, context);
-            relations.extend(children_of(object, context));
+            // One line per object: the relation of its group says more than "child" (a Node
+            // owns its static Pods, which also run on it).
+            let listed: BTreeSet<&ObjectKey> = extra
+                .iter()
+                .filter_map(|related| related.key.as_ref())
+                .collect();
+            let mut children = children_of(object, context);
+            children.retain(|child| child.key.as_ref().is_none_or(|key| !listed.contains(key)));
+            relations.extend(children);
             relations.extend(extra);
             let summary = ResourceSummary {
                 kind_name: kind.name.clone(),
