@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kd_api::resources::{CellValue, ColumnType, KindMode, KindStatus, KindViewCell, ResourceId};
+use kd_api::resources::{
+    CellValue, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+};
 use kd_api::rows::Severity;
 use kd_api::search::SearchQuery;
 use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId};
@@ -14,9 +16,10 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
 use super::*;
-use crate::kinds::{KindRef, resource_kind};
+use crate::kinds::{KindRef, RelationContext, resource_kind};
 use crate::live::TransportError;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+use crate::model::{PodIndex, State};
 use crate::table::TableRow;
 
 const DEPLOYMENTS_TABLE: &str = r#"{
@@ -471,18 +474,85 @@ fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_ap
     converter.key_of(&page.rows[index].meta)
 }
 
-#[test]
-fn events_are_read_newest_first() {
-    let list = r#"{"items": [
-        {"type": "Normal", "reason": "Scheduled", "message": "ok", "count": 1,
-         "lastTimestamp": "2026-11-10T10:00:00Z"},
-        {"type": "Warning", "reason": "BackOff", "message": "restart", "count": 4,
-         "lastTimestamp": "2026-11-10T11:00:00Z"}
-    ]}"#;
-    let events = parse_event_list(list.as_bytes());
+/// The Events of any kind read as those of a Pod: the newest first, and what looks like a
+/// token taken out of their message.
+#[tokio::test]
+async fn events_are_read_newest_first_without_their_tokens() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get("/api/v1/namespaces/shop/events")
+            .query("fieldSelector", "involvedObject.uid=u-web"),
+        FakeResponse::json(
+            200,
+            r#"{"kind": "EventList", "apiVersion": "v1", "metadata": {}, "items": [
+                {"metadata": {"name": "web.1", "namespace": "shop"},
+                 "type": "Normal", "reason": "Scheduled", "message": "ok", "count": 1,
+                 "lastTimestamp": "2026-11-10T10:00:00Z"},
+                {"metadata": {"name": "web.2", "namespace": "shop"},
+                 "type": "Warning", "reason": "BackOff", "count": 4,
+                 "message": "denied for Bearer kd-witness-token",
+                 "lastTimestamp": "2026-11-10T11:00:00Z"}
+            ]}"#,
+        ),
+    );
+    let events = fetch_events(&server, "u-web", Some("shop")).await;
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
     assert_eq!(events[0].count, 4);
+    assert_eq!(
+        events[0].message.as_deref(),
+        Some("denied for Bearer [redacted]")
+    );
+    assert_eq!(events[1].message.as_deref(), Some("ok"));
+}
+
+/// The message of a condition, and the one of an Event opened from the list of the Events.
+#[test]
+fn the_messages_of_a_detail_lose_their_tokens() {
+    let events = resource_kind(
+        &KindRef::namespaced("", "v1", "events", "Event"),
+        kd_api::resources::KindCategory::Cluster,
+    );
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &KindList::default(),
+        rows: &[],
+    };
+    for (kind, object) in [
+        (
+            deployments(),
+            serde_json::json!({
+                "metadata": {"name": "web", "namespace": "shop"},
+                "status": {"conditions": [{"type": "Progressing", "status": "False",
+                    "message": "denied for Bearer kd-witness-token"}]},
+            }),
+        ),
+        (
+            events,
+            serde_json::json!({
+                "metadata": {"name": "web", "namespace": "shop"},
+                "message": "denied for Bearer kd-witness-token",
+            }),
+        ),
+    ] {
+        let view = resource_detail_view(
+            &kind,
+            &kd_api::ObjectKey::namespaced(kind.kind, "shop", "web"),
+            ObjectState::Found(&object),
+            Vec::new(),
+            &context,
+            0,
+        );
+        let shown = format!("{view:?}");
+        assert!(
+            shown.contains("denied for Bearer [redacted]"),
+            "{}: {shown}",
+            kind.name
+        );
+        assert!(!shown.contains("witness"), "{}", kind.name);
+    }
 }
 
 /// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make

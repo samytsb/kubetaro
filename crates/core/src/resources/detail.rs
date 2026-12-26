@@ -28,6 +28,7 @@ use serde_json::Value;
 use crate::application_set::is_application_set;
 use crate::argo_rollout::is_rollout;
 use crate::kinds::{RelationContext, enricher_for};
+use crate::model::RawMessage;
 use crate::model::meta::is_allowed_annotation;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::uid::Uid;
@@ -248,7 +249,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`.
+/// `status.conditions`: messages only for conditions that are not `True`, sanitized as every
+/// message of the cluster ([`RawMessage`]).
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -270,17 +272,16 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
                     .get(name)
                     .and_then(Value::as_str)
                     .filter(|text| !text.is_empty())
-                    .map(safe)
             };
             Some(ConditionView {
                 condition_type: safe(condition_type),
                 message: if status == ConditionState::True {
                     None
                 } else {
-                    text("message")
+                    text("message").map(|text| RawMessage::sanitized(text).into())
                 },
                 status,
-                reason: text("reason"),
+                reason: text("reason").map(safe),
                 last_transition_at: time_at(condition, "/lastTransitionTime"),
             })
         })

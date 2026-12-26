@@ -29,14 +29,13 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::Code;
 use kd_api::codes::param;
-use kd_api::detail::{DetailEvent, DetailEventType};
+use kd_api::detail::DetailEvent;
 use kd_api::resources::{
     KIND_PAGE_SIZE, KindMode, KindStatus, ResourceKind, SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
 };
 use kd_api::{Kind, ObjectKey, Params};
 use kube_core::Request;
 use kube_core::params::{ListParams, WatchParams};
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -47,9 +46,10 @@ use super::table::{
     TableConverter, TablePage, TableWatchEvent, parse_metadata_list, parse_table_with,
     parse_watch_line_with,
 };
-use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE};
+use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_event_list};
+use crate::detail::event_view;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
-use crate::model::time::parse_rfc3339_millis;
+use crate::model::Interner;
 use crate::watch::{GetOutcome, MIN_HEALTHY_WATCH, get_metadata, get_object};
 
 /// `Accept` of the lists and watches of the generic browser.
@@ -658,81 +658,21 @@ pub async fn fetch_events(
         return Vec::new();
     }
     match exchange(transport, request).await {
-        Ok(body) => parse_event_list(&body),
+        Ok(body) => events_of(&body),
         Err(_) => Vec::new(),
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WireEventList {
-    items: Vec<WireEvent>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct WireEvent {
-    #[serde(rename = "type")]
-    event_type: Option<String>,
-    reason: Option<String>,
-    message: Option<String>,
-    count: Option<u32>,
-    first_timestamp: Option<String>,
-    last_timestamp: Option<String>,
-    event_time: Option<String>,
-    series: Option<WireSeries>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct WireSeries {
-    count: Option<u32>,
-    last_observed_time: Option<String>,
-}
-
-/// The Events of an `EventList`, newest first, at most 20 (messages sanitized).
-pub fn parse_event_list(body: &[u8]) -> Vec<DetailEvent> {
-    let Ok(list) = serde_json::from_slice::<WireEventList>(body) else {
+/// The Events of an `EventList`, newest first, at most 20: those of a Pod read the same.
+fn events_of(body: &[u8]) -> Vec<DetailEvent> {
+    let Ok(json) = std::str::from_utf8(body) else {
         return Vec::new();
     };
-    let time = |text: &Option<String>| {
-        text.as_deref()
-            .and_then(|text| parse_rfc3339_millis(text).ok())
+    let Ok(list) = decode_event_list(json, &mut Interner::new()) else {
+        return Vec::new();
     };
-    let mut events: Vec<DetailEvent> = list
-        .items
-        .into_iter()
-        .map(|event| {
-            let first_at = time(&event.first_timestamp).or(time(&event.event_time));
-            let last_at = event
-                .series
-                .as_ref()
-                .and_then(|series| time(&series.last_observed_time))
-                .or(time(&event.last_timestamp))
-                .or(first_at);
-            DetailEvent {
-                event_type: match event.event_type.as_deref() {
-                    Some("Normal") | None => DetailEventType::Normal,
-                    Some("Warning") => DetailEventType::Warning,
-                    Some(other) => DetailEventType::Other(safe(other)),
-                },
-                reason: event.reason.as_deref().map(safe),
-                message: event.message.as_deref().map(safe),
-                count: event
-                    .series
-                    .and_then(|series| series.count)
-                    .or(event.count)
-                    .unwrap_or(1),
-                first_at,
-                last_at,
-            }
-        })
-        .collect();
-    events.sort_by_key(|event| std::cmp::Reverse(event.last_at));
+    let mut events = list.items;
+    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
     events.truncate(MAX_EVENTS);
-    events
-}
-
-fn safe(text: &str) -> String {
-    kd_api::text::display_safe(text).into_owned()
+    events.iter().map(event_view).collect()
 }
