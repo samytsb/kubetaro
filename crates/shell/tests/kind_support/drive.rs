@@ -401,6 +401,18 @@ impl Session {
         });
     }
 
+    /// Waits until the open list has the row of `key`: a protected action needs the identity
+    /// of its object, which the app takes from what it shows.
+    pub fn wait_row(&self, key: &ObjectKey) {
+        let list = self.host.kind_view();
+        until(&format!("the row of {key:?}"), LONG, || {
+            let view = list.load();
+            let mut rows = view.table.window(0, view.table.row_count());
+            rows.any(|row| row.key == *key && !row.deleted)
+                .then_some(())
+        });
+    }
+
     /// Waits until a cell of the row of `key` in the open list says `value`.
     pub fn wait_cell(&self, key: &ObjectKey, column: &str, value: &str) {
         let list = self.host.kind_view();

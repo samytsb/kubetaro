@@ -124,7 +124,8 @@ fn the_triggers_of_keda_say_what_stops_them() {
 
     let mut session = Session::start();
 
-    // Its server does not answer: the trigger is named, and its failures are counted.
+    // Its server does not answer: the trigger is named. KEDA counts its failures only where a
+    // fallback waits for them.
     for key in [silent, deployment(NS, "silent")] {
         let scaling = session.scaling(&key, "the trigger that fails", |scaling| {
             scaling.cause().is_some_and(|cause| {
@@ -144,7 +145,7 @@ fn the_triggers_of_keda_say_what_stops_them() {
         };
         assert_eq!(trigger.kind, "prometheus");
         assert_eq!(trigger.name.as_deref(), Some("orders"));
-        assert!(trigger.failures.is_some_and(|failures| failures > 0));
+        assert_eq!(trigger.failures, None);
         // The autoscaler fails for the same reason: said once.
         assert!(!has(&scaling, |what| matches!(
             what,
@@ -160,7 +161,10 @@ fn the_triggers_of_keda_say_what_stops_them() {
     });
     let fallback = BlockKind::KedaFallback { replicas: Some(2) };
     assert!(has(&scaling, |what| *what == fallback), "{scaling:#?}");
-    assert!(scaling.keda.as_ref().is_some_and(|keda| keda.fallback));
+    let keda = scaling.keda.as_ref().expect("the ScaledObject");
+    assert!(keda.fallback);
+    let failures = keda.triggers.first().and_then(|trigger| trigger.failures);
+    assert!(failures.is_some_and(|failures| failures > 0), "{keda:#?}");
 
     // It does not even open its connection.
     let scaling = session.scaling(&closed, "the connection that fails", |scaling| {

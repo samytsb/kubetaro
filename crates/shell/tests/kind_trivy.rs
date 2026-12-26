@@ -143,7 +143,9 @@ fn the_flaws_of_an_image_and_the_checks_of_its_workload() {
     );
     // Every flaw found there is one of its packages, and Alpine fixed the serious ones.
     let update = fixes.updates.first().expect("a package to update");
-    assert_eq!(update.place, FlawPlace::System);
+    // The operator only says which kind of package it is when it is asked to
+    // (`trivy.additionalVulnerabilityReportFields`): the app says that it does not know.
+    assert_eq!(update.place, FlawPlace::Unknown);
     assert!(!update.installed.is_empty() && !update.fixed.is_empty());
     assert!(update.worst.id.starts_with("CVE-"), "{update:#?}");
     assert!(update.worst.link.is_some(), "{update:#?}");

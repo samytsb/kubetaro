@@ -14,7 +14,7 @@ mod kind_support;
 
 use kd_api::codes::param;
 use kd_api::scans::{BrokenRule, FlawSeverity, RuleOutcome, RuleScan, RuleSource, ScansReport};
-use kd_api::{Event, ObjectKey, ProtectedAction};
+use kd_api::{Event, ObjectKey, ProtectedAction, ResourceId};
 use kind_support::drive::{
     LONG, Session, accepts, apply, assert_applied, deployment, field, namespace, until, wants,
 };
@@ -372,6 +372,9 @@ fn a_change_a_policy_refuses_says_which_one() {
 
     let mut session = Session::start();
     let api = deployment(ns, "api");
+    // The app restarts what it shows: the list of the Deployments.
+    session.open_kind(ResourceId::of("apps", "deployments"));
+    session.wait_row(&api);
     let popup = session.popup(
         ProtectedAction::Restart {
             object: api.clone(),

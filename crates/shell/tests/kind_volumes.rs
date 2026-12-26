@@ -12,6 +12,7 @@
 mod kind_support;
 
 use std::process::Command as Program;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use kd_api::issues::{IssueReason, IssueSeverity, VolumeFill};
 use kd_api::overview::OverviewRange;
@@ -145,11 +146,16 @@ fn a_volume_nearly_full_is_measured_by_the_kubelet_and_kept_by_prometheus() {
         assert!(gauges.iter().any(|(gauge, _)| *gauge == name), "{gauges:?}");
     }
     assert_eq!(measured("folder"), [], "a folder of the node");
-    // The app asks again after 5 minutes only: it is asked once the Prometheus has it.
-    let query = "/api/v1/namespaces/kd-it-monitoring/services/prometheus:9090/proxy/api/v1/\
-                 query?query=kubelet_volume_stats_available_bytes";
+    // The app asks for what was true at the last whole minute, and again after 5 minutes only:
+    // it is asked once the Prometheus has a measure of that minute.
     until("the Prometheus keeps the measure", LONG, || {
-        kubectl(&["get", "--raw", query])
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let minute = since.expect("a clock after 1970").as_secs() / 60 * 60;
+        let query = format!(
+            "/api/v1/namespaces/kd-it-monitoring/services/prometheus:9090/proxy/api/v1/\
+             query?query=kubelet_volume_stats_available_bytes&time={minute}"
+        );
+        kubectl(&["get", "--raw", &query])
             .contains("\"persistentvolumeclaim\":\"data\"")
             .then_some(())
     });

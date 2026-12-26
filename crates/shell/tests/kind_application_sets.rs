@@ -11,7 +11,7 @@ mod kind_support;
 
 use kd_api::application_set::{APPLICATION_SETS, ApplicationSetDepth, SetWhy, StepState};
 use kd_api::rows::Severity;
-use kd_api::{ObjectKey, ProtectedAction};
+use kd_api::{ObjectKey, ProtectedAction, ResourceId};
 use kind_support::drive::{
     LONG, Session, apply, assert_applied, field, namespace, object, resource, until, wants,
 };
@@ -221,8 +221,11 @@ fn an_application_set_goes_step_by_step() {
     );
 
     // Synced from the app, the last one is done, and so are the steps.
+    let application = object(GROUP, "applications", "argocd", last);
+    session.open_kind(ResourceId::of(GROUP, "applications"));
+    session.wait_row(&application);
     let sync = ProtectedAction::Sync {
-        object: object(GROUP, "applications", "argocd", last),
+        object: application,
         prune: false,
     };
     let popup = session.popup(sync, |request| {

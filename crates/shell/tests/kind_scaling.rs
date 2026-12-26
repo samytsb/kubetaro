@@ -14,7 +14,7 @@ use kd_api::scaling::{
     BlockGravity, BlockKind, NewNodes, NodeCause, QuotaLine, Refusal, Scaling, ScalingBlock, Step,
     StepState, Verdict, autoscalers,
 };
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Kind, ObjectKey, ResourceId};
 use kind_support::drive::{LONG, Session, apply, deployment, field, namespace, until, wants};
 use kind_support::{kubectl, pod};
 use serde_json::{Value, json};
@@ -147,7 +147,12 @@ fn an_autoscaler_says_which_step_stops_it() {
     assert!(wants.is_some_and(|wants| wants > 2), "{scaling:#?}");
     assert_eq!(found.gravity, BlockGravity::Limit);
 
-    // A percentage of nothing: its container asks for no CPU.
+    // A percentage of nothing: its container asks for no CPU. The cluster says so once it
+    // measures the Pod; before that, only that it has no measure.
+    session.scaling(&silent, "the request that is missing", |scaling| {
+        let what = scaling.cause().map(|cause| &cause.what);
+        matches!(what, Some(BlockKind::RequestMissing { .. }))
+    });
     let scaling = blocked(&mut session, &silent, Step::Metric);
     let BlockKind::RequestMissing {
         resource,
@@ -218,6 +223,8 @@ fn a_pod_the_cluster_refuses_says_why() {
     };
     let none = json!({});
     let mut session = Session::start();
+    // The road of a Deployment is read again when its row changes.
+    session.open_kind(ResourceId::of("apps", "deployments"));
 
     // Room for one Pod out of three.
     let (refusal, _) = refused(

@@ -129,6 +129,9 @@ fn constraints_are_objects_like_others_and_a_refusal_names_them() {
     let restart = || ProtectedAction::Restart {
         object: deployment(ns, "api"),
     };
+    // The app restarts what it shows: the list of the Deployments.
+    session.open_kind(ResourceId::of("apps", "deployments"));
+    session.wait_row(&deployment(ns, "api"));
     let popup = session.popup(restart(), |_| true);
     let answer = session.press(popup.request);
     let Event::WriteFailed { params, .. } = &answer else {
