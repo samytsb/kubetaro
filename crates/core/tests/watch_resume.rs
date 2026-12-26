@@ -6,17 +6,21 @@
 
 mod watch_support;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use kd_api::{Code, Kind};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::live::{ResourceSpec, TransportError, WatchEvent};
 use kd_core::model::DeltaOp;
-use kd_core::watch::{CLIENT_DEADLINE_MARGIN, WATCH_TIMEOUT_SECONDS, WatchConfig};
+use kd_core::watch::{
+    CLIENT_DEADLINE_MARGIN, ListScheduler, MAX_CONCURRENT_LISTS, StreamingList,
+    WATCH_TIMEOUT_SECONDS, WatchConfig,
+};
 use tokio::time::Instant;
 use watch_support::{
     NAMESPACE, PODS, bookmark, failure, label, labels, list_body, next, paginated, pod, start,
-    status,
+    start_with, status,
 };
 
 /// The client deadline of a watch request with the default configuration.
@@ -457,6 +461,84 @@ async fn a_watch_refused_after_its_list_resumes_until_accepted_then_lists_again(
         ["list", "watch", "watch", "watch", "watch", "list"]
     );
     assert!(server.unmatched().is_empty(), "{:?}", server.unmatched());
+}
+
+/// The configuration of the app: a streaming list is tried first.
+fn streaming() -> WatchConfig {
+    WatchConfig {
+        streaming_list: StreamingList::Auto,
+        ..paginated()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_who_may_list_but_not_watch_gets_its_list_when_streaming_lists_are_tried() {
+    // A streaming list is a watch request: its refusal says nothing of the right to list.
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(PODS).query("limit", "500"),
+        FakeResponse::json(200, &list_body("PodList", "10", "", &[pod("a", "9")])),
+    );
+    server.always(
+        RouteMatch::get(PODS).query("watch", "true"),
+        FakeResponse::kube_status(403, "Forbidden", "pods is forbidden"),
+    );
+    let scheduler = Arc::new(ListScheduler::new(MAX_CONCURRENT_LISTS));
+    let mut events = start_with(
+        &server,
+        ResourceSpec::pods(),
+        streaming(),
+        Arc::clone(&scheduler),
+    );
+    assert_eq!(
+        labels(&mut events, 3).await,
+        ["InitStarted", "InitApplied(a)", "InitDone"]
+    );
+    // The retries resume from that list, at the slow pace.
+    for _ in 0..2 {
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        assert!(
+            refused
+                .retry_in
+                .is_some_and(|delay| delay >= Duration::from_secs(30)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        request_kinds(&server, 0),
+        ["watch", "list", "watch", "watch"]
+    );
+    // The server knows streaming lists: the other watches of the context still try them.
+    let mut other = start_with(&server, ResourceSpec::pods(), streaming(), scheduler);
+    assert_eq!(labels(&mut other, 1).await, ["InitStarted"]);
+    assert_eq!(request_kinds(&server, 4), ["watch", "list"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_who_may_neither_watch_nor_list_is_refused_at_the_slow_pace() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(PODS),
+        FakeResponse::kube_status(403, "Forbidden", "pods is forbidden"),
+    );
+    let mut events = start(&server, ResourceSpec::pods(), streaming());
+    for _ in 0..2 {
+        let event = next(&mut events).await;
+        let refused = failure(&event);
+        assert_eq!(refused.code, Code::RbacForbidden);
+        assert!(
+            refused
+                .retry_in
+                .is_some_and(|delay| delay >= Duration::from_secs(30)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        request_kinds(&server, 0),
+        ["watch", "list", "watch", "list"]
+    );
 }
 
 #[tokio::test(start_paused = true)]

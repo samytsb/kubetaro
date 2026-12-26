@@ -62,7 +62,8 @@
 //!   again with half the `limit` (the `continue` token does not encode it), down to
 //!   [`MIN_PAGE_SIZE`]; the smaller limit is kept until the list ends. A 400 or 422 answer to the streaming list, or a streaming
 //!   list that ends before its `k8s.io/initial-events-end` bookmark, makes every
-//!   watch of the [`ListScheduler`] paginate from then on. Emits `InitStarted` (once
+//!   watch of the [`ListScheduler`] paginate from then on. A 403 refuses the watch, not
+//!   the list: this watch alone asks for its pages. Emits `InitStarted` (once
 //!   the first page or the streaming response arrived), one `InitApplied` per item,
 //!   `InitDone`. Each LIST page, and the initial phase of a streaming list, holds a
 //!   [`ListScheduler`] permit (at most [`MAX_CONCURRENT_LISTS`], visible view first);

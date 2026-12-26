@@ -23,7 +23,8 @@
 // - emits kd-core's `WatchEvent`: `Heartbeat` on a successful resume, `Bookmark`,
 //   and coded `Error` events (`WatchFailure`) instead of `watcher::Error`;
 // - the initial list announces itself only once its first page arrived, a streaming
-//   list is tried first and falls back to a paginated list when refused, and LIST
+//   list is tried first and falls back to a paginated list when refused (by the server,
+//   or by the rights of a user who may list but not watch), and LIST
 //   requests never carry `resourceVersion` (no `ListSemantic::Any`);
 // - an absolute client deadline (timeoutSeconds + margin) per request instead of an
 //   idle timeout per item;
@@ -372,6 +373,15 @@ impl Watcher {
                     "streaming list refused, falling back to a paginated list"
                 );
                 self.scheduler.note_streaming_list_refused();
+                (None, first_page)
+            }
+            // The user may not watch, which says nothing of the list: its own answer decides.
+            // The server does know streaming lists, so the other watches still try them.
+            Err(Failure::Status { status: 403, .. }) => {
+                debug!(
+                    resource = %self.resource.plural,
+                    "watch refused, asking for a paginated list"
+                );
                 (None, first_page)
             }
             Err(failure) => self.fail(failure, State::Empty),
