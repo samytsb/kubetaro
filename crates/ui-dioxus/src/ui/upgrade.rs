@@ -250,7 +250,7 @@ fn target_control(view: &View) -> Option<Element> {
 fn copy_button(view: &View) -> Option<Element> {
     answer(view)?;
     let label = view.catalog().text(keys::COPY);
-    let copied = super::banner::copied_text(view, MARKDOWN_ID, "");
+    let copied = super::banner::copied_text(view, MARKDOWN_ID, &reading(view));
     let source = clipboard::COPIES_IN_WEBVIEW
         .then(|| markdown(view))
         .flatten();
@@ -290,7 +290,21 @@ pub fn copy(view: &View) {
     } else if !markdown(view).is_some_and(|text| clipboard::copy_text(&text)) {
         return;
     }
-    super::banner::note_copied(view, MARKDOWN_ID, "");
+    note_copy(view);
+}
+
+/// The page is in the clipboard: its button says so.
+pub(super) fn note_copy(view: &View) {
+    super::banner::note_copied(view, MARKDOWN_ID, &reading(view));
+}
+
+/// What the page shows, for its note ([`crate::state::CopiedText`]): when the cluster was read,
+/// and what came after it, the counter of the calls and the manifests.
+fn reading(view: &View) -> String {
+    let manifests = answer(view).and_then(|answer| answer.releases.read.as_ref());
+    let calls = answer(view).map(|answer| answer.apis.reading_calls);
+    let read_at = report(view).map(|report| report.read_at);
+    format!("{:?}", (read_at, calls, manifests.map(|read| read.at)))
 }
 
 /// "Lu à 14:06" and the button that reads the cluster again.

@@ -913,4 +913,97 @@ mod tests {
             assert_eq!(ui.live.copied, None, "{what}");
         }
     }
+
+    /// The note of a page copied in Markdown is about what was read then: another reading, or
+    /// more of the same one, is not in the clipboard.
+    #[test]
+    fn a_page_read_again_is_not_said_copied() {
+        use crate::fixture::{compare, compliance, scans, upgrade};
+        use crate::ui;
+        type Page = (&'static str, Fixture, UiState, fn(&View), fn(&mut HostData));
+        let on_scans = || (scans::scans_fixture(scans::report()), scans::scans_ui());
+        let on_rules = || {
+            let rules = compliance::compliance_fixture(compliance::report());
+            (rules, compliance::compliance_ui())
+        };
+        let on_upgrade = || {
+            let report = upgrade::report(upgrade::answer());
+            (
+                upgrade::upgrade_fixture(Some(report)),
+                upgrade::upgrade_ui(),
+            )
+        };
+        let page =
+            |name, (fixture, ui), note, change| -> Page { (name, fixture, ui, note, change) };
+        let compared = compare::compare_fixture(Some(compare::report()));
+        let pages: [Page; 7] = [
+            page(
+                "the comparison, again",
+                (compared, compare::compare_ui()),
+                ui::compare::note_copy,
+                |data| data.compare.as_mut().expect("its report").read_at = Some(1),
+            ),
+            page(
+                "the images, again",
+                on_scans(),
+                ui::scans::note_copy,
+                |data| data.scans.as_mut().expect("its report").read_at = Some(1),
+            ),
+            page(
+                "one more whole report of an image",
+                on_scans(),
+                ui::scans::note_copy,
+                |data| data.scans.as_mut().expect("its report").images_read.read += 1,
+            ),
+            page(
+                "the rules, again",
+                on_rules(),
+                ui::compliance::note_copy,
+                |data| data.compliance.as_mut().expect("its report").read_at = Some(1),
+            ),
+            page(
+                "one more whole report of a rule",
+                on_rules(),
+                ui::compliance::note_copy,
+                |data| {
+                    let report = data.compliance.as_mut().expect("its report");
+                    report.reports_read.read += 1;
+                },
+            ),
+            page(
+                "the upgrade, again",
+                on_upgrade(),
+                ui::upgrade::note_copy,
+                |data| data.upgrade.as_mut().expect("its report").read_at = Some(1),
+            ),
+            page(
+                "the manifests of the releases",
+                on_upgrade(),
+                ui::upgrade::note_copy,
+                |data| {
+                    let report = data.upgrade.as_mut().expect("its report");
+                    report.answer = Some(upgrade::manifests_answer());
+                },
+            ),
+        ];
+        let said = ">Copié dans le presse-papiers<";
+        for (what, fixture, initial, note, change) in pages {
+            let app = AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: None,
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(app.clone());
+            dom.rebuild_in_place();
+            assert!(!self::page(&dom).contains(said), "{what}");
+            assert!(act(&mut dom, &app, note).contains(said), "{what}");
+            let html = act(&mut dom, &app, |view| {
+                let mut data = view.host_data;
+                data.with_mut(change);
+            });
+            assert!(!html.contains(said), "{what}");
+        }
+    }
 }

@@ -782,8 +782,8 @@ pub struct LiveUi {
 pub struct CopiedText {
     /// The id of the element that showed it.
     pub id: String,
-    /// The text. Empty for a page copied in Markdown, too long to write again at each
-    /// render: what changes the page clears the note.
+    /// The text. For a page copied in Markdown, too long to write again at each render, the
+    /// reading it shows; what changes the page itself clears the note.
     pub text: String,
 }
 
